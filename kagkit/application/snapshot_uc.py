@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from kagkit.application.sources import own_sources
 from kagkit.domain.model import SourceUnreachableError
+from kagkit.domain.redaction import mask_values
 from kagkit.domain.told import one_line
 from kagkit.ports.protocols import DumpCodec, SourceSnapshotter, WorkspaceFS
 
@@ -47,17 +49,36 @@ def age_of_read(
         f"{name} from this machine, last checked {_ago(at, now) if (at := (stamp or {}).get(name)) else 'never'}"
         for name in sorted(set(names) - known - set(unread))
     ]
-    return one_line("; ".join(parts))
+    return one_line(mask_values("; ".join(parts)))
 
 
-def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now: datetime) -> str:
-    """One line: when each source that cannot be read now was last read, "" without such a source."""
+def is_emptied(fs: WorkspaceFS, source: Mapping[str, Any], kb_dir: str, table: Callable[[str], Iterable[Mapping[str, Any]]]) -> bool:
+    """Whether the folder of this source holds nothing at all although something was read from it before."""
+    return fs.is_empty(fs.resolve_path(kb_dir, str(source["location"]))) and any(
+        row["source"] == source["name"] for name in ("chunk", "evidence") for row in table(name))
+
+
+def folders_away(
+    fs: WorkspaceFS, sources: Collection[Mapping[str, Any]], kb_dir: str, table: Callable[[str], Iterable[Mapping[str, Any]]],
+    at_origin: Collection[str] = (),
+) -> list[str]:
+    """The sources whose folder cannot be read on this computer, or is there and emptied. `table` gives the stored rows
+    of a table; `at_origin` were read from the state of their origin."""
+    return [
+        str(s["name"]) for s in sources
+        if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
+        and (not fs.can_be_read(fs.resolve_path(kb_dir, str(s["location"]))) or is_emptied(fs, s, kb_dir, table))]
+
+
+def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now: datetime, closed: Mapping[str, str] | None = None) -> str:
+    """One line: when each source that cannot be read now was last read, "" without such a source. `closed`: why, for those that are not gone."""
     parts = []
     for name in sorted(unread):
         at = (stamp or {}).get(name)
         ago = _ago(at, now).replace("just now", "less than a minute ago") if at else ""
-        parts.append(f"{name}, last read {ago}" if ago else f"{name}, not known when it was last read")
-    return one_line("; ".join(parts))
+        said = f"{name} ({closed[name]})" if closed and name in closed else name
+        parts.append(f"{said}, last read {ago}" if ago else f"{said}, not known when it was last read")
+    return one_line(mask_values("; ".join(parts)))
 
 
 def snapshot_sources(

@@ -11,6 +11,7 @@ from typing import Any
 
 from kagkit.adapters.call_graph.plain_code import without_comments
 from kagkit.adapters.vcs import git_facts
+from kagkit.adapters.call_graph.definitions import definitions_in, has_definitions
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.chunking import chunk_code_symbols
 from kagkit.domain.cache_policy import (
@@ -152,6 +153,26 @@ class CodeEvidenceAdapter:
             self._code[key] = without_comments(key[1], full, strings=strings)
         line = int(loc.data.get("line", 1))
         return _slice_lines(self._code[key], line, int(loc.data.get("line_end", line)))
+
+    def definitions(
+        self, src: Source, commit: str, paths: list[str]
+    ) -> dict[str, dict[tuple[str, str], tuple[int, ...]] | None]:
+        """path -> (function | class, name) -> first line of each definition. None: nobody looked, `definitions_in` says why.
+
+        A file that is not there or cannot be read holds nothing; the evidence says that already.
+        """
+        read = [p for p in paths if has_definitions(p)]
+        found: dict[str, dict[tuple[str, str], tuple[int, ...]] | None] = {p: {} for p in paths}
+        try:
+            self.vcs.prefetch(src, commit, read)
+        except (RuntimeError, OSError):
+            return found
+        for path in read:
+            try:
+                found[path] = definitions_in(path, self.vcs.show(src, commit, path))
+            except (RuntimeError, OSError, ValueError):
+                continue
+        return found
 
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         requested = str(loc.data.get("commit") or "").strip()

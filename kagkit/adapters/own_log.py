@@ -53,7 +53,7 @@ class Remotes:
 
 
 def own_log_file() -> Path:
-    """A file of its own: 0.3.0 writes `defaults.toml` anew and keeps only what it knows itself."""
+    """A file of its own: whoever writes `defaults.toml` keeps only the keys that it knows."""
     return settings_dir() / "work-log.toml"
 
 

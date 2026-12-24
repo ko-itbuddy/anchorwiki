@@ -20,9 +20,10 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__  # noqa: E402
-from kagkit.adapters.program import python_too_old, shim_target, starter, version_in  # noqa: E402
+from kagkit.adapters.program import shim_target, starter, version_in  # noqa: E402
 from kagkit.domain.versions_fit import NOTE, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
 from scripts import anc, default, doctor, lsp  # noqa: E402
+from scripts._python import python_too_old  # noqa: E402
 from test_which_kb import _Settings, run  # noqa: E402
 
 OLD, NEW = "0.2.0", "0.3.0"

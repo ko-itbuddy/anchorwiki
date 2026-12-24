@@ -12,6 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("group")  # before an import that such a Python cannot do
+
 from kagkit.adapters.grouper.child import CHILD, TIME_LIMIT, ChildRun, answer  # noqa: E402
 from kagkit.application.group_uc import Grouped, clear_groups, run_grouping  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER, UnknownGrouper, look  # noqa: E402
@@ -73,7 +77,8 @@ def _tell(name: str, done: Grouped, dry_run: bool, as_json: bool) -> int:
         given = f"{done.nodes} node(s) and {done.edges} relation(s)"
         print(f"ok group {name}@{done.version}: {done.groups} group(s), {done.members} member(s) from {given}; {rows} | {NOTE}")
         if not done.nodes:
-            print("note group: no row here was checked by a tool or a review, so there was nothing to group; map.py draws such rows")
+            print("note group: no function, table or relation between them was checked by a tool or a review, so there was nothing to group"
+                  + ("" if done.mapped else "; map.py draws such relations"))
     else:
         print(f"ok group clear: {rows}")
     if done.renamed:

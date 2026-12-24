@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import argparse
 import atexit
-import contextlib
 import functools
-import re
 import signal
 import sys
 import tempfile
 import threading
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,8 +28,9 @@ from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
+from kagkit.adapters.evidence.folder_first import folder_first
 from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
-from kagkit.adapters.fs import LocalFS
+from kagkit.adapters.fs import LocalFS, is_closed, is_empty, is_here
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
@@ -50,12 +49,14 @@ from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
 from kagkit.application.drawn_again_uc import drawn_again, files_now
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.links_uc import Originals
-from kagkit.application.snapshot_uc import age_of_read, age_of_unread, snapshot_sources
+from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
+from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.told import one_line
+from scripts._output import plain_output
 from kagkit.ports.protocols import Clock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -78,18 +79,43 @@ class KBContext:
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
 
+    def closed(self) -> dict[str, str]:
+        """The sources whose folder this user may not open, with the reason. Those read from their origin are none of them."""
+        at_origin = {name for name, _, _ in self.read}
+        return {
+            str(s["name"]): FOLDER_CLOSED for s in own_sources(self.codec.read_table(str(self.dump_dir), "source"))
+            if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
+            and is_closed(Path(self.fs.resolve_path(str(self.kb_dir), str(s["location"]))))}
+
+    def away(self) -> dict[str, str]:
+        """The sources whose folder is not here -> its place. One that is here and may only be entered is read by the names of its files."""
+        sources, closed = own_sources(self.codec.read_table(str(self.dump_dir), "source")), self.closed()
+        names = folders_away(
+            self.fs, sources, str(self.kb_dir), lambda table: self.codec.read_table(str(self.dump_dir), table), {name for name, _, _ in self.read})
+        places = {str(s["name"]): self.fs.resolve_path(str(self.kb_dir), str(s["location"])) for s in sources if s["name"] in names}
+        return {name: place for name, place in places.items() if name not in closed and (not is_here(Path(place)) or is_empty(Path(place)))}
+
+    def unseen(self) -> dict[str, str]:
+        """Each source that nobody can look at now, with the reason."""
+        return {**self.closed(), **{name: FOLDER_EMPTY if is_empty(Path(place)) else FOLDER_AWAY for name, place in self.away().items()}}
+
+    def not_checked(self, name: str, reason: str, place: str = "") -> str:
+        """The line about a source that nobody could look at; `place` is where its folder should be."""
+        rows, passages = (sum(row["source"] == name for row in self.codec.read_table(str(self.dump_dir), table)) for table in ("evidence", "chunk"))
+        advice = f". Bring the folder back to {one_line(place)}, or give its new place with scripts/add_source.py" if place else ""
+        if reason == FOLDER_EMPTY:  # no other command takes the passages of a source out
+            advice += ". If its files were deleted for good, put any file there, an empty one too, and run update.py: then the passages go"
+        return f"source {one_line(name)!r} was not checked: {reason}. Not compared with the original: {rows} piece(s) of evidence, {passages} passage(s){advice}"
+
     def age(self) -> tuple[str, str]:
         """Which state of each source this command read and how old that is; and the sources that cannot be read, with the time of the last read."""
         sources = own_sources(self.codec.read_table(str(self.dump_dir), "source"))
         now = self.clock.now()
         stamp = load_fetch_stamp(self.fs, str(self.kb_dir), now)
-        at_origin = {name for name, _, _ in self.read}
-        unread = [
-            str(s["name"]) for s in sources
-            if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
-            and not self.fs.can_be_read(self.fs.resolve_path(str(self.kb_dir), str(s["location"])))
-        ]
-        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread), age_of_unread(unread, stamp, now)
+        closed = self.closed()
+        nowhere = {*closed, *self.away()}
+        unread = [str(s["name"]) for s in sources if s["name"] in nowhere]
+        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread), age_of_unread(unread, stamp, now, closed)
 
 
 _SNAPSHOTTERS: list[GitWorktreeSnapshotter] = []
@@ -138,6 +164,9 @@ def close_snapshots() -> None:
 atexit.register(close_snapshots)
 
 
+GIVES_NONE_NOW = 5  # the exit code of ingest.py and update.py when a source that gave text gives none any more
+
+
 def report_refused(refused: Iterable[Any]) -> int:
     """Print every refused item on stdout; the exit code is 1 when there is any."""
     code = 0
@@ -145,41 +174,6 @@ def report_refused(refused: Iterable[Any]) -> int:
         print(one_line(entry.format()))
         code = 1
     return code
-
-
-# What a terminal acts on, marks that show text in another order than it has, and characters that nobody sees but a
-# model reads. U+200C and U+200D stay: some scripts and emoji need them.
-_CONTROLS = {
-    c: "\N{REPLACEMENT CHARACTER}"
-    for c in (*range(9), *range(11, 32), *range(127, 160), 0x034F, 0x061C, 0x17B4, 0x17B5, 0x180E, 0x200B, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2060, 0x2070), 0x3164, 0xFEFF, 0xFFA0, *range(0xE0000, 0xE0080))
-}
-# One of these shapes or joins the characters beside it; a row of them can only carry hidden text.
-_SHAPES, _JOINERS = "\ufe00-\ufe0f\U000e0100-\U000e01ef", "\u00ad\u200c\u200d"
-_HIDDEN = re.compile(f"[{_SHAPES}{_JOINERS}]{{3,}}|[{_SHAPES}]{{2,}}|[{_JOINERS}]{{2,}}")
-
-
-class _PlainStream:
-    """Text of a KB can come from anyone: a terminal must show it, not obey it."""
-
-    def __init__(self, stream: Any) -> None:
-        self._stream = stream
-
-    def write(self, text: str) -> int:
-        self._stream.write(_HIDDEN.sub("\N{REPLACEMENT CHARACTER}", text.replace("\r\n", "\n").translate(_CONTROLS)))
-        return len(text)
-
-    def writelines(self, lines: Iterable[str]) -> None:
-        for line in lines:
-            self.write(line)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._stream, name)
-
-
-@contextlib.contextmanager
-def plain_output() -> Iterator[None]:
-    with contextlib.redirect_stdout(_PlainStream(sys.stdout)), contextlib.redirect_stderr(_PlainStream(sys.stderr)):
-        yield
 
 
 def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..., int]]:
@@ -319,7 +313,11 @@ def make_grouper(name: str) -> Any:
         from kagkit.adapters.grouper.by_table import ByTable
 
         return ByTable()
-    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none', 'by-table'; see docs/grouper.md)")
+    if name == "by-calls":
+        from kagkit.adapters.grouper.by_calls import ByCalls
+
+        return ByCalls()
+    raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none', 'by-table', 'by-calls'; see docs/grouper.md)")
 
 
 def make_vcs_by_kind() -> dict[str, Any]:
@@ -400,7 +398,7 @@ def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | 
         adapters["design"] = DesignEvidenceAdapter(service_dates=dated)
     except ImportError:
         pass
-    return adapters
+    return {kind: folder_first(adapter) for kind, adapter in adapters.items()}
 
 
 def make_code_analyzers(pack: Pack) -> dict[str, Any]:

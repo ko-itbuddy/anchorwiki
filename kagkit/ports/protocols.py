@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol
+from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol, Sequence
 
 from kagkit.domain.code_facts import FileFacts, SymbolFact
 from kagkit.domain.design_unit import DesignUnitSpec
@@ -158,7 +158,7 @@ class OpenOnce(Protocol):
 
 class Filters(Protocol):
     """Optional for a store that can filter. Its searches then take `where` too, and apply it before their limit;
-    `search_chunks` finds the passages that are linked to a matching row."""
+    `search_chunks` finds the passages that are linked to a matching row, or with `where.passages` those of its sources."""
 
     def matching(self, where: Where) -> set[str]:
         """The ids of the nodes that `where` leaves."""
@@ -184,6 +184,16 @@ class WordHolders(Protocol):
         With `said`, a row also holds its unreviewed everyday words. With `whole`, a Korean word
         of one syllable is held only where it is a word of its own, not a part of another.
         """
+        ...
+
+    def holding(self, asked: Sequence[tuple[Sequence[Sequence[str]], Callable[[str], str]]]) -> list[dict[str, str]]:
+        """For each name asked for: every row and passage that holds it -> how it is written there.
+
+        A name comes as the ways to cut it into parts, one of which must stand side by side, and as `written`, which reads a text and says that, or "": the text of a row with its id, of a passage with its heading, or a path."""
+        ...
+
+    def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:
+        """These passages, in the form of `search_chunks`."""
         ...
 
     def search_said(self, query_terms: list[str], types: list[str] | None = None, limit: int = 20) -> list[dict[str, Any]]:
@@ -306,6 +316,14 @@ class RevisionedDocPort(Protocol):
     def fetch_doc(self, src: Source, doc_id: str, revision: str) -> str: ...
 
 
+class ClosedFolders(Protocol):
+    """Optional for a `VersionControl` that reads folders as they are on this machine; one that reads commits needs it not."""
+
+    def closed_folders(self, src: Source) -> list[str]:
+        """The folders below this source that the user may not list or not enter. `list_files` has nothing of them."""
+        ...
+
+
 class VersionControl(Protocol):
     name: str
 
@@ -399,6 +417,8 @@ class WorkspaceFS(Protocol):
     def write_text(self, path: str, text: str) -> None: ...
     def exists(self, path: str) -> bool: ...
     def is_dir(self, path: str) -> bool: ...
+    def can_be_read(self, path: str) -> bool: ...
+    def is_empty(self, path: str) -> bool: ...
     def mkdir(self, path: str) -> None: ...
     def list_files(self, root: str, pattern: str = "*") -> list[str]: ...
     def read_kb_config(self, kb_dir: str) -> KBConfig: ...

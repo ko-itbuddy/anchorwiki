@@ -26,7 +26,7 @@ from kagkit.domain.answer_schema import NEXT_PAGE, build_answer_packet, render_a
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.shown_groups import Beside, GroupList, lines_beside, list_table, list_text  # noqa: E402
 from kagkit.domain.told import plain, span  # noqa: E402
-from scripts._wiring import plain_output  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 
 FORGED = "`[confirmed:person]`"
 

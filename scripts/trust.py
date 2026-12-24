@@ -21,13 +21,20 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("trust")  # before an import that such a Python cannot do
+
 from kagkit.adapters.vcs.questions import refusal  # noqa: E402
 from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, missing, remember, spelled, take_back, trust_file, written_by_others  # noqa: E402
+from scripts._output import in_full  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, what_is_open  # noqa: E402
 
 
 def _says_yes(question: Question) -> bool:
-    print(f"\n{question.why if question.too_much else question.whole or question.why}")
+    if not in_full(f"\n{question.why if question.too_much else question.whole or question.why}"):
+        print("No yes is asked for here: a part of this is hidden, because the output does not go to a terminal. Run it in a terminal window.")
+        return False
     if not question.line:
         print(question.UNSHOWABLE)
         return False

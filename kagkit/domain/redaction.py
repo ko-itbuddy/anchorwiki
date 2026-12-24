@@ -33,8 +33,16 @@ _PRIVATE_KEY = re.compile(
     r"(?:.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|.*)",
     re.DOTALL,
 )
+# A key may also be glued behind `caller_`, behind a Korean word, or behind `\n` written as two signs. There a name of plain
+# words is likelier, as in `test_sk-learn-classifier`: a key whose rest may be words has to hold a digit or mix its letters.
+_MIXED = r"(?:\d|[a-z][A-Z]|[A-Z][a-z])"
+# Each start looks at 200 signs and not at the whole line, which may repeat it. A longer word is not judged: it counts as a key.
+_TOKEN_START = (
+    r"(?:\b|(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))"
+    r"(?!(?:sk-|glpat-|figd_|pypi-|ATATT)(?![A-Za-z0-9_-]{0,200}" + _MIXED + r")[A-Za-z0-9_-]{0,200}(?![A-Za-z0-9_-])|xox[abprs]-(?![A-Za-z0-9-]{0,200}" + _MIXED + r")[A-Za-z0-9-]{0,200}(?![A-Za-z0-9-])))"
+)
 _TOKEN = re.compile(
-    r"\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
+    _TOKEN_START + r"(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
     r"|glpat-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}"
     r"|figd_[A-Za-z0-9_-]{20,}|ATATT[A-Za-z0-9_=-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
     r"|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{50,})"
@@ -49,8 +57,9 @@ _QUOTED = re.compile(
     r"""\s*(?::=|=>|=|:)\s*[rbuf]?(?P<quote>["'])(?P<value>(?:(?!(?P=quote))[^\n]){4,})"""
 )
 # yaml / properties / env lines: the rest of the line is one bare word.
+# One sign each time round: with `\#+` in here a line of 40 `#` can be cut in 2^39 ways and takes days.
 _UNQUOTED_LINE = re.compile(
-    r"(?im)^[ \t]*(?P<lead>(?:(?:[-*+>]|\#+|//)[ \t]*)*)(?:(?:export|set)[ \t]+)?" + _KEY
+    r"(?im)^[ \t]*(?P<lead>(?:(?:[-*+>\#]|//)[ \t]*)*)(?:(?:export|set)[ \t]+)?" + _KEY
     + r"""[ \t]*[:=][ \t]*(?P<value>[^\s"'`#]+)[ \t]*(?:[ \t]\#.*)?\r?$"""
 )
 # `PASSWORD=abc123` inside a command line or query string.
@@ -63,7 +72,7 @@ _PLACEHOLDER = re.compile(r"^(?:\$|\{|<|%|\[|\*{3}|\.{3}|…)")
 _DUMMY = re.compile(
     r"(?i)^(?:x+|\*+|\.+|(?:your|my)[-_].*"
     r"|(?:dummy|example|sample|fake|changeme|change[-_]?me|placeholder|redacted|masked|test)"
-    r"(?:[-_](?:for|only|me|here|test|value|password|token|secret|key|api|pw|tok)|[-_]?\d{1,4})*"
+    r"(?:[-_](?:for|only|me|here|test|value|password|token|secret|key|api|pw|tok)|[-_]?\d++)*"
     r"|none|null|nil|true|false|undefined|required|optional|string|str|empty|unset|hidden"
     r"|password|passwd|pass|pwd|secret|token)$"
 )
@@ -170,6 +179,125 @@ def mask_values(text: str, *, code: bool = False) -> str:
     for finding in reversed(find_values(text, code=code)):
         text = text[: finding.start] + MASK + text[finding.end :]
     return text
+
+
+# In an output other rows and lines of ours follow. So a key block is its first line and what looks like the lines of a key
+# below it, and not all up to an end that may stand in another row, or up to the end of everything.
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+_KEY_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+_KEY_HEADER = re.compile(r"(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):")
+# In a copied log anything may stand before and behind: there a long run counts that is not only hex, as an id is.
+_KEY_RUN = re.compile(r"(?<![A-Za-z0-9+/=])(?![0-9A-Fa-f]++(?![A-Za-z0-9+/=]))[A-Za-z0-9+/=]{48,}+")
+# Without such a run a line may carry only a number, a quote sign, a diff sign or the quotes of code around it.
+_BEFORE = r"\+?[^A-Za-z0-9+/=]*+(?:\d+[^A-Za-z0-9+/=]++)?"
+_AFTER = r"(?:\\n)?[^A-Za-z0-9+/=]*+(?:\+[ \t\r]*+)?"
+_KEY_LINE = re.compile(_BEFORE + r"(?:[A-Za-z0-9+/=]{16,}+" + _AFTER + "|" + _KEY_HEADER.pattern + r".*)", re.DOTALL)
+_KEY_REST = re.compile(_BEFORE + r"[A-Za-z0-9+/=]{1,15}+" + _AFTER)
+_KEY_FRONT, _KEY_BEHIND = re.compile(_BEFORE), re.compile(_AFTER)
+_KEY_CHECK = re.compile(r"=[A-Za-z0-9+/]{4}")
+_NO_TEXT = re.compile(r"[^\w]*+(?:\d++[^\w]*+)?")
+
+
+def _behind_empty(lines: list[str], at: int, front: str) -> int:
+    while at < len(lines) and _NO_TEXT.fullmatch(lines[at].removeprefix(front)):
+        at += 1
+    return at
+
+
+def _headers(lines: list[str], at: int, front: str) -> int:
+    """The line behind the headers of a key and what is empty below them, or `at` when no line of a key follows."""
+    end = at
+    while end < len(lines) and _KEY_HEADER.search(lines[end]) and not _KEY_BEGIN.search(lines[end]):
+        end += 1
+    if end > at:
+        for key in (_behind_empty(lines, end, front), end + 1):  # an empty line of a log holds what stands in front
+            if key < len(lines) and _KEY_RUN.search(lines[key]):
+                return key
+    return at
+
+
+def _of_key(lines: list[str], at: int, inside: bool) -> int:
+    """How many lines from here on belong to the key. It looks three lines ahead at most. `inside`: one was found above."""
+    def there(n: int, what: re.Pattern[str]) -> bool:
+        return at + n < len(lines) and bool(what.search(lines[at + n]))
+
+    def alone(n: int, what: re.Pattern[str]) -> bool:
+        return at + n < len(lines) and bool(what.fullmatch(lines[at + n]))
+
+    def closes(n: int) -> bool:
+        end = _KEY_END.search(lines[at + n]) if at + n < len(lines) else None
+        return bool(end and _KEY_FRONT.fullmatch(lines[at + n], 0, end.start()) and _KEY_BEHIND.fullmatch(lines[at + n], end.end()))
+
+    if closes(0) or inside and there(0, _KEY_END):
+        return 1
+    if there(0, _KEY_RUN):  # the short last line and a checksum may stand between it and the end
+        for n in (3, 2, 1):
+            if there(n, _KEY_END) and not there(1, _KEY_RUN) and (n < 3 or there(2, _KEY_CHECK)):
+                return n + 1
+        return 1
+    if alone(0, _KEY_LINE):
+        return 1
+    if alone(0, _KEY_REST):
+        for n in (1, 2):
+            if closes(n):
+                return n + 1
+            if not alone(n, _KEY_REST):
+                break
+    return 0
+
+
+def _mask_key_blocks(text: str) -> str:
+    """Goes over the lines once. A pattern for the whole block had several ways to read one line, and tried them all."""
+    if not _KEY_BEGIN.search(text):
+        return text
+    lines, out, at = text.split("\n"), [], 0
+    while at < len(lines):
+        begin = _KEY_BEGIN.search(lines[at])
+        if not begin:
+            out.append(lines[at])
+            at += 1
+            continue
+        front = lines[at][: begin.start()]
+        out.append(front + MASK)
+        front = front.rstrip()
+        top = at + 1
+        at = _headers(lines, top, front)
+        while True:
+            key = _behind_empty(lines, at, front)  # these belong to the key only when a line of it follows
+            many = _of_key(lines, key, at > top) if key < len(lines) else 0
+            if not many:
+                break
+            at = key + many
+    return "\n".join(out)
+
+
+_JSON_TEXT = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def mask_output(text: str) -> str:
+    """For what a command prints, whatever it was made of: the last place where a key is seen.
+
+    A name of a variable beside its value stays, as in code; the rows themselves were masked more strictly before.
+    JSON stays JSON: each text in it is read, masked and written again, and only when it holds a value.
+    """
+    if text.lstrip()[:1] in ("{", "["):
+        try:
+            json.loads(text)
+        except (ValueError, RecursionError):  # thousands of brackets are no JSON of ours
+            pass
+        else:
+            return _JSON_TEXT.sub(_mask_json_text, text)
+    return mask_values(_mask_key_blocks(text), code=True)
+
+
+def _mask_json_text(found: re.Match[str]) -> str:
+    said = json.loads(found[0], strict=False)
+    masked = mask_values(said, code=True)
+    return found[0] if masked == said else json.dumps(masked, ensure_ascii=found[0].isascii())
+
+
+def holds_value(text: str) -> bool:
+    return bool(find_values(text, code=True))
 
 
 def _path_of(data: dict[str, Any]) -> str:

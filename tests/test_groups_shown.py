@@ -176,7 +176,7 @@ class TestTheirWords(GroupCase):
         self.group()
         self.assertEqual(self.cli(build_cli)[0], 0)
         self.assertIn(f" for {A}, ", self.cli(query_cli, "--group-of", A)[1])
-        self.assertIn("filter: group orders.py (matched: 2)", self.cli(query_cli, "read", "--group", "orders.py")[1])
+        self.assertIn("filter: group orders.py (rows matched: 2)", self.cli(query_cli, "read", "--group", "orders.py")[1])
         self.assertIn("such as 'orders.py', 'users.py'", self.cli(query_cli, "read", "--group", "no-such")[1])
 
 

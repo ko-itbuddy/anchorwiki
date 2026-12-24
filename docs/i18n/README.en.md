@@ -134,7 +134,7 @@ Language servers are needed only to draw the map. `uv run scripts/anc.py install
 
 The Java side uses the most memory. Drawing the map of two public examples (a Spring server and an Angular screen, 335 code files) for the first time took 43.5 seconds and used up to about 1.7 GB of memory. This was measured once, on a Mac with 12 cores and 36 GB of memory. With nothing changed, drawing it again took 1.4 seconds, and one question took about 1 second.
 
-A new version is released only when the automated tests pass on Windows, Linux and macOS. Changes in between get the whole test run on one of these systems. How long it takes on a large company repository has not been measured yet.
+Before 1.0.0, a new version is released only when all automated tests pass on macOS. It is made for Windows and Linux too, but not every version is tested there. From 1.0.0 on, they have to pass on all three systems. How long it takes on a large company repository has not been measured yet.
 
 ## How Far It Has Been Checked
 
@@ -218,6 +218,20 @@ The original is SQL text that you keep in Git. The SQLite file used for searchin
 ## What It Reads Out of the Box, and Connecting Other Tools
 
 It reads code, documents, laws and regulations, papers and web page snapshots from Git repositories. Connectors that bring in content from Figma, Confluence and Jira are included. For how to connect another tool, see [Detailed settings and specifications](../reference.md#다른-도구-연결하기) (Korean).
+
+## A Tool That Goes Well with It
+
+[JAO](https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration) is a Claude Code plugin that looks at each request and decides which AI model does it, and how deeply. It is open source under the MIT License. AnchorWiki finds the evidence for an answer, and JAO picks the model for the work. The two do different jobs, so you can use them together. Install it in Claude Code:
+
+```
+/plugin install jao-orchestrator --marketplace ysu7120-lab/Jev-Agent-auto-Orchestration
+```
+
+AnchorWiki works just the same without JAO and never installs it for you.
+
+- **Without a key:** JAO sends nothing to TypeSafe. It uses the classifier built into Claude Code, and only makes suggestions or lets the model think more deeply. Use it this way when you work with company data.
+- **With a TypeSafe key:** your request and the last few requests before it (up to 160 characters each) go to the TypeSafe server. With a short approval such as "go ahead", the last 300 characters of the AI's previous answer go too, and that answer may hold content of your knowledge base. Features that you switch on yourself send more. The full list is in [JAO's own description](https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration/blob/main/plugins/jao-orchestrator/README.md#privacy).
+- **What was checked:** AnchorWiki 0.4.0 and JAO 0.13.0, both on, without a key, asked about `examples/shop`. The same question gave the same evidence with and without JAO, and the model that `kb-reader` uses did not change. JAO with a key was not checked.
 
 ## Further Reading
 

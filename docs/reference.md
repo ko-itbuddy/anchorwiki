@@ -30,7 +30,7 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 - 설치한 뒤 에이전트를 새로 시작하세요. Codex에서는 `/hooks`에서 보호 장치를 허락해야 켜집니다.
 - 질문할 KB는 폴더나 이름으로 말합니다. 이름은 내 컴퓨터의 KB 목록에 있는 것입니다. [KB의 이름과 공개 여부](#kb의-이름과-공개-여부)를 보세요.
 - 에이전트가 `trust`를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.
-- Claude Code와 Codex CLI는 Mac에서 설치하고, 설치된 프로그램이 시작되는 것까지 확인했습니다. Gemini CLI와 Antigravity용 파일도 있지만 설치가 끝나는지는 확인하지 못했습니다.
+- Claude Code와 Codex CLI는 Mac에서 설치하고, 설치된 프로그램이 시작되는 것까지 확인했습니다. Antigravity는 Mac에서 내려받은 폴더로 설치하고, 스킬과 에이전트, 규칙, 가드가 목록에 나오는 것까지 확인했습니다. Gemini CLI용 파일도 있지만 설치가 끝나는지는 확인하지 못했습니다.
 
 ## 다른 도구 연결하기
 
@@ -101,6 +101,21 @@ uv run scripts/answer.py --validate-file ./reply.md
 - `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
 - `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
 - 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력). 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
+
+### `ingest.py`와 `update.py`의 종료 코드
+
+스크립트에서 두 명령을 부를 때 씁니다. 0이 아니면 무엇이 문제였는지 출력에 나옵니다.
+
+| 코드 | 뜻 | 저장된 문단 |
+|---|---|---|
+| `0` | 끝까지 했습니다. | 새로 읽은 대로 |
+| `1` | 받지 않은 글이나 읽지 못한 파일이 있거나, 명령이 실패했습니다. | 읽지 못한 파일의 문단은 전 그대로 둡니다. |
+| `4` | 소스를 가져오지 못했습니다. 폴더가 없거나, 비었거나, 열 권한이 없을 때도 그렇습니다. | 그 소스의 문단은 전 그대로 |
+| `5` | 전에 글이 있던 소스에 이제 글이 하나도 없습니다. | `ingest.py`는 그대로 두고, `update.py`는 뺍니다. |
+
+- 5는 폴더에 파일이 있고 그 파일을 모두 읽었을 때만 나옵니다. 읽지 못한 파일이나, 내용이 아직 이 컴퓨터에 없는 파일(Git LFS 포인터, iCloud에만 있는 파일)이 있고 다른 파일에도 글이 없으면, 비운 것으로 보지 않고 그 소스의 문단을 모두 둡니다. 다른 파일에 글이 있으면 읽지 못한 파일의 문단만 두고, 비운 파일의 문단은 뺍니다.
+- 여러 경우가 겹치면 5, 4, 1 순서로 앞의 것이 나옵니다. `update.py`의 5는 문단을 빼는 그때 한 번만 나오기 때문입니다. 4는 다시 실행해도 나옵니다.
+- KB에서 뺀 문단도 KB 저장소의 지난 커밋에는 남습니다. 거기에 비밀번호가 있었다면 비밀번호를 바꾸세요.
 
 ## 처음 여는 폴더와 받은 KB
 
@@ -282,6 +297,25 @@ uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason "
 - 두 사이트에 같은 번호가 있어서 나온 질문에 `none`으로 답하면 두 사이트를 서로 다른 시스템으로 봅니다. 답을 거두려면 `--reason` 대신 `--ask-again`을 붙입니다.
 - `scan`을 다시 실행하면 아직 검토하지 않은 자기 연결만 고치거나 지웁니다. 사람이 달거나 지운 연결과 검토한 연결은 건드리지 않습니다.
 - 지운 연결은 다른 행처럼 `restore.py`로 되살립니다. 그래서 상대 항목의 이름과 상대 KB의 이름은 내 KB에 남아 있습니다. 완전히 빼려면 `remove`가 알려 주는 `delete.py --purge` 명령을 실행하세요. 그 뒤에는 같은 연결을 다시 달 수 없고, 이미 커밋한 git 이력에는 남습니다.
+
+## 많은 문단을 나눠 읽기
+
+답에는 가장 잘 맞는 문단과 적어 둔 사실 몇 개만 나옵니다. 질문의 낱말이 든 것이 스무 개를 넘으면 답의 끝에 모두 몇 개이고 몇 개가 빠졌는지 적혀 있습니다. 어떤 것을 빠짐없이 알고 싶을 때 같은 명령에 `--in-parts`를 붙이면 질문의 낱말이 든 문단과 사실을 모두 뽑아 조각으로 나눕니다. 사실은 이름, 내용, 상태가 들어가고 관계는 들어가지 않습니다. AI 도구에서는 `ask` 스킬이 이 순서를 알아서 합니다.
+
+```bash
+# 문단과 사실이 몇 개이고 조각이 몇 개인지
+uv run scripts/answer.py --in-parts "질문"
+# 조각 하나를 보기. ID는 위의 명령이 알려 줍니다
+uv run scripts/answer.py --in-parts --of ID --part 1 "질문"
+# 읽은 표시를 모아 확인하고, 고른 것을 근거와 함께 보기
+uv run scripts/answer.py --in-parts --of ID --read "1: k2f p9a+" --read "2: m4c" "질문"
+```
+
+- 문단과 사실마다 `[k2f]` 같은 표시가 붙습니다. 읽는 쪽은 조각에 있는 표시를 모두 돌려주고, 질문에 맞는 것의 표시 뒤에 `+`를 붙입니다. 돌아오지 않은 표시가 있으면 그 조각은 읽지 못한 것으로 나오고 종료코드는 1입니다.
+- 표시는 글이 읽는 쪽에 전해졌다는 것만 보여 줍니다. 잘 판단했는지는 보여 주지 않으므로, 고른 것은 다시 읽고 인용하세요.
+- 질문의 낱말이 하나도 없는 문단과 사실은 읽지 않습니다. 한 소스나 기간의 것을 모두 읽으려면 `--every-passage`에 `--source`나 `--updated-since`를 함께 붙입니다.
+- 원본이 바뀐 것은 넣지 않고 몇 개인지 알려 줍니다. 반박된 사실과 지운 사실도 넣지 않습니다. 읽는 동안 지식 베이스가 바뀌면 처음부터 다시 합니다.
+- 조각은 저장하지 않고 부를 때마다 다시 만듭니다. AnchorWiki는 AI 서비스를 부르지 않습니다.
 
 ## 날짜로 찾기
 
@@ -573,6 +607,11 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 ## 에이전트별 기본 모델
 
 설정 파일은 [`agent-src/models.toml`](../agent-src/models.toml)입니다.
+
+아래 표는 저장소를 clone 해서 쓸 때의 모델입니다. Claude Code에 플러그인으로 설치하면 `kb-reader`만 표와 같은 가벼운 모델을 쓰고, `kb-writer`와 `kb-reviewer`는 메인 대화의 모델을 씁니다. `kb-reader`의 모델은 이렇게 바꿉니다.
+
+- **clone:** `agent-src/models.toml`의 `[claude]`에서 `reader_model`을 고치고 `uv run scripts/project.py`를 실행합니다.
+- **플러그인:** 환경 변수 `CLAUDE_CODE_SUBAGENT_MODEL`에 모델 이름을, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`에 `1`을 넣고 Claude Code를 다시 켭니다. 그러면 다른 플러그인의 것까지 모든 보조 에이전트가 그 모델을 씁니다. Claude Code 2.1.257 이상에서 됩니다.
 
 | 역할 | Claude Code | Codex CLI | Antigravity (`agy`) | Gemini CLI | 로컬 무료 |
 |---|---|---|---|---|---|

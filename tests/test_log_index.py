@@ -194,7 +194,7 @@ class TestTheRows(LogCase):
         self.run_ok(update, "--kb", str(self.kb))
         self.assertIn("nothing to change", self.index())  # the other steps leave the rows as they are
         failed = {x.split()[1] for x in self.call(check, "--kb", str(self.kb))[1].split("\n") if x.startswith("FAIL")}
-        self.assertEqual(failed, {"C9_confirmed_reviewed", "C10_no_isa_cycles"})  # as in every new KB
+        self.assertEqual(failed, set())
         out = self.run_ok(answer, "환불 기한은 며칠", "--kb", str(self.kb))
         self.assertIn("log.2026-12-14.d7q2", out)
         self.assertIn("2026-12-14.md#2026-12-14 > 결정:7", out)

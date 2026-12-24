@@ -43,11 +43,21 @@ Read the result like this. The section names are printed in Korean.
 | Section | Content |
 |---|---|
 | `1. 핵심 결과` (key results) | How many pieces of evidence were found |
+| `1a. 물은 이름의 관계` (relations of the name) | Appears only when the question has the exact name of a table or function. Every direct relation of it, one on a line, none left out |
 | `2. 근거 명세표` (evidence table) | For each piece of evidence, how far it can be trusted, file and line number, commit |
+| `2a. 낱말만 겹치는 것` (only shares words) | Appears only together with 1a. Rows that only have words of the question and may be about something else |
 | `3. 관계 경로` (relation paths) | What calls, reads and writes what |
 | `4. 원문 발췌` (original excerpts) | What is actually written at that place. The text in the block is what the document says, not what AnchorWiki says |
 | `4b. 바뀐 원본` (changed originals) | Evidence whose original changed after it was recorded. Appears only when something changed |
+| `4d. 확인하지 못한 원본` (could not be checked) | Evidence whose original cannot be opened now, so nobody knows whether it changed. Appears only when there is some |
 | `5. 미확인 · 주의사항` (unverified items and cautions) | Things to read with care |
+
+When you ask with an exact name, you can rely on the number of relations.
+
+- `who writes order_daily_info?` lists every writer and says `30개 중 30개` (30 of 30). Ask for readers and callers in the same way.
+- The name alone lists all relations by kind.
+- `30개 중 28개, 2개는 원본이 바뀜` means that 28 of 30 hold now and that the original of 2 has changed. `--include-stale` lists those too, marked.
+- If the name is an everyday word such as `order`, add its type (`the order table`) or ask with the name alone.
 
 ## See from screen to table at once
 

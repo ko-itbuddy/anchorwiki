@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import sys
 import unittest
 from pathlib import Path
@@ -29,6 +30,25 @@ class TestLayers(unittest.TestCase):
             [],
             msg="layer violations:\n" + "\n".join(v.format() for v in violations),
         )
+
+    def test_no_name_is_defined_twice(self) -> None:
+        """Python keeps the later one and says nothing, and whoever calls the first gets the other."""
+        def twice(tree: ast.AST, name: str) -> list[str]:
+            found = []
+            for scope in (node for node in ast.walk(tree) if isinstance(node, (ast.Module, ast.ClassDef))):
+                seen: set[str] = set()
+                for one in scope.body:
+                    if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        again = {ast.unparse(d) for d in one.decorator_list}
+                        if one.name in seen and not any(d.endswith((".setter", ".deleter", "overload")) for d in again):
+                            found.append(f"{name}:{one.lineno} {one.name}")
+                        seen.add(one.name)
+            return found
+
+        self.assertEqual(twice(ast.parse("class A:\n    def b(self): ...\n    def b(self, c): ...\n"), "x"), ["x:3 b"])
+        paths = [path for folder in ("kagkit", "scripts", "agent-src", "tests", "packs") for path in sorted((ROOT / folder).rglob("*.py"))]
+        self.assertGreater(len(paths), 200)
+        self.assertEqual([one for path in paths for one in twice(ast.parse(path.read_text(encoding="utf-8")), path.relative_to(ROOT).as_posix())], [])
 
     def test_empty_layer_fails(self) -> None:
         valid_min = {layer: {"dummy.py": "x = 1\n"} for layer in REQUIRED_LAYERS}

@@ -23,7 +23,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("security_audit")  # before an import that such a Python cannot do
+
 from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
@@ -73,6 +78,7 @@ def _scan_text(label: str, text: str, findings: list[dict[str, str]], markers: l
             findings.append({"target": label, "kind": kind})
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Audit repository files and git history for leaked tokens or markers.")
     parser.add_argument("--include-git-history", action="store_true", help="Also scan added lines across git log -p --all")

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -49,6 +50,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("map")  # before an import that such a Python cannot do
 
 from kagkit.adapters.call_graph.reader import READERS as CALL_READERS  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
@@ -405,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
     sources: dict[str, str] = {}
     for item in args.source:
         name, _, folder = item.partition("=")
-        if not name or not folder or not Path(folder).is_dir():
+        if not name or not folder or not os.path.isdir(folder):
             parser.error(f"--source needs NAME=DIR with an existing directory: {item}")
         if name in sources:
             parser.error(f"duplicate source name: {name}")

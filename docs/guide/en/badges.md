@@ -49,6 +49,7 @@ A row without these marks may still not be the answer. Always read whether the c
 ## What is left out of the table
 
 - **Evidence whose original changed:** appears only under "4b. 바뀐 원본" (changed originals).
+- **Evidence whose original could not be checked:** appears only under "4d. 확인하지 못한 원본" (could not be checked).
 - **Rows a review found to be wrong:** do not appear in answers. The record remains, so you can see them with the `[refuted]` mark by adding `--include-refuted` to `answer.py`.
 
 ## Version marks

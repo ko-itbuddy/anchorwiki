@@ -15,6 +15,19 @@ from kagkit.adapters.projection._frontmatter import (
 from kagkit.adapters.projection._hook_command import guard_command, hint_command
 
 
+def agent_head(rel: str, meta: dict[str, str], models: dict[str, str]) -> str:
+    """The first lines of an agent for Claude Code, in a clone and in the plugin. An agent on the model "main" names none and reads CLAUDE.md, as the main one does."""
+    name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
+    tools = "Read, Grep, Glob, Bash" if meta.get("may_write", "false") in ("false", "gateway") else "Read, Grep, Glob, Bash, Edit, Write"
+    if name == "kb-reader":
+        model = models["reader_model"]
+    else:
+        model = models["strong_model" if meta.get("model_tier", "fast") == "strong" else "fast_model"]
+    model_line = "" if model == "main" else f"model: {model}\n"
+    omit_line = "omitClaudeMd: true\n" if model_line and name in ("kb-reader", "kb-reviewer") else ""
+    return f"---\nname: {name}\ndescription: {meta.get('description', '')}\ntools: {tools}\n{model_line}{omit_line}---\n\n"
+
+
 class ClaudeProjection:
     agent = "claude"
 
@@ -22,6 +35,7 @@ class ClaudeProjection:
         out: dict[str, str] = {}
         models = parse_models_toml_text(agent_src.get("models.toml", ""))["claude"]
         ignored = parse_skillignore(agent_src.get(".skillignore", ""))
+        off: dict[str, str] = {}
 
         if "instructions.md" in agent_src:
             out["CLAUDE.md"] = (
@@ -31,42 +45,25 @@ class ClaudeProjection:
             )
 
         for rel, content in sorted(agent_src.items()):
-            if rel.startswith("skills/") and rel.endswith("/SKILL.md"):
+            if rel.startswith(("skills/", "contributor/")) and rel.endswith("/SKILL.md"):
                 skill_name = rel.split("/")[1]
                 if is_skill_ignored(skill_name, ignored):
                     continue
-                out[f".claude/{rel}"] = normalize_skill_frontmatter(content)
+                out[f".claude/skills/{skill_name}/SKILL.md"] = normalize_skill_frontmatter(content)
             elif rel.startswith("maintainer/") and rel.endswith("/SKILL.md"):
-                # For work on this repository: not in the plugin bundles, and kept as written because
-                # `disable-model-invocation` keeps it out of every user's context.
-                out[f".claude/skills/{rel.removeprefix('maintainer/')}"] = content.replace("\r\n", "\n")
+                # For work on this repository: not in the plugin bundles, and out of every user's context. One with
+                # `disable-model-invocation` stays so; the others a contributor turns on with /skills, for themselves.
+                text = content.replace("\r\n", "\n")
+                out[f".claude/skills/{rel.removeprefix('maintainer/')}"] = text
+                if "\ndisable-model-invocation: true\n" not in text.split("\n---\n")[0] + "\n":
+                    off[rel.split("/")[1]] = "user-invocable-only"
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
-                name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
-                desc = meta.get("description", "")
-                may_write = meta.get("may_write", "false")
-                tier = meta.get("model_tier", "fast")
-                tools = "Read, Grep, Glob, Bash" if may_write in ("false", "gateway") else "Read, Grep, Glob, Bash, Edit, Write"
-                if name == "kb-reader":
-                    model = models["reader_model"]
-                elif tier == "strong":
-                    model = models["strong_model"]
-                else:
-                    model = models["fast_model"]
-                omit_line = "omitClaudeMd: true\n" if name in ("kb-reader", "kb-reviewer") else ""
-                out[f".claude/{rel}"] = (
-                    f"---\n"
-                    f"name: {name}\n"
-                    f"description: {desc}\n"
-                    f"tools: {tools}\n"
-                    f"model: {model}\n"
-                    f"{omit_line}"
-                    f"---\n\n"
-                    f"{body}\n"
-                )
+                out[f".claude/{rel}"] = f"{agent_head(rel, meta, models)}{body}\n"
 
         settings = {
             "model": models["default_model"],
+            **({"skillOverrides": off} if off else {}),
             "hooks": {
                 "PreToolUse": [
                     {

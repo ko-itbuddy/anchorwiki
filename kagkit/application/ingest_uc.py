@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
+from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import (
     chunk_code_symbols,
@@ -23,9 +24,11 @@ from kagkit.domain.chunking import (
     glob_matches,
 )
 from kagkit.domain.model import Rows, Anchor, Locator, canonical_json
+from kagkit.domain.not_seen import FOLDER_CLOSED
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
-from kagkit.domain.pack_schema import Pack
+from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, in_the_cloud, is_lfs_pointer
+from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 
@@ -35,7 +38,12 @@ class IngestOutcome:
     chunks_written: int
     errors: list[str]
     refused: tuple[Refusal, ...] = ()
-    unread: dict[tuple[str, str], str] = field(default_factory=dict)  # (source, file) -> why
+    unread: dict[tuple[str, str], str] = field(default_factory=dict)  # (source, file, or folder with a / at its end) -> why
+    gone: int = 0  # texts that stood in the rows before and do not any more
+    held: tuple[str, ...] = ()  # reviewed passages that no original has any more, and that stay
+    without_text: tuple[str, ...] = ()  # sources that never gave a piece and give none now
+    away: dict[str, int] = field(default_factory=dict)  # source whose folder cannot be read or was emptied -> pieces it had; they stay
+    lost: dict[str, int] = field(default_factory=dict)  # source that gives none now -> pieces it had; they stay, with `go_on` as many went
 
 
 def _safe_chunks(source: str, path: str, text: str, chunks: list, refused: list[Refusal]) -> list:
@@ -66,6 +74,13 @@ def _safe_chunks(source: str, path: str, text: str, chunks: list, refused: list[
         if entry not in refused:
             refused.append(entry)
     return kept
+
+
+def _had_text(rows: Rows, source: str, names_file: str, file: str) -> bool:
+    """Whether the real text of this file was read before. A pointer that was always one is stored as it is."""
+    return any(
+        c["source"] == source and not is_lfs_pointer(str(c["text"])) and json.loads(str(c["locator_json"])).get(names_file) == file
+        for c in rows.table("chunk"))
 
 
 def _sha256_text(text: str) -> str:
@@ -122,7 +137,8 @@ def chunk_rows(
     """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved.
 
     `go_on`: a source without anything to chunk is no error, and loses the chunks it had. A file that
-    cannot be read is named in `unread` and keeps the chunks it had.
+    cannot be read is named in `unread` and keeps the chunks it had. So do the files of a folder that this
+    user may not open, always: it is named there with a "/" at its end.
     """
     sources = own_sources(rows.table("source"))
     if source_filter:
@@ -136,8 +152,13 @@ def chunk_rows(
     refused: list[Refusal] = []
     refused_sources: set[str] = set()
     unread: dict[tuple[str, str], str] = {}
+    of_text: set[str] = set()
 
+    # With nothing left in the folder nobody can tell a disk that is not connected from files that were deleted.
+    away = {name: sum(c["source"] == name for c in rows.table("chunk")) for name in folders_away(fs, sources, kb_dir, rows.table)}
     for raw in sources:
+        if raw["name"] in away:
+            continue
         src = resolve_source(raw, kb_dir, fs)
         kind_spec = pack.evidence_kinds.get(src.kind)
         adapter_name = kind_spec.adapter if kind_spec else src.kind
@@ -150,6 +171,9 @@ def chunk_rows(
         rules = [c for c in pack.chunkers if c.source_kind == src.kind or c.source_kind == adapter_name]
         if not rules:
             continue
+
+        if adapter_name != "code":  # code in most languages gives rows and no pieces
+            of_text.add(src.name)
 
         # Handle web snapshots under <kb_dir>/snapshots.
         if adapter_name == "web":
@@ -194,7 +218,16 @@ def chunk_rows(
         except (RuntimeError, OSError) as exc:
             errors.append(f"source {src.name!r}: {exc}")
             continue
-        chunked = [(rel, rule) for rel in rel_files if (rule := next((r for r in rules if any(glob_matches(rel, g) for g in r.globs)), None))]
+        for folder in vcs.closed_folders(src) if hasattr(vcs, "closed_folders") else ():
+            if adapter_name in _NAMES_FILE:
+                unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
+            else:
+                errors.append(f"source {src.name!r}: {folder}/: {FOLDER_CLOSED}")
+        def rule_for(rel: str, rules: list[ChunkerRule] = rules) -> ChunkerRule | None:
+            return next((r for r in rules if any(glob_matches(rel, g) for g in r.globs)), None)
+
+        chunked = [(rel, rule) for rel in rel_files if (rule := rule_for(rel))]
+        not_here = {real: IN_THE_CLOUD for rel in rel_files if (real := in_the_cloud(rel)) and real not in rel_files and rule_for(real)}
         vcs.prefetch(src, sha, [rel for rel, _ in chunked])
         for rel, matched_rule in chunked:
             try:
@@ -206,6 +239,9 @@ def chunk_rows(
                     unread[(src.name, rel)] = str(exc)
                 else:
                     errors.append(f"source {src.name!r}: {rel}: {exc}")
+                continue
+            if is_lfs_pointer(text) and _had_text(rows, src.name, _NAMES_FILE.get(adapter_name, ""), rel):
+                not_here[rel] = LFS_POINTER
                 continue
             raw_chunks = []
             if matched_rule.strategy == "markdown_sections":
@@ -280,16 +316,36 @@ def chunk_rows(
                     }
                 )
 
+        for rel, why in not_here.items():
+            if adapter_name in _NAMES_FILE:
+                unread[(src.name, rel)] = why
+            else:
+                errors.append(f"source {src.name!r}: {rel}: {why}")
+
+    gave = {str(c["source"]) for c in new_chunks} | refused_sources | set(away)  # before the old chunks of unread files are added
     if unread:
         names_file = {str(s["name"]): _NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
         for old_chunk in rows.table("chunk"):
             where = json.loads(old_chunk["locator_json"]).get(names_file.get(old_chunk["source"], ""))
-            if (old_chunk["source"], where) in unread:
+            if any(source == old_chunk["source"] and (where == at or at.endswith("/") and str(where).startswith(at)) for source, at in unread):
                 new_chunks.append(dict(old_chunk))
     if errors:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused))
-    if not new_chunks and not only_if_changed and not go_on and not refused:
-        return rows, IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero chunks produced"])
+    without_text, lost = [], {}
+    if not only_if_changed:
+        half_read = {source for source, _ in unread}
+        for name in (str(s["name"]) for s in sources if s["name"] not in gave):
+            had = [c for c in rows.table("chunk") if c["source"] == name]
+            if had and name in half_read:  # what could not be read may hold it: nobody emptied this source
+                stays = {str(c["chunk_id"]) for c in new_chunks if c["source"] == name}
+                new_chunks += [dict(c) for c in had if str(c["chunk_id"]) not in stays]
+            elif had and go_on:
+                if name in of_text and (out := {str(c["chunk_id"]) for c in had} - _reviewed_chunk_ids(rows)):
+                    lost[name] = len(out)
+            elif had:
+                lost[name] = len(had)
+            elif name in of_text and not go_on:
+                without_text.append(name)
 
     # Identical blocks under identical headings would share an id: number the repeats.
     seen: dict[str, int] = {}
@@ -302,9 +358,9 @@ def chunk_rows(
     # Replace chunks for ingested sources cleanly (preserving other sources).
     affected_sources = {str(c["source"]) for c in new_chunks} | refused_sources
     if go_on:
-        affected_sources = {str(s["name"]) for s in sources}
+        affected_sources = {str(s["name"]) for s in sources if s["name"] not in away}
     if only_if_changed:
-        affected_sources = {str(s["name"]) for s in sources}
+        affected_sources = {str(s["name"]) for s in sources if s["name"] not in away}
 
         def identity(chunks: list[dict[str, object]]) -> list[tuple[str, str]]:
             return sorted(
@@ -323,13 +379,13 @@ def chunk_rows(
     # and review history would dangle. It reads as changed and is filtered at search.
     reviewed = _reviewed_chunk_ids(rows)
     new_ids = {c["chunk_id"] for c in new_chunks}
-    kept_chunks += [
+    held = [
         c
         for c in rows.table("chunk")
         if c["source"] in affected_sources and c["chunk_id"] in reviewed and c["chunk_id"] not in new_ids
     ]
     rows = rows.copy()
-    rows.set_table("chunk", kept_chunks + new_chunks)
+    rows.set_table("chunk", kept_chunks + held + new_chunks)
     # Keep only valid chunk_node references.
     valid_cids = {c["chunk_id"] for c in rows.table("chunk")}
     kept_cn = [cn for cn in rows.table("chunk_node") if cn["chunk_id"] in valid_cids]
@@ -339,7 +395,8 @@ def chunk_rows(
         json.loads(str(c["locator_json"]))
         json.loads(str(c["anchor_json"]))
 
-    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread)
+    return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread, without_text=tuple(without_text), away=away, lost=lost,
+                              held=tuple(str(c["chunk_id"]) for c in held))
 
 
 @locks_dumps
@@ -378,4 +435,6 @@ def ingest_sources(
                 chunks_written=outcome.chunks_written - sum(r.table == "chunk" for r in late),
                 refused=outcome.refused + late,
             )
+        before, now = ({str(c["text"]) for c in r.table("chunk")} for r in (stored, rows))
+        outcome = replace(outcome, gone=len(before - now))
     return outcome

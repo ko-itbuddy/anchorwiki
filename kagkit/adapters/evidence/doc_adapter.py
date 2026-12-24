@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import replace
 from datetime import date
+from os.path import isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 from typing import Any
 
@@ -150,7 +151,7 @@ class DocEvidenceAdapter:
         if self.revision_port is not None:
             return self.revision_port.current_revision(src, doc_id)
         base = Path(src.location).resolve()
-        manifest = (base.parent if base.is_file() else base) / ".revisions.json"
+        manifest = (base.parent if isfile(base) else base) / ".revisions.json"
         if manifest.is_file():
             try:
                 data = read_json(manifest)
@@ -206,7 +207,7 @@ class DocEvidenceAdapter:
 
     def _doc_path(self, src: Source, doc_id: str) -> Path:
         base = Path(src.location).resolve()
-        if base.is_file():
+        if isfile(base):
             return base
         target = (base / doc_id).resolve()
         if not target.is_relative_to(base):
@@ -312,7 +313,7 @@ class DocEvidenceAdapter:
     def _as_files(src: Source, names: set[str]) -> tuple[Source, dict[str, str]]:
         """The folder to ask git about, and the file of each document in it."""
         base = Path(src.location).resolve()
-        if base.is_file():  # the source is this one document
+        if isfile(base):  # the source is this one document
             return replace(src, location=str(base.parent)), dict.fromkeys(names, base.name)
         return src, {name: name for name in names}
 
@@ -372,7 +373,7 @@ class DocEvidenceAdapter:
         def hashes() -> set[str]:
             found: set[str] = set()
             for p in files_under(base, "*.md", "*.txt"):
-                doc = p.name if base.is_file() else p.relative_to(base).as_posix()
+                doc = p.name if isfile(base) else p.relative_to(base).as_posix()
                 found.update(self._blocks(src.name, doc, read_text(p)).by_sha)
             return found
 
@@ -389,7 +390,7 @@ class DocEvidenceAdapter:
         if self.revision_port is not None:
             return None  # the revisions live elsewhere
         base = Path(src.location).resolve()
-        return content_state(base, *([base.parent / ".revisions.json"] if base.is_file() else []))
+        return content_state(base, *([base.parent / ".revisions.json"] if isfile(base) else []))
 
     def part_states(
         self, src: Source, parts: dict[str, list[dict[str, Any]]], since: str | None
@@ -398,7 +399,7 @@ class DocEvidenceAdapter:
         if self.revision_port is not None:
             return {}
         base = Path(src.location).resolve()
-        manifest = (base.parent if base.is_file() else base) / ".revisions.json"
+        manifest = (base.parent if isfile(base) else base) / ".revisions.json"
         revisions = content_state(manifest)
         found: dict[str, str] = {}
         for doc_id in parts:

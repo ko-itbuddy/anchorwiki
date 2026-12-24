@@ -16,13 +16,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.program import python_too_old  # noqa: E402
+from scripts._python import python_too_old, stop_if_too_old  # noqa: E402
 
 if _old := python_too_old(sys.version_info[:3]):  # before an import that such a Python cannot do
     if "--json" in sys.argv:
         print(json.dumps({"schema": 1, "ok": False, "wrong": 1, "findings": [{"about": "python", "state": "wrong", "said": _old, "do": "install uv"}]}))
-    print(f"FAIL doctor {_old}", file=sys.stderr)
-    raise SystemExit(1)
+    stop_if_too_old("doctor")
 
 import argparse  # noqa: E402
 import platform  # noqa: E402
@@ -56,7 +55,8 @@ from kagkit.domain.versions_fit import (  # noqa: E402
     summary,
 )
 from scripts import lsp  # noqa: E402
-from scripts._wiring import _open, make_codec, plain_output, resolve_pack_path  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
+from scripts._wiring import _open, make_codec, resolve_pack_path  # noqa: E402
 
 _MANIFESTS = (
     ".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "gemini-extension.json",

@@ -10,11 +10,17 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("project")  # before an import that such a Python cannot do
+
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.project_uc import project_agents  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render or check agent projections from agent-src/.")
     parser.add_argument("--check", action="store_true", help="Fail if committed projections drift")

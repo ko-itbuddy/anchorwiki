@@ -10,10 +10,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("pack")  # before an import that such a Python cannot do
+
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 from kagkit.application.pack_service import create_pack, lint_pack_at, pack_warnings_at  # noqa: E402
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Create or lint a domain pack.")
     sub = parser.add_subparsers(dest="cmd", required=True)

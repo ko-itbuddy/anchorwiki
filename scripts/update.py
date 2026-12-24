@@ -23,10 +23,11 @@ model can do is counted at the end.
 When the KB needs something that you have not accepted on this machine, it says so before it fetches
 anything, and scripts/trust.py asks you about all of it.
 A new KB has no confirmed row and no relation between concepts yet: these two checks are then shown as
-NOT YET with the next step, not as passed. check.py itself fails for them.
+NOT YET with the next step, not as passed. check.py does the same.
 It also puts in the check that stops a push of this KB to a public repository, where it is missing
 (scripts/push_check.py), and warns when the KB's own repository can be read by anyone already.
-Exit codes: 0 = done, and every check passes or is NOT YET, 1 = something failed, 4 = a source cannot be fetched.
+Exit codes: 0 = done, and every check passes or is NOT YET, 1 = something failed, 4 = a source cannot be fetched,
+5 = a source that gave text gives none any more, and its passages were taken out. 5 goes before 4 and 1: it is said once.
 """
 
 from __future__ import annotations
@@ -46,6 +47,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("update")  # before an import that such a Python cannot do
+
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
@@ -63,7 +68,6 @@ from kagkit.application.update_uc import (  # noqa: E402
     first_time,
     load_states,
     map_reason,
-    not_begun,
     save_states,
     source_states,
     what_is_left,
@@ -72,7 +76,9 @@ from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
+    GIVES_NONE_NOW,
     KBContext,
     add_kb_option,
     close_snapshots,
@@ -81,11 +87,10 @@ from scripts._wiring import (  # noqa: E402
     make_code_analyzers,
     make_evidence_adapters,
     make_readings,
-    make_records,
     make_vcs_by_kind,
     program_version,
 )
-from scripts.check import check_results  # noqa: E402
+from scripts.check import check_results, print_checks  # noqa: E402
 from scripts.map import draw_into_kb, make_readers  # noqa: E402
 from scripts.push_check import already_public, keep_push_check  # noqa: E402
 
@@ -151,6 +156,7 @@ class Update:
         self.stale = 0
         self.unreached = unreached
         self.failures: list[Failure] = []
+        self.emptied = False  # a source gives no text any more; it keeps nothing, so it is none of the failures
         self.out: dict[str, str] = {}  # sources that no later step opens, with the reason
 
     def fail(self, step: str, source: str, why: str, out: bool = False) -> None:
@@ -260,6 +266,10 @@ class Update:
             for (source, file), why in res.unread.items():
                 self.fail("ingest", source, f"{file} cannot be read: {why}")
             self._refused("ingest", res.refused)
+            for source, out in res.lost.items():
+                self.emptied = True
+                print(f"FAIL ingest source {source!r} gives no text any more, all its files were read: {out} piece(s) were taken out. Look at its folder", file=sys.stderr)
+        tell_cleared(ctx, "update", sum(r.gone for r in done), [key for r in done for key in r.held], always=True)
         return f"read {self._read(changed)}: chunks={sum(r.chunks_written for r in done)}"
 
     def _read(self, names: Iterable[str]) -> str:
@@ -358,6 +368,7 @@ class Update:
             if not res.ok:
                 raise Unsound("; ".join(res.errors or []) or "the database was not built")
             what = f"nodes={(res.counts or {}).get('node', 0)} chunks={(res.counts or {}).get('chunk', 0)}"
+        tell_cleared(ctx, "build")
         states = self._states({}, "build")
         failed = {name for failure in self.failures if failure.step != "group" for name in failure.source.split(", ")}
         # What cannot be laid to one source may concern each of them.
@@ -372,14 +383,11 @@ class Update:
             print(f"FAIL check {exc}", file=sys.stderr)
             return 1, "exit 1", "the FAIL lines above need someone"
         self.stale = sum(r.stale for r in results)
-        records = make_records(self.ctx.dump_dir)
-        waits = not_begun(self.ctx.codec.read(self.dump_dir), results, records)
-        for r in results:
-            print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
-        if any(not r.ok and r.name not in waits for r in results):
+        failed, waits = print_checks(self.ctx, results)
+        if failed:
             return 1, "exit 1", "the FAIL lines above need someone"
         if waits:
-            return 0, "NOT YET", f"{len(waits)} check(s) had nothing to check, every other one passes"
+            return 0, "NOT YET", f"{waits} check(s) had nothing to check, every other one passes"
         return 0, "ok", "every check passes"
 
     def left(self) -> Iterator[str]:
@@ -439,6 +447,8 @@ def run_steps(update: Update) -> int:
     print(f"[check] {how}, {time.monotonic() - started:.1f} s: {what}", flush=True)
     for line in update.left():
         print(line)
+    if update.emptied:
+        return GIVES_NONE_NOW
     if update.failures:
         return 4 if update.failures[0].step == "fetch" else 1
     return code

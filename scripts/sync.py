@@ -7,20 +7,27 @@ import json
 import os
 import sys
 import time
+from os.path import isdir  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("sync")  # before an import that such a Python cannot do
+
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
+from kagkit.domain.redaction import holds_value  # noqa: E402
 from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -54,7 +61,7 @@ def _refused_sources(ctx: KBContext) -> tuple[dict[str, str], str]:
             continue
         place = Path(ctx.fs.resolve_path(str(ctx.kb_dir), str(raw["location"])))
         try:
-            vcs.tracked(str(place if place.is_dir() else place.parent))
+            vcs.tracked(str(place if isdir(place) else place.parent))
         except SourceUnreachableError as exc:
             refused[str(raw["name"])] = str(exc)
         except PermissionError:
@@ -89,6 +96,10 @@ def _run_once(args: argparse.Namespace) -> int:
         auto_refresh=bool(sync_cfg["auto_refresh_on_drift"]),
         auto_rebuild=bool(sync_cfg["rebuild_on_drift"]),
     )
+    tell_cleared(ctx, "sync")
+    away, unseen = ctx.away(), ctx.unseen()
+    for name, reason in unseen.items():
+        print(f"WARN {ctx.not_checked(name, reason, away.get(name, ''))}", file=sys.stderr)
     payload = {
         "ok": res.ok,
         "mode": res.mode,
@@ -101,6 +112,7 @@ def _run_once(args: argparse.Namespace) -> int:
         "synced_at": res.synced_at,
         "errors": res.errors,
         "refused": [r.format() for r in res.refused],
+        "not_checked": [{"source": name, "reason": reason} for name, reason in unseen.items()],
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return res.exit_code
@@ -110,7 +122,7 @@ def _can_be_copied(folder: str) -> bool:
     """The commands stand in JSON, which writes a quote and a backslash in another way than a shell reads them.
     cron ends a command at a percent sign, and what keeps it from that is a backslash.
     On Windows a backslash stands in every path, and a doubled one names the same folder."""
-    return folder.isprintable() and not set(folder) & set("'\"%" if shell_words.on_windows else "'\"%\\")
+    return folder.isprintable() and not holds_value(folder) and not set(folder) & set("'\"%" if shell_words.on_windows else "'\"%\\")
 
 
 def _for_systemd(text: str) -> str:
@@ -212,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
         kb_abs = str(Path(args.kb).resolve())
         sec = max(60, args.every_minutes * 60)
         if not (_can_be_copied(str(ROOT)) and _can_be_copied(kb_abs)):
-            print("FAIL sync schedule a folder name has a quote, a percent sign, a backslash or a character that cannot be shown, so no command can be printed for it: rename the folder first", file=sys.stderr)
+            print("FAIL sync schedule a folder name has a quote, a percent sign, a backslash, a character that cannot be shown or a key, so no command can be printed for it: rename the folder first", file=sys.stderr)
             return 1
         root, kb = quoted(str(ROOT)), quoted(kb_abs)
         print(

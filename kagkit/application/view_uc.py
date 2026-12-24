@@ -10,15 +10,17 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
+from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.ingest_uc import chunk_rows, cut_mark
 from kagkit.application.migrate_uc import migrate_rows
 from kagkit.application.proven_uc import Group, Key, Proven, group, key_of, note, read_note, still_same
 from kagkit.application.query_uc import QueryOutcome, execute_query
+from kagkit.application.relations_uc import direct_relations
 from kagkit.application.sync_uc import needs_fetch
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.links_uc import view_links
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.answer_schema import extract_version_and_locator, render_stale
+from kagkit.domain.answer_schema import extract_version_and_locator, grade_badge, render_stale, why_unchecked
 from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.extraction import definition_span
@@ -29,10 +31,12 @@ from kagkit.domain.links import Link, without_links
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, DumpState, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
+from kagkit.domain.redaction import mask_tree
 from kagkit.domain.refuted import refuted_rows, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
 from kagkit.domain.record_date import RecordDate, RowTimes, filter_times, node_times
+from kagkit.domain.relations import lines_of_relations
 from kagkit.domain.row_time import times_of
 from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
 from kagkit.domain.source_date import in_future
@@ -88,6 +92,7 @@ class CheckedView:
     decisions: dict[str, Standing] = field(default_factory=dict)  # how each decision stands
     links: list[Link] = field(default_factory=list)  # to items of other KBs; the stores hold nothing of them
     times: RowTimes | None = None  # of the nodes; None: this KB stores no times
+    history: SourceHistory | None = None  # where an old text is read again that is not kept
     groups: StoredGroups | None = None  # calculated, and in neither store: no search meets them
 
 
@@ -98,6 +103,8 @@ class ViewQuery:
     changed: list[dict[str, str]]
     gone: list[dict[str, str]]
     beside: Beside = Beside()
+    unchecked: list[dict[str, str]] = field(default_factory=list)  # the original may be as it was: nobody could look
+    relations: list[dict[str, Any]] = field(default_factory=list)  # of what the question calls by name: all of them, in no other count
 
 
 def refresh_stamp(
@@ -112,10 +119,15 @@ def refresh_stamp(
     ttl_seconds: int,
 ) -> tuple[list[str], list[str]]:
     """Fetch sources when the mode asks for it. Returns (fetched names, errors)."""
-    names = [str(s["name"]) for s in own_sources(codec.read_table(dump_dir, "source"))]
+    sources = own_sources(codec.read_table(dump_dir, "source"))
+    # A folder that is away cannot be looked at again, and must not end a question about the others.
+    away = folders_away(fs, sources, kb_dir, lambda table: codec.read_table(dump_dir, table))
+    names = [str(s["name"]) for s in sources if s["name"] not in away]
+    if away and not names:
+        return [], []
     if not needs_fetch(names, load_fetch_stamp(fs, kb_dir, clock.now()), clock.now(), mode, ttl_seconds):
         return [], []
-    outcome = fetch_sources(fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir)
+    outcome = fetch_sources(fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir, leave=away)
     return sorted(outcome.fetched), list(outcome.errors)
 
 
@@ -141,6 +153,25 @@ def _recorded(
                 if _matches(chunk.text, expected):
                     return chunk.text
     return ""
+
+
+def _without_old_text(entry: dict[str, str]) -> dict[str, str]:
+    """As it is kept between commands: a text that left its original may have been a password, and git holds it for whoever may ask."""
+    return {**entry, "recorded": "", "read_again": "yes"} if entry["recorded"] else entry
+
+
+def _with_old_text(
+    entry: dict[str, str], sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter], history: SourceHistory | None,
+) -> dict[str, str]:
+    if "read_again" not in entry:
+        return entry
+    entry = {k: v for k, v in entry.items() if k != "read_again"}
+    locator, anchor, name = json.loads(entry["place"])
+    adapter, src = adapters.get(name), sources.get(entry["source"])
+    if adapter is None or src is None:
+        return entry
+    text = _recorded(adapter, src, Locator(kind=name, data=json.loads(locator)), Anchor(kind=name, data=json.loads(anchor)), history)
+    return {**entry, "recorded": mask_values(text, code=name == "code")}
 
 
 def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str) -> tuple[str, str]:
@@ -231,7 +262,8 @@ def open_view(
                 kept["decisions"],
                 [Link(**link) for link in kept["links"]],
                 RowTimes(**kept["times"]) if kept["times"] else None,
-                StoredGroups.from_meta(kept["groups"]) if kept["groups"] else None,
+                groups=StoredGroups.from_meta(kept["groups"]) if kept["groups"] else None,
+                history=history,
             ), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
@@ -291,7 +323,7 @@ def open_view(
                 "same": same,
                 "cut": view.cut,
                 "inputs": before,
-                "stale": view.stale,
+                "stale": {item: [_without_old_text(e) for e in entries] for item, entries in view.stale.items()},
                 "superseded": [[item, seq, cite] for (item, seq), cite in view.superseded.items()],
                 "downgraded": view.downgraded,
                 "refuted": sorted(view.refuted),
@@ -304,7 +336,8 @@ def open_view(
             },
         )
     return CheckedView(
-        full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person | passed, view.addresses, view.decisions, links, known_times, groups,
+        full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person | passed, view.addresses, view.decisions, links, known_times,
+        groups=groups, history=history,
     ), []
 
 
@@ -601,23 +634,40 @@ def query_view(
     cited = _cited_items(full.bundle)
     found = [entry for item in cited for entry in view.stale.get(item, [])]
     named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))} if found else {}
-    matched = _noticed([_with_outdated_since(entry, named, evidence_adapters, clock.now()) for entry in found], found, codec, dump_dir, clock.now())
+    matched = _noticed([
+        _with_outdated_since(_with_old_text(entry, named, evidence_adapters, view.history), named, evidence_adapters, clock.now()) for entry in found], found, codec, dump_dir, clock.now())
+    matched = mask_tree(matched)  # with the old and the new text of the original
     outcome = full if store is view.full else run(store)
-    changed = [e for e in matched if e["status"] != DriftStatus.GONE.value]
+    unchecked = [e for e in matched if e["status"] == DriftStatus.UNCHECKED.value]
+    changed = [e for e in matched if e["status"] not in (DriftStatus.GONE.value, DriftStatus.UNCHECKED.value)]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]
+    relations: list[dict[str, Any]] = []
+    if plan is None and not (page and page.after):  # a named row whose own original has changed is found in the full view only
+        relations = direct_relations(view, store, pack, question or "", {**outcome.called, **full.called}, outcome,
+                                     lambda keys: dates_of(view, codec, dump_dir, keys, clock.now()))
+    if relations:
+        lines = outcome.rendered_text.split("\n")
+        lines[outcome.body_at:outcome.body_at] = ["[relations] all of what the question calls by name", *lines_of_relations(relations, grade_badge, korean=False)]
+        outcome.rendered_text = "\n".join(lines)
     if matched:
         lines = outcome.rendered_text.split("\n")
-        lines.insert(1, f"NOTICE: the original has changed for {len(matched)} evidence item(s)")
+        if unchecked:
+            lines.insert(1, f"NOTICE: could not be checked: {len(unchecked)} evidence item(s), because {why_unchecked(unchecked, korean=False)}")
+        if other := len(changed) + len(gone):
+            lines.insert(1, f"NOTICE: the original has changed for {other} evidence item(s)")
         if changed:
             lines.append(f"[Changed originals] {len(changed)} item(s), not verified")
             lines.extend(render_stale(changed))
         if gone:
             count = len({e["id"] for e in gone})
             lines.append(f"gone: {count} item(s) whose source no longer exists (--include-stale lists them)")
+        if unchecked:
+            lines.append(f"[Could not be checked] {len(unchecked)} item(s), not verified")
+            lines.extend(render_stale(unchecked))
         outcome.rendered_text = "\n".join(lines)
     answer = [str(n["id"]) for v in outcome.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     outdated = {item.removeprefix("node:") for item in view.stale if item.startswith("node:")}
     groups = beside(view.groups, grouper, answer, outdated, include_stale) if outcome.ok else Beside()
     if lines := lines_beside(groups, korean=False):
         outcome.rendered_text += "".join(f"\n{' '.join(line.splitlines())}" for line in ["[groups] calculated groups, not evidence", *(f"  - {x}" for x in lines)])
-    return ViewQuery(outcome, store, changed, gone, groups)
+    return ViewQuery(outcome, store, changed, gone, groups, unchecked, relations)

@@ -8,6 +8,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from functools import cached_property
+from os.path import isdir, isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,7 @@ def folders_of(kb_dir: Path, sources: Iterable[Mapping[str, Any]]) -> dict[str, 
         str(row["name"]): kb_dir / str(row["location"])
         for row in sources if row["location"] and "://" not in str(row["location"])
     }
-    return {name: place.resolve() for name, place in places.items() if place.is_dir() and may_read(kb_dir, place)}
+    return {name: place.resolve() for name, place in places.items() if isdir(place) and may_read(kb_dir, place)}
 
 
 def _git_says(folder: Path, args: list[str]) -> str | None:
@@ -69,7 +70,7 @@ class OwnSource:
         folders = self._folders.values()
         if _IS_COMMIT.fullmatch(text):
             return any(_git_says(folder, ["cat-file", "-e", text]) is not None for folder in folders)
-        if "\0" not in text and len(text) < 1000 and any(is_inside(f, f / text) and (f / text).is_file() for f in folders):
+        if "\0" not in text and len(text) < 1000 and any(is_inside(f, f / text) and isfile(f / text) for f in folders):
             return True
         if any(text.casefold() == form.casefold() for form in self._addresses):
             return True

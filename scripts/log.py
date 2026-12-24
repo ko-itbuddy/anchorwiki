@@ -37,6 +37,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("log")  # before an import that such a Python cannot do
+
 from kagkit.adapters.own_log import OwnLog, OwnRepo, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
@@ -69,6 +73,7 @@ from scripts.push_check import agrees  # noqa: E402
 ONLY_A_PERSON, PARTLY = 4, 5
 SHOWN = 3  # lessons at once: they are read in the middle of other work
 PACK, NAME = "packs/work-log", "work"
+_ANSWER_LEFT_OUT = "- 맞지만 자리가 없어 뺀 것:"  # how the answer begins its own count
 _LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"  # without those that look alike
 
 
@@ -429,8 +434,10 @@ def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
         said = out.getvalue()
         if args.json and not code:
             packet = json.loads(said)
-            packet["left_out"] += left
+            packet["left_out"] = max(packet["left_out"], left)  # the answer counts some of the same lines
             said = json.dumps(packet, ensure_ascii=False, indent=2) + "\n"
+        elif left:  # the answer counts only some of these lines, so its own number would contradict the one below
+            said = "".join(line for line in said.splitlines(keepends=True) if not line.startswith(_ANSWER_LEFT_OUT))
         print(said, end="")
         if left:
             print(f"{left} more: --limit {len(fits)}", file=sys.stderr if args.json else sys.stdout)

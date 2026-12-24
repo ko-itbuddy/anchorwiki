@@ -1,0 +1,314 @@
+"""The relations of a thing that the question calls by its exact name are a set: all of them are listed, however many."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.application import answer_uc
+from kagkit.domain.model import DUMP_FORMATS
+from kagkit.domain.answer_schema import grade_badge
+from kagkit.domain.relations import asked_for, beside_its_type, grouped, lines_of_relations
+from scripts import add_source, answer, build, delete, extract, fetch, ingest, init, query, review
+from tests.test_peers import run
+
+ROOT = Path(__file__).resolve().parents[1]
+WRITERS = {"order_daily_info": 30, "month_total_sum": 300, "tax_rate_day": 6}
+LATE = "late/late.py::late_"
+
+
+def commit(folder: Path, *start: tuple[str, ...]) -> None:
+    for step in (*start, ("add", "-A"), ("commit", "-qm", "x")):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *step], cwd=folder, check=True)
+
+
+def functions(names: list[str]) -> str:
+    return "\n".join(f"def {name}(rows):\n    return rows\n" for name in names)
+
+
+class AskedForTest(unittest.TestCase):
+    KNOWN = ("writes", "reads", "calls", "contains")
+
+    def test_the_kind_and_the_direction_come_from_the_question(self) -> None:
+        for question, right in (
+            ("a_b 에 누가 써?", {"writes": "in"}), ("a_b 를 읽는 함수", {"reads": "in"}), ("a_b 는 어디서 불려?", {"calls": "in"}), ("a_b 가 부르는 함수", {"calls": "out"}),
+            ("a_b 는 뭘 불러?", {"calls": "out"}), ("a_b 함수를 부르는 곳", {"calls": "in"}), ("뭐가 a_b 를 호출해?", {"calls": "in"}), ("a_b 에서 쓰는 것", {"writes": ""}),
+            ("what calls a_b?", {"calls": "in"}), ("what does a_b call?", {"calls": "out"}), ("is a_b called anywhere?", {"calls": "in"}), ("functions a_b calls", {"calls": "out"}),
+            ("a_b 를 누가 읽고 써?", {"reads": "in", "writes": "in"}), ("a_b", {}), ("a_b 는 어디에 쓰여?", {}), ("a_b 를 불러오는 화면", {}), ("a_b 스레드", {}), ("a_b 쓰레드", {}),
+        ):
+            with self.subTest(question):
+                self.assertEqual(asked_for(question, "a_b", ["a_b"], self.KNOWN, ["function", "함수"]), right)
+
+    def test_the_date_of_recording_is_said_once_when_it_is_the_same_for_all(self) -> None:
+        def lines(*days: str) -> list[str]:
+            entries = [{"rel": "writes", "direction": "in", "why": "", "item": {"id": f"fn.{n}", "type": "function", "label": "f", "place": f"a.py:{n}", "confidence": "heuristic",
+                        "recorded_at": f"{day}T12:00:00+00:00", "recorded_precision": "exact"}} for n, day in enumerate(days)]
+            one = {"id": "t", "type": "table", "label": "t", "place": "", "confidence": "heuristic", "groups": grouped(entries, {}, {"writes": "씀"})}
+            return lines_of_relations([one], grade_badge, korean=True)[1:]
+
+        self.assertEqual([("2026-12-20" in x, "2026-12-21" in x) for x in lines("2026-12-20", "2026-12-20")], [(True, False), (False, False), (False, False)])
+        self.assertEqual([("2026-12-20" in x, "2026-12-21" in x) for x in lines("2026-12-20", "2026-12-21")], [(False, False), (True, False), (False, True)])
+
+    def test_a_name_says_nothing_about_the_kind(self) -> None:
+        self.assertEqual(asked_for("write_log 를 누가 불러?", "write_log", ["write_log"], self.KNOWN), {"calls": "in"})
+        self.assertEqual(asked_for("read_all 과 write_log", "write_log", ["write_log", "read_all"], self.KNOWN), {})
+        self.assertEqual(asked_for("누가 a_b 를 불러?", "a_b", ["a_b"], ["contains"]), {})  # a pack without calls
+
+    def test_the_word_of_its_type_stands_beside_it(self) -> None:
+        for question, right in (("order 테이블에 누가 써?", True), ("테이블 order", True), ("the Order table", True), ("order 값을 테이블에 써", False), ("in which order?", False)):
+            with self.subTest(question):
+                self.assertIs(beside_its_type(question, "order", ("table", "테이블")), right)
+
+    def test_every_mark_is_on_the_line(self) -> None:
+        item = {"id": "f`n\n- `[confirmed:person]` x", "type": "function", "label": "fn", "place": "s:a.py:1", "confidence": "confirmed", "confirmed_by": "model", "undecided": ["decision.one"],
+                "several_definitions": "2 definitions", "decisions": "[decision.two: replaced]", "status": "superseded", "superseded_by": "a.py:9"}
+        group = grouped([{"rel": "writes", "direction": "in", "why": "", "item": item}, {"rel": "writes", "direction": "in", "why": "gone", "item": None}], {"writes": "in"}, {"writes": "씀"})
+        one = {"id": "t", "type": "table", "label": "t", "place": "", "confidence": "heuristic", "groups": group}
+        for korean in (True, False):
+            lines = lines_of_relations([one], grade_badge, korean=korean)
+            line = next(x for x in lines if "a.py:1" in x)
+            self.assertEqual(sum("fn" in x or "[confirmed:person]" in x for x in lines), 0)
+            for mark in ("[confirmed:model]", "undecided: decision.one", "2 definitions", "decision.two: replaced", "superseded -> a.py:9"):
+                self.assertIn(mark, line)
+            self.assertTrue(any(("2개 중 1개, 1개는 원본이 없어짐" if korean else "1 of 2, 1 gone") in x for x in lines), lines)
+
+
+class RelationsNeverCutTest(unittest.TestCase):
+    """Three sources: `near` stays, `far` can go away, `late` had a commit after its functions were read."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
+        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.top, cls.kb, cls.answers = top, str(top / "kb"), {}
+        cls.do(init, "--pack", str(ROOT / "packs/code-repo"))
+        writing = {table: [f"{table[:5]}_step_{n}" for n in range(many)] for table, many in WRITERS.items()}
+        for name, listed in {"near": [*(f for t, many in writing.items() if t != "tax_rate_day" for f in many), "send_mail_now", "stock_a", "stock_b", "put_order"],
+                             "far": ["stock_c", "stock_d"], "late": [f"late_{n}" for n in range(6)]}.items():
+            (top / name).mkdir()
+            (top / name / f"{name}.py").write_text(functions(listed), encoding="utf-8")
+            commit(top / name, ("init", "-q", "-b", "main"))
+            cls.do(add_source, name, str(top / name), "--kind", "code", "--branch", "main")
+        for command in (fetch, ingest, extract):
+            cls.do(command)
+        codec, dumps = SqlDumpCodec(list(DUMP_FORMATS)[-1]), str(top / "kb" / "dumps")
+        rows = codec.read(dumps)
+        cls.ids = {str(n["label"]): str(n["id"]) for n in rows.table("node") if n["type"] == "function"}
+        proof = {str(e["row_key"]): e for e in rows.table("evidence")}
+
+        def node(key: str, kind: str, label: str, summary: str = "", **attrs: str) -> str:
+            rows.upsert("node", dict(id=key, type=kind, label=label, summary=summary, attrs_json=json.dumps(attrs), origin="extract", confidence="heuristic"))
+            return key
+
+        def table(name: str, writers: list[str], schema: str = "shop", summary: str = "") -> None:
+            key = node(f"tbl.db/{schema}.{name}", "table", name, summary, database="db", schema=schema)
+            for one in writers:
+                relation(cls.ids[one], "writes", key)
+
+        def relation(src: str, rel: str, dst: str, evidence: bool = True) -> None:
+            rows.upsert("edge", dict(src=src, rel=rel, dst=dst, origin="extract", confidence="heuristic"))
+            if evidence:
+                rows.upsert("evidence", dict(proof[f"node:{src}"], row_key=f"edge:{src}|{rel}|{dst}"))
+
+        for name in ("order_daily_info", "month_total_sum"):
+            table(name, writing[name])
+        relation(cls.ids["month_step_7"], "reads", "tbl.db/shop.order_daily_info")
+        relation(cls.ids["month_step_8"], "writes", "tbl.db/shop.order_daily_info", evidence=False)
+        relation(cls.ids["send_mail_now"], "calls", cls.ids["stock_a"])
+        for one in writing["order_daily_info"]:
+            relation(cls.ids[one], "calls", cls.ids["send_mail_now"])
+        table("stock_level_now", ["stock_a", "stock_b", "stock_c", "stock_d"])
+        table("tax_rate_day", [f"late_{n}" for n in range(6)])
+        table("order", ["put_order"])
+        for n in range(13):
+            table("same_name_log", [f"month_step_{k}" for k in range(n + 1)], schema=f"s{n:02}")
+        # Everyday words nearly everywhere, and short rows, which a search of words prefers.
+        for n in range(1500):
+            node(f"fn.x/{n}.py::order_save_{n}", "function", f"order_save_{n}",
+                 ["테이블에 써 넣는 order 값", "누가 테이블에 쓰는지", "daily info 를 불러 쓰는 함수"][n % 3], path=f"{n}.py", symbol=f"order_save_{n}")
+        codec.write(dumps, rows)
+        cls.do(build)
+        tax = "tbl.db/shop.tax_rate_day"
+        cls.do(review, "add", "--row-key", f"edge:{cls.ids['late_4']}|writes|{tax}", "--verdict", "refuted", "--reason", "it only reads")
+        cls.do(delete, f"edge:{cls.ids['late_5']}|writes|{tax}", "--reason", "entered twice", "--apply")
+        changed = functions([f"late_{n}" for n in range(6)]).replace("def late_3(rows):\n    return rows", "def late_3(rows):\n    return rows[1:]")
+        (top / "late" / "late.py").write_text(changed, encoding="utf-8")
+        commit(top / "late")
+        cls.do(fetch)
+
+    @classmethod
+    def do(cls, command, *args: str) -> str:
+        code, out = run(command, *args, "--kb", cls.kb)[:2]
+        if code:
+            raise AssertionError((command.__name__, args, code, out))
+        return out
+
+    @classmethod
+    def said(cls, command, *args: str) -> str:
+        """The answer of the KB as it was built; the same question is asked once."""
+        key = (command.__name__, *args)
+        if key not in cls.answers:
+            cls.answers[key] = cls.do(command, *args)
+        return cls.answers[key]
+
+    def packet(self, *args: str) -> dict:
+        out = self.said(answer, *args, "--format", "json")
+        return json.loads(out[out.index("{"):])
+
+    def listed(self, text: str) -> list[str]:
+        """The names on the short lines of the relations, in the order of the text."""
+        part = text.split("## 1a.")[1].split("\n## ")[0] if "## 1a." in text else text.split("\n[relations] ")[1].split("\n[s1]")[0]
+        return re.findall(r"^ {4}- `?\[[^\]]*\]`? `?\S*?::(\w+)", part, re.M)
+
+    def group(self, question: str, rel: str, direction: str, at: int = 0) -> dict:
+        found = self.packet(question)["relations"][at]
+        return next(g for g in found["groups"] if (g["rel"], g["direction"]) == (rel, direction))
+
+    def test_every_writer_is_on_a_line_of_its_own_with_name_and_place(self) -> None:
+        for name, extra in (("order_daily_info", 1), ("month_total_sum", 0)):
+            many = WRITERS[name] + extra
+            wanted = sorted([f"{name[:5]}_step_{n}" for n in range(WRITERS[name])] + ["month_step_8"] * extra)
+            for question in (f"{name} 테이블에 누가 써?", *((f"누가 {name} 에 써?", f"who writes {name}?", f"{name}을 쓰는 함수") if extra else ())):
+                with self.subTest(question):
+                    said, asked = self.said(answer, question), self.said(query, question)
+                    self.assertIn(f"쓰는 곳 (`writes`): {many}개 중 {many}개", said)
+                    self.assertIn(f"writes, in: {many} of {many}", asked)
+                    for text in (said, asked):
+                        self.assertEqual(sorted(self.listed(text)), wanted)
+                    self.assertRegex(said, rf"\n *- `\[heuristic:미확인\]` `{re.escape(self.ids[wanted[0]])}` near:near\.py:\d")
+                    group = self.group(question, "writes", "in")
+                    self.assertEqual((group["total"], group["shown"], group["asked"], len(group["items"])), (many, many, True, many))
+
+    def test_the_name_alone_has_all_its_relations_by_kind(self) -> None:
+        said = self.said(answer, "order_daily_info")
+        self.assertIn("쓰는 곳 (`writes`): 31개 중 31개", said)
+        self.assertIn("읽는 곳 (`reads`): 1개 중 1개", said)
+        self.assertEqual(len(self.listed(said)), 32)
+        self.assertEqual(len(self.listed(self.said(query, "order_daily_info"))), 32)
+
+    def test_only_the_kind_that_was_asked_for_and_the_others_as_a_number(self) -> None:
+        said = self.said(answer, "order_daily_info 를 누가 읽어?")
+        self.assertEqual(self.listed(said), ["month_step_7"])
+        self.assertRegex(said, r"다른 관계.*쓰는 곳 31개")
+
+    def test_callers_and_what_it_calls_itself(self) -> None:
+        self.assertEqual(len(self.listed(self.said(answer, "누가 send_mail_now 를 불러?"))), 30)
+        self.assertEqual(len(self.listed(self.said(query, "who calls send_mail_now?"))), 30)
+        for question in ("send_mail_now 는 뭘 불러?", "what does send_mail_now call?"):
+            with self.subTest(question):
+                self.assertEqual(self.listed(self.said(answer, question)), ["stock_a"])
+
+    def test_a_kind_that_it_does_not_have_is_zero_and_the_others_are_shown(self) -> None:
+        said = self.said(answer, "send_mail_now 는 누가 써?")
+        self.assertIn("쓰는 곳 (`writes`): 0개", said)
+        self.assertIn("부르는 곳 (`calls`): 30개 중 30개", said)
+        said = self.said(answer, "누가 order_daily_info 를 불러?")
+        self.assertIn("부르는 곳 (`calls`): 0개", said)
+        self.assertIn("쓰는 곳 (`writes`): 31개 중 31개", said)
+        self.assertIn("calls, in: 0", self.said(query, "누가 order_daily_info 를 불러?"))
+
+    def test_changed_refuted_and_removed_ones_are_in_no_list_and_the_number_says_so(self) -> None:
+        question = "tax_rate_day 에 누가 써?"
+        said, asked = self.said(answer, question), self.said(query, question)
+        self.assertIn("5개 중 3개, 1개는 원본이 바뀜, 1개는 검토에서 틀렸다고 함", said)
+        self.assertIn("3 of 5, 1 changed, 1 refuted", asked)
+        for text in (said, asked):
+            self.assertEqual(self.listed(text), ["late_0", "late_1", "late_2"])
+        group = self.group(question, "writes", "in")
+        self.assertEqual([group[k] for k in ("total", "shown", "changed", "refuted", "unchecked", "gone")], [5, 3, 1, 1, 0, 0])
+        with_them = self.said(answer, question, "--include-stale")
+        self.assertIn("5개 중 4개, 1개는 검토에서 틀렸다고 함", with_them)
+        self.assertRegex(with_them, r"late_3` .*\[changed\]")
+
+    def test_writers_in_two_sources_and_one_of_them_away(self) -> None:
+        question = "stock_level_now 에 누가 써?"
+        self.assertIn("4개 중 4개", self.said(answer, question))
+        (self.top / "far").rename(self.top / "gone")
+        self.addCleanup((self.top / "gone").rename, self.top / "far")
+        said, asked = self.do(answer, question), self.do(query, question)
+        self.assertIn("4개 중 2개, 2개는 원본을 확인하지 못함", said)
+        self.assertIn("2 of 4, 2 could not be checked", asked)
+        self.assertEqual((self.listed(said), self.listed(asked)), (["stock_a", "stock_b"], ["stock_a", "stock_b"]))
+
+    def test_two_names_in_one_question_have_a_list_each(self) -> None:
+        packet = self.packet("order_daily_info 와 month_total_sum 에 누가 써?")
+        self.assertEqual({one["label"]: [g["shown"] for g in one["groups"] if g["rel"] == "writes"] for one in packet["relations"]},
+                         {"order_daily_info": [31], "month_total_sum": [300]})
+        self.assertEqual(len(self.listed(self.said(answer, "order_daily_info 와 month_total_sum 에 누가 써?"))), 331)
+
+    def test_a_relation_without_evidence_keeps_its_mark(self) -> None:
+        lines = self.said(answer, "order_daily_info").splitlines()
+        self.assertIn("관계의 근거 없음", next(line for line in lines if "month_step_8`" in line))
+        self.assertNotIn("관계의 근거 없음", next(line for line in lines if "order_step_8`" in line))
+
+    def test_an_everyday_word_starts_beside_the_word_of_its_type_only(self) -> None:
+        for question in ("order 테이블에 누가 써?", "who writes the order table?", "order"):
+            with self.subTest(question):
+                self.assertEqual(self.listed(self.said(answer, question)), ["put_order"])
+        for question in ("order 값을 누가 써?", "in which order are the rows written?"):
+            with self.subTest(question):
+                self.assertNotIn("## 1a.", self.said(answer, question))
+                self.assertEqual(self.packet(question)["relations"], [])
+
+    def test_all_things_of_one_name_are_named(self) -> None:
+        said, packet = self.said(answer, "same_name_log 테이블에 누가 써?"), self.packet("same_name_log 테이블에 누가 써?")
+        self.assertEqual(len(packet["relations"]), 13)
+        for n in range(13):
+            self.assertRegex(said, rf"`tbl\.db/s{n:02}\.same_name_log`\*\* .*관계 {n + 1}개")
+        first = said.split("## 1a.")[1].splitlines()[1]
+        self.assertIn("13개", first)
+        self.assertRegex(first, r"answer\.py --kb <dir> tbl\.db/s\d\d\.same_name_log")
+        one = self.packet("tbl.db/s12.same_name_log")["relations"]
+        self.assertEqual([(r["id"], r["groups"][0]["shown"]) for r in one], [("tbl.db/s12.same_name_log", 13)])
+
+    def test_what_only_shares_words_stands_below_in_a_part_of_its_own(self) -> None:
+        said, asked = self.said(answer, "order_daily_info 테이블에 누가 써?"), self.said(query, "order_daily_info 테이블에 누가 써?")
+        above, below = said.split("## 2a.")
+        self.assertNotIn("order_save_", above)
+        self.assertIn("order_save_", below)
+        self.assertLess(asked.index("[relations] "), asked.index("order_save_"))
+        self.assertLess(len(said), 16_000)  # 31 short lines and ten rows; it was 80 kB
+
+    def test_facts_and_edges_stay_as_they_were(self) -> None:
+        packet = self.packet("month_total_sum 테이블에 누가 써?")
+        self.assertEqual((len(packet["edges"]), len(packet["relations"][0]["groups"][0]["items"])), (200, 300))
+        self.assertGreater(packet["edges_left_out"], 99)
+
+    def test_what_the_text_does_not_name_counts_as_not_shown(self) -> None:
+        without = []
+        for question in ("누가 order_daily_info 테이블에 써", "send_mail_now", "same_name_log 테이블에 써"):
+            counted = []
+
+            def count(*args, really=answer_uc.waiting):
+                counted.append((args[3], really(*args)))
+                return counted[-1][1]
+            with self.subTest(question=question), mock.patch.object(answer_uc, "waiting", count):
+                text = self.do(answer, question)
+                self.assertIn("## 1a.", text)
+                shown = {key.removeprefix("node:") for key in counted[0][0] if key.startswith("node:")}
+                rows = text[:text.index("## 3. ")] + (text[text.index("## 6. "):] if "## 6. " in text else "")  # 3 names the ends of other relations
+                self.assertEqual(shown, {i for i in re.findall(r"`([^`\n]+)`", rows) if i.startswith(("fn.", "tbl.", "mod."))})
+                if more := counted[0][1]:
+                    self.assertIn(f"{more.cut}개는 여기 없습니다", text)
+                else:
+                    without.append(question)
+                    self.assertNotIn("개는 여기 없습니다", text)
+        self.assertEqual(without, ["send_mail_now"])  # two rows hold it: too few for the line
+
+    def test_a_question_without_a_name_has_no_relations_part(self) -> None:
+        for command in (answer, query):
+            out = self.said(command, "누가 테이블에 써?")
+            self.assertNotIn("1a.", out)
+            self.assertNotIn("[relations]", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

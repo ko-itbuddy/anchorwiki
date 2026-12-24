@@ -42,12 +42,12 @@ class CodexProjection:
         )
 
         for rel, content in sorted(agent_src.items()):
-            if rel.startswith("skills/") and rel.endswith("/SKILL.md"):
+            if rel.startswith(("skills/", "contributor/")) and rel.endswith("/SKILL.md"):
                 skill_name = rel.split("/")[1]
                 if is_skill_ignored(skill_name, ignored):
                     continue
                 # Shared `.agents/skills/` copy serves both Codex CLI and Antigravity.
-                out[f".agents/{rel}"] = normalize_skill_frontmatter(content)
+                out[f".agents/skills/{skill_name}/SKILL.md"] = normalize_skill_frontmatter(content)
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])

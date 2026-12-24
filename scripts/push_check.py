@@ -25,6 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("push_check")  # before an import that such a Python cannot do
+
 from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
@@ -36,6 +40,7 @@ from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.peers import PUBLIC  # noqa: E402
 from kagkit.domain.publicity import Address, Commands, address_of, unseen_text  # noqa: E402
 from kagkit.ports.push_check import NotSeen  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 from scripts._wiring import add_kb_option  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
@@ -276,6 +281,7 @@ def _not_public(given: str) -> int:
     return 0
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     # Without short forms: the guard hook knows the options by their names.
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)

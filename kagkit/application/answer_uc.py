@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence
+from kagkit.application.parts_uc import waiting
+from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.stated_links_uc import stated_links
 from kagkit.application.view_uc import dates_of, drift_of, open_view, query_view, refresh_stamp
@@ -16,13 +17,14 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import WEAK, content_words
-from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet
+from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet, shown_in_text
 from kagkit.domain.filters import Filtered, Page, Where
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.addresses import rests_on
-from kagkit.domain.model import MODEL, PERSON, REFUTED
+from kagkit.domain.model import MODEL, PERSON, REFUTED, DriftStatus
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.told import span, told
@@ -50,10 +52,27 @@ class AnswerOutcome:
     result: str = FOUND
 
 
-def _filter_lines(done: Filtered) -> list[str]:
-    lines = [f"거른 조건: {done.said} ({done.matched}건이 맞음)"]
+def _missing_as(only_parts: Mapping[str, Sequence[str]]) -> Callable[[str], str]:
+    return lambda word: f"{word} (조각으로만 있음: {', '.join(only_parts[word])})" if word in only_parts else word
+
+
+def _beside_the_rows(found: QueryOutcome) -> list[str]:
+    """What a reader must know of the search and does not see in the rows."""
+    out = [f"한곳에 다 있지 않음: {'; '.join(', '.join(one['words']) + ' → ' + ', '.join(one['in']) for one in found.stands)}"] if found.stands else []
+    out += [f"{name} 은(는) 여기서 이렇게 적음: {', '.join(ways)}" for name, ways in found.spelled.items()]
+    out += [f"맞지만 자리가 없어 뺀 것: {found.no_place}건 (--limit 으로 더 보임)"] if found.no_place else []
+    out += [f"물은 이름과 똑같은 행이 더 있음: {found.called_left_out}건 (--limit 으로 더 보임)"] if found.called_left_out else []
+    return out + ([f"질문에 덜 맞아 뺀 행: {weaker}건"] if (weaker := found.left_out - found.no_place) else [])
+
+
+def _filter_lines(done: Filtered, listing: bool) -> list[str]:
+    lines = [f"거른 조건: {done.said} (행 {done.matched}건이 맞음)"]
     how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
     lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
+    if done.texts:
+        lines.append(f"조건에 맞는 행은 없지만 조건에 맞는 원문 문단이 {done.texts}개 있음 (찾을 말을 함께 적으면 보임)")
+    if done.passages:
+        lines.append(f"원문 문단 {done.passages}개는 바뀐 날짜를 몰라 가리지 못함" if listing else f"질문에 맞는 원문 문단 {done.passages}개는 이 조건으로 가릴 수 없어 뺌 (조건 없이 물으면 보임)")
     return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
 
 
@@ -80,7 +99,7 @@ def produce_answer(
     latest_sources: frozenset[str] = frozenset(),
     history: SourceHistory | None = None,
     notes: tuple[str, ...] = (),
-    about: tuple[str, ...] = (),
+    about: Callable[[], tuple[str, ...]] = tuple,  # asked when the originals have been read
     include_stale: bool = False,
     include_refuted: bool = False,
     peers: PeerGuard | None = None,
@@ -144,6 +163,8 @@ def produce_answer(
     if qres.result == NOTHING:
         hint = f"비슷한 기록어: {', '.join(qres.near)}. 이 말로 다시 물어보세요." if qres.near else "비슷한 기록어도 없습니다."
         warnings.append("조건에 맞는 기록이 없습니다." if qres.filtered else f"맞는 기록이 없습니다. {hint}")
+    elif qres.result == WEAK and any(one.passages or one.texts for one in qres.filtered) and not any(d.get("items") or d.get("chunk_hits") for d in qres.bundle.values()):
+        warnings.append("조건에 맞는 기록된 행은 없지만 원문 문단은 있습니다. 없다는 뜻이 아니니 위의 '거른 조건' 줄을 보세요.")
     elif qres.result == WEAK:
         warnings.append("질문에 충분히 맞는 기록이 없습니다. 아래 행은 질문의 일부만 맞으니 다른 이야기일 수 있습니다.")
     elif qres.result == UNDECIDED:
@@ -156,7 +177,8 @@ def produce_answer(
     if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
         warnings.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
     for rk in view.downgraded:
-        warnings.append(f"원본이 바뀌어 `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
+        seen = any(e["status"] != DriftStatus.UNCHECKED.value for e in view.stale.get(rk, ()))
+        warnings.append(f"{'원본이 바뀌어' if seen else '원본을 확인하지 못해'} `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
 
     drift_by_ev: dict[tuple[str, int], tuple[str, str]] = {}
     for (item, seq), new_cite in view.superseded.items():
@@ -167,7 +189,11 @@ def produce_answer(
             drift_by_ev[(item, int(entry["seq"]))] = (entry["status"], entry["detail"])
     for entry in result.changed:
         warnings.append(f"원본이 바뀜 ({entry['status']}): `{span(entry['id'])}` ({told(entry['locator'])})")
+    for entry in result.unchecked:
+        warnings.append(f"원본을 확인하지 못함 (could not be checked): `{span(entry['id'])}` ({told(entry['locator'])})")
     warnings.extend(told(note) for note in notes)
+    if qres.several_unread:
+        warnings.append(f"이름 하나에 정의가 여럿인지 파일 {qres.several_unread}개에서 확인하지 못했습니다. 파서 패키지(`map`)가 이 환경에 없거나, 파일이 너무 크거나 너무 깊게 겹쳐 있습니다.")
 
     stamp = load_fetch_stamp(fs, kb_dir, clock.now())
     if fetched:
@@ -212,12 +238,16 @@ def produce_answer(
         synced_at=synced_at,
         store_fingerprint=compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))[:12],
         sync_mode=sync_mode,
-        sync_fetched=fetched,
+        sync_fetched=mask_tree(fetched),
         stale=result.changed,
+        unchecked=result.unchecked,
         gone=len({e["id"] for e in result.gone}),
         leads=qres.leads,
         warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
-    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), result=qres.result, missing=tuple(qres.missing), near=tuple(qres.near), left_out=qres.left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(qres.missing)}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f)), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *((f"질문에 덜 맞아 뺀 행: {qres.left_out}건",) if qres.left_out else ()), *about))
+    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), relations=tuple(result.relations), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near), left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(qres.only_parts), qres.missing))}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip())), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *_beside_the_rows(qres), *about()))
+    if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither
+        if more := waiting(result.store, question, where, shown_in_text(packet)):
+            packet = replace(packet, parts=more.to_dict())
     return AnswerOutcome(True, 0, packet=packet, result=qres.result)

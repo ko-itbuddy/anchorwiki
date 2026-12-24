@@ -130,7 +130,7 @@ AI는 답할 때 이렇게 하라는 지침을 받습니다.
 
 메모리는 Java 쪽이 가장 많이 씁니다. 공개 예제 두 개(Spring 서버와 Angular 화면, 코드 파일 335개)의 지도를 처음 그릴 때 43.5초가 걸렸고 메모리를 약 1.7 GB까지 썼습니다. 12코어, 메모리 36 GB인 Mac에서 한 번 잰 값입니다. 바뀐 것이 없으면 다시 그리는 데 1.4초, 질문 하나에 1초쯤 걸렸습니다.
 
-새 버전은 Windows, Linux, macOS에서 자동 시험을 모두 통과해야 냅니다. 그 사이의 변경은 한 운영체제에서만 전체 시험을 돌립니다. 큰 회사 저장소에서 얼마나 걸리는지는 아직 재지 못했습니다.
+1.0.0 전의 새 버전은 macOS에서 자동 시험을 모두 통과해야 냅니다. Windows와 Linux에서도 쓰도록 만들지만, 버전마다 시험하지는 않습니다. 1.0.0부터는 세 운영체제에서 모두 통과해야 냅니다. 큰 회사 저장소에서 얼마나 걸리는지는 아직 재지 못했습니다.
 
 ## 어디까지 확인했나
 
@@ -214,6 +214,20 @@ erDiagram
 ## 기본으로 읽는 것과 다른 도구 연결하기
 
 Git 저장소의 코드, 문서, 법령·규정, 논문, 웹 페이지 저장본을 읽습니다. Figma, Confluence, Jira에서 가져오는 연결 부품도 들어 있습니다. 다른 도구를 연결하는 방법은 [자세한 설정과 규격](docs/reference.md#다른-도구-연결하기)에 있습니다.
+
+## 함께 쓰면 좋은 도구
+
+[JAO](https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration)는 요청을 보고 어느 AI 모델에 얼마나 깊이 맡길지 정하는 Claude Code 플러그인입니다. MIT 라이선스로 공개돼 있습니다. AnchorWiki는 답의 근거를 찾고, JAO는 그 일을 할 모델을 고릅니다. 맡은 일이 달라서 함께 쓸 수 있습니다. Claude Code에서 이렇게 설치합니다.
+
+```
+/plugin install jao-orchestrator --marketplace ysu7120-lab/Jev-Agent-auto-Orchestration
+```
+
+AnchorWiki는 JAO 없이도 똑같이 동작하며, JAO를 저절로 설치하지 않습니다.
+
+- **키 없이 쓸 때:** JAO는 TypeSafe에 아무것도 보내지 않습니다. Claude Code에 들어 있는 분류기를 쓰며, 권하거나 생각의 깊이를 올리기만 합니다. 회사 자료를 다룬다면 이렇게 쓰세요.
+- **TypeSafe 키를 넣을 때:** 요청 문장과 직전 요청 몇 개(각각 160자까지)가 TypeSafe 서버로 갑니다. "그렇게 해" 같은 짧은 승인에는 AI가 바로 앞에 한 답의 끝 300자도 함께 갑니다. 그 답에는 지식 베이스의 내용이 들어 있을 수 있습니다. 따로 켜는 기능은 더 많이 보냅니다. 전체 목록은 [JAO의 설명](https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration/blob/main/plugins/jao-orchestrator/README.md#privacy)에 있습니다.
+- **확인한 것:** AnchorWiki 0.4.0과 JAO 0.13.0을 키 없이 함께 켜고 `examples/shop`에 물었습니다. 같은 질문에는 JAO가 있든 없든 같은 근거가 나왔고, `kb-reader`가 쓰는 모델도 바뀌지 않았습니다. 키를 넣은 상태는 확인하지 않았습니다.
 
 ## 더 읽을 것
 

@@ -13,6 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("skill_share")  # before an import that such a Python cannot do
+
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.projection._frontmatter import (  # noqa: E402
@@ -28,6 +32,7 @@ from kagkit.application.skill_budget_uc import (  # noqa: E402
     compute_skill_budget,
     plan_skill_profile,
 )
+from scripts._output import plain_output  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
 
 
@@ -99,6 +104,7 @@ def _apply_profile(root: Path, profile: str) -> None:
         raise RuntimeError("; ".join(res.diffs))
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Measure and trim startup skill context via skillshare-compatible .skillignore profiles."

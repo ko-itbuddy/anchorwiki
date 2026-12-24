@@ -18,7 +18,7 @@ OURS = SCRIPTS.replace("\\", "/")
 PRIVATE = 'pack = "packs/code-repo"\ncodec = "sqldump-3"\n\n[kb]\nname = "wiki"\nvisibility = "private"\nnote = "a (b)"\n'
 
 
-class AgreeTest(_Folders):
+class _Both(_Folders):
     def setUp(self) -> None:
         super().setUp()
         self.enterContext(mock.patch.dict(os.environ, USERPROFILE=str(self.top / "home")))  # the home folder on Windows
@@ -40,6 +40,8 @@ class AgreeTest(_Folders):
             with self.subTest(tool=tool, line=line):
                 self.assertEqual(self.both(tool, {"command": line}), [wanted, wanted])
 
+
+class AgreeTest(_Both):
     def test_who_declares_a_kb_public(self) -> None:
         toml, kb, work = self.toml.as_posix(), self.kb.as_posix(), self.work.as_posix()  # how backslashes are read: test_guard_on_windows
         self.lines(

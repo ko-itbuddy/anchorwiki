@@ -17,7 +17,7 @@ In a command, put every id and every name in single quotes. One that itself hold
    - Decided: `{"state": "valid", "decided_on": "YYYY-MM-DD", "decided_by": "<role>"}`, with `--evidence` of the passage that states it. From minutes or a note, give the place as `{"kind": "minutes", "source": "...", "locator_json": {"doc_id": "...", "section": "<heading> > <heading below it>", "paragraph": 1}}` (`minutes` or `note`): of two decisions that contradict each other, minutes are shown first and notes last. A proposal or an opinion in the text is not a decision.
    - It decides an older one anew: record the new one, then an `edge` with `"rel": "replaces"` from the new to the old one. Leave the old row as it is. Two that contradict each other and nobody has settled: an `edge` with `"rel": "same_subject"`, and tell the user.
 4. Rebuild with `uv run scripts/build.py --kb <dir>` if needed.
-5. Verify with `uv run scripts/check.py --kb <dir>`. On a new KB `empty input` (C3, C7 to C10) and `not indexed` (C15) say what is still missing, not that this row is wrong.
+5. Verify with `uv run scripts/check.py --kb <dir>`. On a new KB `NOT YET` (C3, C6 to C10) and `not indexed` (C15) say what is still missing, not that this row is wrong.
 6. A fact that is wrong and has no right one to replace it: the `delete` skill.
 7. Hand the row to `review` before treating it as `confirmed`.
 

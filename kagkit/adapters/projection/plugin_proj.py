@@ -2,7 +2,7 @@
 
 Each program copies only the folder of the plugin, and the skills need `scripts/`, `kagkit/` and `packs/`. So the
 plugin is the top of the repository, and what the programs look for there is generated here: `skills/`, `agents/`,
-`rules/`, `hooks/hooks.json`, `hooks.json` and the manifests. `gemini-extension.json` comes from gemini_proj.py.
+`rules/`, `hooks/hooks.json`, `hooks.json` and the manifests. `claude-agents/` is for Claude Code alone: its reader names a light model. `gemini-extension.json` comes from gemini_proj.py.
 """
 
 from __future__ import annotations
@@ -16,8 +16,10 @@ from kagkit.adapters.projection._frontmatter import (
     is_skill_ignored,
     normalize_skill_frontmatter,
     parse_frontmatter,
+    parse_models_toml_text,
     parse_skillignore,
 )
+from kagkit.adapters.projection.claude_proj import agent_head
 from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, plugin_command, plugin_command_agy, plugin_command_windows
 
 REPO_URL = "https://github.com/ko-itbuddy/anchorwiki"
@@ -56,7 +58,8 @@ CLONE_ONLY = {
         (" (`kb/`, `examples/shop/kb`, `examples/town-library/kb`)", ""),
         ("Use `scripts/record.py`, `review.py`, `promote.py`, `build.py`, `migrate.py`.", "Use `anc record`, `anc review`, `anc promote`, `anc build`, `anc migrate`."),
         ("7. Edit only `agent-src/`, then run `uv run scripts/project.py` (check with `--check`).\n", ""),
-        ("8. Stay in this folder. Never `cd` into another repository: the guard hook then no longer finds itself and every later tool call is blocked. Name a KB elsewhere with `--kb <dir>` and read its files by path.\n", ""),
+        ("8. Stay in this folder. After `cd` elsewhere the guard blocks all tool calls. For a KB elsewhere use `--kb <dir>` and full paths.\n", ""),
+        ("9. To change AnchorWiki, trials too: take a task, branch from and PR into its `release/X.Y.Z`; skill `contribute`.\n", ""),
     ),
 }
 
@@ -80,9 +83,10 @@ def _skill(rel: str, text: str) -> str:
 
 # The tools that agent-src/hooks/plugin_guard.py judges; all others start nothing. A test compares the two.
 GUARDED_TOOLS = (
-    "Bash", "Edit", "Grep", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "PowerShell", "Read", "Write", "apply_patch", "edit_file", "exec_command",
-    "grep_search", "local_shell", "multi_replace_file_content", "read_file", "read_many_files", "replace", "replace_file_content", "run_command",
-    "run_shell_command", "shell", "view_file", "write_file", "write_to_file",
+    "Artifact", "Bash", "Edit", "Grep", "LSP", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "PowerShell", "Read", "SendUserFile",
+    "Write", "apply_patch", "delete_file", "edit_file", "exec_command", "grep_search", "local_shell", "manage_task", "multi_replace_file_content",
+    "notebook_edit", "notebook_execution", "read_file", "read_many_files", "replace", "replace_file_content", "run_command", "run_shell_command",
+    "search_file_content", "sed_file", "send_command_input", "shell", "view_file", "write_file", "write_to_file",
 )
 
 
@@ -123,6 +127,7 @@ class PluginProjection:
             "author": {"name": "ko-itbuddy"},
             "repository": REPO_URL,
             "license": "SEE LICENSE IN LICENSE",
+            "agents": [f"./claude-{rel}" for rel in sorted(agent_src) if rel.startswith("agents/") and rel.endswith(".md")],
         }
         out[".claude-plugin/plugin.json"] = json.dumps(claude_plugin, indent=2, ensure_ascii=False) + "\n"
 
@@ -167,6 +172,9 @@ class PluginProjection:
                 out[f"agents/{name}.md"] = (
                     f"---\nname: {name}\ndescription: {desc}\n---\n\n{AGENT_START}{body}\n"
                 )
+                sections = parse_models_toml_text(agent_src.get("models.toml", ""))
+                models = {**sections["claude"], **sections.get("claude_plugin", {})}
+                out[f"claude-{rel}"] = f"{agent_head(rel, meta, models)}{AGENT_START}{body}\n"
 
         return out
 

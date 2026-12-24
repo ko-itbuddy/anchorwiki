@@ -1,40 +1,162 @@
 # 변경 기록 (Changelog)
 
+## 0.4.2
+
+[English](#042-in-english)
+
+### 새로워진 점
+
+- **함께 쓰면 좋은 도구:** 요청마다 AI 모델을 골라 주는 플러그인 JAO를 README에 소개했습니다. 키를 넣으면 무엇이 외부로 나가는지도 적었습니다([#68](https://github.com/ko-itbuddy/anchorwiki/issues/68)).
+
+### 고친 점
+
+- **조사가 붙은 이름:** `answer.py --validate-file --against`로 답을 검사할 때, `decision.refund-days에`처럼 이름 뒤에 조사가 바로 붙으면 그 이름을 찾지 못했습니다. 그래서 아직 정하지 않은 결정을 정해진 것처럼 쓴 답이 통과했습니다. 이제 찾아냅니다([#48](https://github.com/ko-itbuddy/anchorwiki/issues/48)).
+- **플러그인의 읽기 도우미:** Claude Code에 플러그인으로 설치하면 `kb-reader`가 메인 대화와 같은 모델로 읽었습니다. 이제 저장소를 clone 했을 때처럼 가벼운 모델(Haiku)로 읽습니다. 모델을 바꾸는 방법은 [자세한 설정](docs/reference.md#에이전트별-기본-모델)에 있습니다([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
+- **아주 긴 이름:** 점이나 밑줄로 이은 조각이 1,000개가 넘는 이름을 물으면 오류로 끝났습니다. 이제 끝까지 비교하고, 없으면 없다고 답합니다. 위키에 없는 낱말을 물을 때 모든 문단의 경로를 여러 번 읽던 것도 한 번으로 줄였습니다([#55](https://github.com/ko-itbuddy/anchorwiki/issues/55)).
+- **`query.py --source`:** 고른 소스의 함수 이름이 다른 소스의 코드에 나오면 그 코드도 문단 목록에 섞였습니다. 이제 고른 소스의 문단만 나옵니다([#71](https://github.com/ko-itbuddy/anchorwiki/issues/71)).
+- **이름과 다른 낱말을 함께 물을 때:** 질문 전체에 맞는 문단이 없으면, 이름과 낱말 일부가 함께 든 문단이 둘째 줄로 밀렸습니다. 이제 질문에 더 많이 맞으면 첫 줄에 나옵니다. 이름이 한 파일에만 있어도 이름이 든 문단이 자리의 절반을 받습니다. 전에는 3개까지만 나왔습니다([#67](https://github.com/ko-itbuddy/anchorwiki/issues/67)).
+- **중괄호가 든 API 주소:** `/v1/api/orders/{orderId}`처럼 물으면 `/v1/api/orders`의 관계가 전부인 것처럼 나왔습니다. 이제 물어본 주소의 관계가 나옵니다. `:orderId`, `<orderId>`, `[orderId]`로 적어도 같은 주소로 봅니다. 물어본 주소가 없으면 더 짧은 주소의 관계를 대신 보여 주지 않습니다([#84](https://github.com/ko-itbuddy/anchorwiki/issues/84)).
+- **읽을 수 없는 폴더:** 소스 하나를 읽을 수 없어도 다른 소스로 답하고, 전에 읽은 문단은 지우지 않습니다. 윗 폴더를 열 권한이 없을 때, 폴더의 목록을 볼 수 없을 때, 디스크가 빠져 폴더가 비었을 때가 그렇습니다. `update.py`는 읽지 못한 소스의 이름을 알려 주고 종료코드 4로 끝납니다. 파일을 정말 다 지웠다면 그 폴더에 빈 파일이라도 하나 두고 `update.py`를 실행하세요. 그러면 문단도 없어집니다([#52](https://github.com/ko-itbuddy/anchorwiki/issues/52)).
+- **`ingest.py`와 `update.py`의 종료 코드:** 전에 글이 있던 소스에 이제 글이 하나도 없으면 5로 끝납니다. 전에는 글 일부를 받지 않았을 때와 똑같이 1이라 스크립트가 구별할 수 없었습니다. `ingest.py`는 전의 문단을 두고, `update.py`는 빼면서 몇 개인지 알려 줍니다. 남은 글이 없어 보여도, 읽지 못한 파일이나 아직 내려받지 않은 파일이 있으면 빼지 않습니다. 코드의 뜻은 [참고 문서](docs/reference.md#ingestpy와-updatepy의-종료-코드)에 있습니다([#65](https://github.com/ko-itbuddy/anchorwiki/issues/65)).
+- **보호 장치가 아는 도구 이름:** 덤프 파일과 키 파일을 지키는 보호 장치가 에이전트의 도구 이름을 더 많이 압니다.
+- **키 가리기:** 지식 베이스에 GitHub 토큰처럼 모양으로 알아볼 수 있는 키가 들어 있으면 이제 모든 명령의 출력에서 가립니다. 항목의 id, 소스와 지식 베이스의 이름, 묶음에 대한 답, 연결된 지식 베이스의 항목, 오류 메시지에서도 가립니다. `caller_`나 한글 바로 뒤에 붙은 키도 찾습니다. 그런 이름은 복사해서 쓰는 명령에도 넣지 않습니다.
+- **주석이 많은 `tsconfig.json`:** `tsc --init`이 만든 파일처럼 주석 처리된 옵션이 여러 줄 이어지면 `update.py`가 끝나지 않았습니다. 이제 바로 읽습니다([#86](https://github.com/ko-itbuddy/anchorwiki/issues/86)).
+- **드문 모양의 값:** 숫자가 길게 되풀이되는 값을 가릴 때 멈추던 것을 고쳤습니다.
+
+### 0.4.2 in English
+
+#### New
+
+- **A tool that goes well with it:** the README introduces JAO, a plugin that picks the AI model for each request. It also says what leaves your computer when you set a key ([#68](https://github.com/ko-itbuddy/anchorwiki/issues/68)).
+
+#### Fixed
+
+- **Names with a Korean particle:** when `answer.py --validate-file --against` checked an answer, it missed a name with a particle right behind it, as in `decision.refund-days에`. An answer that stated an open decision as settled could pass. Such names are now found ([#48](https://github.com/ko-itbuddy/anchorwiki/issues/48)).
+- **The reader in the plugin:** installed as a plugin in Claude Code, `kb-reader` read with the model of the main conversation. It now reads with the light model (Haiku), as it does in a clone. How to change the model is in [Detailed settings](docs/reference.md#에이전트별-기본-모델) (Korean) ([#80](https://github.com/ko-itbuddy/anchorwiki/issues/80)).
+- **Very long names:** a question with a name of more than 1,000 parts, joined by dots or underscores, ended in an error. The whole name is compared now, and the answer says so when it is not there. For a word that is not in the knowledge base, the paths of all passages were read several times; they are read once now ([#55](https://github.com/ko-itbuddy/anchorwiki/issues/55)).
+- **`query.py --source`:** code of another source stood in the list of passages when it named a function of the source asked for. Only passages of the source asked for are listed now ([#71](https://github.com/ko-itbuddy/anchorwiki/issues/71)).
+- **A name together with other words:** when no passage fits the whole question, a passage with the name and some of the words came second. It comes first now if it holds more of the question. Passages with the name get half of the places also when only one file has the name; before, there were at most 3 ([#67](https://github.com/ko-itbuddy/anchorwiki/issues/67)).
+- **API addresses with braces:** a question about `/v1/api/orders/{orderId}` listed the relations of `/v1/api/orders` as if they were all. The relations of the address asked for are listed now, also when it is written with `:orderId`, `<orderId>` or `[orderId]`. When that address is not there, a shorter one is no longer shown in its place ([#84](https://github.com/ko-itbuddy/anchorwiki/issues/84)).
+- **Folders that cannot be read:** when one source cannot be read, the others are still answered from and the passages read before stay. This is so when a folder above is closed, when the folder does not allow listing, and when it is empty because a disk is not connected. `update.py` names the source and ends with exit code 4. If all its files were deleted for good, put any file there, an empty one too, and run `update.py`: then the passages go ([#52](https://github.com/ko-itbuddy/anchorwiki/issues/52)).
+- **Exit codes of `ingest.py` and `update.py`:** when a source that gave text gives none any more, they end with 5. Before it was 1, the same as for a text that was refused, and a script could not tell them apart. `ingest.py` keeps the old passages; `update.py` takes them out and says how many. Even when no text seems to be left, nothing is taken out while a file could not be read or is not downloaded yet ([#65](https://github.com/ko-itbuddy/anchorwiki/issues/65)).
+- **Names of tools that the guard knows:** the guard that protects dump files and files of keys covers more tool names of the agents.
+- **Masked keys:** a key that a knowledge base holds and that is known by its form, such as a GitHub token, is now masked in the output of every command, also in ids of items, names of sources and knowledge bases, answers about groups, items of linked knowledge bases and error messages. A key right behind `caller_` or a Korean word is found too. Commands that are printed for copying leave such a name out.
+- **A `tsconfig.json` with many comments:** `update.py` did not end when several commented options followed each other, as in a file made by `tsc --init`. Such a file is read at once now ([#86](https://github.com/ko-itbuddy/anchorwiki/issues/86)).
+- **Values of an odd form:** masking no longer hangs on a value with a long row of numbers.
+
+## 0.4.1
+
+[English](#041-in-english)
+
+### 고친 점
+
+- **`#`이 길게 이어진 줄:** 주석의 구분선처럼 `#`이 수십 개 이어진 줄이 있으면 그 파일을 읽는 명령이 끝나지 않았습니다. 이제 바로 읽습니다. 비밀번호와 키는 전과 똑같이 찾아냅니다. 0.1.0부터 0.4.0까지 모든 버전에 있던 문제입니다([#75](https://github.com/ko-itbuddy/anchorwiki/issues/75)).
+
+### 0.4.1 in English
+
+#### Fixed
+
+- **Long lines of `#`:** a line with some dozens of `#`, such as a ruler in a comment, kept the command that read the file running without end. Such a file is now read at once. Passwords and keys are found exactly as before. All versions from 0.1.0 to 0.4.0 have this fault ([#75](https://github.com/ko-itbuddy/anchorwiki/issues/75)).
+
 ## 0.4.0
 
 [English](#040-in-english)
 
-아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
-
 ### 새로워진 점
 
-- **목록을 한 줄씩 인용하기:** 팩이 근거 어댑터 `doc_lines`와 나누는 방법 `list_lines`를 고르면, 목록의 항목 하나가 근거 하나가 되고 답에 줄 번호가 나옵니다. 옆줄을 고쳐도 그 줄의 근거는 그대로입니다. 지금 있는 팩과 KB는 바뀌지 않습니다.
-- **작업 일지:** 하루에 한 일, 결정, 미룬 일, 답을 기다리는 일, 교훈을 날짜별 파일에 한 줄씩 적고 `anc log index`를 실행하면, 한 줄이 KB의 행 하나가 됩니다. `anc log init`이 나만 읽을 수 있는 KB를 만들고, `anc log add`가 줄을 적고, `anc log confirm`으로 AI가 적은 줄을 사람이 확정합니다. `init`에 `y`로 답하기 전에는 아무것도 만들지 않습니다. 비공개 KB에만 쓸 수 있고, 원격 저장소가 있는 git 저장소 안에서는 멈추고 묻습니다. `anc log ask`로 기간·프로젝트·마감으로 찾고, `anc log report`로 하루나 한 주를 근거가 붙은 표로 봅니다. 읽지 못한 줄은 번호로 알려 주고 나머지는 넣습니다. AI가 적었거나 누가 적었는지 모르는 줄은 `미확인`으로 나옵니다. 쓰는 법은 [작업 일지](docs/work-log.md)에 있습니다.
-- **교훈 다시 쓰기:** `anc log lessons --files refund.py`가 지금 고칠 파일이나 낱말에 맞는 교훈을 최대 3개까지 짧게 보여 줍니다. 바로잡은 교훈이 있으면 지금 맞는 것을 먼저 보여 줍니다. `anc log repos add`로 이 컴퓨터의 저장소를 등록하면, 교훈을 적은 뒤 그 파일이 바뀌었는지도 알려 줍니다. `anc log share`는 교훈 하나를 사람이 보고 `y`라고 답한 뒤에만 다른 KB에 넣습니다.
-- **내 커밋을 일지로:** `anc log collect --write`가 등록한 저장소에서 내가 만든 커밋을 하루의 「한 일」 줄로 적습니다. 서버에는 묻지 않고, 다시 실행하거나 커밋을 고쳐도 두 번 적지 않습니다. 줄이 커밋 제목과 글자까지 같을 때만 확인된 것으로 나오고, 아니면 `미확인`과 이유가 나옵니다.
-- **더 빠른 답:** 질문에 더 빨리 답합니다. 한 저장소의 폴더 여러 개를 읽을 때 저장소의 설정을 한 번만 확인하고, git을 덜 실행합니다. 예제 상점에서는 질문 하나에 git을 54번 실행하던 것이 25번으로 줄었습니다. 안전 확인은 하나도 빼지 않았고, 답은 전과 같습니다.
+- **나눠 읽기:** 질문에 맞는 문단이나 적어 둔 사실이 많으면 잘라 내지 않고 조각으로 나눠 모두 읽습니다. `answer.py --in-parts`가 조각을 만들고, `ask` 스킬이 조각마다 `kb-reader`에 맡깁니다. 답에는 조각 몇 개 중 몇 개를 읽었는지 나옵니다. 질문의 낱말이 하나도 없는 것은 읽지 않습니다. 방법은 [참고 문서](docs/reference.md#많은-문단을-나눠-읽기)에 있습니다.
+- **호출로 묶기:** `kb.toml`에 `grouper = "by-calls"`를 적으면 서로 많이 부르는 함수끼리 묶습니다. Java와 Python 코드에서 됩니다. 적지 않으면 지금처럼 묶지 않습니다. 방법은 [묶음 문서](docs/grouper.md)에 있습니다. [@ysu7120-lab](https://github.com/ysu7120-lab) 님이 만들었습니다([#69](https://github.com/ko-itbuddy/anchorwiki/pull/69)).
 
 ### 고친 점
 
-- **없는 폴더를 확인했다고 하지 않기:** 소스의 폴더가 없으면 답이 이제 그 소스를 방금 확인했다고 하지 않습니다. 읽지 못했다는 것과 마지막으로 읽은 때를 알려 줍니다.
-- **열 수 없는 폴더:** 이 컴퓨터에서 소스의 폴더를 열 권한이 없으면, 오류 메시지에 어느 소스인지 나옵니다. 이때 종료 코드는 1이 아니라 4입니다.
+- **빠짐없는 관계:** 질문에 테이블이나 함수의 정확한 이름이 있으면, 그 이름과 바로 이어진 관계를 하나도 빼지 않고 보여 줍니다. `누가 써`, `누가 읽어`, `누가 불러`처럼 물으면 그 종류만, 이름만 적으면 모든 종류를 보여 줍니다. 관계마다 이름과 위치를 한 줄에 적고 `30개 중 30개`처럼 수를 알려 줍니다. 위키에 언제 적었는지도 나오고, 모두 같은 날이면 목록 위에 한 번만 적습니다. 원본이 바뀌었거나, 확인하지 못했거나, 검토에서 틀렸다고 한 관계는 목록에 넣지 않고 몇 개인지 적습니다. 전에는 `answer.py`가 200개, `query.py`가 20개쯤에서 잘랐습니다.
+- **낱말만 겹치는 행:** 정확한 이름으로 물으면, 질문의 낱말만 들어 있는 행은 아래에 따로 나옵니다. 그 행들의 관계는 적지 않아서 답이 짧아집니다.
+- **같은 이름이 여럿일 때:** 이름이 같은 항목을 모두 한 줄씩 보여 줍니다. 관계 목록은 앞의 10개만 펼치고, 하나만 골라 묻는 명령을 알려 줍니다.
+- **평소에 쓰는 낱말이 이름일 때:** `order 테이블에 누가 써?`처럼 이름 옆에 종류를 적으면 그 테이블부터 찾습니다.
+- **JSON의 새 항목 `relations`:** 위의 목록이 모두 들어 있습니다. `facts`와 `edges`는 전과 같습니다.
+
+### 0.4.0의 알려진 한계
+
+- **이름이 같은 함수:** 매개변수만 다른 Java 메서드를 하나씩 나누는 일은 이 버전에 없습니다. 0.5.0으로 옮겼습니다([#38](https://github.com/ko-itbuddy/anchorwiki/issues/38)).
 
 ### 0.4.0 in English
 
-This version is not released yet. Changes are written here as they are merged.
-
 #### New
 
-- **Cite a list line by line:** when a pack chooses the evidence adapter `doc_lines` and the strategy `list_lines`, each item of a list is a piece of evidence of its own, cited with its line number. Editing a neighbouring line leaves it as it is. Existing packs and knowledge bases do not change.
-- **Work log:** write what was done, decided, put off, asked and learned as single lines in one file per day, and `anc log index` turns each line into one row. `anc log init` makes a knowledge base that only you can read, `anc log add` writes lines, and with `anc log confirm` a person confirms what an AI wrote. Nothing is made before you say yes to `init`. It works only in a private knowledge base, and inside a git repository with a remote it stops and asks. `anc log ask` finds lines by period, project and due date, and `anc log report` shows a day or a week as a table with evidence. Lines it cannot read are named by number and the others go in. A line written by an AI, or by nobody named, is shown as unconfirmed. See [work log](docs/work-log.md) (Korean).
-- **Use a lesson again:** `anc log lessons --files refund.py` shows at most three lessons that fit the files or words of the work at hand, in few lines. When a lesson was corrected, the one that holds now comes first. After `anc log repos add` has named a clone on this computer, it also says when those files changed since the lesson was learned. `anc log share` puts one lesson into another knowledge base, only after a person has seen the exact line and said yes.
-- **Own commits in the work log:** `anc log collect --write` writes your own commits from the clones you named as lines of what was done. It asks no server, and neither a second run nor an amended commit gives a second line. A line counts as checked only when it says the subject of its commit word for word; otherwise it is shown as unconfirmed, with the reason.
-- **Faster answers:** questions are answered faster. When several folders of one repository are read, its settings are examined once for all of them, and git is started less often: 25 times instead of 54 for one question to the example shop. No safety check was left out, and the answers are the same.
+- **Reading in parts:** when many passages or written facts fit a question, they are cut into parts and all of them are read. `answer.py --in-parts` makes the parts, and the skill `ask` gives each one to a `kb-reader`. The answer says how many of the parts were read. What holds no word of the question is not read. See the [reference](docs/reference.md#많은-문단을-나눠-읽기) (Korean).
+- **Groups by calls:** `grouper = "by-calls"` in `kb.toml` puts functions that call each other much into one group. It works for Java and Python code. Without that line nothing is grouped, as before. See [groups](docs/grouper.md) (Korean). Made by [@ysu7120-lab](https://github.com/ysu7120-lab) ([#69](https://github.com/ko-itbuddy/anchorwiki/pull/69)).
 
 #### Fixed
 
-- **A folder that is away is not called checked:** when the folder of a source is away, an answer no longer calls it checked just now. It says that the source could not be read and when it was last read.
-- **A folder that cannot be opened:** when this computer does not allow opening the folder of a source, the message names the source. The exit code is then 4 instead of 1.
+- **Relations without a gap:** When a question has the exact name of a table or function, every direct relation of it is shown. "Who writes", "who reads" and "who calls" show that kind only; the name alone shows every kind. Each relation is on one line with its name and place, with a count such as "30 of 30". The date of recording is given too, once above the list when it is the same for all. Relations whose original has changed or could not be checked, or that a review refuted, are not in the list, and their number is given. Before, `answer.py` stopped at 200 and `query.py` at about 20.
+- **Rows that only share words:** When you ask with an exact name, rows that only have words of the question stand below in a part of their own. Their relations are not listed, so the answer is shorter.
+- **Several things of one name:** All of them are named, one on a line. The lists of the first 10 are written out, with the command that asks for just one.
+- **An everyday word as a name:** With the type beside it, as in "who writes the order table?", the search starts from that table.
+- **New field `relations` in JSON:** It holds the whole list. `facts` and `edges` are as before.
+
+Known limits of 0.4.0:
+
+- **Functions of the same name:** this version does not yet tell Java methods apart that differ only in their parameters. That has moved to 0.5.0 ([#38](https://github.com/ko-itbuddy/anchorwiki/issues/38)).
+
+## 0.3.1
+
+[English](#031-in-english)
+
+### 새로워진 점
+
+- **git을 덜 실행하는 답:** 원본이 git 저장소에 있으면 질문 하나에 git을 실행하는 횟수가 대개 줄었습니다. 한 저장소의 폴더 여러 개를 읽을 때 저장소의 설정을 한 번만 확인합니다. 안전 확인은 하나도 빼지 않았고, 답은 전과 같습니다.
+
+### 고친 점
+
+- **조건을 붙인 검색:** `--source`나 `--updated-since` 같은 조건이 이제 문서의 원문 문단도 찾습니다. 행이 하나도 없는 지식 베이스에서도 됩니다. 조건으로 가릴 수 없는 문단이 있으면 결과는 `nothing`이 아니라 `weak`이고, 그런 문단이 몇 개인지 나옵니다.
+- **정확한 이름:** `AB-12`나 `Node.js` 같은 이름, 짧은 번호, 붙여 쓴 한국어 낱말은 그 부분들이 나란히 있을 때만 찾은 것으로 칩니다. 부분들이 여기저기 흩어져 있을 뿐이면 그 이름이 없다고 알려 줍니다. 질문과 다르게 적혀 있으면 어떻게 적혀 있는지도 나옵니다. `환불/취소`처럼 빗금으로 이은 두 낱말은 두 낱말로 찾습니다.
+- **이름이 똑같은 행:** 질문에 `order_daily_info`나 `shop.order_daily_info`처럼 테이블이나 함수의 정확한 이름이 있으면, 이제 그 행이 이어진 항목과 함께 맨 앞에 나옵니다. 전에는 같은 낱말이 든 다른 행이 수백 개 있으면 아무 말 없이 빠질 수 있었습니다. 그 이름이 없는 행은 아래에 나오고 약하다는 표시가 붙습니다. `order`처럼 평소에 쓰는 낱말이 이름이면, 질문이 그 이름뿐일 때만 맨 앞에 나옵니다. 이름이 같은 행이 자리보다 많거나 관계를 다 보여 주지 못하면, 몇 건이 빠졌는지 알려 줍니다. `answer.py`의 JSON에는 빠진 관계의 수를 적는 새 항목 `edges_left_out`이 생겼습니다.
+- **문서의 순서:** 한 파일이 답을 다 차지하지 않습니다. 다른 파일이 자리를 얻을 때까지 한 파일은 세 자리까지만 쓰고, 그 파일에 맞는 것이 몇 개 더 있는지 알려 줍니다. 질문의 낱말이 한곳에 다 있지 않으면 어느 낱말이 어디에 있는지 나옵니다.
+- **없는 폴더:** 드라이브를 빼거나 폴더를 옮겨서 한 소스의 폴더가 없어도, 다른 소스에 대한 답이 나옵니다. 전에는 답 전체가 오류로 끝날 수 있었습니다. 답은 읽지 못한 소스와 마지막으로 읽은 때를 알려 주고, 그 소스의 기록을 사라진 것으로 세지 않고 확인하지 못한 것으로 보여 줍니다.
+- **확인하지 못한 원본:** 원본을 열 수 없었을 뿐인데 답이 "원본이 바뀌었습니다"라고 하던 것을 고쳤습니다. 이제 바뀐 것과 확인하지 못한 것을 따로 세고, 확인하지 못한 이유를 알려 줍니다. `answer.py`의 JSON에서 `stale`에는 바뀐 것만 들어가고, 확인하지 못한 것은 새 항목 `unchecked`에 들어갑니다. `check.py`는 폴더가 없는 소스가 있으면 비교하지 못한 근거와 문단의 수를 `WARN` 줄로 알려 주고, 종료 코드는 전과 같습니다. 코드 소스의 폴더가 없을 때 `check.py`가 파이썬 오류로 끝나던 것도 고쳤습니다. `sync.py once`는 그런 소스를 알리지 않았는데, 이제 같은 줄을 stderr에 내고 새 항목 `not_checked`에 적습니다. 파일을 읽을 수는 있지만 목록을 볼 수 없는 폴더를 `not read`라고 하던 것도 고쳤습니다.
+- **열 수 없는 폴더:** git 저장소가 아닌 폴더에 읽을 권한이 전혀 없어도 다른 소스에 대한 답이 나옵니다. 답은 어느 소스에 권한이 없는지 알려 주고, `fetch.py`와 `check.py`는 실패로 끝납니다. 권한이 일부만 있으면 git 저장소인지 알 수 없어서 답을 멈추고 어느 소스인지 알려 줍니다. 이때 종료 코드는 1이 아니라 4입니다.
+- **아직 할 것이 없는 검사:** 문서만 넣은 지식 베이스처럼 볼 것이 처음부터 없던 검사는 `check.py`에서 이제 `NOT YET`으로 나오고, 종료 코드는 0입니다. 전에 있던 내용이 사라졌다면 전처럼 실패합니다.
+- **글이 없는 폴더:** 새로 등록한 폴더에 글이 없으면 `ingest.py`가 그 이름을 알려 주고 정상으로 끝납니다. 전에 글을 읽어 온 소스에서 이제 아무것도 나오지 않으면, 다른 소스를 저장한 뒤 실패로 알려 줍니다. 전에는 다른 소스에 글이 있으면 알리지 않고 지나갔습니다.
+- **소스 안의 닫힌 폴더:** 소스 안에 열 권한이 없는 폴더가 있으면 `ingest.py`와 `update.py`가 그 안의 문서를 지워진 것으로 보고 문단을 빼던 것을 고쳤습니다. 이제 전에 읽은 문단은 그대로 두고, 나머지를 저장한 뒤 어느 폴더인지 알리고 실패로 끝납니다.
+- **폴더가 없을 때의 새로고침:** 소스의 폴더가 잠시 없을 때 `refresh.py`가 확인된 사실을 미확인으로 낮춰 저장하던 것을 고쳤습니다. 이제 그대로 둡니다.
+- **git이 없는 컴퓨터:** git 저장소가 아닌 폴더의 원본이 바뀌었을 때, git이 없으면 답이 오류로 멈추던 것을 고쳤습니다. 이제 바뀐 내용을 그대로 보여 줍니다. 저장소 안의 원본은 git 없이 읽지 않고, git이 없다고 알려 줍니다.
+- **방금 읽은 원본:** 첫 답이 방금 읽은 원본을 `last checked never`라고 하던 것을 고쳤습니다.
+- **원본에서 지운 글:** 원본에서 지운 글이 이 컴퓨터의 캐시 폴더에 다음 답을 할 때까지, 또는 더 오래 남던 것을 고쳤습니다. 이제 `ingest.py`, `build.py`, `update.py`, `sync.py`가 바뀐 것이 있으면 보관해 둔 답과 발췌를 지우고, 그 뒤의 답도 원본에 없는 글은 캐시에 두지 않습니다. 옛 버전이 남긴 것은 첫 빌드 때 지워집니다. 다만 git의 기록에는 옛 글이 그대로 있고, 옛 커밋을 근거로 적은 행이 있으면 답이 그 글을 거기서 읽어 보여 줍니다. `map.py`가 보관하는 주소와 경로는 다음 `map.py`가 바꿉니다. 비밀번호였다면 꼭 바꾸세요.
+
+### 0.3.1의 알려진 한계
+
+- **저장소를 많이 연결할 때:** 질문할 때마다 연결된 git 저장소마다 한 번씩 새 커밋이 있는지 묻습니다. 저장소가 N개면 질문 하나에 N번 묻고, 여러 세션이 동시에 물으면 그만큼 늘어납니다. 서버가 요청이 너무 많다고 거절해도(429) 기다렸다가 다시 묻는 기능은 아직 없으니, 저장소를 많이 연결할 때는 주의하세요. 0.3.0도 같습니다.
+- **이름이 같은 함수:** 한 파일에 이름이 같은 함수나 메서드가 여럿이면 하나로 저장하고, 부르는 곳도 한데 모아 보여 줍니다. 매개변수만 다른 Java 메서드가 그렇습니다. 0.3.1부터는 정의가 몇 개이고 몇 번째 줄에 있는지 답에 함께 나옵니다. 0.3.0은 이런 말 없이 섞어서 보여 줍니다. 아주 크거나 너무 깊게 겹친 파일은 살피지 않고, 확인하지 못한 파일로 셉니다. 하나씩 나누는 일은 0.5.0에서 합니다.
+- **언어 서버 없이 그린 지도:** 언어 서버를 쓰지 않으면, 부르는 대상을 적지 않은 호출(`send("x")`)을 같은 클래스의 메서드에 연결합니다. 부모 클래스에 있는 이름이 같은 메서드를 부른 것이어도 그렇게 연결할 수 있습니다. 0.3.0도 같습니다.
+
+### 0.3.1 in English
+
+#### New
+
+- **Fewer git starts for an answer:** when the originals are in a git repository, a question usually starts git fewer times. When several folders of one repository are read, its settings are examined once for all of them. No safety check was left out, and the answers are the same.
+
+#### Fixed
+
+- **Search with a filter:** a filter such as `--source` or `--updated-since` now finds passages of documents too, also in a knowledge base without rows. While there are passages that a filter cannot judge, the result is `weak` with their number, and not `nothing`.
+- **Exact names:** a name such as `AB-12` or `Node.js`, a short key or a Korean word written together counts as found only where its parts stand side by side. When they only stand here and there, the answer says that the name is not in this knowledge base. When the name is written in another way than in the question, the answer shows how. Two words joined by a slash, such as `refund/cancel`, are searched as two words.
+- **The row with the very name:** when a question names a table or a function by its exact name, such as `order_daily_info` or `shop.order_daily_info`, that row now comes first, with what is linked to it. Before, it could be missing without a word when hundreds of other rows had the same words in them. Rows without the name stand below it and are marked as weak. A name that is an everyday word, such as `order`, comes first only when it is the whole question. When more rows have the name than there is room for, or not all relations are shown, the answer says how many are left out. In the JSON of `answer.py`, that number of relations is the new field `edges_left_out`.
+- **Order of documents:** one file no longer fills the whole answer. It takes three places until other files had theirs, and the answer says how many more of it fit. When no place holds all words of the question, the answer says which words stand where.
+- **A folder that is away:** when the folder of one source is missing, because a drive is not connected or the folder was moved, questions about the other sources are answered. Before, the whole answer could end with an error. The answer names the source that could not be read and when it was last read, and shows its facts as not checked, not as gone.
+- **Not checked is not changed:** when an original could not be opened, the answer said that it had changed. Now `the original has changed` and `could not be checked` are counted apart, and the second one gives the reason. In the JSON of `answer.py`, `stale` holds only what has changed, and what could not be checked is in the new field `unchecked`. `check.py` prints a `WARN` line for a source whose folder is missing, with the number of facts and passages that were not compared. The exit code is the same as before, and a missing folder of a code source no longer ends `check.py` with a Python error. `sync.py once` prints the same line on stderr and has the new field `not_checked`; before, it said nothing of such a source. A folder whose files can be read but not listed is no longer called `not read`.
+- **A folder that cannot be opened:** when this user may not read a folder at all, questions about the other sources are answered. The answer names the source and says that the permission is missing, and `fetch.py` and `check.py` fail. When only a part is allowed, nobody can say whether it is a git repository, so the answer stops and names the source. The exit code is then 4 instead of 1.
+- **Checks with nothing to look at so far:** a check that never had anything to look at, as in a knowledge base of documents only, is now shown by `check.py` as `NOT YET`, and the exit code is 0. When something that was there is gone, it fails as before.
+- **A folder without text:** when a newly added folder holds no text, `ingest.py` names it and ends without an error. When a source gave text before and gives none now, that is a failure, after the other sources are stored. Before, it passed without a word when other sources had text.
+- **A closed folder inside a source:** when a source had a folder in it that you may not open, `ingest.py` and `update.py` took its documents for deleted and dropped their passages. Now what was read before stays, the rest is stored, and the command names the folder and ends with a failure.
+- **Refresh while a folder is away:** when the folder of a source was away for a while, `refresh.py` stored its confirmed facts as unconfirmed. Now they stay as they are.
+- **A computer without git:** when an original in a folder that is no git repository had changed and git was missing, an answer broke off with an error. It now shows the change. Originals in a repository are not read without git, and the message says that git is missing.
+- **Originals that were just read:** the first answer no longer says `last checked never` about originals that it has just read.
+- **Text that was taken out of an original:** it stayed in the cache folder of this computer until the next answer, or longer. When something has changed, `ingest.py`, `build.py`, `update.py` and `sync.py` now clear the kept answers and excerpts, and later answers keep no text there that its original does not hold any more. What older versions left goes with the first build. The history of git still holds the old text, and an answer reads it there and shows it while a row cites the old commit. Addresses and paths that `map.py` keeps are replaced by the next `map.py`. If it was a password, change it.
+
+Known limits of 0.3.1:
+
+- **Many repositories:** every question asks each connected git repository once for new commits, so N repositories mean N asks for one question, and several sessions at once multiply that. AnchorWiki does not yet wait when a server refuses because of too many requests (429), so take care before you connect many repositories. This holds for 0.3.0 too.
+- **Functions of the same name:** when a file has several functions or methods of one name, they are stored as one item and their callers are listed together. Java methods that differ only in their parameters are such a case. From 0.3.1 on the answer says how many definitions there are and on which lines. 0.3.0 mixes them without a word. A file that is very large or too deeply nested is not looked at and is counted as not checked. Telling them apart comes in 0.5.0.
+- **Maps drawn without a language server:** a call that names no object (`send("x")`) is joined to the method of its own class, even when a method of the same name in a parent class was meant. This holds for 0.3.0 too.
 
 ## 0.3.0
 

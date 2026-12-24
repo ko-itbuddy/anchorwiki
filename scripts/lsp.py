@@ -19,7 +19,6 @@ import json
 import sys
 import tempfile
 import time
-import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
 from pathlib import Path
@@ -28,9 +27,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("lsp")  # before an import that such a Python cannot do
+
+import tomllib  # noqa: E402
+
 from kagkit.adapters.lsp.catalog import Pinned, find, load_catalog, missing_programs  # noqa: E402
 from kagkit.adapters.lsp.installer import Installer  # noqa: E402
 from kagkit.adapters.lsp.probe import check  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 from kagkit.ports.lsp import ServerFailed  # noqa: E402
 
 
@@ -174,6 +180,7 @@ def _doctor(servers: list[Pinned], installer: Installer) -> int:
     return code
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="anc", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

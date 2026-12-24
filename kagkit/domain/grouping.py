@@ -127,16 +127,19 @@ def hand_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any]) -> 
 
 
 def grouping_input(rows: Rows, pack: Pack) -> tuple[list[GroupNode], list[GroupEdge]]:
-    """Nodes that a group may hold and the relations between them, checked by a tool or a review: no guess moves a group."""
+    """Nodes that a group may hold and the relations between them, checked by a tool or a review: no guess moves a group.
+
+    A checked relation brings its ends in, whatever their own grade is: `extract.py` stores the functions of Python as
+    unconfirmed before a map finds the calls between them. The rows keep their grade.
+    """
     rel, sure = pack.rels.get(GROUPS), (TOOL_CHECKED, "confirmed")
     sound = without_refuted(rows)
-    nodes = sorted(
-        GroupNode(str(n["id"]), str(n["type"]), str(n["label"]))
-        for n in sound.table("node") if rel is not None and n["type"] in rel.dst and n["confidence"] in sure)
-    known = {n.id for n in nodes}
+    may = {str(n["id"]): n for n in sound.table("node") if rel is not None and n["type"] in rel.dst}
     edges = sorted(
         GroupEdge(str(e["src"]), str(e["rel"]), str(e["dst"]))
-        for e in sound.table("edge") if e["confidence"] in sure and e["src"] in known and e["dst"] in known)
+        for e in sound.table("edge") if e["confidence"] in sure and e["src"] in may and e["dst"] in may)
+    ends = {end for e in edges for end in (e.src, e.dst)}
+    nodes = sorted(GroupNode(i, str(n["type"]), str(n["label"])) for i, n in may.items() if n["confidence"] in sure or i in ends)
     return nodes, edges
 
 

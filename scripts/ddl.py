@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Mapping
 from collections import Counter
@@ -44,6 +45,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("ddl")  # before an import that such a Python cannot do
 
 from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
 from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402
@@ -263,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
         head, *settings = item.split(",")
         name, _, folder = head.partition("=")
         pairs = dict(s.partition("=")[::2] for s in settings)
-        if not name or not folder or not Path(folder).is_dir():
+        if not name or not folder or not os.path.isdir(folder):
             parser.error(f"--source needs NAME=DIR with an existing directory: {item}")
         if set(pairs) - {"group", "schema", "dialect"} or not all(pairs.values()):
             parser.error(f"--source takes only group=<name>, schema=<name> and dialect=<name>: {item}")

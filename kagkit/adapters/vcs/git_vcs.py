@@ -6,14 +6,16 @@ import io
 import re
 import subprocess
 from collections.abc import Callable, Iterator
+from os.path import isdir, isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 from typing import IO
 
+from kagkit.adapters.fs import is_closed, within_reach
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
 from kagkit.adapters.vcs.trust import shown
-from kagkit.domain.model import Source, unsafe_relpath
+from kagkit.domain.model import Source, SourceUnreachableError, unsafe_relpath
 from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
 
 
@@ -80,6 +82,11 @@ def _raw_changes(out: IO[bytes]) -> Iterator[tuple[str, str, bytes]]:
                 blob = item.split()[3].decode("ascii")
 
 
+def _asked_of(sha: str, full: str) -> tuple[list[str], list[str], list[str]]:
+    """What `show`, `blob_sha` and `exists` ask git about one file of a commit."""
+    return ["cat-file", "blob", f"{sha}:{full}"], ["rev-parse", f"{sha}:{full}"], ["ls-tree", "--name-only", sha, "--", full]
+
+
 class GitVersionControl:
     name = "git"
 
@@ -128,11 +135,19 @@ class GitVersionControl:
 
     def _locate(self, src: Source) -> tuple[Path, str]:
         loc = Path(src.location).resolve()
-        search_dir = loc if loc.is_dir() else loc.parent
-        if known := repository_at(search_dir):
+        search_dir = loc if isdir(loc) else loc.parent
+        if is_closed(loc) or not within_reach(search_dir):
+            raise RuntimeError(f"not a git repository: {src.location} (it is not on this computer, or closed to this user)")
+        try:
+            known = repository_at(search_dir)
+            cp = None if known else self._run(search_dir, ["rev-parse", "--show-toplevel"])
+        except FileNotFoundError as exc:  # git itself is not here
+            if any((d / ".git").exists() for d in (search_dir, *search_dir.parents)):
+                raise SourceUnreachableError(f"source {src.name!r}: {exc}, and its folder lies in a repository") from exc
+            raise RuntimeError(f"not a git repository: {src.location} ({exc})") from exc
+        if known:
             repo_root = known.top.resolve()
         else:
-            cp = self._run(search_dir, ["rev-parse", "--show-toplevel"])
             if cp.returncode != 0:
                 raise RuntimeError(f"not a git repository: {src.location} ({cp.stderr.strip()})")
             repo_root = Path(cp.stdout.strip()).resolve()
@@ -241,7 +256,7 @@ class GitVersionControl:
     def tracked(self, folder: str) -> bool:
         """Whether git keeps any file of this folder. False outside a repository."""
         place = Path(folder)
-        return place.is_dir() and bool(self._run(place, ["ls-files", "-z", "--", "."]).stdout)
+        return isdir(place) and bool(self._run(place, ["ls-files", "-z", "--", "."]).stdout)
 
     def head(self, src: Source, branch: str | None = None) -> str:
         repo_root, _ = self._repo_and_prefix(src)
@@ -409,6 +424,14 @@ class GitVersionControl:
             return False
         return self._run(repo_root, ["cat-file", "-e", f"{commit}^{{commit}}"]).returncode == 0
 
+    def has_any_commit(self, src: Source) -> bool:
+        """False in a new repository. RuntimeError when git cannot say."""
+        repo_root, _ = self._repo_and_prefix(src)
+        cp = self._run(repo_root, ["rev-parse", "--quiet", "HEAD"])
+        if cp.returncode not in (0, 1):
+            raise RuntimeError(f"git cannot tell the latest commit: {cp.stderr.strip()}")
+        return cp.returncode == 0
+
     def is_shallow(self, src: Source) -> bool:
         repo_root, _ = self._repo_and_prefix(src)
         return self._read(repo_root, ["rev-parse", "--is-shallow-repository"]).strip() != "false"
@@ -447,7 +470,7 @@ class GitVersionControl:
             repo_root, prefix = self._repo_and_prefix(src)
         except RuntimeError:
             return []
-        paths = (prefix,) if Path(src.location).is_file() else self._readings(prefix, rel_path)
+        paths = (prefix,) if isfile(src.location) else self._readings(prefix, rel_path)
         log = self._run(repo_root, ["log", "-n30", "--format=%H", "--", *filter(None, paths)])
         shown = (
             self._run(repo_root, ["cat-file", "blob", f"{sha}:{paths[0] if len(paths) == 1 else self._path_at(src, sha, rel_path)}"])
@@ -501,9 +524,15 @@ class GitVersionControl:
         try:
             repo_root, _ = self._repo_and_prefix(src)
             places = [(sha, self._path_at(src, sha, path)) for sha, paths in files.items() for path in sorted(set(paths))]
-            places = [(sha, full) for sha, full in places if "\n" not in full and "\n" not in sha]
+            places = [
+                (sha, full) for sha, full in places
+                if "\n" not in full and "\n" not in sha
+                and not all(git_facts.known(("answer", str(repo_root), *args)) for args in _asked_of(sha, full))
+            ]
+            if not places:
+                return  # this command has read them all
             asked = "".join(f"{sha}:{full}\n" for sha, full in places).encode("utf-8", "surrogateescape")
-            named = self._bytes(repo_root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], asked) if places else b""
+            named = self._bytes(repo_root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], asked)
             blobs = {}
             for place, line in zip(places, named.split(b"\n"), strict=False):
                 kind, _, blob = line.partition(b" ")
@@ -515,11 +544,7 @@ class GitVersionControl:
         # As `_spawn` decodes it: UTF-8, every line end as "\n".
         texts = {b: io.TextIOWrapper(io.BytesIO(c), encoding="utf-8", errors="replace").read() for b, c in contents.items()}
         for (sha, full), blob in blobs.items():
-            for args, out in (
-                (["cat-file", "blob", f"{sha}:{full}"], texts[blob]),
-                (["rev-parse", f"{sha}:{full}"], f"{blob.decode('ascii')}\n"),
-                (["ls-tree", "--name-only", sha, "--", full], f"{full}\n"),
-            ):
+            for args, out in zip(_asked_of(sha, full), (texts[blob], f"{blob.decode('ascii')}\n", f"{full}\n"), strict=True):
                 git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
 
     def entries(self, src: Source, sha: str) -> dict[str, str]:

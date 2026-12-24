@@ -11,6 +11,8 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.application.same_name_uc import SEVERAL, names_with_several
+from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.stated_links_uc import stated_links
@@ -63,13 +65,16 @@ from kagkit.domain.filters import (
     parse_condition,
     settled,
 )
-from kagkit.domain.passages import beside_rows, best_first, one_for_each_heading
+from kagkit.domain.names import Name, cuts, either_or, exact_names, is_called, joined_to, rest_of, together, words_with
+from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread, two_sides
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
+from kagkit.domain.relations import beside_its_type
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.record_date import RecordDate, describe_record
-from kagkit.domain.source_date import CHANGED, SourceDate, describe
+from kagkit.domain.row_time import as_text
+from kagkit.domain.source_date import CHANGED, IN_FORCE, SourceDate, describe
 from kagkit.domain.told import NEXT_IN_JSON, in_text, inert, option_in_text, quotation, told
 from kagkit.ports.protocols import (
     Clock,
@@ -81,6 +86,7 @@ from kagkit.ports.protocols import (
 )
 
 
+AT_FIRST = 1000  # of how many passages, best first, the dates are asked for before those of all others
 FOUND, NOTHING, UNDECIDED = "found", "nothing", "undecided"
 
 
@@ -98,10 +104,20 @@ class QueryOutcome:
     missing: list[str] = field(default_factory=list)  # words of the question that can be a name and are nowhere in this KB
     widened: list[str] = field(default_factory=list)  # which words were searched as which others
     near: list[str] = field(default_factory=list)  # known words to ask with, when nothing matched
-    left_out: int = 0  # matches that hold too little of the question
+    left_out: int = 0  # matches that are not shown
+    no_place: int = 0  # those of them that hold enough of the question
+    called_left_out: int = 0  # rows of the very name asked for, beyond the limit
+    edges_left_out: int = 0
+    called: dict[str, str] = field(default_factory=dict)  # row that is called just what the question names -> how it is written there
+    several: dict[str, str] = field(default_factory=dict)  # row of the answer whose name has several definitions in its file -> the sentence
+    body_at: int = 0  # the line of `rendered_text` where the rows begin
+    stands: list[dict[str, Any]] = field(default_factory=list)  # which words stand where, when no place holds them all
+    only_parts: dict[str, list[str]] = field(default_factory=dict)  # word of `missing` -> its parts, which stand here in different places
+    spelled: dict[str, list[str]] = field(default_factory=dict)  # name of the question -> how it is written here
     # Rows that only unreviewed everyday words lead to. No part of the answer: everything above is the same without them.
     leads: list[dict[str, Any]] = field(default_factory=list)
     leads_left_out: int = 0
+    several_unread: int = 0  # files where nobody could look for several definitions of a name
 
 
 def _shortest_path(
@@ -156,7 +172,7 @@ def _format_evidence_entry(
 
 
 
-def _graded(
+def graded(
     bundle: dict[str, Any], refuted: Collection[str], by_person: Collection[str], addresses: Collection[Address],
     evidence: Mapping[str, list[dict[str, Any]]],
 ) -> dict[str, Any]:
@@ -220,8 +236,12 @@ def _marks(item: Mapping[str, Any], said: set[str] | None = None) -> str:
         out += f" [not recorded: {told(', '.join(item['unknown']))}]"
     if item.get("in_answer"):
         out += " [also in the answer, beside another row]"
+    if item.get(SEVERAL):
+        out += f" [{item[SEVERAL]}]"
     if item.get("same_heading"):
         out += f" [found by its heading, like {item['same_heading']} more below it]"
+    if item.get("same_file"):
+        out += f" [{item['same_file']} more in this file]"
     if held := ", ".join(item.get("holds") or ()):
         if not item.get("weak"):
             key = str(item.get("id") or item.get("chunk_id"))
@@ -249,6 +269,13 @@ def _widened(named: list[Named], rows: Rows) -> list[str]:
         if words:
             out.append(f'"{name.words}" as {", ".join(words)}')
     return list(dict.fromkeys(out))
+
+
+def _places(ids: Collection[str], passages: Mapping[str, Mapping[str, Any]], nodes: Collection[str], scored: Mapping[str, float]) -> list[str]:
+    """The first few places of these rows and passages: documents and ids, not every paragraph."""
+    rows = sorted((i for i in ids if i in nodes), key=lambda i: (-scored.get(i, 0.0), i))
+    texts = [i for i in passages if i in ids]
+    return list(dict.fromkeys([*rows, *(document_of(passages[i]["locator_json"]) or str(passages[i]["source"]) for i in texts)]))[:3]
 
 
 class CitedEvidence(dict[str, list[dict[str, Any]]]):
@@ -388,8 +415,17 @@ def execute_query(
     same_heading: dict[str, list[str]] = {}  # passage found by its heading alone -> the others below that heading
     nowhere: list[str] = []  # words of the question that look like a name and that the KB does not have
     parts: dict[str, tuple[list[str], list[str]]] = {}  # weak row or passage -> the words of the question that it holds, and the others
+    same_file: dict[str, int] = {}  # the last shown passage of a file -> how many more of that file answer too
+    word_places: list[dict[str, Any]] = []  # which words stand where, when nothing holds the question in one place
+    only_parts: dict[str, list[str]] = {}  # word of `nowhere` -> its parts, which this KB has in different places
+    spelled: dict[str, list[str]] = {}  # name of the question -> how this KB writes it, when that is different
     linked_by: dict[str, set[str]] = {}  # passage -> the rows that brought it in
-    left_out: set[str] = set()  # matches that hold too little of the question
+    left_out: set[str] = set()  # matches that are not shown
+    called: set[str] = set()  # rows that are called just what the question names
+    called_left_out: set[str] = set()
+    called_as: dict[str, str] = {}  # each of them, the best first -> how the question writes it
+    edges_left_out = edges_of_others = 0
+    no_place: set[str] = set()  # those of them that hold enough of the question
 
     dated: dict[str, dict[str, str]] = {}
 
@@ -503,7 +539,11 @@ def execute_query(
             seen_cites.add(c)
             citations.append(c)
 
+    # Nothing is read from a folder that is away, and its facts are said to be unchecked: its age stops no question.
+    away = folders_away(fs, own_sources(rows.table("source")), kb_dir, rows.table)
+
     def _check_fresh(src_names: list[str]) -> str | None:
+        src_names = [name for name in src_names if name not in away]
         if not src_names:
             return None
         stamp = load_fetch_stamp(fs, kb_dir, clock.now())
@@ -523,6 +563,32 @@ def execute_query(
                     errors=[err],
                 )
 
+    def by_themselves(linked: list[dict[str, Any]], own: list[dict[str, Any]], asked: Where, all_of_them: bool = False) -> tuple[list[dict[str, Any]], set[str]]:
+        """(the passages that the filter leaves, best first, those whose date nobody knows).
+
+        `linked` came with a row that matches; `own` are all of the sources asked for, judged by the date of their text.
+        """
+        brought = [c for c in linked if not asked.sources or c["source"] in asked.sources]
+        known = {c["chunk_id"] for c in brought}
+        others = [c for c in own if c["chunk_id"] not in known]
+        blank: set[str] = set()
+        when: dict[Cited, SourceDate] = {}
+        first = len(others) if all_of_them else AT_FIRST
+        for n, c in enumerate(others):
+            if n in (0, first):  # two steps and no more: each asks git again for every file that it touches
+                if len(brought) >= row_budget and not all_of_them:
+                    break
+                if asked.times:
+                    step_of = (chunk_as_cited(one, src_map) for one in (others[:first] if n == 0 else others[first:]))
+                    when = date_citations(step_of, pack, src_map, evidence_adapters, clock.now(), drift or {})
+            found = when.get((c["chunk_id"], 0))
+            yes, unknown = asked.by_date(as_text(datetime.fromisoformat(found.at)) if found and found.at and found.meaning != IN_FORCE else None)
+            if yes:
+                brought.append({**c, "unknown": [name.removeprefix("@") for name in unknown]} if unknown else c)
+            elif unknown:
+                blank.add(c["chunk_id"])
+        return sorted(brought, key=lambda c: (-c["score"], c["chunk_id"]))[: None if all_of_them else row_budget], blank
+
     for step in active_plan.steps:
         op = step.op
         args = step.args
@@ -537,9 +603,12 @@ def execute_query(
                 raise FilterError(f"Seed {step.out!r}: `where` is a list of conditions, such as [\"decided_on >= 2026-12-01\"]")
             only = replace(where, conditions=(*where.conditions, *(parse_condition(str(c), pack, types or where.types, where.calendar) for c in given)))
             allowed: set[str] | None = None
+            unjudged: set[str] = set()  # passages that match the question and that the filter cannot judge
             filters: dict[str, Any] = {}
+            free = bool(only) and only.fits_passages  # the filter says something about passages too
+            of_passages = Where(sources=only.sources, passages=True)
             if only:
-                asked = only.said()
+                asked, dated_by = only.said(), only
                 if not hasattr(store, "matching"):
                     raise FilterError("the store of this KB cannot filter")
                 holds = [i for i, item in known.items() if not not_in_force(item)]
@@ -560,6 +629,10 @@ def execute_query(
                 more = len(listed) > page.limit
                 listed = listed[: page.limit]
                 done[-1] = replace(done[-1], next=listed[-1] if more else "")
+                if free and not listed:  # no rows, and perhaps text: that is not "nothing"
+                    texts = [dict(c, score=0.0) for c in chunk_by_id.values() if not only.sources or c["source"] in only.sources]
+                    fit_too, blank = by_themselves([], texts, dated_by, all_of_them=True)
+                    done[-1] = replace(done[-1], texts=len(fit_too), passages=len(blank))
                 answers.update(listed)
                 env[step.out] = {"kind": "nodes", "items": [dict(node_by_id[nid], score=0.0) for nid in listed], "chunk_hits": []}
                 continue
@@ -572,20 +645,66 @@ def execute_query(
             chunk_hits = store.search_chunks([*words.typed, *words.added], limit=row_budget, **filters)
             if allowed is not None:
                 chunk_hits = [c for c in chunk_hits if any(may(nid) for nid in chunk_to_nodes.get(c["chunk_id"], ()))]
+                own = store.search_chunks([*words.typed, *words.added], limit=-1, where=of_passages)  # no bound: the only one that fits may rank last
+                if free:
+                    chunk_hits, unjudged = by_themselves(chunk_hits, own, dated_by)
+                else:
+                    unjudged = {c["chunk_id"] for c in own} - {c["chunk_id"] for c in chunk_hits}
             named_words += words.named
             searched.append(text)
 
-            subject = content_words(text)
-            names, nameless = telling(subject), False
+            # A name in one piece is one word: what holds its parts here and there does not hold it.
+            in_one_piece = exact_names(text) if use_alignment and hasattr(store, "holding") else []
+            joined = together(rest_of(text, in_one_piece)) if use_alignment and hasattr(store, "holding") else []
+            two_ways = either_or(text) if use_alignment and hasattr(store, "holding") else []
+            lookups = [*(([n.parts], n.in_text) for n in in_one_piece), *((cuts(n.typed), n.in_text) for n in joined), *(([n.parts], n.in_text) for n in two_ways)]
+            looked_up = store.holding(lookups) if lookups else []  # all in one go: it reads the path of every passage
+            names_held = [one for one, _ in zip(looked_up, in_one_piece)]
+            joined_held, two_held = looked_up[len(in_one_piece): len(in_one_piece) + len(joined)], looked_up[len(in_one_piece) + len(joined):]
+            has_name: dict[str, dict[str, str]] = {name.typed.lower(): held for name, held in zip(in_one_piece, names_held)}
+            for typed_name, holds_it in has_name.items():  # an id is in no index, so `shop.orders` is looked up here
+                holds_it.update({nid: typed_name for nid, node in node_by_id.items() if nid not in holds_it and may(nid) and is_called(nid, str(node["label"]), typed_name)})
+            in_pieces: dict[str, tuple[str, ...]] = {}  # a Korean word written together -> its parts, when they stand here only one without the other
+            if joined:
+                as_typed = store.holders([w for n in joined for w in (n.typed, n.typed[:-1])], [])[1]
+                for name, side_by_side in zip(joined, joined_held):
+                    # The last syllable of a longer one may be an ending that is not known.
+                    if any(as_typed.get(w, (0,))[0] for w in {name.typed, name.typed[: max(4, len(name.typed) - 1)]}) or any(joined_to(name, group.words) for group in words.means):
+                        continue
+                    if side_by_side:
+                        in_one_piece, has_name[name.key] = sorted([*in_one_piece, name], key=lambda n: n.start), side_by_side
+                        continue
+                    pairs = [cut for cut in cuts(name.typed) if len(cut) == 2]
+                    has_part = store.holders(sorted({part for pair in pairs for part in pair}), [])[1]
+                    if pair := next((pair for pair in pairs if all(has_part.get(part, (0,))[0] for part in pair)), None):
+                        in_pieces[name.typed] = pair
+            lost = [n for n in in_one_piece if not has_name[n.key] and not any(joined_to(n, group.words) for group in words.means)]
+            kept: dict[str, Name] = {n.key: n for n in in_one_piece if n not in lost}
+            nowhere += [n.typed for n in lost if n.typed not in nowhere]
+            for key in kept:
+                if (ways_of := sorted(set(has_name[key].values()))) and key not in {w.lower() for w in ways_of}:
+                    spelled[kept[key].typed] = ways_of[:3]
+            pairs_as_typed = [(n, set(held)) for n, held in zip(two_ways, two_held) if held]
+            if not only or free and not only.times:  # by a path alone, or behind the limit of the search
+                there = {c["chunk_id"] for c in chunk_hits}
+                named_here = dict.fromkeys(i for of_one in (*(has_name[key] for key in kept), *(ids for _, ids in pairs_as_typed)) for i in sorted(of_one))
+                brought = store.chunks([i for i in named_here if i in chunk_by_id and i not in there]) if named_here else []
+                chunk_hits += [c for c in brought if not only.sources or c["source"] in only.sources][:row_budget]
+
+            subject = words_with(text, list(kept.values())) if kept else content_words(text)
+            plain = [w for w in subject if w not in kept]
+            names, nameless = telling(subject), bool(lost)
             if names and names != subject and hasattr(store, "holders"):
-                if any(n for n, _ in store.holders(names, [])[1].values()) or any(standing_for(names, group.words) for group in words.means):
-                    subject = names
+                known_names = [w for w in names if w not in kept]
+                if any(w in kept for w in names) or any(n for n, _ in store.holders(known_names, [])[1].values()) or any(standing_for(known_names, group.words) for group in words.means):
+                    subject, plain = names, known_names
                 else:  # the KB knows nothing of what the question names: a row that holds the rest is no answer
                     nameless = True
-            if use_alignment and hasattr(store, "holders") and (asks := {w: forms(w) for w in names_in(text)}):
+            if use_alignment and hasattr(store, "holders") and (asks := {w: forms(w) for w in names_in(rest_of(text, in_one_piece))}):
                 counts = store.holders(sorted({f for of_one in asks.values() for f in of_one}), [])[1]
                 covered = {w for group in words.means for w in standing_for(list(asks), group.words)}
-                nowhere += [w for w, of_one in asks.items() if w not in covered and w not in nowhere and not any(counts.get(f, (0,))[0] for f in of_one)]
+                nowhere += [w for w, of_one in asks.items() if w not in covered and w not in nowhere and (w in in_pieces or not any(counts.get(f, (0,))[0] for f in of_one))]
+                only_parts |= {w: list(pair) for w, pair in in_pieces.items() if w in nowhere}
             holding: dict[str, dict[str, float]] = {}  # row or passage -> the words of the question that it holds
 
             def fit(ids: Collection[str], named: Collection[str] = (), said: bool = False) -> tuple[dict[str, float], dict[str, list[str]]]:
@@ -609,18 +728,25 @@ def execute_query(
             def weigh(
                 ids: Collection[str], named: Collection[str], said: bool, asked: list[str], with_rows: Callable[[Collection[str]], set[str]], whole: bool
             ) -> tuple[dict[str, float], dict[str, list[str]]]:
-                total, held = store.holders(subject, asked, said, whole)
+                total, held = store.holders(plain, asked, said, whole)
                 ways: dict[str, list[tuple[int, Collection[str]]]] = {w: [(n, with_rows(keys))] for w, (n, keys) in held.items()}
+                for key in kept:
+                    if key in subject and has_name[key]:
+                        typed = {i for i, way in has_name[key].items() if key in way.lower()}  # fewer, so it counts more
+                        ways[key] = [(len(of_way), with_rows(of_way & {*asked})) for of_way in (typed, {*has_name[key]}) if of_way]
+                for name, here in pairs_as_typed:
+                    for word in {*content_words(name.typed)} & {*plain}:
+                        ways.setdefault(word, []).append((len(here), with_rows(here & {*asked})))
                 for group in words.means:
                     parts = store.holders(sorted({w for phrase in group.phrases for w in phrase}), asked, whole=whole)[1]
                     keys = set(group.nodes)
                     for phrase in group.phrases:
                         keys |= with_rows(set.intersection(*(parts.get(w, (0, set()))[1] for w in phrase)))
-                    for word in standing_for(subject, group.words):
+                    for word in (*standing_for(plain, group.words), *(key for key, name in kept.items() if key in subject and joined_to(name, group.words))):
                         ways.setdefault(word, []).append((len(keys), keys))
                 if said:
                     for nid, phrases in words.said.items():
-                        for word in (w for phrase in phrases for w in standing_for(subject, phrase)):
+                        for word in (w for phrase in phrases for w in standing_for(plain, phrase)):
                             ways.setdefault(word, []).append((max(1, held.get(word, (0, ()))[0]), {nid}))  # no rarer than the word is
                 if not said:
                     for key, mine in held_words(subject, total, ways).items():
@@ -650,10 +776,46 @@ def execute_query(
             def alike(search: Callable[..., list[dict[str, Any]]]) -> dict[str, float]:
                 return {str(n["id"]): float(n["score"]) for n in search(pairs, types=types, limit=row_budget, **filters)} if pairs else {}
 
+            # A search takes the best rows only, and a long row that is called just so may stand behind hundreds of short ones with the same words.
+            # Of a longer name that was typed, what could be read is not the thing asked for.
+            whole = {name.typed.lower() for name in in_one_piece if not name.cut}
+            alone_asked = text.strip(" \t\n?!.,\"'`").lower()
+            called_so = {nid for nid, node in node_by_id.items() if may(nid) and (
+                use_alignment and alone_asked in (str(node["label"]).lower(), nid.lower()) or any(is_called(nid, str(node["label"]), key) for key in kept if key in whole))}
+            # `order` in a sentence may be the table or just the word: beside the word of its type it is the table, and else such a row is
+            # looked at and stands where it fits.
+            words_alone = rest_of(text, [name for name in in_one_piece if name.goes_beyond_words])
+            everyday = {w.lower() for w in content_words(words_alone)} if use_alignment else set()
+            called_so |= {nid for nid, node in node_by_id.items() if str(node["label"]).lower() in everyday and may(nid) and beside_its_type(
+                words_alone, str(node["label"]), (str(node["type"]), pack.node_types[node["type"]].label_ko if node["type"] in pack.node_types else ""))}
+            if len(whole_id := {nid for nid in called_so if nid.lower() == alone_asked}) == 1 and any(sign in alone_asked for sign in "./:#"):
+                called_so = whole_id  # who asks for one of several by its full id wants that one
+            called |= called_so
+            typed.update(dict.fromkeys(called_so, max(typed.values(), default=1.0)))
+            for nid in [i for i, node in node_by_id.items() if may(i) and str(node["label"]).lower() in everyday][:limit]:
+                typed.setdefault(nid, min(typed.values(), default=1.0))
             offered = {*typed, *added, *named, *(c["chunk_id"] for c in chunk_hits)}
             by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit, **filters)} if words.added else set()
+            if free and words.added:
+                by_added |= {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit, where=of_passages)} & offered
             strong, faint = fit(offered, {*named, *added, *by_added})
             keep = {*strong, *faint}
+            answering = strong
+            halves = None
+            if called_so:  # then a row or passage without the name is no answer, whatever else it holds
+                without = {i for i in strong if kept and i not in called_so and i not in named and not any(key in kept for key in holding.get(i, ()))}
+                firmest = max(strong.values(), default=1.0)
+                strong = {**{i: much for i, much in strong.items() if i not in without}, **dict.fromkeys(called_so, firmest)}
+                faint = {**{i: held for i, held in faint.items() if i not in called_so}, **{i: list(holding.get(i, ())) for i in without}}
+                answering = strong
+                keep |= called_so  # an everyday word beside the word of its type may hold too little of the rest
+            elif use_alignment and kept and (halves := two_sides(kept, telling(subject), holding, sorted(offered))):
+                # Nothing holds the name and the rest together: both are shown, marked, and neither shuts the other out.
+                weigh_of = {i: sum(holding[i].values()) for side in halves for i in side}
+                answering, strong, faint = {}, weigh_of, {i: list(holding.get(i, ())) for i in {*keep, *weigh_of} if i not in weigh_of}
+                keep = {*strong, *faint}
+            if unjudged:
+                done[-1] = replace(done[-1], passages=sum(map(len, fit(unjudged))))
             chunk_hits = [c for c in chunk_hits if c["chunk_id"] in keep]
             scored = {nid: score for nid, score in rank(typed, added, named, confirmed, alike(store.search_nodes)).items() if nid in keep}
             if use_alignment:
@@ -667,29 +829,43 @@ def execute_query(
                 for nid, score in rank(hits, {}, whole, alike=alike(store.search_said)).items():
                     if nid in led and nid not in strong and score * led[nid] > leads.get(nid, (0.0, []))[0]:
                         leads[nid] = score * led[nid], said_words(subject, words_of_row(nid)) or words.said.get(nid, [])
-            answers.update(strong)
+            answers.update(answering)
             weak.update(faint)
+            if halves:
+                weak.update({i: list(holding.get(i, ())) for i in strong})
             for key in answers:  # one search of the plan is enough
                 weak.pop(key, None)
-            order = sorted((nid for nid in scored if nid in node_by_id), key=lambda nid: (nid not in strong, -scored[nid], nid))
+            order = sorted((nid for nid in scored if nid in node_by_id), key=lambda nid: (nid not in called_so, nid not in strong, -scored[nid], nid))
+            for nid in (i for i in order if i in called_so):
+                called_as[nid] = next((kept[key].typed for key in kept if is_called(nid, str(node_by_id[nid]["label"]), key)), str(node_by_id[nid]["label"]))
             shown = [nid for nid in order if nid in strong]
             sides = faint if len(subject) < LONGER else {}
             shown += all_sides([nid for nid in order if nid not in strong], sides, max(0, WEAK_ROWS - len(shown)))
             chunk_hits, below = one_for_each_heading(best_first(chunk_hits, strong, {i: sum(mine.values()) for i, mine in holding.items()} if len(subject) >= LONGER else {}))
             same_heading.update(below)
+            in_order_all = chunk_hits = spread(chunk_hits, strong, holding, limit, halves[0] if halves else ())
             by_id = {c["chunk_id"]: c for c in chunk_hits}
             firm = [i for i in by_id if i in strong][:limit]
             if len(subject) >= LONGER:  # these are often the right ones in other words
                 firm += [i for i in by_id if i not in strong][: limit - len(firm)]
             chunk_hits = [by_id[i] for i in firm or all_sides(list(by_id), sides, WEAK_ROWS)]
-            if shown and not only:  # who filters asks for rows. The text of the first rows is shown; a weak one does not take a passage along that answers
+            if shown and (free or not only):  # who filters by what only a row has asks for rows. The text of the first rows is shown; a weak one does not take a passage along that answers
                 cited = {(str(ev["source"]), str(ev["locator_json"])) for nid in shown[:5] if nid in strong for ev in ev_by_key.get(format_row_key("node", (nid,)), [])}
                 documents = [by_id[i] for i in by_id if evidence_kind(by_id[i]["source"]) != "code"]
                 chunk_hits = beside_rows(documents, strong, cited)
+            if halves:
+                word_places += [{"words": [w for w in subject if (w in kept) == mine], "in": _places(side, by_id, node_by_id, scored)} for mine, side in ((True, halves[0]), (False, halves[1]))]
+            elif chunk_hits and not shown and hasattr(store, "holders"):
+                word_places += in_different_places(chunk_hits[0], in_order_all, holding)
             for key in keep:
                 mine = holding.get(key, {})
-                parts.setdefault(key, ([w for w in subject if w in mine], [w for w in subject if w not in mine]))
-            left_out |= offered - set(shown) - set(strong) - {i for c in chunk_hits for i in (c["chunk_id"], *same_heading.get(c["chunk_id"], ()))}
+                parts.setdefault(key, ([w for w in subject if w in mine], [*(w for w in subject if w not in mine), *(n.typed for n in lost)]))
+            seen_here = {i for c in chunk_hits for i in (c["chunk_id"], *same_heading.get(c["chunk_id"], ()))} | {c for n in shown[:limit] for c in node_to_chunks.get(n, ())}
+            same_file.update(more_in_file(chunk_hits, in_order_all, strong, seen_here))
+            left_out |= offered - set(shown) - seen_here
+            if not page:
+                called_left_out |= called_so - set(shown[:limit])
+            no_place |= {i for i in strong if i in by_id} - seen_here
             others: set[str] = set()  # they have a place on another page
             if page:
                 following = ""
@@ -733,8 +909,15 @@ def execute_query(
             nodes, edges = store.neighbours(seed_ids, rel=rel, direction=direction, depth=depth)
             if faint := {i for i in seed_ids if i in weak}:  # what is only beside weak rows is no better than they are
                 sound = [i for i in seed_ids if i not in faint]
-                apart = {n["id"] for n in store.neighbours(sound, rel=rel, direction=direction, depth=depth)[0]} if sound else set()
+                near_by = min(depth, 1) if called.intersection(sound) else depth  # two steps from a named row stands much that it has nothing to do with
+                apart = {n["id"] for n in store.neighbours(sound, rel=rel, direction=direction, depth=near_by)[0]} if sound else set()
                 weak.update({n["id"]: [] for n in nodes if n["id"] not in apart})
+            if first := called.intersection(seed_ids):  # its own relations are not cut off by those of other rows
+                edges.sort(key=lambda e: not first & {e["src"], e["dst"]})
+                near = {i for e in edges if first & {e["src"], e["dst"]} for i in (e["src"], e["dst"])}
+                nodes.sort(key=lambda n: (n["id"] not in first, n["id"] not in near))
+            edges_left_out += max(0, len(edges) - row_budget)
+            edges_of_others += max(0, len(edges) - max(row_budget, sum(1 for e in edges if first & {e["src"], e["dst"]})))
             out_graph: dict[str, Any] = {
                 "kind": "graph",
                 "items": in_order(nodes[:row_budget]),
@@ -761,6 +944,8 @@ def execute_query(
 
         elif op == "Chunks":
             var_data = env[str(args["var"])]
+            # A row of the source asked for is linked to every passage that names it, also to those of other sources.
+            of_source: dict[str, Any] = {"where": Where(sources=where.sources, passages=True)} if where.sources else {}
             collected: dict[str, dict[str, Any]] = {ch["chunk_id"]: ch for ch in var_data.get("chunk_hits", []) if ch.get("beside")}
             for item in var_data.get("items", []):
                 nid = item.get("id")
@@ -769,12 +954,12 @@ def execute_query(
                 for cid in node_to_chunks.get(nid, ()):
                     linked_by.setdefault(cid, set()).add(nid)
                     ch = chunk_by_id.get(cid)
-                    if ch is not None:
+                    if ch is not None and (not where.sources or ch["source"] in where.sources):
                         collected.setdefault(cid, ch)
             if not collected:
                 labels = [str(r.get("label", "")) for r in var_data.get("items", []) if r.get("label")]
                 if labels:
-                    for ch in store.search_chunks(labels, limit=10):
+                    for ch in store.search_chunks(labels, limit=10, **of_source):
                         collected.setdefault(ch["chunk_id"], ch)
             # Also include direct chunk hits from Seed when present.
             for ch in var_data.get("chunk_hits", []):
@@ -786,7 +971,7 @@ def execute_query(
                     active_plan.question, rows, term_rules, use_alignment=use_alignment
                 )
                 q_limit = min(int(args.get("limit", 10)), row_budget)
-                for ch in store.search_chunks(q_terms, limit=q_limit):
+                for ch in store.search_chunks(q_terms, limit=q_limit, **of_source):
                     collected.setdefault(ch["chunk_id"], ch)
             env[step.out] = {
                 "kind": "chunks",
@@ -854,7 +1039,8 @@ def execute_query(
                         if not cite_text:
                             try:
                                 full_text, cite_text = ad.read_full(src, loc, anc)
-                                if cache is not None and pol.allowed:
+                                # What the original does not say any more is shown, but not kept: it may have been a password.
+                                if cache is not None and pol.allowed and ad.is_current(src, loc, anc).status == DriftStatus.SAME:
                                     cache.put(
                                         cache_key,
                                         loc_path,
@@ -955,6 +1141,7 @@ def execute_query(
     def found_how(key: str) -> dict[str, Any]:
         """Which words of the question a row holds and which not, and how many more its heading alone brought."""
         out: dict[str, Any] = {"same_heading": len(same_heading[key])} if key in same_heading else {}
+        out |= {"same_file": same_file[key]} if key in same_file else {}
         holds, lacks = parts.get(key, ([], []))
         return {**out, "holds": holds, "lacks": lacks} if holds and lacks else out
 
@@ -1011,14 +1198,22 @@ def execute_query(
     # Render human-readable evidence output.
     lines: list[str] = [f"Q: {active_plan.question}"]
     for one in done:
-        lines.append(f"filter: {in_text(one.said)} (matched: {one.matched})")
+        lines.append(f"filter: {in_text(one.said)} (rows matched: {one.matched})")
         lines += [f"  {n} row(s) have no {name}: {'listed too, marked' if one.unknown_shown else 'left out, --include-unknown lists them'}" for name, n in one.unknown.items() if n]
+        if one.passages:
+            lines.append(f"  {one.passages} passage(s) of the originals {'have no date that is known' if listing else 'match the question and cannot be judged by this filter: left out, ask without it to see them'}")
+        if one.texts:
+            lines.append(f"  {one.texts} passage(s) of the originals fit the filter: ask with words to see them")
         if one.next:
             lines.append(f"  next: {option_in_text('--after', one.next, NEXT_IN_JSON)}")
     seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]
     result, near = FOUND, []
-    if seeds and not any(d["items"] or d["chunk_hits"] for d in seeds):
-        result, near = NOTHING, nearest(" ".join(searched), _known_words(rows))
+    empty = seeds and not any(d["items"] or d["chunk_hits"] for d in seeds)
+    if empty and any(one.passages or one.texts for one in done):  # not "nothing": what matches was not judged
+        result = WEAK
+        lines.append("RESULT weak: no row matches the filter, but there are passages of the originals, see above")
+    elif empty:
+        result, near = NOTHING, mask_tree(nearest(" ".join(searched), _known_words(rows)))
         lines.append("RESULT nothing: no recorded row or passage holds enough of this question" if not done else "RESULT nothing: no row that the filter leaves holds enough of this question" if not listing else "RESULT nothing: no row matches the filter")
         if not listing:
             lines.append(f"  known words that look alike: {', '.join(map(in_text, near))}; ask again with one of them" if near
@@ -1029,11 +1224,25 @@ def execute_query(
     elif any(is_open(known.get(one)) and one not in weak for one in best):
         result = UNDECIDED
         lines.append("RESULT undecided: this is recorded, and what it asks is not decided yet")
-    if left_out:
-        lines.append(f"left out: {len(left_out)} weaker match(es) that hold too little of the question")
+    if word_places:
+        where_each = (f"{in_text(', '.join(one['words']))} in {in_text(', '.join(one['in']))}" for one in word_places)
+        lines.append("no place holds all of it: " + "; ".join(where_each))
+    lines += [f"{in_text(name)} is written {in_text(', '.join(found))} here" for name, found in spelled.items()]
+    if no_place:
+        lines.append(f"left out: {len(no_place)} more match(es) for which there was no place; --limit shows more")
+    if called_left_out:
+        lines.append(f"left out: {len(called_left_out)} more row(s) of the very name asked for; --limit shows more")
+    direct = store.neighbours(list(called_as))[1] if called_as and plan is None else []  # `relations_uc` lists them all
+    if direct and edges_of_others:
+        lines.append(f"left out: {edges_of_others} more relation(s) of other rows")
+    elif edges_left_out and not direct:
+        lines.append(f"left out: {edges_left_out} more relation(s)")
+    if too_little := len(left_out - no_place):
+        lines.append(f"left out: {too_little} weaker match(es) that hold too little of the question")
     widened = _widened(named_words, rows)
     if nowhere:
-        lines.append(f"not in this knowledge base: {', '.join(nowhere)}")
+        parts_of = {w: f" (only in parts: {', '.join(found)})" for w, found in only_parts.items()}
+        lines.append(f"not in this knowledge base: {', '.join(w + parts_of.get(w, '') for w in nowhere)}")
     lines.extend(f"searched {in_text(w)}" for w in widened)
     marks = dict(item_labels or {})
     for one, item in known.items():
@@ -1042,7 +1251,7 @@ def execute_query(
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
-    bundle = _graded(mask_tree(bundle), refuted, by_person, addresses, ev_by_key)
+    bundle = graded(mask_tree(bundle), refuted, by_person, addresses, ev_by_key)
     # Behind the answer, which is complete by now: where unreviewed everyday words lead. A plan that filters asked for other rows.
     shown_ids = {n["id"] for d in seeds for n in d["items"]}
     behind = [] if any(s.op == "Filter" for s in active_plan.steps) else sorted(
@@ -1050,9 +1259,19 @@ def execute_query(
         key=lambda nid: (not is_in_force(nid) or place(known.get(nid)) > 1, -leads[nid][0], nid),
     )
     in_answer = {n["id"] for d in bundle.values() if d.get("kind") in ("nodes", "graph") for n in d["items"]}  # there beside another row
-    led_rows = _graded(mask_tree({"leads": {"kind": "nodes", "items": [
+    led_rows = graded(mask_tree({"leads": {"kind": "nodes", "items": [
         dict(node_by_id[nid], found_by=leads[nid][1], weak=False, decision=decision_of(nid), in_answer=nid in in_answer) for nid in behind[:LEADS]
     ]}}), refuted, by_person, addresses, ev_by_key)["leads"]["items"]
+    listed_nodes = [n for v in (*bundle.values(), {"kind": "nodes", "items": led_rows}) if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
+    listed_edges = [e for v in bundle.values() for e in (v.get("items", []) if v.get("kind") == "edges" else v.get("edges", []))]
+    several, several_unread = names_with_several(
+        [*called_as, *(str(n["id"]) for n in listed_nodes), *(str(e["dst"]) for e in (*listed_edges, *direct))],
+        node_by_id, rows, pack, src_map, evidence_adapters, ev_by_key)
+    for item, end in (*((n, "id") for n in listed_nodes), *((e, "dst") for e in listed_edges)):
+        if item[end] in several:
+            item[SEVERAL] = several[item[end]]
+    if several_unread:
+        lines.append(f"not checked in {several_unread} file(s): whether a name has several definitions there; no parser (extra `map`), or the file is too large or too deeply nested")
     dates: dict[Cited, SourceDate] = {}
     stated: dict[Cited, str] = {}
     written: dict[str, RecordDate] = {}
@@ -1086,17 +1305,23 @@ def execute_query(
         cites = [_format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"])) for ev in ev_by_key.get(rk, [])]
         return f"  - {grade_badge(n)} {in_text(n['id'])} ({in_text(n['type'])}): {in_text(n['label'])} — {', '.join(map(in_text, cites)) or '미확인'}{written_at(rk)}{inert(_marks(n, said) + marks.get(rk, ''))}"
 
+    body_at = len(lines)
     for vname, vdata in bundle.items():
         kind = vdata.get("kind")
         items = vdata.get("items", [])
-        if kind in ("nodes", "graph"):
+        if direct and kind == "graph":
+            lines.append(f"[{vname}] {len(items)} node(s) in all: those related to what was named are listed above")
+        elif kind in ("nodes", "graph"):
             lines.append(f"[{vname}] {len(items)} node(s)")
             # What holds, what is open, what is no longer in force: among the answers and among the weak rows each.
             parts: dict[tuple[bool, int], list[dict[str, Any]]] = defaultdict(list)
             for n in items[:20]:
                 parts[bool(n.get("weak")), place(known.get(n["id"]))].append(n)
-            under_open = False
+            under_open = apart_from_name = False
             for (faint, stands), group in sorted(parts.items(), key=lambda part: part[0]):
+                if faint and direct and not apart_from_name:
+                    lines.append("  these only share words with the question:")
+                    apart_from_name = True
                 if stands == 1:
                     lines.append(f"  not decided yet: {len(group)}, no basis for a statement of fact")
                 elif under_open:  # so that nobody reads these as open
@@ -1136,7 +1361,7 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} path edge(s)")
             for e in items:
                 mark = marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "")
-                lines.append(f"  - {in_text(e['src'])} --{in_text(e['rel'])}--> {in_text(e['dst'])} {grade_badge(e)}{inert(address_note(e) + stands_beside(e, known) + mark + _marks(e))}")
+                lines.append(f"  - {in_text(e['src'])} --{in_text(e['rel'])}--> {in_text(e['dst'])}{f' [{e[SEVERAL]}]' if e.get(SEVERAL) else ''} {grade_badge(e)}{inert(address_note(e) + stands_beside(e, known) + mark + _marks(e))}")
         elif kind == "counts":
             lines.append(f"[{vname}] counts: {in_text(items)}")
 
@@ -1161,7 +1386,17 @@ def execute_query(
         widened=widened,
         near=near,
         left_out=len(left_out),
+        no_place=len(no_place),
+        called_left_out=len(called_left_out),
+        edges_left_out=edges_left_out,
+        called=called_as,
+        several=several,
+        body_at=body_at,
+        stands=word_places,
+        spelled=spelled,
+        only_parts=only_parts,
         leads=led_rows,
         leads_left_out=len(behind) - len(led_rows),
+        several_unread=several_unread,
         filtered=done,
     )

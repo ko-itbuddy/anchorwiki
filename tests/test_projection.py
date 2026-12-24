@@ -46,8 +46,15 @@ class TestProjection(unittest.TestCase):
         for name in names:
             places = [p for p in rendered if f"/{name}/" in p]
             self.assertEqual(places, [f".claude/skills/{name}/SKILL.md"])
-            text = ClaudeProjection().render(agent_src)[places[0]]
-            self.assertIn("\ndisable-model-invocation: true\n", text.split("\n---\n")[0] + "\n")
+        claude = ClaudeProjection().render(agent_src)
+        locked = {n for n in names if "\ndisable-model-invocation: true\n" in claude[f".claude/skills/{n}/SKILL.md"].split("\n---\n")[0] + "\n"}
+        self.assertLessEqual({"release", "publish"}, locked)  # nobody turns these on by a setting
+        self.assertEqual(json.loads(claude[".claude/settings.json"])["skillOverrides"], dict.fromkeys(sorted(set(names) - locked), "user-invocable-only"))
+
+    def test_a_contributor_skill_is_for_every_program_in_a_clone_and_not_in_the_plugins(self) -> None:
+        agent_src = LocalFS(ROOT).load_agent_src()
+        rendered = sorted({p for proj in make_projections() for p in proj.render(agent_src) if "/contribute/" in p})
+        self.assertEqual(rendered, [f"{folder}/skills/contribute/SKILL.md" for folder in (".agents", ".claude", ".gemini")])
 
     def test_the_texts_of_the_plugin_run_commands_that_work_in_any_folder(self) -> None:
         agent_src = LocalFS(ROOT).load_agent_src()
@@ -60,8 +67,35 @@ class TestProjection(unittest.TestCase):
                 self.assertNotRegex(body, r"uv run|scripts/|examples/(?:shop|town)")
                 self.assertFalse(set(re.findall(r"(?m)(?:`|^\s*)anc ([a-z_]+)", body)) - known)
                 self.assertEqual(text.count(SKILL_START), int(path.startswith("skills/")))
-                self.assertEqual(text.count(AGENT_START), int(path.startswith("agents/")))
+                self.assertEqual(text.count(AGENT_START), int(path.startswith(("agents/", "claude-agents/"))))
         self.assertTrue((ROOT / "scripts" / "anc").is_file() and (ROOT / "scripts" / "anc.cmd").is_file())
+
+    def test_which_model_each_agent_has_in_a_clone_and_in_the_plugin(self) -> None:
+        """The reader is light in both. In the plugin the writer and the reviewer name none and so run on the main model:
+        a weaker reviewer may let a false fact pass, and accuracy comes before cost (decision for 0.4.2)."""
+        agent_src = LocalFS(ROOT).load_agent_src()
+        read_only = "Read, Grep, Glob, Bash"
+        for light in ("haiku", "another-light-model"):
+            src = {**agent_src, "models.toml": agent_src["models.toml"].replace('reader_model = "haiku"', f'reader_model = "{light}"', 1)}
+            clone, plugin = ClaudeProjection().render(src), PluginProjection().render(src)
+            listed = [p.removeprefix("./") for p in json.loads(plugin[".claude-plugin/plugin.json"])["agents"]]
+            self.assertEqual(listed, sorted(p for p in plugin if p.startswith("claude-agents/")))
+
+            def fields(text: str) -> tuple[str | None, ...]:
+                head = dict(line.split(": ", 1) for line in text.split("\n---\n")[0].splitlines()[1:])
+                return tuple(head.get(name) for name in ("name", "model", "tools", "omitClaudeMd"))
+            self.assertEqual([fields(plugin[p]) for p in listed], [
+                ("kb-reader", light, read_only, "true"), ("kb-reviewer", None, read_only, None), ("kb-writer", None, read_only, None)])
+            self.assertEqual([fields(clone[f".claude/{p.removeprefix('claude-')}"]) for p in listed], [
+                ("kb-reader", light, read_only, "true"), ("kb-reviewer", "sonnet", read_only, "true"), ("kb-writer", "haiku", read_only, None)])
+
+    def test_the_agents_that_other_programs_read_name_no_model_of_claude(self) -> None:
+        """Gemini CLI takes `agents/` of the same folder and knows neither the models nor the fields of Claude Code."""
+        rendered = PluginProjection().render(LocalFS(ROOT).load_agent_src())
+        shared = [t.split("\n---\n")[0] for p, t in rendered.items() if p.startswith("agents/")]
+        self.assertEqual(len(shared), 3)
+        for head in shared:
+            self.assertEqual([line.split(":")[0] for line in head.splitlines()], ["---", "name", "description"])
 
     def test_only_the_plugin_speaks_of_anc_instead_of_the_scripts(self) -> None:
         agent_src = LocalFS(ROOT).load_agent_src()
@@ -74,7 +108,13 @@ class TestProjection(unittest.TestCase):
         rules = PluginProjection().render(LocalFS(ROOT).load_agent_src())["rules/AGENTS.md"]
         self.assertNotIn("agent-src", rules)
         self.assertNotIn("Stay in this folder", rules)
+        self.assertNotIn("To change AnchorWiki", rules)
         self.assertEqual(re.findall(r"(?m)^(\d)\. ", rules), list("123456"))
+
+    def test_every_program_reads_at_the_start_where_work_on_anchorwiki_goes(self) -> None:
+        for name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", ".agents/rules/kag.md"):
+            with self.subTest(name=name):
+                self.assertRegex((ROOT / name).read_text(encoding="utf-8"), r"(?m)^9\. To change AnchorWiki, trials too: take a task, branch from and PR into its `release/X\.Y\.Z`")
 
     def test_a_changed_line_that_the_plugin_replaces_is_told_of(self) -> None:
         agent_src = dict(LocalFS(ROOT).load_agent_src())

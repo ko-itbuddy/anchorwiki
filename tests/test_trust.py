@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -30,6 +31,11 @@ from kagkit.adapters.vcs.all_settings import short_name  # noqa: E402
 from scripts import trust  # noqa: E402
 
 
+class Screen(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
 class Typed(io.StringIO):
     def isatty(self) -> bool:
         return True
@@ -53,7 +59,7 @@ class TestTrust(Case):
         return self.list.read_text(encoding="utf-8").splitlines() if self.list.exists() else []
 
     def answer(self, *typed: str, args: tuple[str, ...] = (), stdin: io.StringIO | None = None) -> tuple[int, str]:
-        out = io.StringIO()
+        out = Screen()
         given = stdin or Typed("".join(f"{x}\n" for x in typed))
         with mock.patch.object(sys, "stdin", given), redirect_stdout(out), redirect_stderr(out):
             code = trust.main(["--kb", str(self.kb), *args])
@@ -184,34 +190,49 @@ class TestTrust(Case):
         git(self.user, "config", "odd.name", "a\\x1b[2Kb\\nc")  # the same as typed text
         self.assertRegex(self.answer("n")[1], r"(?m)odd\.name = a\\x1b\[2Kb\\nc$")
 
+    def test_nothing_in_a_setting_hides_the_rest_of_it(self) -> None:
+        """Whoever says yes has read all of it: what looks like a key could else cover a command behind it."""
+        head, key = "-----BEGIN PRIVATE" + " KEY-----", "gh" + "p_" + "a1B2" * 9
+        self.answer("y", "y", "y")
+        git(self.user, "config", "core.sshCommand", f"ssh -o X={head} {key}; start-this")
+        self.assertIn(f"core.sshcommand = ssh -o X={head} {key}; start-this\n", self.answer("n")[1])
+        before = self.lines()
+        with mock.patch.object(Screen, "isatty", lambda _: False):  # a person types, and what is shown goes into a file
+            code, said = self.answer("y", "y")
+        self.assertEqual((code, said.count("[y/N]"), self.lines()), (4, 0, before), said)
+        self.assertNotRegex(said, f"{key}|start-this")
+        self.assertIn("a part of this is hidden", said)
+        done = self.cli("query", "words")
+        self.assertNotRegex(done.stdout + done.stderr, f"{key}|start-this")
+
     def test_a_login_is_in_no_message_and_hides_no_program(self) -> None:
         """What can start something is in full on the terminal; no other command prints a value."""
         self.answer("y", "y", "y")
         git(self.user, "config", "--unset", "core.sshCommand")
-        at, two = "@h.invalid/", "ab@pw8"
+        at, two = "@h.invalid/", "ab@pw-word-8"
         starts = (
-            ("core.sshCommand", "sh -c 'token=/tmp/u/payload; $token'"), ("filter.x.smudge", "env api_key=pw1 secret=pw2 sh"),
-            ("http.proxy", "bob:pw3@proxy.invalid:8080"), ("core.gitProxy", "sshpass -p pw4 ssh"), (f"url.https://bob:Pa$pw5{at}.insteadOf", "x:"),
+            ("core.sshCommand", "sh -c 'token=/tmp/u/payload; $token'"), ("filter.x.smudge", "env api_key=pw-word-1 secret=pw-word-2 sh"),
+            ("http.proxy", "bob:pw-word-3@proxy.invalid:8080"), ("core.gitProxy", "sshpass -p pw-word-4 ssh"), (f"url.https://bob:Pa$pw-word-5{at}.insteadOf", "x:"),
         )
         others = (
-            ("remote.origin.token", "pw6"), ("lfs.url", f"https://bob:Pa$pw7{at}x"), ("lfs.pushurl", f"https://bob:{two}{at}x"),
-            ("http.extraHeader", "Authorization: Bearer pw9"), (f"http.https://bob:pw0{at}.sslVerify", "false"),
+            ("remote.origin.token", "pw-word-6"), ("lfs.url", f"https://bob:Pa$pw-word-7{at}x"), ("lfs.pushurl", f"https://bob:{two}{at}x"),
+            ("http.extraHeader", "Authorization: Bearer pw-word-9"), (f"http.https://bob:pw-word-0{at}.sslVerify", "false"),
         )
         for name, value in (*starts, *others):
             git(self.user, "config", name, value)
         borrowed = self.user / ".git" / "objects" / "info" / "http-alternates"
-        borrowed.write_text(f"https://bob:pwa{at}x\n", encoding="utf-8")
+        borrowed.write_text(f"https://bob:pw-word-a{at}x\n", encoding="utf-8")
         for command, args in (("query", ("words",)), ("update", ()), ("check", ()), ("fetch", ()), ("sync", ("plan",))):
             with self.subTest(command):
                 done = self.cli(command, *args)
                 self.assertEqual(done.returncode, 4)
-                self.assertNotRegex(done.stdout + done.stderr, "pw[0-9a]|payload|bob")
-        self.assertNotRegex(self.answer(stdin=io.StringIO())[1], "pw[0-9a]|payload|bob")
+                self.assertNotRegex(done.stdout + done.stderr, "pw-word-[0-9a]|payload|bob")
+        self.assertNotRegex(self.answer(stdin=io.StringIO())[1], "pw-word-[0-9a]|payload|bob")
         said = self.answer("n")[1]
         for name, value in starts:
             section, _, rest = name.partition(".")
             self.assertIn(f"{section}.{rest.rpartition('.')[0]}{'.' * ('.' in rest)}{rest.rpartition('.')[2].lower()} = {value}\n", said)
-        for hidden in ("pw6", "pw7", "pw8", "pw9"):
+        for hidden in ("pw-word-6", "pw-word-7", "pw-word-8", "pw-word-9"):
             self.assertNotIn(hidden, said)
         self.assertEqual(said.count("value hidden, it can hold a password"), 4)
         self.assertNotIn("(hidden)", said)
@@ -365,6 +386,31 @@ class TestTrust(Case):
         os.close(theirs)
         self.assertEqual((done.returncode, len(self.lines())), (0, 3), done.stdout + done.stderr)
         self.assertEqual(trust_list.accepted().count(str(self.user)), 1)
+
+    @unittest.skipUnless(sys.platform != "win32", "needs a terminal of its own")
+    def test_a_real_terminal_shows_the_whole_question(self) -> None:
+        import pty
+
+        head, key = "-----BEGIN PRIVATE" + " KEY-----", "gh" + "p_" + "a1B2" * 9
+        self.answer("y", "y", "y")
+        before = self.lines()
+        git(self.user, "config", "core.sshCommand", f"ssh -o X={head} {key}; start-this")
+        ours, theirs = pty.openpty()
+        os.write(ours, b"n\n")
+        with subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts" / "anc.py"), "trust", "--kb", str(self.kb)], stdin=theirs, stdout=theirs, stderr=theirs,
+        ) as run:
+            os.close(theirs)
+            said = b""
+            with contextlib.suppress(OSError):  # Linux says so at the end
+                while piece := os.read(ours, 4096):
+                    said += piece
+            code = run.wait(timeout=60)
+        os.close(ours)
+        shown = said.decode("utf-8", "replace").replace("\r\n", "\n")
+        self.assertIn(f"core.sshcommand = ssh -o X={head} {key}; start-this\n", shown)
+        self.assertLess(shown.index("start-this"), shown.index("[y/N]"))
+        self.assertEqual((code, self.lines()), (4, before), shown)
 
 
 if __name__ == "__main__":

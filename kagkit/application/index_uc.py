@@ -100,6 +100,11 @@ def indexed_tree(rows: Rows, source: str) -> str:
     return str(attrs_of(current).get("tree", "")) if current else ""
 
 
+def map_was_drawn(rows: Rows) -> bool:
+    """Whether `map.py` has read a source: only then its row names the inputs of a map."""
+    return any("map" in index_inputs(attrs_of(n)) for n in rows.table("node") if n["type"] == INDEX)
+
+
 def unaccounted_calls(rows: Rows) -> list[str]:
     """What the map lost by a miscount of its own, one entry for each file."""
     return [
