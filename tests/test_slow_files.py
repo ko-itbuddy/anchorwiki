@@ -113,6 +113,8 @@ class SlowFilesTest(unittest.TestCase):
             "src/Deep.java": "class A{/*}*/\n" * 3000 + "}\n" * 3000, "src/deep.php": "<?php " + "function a(){#}\n" * 3000 + "}\n" * 3000,
             "src/Good.java": "class Good { int fee() { return 1; } }\n",
         })
+        with (self.top / "kb/kb.toml").open("a", encoding="utf-8") as settings:
+            settings.write('\n[fallback_ok]\nshop = "a test without a language server"\n')
         out = self.said(update)[1]
         for name in ("src/Deep.java", "src/deep.php"):
             self.assertIn(f"not read shop:{name}: nested too deeply", out)
