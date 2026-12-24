@@ -17,13 +17,16 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("query")  # before an import that such a Python cannot do
 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
+from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.application.links_uc import ONLY_THERE, links_for  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
 from kagkit.application.wide_uc import search_wide, wide_text  # noqa: E402
+from kagkit.application.words_first_uc import quick_text, search_words  # noqa: E402
 from kagkit.domain.alignment import content_words  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
+from kagkit.domain.grouping import GROUPS  # noqa: E402
 from kagkit.domain.links import render_links  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.shown_groups import list_text  # noqa: E402
@@ -53,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the results, labelled")
     parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the results, marked [refuted]")
     parser.add_argument("--global", dest="wide", action="store_true", help="For a question about a whole subject: list the places it touches, found by --global-sql and by the calculated groups (kb.toml: grouper)")
+    parser.add_argument("--quick", action="store_true", help="List the places that the words of the question lead to, with the words that the word tables of the wiki add, and print all of them for a SELECT; with --global: both searches in one list")
     parser.add_argument("--global-words", metavar="W[,W]", default=None, help="With --global: words of the subject as the code writes them, for the groups")
     parser.add_argument("--global-sql", metavar="FILE", default=None, help="With --global: a file holding one read-only SELECT whose first column holds node ids, best first; tables node(id, type, label, summary, attrs_json), edge(src, rel, dst), node_fts joined through node_fts_key(docid, id)")
     add_filter_options(parser)
@@ -143,9 +147,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if wide:
             words = (args.global_words or "").replace(",", " ").split()
+            limit = args.limit or 20
+            engine = args.wide and not (args.quick and GROUPS not in ctx.pack.rels)
+            note = "--global was not asked: the pack of this KB has no calculated groups" if args.wide and not engine else ""
             try:
-                print(wide_text(search_wide(
-                    view, ctx.pack, ctx.cfg.grouper, args.question, words, sql, include_stale=args.include_stale, limit=args.limit or 20)))
+                found = search_wide(
+                    view, ctx.pack, ctx.cfg.grouper, args.question, words, sql, include_stale=args.include_stale, limit=limit) if engine else None
+                if args.quick:
+                    quick = search_words(view, ctx.pack, args.question, words, match_expr, include_stale=args.include_stale)
+                    print(quick_text(view.full, quick, limit, found, note))
+                elif found:
+                    print(wide_text(found))
             except FilterError as exc:
                 print(f"FAIL query {exc}", file=sys.stderr)
                 return 2

@@ -11,12 +11,15 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.application import wide_uc, words_first_uc
 from kagkit.domain import redaction
+from kagkit.domain.themes import Place, Theme
 from scripts import add_source, answer, build, delete, fetch, ingest, init, query, record, review
 from tests.test_peers import run
 
 INVENTED = "gh" + "p_" + "a1B2" * 9  # invented
 SOURCE = f"minutes {INVENTED}"
+LOOSE = "0a1b2c3d" * 4  # invented; beside `token=` only the rows' strict masking knows it, not the last one of the output
 Q = "who opens the lamp"
 NAME = "decision.lamp_hours"
 PLAN = {"question": Q, "steps": [
@@ -31,10 +34,12 @@ BOTH = [
     (Q, "--updated-since", "7d", "--include-unknown"), ("--type", "decision", "--sort", "created", "--asc", "--limit", "1"), ("--type", "decision", "--sort", "updated", "--desc"),
     ("--type", "decision", "--limit", "1", "--after", NAME), ("--deleted",), ("--deleted-since", "7d", "--deleted-until", "today"),
 ]
+# The wide search: groups need a grouper, so it is tried with a SELECT only, which reaches the ids, places and words it shows
+ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT"), (Q, "--quick"), (Q, "--quick", "--global", "--global-sql", "SELECT")]
 ONLY_ANSWER = [(Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 LEFT_OUT = {
     "--help": "prints no row", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
-    "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--global": "the same", "--global-words": "the same", "--global-sql": "the same", "--part": "tried with the parts", "--of": "the same", "--read": "the same",
+    "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--part": "tried with the parts", "--of": "the same", "--read": "the same",
 }
 
 
@@ -50,6 +55,8 @@ class KeysStayHiddenTest(unittest.TestCase):
         later.write_text(f"# Shed\n\n## Lamp\n\nThe lamp of the shed is red, {INVENTED}.\n", encoding="utf-8")
         cls.plan = top / "plan.json"
         cls.plan.write_text(json.dumps(PLAN), encoding="utf-8")
+        cls.select = top / "select.sql"
+        cls.select.write_text("SELECT id FROM node", encoding="utf-8")
         valid = json.dumps({"state": "valid", "decided_on": "2026-01-05", "decided_by": "owner"})
 
         def decide(name: str, label: str, place: str = "a.md:House > Lamp") -> None:
@@ -64,6 +71,7 @@ class KeysStayHiddenTest(unittest.TestCase):
             for name in ("lamp_hours", "lamp_old", "lamp_wrong", "lamp_gone"):
                 decide(name, f"{name} {INVENTED}")
             decide("lamp_shed", f"lamp_shed {INVENTED}", "b.md:Shed > Lamp")
+            decide(f"lamp_{INVENTED}", "lamp in a name")  # a key in an id, which the wide search shows as its place and row
             edge = {"src": NAME, "rel": "replaces", "dst": "decision.lamp_old", "origin": "agent", "confidence": "heuristic"}
             cls.ok(record, "edge", "--json", json.dumps(edge), "--evidence", f"{SOURCE}:a.md:House > Lamp")
             cls.ok(build)
@@ -79,7 +87,7 @@ class KeysStayHiddenTest(unittest.TestCase):
         return "".join(map(str, said))
 
     def look(self, script, *args: str, holds_text: bool = True) -> str:
-        args = tuple(str(self.plan) if a == "PLAN" else a for a in args)
+        args = tuple(str(self.plan) if a == "PLAN" else str(self.select) if a == "SELECT" else a for a in args)
         code, *said = run(script, *args, "--kb", self.kb)
         said = "".join(map(str, said))
         self.assertIn(code, (0, 1), (args, said))
@@ -89,11 +97,32 @@ class KeysStayHiddenTest(unittest.TestCase):
         return said
 
     def test_every_way_to_ask(self) -> None:
-        for script, ways in ((answer, [*BOTH, *ONLY_ANSWER]), (query, BOTH)):
+        for script, ways in ((answer, [*BOTH, *ONLY_ANSWER]), (query, [*BOTH, *ONLY_QUERY])):
             for way in ways:
                 for form in ((), ("--format", "json")) if script is answer else ((),):
                     with self.subTest(script=script.__name__, way=way, form=form):
                         self.look(script, *way, *form, holds_text="--in-parts" not in way)  # that one only counts
+
+    def test_the_wide_search_masks_its_rows_before_it_prints(self) -> None:
+        # What it prints is masked once more, so this looks at what it hands on, with a value only the rows' strict masking knows.
+        key = f"token={LOOSE}"
+        i = f"rule.x {key}"
+        found = wide_uc.Wide(
+            places=(Place(f"{i} {key}", (i,), True, True),), total=1, themes=(Theme(f"g {key}", 1.0, (key,), (i,)),),
+            heads={f"g {key}": {"label": key, "size": 1, "current": True}}, rows={i: {"id": i, "confidence": "heuristic"}},
+            at={i: f"docs:{key}.md"}, status={i: "changed"}, selected=1, notes=(key,))
+        self.assertIn(LOOSE, wide_uc.wide_text(found))  # so the next line tries something
+        self.assertNotIn(LOOSE, wide_uc.wide_text(wide_uc._hidden(found)))
+
+    def test_the_quick_search_masks_its_rows_before_it_prints(self) -> None:
+        key = f"token={LOOSE}"
+        i = f"rule.x {key}"
+        store = mock.Mock()
+        store.evidence.return_value = [{"source": SOURCE, "locator_json": json.dumps({"path": f"docs {key}"})}]
+        quick = words_first_uc.Quick(places=((f"file {key}", (i,)),), rows={i: {"id": i, "confidence": "heuristic"}}, status={}, added=(key,), match=key)
+        said = words_first_uc.quick_text(store, quick, 5)
+        self.assertIn(redaction.MASK, said)
+        self.assertNotIn(LOOSE, said)
 
     def test_a_changed_original_is_named_without_the_key(self) -> None:
         for script in (answer, query):
@@ -113,7 +142,7 @@ class KeysStayHiddenTest(unittest.TestCase):
             self.assertIn(f"The lamp opens with {redaction.MASK}", said)
 
     def test_every_option_is_tried_here(self) -> None:
-        for script, ways in ((answer, [*BOTH, *ONLY_ANSWER]), (query, BOTH)):
+        for script, ways in ((answer, [*BOTH, *ONLY_ANSWER]), (query, [*BOTH, *ONLY_QUERY])):
             there = set(re.findall(r"(?m)^  (?:-\w, )?(--[a-z-]+)", run(script, "--help")[1]))
             self.assertGreater(len(there), 20)
             self.assertEqual(there - {word for way in ways for word in way} - set(LEFT_OUT), set(), script.__name__)

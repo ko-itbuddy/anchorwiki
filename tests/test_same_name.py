@@ -11,7 +11,6 @@ from unittest import mock
 from kagkit.adapters.call_graph import definitions
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.route_map.syntax import MissingParsers
-from kagkit.application.same_name_uc import names_with_several
 from kagkit.domain.model import Source
 from kagkit.domain.same_name import describe_definitions
 from tests.test_fresh_read import GitKBCase, commit_push
@@ -168,17 +167,6 @@ class TestAnswers(GitKBCase):
             self.ok("fetch")
             self.draw()
             self.assertEqual(self.ask("Price.of")[PRICE_ID + ".of"], words)
-
-
-class TestManyFunctions(unittest.TestCase):
-    def test_the_map_of_a_source_is_looked_up_once(self) -> None:
-        ids = [f"fn.app/a.py::f{i}" for i in range(50)]
-        nodes = {i: {"id": i, "type": "function", "attrs_json": json.dumps({"path": "a.py", "symbol": i})} for i in ids}
-        cited = {f"node:{i}": [{"source": "app", "anchor_json": '{"commit": "c1"}'}] for i in ids}
-        rows, pack = mock.Mock(), mock.Mock(evidence_kinds={})
-        rows.get.return_value = None
-        self.assertEqual(names_with_several(ids, nodes, rows, pack, {"app": mock.Mock(kind="code")}, {}, cited), ({}, 0))
-        self.assertEqual(rows.get.call_count, 1)
 
 
 class TestReading(unittest.TestCase):

@@ -9,7 +9,7 @@ from typing import Any
 from kagkit.application.parts_uc import waiting
 from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
-from kagkit.application.stated_links_uc import stated_links
+from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.application.view_uc import CheckedView, dates_of, drift_of, open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.links_uc import OpenOriginals, ONLY_THERE, links_for
@@ -69,7 +69,7 @@ def _filter_lines(done: Filtered, listing: bool) -> list[str]:
     how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
     lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
     if done.texts:
-        lines.append(f"조건에 맞는 행은 없지만 조건에 맞는 원문 문단이 {done.texts}개 있음 (찾을 말을 함께 적으면 보임)")
+        lines.append("조건에 맞는 행은 없음. 원문 문단은 찾을 말이 있을 때만 조건에 맞는지 봄 (찾을 말을 함께 적으면 보임)")
     if done.passages:
         lines.append(f"원문 문단 {done.passages}개는 바뀐 날짜를 몰라 가리지 못함" if listing else f"질문에 맞는 원문 문단 {done.passages}개는 이 조건으로 가릴 수 없어 뺌 (조건 없이 물으면 보임)")
     return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
@@ -142,7 +142,7 @@ def produce_answer(
     if not qres.ok:
         return AnswerOutcome(False, qres.exit_code, errors=tuple(qres.errors))
 
-    rows = result.store.load_all(without=all_but("source", "chunk"))
+    rows = result.store.load_all(without=all_but("source"))
     src_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     source_kind_by_name = {str(s["name"]): str(s["kind"]) for s in own_sources(rows.table("source"))}
     ev_by_key = CitedEvidence(result.store)
@@ -214,6 +214,7 @@ def produce_answer(
 
     cited: list[dict[str, Any]] = []
     said: list[str] = []
+    ev_by_key.read_for((*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}))
     for vdata in (*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}):
         items = vdata.get("items", [])
         if vdata.get("kind") in ("nodes", "graph"):
@@ -230,7 +231,7 @@ def produce_answer(
     packet = build_answer_packet(
         kbs=[itself] if itself else [],
         record_by_key=dates_of(view, codec, dump_dir, said, now),
-        stated_by_ev=stated_links(cited, rows.table("chunk"), drift_of(view)),
+        stated_by_ev=stated_links(cited, result.store.passages_in(documents_of(cited)), drift_of(view)),
         date_by_ev=date_citations(cited, pack, src_map, evidence_adapters, now, drift_of(view)),
         answered_at=now.isoformat(),
         decisions=view.decisions,

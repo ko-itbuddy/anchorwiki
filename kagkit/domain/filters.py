@@ -234,7 +234,7 @@ class Filtered:
     order: str = ""
     next: str = ""  # give it to --after for the next page
     passages: int = 0  # passages that match the question and that the filter could not judge: left out
-    texts: int = 0  # of a list without a question and without rows: the passages that fit the filter
+    texts: bool = False  # of a list without a question and without rows: there are passages, which nobody judged
 
     def to_dict(self) -> dict[str, Any]:
         return {

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from kagkit.application.view_uc import CheckedView
@@ -15,7 +15,7 @@ from kagkit.domain.alignment import content_words, expand
 from kagkit.domain.filters import FilterError
 from kagkit.domain.grouping import GROUPS
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.redaction import mask_values
+from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.shown_groups import usable
 from kagkit.domain.themes import Place, Theme, across, find_themes, join_places
 from kagkit.domain.told import in_text
@@ -80,7 +80,24 @@ def search_wide(
     shown = places[:limit]
     ids = {i for p in shown for i in p.rows[:_ROWS]} | {i for t in themes for i in t.members[:_MEMBERS]}
     status = {i: view.stale[f"node:{i}"][0]["status"] for i in ids if f"node:{i}" in view.stale}
-    return Wide(tuple(shown), len(places), tuple(themes), {t.group: groups.head(t.group) for t in themes} if groups else {}, nodes, _places_of(rows.table("evidence"), ids), status, None if selected is None else len(selected), tuple(notes))
+    return _hidden(Wide(tuple(shown), len(places), tuple(themes), {t.group: groups.head(t.group) for t in themes} if groups else {}, {i: nodes[i] for i in ids if i in nodes}, _places_of(rows.table("evidence"), ids), status, None if selected is None else len(selected), tuple(notes)))
+
+
+def _hidden(found: Wide) -> Wide:
+    """What is shown, with every key-like value masked as the usual search masks it. Finding, joining and order are done."""
+    ids = {i for p in found.places for i in p.rows} | {i for t in found.themes for i in t.members} | set(found.rows) | set(found.at) | set(found.status)
+    new = {i: mask_tree(i) for i in ids}
+    groups = {g: mask_tree(g) for g in {t.group for t in found.themes} | set(found.heads)}
+    return replace(
+        found,
+        places=tuple(replace(p, name=mask_tree(p.name), rows=tuple(new[i] for i in p.rows)) for p in found.places),
+        themes=tuple(replace(t, group=groups[t.group], words=mask_tree(t.words), members=tuple(new[i] for i in t.members)) for t in found.themes),
+        heads={groups[g]: mask_tree(dict(h)) for g, h in found.heads.items()},
+        rows={new[i]: mask_tree(dict(n)) for i, n in found.rows.items()},
+        at={new[i]: mask_tree(a) for i, a in found.at.items()},
+        status={new[i]: s for i, s in found.status.items()},
+        notes=mask_tree(found.notes),
+    )
 
 
 def _places_of(evidence: Sequence[Mapping[str, Any]], ids: Collection[str]) -> dict[str, str]:
