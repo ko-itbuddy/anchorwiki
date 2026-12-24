@@ -352,7 +352,7 @@ class PhpCallReader(_Reader):
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"7+{grammar_version('tree-sitter-typescript')}"
+    version = f"8+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "typescript"
     asks_implementations = True
 

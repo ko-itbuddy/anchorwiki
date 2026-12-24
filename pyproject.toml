@@ -10,6 +10,7 @@ dependencies = []
 # Parsers of scripts/map.py, pinned; uv.lock records their sha256.
 map = [
     "tree-sitter==0.27.0",
+    "tree-sitter-html==0.23.2",
     "tree-sitter-java==0.23.5",
     "tree-sitter-php==0.25.2",
     "tree-sitter-typescript==0.23.2",
