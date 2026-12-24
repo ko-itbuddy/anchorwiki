@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -16,6 +15,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 from old_form import commit, git, old_extract  # noqa: E402
 from test_id_migration import _KB, _Case, evidence, reviews, sha, snapshot  # noqa: E402
 
@@ -205,8 +205,7 @@ class InitTest(_Case):
         kb = self.tmp / "kb"
 
         def init(*extra: str) -> int:
-            command = [sys.executable, str(ROOT / "scripts" / "init.py"), "--pack", "packs/code-repo", "--kb", str(kb)]
-            return subprocess.run([*command, *extra], cwd=str(ROOT), capture_output=True).returncode
+            return in_program.start("init", ["--pack", "packs/code-repo", "--kb", str(kb), *extra], cwd=ROOT).returncode
 
         self.assertEqual(init(), 0)
 

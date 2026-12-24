@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from scripts import add_source, answer, build, check, fetch, ingest, init, query
+from tests import in_program
 from tests.test_peers import run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,7 +97,7 @@ class UncheckedTest(unittest.TestCase):
             self.assertIn(part, line)
 
     def sync(self) -> tuple[int, dict, list[str]]:
-        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "sync.py"), "once", "--kb", self.kb], capture_output=True, text=True, encoding="utf-8")
+        done = in_program.start("sync", ["once", "--kb", self.kb])
         return done.returncode, json.loads(done.stdout), [line for line in done.stderr.splitlines() if line.startswith("WARN source")]
 
     def test_sync_names_what_it_did_not_look_at_and_ends_as_before(self) -> None:

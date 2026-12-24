@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 from kagkit.adapters.cache.image_cache import DesignImageCache  # noqa: E402
 from kagkit.adapters.connectors.jira import JiraConnector  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
@@ -34,19 +35,7 @@ def _make_png(width: int, height: int) -> bytes:
 
 
 def _run_script(script: str, args: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    import os
-
-    merged = os.environ.copy()
-    if env:
-        merged.update(env)
-    return subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / script), *args],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=merged,
-    )
+    return in_program.start(script, args, env, cwd=ROOT)
 
 
 class TestJiraOriginHexagonal(unittest.TestCase):
