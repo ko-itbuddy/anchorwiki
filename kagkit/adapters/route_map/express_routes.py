@@ -18,6 +18,7 @@ from kagkit.adapters.route_map.ts_calls import (
     enclosing_function,
 )
 from kagkit.adapters.route_map.ts_values import literal_text
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Path, Registration, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
@@ -78,7 +79,7 @@ class ExpressRouteReader:
     @staticmethod
     def _read(repo: str, files: dict[str, str], config: MapConfig, server: LanguageServer | None) -> ReadResult:
         result, project = ReadResult(), _CommonProject(server, {})
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             if name.endswith(".json"):
                 continue
             try:
