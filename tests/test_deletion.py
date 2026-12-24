@@ -36,7 +36,7 @@ from kagkit.domain.stale_note import Seen, subject_of  # noqa: E402
 from scripts import add_source, build, delete, extract, fetch, init, migrate, query, record, restore  # noqa: E402
 from scripts import map as map_script  # noqa: E402
 from scripts._wiring import load_kb_context, make_codec, make_vcs_by_kind  # noqa: E402
-from tests.test_map_kb import run  # noqa: E402
+from tests.test_map_kb import commit, git, run  # noqa: E402
 from tests.test_removal import edge, ends, key_of, node, proof, rows_of, verdict  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -218,8 +218,13 @@ class TestCommands(_KB):
     def test_recording_what_was_deleted_ends_with_a_sentence(self) -> None:
         self.start(edges="a>x a>m")
         self.delete(X)
+        (self.tmp / "app").mkdir()
+        git(self.tmp / "app", "init", "-b", "main")
+        commit(self.tmp / "app", {"a.py": "x = 1\n"})
+        self.assertEqual(run(add_source.main, "app", "../app", "--kind", "code", "--branch", "main", "--kb", str(self.kb))[0], 0)
         for table, row in (("node", node("x")), ("edge", edge("a>x"))):
-            code, out, err = run(record.main, table, "--json", json.dumps({**row, "confidence": "heuristic"}), "--kb", str(self.kb))
+            code, out, err = run(record.main, table, "--json", json.dumps({**row, "confidence": "heuristic"}), "--kb", str(self.kb),
+                                 "--evidence", "app:a.py:1")
             self.assertEqual((code, out, err.count("\n")), (1, "", 1), err)
             self.assertIn("scripts/restore.py node:x", err)
 

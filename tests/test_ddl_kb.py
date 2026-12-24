@@ -18,6 +18,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import sourced  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.table_access.java import JavaTableReader  # noqa: E402
@@ -145,7 +146,7 @@ class TestTablesInKb(unittest.TestCase):
 
     def record(self, table: str, row: dict, gap: str) -> None:
         row = {"origin": "agent", "confidence": "heuristic", **row}
-        done = run(record.main, table, "--kb", str(self.kb), "--json", json.dumps(row), "--gap", gap)
+        done = run(record.main, table, "--kb", str(self.kb), "--json", json.dumps(row), "--gap", gap, *sourced.of_gap(self.kb, gap))
         self.assertEqual(done[0], 0, done)
 
     def bind(self, base: str = "db:default", server: str = "db", client: str = "api", **more: str) -> None:

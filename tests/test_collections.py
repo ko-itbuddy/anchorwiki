@@ -14,6 +14,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, place)
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import sourced  # noqa: E402
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.table_access.mongoose_names import collection_of  # noqa: E402
@@ -562,7 +563,7 @@ class TestCollectionsInAKnowledgeBase(unittest.TestCase):
         gap = next(i for i, g in self.nodes("gap").items() if json.loads(g["attrs_json"]).get("base") == "db:default")
         attrs = {"client": "api", "base": "db:default", "server": "db", "schema": "shop"}
         row = {"origin": "agent", "confidence": "heuristic", "id": "bind.api/db%3Adefault", "type": "binding", "label": "db:default", "summary": "", "attrs_json": json.dumps(attrs)}
-        done = run(record.main, "node", "--kb", str(self.kb), "--gap", gap, "--json", json.dumps(row))
+        done = run(record.main, "node", "--kb", str(self.kb), "--gap", gap, "--json", json.dumps(row), *sourced.of_gap(self.kb, gap))
         self.assertEqual(done[0], 0, done)
         self.draw()
         self.assertEqual({dst for who, _, dst in self.uses() if who == "Dao.add()"}, {"table.db/shop/orders"})

@@ -77,6 +77,7 @@ from kagkit.application.group_uc import is_current, run_grouping  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.domain.writer_rules import SOURCE_FIRST  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.keywords_uc import waiting_line  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
@@ -244,7 +245,7 @@ class Update:
         for name, why in self.unreached.items():
             self.fail("fetch", name, f"not checked, its latest state could not be read: {why}", out=True)
         if not own_sources(ctx.codec.read_table(self.dump_dir, "source")):
-            raise Unsound("empty input: zero sources registered")
+            raise Unsound(f"empty input: zero sources registered; {SOURCE_FIRST}")
         res = fetch_sources(
             ctx.fs, ctx.codec, ctx.clock, self.vcs, kb_dir=self.kb_dir, dump_dir=self.dump_dir, go_on=True, leave=self.out)
         for name, why in res.failed.items():

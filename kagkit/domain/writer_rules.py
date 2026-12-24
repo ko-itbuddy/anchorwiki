@@ -7,6 +7,7 @@ one when a paragraph of a registered document says so. Everything else is refuse
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any
 
 from kagkit.domain.model import Rows
@@ -21,11 +22,39 @@ MAX_CANDIDATES = 20  # as many are stored with a gap
 OPEN, FILLED, CONTRADICTED, VOID = "open", "filled", "contradicted", "void"
 FILLS_NO_GAP = "no gap was filled by it"
 NONE = "none"  # a model read the call: it means none of the candidates that are listed in the row
+# What to do with a statement that no registered source says yet.
+SOURCE_FIRST = (
+    "write it into a document in a git folder, commit it, register the folder with "
+    "uv run scripts/add_source.py <name> <folder> --kind <kind> --kb <dir>, then cite it with --evidence <source>:<document>:<heading>")
+STATEMENTS = ("node", "edge")  # they say something about the world; a search word, a review and an open gap do not
 
 
 def attrs_of(row: dict[str, Any]) -> dict[str, Any]:
     attrs = json.loads(row["attrs_json"] or "{}")
     return attrs if isinstance(attrs, dict) else {}
+
+
+def _cites_nothing(rows: Rows, found: list[tuple[str, dict[str, Any]]]) -> list[str]:
+    cited = {str(item["row_key"]) for item in rows.table("evidence")}
+    return sorted({
+        key for table, row in found
+        if not (table == "node" and row["type"] == GAP) and (key := row_key_for_row(table, row)) not in cited})
+
+
+def said_without_source(before: Rows, after: Rows, written: Sequence[tuple[str, tuple[Any, ...]]]) -> list[str]:
+    """Row keys of the statements that are new or say something else than before, and cite nothing. The grade is no statement."""
+    said = []
+    for table, pk in written:
+        if table in STATEMENTS and (row := after.get(table, pk)) is not None:
+            old = before.get(table, pk)
+            if old is None or {**old, "confidence": ""} != {**row, "confidence": ""}:
+                said.append((table, row))
+    return _cites_nothing(after, said)
+
+
+def stored_without_source(rows: Rows) -> list[str]:
+    """Row keys of the statements of a person or a model that cite nothing."""
+    return _cites_nothing(rows, [(table, row) for table in STATEMENTS for row in rows.table(table) if row["origin"] != "extract"])
 
 
 def writer_of(rows: Rows, pack: Pack, table: str, row: dict[str, Any]) -> str:

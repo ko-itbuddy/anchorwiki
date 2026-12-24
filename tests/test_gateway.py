@@ -83,6 +83,10 @@ class TestGateway(unittest.TestCase):
             self.assertIn("symbol", res_bad.error)
 
             # Valid rows inserted out of order stay sorted by PK in dump.
+            source = {"name": "app", "kind": "code", "location": "../app", "main_branch": "main", "settings_json": "{}"}
+            self.assertTrue(record_row(codec, dump_dir, pack, faults_of, "source", source).ok)
+            line = {"kind": "code", "source": "app", "locator_json": {"path": "a.py", "line": 1, "line_end": 1},
+                    "anchor_json": {"commit": "0" * 40, "sha256": "0" * 64}}
             for nid in ("fn.z", "fn.a", "fn.m"):
                 ok = record_row(
                     codec,
@@ -98,6 +102,7 @@ class TestGateway(unittest.TestCase):
                         "origin": "agent",
                         "confidence": "heuristic",
                     },
+                    [line],
                 )
                 self.assertTrue(ok.ok, ok.error)
             self.assertEqual(codec.check_format(dump_dir), [])

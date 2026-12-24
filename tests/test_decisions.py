@@ -57,7 +57,8 @@ class StandingTest(unittest.TestCase):
 
     def rows(self, *nodes: dict, edges: tuple[dict, ...] = ()) -> Rows:
         rows, done = apply_gateway_changes(
-            Rows.empty(), [Change("upsert", "node", n) for n in nodes] + [Change("upsert", "edge", e) for e in edges], PACK, faults_of)
+            Rows.empty(), [Change("upsert", "node", n) for n in nodes] + [Change("upsert", "edge", e) for e in edges], PACK, faults_of,
+            by_tool=True)  # the rules here are about the state of rows, not about their sources
         self.assertTrue(done.ok, done.error)
         return rows
 
@@ -426,8 +427,11 @@ class DecisionKbTest(unittest.TestCase):
         self.replaced()
         rule = {"id": "rule.refund", "type": "policy_rule", "label": "refund rule", "summary": "", "origin": "agent",
                 "confidence": "heuristic", "attrs_json": json.dumps({"doc_id": "seven.md"})}
-        self.add(rule)
-        self.add(link(OLD, "rule.refund", "decides"), table="edge")
+        codec = SqlDumpCodec("sqldump-4")  # stored earlier without evidence: minutes cannot support a rule
+        rows = codec.read(str(self.kb / "dumps"))
+        rows.upsert("node", rule)
+        self.assertFalse(codec.write(str(self.kb / "dumps"), rows))
+        self.add(link(OLD, "rule.refund", "decides"), "seven", "edge")
         plan = self.home / "plan.json"
         plan.write_text(json.dumps({"question": "q", "steps": [
             {"op": "Seed", "args": {"text": "refund window", "types": ["decision"]}, "out": "s"},
@@ -477,7 +481,7 @@ class DecisionKbTest(unittest.TestCase):
     def test_a_conflict_shows_both_and_the_higher_authority_first(self) -> None:
         self.window(OTHER, "ten", "2026-05-01")  # a chat note, and newer
         self.window(OLD, "seven", "2026-01-05")  # minutes
-        self.add(link(OTHER, OLD, "same_subject"), table="edge")
+        self.add(link(OTHER, OLD, "same_subject"), "seven", "edge")
         for question in ("ten", "seven"):
             with self.subTest(question):
                 packet = self.packet(question)

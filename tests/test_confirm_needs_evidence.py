@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.model import MODEL, PERSON  # noqa: E402
+from kagkit.domain.model import MODEL, PERSON, normalize_row  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_without_evidence, parse_row_key  # noqa: E402
 from scripts import answer, check, promote, query, record, review, words  # noqa: E402
 from tests import test_refuted  # noqa: E402
@@ -35,9 +35,10 @@ class TestConfirmNeedsEvidence(unittest.TestCase):
         test_refuted.TestRefutedRows.setUp(self)
         rule = {"id": GIFT, "type": "policy_rule", "label": "gift wrapping", "summary": "gift wrapping costs 3000 won",
                 "attrs_json": json.dumps({"doc_id": "gifts.md", "section": "Gifts"}), "origin": "agent", "confidence": "heuristic"}
-        self.ok(record, "node", "--json", json.dumps(rule))
-        self.ok(record, "edge", "--json", json.dumps(
-            {"src": WRAP, "rel": "implements", "dst": GIFT, "origin": "agent", "confidence": "heuristic"}))
+        rows = self.rows()  # stored earlier, without evidence: the gateway refuses such a row now
+        rows.upsert("node", normalize_row("node", rule))
+        rows.upsert("edge", {"src": WRAP, "rel": "implements", "dst": GIFT, "origin": "agent", "confidence": "heuristic"})
+        self.assertFalse(SqlDumpCodec().write(str(self.kb / "dumps"), rows))
 
     def rows(self):
         return test_refuted.stored(self.kb)

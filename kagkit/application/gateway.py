@@ -32,7 +32,7 @@ from kagkit.domain.row_time import with_merge_attributes
 from kagkit.domain.faults import in_words
 from kagkit.domain.stale_note import Seen, subject_of
 from kagkit.domain.stored_tables import with_parents
-from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, SOURCE_FIRST, attrs_of, hand_write_problem, said_without_source
 from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, RowChecker, WorkspaceFS
 
 
@@ -118,6 +118,9 @@ def apply_gateway_changes(
     drop_memberships(working, pack, {i for i in left if (i,) not in tables["node"]})
     if errs := _faults_of_touched(rows, working, pack, check_rows, touched):
         return rows, ApplyResult(ok=False, error="; ".join(errs[:20]))
+    # A promotion changes only the grade, and a person's verdict is a review.
+    if not (by_tool or allow_confirmed) and (bare := said_without_source(rows, working, touched)):
+        return rows, ApplyResult(ok=False, error=f"{', '.join(bare[:5])}: no row without a source; {SOURCE_FIRST}")
     return working, ApplyResult(ok=True, applied=applied)
 
 
