@@ -606,7 +606,7 @@ class _Source:
             found = read_sql(value)
             self.use.accesses += [Access(spot, r, t, base) for r, t in found.uses]
             if found.unsure:
-                self.use.unsure.append(Unsure(spot, rel_of(value, rel), found.unsure))
+                self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
 
     def _text(self, node: Node | None, around: _Around, depth: int = 0) -> str | None:
         """A string expression with holes for variables; None when nothing in it is a literal."""

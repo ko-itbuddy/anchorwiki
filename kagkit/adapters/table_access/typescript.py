@@ -270,7 +270,7 @@ class _Reader:
             else:
                 self._access(at, rel, table, base=base)
         if found.unsure:
-            self._unsure(at, rel_of(content), found.unsure)
+            self._unsure(at, found.open_rel(content), found.unsure)
         return True
 
     def _runs_orm(self, at: Ref, function: Node) -> bool:

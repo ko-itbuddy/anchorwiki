@@ -125,6 +125,18 @@ class WhatAListMayMissTest(unittest.TestCase):
         self.tables()
         self.assertEqual(gaps()[gap_id]["state"], "contradicted")
 
+    def test_only_the_question_that_the_missing_table_belongs_to_names_the_place(self) -> None:
+        copy = CLEANUP.replace("CleanupJob", "CopyJob").replace('"DELETE FROM " + table', '"INSERT INTO orders SELECT * FROM " + table')
+        lister = ORDERS.replace("Orders", "Lister").replace('update("INSERT INTO orders (id) VALUES (?)", id)', 'queryForList("SELECT * FROM orders")')
+        commit(self.top / "api", {"src/CopyJob.java": copy, "src/Lister.java": lister})
+        self.tables()
+        self.bind()
+        self.assertRegex(self.run_it(answer, "orders 테이블을 누가 읽어?")[1], r"정하지 못한 곳이 1곳.*src/CopyJob\.java:\d+")
+        written = self.run_it(answer, QUESTION)[1]
+        self.assertIn("CopyJob.clean", written)
+        self.assertIn("2개 중 2개", written)
+        self.assertNotIn("더 있을 수 있습니다", written)
+
     def test_nothing_is_said_when_nothing_is_open(self) -> None:
         self.tables()
         self.bind()

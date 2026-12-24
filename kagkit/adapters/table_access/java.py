@@ -278,22 +278,22 @@ class _Source:
 
     def _sql_use(self, spot: Spot, value: str, package: str, rel: str) -> None:
         found, base = read_sql(value), self._base(package)
-        rel = rel_of(value, rel)
         if not base and found.uses:
-            self.use.unsure.append(Unsure(spot, rel, "one of several connections"))
+            self.use.unsure += [Unsure(spot, r, "one of several connections") for r in sorted({r for r, _ in found.uses})]
             return
         self.use.accesses += [Access(spot, r, t, base) for r, t in found.uses]
         if found.unsure:
-            self.use.unsure.append(Unsure(spot, rel, found.unsure))
+            self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
 
     def _jpql_use(self, spot: Spot, value: str, package: str, own: str = "") -> None:
         plain = re.sub(r"'(?:[^']|'')*'", "''", value.replace("#{#entityName}", "anc_own_entity"))
         rel = WRITE if re.match(r"\s*(update|delete|insert)\b", plain, re.IGNORECASE) else (
             EITHER if re.match(rf"\s*{HOLE}", plain) else READ)
         aliases = {b.lower(): a for a, b in _JPQL_ALIAS.findall(plain) if b.lower() not in _JPQL_WORDS}
-        if not holes_are_values(plain):
-            self.use.unsure.append(Unsure(spot, rel, "a part of the query from a variable"))
         names = [a or b for a, b in _JPQL_NAME.findall(re.sub(r"\bdelete\s+(?!from\b)", "delete from ", plain, flags=re.IGNORECASE))]
+        if not holes_are_values(plain):
+            known = names and HOLE not in names[0]  # then only what is read can be missing
+            self.use.unsure.append(Unsure(spot, READ if known else rel, "a part of the query from a variable"))
         if not names:
             self.use.unsure.append(Unsure(spot, rel, "unreadable JPQL"))
         for number, name in enumerate(names):

@@ -241,7 +241,7 @@ class _Reader:
             else:
                 self.use.accesses.append(Access(self._spot(around, node), rel, table, base))
         if found.unsure:
-            self._unsure(around, node, rel_of(text), found.unsure)
+            self._unsure(around, node, found.open_rel(text), found.unsure)
         return True
 
     def _is_statement(self, file: str, node: ast.AST, depth: int = 0) -> bool:
