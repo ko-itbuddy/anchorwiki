@@ -53,6 +53,20 @@ uv run scripts/add_source.py <folder> ../../<folder> --kind code --branch main -
 
 The folder that you give to `add_source.py` is seen from the knowledge base folder (`kb`). Either way you commit the files of `kb/`. Inside a repository they go into the same repository as the code, so whoever reads it reads the wiki too. Beside the repositories they go into the wiki repository only, and nothing is made in the code repositories. Either way AnchorWiki stops a push to a public repository. With `uv run scripts/peers.py add <kb folder>` the wiki is on your list, and its name can stand after `--kb` in place of the folder.
 
+### Change your mind later
+
+A wiki that lies beside its repositories can move into one of them, and a wiki inside a repository can move out. Without `--apply` the command only shows what it would do.
+
+```bash
+uv run scripts/move_wiki.py --kb <kb folder now> --to <new kb folder>
+uv run scripts/move_wiki.py --kb <kb folder now> --to <new kb folder> --apply
+```
+
+- It copies facts, ids, reviews, deletions and times, and compares the two. A source written as a relative path is changed so that it still means the same folder.
+- The new folder has to be empty. A wiki is not moved into a repository that is public, or of which that cannot be told.
+- The old wiki is not deleted. Check the new one, then move the old folder to the trash yourself. Its git history stays in the old repository.
+- Your list of wikis and your accepted folders are not changed. The command says what to run.
+
 ## 2. Know what goes into the repository
 
 The originals are the SQL files in `kb/dumps/`. `kb.db` can be rebuilt from those files at any time, so it is not committed. The `kb/.gitignore` that `init.py` made leaves out `kb.db` and the `.state/` folder, which is only for this computer.

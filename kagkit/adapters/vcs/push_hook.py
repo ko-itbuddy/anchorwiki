@@ -181,6 +181,12 @@ class GitPushHook:
             for address in self._lines("config", "--get-all", f"remote.{name}.pushurl") or self._lines("config", "--get-all", f"remote.{name}.url")
         ]
 
+    def known_push_addresses(self) -> list[str]:
+        """`push_addresses`, but raises OSError when git does not answer, so that this is not taken for having none."""
+        if run_git(self.kb_dir, ["remote"], text=True, encoding="utf-8", errors="surrogateescape").returncode != 0:
+            raise OSError(f"git does not say where {self.top} can be pushed to")
+        return self.push_addresses()
+
 
 def kbs_in_checkout(top: Path) -> list[Path]:
     """The KBs that lie here now, found without git."""

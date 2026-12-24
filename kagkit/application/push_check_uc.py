@@ -63,6 +63,17 @@ def judge_push(
     ))
 
 
+def open_to_others(addresses: Iterable[str], publicity: Publicity, answers: PushAnswers, windows: bool = False) -> list[str]:
+    """Of the addresses that a push can go to, those not known to keep strangers out, each with what was found."""
+    found = []
+    for address in dict.fromkeys(a for pushed_to in addresses if (a := address_of(pushed_to, windows))):
+        said, seen = _look(address, publicity)
+        if said == NOT_PUBLIC or said != PUBLIC and answers.is_not_public(address.shown):
+            continue
+        found.append(f"{address.shown} ({'it is public' if said == PUBLIC else f'it could not be told whether it is public: {seen}'})")
+    return found
+
+
 def _spoken_of(name: str, said_for: Collection[str]) -> bool:
     return name in said_for or name.startswith(NO_ID) and NO_ID in said_for
 
