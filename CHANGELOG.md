@@ -4,6 +4,8 @@
 
 [English](#043-in-english)
 
+아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
+
 ### 고친 점
 
 - **읽을 수 없는 파일:** 열 권한이 없거나 UTF-8이 아닌 파일이 하나 있어도 `ingest.py`, `extract.py`, `refresh.py`가 멈추지 않습니다. 파일 이름과 까닭을 알리고 나머지는 저장합니다. 전에는 오류로 끝나고 다른 소스도 저장하지 않았습니다([#82](https://github.com/ko-itbuddy/anchorwiki/issues/82)).
@@ -13,6 +15,8 @@
 - **종료 코드 4의 까닭:** 소스를 읽지 못했으면 `exit 4: source_not_read`, 아직 믿지 않는 폴더면 `exit 4: not_trusted`가 나옵니다([#88](https://github.com/ko-itbuddy/anchorwiki/issues/88)).
 
 ### 0.4.3 in English
+
+This version is not released yet. Changes are written here as they are merged.
 
 #### Fixed
 

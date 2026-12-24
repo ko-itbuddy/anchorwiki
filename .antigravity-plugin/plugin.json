@@ -1,7 +1,7 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "anchorwiki",
-  "version": "0.4.2",
+  "version": "0.4.3.dev0",
   "description": "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and multi-space collab.",
   "author": {
     "name": "ko-itbuddy"
