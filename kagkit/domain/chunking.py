@@ -184,6 +184,7 @@ class Defined:
     line: int  # the first one, with its decorators and the comments directly above it
     line_end: int
     piece: bool  # a piece of the file begins with it
+    name_line: int
 
 
 def chunk_code_symbols(source: str, rel_path: str, text: str, defined: Sequence[Defined]) -> list[RawChunk]:

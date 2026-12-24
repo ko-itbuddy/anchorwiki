@@ -28,6 +28,7 @@ class Definition:
     column: int
     abstract: bool = False  # declared without a body
     top: int = 0  # first line with its decorators and the comments directly above it
+    in_object: bool = False  # `{ save: () => {} }`: a value, which its file does not declare
 
 
 @dataclass(frozen=True)
@@ -123,7 +124,7 @@ def _definition(
     routine = None if kind in _TYPES else child(node, "value") if kind in _HOLDERS else node
     symbol = SymbolFact("class" if kind in _TYPES else "function", inner.caller, first, last, comment_of(node), header,
                         signature(routine, grammar) if routine is not None else "", abstract)
-    return Definition(symbol, *name.start_point, abstract, first_line(node)), inner
+    return Definition(symbol, *name.start_point, abstract, first_line(node), node.parent is not None and node.parent.type == "object"), inner
 
 
 _NAMES = ("identifier", "property_identifier", "private_property_identifier")

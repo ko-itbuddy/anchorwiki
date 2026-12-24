@@ -22,6 +22,17 @@ class Place:
 
 
 @dataclass(frozen=True)
+class Symbol:
+    """What a server says a file declares, with what is declared inside it. Rows count from 0."""
+
+    name: str  # as the server writes it: `save(List<String>, int)`
+    kind: int  # SymbolKind of the protocol: 5 is a class, 6 a method, 12 a function
+    row: int
+    end_row: int
+    children: tuple[Symbol, ...] = ()
+
+
+@dataclass(frozen=True)
 class FrameworkRoute:
     """A route a framework's own server lists; rows count from 0 and hold its annotation."""
 
@@ -54,14 +65,18 @@ class LanguageServer(Protocol):
 
     def implementations(self, file: str, row: int, column: int) -> list[Place]: ...
 
+    def symbols(self, file: str) -> tuple[Symbol, ...]:
+        """What the file declares. Raises ServerFailed, also when the server does not know the question."""
+        ...
+
     def framework_routes(self) -> list[FrameworkRoute] | None:
         """Routes the framework's server lists, or None when no such server answered."""
         ...
 
 
 class Servers(Protocol):
-    def open(self, source: str, language: str, files: dict[str, str]) -> LanguageServer | None:
-        """A server that has these files, or None; the reason is then in `uses()`."""
+    def open(self, source: str, language: str, files: dict[str, str], *, routes: bool = True) -> LanguageServer | None:
+        """A server that has these files, or None; the reason is then in `uses()`. Without `routes` no framework is asked."""
         ...
 
     def done(self, server: LanguageServer) -> None:

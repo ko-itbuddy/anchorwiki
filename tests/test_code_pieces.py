@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from collections import Counter
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -23,10 +23,15 @@ from hosted import accept_places  # noqa: E402
 from kagkit.adapters.call_graph import definitions  # noqa: E402
 from kagkit.adapters.call_graph.definitions import defined_in, has_definitions  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from kagkit.adapters.lsp.catalog import find, load_catalog  # noqa: E402
+from kagkit.adapters.lsp.definitions import ServerDefinitions, agreed  # noqa: E402
+from kagkit.adapters.lsp.installer import Installer  # noqa: E402
+from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.application import ingest_uc  # noqa: E402
 from kagkit.domain.chunking import RawChunk, chunk_code_symbols, stable_chunk_id  # noqa: E402
 from kagkit.domain.model import DriftStatus, Locator, Source  # noqa: E402
+from kagkit.ports.lsp import ServerFailed, ServerUse, Symbol  # noqa: E402
 from scripts import build, fetch, ingest, init, promote, query, record, review  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
 
@@ -88,6 +93,57 @@ class Cut(unittest.TestCase):
             lines = text.replace("\r\n", "\n").split("\n")
             wrong = [n for n, line in enumerate(lines, 1) if held[n] > 1 or line.strip() and held[n] != 1]
             self.assertEqual(wrong, [], file.relative_to(ROOT))
+
+
+def servers_for(language: str) -> LocalServers | None:
+    catalog, installer = load_catalog(), Installer()
+    try:
+        find(catalog[language], installer.home(catalog[language]))
+    except ServerFailed:
+        return None
+    return LocalServers()
+
+
+@unittest.skipUnless(HAS_PARSERS, "no parsers")
+class Servers(unittest.TestCase):
+    """The language server decides which definitions there are, and a computer without one cuts the same."""
+
+    def test_server_and_parser_find_the_same(self) -> None:
+        own = {f"{at}/{path}": text for at, (path, text, _) in enumerate(OTHERS)}
+        fixtures = {f.relative_to(ROOT).as_posix(): f.read_text(encoding="utf-8")
+                    for folder in ("tests/fixtures", "examples") for f in (ROOT / folder).rglob("*") if f.is_file()}
+        for language, suffixes in (("java", (".java",)), ("php", (".php",)), ("typescript", (".ts", ".tsx", ".js", ".vue"))):
+            with self.subTest(language):
+                if (servers := servers_for(language)) is None:
+                    self.skipTest(f"the {language} server is not installed")
+                files = {path: text for path, text in {**own, **fixtures}.items() if path.endswith(suffixes)}
+                read = {path: defined_in(path, text) for path, text in files.items()}
+                with closing(servers):
+                    found, told = ServerDefinitions(servers).check("s", files, read)
+                    self.assertEqual([(u.state, u.asked) for u in servers.uses()], [("used", sum(d is not None for d in read.values()))])
+                self.assertEqual((found, told), (read, []))
+
+    def test_where_they_differ_the_server_counts_and_it_is_told(self) -> None:
+        text = "class A {}\nfunction f() {}\nX.g = function () {};\nrun(() => 1);\n"
+        symbols = (Symbol("A", 5, 0, 0), Symbol("g", 12, 2, 2), Symbol("run() callback", 12, 3, 3))
+        found, refused, more = agreed("a.ts", text, defined_in("a.ts", text) or (), symbols)
+        self.assertEqual([d.name for d in found if d.piece], ["A", "g"])
+        self.assertEqual((refused, more), (["f"], ["g"]))
+
+    def test_a_missing_or_failing_server_leaves_what_the_parser_read(self) -> None:
+        files = {"a.ts": "function f() {}\n"}
+        read = {"a.ts": defined_in("a.ts", files["a.ts"])}
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict("os.environ", {"PATH": ""}), \
+                closing(LocalServers(installer=Installer(Path(home)))) as servers:
+            found, told = ServerDefinitions(servers).check("s", files, read)
+        self.assertEqual(found, read)
+        self.assertIn("read by the parser alone", " ".join(told))
+        server = mock.Mock(**{"symbols.side_effect": ServerFailed("stopped")})
+        servers = mock.Mock(**{"open.return_value": server, "left_out.return_value": {}, "uses.side_effect": [
+            [], [ServerUse("s", "typescript", "typescript", "1", "failed", "stopped")]]})
+        found, told = ServerDefinitions(servers).check("s", files, read)
+        self.assertEqual((found, len(told)), (read, 1))
+        servers.done.assert_called_once_with(server)
 
 
 def git(folder: Path, *args: str) -> str:

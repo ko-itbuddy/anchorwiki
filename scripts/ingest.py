@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("ingest")  # before an import that such a Python cannot do
 
+from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.domain.not_seen import FOLDER_CLOSED  # noqa: E402
@@ -53,16 +55,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL ingest {exc}", file=sys.stderr)
         return 1
 
-    res = ingest_sources(
-        ctx.fs,
-        ctx.codec,
-        ctx.pack,
-        make_vcs_by_kind(),
-        make_evidence_adapters(ctx.kb_dir),
-        kb_dir=str(ctx.kb_dir),
-        dump_dir=str(ctx.dump_dir),
-        source_filter=args.source,
-    )
+    with closing(LocalServers()) as servers:  # none starts before there is code to ask about
+        res = ingest_sources(
+            ctx.fs,
+            ctx.codec,
+            ctx.pack,
+            make_vcs_by_kind(),
+            make_evidence_adapters(ctx.kb_dir, servers=servers),
+            kb_dir=str(ctx.kb_dir),
+            dump_dir=str(ctx.dump_dir),
+            source_filter=args.source,
+        )
+    for line in res.told:
+        print(f"note ingest: {one_line(line)}")
     if not res.ok:
         report_refused(res.refused)
         for err in res.errors:

@@ -88,8 +88,8 @@ def defined_in(path: str, text: str) -> tuple[Defined, ...] | None:
     for item in sorted(code.definitions, key=lambda d: (d.row, d.column)):
         name, is_class = item.symbol.qualname, item.symbol.kind == "class"
         # A class of Python is one piece with its methods.
-        piece = around(name) in holders and not (grammar == "" and around(name))
+        piece = around(name) in holders and not item.in_object and not (grammar == "" and around(name))
         if piece and is_class:
             holders.add(name)
-        found.append(Defined(name, item.top, item.symbol.line_end, piece))
+        found.append(Defined(name, item.top, item.symbol.line_end, piece, item.row + 1))
     return tuple(found)

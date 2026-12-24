@@ -50,6 +50,7 @@ class IngestOutcome:
     lost: dict[str, int] = field(default_factory=dict)  # source that gives none now -> pieces it had; they stay, with `go_on` as many went
     # (source, document, line, kind) of the personal data that keeps a document from being stored; its pieces stay
     personal: list[tuple[str, str, int, str]] = field(default_factory=list)
+    told: tuple[str, ...] = ()  # code that was read without its language server, or that the server and the parser read differently
 
 
 def _safe_chunks(source: str, path: str, text: str, chunks: list, refused: list[Refusal]) -> list:
@@ -193,6 +194,7 @@ def chunk_rows(
     has_config = fs.exists(fs.join_path(kb_dir, "kb.toml"))
     settings = fs.read_kb_config(kb_dir).personal if has_config else Settings()
     personal: list[tuple[str, str, int, str]] = []
+    told: list[str] = []
     cut_elsewhere: dict[str, dict[str, object]] = {}  # id of an old piece -> the new one in its place
 
     @cache
@@ -289,6 +291,14 @@ def chunk_rows(
         chunked = [(rel, rule) for rel in rel_files if (rule := rule_for(rel))]
         not_here = {real: IN_THE_CLOUD for rel in rel_files if (real := in_the_cloud(rel)) and real not in rel_files and rule_for(real)}
         vcs.prefetch(src, sha, [rel for rel, _ in chunked])
+        code: dict[str, str] = {}
+        for rel in (rel for rel, rule in chunked if rule.strategy == "code_symbols"):
+            try:
+                code[rel] = vcs.show(src, sha, rel)
+            except (RuntimeError, OSError, ValueError):
+                continue  # named below
+        if code:
+            told += evidence_adapters["code"].confirm(src.name, code)
         for rel, matched_rule in one_by_one(chunked, src.name):
             try:
                 text = vcs.show(src, sha, rel)
@@ -478,7 +488,7 @@ def chunk_rows(
         json.loads(str(c["anchor_json"]))
 
     return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread, without_text=tuple(without_text), away=away, lost=lost,
-                              held=tuple(str(c["chunk_id"]) for c in held), personal=personal)
+                              held=tuple(str(c["chunk_id"]) for c in held), personal=personal, told=tuple(told))
 
 
 @locks_dumps

@@ -21,7 +21,7 @@ from kagkit.adapters.lsp.refused_files import NotFound, find_refused
 from kagkit.adapters.lsp.spring import CANARY, SpringServer, bundles, libraries
 from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace
 from kagkit.domain.now_reading import one_by_one
-from kagkit.ports.lsp import FrameworkRoute, Place, ServerFailed, ServerUse
+from kagkit.ports.lsp import FrameworkRoute, Place, ServerFailed, ServerUse, Symbol
 from kagkit.ports.route_map import Readings
 
 _SUFFIXES = {
@@ -78,14 +78,16 @@ _NOT_KNOWN = "code -32601"  # the server does not know the question itself
 class ServerSession:
     """One running server and the private copy of the files it reads."""
 
-    def __init__(self, client: LspClient, space: Workspace, language: str) -> None:
-        self.client, self.space, self.language = client, space, language
+    def __init__(self, client: LspClient, space: Workspace, language: str, can: dict[str, Any] | None = None) -> None:
+        """`can`: what the server said of itself when it started."""
+        self.client, self.space, self.language, self.can = client, space, language, can or {}
         self.routes: list[FrameworkRoute] | None = None
         self.asked = self.answered = 0
         self.failure = ""
         self.failed_at: Question | None = None
         self._opened: set[str] = set()
         self._known: dict[tuple[str, str, int, int], list[Place]] = {}
+        self._symbols: dict[str, tuple[Symbol, ...]] = {}
 
     def definition(self, file: str, row: int, column: int) -> list[Place]:
         return self._ask("definition", file, row, column)
@@ -98,6 +100,28 @@ class ServerSession:
 
     def framework_routes(self) -> list[FrameworkRoute] | None:
         return self.routes
+
+    def symbols(self, file: str) -> tuple[Symbol, ...]:
+        if file in self._symbols:
+            return self._symbols[file]
+        if self.failure:
+            raise ServerFailed(self.failure)
+        if not self.can.get("documentSymbolProvider"):
+            raise ServerFailed("the server does not tell what a file declares")
+        document, stays = {"textDocument": {"uri": self.space.uri(file)}}, file in self._opened
+        try:
+            self._open(file)
+            result = self.client.request("textDocument/documentSymbol", document)
+            if not stays:  # a server checks every open file again and again
+                self.client.notify("textDocument/didClose", document)
+                self._opened.discard(file)
+        except ServerFailed as error:
+            self.failure = str(error)
+            raise
+        self.asked += 1
+        self.answered += bool(result)
+        found = self._symbols[file] = tuple(_symbol(item) for item in result or [] if "range" in item)
+        return found
 
     def _ask(self, question: str, file: str, row: int, column: int) -> list[Place]:
         key = (question, file, row, column)
@@ -174,6 +198,12 @@ class ServerSession:
         return f"{module}::{holder}.{word}" if member else f"{module}::{word}"
 
 
+def _symbol(item: dict[str, Any]) -> Symbol:
+    span = item["range"]
+    return Symbol(item["name"], item["kind"], span["start"]["line"], span["end"]["line"],
+                  tuple(_symbol(child) for child in item.get("children") or []))
+
+
 def _content(name: str, text: str) -> str:
     return hashlib.sha256(f"{Path(name).suffix}\0{text}".encode("utf-8", "surrogateescape")).hexdigest()
 
@@ -210,7 +240,7 @@ class LocalServers:
         self._blamed: dict[tuple[str, str], int] = {}  # files left out because the server failed at a question about them
         self._lost: set[tuple[str, str]] = set()  # (source, language) whose server is missing or failed
 
-    def open(self, source: str, language: str, files: dict[str, str]) -> ServerSession | None:
+    def open(self, source: str, language: str, files: dict[str, str], *, routes: bool = True) -> ServerSession | None:
         wanted = {n: t for n, t in files.items() if n.endswith(_SUFFIXES[language])}
         wanted = {n: t for n, t in wanted.items() if n not in self._refused.get((source, language), {})}
         if not wanted:
@@ -231,7 +261,7 @@ class LocalServers:
         use = ServerUse(source, language, server.name, "", "missing")
         folder = Path(tempfile.mkdtemp(prefix="anchorwiki-")).resolve()
         client = None
-        framework = self._framework(source, wanted) if language == "java" else None
+        framework = self._framework(source, wanted) if language == "java" and routes else None
         try:
             ready = find(server, self._installer.home(server))
             use = replace(use, version=ready.version, state="failed")
@@ -239,9 +269,9 @@ class LocalServers:
                 shutil.rmtree(folder, ignore_errors=True)
                 return None  # the reader is asked again without them
             space = self._space(folder, language, wanted, libraries(framework) if framework else ())
-            client, _ = start(
+            client, can = start(
                 ready, space.root, folder / "data", self._patience, bundles=bundles(framework) if framework else ())
-            session = ServerSession(client, space, language)
+            session = ServerSession(client, space, language, can)
             _ask_the_known(session)
             if framework is not None:
                 session.routes = self._list_routes(source, framework, session, folder)

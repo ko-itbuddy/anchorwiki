@@ -12,6 +12,7 @@ from typing import Any
 from kagkit.adapters.call_graph.plain_code import without_comments
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.call_graph.definitions import defined_in, definitions_in, has_definitions
+from kagkit.adapters.lsp.definitions import ServerDefinitions
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.qualified_name import parts, without_types
 from kagkit.domain.chunking import Defined
@@ -108,8 +109,11 @@ class CodeEvidenceAdapter:
     kind = "code"
     part_key = "path"
 
-    def __init__(self, vcs: GitVersionControl | None = None) -> None:
+    def __init__(self, vcs: GitVersionControl | None = None, servers: ServerDefinitions | None = None) -> None:
+        """`servers` confirm the definitions of the files that are cut; without them the parsers alone say what a file defines."""
         self.vcs = vcs or GitVersionControl()
+        self._servers = servers
+        self._confirmed: dict[tuple[str, str], tuple[Defined, ...] | None] = {}
         self._code: dict[tuple[bytes, str, bool], str] = {}
 
     def parse(self, text: str) -> Locator:
@@ -160,7 +164,20 @@ class CodeEvidenceAdapter:
 
     def defined(self, path: str, text: str) -> tuple[Defined, ...]:
         """Where the pieces of a file begin; none for a file with an error. Raises RuntimeError that says which parsers to install."""
-        return _defined(path, text) or ()
+        key = path, _sha256_text(text)
+        return (self._confirmed[key] if key in self._confirmed else _defined(path, text)) or ()
+
+    def confirm(self, source: str, files: dict[str, str]) -> list[str]:
+        """Ask the language servers about all files that `defined` is asked about next. Returns what a person should know."""
+        if self._servers is None:
+            return []
+        try:
+            read = {path: _defined(path, text) for path, text in files.items()}
+        except RuntimeError:
+            return []  # `defined` says it for each file
+        found, told = self._servers.check(source, files, read)
+        self._confirmed |= {(path, _sha256_text(files[path])): defined for path, defined in found.items()}
+        return told
 
     def definitions(
         self, src: Source, commit: str, paths: list[str]
