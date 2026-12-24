@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
-from kagkit.domain.disclosure import PEER_KIND
+from kagkit.domain.disclosure import PEER_KIND, own_sources as own_sources  # noqa: PLC0414
 from kagkit.domain.model import TABLE_ORDER, Source
 from kagkit.ports.protocols import WorkspaceFS
 
@@ -13,11 +13,6 @@ from kagkit.ports.protocols import WorkspaceFS
 def all_but(*needed: str) -> tuple[str, ...]:
     """For `load_all(without=...)`: every table that is not needed. `source` is the one that does not grow with the wiki."""
     return tuple(table for table in TABLE_ORDER if table not in needed)
-
-
-def own_sources(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The sources that hold originals. Another knowledge base is one only by name: it has no place here."""
-    return [row for row in rows if row["kind"] != PEER_KIND]
 
 
 def resolve_source(raw: Mapping[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:

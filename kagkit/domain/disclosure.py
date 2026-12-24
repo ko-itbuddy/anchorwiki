@@ -59,6 +59,11 @@ class KnownPeers:
         object.__setattr__(self, "by_id", {p.id: p for p in self.peers})
 
 
+def own_sources(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The sources that hold originals. Another knowledge base is one only by name: it has no place here."""
+    return [row for row in rows if row["kind"] != PEER_KIND]
+
+
 def needs_newer(table: str, row: Mapping[str, Any]) -> bool:
     """A row of a kind of link that a later version may add. No KB that has such a row is opened."""
     return table in KIND_COLUMNS and (said := str(row[KIND_COLUMNS[table]])).startswith(RESERVED) and said not in _KNOWN[table]

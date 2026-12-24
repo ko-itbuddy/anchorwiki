@@ -23,15 +23,12 @@ from kagkit.domain.layer_rules import (  # noqa: E402
 LONG = 100
 # The functions that are still longer. A line leaves this list, or its number goes down; none is added.
 LEFT_LONG = {
-    "kagkit/application/check_uc.py:run_checks": 469,
     "kagkit/application/db_kb_uc.py:draw_tables": 124,
     "kagkit/application/extract_uc.py:extract_sources": 403,
     "kagkit/application/gateway.py:record_row": 122,
     "kagkit/application/ingest_uc.py:chunk_rows": 360,
     "kagkit/application/map_uc.py:build_route_map": 120,
     "kagkit/application/map_write_uc.py:write_map": 121,
-    "kagkit/application/migrate_uc.py:migrate_ids": 181,
-    "kagkit/application/refresh_uc.py:refresh_evidence": 174,
     "kagkit/application/relations_uc.py:_collected": 122,
     "kagkit/application/sync_uc.py:sync_kb": 126,
     "kagkit/application/unit_uc.py:save_unit": 119,

@@ -181,9 +181,7 @@ class TestSkillStaticFirst(unittest.TestCase):
     def test_the_marks_an_agent_looks_for_are_the_ones_printed(self) -> None:
         # The skill lists them in one place; whoever renames a mark is sent there and to the guide pages.
         rules, marks = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8").split("\n## Marks\n")
-        printed = "".join((ROOT / name).read_text(encoding="utf-8") for name in (
-            "kagkit/domain/found_rows.py", "kagkit/application/query_uc.py", "kagkit/application/query_text.py", "kagkit/application/answer_uc.py", "kagkit/domain/answer_schema.py", "kagkit/domain/decision.py",
-            "kagkit/domain/links.py", "kagkit/domain/shown_groups.py", "scripts/query.py"))
+        printed = "".join(path.read_text(encoding="utf-8") for path in [*(ROOT / "kagkit").rglob("*.py"), ROOT / "scripts/query.py"])
         listed = [m for line in marks.splitlines() if line.startswith("- ") for m in re.findall(r"`([^`]+)`", line)]
         self.assertGreaterEqual(len(listed), 16)
         for mark in listed:
