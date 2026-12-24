@@ -1,4 +1,4 @@
-"""Regression tests: git sources with an origin are always read at their latest remote state."""
+"""Git sources with an origin are always read at their latest remote state."""
 
 from __future__ import annotations
 
@@ -160,7 +160,7 @@ class FreshReadTest(GitKBCase):
         self.assertIn("1 commit(s) behind", cp.stdout.split("## 5.")[1])
         self.assertNotIn("return amount - 1", cp.stdout)
         (self.user / "code" / "app.py").write_text("def apply_refund(amount):\n    return 7\n", encoding="utf-8")
-        git(self.user, "commit", "-qam", "local only")  # code sources read the local branch, as before
+        git(self.user, "commit", "-qam", "local only")  # code sources read the local branch
         self.assertIn("return 7", self.ok("answer", "apply_refund"))
 
         git(self.user, "remote", "set-url", "origin", f"{HOST}gone.git")

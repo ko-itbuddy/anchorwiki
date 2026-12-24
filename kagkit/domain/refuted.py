@@ -7,13 +7,15 @@ exactly what it says now; new content or new evidence makes it an unreviewed row
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
+from typing import Any
 
+from kagkit.domain.addresses import Address, address_of, base_kind, fitting
 from kagkit.domain.alignment import OWN_WORDS, squeeze
-from kagkit.domain.model import REVIEWABLE_TABLES, Rows
+from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Rows
 from kagkit.domain.node_id import NODE_REFERENCES, source_of
 from kagkit.domain.row_hash import format_row_key, latest_verdicts, row_key_for_row
-from kagkit.domain.writer_rules import attrs_of
 
+_GONE, _DOUBTFUL = "gone", "doubtful"
 _CONCEPT_REFERENCES = {"concept_rel": ("src", "dst"), "term": ("concept",), "node_concept": ("concept",)}
 
 
@@ -38,16 +40,40 @@ def _resting_on(rows: Rows, refuted: Collection[str]) -> Iterator[str]:
             for row in rows.table(table):
                 if any(format_row_key(table_of, (row[c],)) in refuted for c in columns):
                     yield row_key_for_row(table, row)
-    # A refuted binding: the links a tool drew between the two sources before that are not proven
-    # by anything else, or they would not be `heuristic`. The next map draws them anew.
-    joined = {
-        (str(attrs["client"]), str(attrs["server"]))
-        for n in rows.table("node")
-        if n["type"] == "binding" and row_key_for_row("node", n) in refuted and (attrs := attrs_of(n))
-    }
-    for edge in rows.table("edge") if joined else ():
-        if edge["origin"] == "extract" and edge["confidence"] == "heuristic" and _pair(edge) in joined:
+    for edge, state in _addressed(rows, refuted):
+        if state == _GONE:
             yield row_key_for_row("edge", edge)
+
+
+def _addressed(rows: Rows, refuted: Collection[str]) -> Iterator[tuple[dict[str, Any], str]]:
+    """The relations that a tool joined by an address and that no longer stand on one, each with what is left of it.
+
+    A stored relation does not say which address joined it. When only refuted ones fit, it is gone. When a sound
+    one fits as well, or none at all because the address was changed or deleted, it is in doubt until the next map.
+    """
+    bindings = [n for n in rows.table("node") if n["type"] == "binding"]
+    sound, wrong = ([address_of(n) for n in bindings if (row_key_for_row("node", n) in refuted) is bad] for bad in (False, True))
+    for edge in rows.table("edge"):
+        kind = base_kind(str(edge["rel"]))
+        src, dst = _pair(edge)
+        if edge["origin"] != "extract" or not src:
+            continue
+        if kind is None:  # a relation of a pack: nothing says that an address joined it, so only an unproven one goes
+            if edge["confidence"] == "heuristic" and _leads(wrong, src, dst) and not _leads(sound, src, dst):
+                yield edge, _GONE
+            continue
+        if kind == "mq:" and src == dst:  # a queue without an address belongs to the source that uses it
+            continue
+        good, bad = fitting(edge, sound), fitting(edge, wrong)
+        if not good and not bad and kind == "db:":
+            # Tables may stand under the name of a group, which no address holds: any of this source may lead there.
+            good, bad = ([a for a in known if a["client"] == src and a["base"].startswith(kind)] for known in (sound, wrong))
+        if bad or not good:
+            yield edge, _GONE if bad and not good else _DOUBTFUL
+
+
+def _leads(known: Collection[Address], src: str, dst: str) -> bool:
+    return any((a["client"], a["server"]) == (src, dst) for a in known)
 
 
 def _pair(edge: Mapping[str, object]) -> tuple[str, str]:
@@ -68,6 +94,20 @@ def without(rows: Rows, keys: Collection[str]) -> Rows:
     return left
 
 
+def with_doubts(rows: Rows, refuted: Collection[str]) -> Rows:
+    """`rows` where no tool vouches any more for a relation whose address is in doubt."""
+    lowered = [
+        {**edge, "confidence": "heuristic"} for edge, state in _addressed(rows, refuted)
+        if state == _DOUBTFUL and edge["confidence"] == TOOL_CHECKED]
+    if not lowered:
+        return rows
+    left = rows.copy()
+    for edge in lowered:
+        left.upsert("edge", edge)
+    return left
+
+
 def without_refuted(rows: Rows) -> Rows:
     """What a reader may use."""
-    return without(rows, refuted_rows(rows))
+    refuted = refuted_rows(rows)
+    return without(with_doubts(rows, refuted), refuted)

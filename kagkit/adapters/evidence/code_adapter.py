@@ -163,19 +163,22 @@ class CodeEvidenceAdapter:
     ) -> dict[str, dict[tuple[str, str], tuple[int, ...]] | None]:
         """path -> (function | class, name) -> first line of each definition. None: nobody looked, `definitions_in` says why.
 
-        A file that is not there or cannot be read holds nothing; the evidence says that already.
+        A file that is not in the commit holds nothing. Of a commit that cannot be read, nobody looked into any file.
         """
         read = [p for p in paths if has_definitions(p)]
         found: dict[str, dict[tuple[str, str], tuple[int, ...]] | None] = {p: {} for p in paths}
         try:
             self.vcs.prefetch(src, commit, read)
+            self.vcs.blob_sha(src, commit, "")
         except (RuntimeError, OSError):
-            return found
+            return {**found, **dict.fromkeys(read)}
         for path in read:
             try:
                 found[path] = definitions_in(path, self.vcs.show(src, commit, path))
-            except (RuntimeError, OSError, ValueError):
+            except FileNotFoundError:
                 continue
+            except (RuntimeError, OSError, ValueError):
+                found[path] = None
         return found
 
     def anchor(self, src: Source, loc: Locator) -> Anchor:

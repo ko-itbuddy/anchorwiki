@@ -29,7 +29,7 @@ from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import spring_physical
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
+from kagkit.domain.table_access import DEFAULT_BASE, EITHER, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
 
 
 def _names(prefixes: str, words: str) -> frozenset[str]:
@@ -47,6 +47,8 @@ _REPOSITORIES = _names("org.springframework.data.repository", """Repository Crud
     "org.springframework.data.repository.reactive", "ReactiveCrudRepository")
 _QUERY = _names("org.springframework.data.jpa.repository", "Query")
 _ROW_QUERY = _names("org.springframework.data.jdbc.repository.query", "Query")
+_MODIFYING = _names("org.springframework.data.jpa.repository", "Modifying") | _names(
+    "org.springframework.data.jdbc.repository.query", "Modifying")
 _PROCEDURE = _names("org.springframework.data.jpa.repository.query", "Procedure")
 _MYBATIS = {f"org.apache.ibatis.annotations.{w}": w for w in "Select Insert Update Delete".split()}
 _MYBATIS_PROVIDED = _names("org.apache.ibatis.annotations", "SelectProvider InsertProvider UpdateProvider DeleteProvider")
@@ -107,7 +109,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"2+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"3+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
@@ -277,21 +279,22 @@ class _Source:
 
     def _sql_use(self, spot: Spot, value: str, package: str, rel: str) -> None:
         found, base = read_sql(value), self._base(package)
-        rel = rel_of(value) if value.strip() else rel
         if not base and found.uses:
-            self.use.unsure.append(Unsure(spot, rel, "one of several connections"))
+            self.use.unsure += [Unsure(spot, r, "one of several connections") for r in sorted({r for r, _ in found.uses})]
             return
         self.use.accesses += [Access(spot, r, t, base) for r, t in found.uses]
         if found.unsure:
-            self.use.unsure.append(Unsure(spot, rel, found.unsure))
+            self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
 
     def _jpql_use(self, spot: Spot, value: str, package: str, own: str = "") -> None:
         plain = re.sub(r"'(?:[^']|'')*'", "''", value.replace("#{#entityName}", "anc_own_entity"))
-        rel = WRITE if re.match(r"\s*(update|delete|insert)\b", plain, re.IGNORECASE) else READ
+        rel = WRITE if re.match(r"\s*(update|delete|insert)\b", plain, re.IGNORECASE) else (
+            EITHER if re.match(rf"\s*{HOLE}", plain) else READ)
         aliases = {b.lower(): a for a, b in _JPQL_ALIAS.findall(plain) if b.lower() not in _JPQL_WORDS}
-        if not holes_are_values(plain):
-            self.use.unsure.append(Unsure(spot, rel, "a part of the query from a variable"))
         names = [a or b for a, b in _JPQL_NAME.findall(re.sub(r"\bdelete\s+(?!from\b)", "delete from ", plain, flags=re.IGNORECASE))]
+        if not holes_are_values(plain):
+            known = names and HOLE not in names[0]  # then only what is read can be missing
+            self.use.unsure.append(Unsure(spot, READ if known else rel, "a part of the query from a variable"))
         if not names:
             self.use.unsure.append(Unsure(spot, rel, "unreadable JPQL"))
         for number, name in enumerate(names):
@@ -431,7 +434,7 @@ class _Source:
             kind, method, entity, package = items[0]
             around = _Around(kind, f"{kind.qualname}.{text(child(method, 'name'))}", "function", lines(method), *declared_inside(method))
             if len({(e, p) for _, _, e, p in items}) > 1:
-                self.use.unsure.append(Unsure(self._spot(around, method), READ, "several repositories have this method"))
+                self.use.unsure.append(Unsure(self._spot(around, method), self._does(kind, method), "several repositories have this method"))
             else:
                 self._declared(kind, method, around, entity, package)
 
@@ -464,18 +467,18 @@ class _Source:
                 return
         if entity is None:
             return
-        query = self._marked(kind, method, _QUERY | _ROW_QUERY)
+        query, does = self._marked(kind, method, _QUERY | _ROW_QUERY), self._does(kind, method)
         if query is not None:
             value = argument(query, "value")
             native = argument(query, "nativeQuery")
             found = self._text(value, around)
             if found is None:
-                self.use.unsure.append(Unsure(spot, READ, "query from a variable or by name"))
+                self.use.unsure.append(Unsure(spot, does, "query from a variable or by name"))
             elif self._annotation(kind, query, _ROW_QUERY) or native is not None and text(native) == "true":
                 own = self.entities.get(entity)
                 if "#{#entityName}" in found.value and isinstance(own, TableName):
-                    self.use.unsure.append(Unsure(spot, READ, "entity name inside native SQL"))
-                self._sql_use(spot, re.sub(r"[:?]?#\{[^}]*\}", "?", found.value), package, READ)
+                    self.use.unsure.append(Unsure(spot, rel_of(found.value, does), "entity name inside native SQL"))
+                self._sql_use(spot, re.sub(r"[:?]?#\{[^}]*\}", "?", found.value), package, does)
             else:
                 self._jpql_use(spot, found.value, package, entity)
             if (count := argument(query, "countQuery")) is not None:
@@ -487,7 +490,7 @@ class _Source:
                 else:
                     self._jpql_use(spot, counted.value, package, entity)
         elif self._marked(kind, method, _PROCEDURE) is not None:
-            self.use.unsure.append(Unsure(spot, WRITE, "stored procedure"))
+            self.use.unsure.append(Unsure(spot, EITHER, "stored procedure"))
         elif name in _INHERITED:
             self._entity_use(spot, _INHERITED[name], entity, package)
         elif _DERIVED_READ.match(name):
@@ -495,7 +498,18 @@ class _Source:
         elif _DERIVED_WRITE.match(name):
             self._entity_use(spot, WRITE, entity, package)
         else:
-            self.use.unsure.append(Unsure(spot, READ, f"{kind.qualname}.{name} is no query by name"))
+            self.use.unsure.append(Unsure(spot, does, f"{kind.qualname}.{name} is no query by name"))
+
+    def _does(self, kind: JavaType, method: Node) -> str:
+        """What a repository method does as far as its marks and its name say."""
+        if self._marked(kind, method, _MODIFYING) is not None:
+            return WRITE
+        if self._marked(kind, method, _QUERY | _ROW_QUERY) is not None:
+            return READ  # Spring Data runs a change only with `@Modifying`
+        name = text(child(method, "name"))
+        if self._marked(kind, method, _PROCEDURE) is not None:
+            return EITHER
+        return _INHERITED.get(name) or (READ if _DERIVED_READ.match(name) else WRITE if _DERIVED_WRITE.match(name) else EITHER)
 
     def _scripts(self, value: str, namespace: str) -> list[tuple[str, str]]:
         if not value.lstrip().startswith("<script>"):
@@ -571,16 +585,17 @@ class _Source:
             if method in _INHERITED:
                 self._entity_use(spot, _INHERITED[method], self.repositories[kind], owner.file.package)
             else:
-                self.use.unsure.append(Unsure(spot, READ, f"{owner.qualname}.{method}"))
+                self.use.unsure.append(Unsure(spot, EITHER, f"{owner.qualname}.{method}"))
         elif kind in _MANAGER:
             self._managed(method, given, spot, around)
         elif kind in _JDBC:
             if method in _JDBC_CALLS and given:
                 found = self._text(given[0], around)
+                rel = READ if "uery" in method else WRITE if "pdate" in method else EITHER
                 if found is None:
-                    self.use.unsure.append(Unsure(spot, READ, "SQL from a variable"))
+                    self.use.unsure.append(Unsure(spot, rel, "SQL from a variable"))
                 else:
-                    self._sql_use(spot, found.value, "", READ)
+                    self._sql_use(spot, found.value, "", rel)
         elif kind in _INSERT:
             if method.startswith("execute"):
                 self._insert(holder, spot, around)
@@ -692,9 +707,10 @@ class _Source:
         elif method in ("createQuery", "createNativeQuery", "createNamedQuery", "createStoredProcedureQuery", "createMutationQuery") and given:
             found = self._text(given[0], around) if method in ("createQuery", "createNativeQuery", "createMutationQuery") else None
             if found is None:
-                self.use.unsure.append(Unsure(spot, READ, "query from a variable or by name"))
+                rel = WRITE if method == "createMutationQuery" else EITHER
+                self.use.unsure.append(Unsure(spot, rel, "query from a variable or by name"))
             elif method == "createNativeQuery":
-                self._sql_use(spot, found.value, package, READ)
+                self._sql_use(spot, found.value, package, EITHER)
             else:
                 self._jpql_use(spot, found.value, package)
 

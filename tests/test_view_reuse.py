@@ -32,8 +32,9 @@ from test_fresh_read import CODE_V1, CODE_V2, DOC_V1, DOC_V2, GitKBCase, commit_
 
 
 def timeless(answer: str) -> str:
-    """An answer prints when it looked at the sources; everything else must be equal."""
-    return re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+\+00:00", "<time>", answer)
+    """An answer prints when it looked at the sources and how old their commits are; everything else must be equal."""
+    answer = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+\+00:00", "<time>", answer)
+    return re.sub(r"\bcommitted (?:just now|\d+ (?:minute|hour|day)s? ago)", "committed <age>", answer)
 
 
 class _KeptCase(GitKBCase):

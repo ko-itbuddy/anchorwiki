@@ -80,14 +80,17 @@ from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     GIVES_NONE_NOW,
+    SOURCE_NOT_READ,
     KBContext,
     add_kb_option,
     close_snapshots,
     closes_snapshots,
+    exit_4,
     load_kb_context,
     make_code_analyzers,
     make_evidence_adapters,
     make_readings,
+    make_grouper,
     make_vcs_by_kind,
     program_version,
 )
@@ -154,7 +157,7 @@ class Update:
         self.vcs, self.adapters = make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir)
         self.program, self.readings = program_version(), make_readings(ctx.cfg, ctx.kb_dir)
         self.known = {} if full else load_states(self.readings)
-        self.stale = 0
+        self.stale = self.unchecked = 0
         self.unreached = unreached
         self.failures: list[Failure] = []
         self.emptied = False  # a source gives no text any more; it keeps nothing, so it is none of the failures
@@ -241,6 +244,8 @@ class Update:
 
         done = self._each("evidence", [[name] for name in changed], run)
         for res in done:
+            for name, (count, reason) in res.unchecked.items():
+                print(one_line(f"  WARN source {name!r}: {count} piece(s) of evidence were not compared: {reason}"))
             for key in res.downgraded:
                 print(one_line(f"  no longer confirmed, its text changed: {key}"))
             for item in res.superseded:
@@ -322,7 +327,10 @@ class Update:
                 raise ValueError("; ".join(res.errors))
             return res
 
-        done = [res for res in self._each("extract", groups, run) if not res.nothing_matched]
+        every = self._each("extract", groups, run)
+        for source, file, why in (one for res in every for one in res.unread):
+            self.fail("extract", source, f"{file} cannot be read: {why}")
+        done = [res for res in every if not res.nothing_matched]
         for res in done:
             for label, items in (
                 ("dropped (it was read from another file)", res.dropped), ("unparsed", res.unparsed),
@@ -347,6 +355,11 @@ class Update:
         name, codec, pack = self.ctx.cfg.grouper, self.codec, self.ctx.pack
         if name == NO_GROUPER:
             return "not needed: kb.toml names no algorithm"
+        try:
+            make_grouper(name)
+        except ValueError as exc:  # an algorithm of somebody else's computer: the groups it stored can still be read
+            print(one_line(f"  WARN the groups were not calculated anew: {exc}"))
+            return "not calculated, and the stored groups stay as they are"
         run = ChildRun(ROOT / "scripts" / "group.py", name, TIME_LIMIT)
         if not self.full and is_current(codec.read(self.dump_dir), pack, name, run):
             return f"the groups of {name} are current"
@@ -383,7 +396,7 @@ class Update:
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL check {exc}", file=sys.stderr)
             return 1, "exit 1", "the FAIL lines above need someone"
-        self.stale = sum(r.stale for r in results)
+        self.stale, self.unchecked = sum(r.stale for r in results), sum(r.unchecked for r in results)
         failed, waits = print_checks(self.ctx, results)
         if failed:
             return 1, "exit 1", "the FAIL lines above need someone"
@@ -400,6 +413,7 @@ class Update:
         yield (
             f"left for a person or a model: open gaps {left.open_gaps} ({left.for_model} a model may fill),"
             f" unreviewed rows {left.unreviewed}, stale evidence {left.stale}"
+            f"{f', evidence that could not be checked {self.unchecked}' if self.unchecked else ''}"
         )
         if self.failures:
             yield f"NOT UP TO DATE, {len(self.failures)} failed; the rest is stored, and these keep the rows they had:"
@@ -451,7 +465,7 @@ def run_steps(update: Update) -> int:
     if update.emptied:
         return GIVES_NONE_NOW
     if update.failures:
-        return 4 if update.failures[0].step == "fetch" else 1
+        return exit_4(SOURCE_NOT_READ) if update.failures[0].step == "fetch" else 1
     return code
 
 

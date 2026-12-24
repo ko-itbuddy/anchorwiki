@@ -14,6 +14,7 @@ from kagkit.domain.model import Rows
 from kagkit.domain.node_id import new_id, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
+from kagkit.domain.table_access import asks_for
 
 GAP = "gap"
 OPEN, FILLED, CONTRADICTED, VOID = "open", "filled", "contradicted", "void"
@@ -43,7 +44,7 @@ def _cites_caller(pack: Pack, row: dict[str, Any], evidence: list[dict[str, Any]
 
 
 def fills_no_gap(rows: Rows, pack: Pack, row: dict[str, Any]) -> bool:
-    """A relation that tools draw, stored by a model without a gap: versions before 0.2.0 let it."""
+    """A relation that tools draw, stored by a model without a gap: an older KB may hold some."""
     current = rows.get("edge", (row["src"], row["rel"], row["dst"]))
     return (
         current is not None and current["origin"] == "agent" and bool(writer_of(pack, "edge", current))
@@ -60,7 +61,7 @@ def gap_of_call(rows: Rows, row: dict[str, Any], evidence: list[dict[str, Any]])
     """The stored gap whose statement a relation without a gap cites: that call is answered there, or not at all."""
     gaps = {
         f"node:{n['id']}": n["id"] for n in rows.table("node")
-        if n["type"] == GAP and (gap := attrs_of(n)).get("from") == row["src"] and gap["rel"] == row["rel"] and gap["state"] != VOID
+        if n["type"] == GAP and (gap := attrs_of(n)).get("from") == row["src"] and asks_for(gap["rel"], row["rel"]) and gap["state"] != VOID
         and (row["rel"] != "calls" or gap.get("raw") in str(row["dst"]).rpartition("::")[2].split("."))}
     if not gaps:
         return ""
@@ -94,7 +95,7 @@ def _gap_problem(rows: Rows, pack: Pack, table: str, row: dict[str, Any], gap_id
     if row["origin"] == "agent" and closer != "model":
         return f"gap {gap_id!r} ({attrs['reason']}) is not for a model to close, but for: {closer}"
     wanted = row["rel"] if table == "edge" else row["type"]
-    if attrs["rel"] != wanted:
+    if not asks_for(attrs["rel"], wanted):
         return f"gap {gap_id!r} asks for {attrs['rel']!r}, not {wanted!r}"
     if table == "edge" and attrs.get("from") != row["src"]:
         return f"gap {gap_id!r} starts at {attrs.get('from')!r}, not {row['src']!r}"
@@ -174,7 +175,7 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
             elif key in refuted or table == "edge" and row["confidence"] == "heuristic" and (row["src"], row["rel"]) in refilled:
                 continue
             elif table == "edge" and row["origin"] == "agent" and row["confidence"] == "confirmed" and _cites_caller(pack, row, evidence.get(key, [])):
-                continue  # from before 0.2.0, kept with the line it rests on and a review; `kept_without_call` reads the line
+                continue  # an older KB may hold it; kept with the line it rests on and a review; `kept_without_call` reads the line
             elif key not in filled and not (row["origin"] == "owner" and _said_by_a_document(pack, evidence.get(key, []))):
                 problems.append(f"{key}: {FILLS_NO_GAP}")
     return problems, count

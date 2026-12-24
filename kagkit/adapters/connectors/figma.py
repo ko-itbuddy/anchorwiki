@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-import json
 import os
 import urllib.parse
-import urllib.request
+from collections import Counter
+from pathlib import Path
 from typing import Any, Callable
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
-from kagkit.adapters.connectors._http import safe_get_bytes, safe_get_json
+from kagkit.adapters.connectors._facts import LEFT_OUT, with_facts
+from kagkit.adapters.connectors._http import NotSetUp, safe_get_bytes, safe_get_json
 from kagkit.adapters.vcs.inside import write_unit
 from kagkit.domain.redaction import RefusedContent, refusal_for
 from kagkit.domain.design_unit import (
@@ -23,6 +24,7 @@ from kagkit.domain.design_unit import (
     sanitize_unit_slug,
 )
 from kagkit.domain.source_date import moment_of
+from kagkit.domain.struck import strike
 from kagkit.ports.protocols import BinaryAssetCachePort
 
 JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
@@ -37,16 +39,55 @@ def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
     return safe_get_bytes(url, headers, allowed_origin_url=None)
 
 
-def _collect_text_snippets(node: dict[str, Any], out: list[str], limit: int = 30) -> None:
-    if len(out) >= limit:
-        return
-    if node.get("type") == "TEXT":
-        chars = str(node.get("characters") or "").strip()
-        if chars:
-            out.append(chars)
-    for child in node.get("children") or []:
-        if isinstance(child, dict):
-            _collect_text_snippets(child, out, limit)
+_STRUCK = "STRIKETHROUGH"
+_NOT_READABLE = frozenset({"EMBED", "LINK_UNFURL", "WIDGET"})
+_UNITS = frozenset({"FRAME", "COMPONENT", "COMPONENT_SET", "SECTION"})
+_IDS_AT_ONCE = 50
+
+
+def _children(node: dict[str, Any]) -> list[dict[str, Any]]:
+    return [child for child in node.get("children") or [] if isinstance(child, dict)]
+
+
+def _is_hidden(node: dict[str, Any]) -> bool:
+    return node.get("visible") is False
+
+
+def _words(node: dict[str, Any]) -> str:
+    """The text of a layer. What is struck through on the screen stands between `~~`."""
+    chars = str(node.get("characters") or "")
+    base = (node.get("style") or {}).get("textDecoration") == _STRUCK
+    table = node.get("styleOverrideTable") or {}
+    overrides = node.get("characterStyleOverrides") or []
+    wide = len(overrides) != len(chars)  # Figma counts a character outside the basic plane, such as an emoji, as two
+    out, run, struck, at = [], "", base, 0
+    for char in chars:
+        style = table.get(str(overrides[at])) if at < len(overrides) else None
+        now = style["textDecoration"] == _STRUCK if style and "textDecoration" in style else base
+        if now != struck:
+            out.append(strike(run) if struck else run)
+            run, struck = "", now
+        run += char
+        at += 2 if wide and ord(char) > 0xFFFF else 1
+    out.append(strike(run) if struck else run)
+    return "".join(out).strip()
+
+
+def _collect_texts(node: dict[str, Any], shown: list[str], away: Counter[str], hidden: bool = False) -> None:
+    """Every text below a layer in its order. `away` counts what is hidden and what the answer does not hold."""
+    hidden = hidden or _is_hidden(node)
+    texts = [_words(node)]
+    texts += [f"(주석) {str(note.get('label') or note.get('labelMarkdown') or '').strip()}" for note in node.get("annotations") or []
+              if isinstance(note, dict) and (note.get("label") or note.get("labelMarkdown"))]
+    for text in filter(None, texts):
+        if hidden:
+            away["hidden"] += 1
+        else:
+            shown.append(text)
+    if node.get("type") in _NOT_READABLE and not hidden:
+        away["unreadable"] += 1
+    for child in _children(node):
+        _collect_texts(child, shown, away, hidden)
 
 
 def _kind_from_figma_type(ftype: str) -> str:
@@ -60,6 +101,7 @@ def _kind_from_figma_type(ftype: str) -> str:
 
 class FigmaConnector:
     kind = "figma"
+    reader = "2"  # raise it when the same answer is stored as another text
 
     def __init__(
         self,
@@ -75,12 +117,17 @@ class FigmaConnector:
         self._get_json = http_get_json or _default_get_json
         self._get_bytes = http_get_bytes or _default_get_bytes
         self._cache = image_cache
+        self.left_out: tuple[str, ...] = ()
+        self.answer: dict[str, Any] = {}
+
+    def keep_images_in(self, folder: Path) -> None:
+        self._cache = DesignImageCache(folder)
 
     def _headers(self) -> dict[str, str]:
         tok = self._token if self._token is not None else os.environ.get("FIGMA_TOKEN", "")
         if not tok and self._get_json is _default_get_json:
-            raise RuntimeError(
-                "FIGMA_TOKEN environment variable is not set; export FIGMA_TOKEN in your shell "
+            raise NotSetUp(
+                "FIGMA_TOKEN environment variable is not set; export FIGMA_TOKEN in a terminal window of your own "
                 "or use the zero-token `figma-read` MCP / local export workflow."
             )
         return {"X-Figma-Token": tok} if tok else {}
@@ -124,36 +171,64 @@ class FigmaConnector:
         self, target: dict[str, Any], *, max_px: int = MAX_UNIT_DIMENSION_PX
     ) -> list[dict[str, Any]]:
         file_key = str(target["file_key"])
-        data = self._get_json(f"{self._api_base}/files/{file_key}?depth=2", self._headers())
+        headers = self._headers()
+        data = self._get_json(f"{self._api_base}/files/{file_key}?depth=2", headers)
         units: list[dict[str, Any]] = []
-        doc = data.get("document") or {}
-        for page in doc.get("children") or []:
-            if not isinstance(page, dict):
-                continue
-            page_name = str(page.get("name") or "")
-            for child in page.get("children") or []:
-                if not isinstance(child, dict):
+        away: Counter[str] = Counter()
+        sections: dict[str, tuple[str, str]] = {}
+
+        def take(layers: list[dict[str, Any]], page: str, section: str) -> None:
+            for layer in layers:
+                kind = str(layer.get("type") or "")
+                if _is_hidden(layer):
+                    away["hidden"] += 1
                     continue
-                ctype = str(child.get("type") or "")
-                if ctype not in ("FRAME", "COMPONENT", "COMPONENT_SET", "SECTION"):
+                if kind not in _UNITS:
+                    away["other"] += 1
                     continue
-                bbox = child.get("absoluteBoundingBox") or {}
+                bbox = layer.get("absoluteBoundingBox") or {}
                 width = int(round(float(bbox.get("width") or 0)))
                 height = int(round(float(bbox.get("height") or 0)))
-                nid = str(child.get("id") or "")
-                safe_nid = sanitize_unit_slug(nid) if nid else ""
-                units.append(
-                    {
-                        "page": page_name,
-                        "node_id": nid,
-                        "name": str(child.get("name") or nid),
-                        "unit_kind": _kind_from_figma_type(ctype),
-                        "width": width,
-                        "height": height,
-                        "within_unit_limit": (width <= max_px and height <= max_px),
-                        "origin_url": f"https://www.figma.com/design/{file_key}/unit?node-id={safe_nid}",
-                    }
-                )
+                nid = str(layer.get("id") or "")
+                name = str(layer.get("name") or nid)
+                unit = {
+                    "page": page,
+                    "node_id": nid,
+                    "name": name,
+                    "unit_kind": _kind_from_figma_type(kind),
+                    "width": width,
+                    "height": height,
+                    "within_unit_limit": (width <= max_px and height <= max_px),
+                    "origin_url": f"https://www.figma.com/design/{file_key}/unit?node-id={sanitize_unit_slug(nid) if nid else ''}",
+                }
+                if section:
+                    unit["section"] = section
+                units.append(unit)
+                if kind == "SECTION" and nid:
+                    sections[nid] = (page, f"{section} / {name}" if section else name)
+
+        for page in _children(data.get("document") or {}):
+            take(_children(page), str(page.get("name") or ""), "")
+        asked: set[str] = set()
+        while waiting := [nid for nid in sections if nid not in asked][:_IDS_AT_ONCE]:
+            asked.update(waiting)
+            ids = urllib.parse.quote(",".join(waiting), safe="")
+            nodes = self._get_json(f"{self._api_base}/files/{file_key}/nodes?ids={ids}&depth=1", headers).get("nodes") or {}
+            for nid in waiting:
+                document = (nodes.get(nid) or {}).get("document")
+                if document:
+                    take(_children(document), *sections[nid])
+                else:
+                    away["closed"] += 1
+        self.left_out = tuple(
+            text.format(away[why])
+            for why, text in (
+                ("hidden", "숨긴 화면이나 층 {}개"),
+                ("other", "화면, 컴포넌트, 섹션이 아닌 층 {}개"),
+                ("closed", "열지 못한 섹션 {}개"),
+            )
+            if away[why]
+        )
         return units
 
     def sync_unit(
@@ -201,21 +276,14 @@ class FigmaConnector:
                 )
         unit_kind = _kind_from_figma_type(raw_type)
         uid = unit_id.strip() or sanitize_unit_slug(f"{title}-{node_id}")
-        snippets: list[str] = []
-        desc = str((doc.get("description") or "")).strip()
-        if desc:
-            snippets.append(desc)
-        _collect_text_snippets(doc, snippets)
+        about = {**(node_entry.get("components") or {}), **(node_entry.get("componentSets") or {})}.get(node_id) or {}
+        snippets = list(filter(None, [str(doc.get("description") or about.get("description") or "").strip()]))
+        away: Counter[str] = Counter()
+        _collect_texts(doc, snippets, away)
         raw_body = "\n".join(f"- {s}" for s in snippets) if snippets else f"Figma node {node_id}"
         refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}")
         if refusal:
             raise RefusedContent(refusal)
-        body = ensure_structured_unit_body(
-            "figma",
-            raw_body,
-            origin_url=origin_url,
-            extra_meta={"node_id": f"{file_key}/{node_id}"},
-        )
 
         img_resp = self._get_json(f"{self._api_base}/images/{file_key}?ids={enc_id}&format=png", headers)
         img_url = (img_resp.get("images") or {}).get(node_id)
@@ -230,7 +298,16 @@ class FigmaConnector:
                 source_name, uid, png_bytes, ".png", version=ver, max_px=max_px
             )
 
-        keywords = normalize_keywords([title, unit_kind, *(s for s in snippets[:3] if len(s) <= 24)])
+        self.answer = node_entry
+        self.left_out = tuple(filter(None, (
+            f"숨긴 글자 {away['hidden']}개" if away["hidden"] else "",
+            f"글자를 알 수 없는 끼워 넣은 층 {away['unreadable']}개" if away["unreadable"] else "",
+            "" if img_url else "화면 그림",
+        )))
+        facts = {"node_id": f"{file_key}/{node_id}", LEFT_OUT: ", ".join(self.left_out)}
+        body = with_facts(ensure_structured_unit_body("figma", raw_body, origin_url=origin_url, extra_meta=facts), facts)
+
+        keywords = normalize_keywords([title, unit_kind, *(s for s in snippets[:3] if len(s) <= 24 and "~~" not in s)])
         spec = DesignUnitSpec(
             unit_id=uid,
             title=title,
@@ -238,6 +315,7 @@ class FigmaConnector:
             version=ver,
             changed_at=moment_of(meta.get("lastModified")),
             connector="figma",
+            reader=self.reader,
             origin_url=origin_url,
             file_key=file_key,
             node_id=node_id,

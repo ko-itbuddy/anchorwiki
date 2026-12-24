@@ -69,7 +69,7 @@ uv run scripts/promote.py "node:bind.web//api" --kb ../team-wiki/kb
 
 The reason in the first command is in Korean and means "I checked it in the deployment settings."
 
-If it is wrong, write `refuted` instead of `pass`. It is then left out of answers and becomes a gap again.
+If it is wrong, write `refuted` instead of `pass`. Every connection made by that address is then left out of answers at once, and the address becomes a gap again. In that case run `update.py` instead of `promote.py`, which draws the map again.
 
 The name of the person who confirmed is not stored. Only the fact that a person confirmed, the reason and the time remain. You can see who did it in the commits of `team-wiki`.
 

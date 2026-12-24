@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import shutil
 import time
 import unittest
 from importlib.util import find_spec
 from unittest import mock
 
 from kagkit.adapters.call_graph import definitions
+from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.route_map.syntax import MissingParsers
+from kagkit.domain.model import Source
 from kagkit.domain.same_name import describe_definitions
 from tests.test_fresh_read import GitKBCase, commit_push
 
@@ -128,8 +131,21 @@ class TestAnswers(GitKBCase):
         self.assertEqual(self.ask("Price.of")[price + ".of"], SAYS)
         self.assertEqual(self.ask("Price.single")[price + ".single"], "")
         self.assertEqual(self.ask("Price.Price")[price + ".Price"], SAYS.replace("7, 11", "3, 5"))
-        self.assertIn("lines 2, 3, 4;", self.ask("Tax.of")["fn.app/tax.ts::Tax.of"])
+        self.assertEqual(self.ask("Tax.of")["fn.app/tax.ts::Tax.of"], "")  # signatures and one body
         self.assertEqual(self.ask("rate in tax.ts")["fn.app/tax.ts::rate"], "")  # signatures and one body
+
+    def test_a_file_of_a_commit_that_cannot_be_read_is_counted(self) -> None:
+        src = Source("app", "code", str(self.user / "code"), "main")
+        adapter = CodeEvidenceAdapter()
+        head = adapter.vcs.head(src)
+        self.assertEqual(adapter.definitions(src, head, ["gone.py", "a.txt"]), {"gone.py": {}, "a.txt": {}})
+        self.assertEqual(adapter.definitions(src, "0" * 40, ["twice.py", "a.txt"]), {"twice.py": None, "a.txt": {}})
+
+    def test_the_answer_counts_what_nobody_could_look_into(self) -> None:
+        self.ok("build")
+        shutil.move(self.user, self.tmp / "away")
+        for script, words in (("answer", "파일 2개에서 확인하지 못했습니다"), ("query", "not checked in 2 file(s): whether a name has several definitions")):
+            self.assertIn(words, self.ok(script, "who calls of in twice.py", "--include-stale"))
 
     def test_nothing_is_stored_and_reviewed_rows_stay(self) -> None:
         self.draw()
@@ -180,6 +196,13 @@ class TestReading(unittest.TestCase):
                 self.assertIsNone(definitions.definitions_in(path, begin + start * many + "}" * many))
                 self.assertLess(time.perf_counter() - begun, 1)
                 self.assertEqual(len(definitions.definitions_in(path, begin + start * 90 + "}" * 90)), 90)
+
+    def test_a_line_without_a_body(self) -> None:
+        both = "abstract class Tax {\n  abstract int of(int a);\n  int of(String b) { return 1; }\n}\n"
+        self.assertEqual(definitions.definitions_in("Tax.java", both)[("function", "Tax.of")], (2, 3))
+        only = "export interface Tax {\n  of(a: number): number;\n  of(b: string): number;\n}\n"
+        self.assertEqual(definitions.definitions_in("tax.ts", only)[("function", "Tax.of")], (2, 3))
+        self.assertEqual(definitions.definitions_in("tax.vue", f"<script lang=\"ts\">\n{TS}</script>\n")[("function", "Tax.of")], (5,))
 
     def test_a_broken_file_and_an_unknown_kind_hold_nothing(self) -> None:
         self.assertEqual(definitions.definitions_in("a.py", "def ("), {})

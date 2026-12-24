@@ -32,6 +32,8 @@ from scripts._wiring import (  # noqa: E402
     make_vcs_by_kind,
     report_refused,
     GIVES_NONE_NOW,
+    SOURCE_NOT_READ,
+    exit_4,
 )
 
 
@@ -76,7 +78,9 @@ def main(argv: list[str] | None = None) -> int:
     tell_cleared(ctx, "ingest", res.gone, res.held)
     print(f"{'FAIL' if res.refused or res.lost or res.away or res.unread else 'ok'} ingest chunks={res.chunks_written} refused={len(res.refused)}")
     refused = report_refused(res.refused)
-    return GIVES_NONE_NOW if res.lost else 4 if res.away else refused or int(bool(res.unread))
+    if res.away and not res.lost:
+        return exit_4(SOURCE_NOT_READ)
+    return GIVES_NONE_NOW if res.lost else refused or int(bool(res.unread))
 
 
 if __name__ == "__main__":

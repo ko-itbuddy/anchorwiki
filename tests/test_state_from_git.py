@@ -74,7 +74,7 @@ class TestTrackedState(Case):
         self.plant()
         (self.state / "fetch-stamp.json").write_text(json.dumps({"app": "2099-01-01T00:00:00+00:00"}), encoding="utf-8")
         self.in_git("kb.toml", "dumps", ".state")
-        before = {p: p.read_bytes() for p in self.kb.rglob("*") if p.is_file() and ".git" not in p.parts and p.name != "dumps.lock"}
+        before = {p: p.read_bytes() for p in self.kb.rglob("*") if p.is_file() and ".git" not in p.parts and p.name not in ("dumps.lock", "dumps.turn")}
         for script, *more in (("query", "--type", "policy_rule"), ("answer", "rule"), ("update",), ("check",), ("build",)):
             with self.subTest(script):
                 cp = self.cli(script, *more)

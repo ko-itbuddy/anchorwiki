@@ -54,6 +54,7 @@ from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
 from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402
 from kagkit.application.db_kb_uc import code_sources, ddl_setting, draw_tables  # noqa: E402
 from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E402
+from kagkit.domain.addresses import address_note  # noqa: E402
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
 from kagkit.domain.refuted import without_refuted  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
@@ -219,7 +220,8 @@ def _as_path_text(found: TouchReport) -> str:
         lines.append(said(f"{touch.rel} {touch.table}"))
         for step in touch.steps:
             mark = "" if step.current else "  CHANGED since it was read: not verified"
-            lines.append(f"  {said(f'{step.src} -{step.rel}-> {step.dst}')}  [{step.confidence}] {said(step.at)}{mark}")
+            note = address_note({"rests_on": step.rests_on})
+            lines.append(f"  {said(f'{step.src} -{step.rel}-> {step.dst}')}  [{step.confidence}]{note} {said(step.at)}{mark}")
             if step.named_at:
                 rule = f" (the framework's default name for {said(step.default_name_of)})" if step.default_name_of else ""
                 lines.append(f"    table named at {said(step.named_at)}{rule}")

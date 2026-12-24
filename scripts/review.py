@@ -22,7 +22,13 @@ from kagkit.domain.redaction import mask_tree  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.links_uc import look  # noqa: E402
 from kagkit.application.review_help import EveryFile, draw_sample, name_in_code, searched_name  # noqa: E402
-from kagkit.application.review_uc import ReviewItem, add_review_verdict, gap_fillers, next_review_item  # noqa: E402
+from kagkit.application.review_uc import (  # noqa: E402
+    ReviewItem,
+    add_review_verdict,
+    gap_fillers,
+    next_review_item,
+    why_not_offered,
+)
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.links import links_of  # noqa: E402
 from kagkit.ports.route_map import SourceFiles  # noqa: E402
@@ -110,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
         item = next_review_item(rows, only)
         if item is None:
             print("ok review next none")
+            if args.row_key and (why := why_not_offered(rows, args.row_key)):
+                print(why)
             return 0
         payload = {
             "row_key": item.row_key,

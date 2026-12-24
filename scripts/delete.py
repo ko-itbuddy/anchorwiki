@@ -54,6 +54,8 @@ def tell(ctx: KBContext, done: Removal, name: str, words: tuple[str, str, str]) 
         print(f"{words[1] if done.applied else words[0]} {key}")
     for key in done.with_them:
         print(f"  {words[2]} {key}")
+    if done.beside:
+        print(f"  {words[2]} reviews {done.beside['review']}, places of evidence {done.beside['evidence']}, links to concepts {done.beside['node_concept']}")
     for key, why in done.behind.items():
         print(f"  stays deleted: {key} ({why})")
     for line in done.notes:

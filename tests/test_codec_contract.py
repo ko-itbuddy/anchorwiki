@@ -25,8 +25,8 @@ from scripts._wiring import make_codec  # noqa: E402
 
 
 def _make_codecs() -> list[object]:
-    clock = FixedClock(datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc))  # two writes may fall into two seconds
-    return [make_codec(name, clock=clock) for name in DUMP_FORMATS]
+    """With a clock that stands still: every row is kept with the time of its write."""
+    return [make_codec(name, clock=FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc))) for name in DUMP_FORMATS]
 
 
 class TestCodecContract(unittest.TestCase):
@@ -154,8 +154,9 @@ class TestTablesOfAFormat(unittest.TestCase):
         make_codec("sqldump-new").write(str(self.dumps), self.rows)
         self.assertIn("memo.sql", self.content())
         for read in (lambda c: c.read(str(self.dumps)), lambda c: c.read_table(str(self.dumps), "node"), lambda c: c.read_table(str(self.dumps), "memo")):
-            with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql"):
+            with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki") as caught:
                 read(make_codec("sqldump-2"))
+            self.assertNotRegex(str(caught.exception), "away|delete|remove")  # its rows are nowhere else
         self.assertEqual(make_codec("sqldump-new").read_table(str(self.dumps), "memo"), self.rows.table("memo"))
 
     def test_an_interrupted_write_is_finished_by_its_own_format_only(self) -> None:
@@ -175,7 +176,7 @@ class TestTablesOfAFormat(unittest.TestCase):
 
 class OlderKBsStayAsTheyAre(unittest.TestCase):
     def test_a_write_changes_no_byte_and_the_fingerprint_is_the_old_one(self) -> None:
-        """Programs of 0.1.0 and 0.2.0 meet in one KB: the format with times must not reach the others."""
+        """Programs of several formats meet in one KB: the format with times must not reach the others."""
         tables = (
             "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review",
             "schema_migration",
