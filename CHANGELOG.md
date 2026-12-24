@@ -1,5 +1,27 @@
 # 변경 기록 (Changelog)
 
+## 0.4.3
+
+[English](#043-in-english)
+
+### 고친 점
+
+- **읽을 수 없는 파일:** 열 권한이 없거나 UTF-8이 아닌 파일이 하나 있어도 `ingest.py`, `extract.py`, `refresh.py`가 멈추지 않습니다. 파일 이름과 까닭을 알리고 나머지는 저장합니다. 전에는 오류로 끝나고 다른 소스도 저장하지 않았습니다([#82](https://github.com/ko-itbuddy/anchorwiki/issues/82)).
+- **문서만 있는 지식 베이스:** `extract.py`가 할 일이 없다고 알리고 종료 코드 0으로 끝납니다([#63](https://github.com/ko-itbuddy/anchorwiki/issues/63)).
+- **아직 읽지 않은 소스:** 읽은 기록이 없는 소스의 이름을 모두 알리고, 그대로 복사해 실행할 명령을 보여 줍니다([#44](https://github.com/ko-itbuddy/anchorwiki/issues/44)).
+- **확인하지 못한 근거:** `refresh.py`가 확인하지 못한 소스를 `WARN` 줄로 알립니다. `update.py`는 바뀐 근거와 확인하지 못한 근거의 수를 따로 적습니다([#53](https://github.com/ko-itbuddy/anchorwiki/issues/53)).
+- **종료 코드 4의 까닭:** 소스를 읽지 못했으면 `exit 4: source_not_read`, 아직 믿지 않는 폴더면 `exit 4: not_trusted`가 나옵니다([#88](https://github.com/ko-itbuddy/anchorwiki/issues/88)).
+
+### 0.4.3 in English
+
+#### Fixed
+
+- **Files that cannot be read:** one file that is closed or not saved as UTF-8 no longer stops `ingest.py`, `extract.py` and `refresh.py`. They name the file and the reason and store the rest. Before, they ended with an error and stored no other source either([#82](https://github.com/ko-itbuddy/anchorwiki/issues/82)).
+- **A knowledge base of documents only:** `extract.py` says that there is nothing to do and ends with exit code 0([#63](https://github.com/ko-itbuddy/anchorwiki/issues/63)).
+- **Sources that were never read:** all of them are named, with the command to copy([#44](https://github.com/ko-itbuddy/anchorwiki/issues/44)).
+- **Evidence that could not be checked:** `refresh.py` names such a source in a `WARN` line, and `update.py` counts it apart from evidence that changed([#53](https://github.com/ko-itbuddy/anchorwiki/issues/53)).
+- **The reason for exit code 4:** `exit 4: source_not_read` when a source could not be read, `exit 4: not_trusted` for a folder that is not trusted yet([#88](https://github.com/ko-itbuddy/anchorwiki/issues/88)).
+
 ## 0.4.2
 
 [English](#042-in-english)

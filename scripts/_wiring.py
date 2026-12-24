@@ -190,6 +190,16 @@ def report_refused(refused: Iterable[Any]) -> int:
     return code
 
 
+NOT_TRUSTED, SOURCE_NOT_READ = "not_trusted", "source_not_read"
+
+
+def exit_4(reason: str) -> int:
+    """Exit code 4 has two causes that ask for different things. A script tells them apart by this line, whose words stay the same:
+    `not_trusted` waits for a person and scripts/trust.py, `source_not_read` for a folder, a disk or a server."""
+    print(f"exit 4: {reason}", file=sys.stderr)
+    return 4
+
+
 def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..., int]]:
     """CLI boundary: exit 4 when a source cannot be fetched, and always remove snapshots."""
 
@@ -204,7 +214,7 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
                     return main(*args, **kwargs)
             except SourceUnreachableError as exc:
                 print(f"FAIL {command} {exc}", file=sys.stderr)
-                return 4
+                return exit_4(NOT_TRUSTED if isinstance(exc, UntrustedRepositoryError) else SOURCE_NOT_READ)
             except DumpFormatError as exc:
                 print(f"FAIL {command} {exc}", file=sys.stderr)
                 return 1

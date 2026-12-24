@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -125,6 +126,27 @@ class FolderAwayTest(ToldTest):
         self.assertEqual(self.stored(), before)
         out = self.run_it(update)[1]
         self.assertRegex(out, r"stale evidence 0, evidence that could not be checked [1-9]")
+
+
+class TwoCausesOfExitFourTest(ToldTest):
+    def said(self, command) -> list[str]:
+        code, out = self.run_it(command)
+        self.assertEqual(code, 4, out)
+        return [line for line in out.splitlines() if line.startswith("exit 4: ")]
+
+    def test_a_folder_away_and_a_folder_not_trusted_are_told_apart(self) -> None:
+        self.add("one")
+        subprocess.run(["git", "init", "-q", str(self.top / "one")], check=True, capture_output=True)
+        self.assertEqual(self.run_it(update)[0], 0)
+        (self.top / "one").rename(self.top / "gone")
+        for command in (ingest, update):
+            with self.subTest(command.__name__):
+                self.assertEqual(self.said(command), ["exit 4: source_not_read"])
+        (self.top / "gone").rename(self.top / "one")
+        subprocess.run(["git", "-C", str(self.top / "one"), "config", "core.fsmonitor", "some-program"], check=True, capture_output=True)
+        for command in (ingest, update):
+            with self.subTest(command.__name__, trusted=False):
+                self.assertEqual(self.said(command), ["exit 4: not_trusted"])
 
 
 if __name__ == "__main__":

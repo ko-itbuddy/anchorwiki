@@ -79,10 +79,12 @@ from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     GIVES_NONE_NOW,
+    SOURCE_NOT_READ,
     KBContext,
     add_kb_option,
     close_snapshots,
     closes_snapshots,
+    exit_4,
     load_kb_context,
     make_code_analyzers,
     make_evidence_adapters,
@@ -456,7 +458,7 @@ def run_steps(update: Update) -> int:
     if update.emptied:
         return GIVES_NONE_NOW
     if update.failures:
-        return 4 if update.failures[0].step == "fetch" else 1
+        return exit_4(SOURCE_NOT_READ) if update.failures[0].step == "fetch" else 1
     return code
 
 
