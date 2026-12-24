@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import re
 import subprocess
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from os.path import isdir, isfile  # those of Path stop with an error below a closed folder
 from dataclasses import replace
 from pathlib import Path
@@ -772,9 +772,35 @@ class GitVersionControl:
             at = end + size + 2
         return found
 
+    def contents_here(self, src: Source, blobs: Iterable[str]) -> tuple[dict[str, bytes], list[str]]:
+        """(the content of each of these blobs, those that are not in this repository). Nothing is fetched for them.
+
+        What is no whole id of a blob counts as not there: git would take it for the name of something else.
+        """
+        repo_root, _ = self._repo_and_prefix(src)
+        wanted = list(dict.fromkeys(blobs))
+        asked = [blob for blob in wanted if is_commit(blob)]
+        given = "".join(f"{blob}\n" for blob in asked).encode("ascii")
+        # A git that does not know the first of these may use no protocol: it stops with an error.
+        env = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+        out = io.BytesIO(self._bytes(repo_root, ["cat-file", "--batch"], given, env) if asked else b"")
+        found: dict[str, bytes] = {}
+        for blob in asked:
+            match out.readline().decode("ascii", "replace").split():
+                case [name, "missing"] if name == blob:
+                    continue
+                case [name, kind, size] if name == blob:
+                    content = out.read(int(size))
+                    out.readline()
+                    if kind == "blob":
+                        found[blob] = content
+                case _:
+                    raise RuntimeError(f"git cat-file gave no answer about {blob}")
+        return found, [blob for blob in wanted if blob not in found]
+
     @staticmethod
-    def _bytes(cwd: Path, args: list[str], given: bytes = b"") -> bytes:
-        cp = run_git(cwd, args, input=given)
+    def _bytes(cwd: Path, args: list[str], given: bytes = b"", env: dict[str, str] | None = None) -> bytes:
+        cp = run_git(cwd, args, env, input=given)
         if cp.returncode != 0:
             raise RuntimeError(f"git {args[0]} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
         return cp.stdout
