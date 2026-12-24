@@ -18,6 +18,7 @@ In a command, put every id and every name in single quotes. One that itself hold
    - It decides an older one anew: record the new one, then an `edge` with `"rel": "replaces"` from the new to the old one. Leave the old row as it is. Two that contradict each other and nobody has settled: an `edge` with `"rel": "same_subject"`, and tell the user.
 4. Rebuild with `uv run scripts/build.py --kb <dir>` if needed.
 5. Verify with `uv run scripts/check.py --kb <dir>`. On a new KB `NOT YET` (C3, C6 to C10) and `not indexed` (C15) say what is still missing, not that this row is wrong.
+   When the KB has a question file (`eval.json` or `eval.*.json` beside its folder), run `uv run scripts/eval.py --kb <dir>` after writing and tell the user which question lost its place.
 6. A fact that is wrong and has no right one to replace it: the `delete` skill.
 7. Hand the row to `review` before treating it as `confirmed`.
 
