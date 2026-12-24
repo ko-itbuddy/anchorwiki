@@ -82,6 +82,21 @@ def _place(row: Mapping[str, Any]) -> tuple[str, str]:
     return (f"{at[1]}/{at[2]}", at[3]) if at else (str(row["id"]), "")
 
 
+def from_name_alone(link: Mapping[str, Any], reviewed: Collection[str]) -> bool:
+    """A link that the program made from a name, not confirmed and not among the reviewed row keys.
+    Such a link holds no row."""
+    return (str(link["evidence"]).startswith(BY_NAME) and link["confidence"] == "heuristic"
+            and row_key_for_row("node_concept", link) not in reviewed)
+
+
+def drop_links_of(rows: Rows, gone: Collection[str]) -> None:
+    """Take away the links of rows that go."""
+    links = rows.table("node_concept")
+    kept = [link for link in links if str(link["node_id"]) not in gone]
+    if len(kept) != len(links):
+        rows.set_table("node_concept", kept)
+
+
 def name_words(row: Mapping[str, Any]) -> list[str]:
     """The words of the name of a row, singular and apart."""
     return _text(row).split()
