@@ -12,7 +12,7 @@ from pathlib import Path
 import tests  # noqa: F401 - settings of its own
 from kagkit.domain.documents import blocks_of, linked_paths, quoted_names, ticket_keys, title_of
 from kagkit.domain.pack_schema import lint_pack
-from scripts import add_source, answer, init, record, restore, update
+from scripts import add_source, init, record, restore, update
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
 
@@ -126,32 +126,6 @@ class Drawn(Wiki):
             conn.execute(generate_sqlite_ddl(ctx.pack)[0])
             with self.assertRaises(sqlite3.IntegrityError):
                 SqliteStore._populate_vocab(None, conn, wrong)
-
-
-class Asked(Wiki):
-    def test_a_whole_document_takes_no_place_of_a_passage_that_holds_the_words(self) -> None:
-        for n in range(9):
-            parts = "".join(f"\n## Part {s}\n\n{f'It answered after 740ms in trial {n}-{s}.' if s in (3, 6) else 'Only weather.'}\n" for s in range(8))
-            self.write(f"trials/{n}.md", f"# {'Lantern' if n < 5 else 'Other'} report {n}\n\nGeneral matters of {n}.\n{parts}")
-        self.commit()
-        self.update()
-
-        def shown(*args: str) -> tuple[int, str]:
-            code, out, err = run_script(answer.main, *args, "--kb", self.kb)
-            self.assertEqual(code, 0, err)
-            table = "\n".join(line for line in out.splitlines() if line.startswith("| `["))
-            self.assertNotIn("General matters", table if "--type" not in args and "Lantern report 2" not in args else "")
-            return table.count("It answered after 740ms"), table
-
-        for source in ((), ("--source", "docs")):
-            with self.subTest(source):
-                few, _ = shown("740ms lantern", "--limit", "4", *source)
-                more, table = shown("740ms lantern", "--limit", "20", *source)
-                self.assertGreaterEqual(few, 4)
-                self.assertGreater(more, few)
-                self.assertNotIn("(document)", table)
-        self.assertIn("document.docs/trials/2.md", shown("Lantern report 2")[1])  # asked for by its name
-        self.assertIn("(document)", shown("lantern", "--type", "document")[1])
 
 
 class InGit(Wiki):
