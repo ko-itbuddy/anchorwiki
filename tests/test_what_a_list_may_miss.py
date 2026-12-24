@@ -17,6 +17,7 @@ from kagkit.adapters.table_access.java import JavaTableReader
 from kagkit.domain.code_files import without_reader
 from kagkit.domain.table_access import direction
 from scripts import add_source, answer, build, ddl, fetch, init, map as draw, query, record, update
+from tests.sourced import of_gap
 from tests.test_ddl_kb import DDL, commit, git
 from tests.test_peers import run
 
@@ -92,7 +93,7 @@ class WhatAListMayMissTest(unittest.TestCase):
         gap = next(str(n["id"]) for n in nodes if n["type"] == "gap" and json.loads(n["attrs_json"]).get("base") == "db:default")
         row = {"id": "bind.api/db%3Adefault", "type": "binding", "label": "db:default", "summary": "", "origin": "agent", "confidence": "heuristic",
                "attrs_json": json.dumps({"client": "api", "base": "db:default", "server": "db"})}
-        code, out = self.run_it(record, "node", "--json", json.dumps(row), "--gap", gap)
+        code, out = self.run_it(record, "node", "--json", json.dumps(row), "--gap", gap, *of_gap(self.kb, gap))
         self.assertEqual(code, 0, out)
         self.tables()
 

@@ -177,10 +177,10 @@ def _is_kb_repo(repo_root: str) -> bool:
     return any(s.is_kb_repo(repo_root) for s in _SNAPSHOTTERS)
 
 
-def _say_left_out(left: Mapping[str, LeftOut], untracked: Collection[str], in_full: bool) -> None:
-    """`in_full`: by reason and what to do, and the folders without git, as update and add_source say it."""
-    lines = by_reason(left) if in_full else [line for line in (in_one_line(left),) if line]
-    lines += [f"source {name!r}: {NOT_TRACKED_WHY}" for name in sorted(untracked)] if in_full else []
+def _say_left_out(left: Mapping[str, LeftOut], untracked: Collection[str], at_length: bool) -> None:
+    """`at_length`: by reason and what to do, and the folders without git, as update and add_source say it."""
+    lines = by_reason(left) if at_length else [line for line in (in_one_line(left),) if line]
+    lines += [f"source {name!r}: {NOT_TRACKED_WHY}" for name in sorted(untracked)] if at_length else []
     for line in lines:
         _warn(one_line(mask_values(line)))
 
@@ -760,7 +760,7 @@ def what_is_open(kb_dir: Path) -> list[Question]:
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
-    left_out_in_full: bool = False,
+    left_out_at_length: bool = False,
 ) -> KBContext:
     """Load the KB. This is the single place where git sources are fetched and snapshotted.
 
@@ -816,7 +816,7 @@ def load_kb_context(
         notes, read, branches, untracked = plan.notes, plan.read, plan.branches, plan.untracked
         for note in notes:
             _warn(note)
-        _say_left_out(dict(plan.left), untracked, left_out_in_full)
+        _say_left_out(dict(plan.left), untracked, left_out_at_length)
         if sources == "read":
             fs = LocalFS(REPO_ROOT, plan.redirects)
             snapshotted = plan.names

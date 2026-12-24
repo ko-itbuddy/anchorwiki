@@ -168,6 +168,15 @@ class TestInit(WriteCase):
         said("repos", "list")
         said("collect")
 
+    def test_a_line_in_a_repository_is_found_before_it_is_committed(self) -> None:
+        self.run_as(0, "init", typed="y\n")
+        git = ["git", "-C", str(self.kb), "-c", "user.name=n", "-c", "user.email=n@example.com", "-c", "commit.gpgsign=false"]
+        for step in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "x")):
+            subprocess.run([*git, *step], check=True)
+        self.add("done", "[shop] 기린 줄을 적음 ^a1")
+        self.run_as(0, "index")
+        self.assertIn("기린 줄을 적음", self.run_as(0, "ask", "기린"))
+
     def test_a_repository_made_later_gets_the_push_check(self) -> None:
         def hook() -> Path:
             return self.kb / ".git" / "hooks" / "pre-push"

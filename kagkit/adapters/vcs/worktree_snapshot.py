@@ -147,6 +147,8 @@ class GitWorktreeSnapshotter:
                 if _there(target):
                     self._untracked.add(name)
             return None
+        if repo == self._kb_repo and is_inside(Path(kb_dir), target):
+            return None  # what AnchorWiki itself wrote into the KB, as the days of the log: read as its rows are, before a commit too
         # A source in the KB's own repository moves with the KB: the commit here is read, not that of origin.
         if repo == self._kb_repo or not self._has_origin(repo):
             return self._committed(name, repo, target, branch, kb_dir=kb_dir, require_path=require_path)
@@ -276,6 +278,8 @@ class GitWorktreeSnapshotter:
             with suppress(PermissionError):  # whoever reads it says that it is out of reach
                 if _there(target):
                     self._untracked.add(name)
+            return
+        if is_inside(Path(kb_dir), target):
             return
         if not self._here(repo, "HEAD"):
             if _is_empty(target):

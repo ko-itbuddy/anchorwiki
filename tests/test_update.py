@@ -215,7 +215,7 @@ class TestUpdate(KbCase):
 
         def by_hand() -> None:
             row = {"id": "mod.window", "type": "module", "label": "w", "summary": "", "attrs_json": '{"path": "w"}'}
-            self.assertEqual(self.record("node", row)[2], "")
+            self.assertEqual(self.record("node", row, "--evidence", "docs:guide.md:Other")[2], "")
 
         for name, change, read in (
             ("python", lambda: commit(tool, {"rates.py": TOOL + "\n\ndef late(x):\n    return total(x)\n"}), {"tool"}),
@@ -458,7 +458,7 @@ class TestUpdate(KbCase):
             self.assertTrue(add_review_verdict(SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, faults_of, row_key=key, verdict="pass", reason="x").ok)
             self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, faults_of, key).ok)
         own = {"id": "mod.own", "type": "module", "label": "Own", "summary": "mine", "attrs_json": '{"path": "own"}', "origin": "owner"}
-        self.assertEqual(self.record("node", own)[2], "")
+        self.assertEqual(self.record("node", own, "--evidence", "docs:guide.md:Guide")[2], "")
         reviews, mine = self.rows().table("review"), self.rows().get("node", ("mod.own",))
         commit(self.root / "tool", {"rates.py": TOOL.replace("return x\n", "return x + 1\n")})
         out, _ = self.update()
