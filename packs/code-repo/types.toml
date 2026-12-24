@@ -166,6 +166,24 @@ src = ["function", "class", "module"]
 dst = ["table"]
 writer = "tool"
 
+[rels.creates]
+label_ko = "행을 넣음"
+src = ["function", "class", "module"]
+dst = ["table"]
+writer = "tool"
+
+[rels.updates]
+label_ko = "행을 고침"
+src = ["function", "class", "module"]
+dst = ["table"]
+writer = "tool"
+
+[rels.deletes]
+label_ko = "행을 지움"
+src = ["function", "class", "module"]
+dst = ["table"]
+writer = "tool"
+
 [rels.writes]
 label_ko = "씀"
 src = ["function", "class", "module"]

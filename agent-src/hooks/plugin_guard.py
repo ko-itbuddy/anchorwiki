@@ -1,9 +1,10 @@
 """The guard that the plugin brings into every session, whatever folder it is in: `guard.py --plugin`.
 
 It refuses
-1. writes by hand to the dumps and the store of a knowledge base, wherever that lies, and to the user's own lists;
+1. writes by hand to the dumps and the store of a knowledge base, wherever that lies, to the days of a work log, and
+   to the user's own lists;
 2. answers that only a person gives: what a knowledge base may read, a verdict in a person's name, that anyone
-   may read a knowledge base, and a push without the check that this program put in;
+   may read a knowledge base, a push without the check that this program put in, and to make a work log or confirm its lines;
 3. reading files of keys and passwords (`REFUSE_KEY_FILES`, the one switch for it).
 
 Most sessions have nothing to do with a knowledge base. So a call is refused for the file or the program that it
@@ -22,6 +23,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections.abc import Iterator, Sequence
 from itertools import islice, product, takewhile
 from pathlib import Path
@@ -47,20 +49,24 @@ _PATH_KEYS = (
     "file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "NotebookPath", "filePath", "SearchPath",
     "dir_path", "paths", "Paths", "files",
 )
-_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt"})
+_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt", "work-log.toml"})
 _SHIM = "anchorwiki shim"
 _PUSH_CHECK = "AnchorWiki push check"
 _WINDOWS = os.name == "nt"
 _SAME_NAME = os.name == "nt" or sys.platform == "darwin"  # `DUMPS/` is `dumps/` there
 
 _BY_HAND = "{} belongs to the knowledge base {}. Its rows are written by the commands only (anc record, review, promote, delete, build), never by hand"
-_CHOSEN = "{} holds what the user of this computer has chosen; change it with the command (anc peers, anc default), never by hand"
+_CHOSEN = "{} holds what the user of this computer has chosen; it is changed with a command (anc peers, anc default; anc log init by the user alone), never by hand"
 _TRUST = "what a knowledge base may read on this computer is accepted by a person: ask the user to run this command in their own terminal window"
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
 _PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window"
 _PUSH = "this would leave out the check that keeps a knowledge base out of a public repository; only a person decides that. Show the user what the check said"
 _TOO_MUCH = "this changes a kb.toml in more steps, or makes it longer, than is followed here, so it is not let through; change it in a few plain steps"
 _TOO_LATE = "this call names something of a knowledge base or a file of keys and was not judged in time, so it is not let through; write it shorter or in parts"
+_LOG_BY_HAND = (
+    "{} is a day of the user's work log; an AI does not change it by hand, because nobody could tell its lines from the user's own. "
+    "Add a line with: anc log add TYPE '[project] text' (uv run scripts/log.py add in a clone). A line that is wrong is for the user to change")
+_LOG_PERSON = "a work log is made, confirmed, shared, shown a clone and left to run by itself by a person only: ask the user to run this command in their own terminal window"
 _KEYS = "{} is a file of keys or passwords; it is not read by an AI. Ask the user for the one thing you need to know from it"
 
 
@@ -95,6 +101,25 @@ def _too_long(path: str) -> bool:
     return len(path) > 4096 or any(len(part) > 255 for part in re.split(r"[/\\]", path))
 
 
+def _is_work_log(folder: Path) -> bool:
+    """A knowledge base with the pack work-log, however the way to the pack is written."""
+    return _is_ours(folder) and bool(re.search(r"""^[ \t]*pack[ \t]*=[ \t]*["'](?:[^"'\n]*[/\\])?work-log/?["']""", _text(folder / "kb.toml"), re.MULTILINE))
+
+
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\.md", re.IGNORECASE)
+
+
+def _is_day(folder: Path, name: str) -> bool:
+    """A day, there already or not, or a pattern like `*.md` that takes one in."""
+    if re.search(r"[*?\[]", name):
+        try:
+            days = [one for one in os.listdir(folder) if _DAY.fullmatch(one)]
+        except OSError:
+            return False
+        return bool(fnmatch.filter(days, name))
+    return bool(_DAY.fullmatch(name))
+
+
 def _both_ways(path: str, cwd: str) -> list[Path]:
     """The file as it is written, and what it leads to through links."""
     path = _local(path) if _WINDOWS else path
@@ -117,6 +142,8 @@ def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
                 _same(parts[at], ".state") and (below == 1 and whole or _same(parts[-1], "jsonstore.json") and below == 2))
             if guarded and _is_ours(folder := Path(*parts[:at])):
                 return _BY_HAND.format(place, folder)
+            if _same(parts[at], "log") and (below == 1 and whole or below == 2 and _is_day(place.parent, parts[-1])) and _is_work_log(Path(*parts[:at])):
+                return _LOG_BY_HAND.format(place)
         if whole and _is_ours(place):
             return _BY_HAND.format(place, place) + "; to take a whole knowledge base away, let the user do it"
         for own in _both_ways(str(_settings_dir()), cwd):
@@ -416,8 +443,8 @@ def _commands_of_windows(text: str, depth: int = 0) -> Iterator[_Command]:
             word, i = (word or "") + c, i + 1
 
 
-_VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)(?::?-([^{}$]*))?\}|\((pwd|git rev-parse --show-toplevel)\))")
-_KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time", "command", "exec", "builtin", "nohup", "sudo", "env", "nice", "timeout", "stdbuf"})
+_VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)(?::?-([^{}$]*))?\}|\((pwd|git rev-parse --show-toplevel|date [\"']?\+[\"']?(?:%F|%Y-%m-%d)[\"']?|(?i:Get-Date -(?:Format|f|UFormat) [\"']?(?:yyyy-MM-dd|%F|%Y-%m-%d)[\"']?))\))")
+_KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time", "command", "exec", "builtin", "nohup", "spawn", "unbuffer", "sudo", "env", "nice", "timeout", "stdbuf"})
 _WITH_VALUE = {"sudo": {"-u", "-g", "-C", "-D"}, "env": {"-u", "-C", "-S"}, "nice": {"-n"}, "timeout": {"-k", "-s"}, "stdbuf": set()}
 _UV_VALUES = frozenset({
     "--project", "--directory", "--python", "-p", "--extra", "--group", "--with", "--with-editable", "--with-requirements", "--env-file", "--index", "--index-url",
@@ -464,6 +491,8 @@ class _Shell:
 
     def _values(self, found: re.Match[str]) -> list[str]:
         name = found[1] or found[2]
+        if not name and "date" in found[4].lower():
+            return [time.strftime("%Y-%m-%d")]  # the file of today
         if not name:
             top = _repository(self.cwd) if "git" in found[4] else None
             return [self.cwd if "git" not in found[4] else str(top.parent) if top and top.name == ".git" else ""]
@@ -593,6 +622,11 @@ class _Shell:
             return self._shell(rest, command.given, depth)
         elif name.lower() in ("powershell", "pwsh", "cmd"):
             return self._shell_of_windows(rest, command.given, depth)
+        elif name == "script":
+            return self._in_a_terminal(rest, text, depth)
+        elif name == "expect":
+            told = next((after for word, after in zip(rest, rest[1:]) if word == "-c"), command.given)
+            return _Shell(self.cwd).judge(told.replace(_LITERAL, "$"), depth + 1)
         elif name == "eval":
             return self.judge(" ".join(rest).replace(_LITERAL, "$"), depth + 1)
         elif name == "git":
@@ -633,6 +667,8 @@ class _Shell:
             if words[1:2] == ["="]:
                 if len(words) == 3:
                     self.known[found[1].lower()] = [one for part in words[2].split(_LIST) for one in self.spelled(part)]
+                elif len(words) == 5 and words[2].lower() == "get-date" and words[4] in ("yyyy-MM-dd", "%F", "%Y-%m-%d"):
+                    self.known[found[1].lower()] = [time.strftime("%Y-%m-%d")]
                 elif len(words) > 3 and _name(words[2]).lower() == "join-path":
                     self.known[found[1].lower()] = self.spelled("/".join(word for word in words[3:] if not word.startswith("-")))
                 words = words[2:] if len(words) > 3 else []
@@ -777,6 +813,17 @@ class _Shell:
             return _answers(*said) if said else None
         return None
 
+    def _in_a_terminal(self, rest: list[str], text: str, depth: int) -> str | None:
+        """`script -q /dev/null anc ...` (macOS) and `script -qc 'anc ...'` (Linux) stand in for the person's terminal."""
+        for flag, told in zip(rest, rest[1:]):
+            if re.fullmatch(r"-\w*c|--command", flag):
+                return _Shell(self.cwd).judge(told.replace(_LITERAL, "$"), depth + 1)
+        while rest and rest[0].startswith("-"):
+            rest = rest[2 if rest[0] in ("-t", "-F") else 1 :]
+        started = _Command()
+        started.words = rest[1:]  # the first word is the file with the record
+        return self._judge(started, text, depth) if started.words else None
+
     def _git(self, rest: list[str]) -> str | None:
         """`git push` without its hook, and another folder for hooks: only where the check of this program is in place."""
         folder, no_hooks = self.cwd, False
@@ -895,6 +942,8 @@ def _answers(command: str, given: list[str]) -> str | None:
         return _TRUST
     if command in ("peers", "init") and "public" in _option(given, "--visibility", 3):
         return _PUBLIC
+    if command == "log" and (given[:1] in (["init"], ["confirm"], ["share"]) or given[:2] in (["auto", "on"], ["repos", "add"])):
+        return _LOG_PERSON
     if command == "push_check" and ("--off" in given or _option(given, "--not-public", 5)):
         return _PUSH
     return None
@@ -1040,6 +1089,15 @@ def _late(raw: str, folder: str) -> str | None:
     except Exception:  # noqa: BLE001
         pass
     return _TOO_LATE if _names_ours(raw, folder) else None
+
+
+def work_log(tool: str, given: dict[str, Any], cwd: str) -> str | None:
+    """The same for the work log alone; `guard.py` asks this in a clone, where it has its own rules for the rest."""
+    try:
+        why = judge(tool, given, cwd)
+    except Exception:  # noqa: BLE001 - a call that cannot be read is left to the other rules
+        return None
+    return why if why and (why == _LOG_PERSON or why.startswith(_LOG_BY_HAND.partition("{}")[0]) and _LOG_BY_HAND.partition("{}")[2] in why) else None
 
 
 def decide(raw: str, folder: str, args: Sequence[str] = ()) -> str | None:

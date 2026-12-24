@@ -14,6 +14,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.migrate_uc import listed_held, listed_reviews
 from kagkit.application.misread import drop_misread
+from kagkit.application.shown_parts import Shown, link_parts
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import chunk_design_units, chunk_law_articles
 from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
@@ -50,6 +51,7 @@ class ExtractOutcome:
     stranded: tuple[str, ...] = ()
     dropped: tuple[str, ...] = ()  # rows that were drawn from the wrong file
     unread: tuple[tuple[str, str, str], ...] = ()  # source, file and why it cannot be read; its rows stay
+    parts_not_stored: tuple[tuple[str, str], ...] = ()  # (screen, "<file>/<node>") of a component that it shows
     nothing_matched: bool = False  # no rule of the pack reads anything in these sources
 
 
@@ -142,6 +144,7 @@ def extract_sources(
     matches = 0
     law_reg_by_act: dict[str, str] = {}
     law_pending_amends: list[tuple[str, str, str, str, Locator, Anchor]] = []
+    shown_parts: dict[str, Shown] = {}
     for raw in sources:
         src = resolve_source(raw, kb_dir, fs)
         kind_spec = pack.evidence_kinds.get(src.kind)
@@ -296,6 +299,7 @@ def extract_sources(
                     },
                 )
                 unit_to_node_id[spec.unit_id] = nid
+                shown_parts[nid] = Shown(spec.file_key, spec.parts)
                 nodes_added += 1
                 for kw in spec.keywords:
                     kw_low = kw.lower()
@@ -413,6 +417,8 @@ def extract_sources(
             )
             edges_added += 1
 
+    shown = link_parts(working, pack, shown_parts)
+    edges_added += shown.linked
     working = keep_stored_anchors(rows, working, {s.name: s for s in all_code_sources}, vcs)
     refused = codec.write(dump_dir, working)
     return ExtractOutcome(
@@ -429,4 +435,5 @@ def extract_sources(
         stranded=tuple(code.stranded),
         dropped=tuple(dropped),
         unread=tuple(unread),
+        parts_not_stored=shown.not_stored,
     )

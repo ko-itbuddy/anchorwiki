@@ -23,6 +23,7 @@ class CodePlace:
     line: int
     line_end: int
     kind: str = "function"  # function | class; a place without a name is a module
+    comment: str = field(default="", compare=False)  # what the comment above it says
 
     @property
     def node_id(self) -> str:
@@ -182,3 +183,5 @@ class CodeMap:
     uses: tuple[MapUse, ...] = ()
     open_calls: tuple[OpenCall, ...] = ()
     screens: tuple[MapScreen, ...] = ()
+    # (source, path) -> every definition of a file whose calls were read
+    defined: Mapping[tuple[str, str], tuple[CodePlace, ...]] = field(default_factory=dict)

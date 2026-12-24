@@ -844,11 +844,13 @@ class TestValues(Case):
                     self.assertFalse([a.name for a in node.names if a.name in ("subprocess", "os") and a.asname], where)
         self.assertEqual(sorted(p for p in named if p != "kagkit/adapters/vcs/git_env.py"), [
             "kagkit/adapters/vcs/git_vcs.py",  # the name of the adapter
+            "kagkit/domain/log_lines.py",  # who wrote a line: `by: git`
             *["scripts/install.py"] * 3,  # whether it is installed
         ])
         self.assertEqual(starting, {
             "kagkit/adapters/collab/herdr_cli.py", "kagkit/adapters/collab/herdr_core.py", "kagkit/adapters/collab/orca_cli.py",
             "kagkit/adapters/grouper/child.py",  # this Python with scripts/group.py
+            "kagkit/adapters/key_store.py",  # the key store of the system, by its full path; nothing of a knowledge base reaches it
             "kagkit/adapters/lsp/catalog.py", "kagkit/adapters/lsp/client.py", "kagkit/adapters/lsp/installer.py",
             "kagkit/adapters/lsp/patience.py", "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/vcs/git_env.py",
             "scripts/anc.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",

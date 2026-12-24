@@ -1,6 +1,6 @@
 ---
 name: record
-description: Save a fact with evidence. "이 사실 적어 둬", "위키에 남겨", "note this fact".
+description: Save a fact with evidence, or link wikis. "이 사실 적어 둬", "위키에 남겨", "note this fact".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
@@ -24,6 +24,7 @@ In a command, put every id and every name in single quotes. One that itself hold
    - It decides an older one anew: record the new one, then an `edge` with `"rel": "replaces"` from the new to the old one. Leave the old row as it is. Two that contradict each other and nobody has settled: an `edge` with `"rel": "same_subject"`, and tell the user.
 4. Rebuild with `anc build --kb <dir>` if needed.
 5. Verify with `anc check --kb <dir>`. On a new KB `NOT YET` (C3, C6 to C10) and `not indexed` (C15) say what is still missing, not that this row is wrong.
+   When the KB has a question file (`eval.json` or `eval.*.json` beside its folder), run `anc eval --kb <dir>` after writing and tell the user which question lost its place.
 6. A fact that is wrong and has no right one to replace it: the `delete` skill.
 7. Hand the row to `review` before treating it as `confirmed`.
 

@@ -39,6 +39,7 @@ class SyncOutcome:
     store_fingerprint: str = ""
     errors: list[str] = field(default_factory=list)
     refused: tuple[Refusal, ...] = ()
+    personal: list[tuple[str, str, int, str]] = field(default_factory=list)  # not stored: (source, document, line, kind)
 
 
 def needs_fetch(
@@ -158,6 +159,7 @@ def sync_kb(
     fetched_list: list[str] = []
     errors: list[str] = []
     refused: list[Refusal] = []
+    personal: list[tuple[str, str, int, str]] = []
     moved = 0
     downgraded: list[str] = []
     superseded: list[str] = []
@@ -210,6 +212,7 @@ def sync_kb(
         )
         errors.extend(ires.errors)
         refused.extend(ires.refused)
+        personal.extend(ires.personal)
 
     expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
     actual_fp = store.fingerprint()
@@ -227,6 +230,7 @@ def sync_kb(
                 synced_at=now.isoformat(),
                 errors=list(bres.errors) + errors,
                 refused=tuple(refused),
+                personal=personal,
             )
         rebuilt = True
         actual_fp = bres.fingerprint or store.fingerprint() or expected_fp
@@ -241,8 +245,8 @@ def sync_kb(
         synced_at = "never"
 
     return SyncOutcome(
-        ok=not errors and not refused,
-        exit_code=1 if errors or refused else 0,
+        ok=not errors and not refused and not personal,
+        exit_code=1 if errors or refused or personal else 0,
         mode=mode,
         fetched_sources=fetched_list,
         moved=moved,
@@ -253,4 +257,5 @@ def sync_kb(
         store_fingerprint=(actual_fp or "")[:12],
         errors=errors,
         refused=tuple(refused),
+        personal=personal,
     )

@@ -58,7 +58,7 @@ DEFAULT_KAG_CONFIG: dict[str, Any] = {
         },
     },
     "context": {
-        "max_always_bytes": 3200,
+        "max_always_bytes": 3300,
     },
 }
 

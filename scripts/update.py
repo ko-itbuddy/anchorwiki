@@ -95,6 +95,7 @@ from scripts._wiring import (  # noqa: E402
     make_grouper,
     make_vcs_by_kind,
     program_version,
+    tell_personal,
 )
 from scripts.check import check_results, print_checks  # noqa: E402
 from scripts.map import draw_into_kb, make_readers  # noqa: E402
@@ -277,6 +278,11 @@ class Update:
             for source, out in res.lost.items():
                 self.emptied = True
                 print(f"FAIL ingest source {source!r} gives no text any more, all its files were read: {out} piece(s) were taken out. Look at its folder", file=sys.stderr)
+        # A document that was not stored counts like a file that could not be read: its source is read again next time.
+        held = [one for res in done for one in res.personal]
+        tell_personal(held)
+        for source, document in dict.fromkeys((source, document) for source, document, _, _ in held):
+            self.fail("ingest", source, f"{document} holds personal data and was not stored")
         tell_cleared(ctx, "update", sum(r.gone for r in done), [key for r in done for key in r.held], always=True)
         return f"read {self._read(changed)}: chunks={sum(r.chunks_written for r in done)}"
 

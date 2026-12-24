@@ -280,7 +280,7 @@ class TestWritePaths(unittest.TestCase):
             params={"type": "module", "field": "mode", "mapping": {"a": f"{KEY}={VALUE}"}},
         )
         pack = SimpleNamespace(
-            name="p", migrations=[SimpleNamespace(version="1", slug="m", sha256="x", steps=[step])]
+            name="p", parts=(), migrations=[SimpleNamespace(version="1", slug="m", sha256="x", steps=[step])]
         )
         rows.upsert("node", dict(node, id="n2", attrs_json='{"mode": "b"}'))
         codec.write(str(dump), rows)

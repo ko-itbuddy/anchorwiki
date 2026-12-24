@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -100,6 +101,78 @@ def chunk_markdown_sections(source: str, doc_id: str, text: str) -> list[RawChun
         else:
             para_lines.append(line)
     flush()
+    return chunks
+
+
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+_ITEM_RE = re.compile(r"^( {0,3})(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def headings_of(lines: Sequence[str]) -> Iterator[str]:
+    """For each line the heading it is, or "". What stands in a block of code is none."""
+    fence = ""
+    for number, line in enumerate(lines):
+        line = line.removeprefix("\ufeff") if number == 0 else line
+        mark = _FENCE_RE.match(line)
+        heading = None if fence or mark else _HEADING_RE.match(line)
+        yield heading[2].strip() if heading else ""
+        if mark and not fence:
+            fence = mark[1]
+        elif mark and _closes(line, mark[1], fence):
+            fence = ""
+
+
+def _closes(line: str, mark: str, fence: str) -> bool:
+    return mark.startswith(fence) and not line.strip().strip(fence[0])
+
+
+def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
+    """Like `chunk_markdown_sections`, but one item of a list is one block, and a block is named by its first line.
+
+    What stands below an item without an empty line between belongs to it, also a list of its own that is indented.
+    The id of a block does not hold its line, so a new line above it leaves it as it is.
+    """
+    headings: list[tuple[int, str]] = []
+    chunks: list[RawChunk] = []
+    block: list[str] = []
+    start = indent = 0
+    fence = ""
+
+    def flush(before: int) -> None:
+        nonlocal block
+        body = "\n".join(block).strip()
+        block = []
+        if not body:
+            return
+        section = " > ".join(title for _, title in headings) or "root"
+        place: dict[str, Any] = {"doc_id": doc_id, "section": section, "line": start}
+        if before - 1 > start:
+            place["line_end"] = before - 1
+        chunks.append(RawChunk(stable_chunk_id(source, f"{doc_id}#{section}", body), place, None, body))
+
+    lines = text.removeprefix("\ufeff").replace("\r\n", "\n").split("\n")
+    for number, line in enumerate(lines, start=1):
+        mark = _FENCE_RE.match(line)
+        if fence or mark:
+            if not block:
+                start, indent = number, 0
+            block.append(line)
+            if not fence:
+                fence = mark[1] if mark else ""
+            elif mark and _closes(line, mark[1], fence):
+                fence = ""
+            continue
+        heading, item = _HEADING_RE.match(line), _ITEM_RE.match(line)
+        if heading or not line.strip() or item and not (block and len(item[1]) > indent):
+            flush(number)
+        if heading:
+            headings = [*(h for h in headings if h[0] < len(heading[1])), (len(heading[1]), heading[2].strip())]
+        elif line.strip():
+            if not block:
+                start, indent = number, len(item[1]) if item else 0
+            block.append(line)
+    flush(len(lines) + 1)
     return chunks
 
 

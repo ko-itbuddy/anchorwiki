@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
+from functools import cache
 
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
@@ -15,6 +16,7 @@ from kagkit.domain.chunking import (
     chunk_code_symbols,
     chunk_design_units,
     chunk_law_articles,
+    chunk_list_lines,
     chunk_markdown_sections,
     chunk_paper_paragraphs,
     stable_chunk_id,
@@ -25,6 +27,7 @@ from kagkit.domain.chunking import (
 from kagkit.domain.model import Rows, Anchor, Locator, canonical_json
 from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
 from kagkit.domain.now_reading import one_by_one
+from kagkit.domain.personal_data import Settings, document_of, find_personal, piece_texts, values_of
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, in_the_cloud, is_lfs_pointer
@@ -44,6 +47,8 @@ class IngestOutcome:
     without_text: tuple[str, ...] = ()  # sources that never gave a piece and give none now
     away: dict[str, int] = field(default_factory=dict)  # source whose folder cannot be read or was emptied -> pieces it had; they stay
     lost: dict[str, int] = field(default_factory=dict)  # source that gives none now -> pieces it had; they stay, with `go_on` as many went
+    # (source, document, line, kind) of the personal data that keeps a document from being stored; its pieces stay
+    personal: list[tuple[str, str, int, str]] = field(default_factory=list)
 
 
 def _safe_chunks(source: str, path: str, text: str, chunks: list, refused: list[Refusal]) -> list:
@@ -76,6 +81,18 @@ def _safe_chunks(source: str, path: str, text: str, chunks: list, refused: list[
     return kept
 
 
+def _new_personal_data(
+    settings: Settings, source: str, document: str, text: str, stored: list[dict[str, object]]
+) -> list[tuple[str, str, int, str]]:
+    """The finds that keep this document from being stored: none when it is allowed, or `stored` holds every value."""
+    if (source, document) in settings.allowed or not (finds := find_personal(text, settings.patterns)):
+        return []
+    held = (piece_texts(str(c["text"]), json.loads(str(c["locator_json"]))) for c in stored)
+    if values_of(text, settings.patterns) <= set().union(*(values_of(t, settings.patterns) for texts in held for t in texts)):
+        return []
+    return [(source, document, found.line, found.kind) for found in dict.fromkeys(finds)]
+
+
 def _had_text(rows: Rows, source: str, names_file: str, file: str) -> bool:
     """Whether the real text of this file was read before. A pointer that was always one is stored as it is."""
     return any(
@@ -88,7 +105,7 @@ def _sha256_text(text: str) -> str:
 
 
 # Which part of a chunk's locator names its file; the chunks of other kinds name an act or a page.
-NAMES_FILE = {"code": "path", "doc": "doc_id", "design": "file"}
+NAMES_FILE = {"code": "path", "doc": "doc_id", "doc_lines": "doc_id", "design": "file"}
 
 
 def _adapter_name(pack: Pack, kind: str) -> str:
@@ -141,6 +158,9 @@ def chunk_rows(
     A file that cannot be read is named in `unread` and keeps the chunks it had. So do the files of a folder that this
     user may not open: it is named there with a "/" at its end. Where the chunks do not name their file, each
     old one stays that no new one takes the place of.
+
+    A document with personal data that is new to its pieces and not allowed in kb.toml is named in `personal`, is not
+    stored and keeps the chunks it had. Code is not looked at.
     """
     sources = own_sources(rows.table("source"))
     if source_filter:
@@ -155,6 +175,23 @@ def chunk_rows(
     refused_sources: set[str] = set()
     unread: dict[tuple[str, str], str] = {}
     of_text: set[str] = set()
+    has_config = fs.exists(fs.join_path(kb_dir, "kb.toml"))
+    settings = fs.read_kb_config(kb_dir).personal if has_config else Settings()
+    personal: list[tuple[str, str, int, str]] = []
+
+    @cache
+    def stored_pieces() -> dict[tuple[str, str], list[dict[str, object]]]:
+        """(source, document) -> the pieces that are stored of it."""
+        found: dict[tuple[str, str], list[dict[str, object]]] = {}
+        for c in rows.table("chunk"):
+            found.setdefault((str(c["source"]), document_of(json.loads(str(c["locator_json"])))), []).append(c)
+        return found
+
+    def keeps_back(source: str, document: str, text: str) -> bool:
+        finds = _new_personal_data(settings, source, document, text, stored_pieces().get((source, document), []))
+        personal.extend(finds)
+        return bool(finds)
+
 
     # With nothing left in the folder nobody can tell a disk that is not connected from files that were deleted.
     away = {name: sum(c["source"] == name for c in rows.table("chunk")) for name in folders_away(fs, sources, kb_dir, rows.table)}
@@ -195,6 +232,10 @@ def chunk_rows(
                     meta = fs.read_json(meta_path)
                     retrieved_at = str(meta.get("retrieved_at", ""))
                     url = str(meta.get("url", url))
+                # A piece of a web page names its address; an address that holds personal data is not said.
+                document = name if find_personal(url, settings.patterns) else url
+                if not is_code_path(name) and keeps_back(src.name, document, text):
+                    continue
                 sha = _sha256_text(text)
                 split = [c for c in chunk_web_sections(src.name, url, text) if says_something(c.text)]
                 if find_values(url):
@@ -241,9 +282,15 @@ def chunk_rows(
             if is_lfs_pointer(text) and _had_text(rows, src.name, NAMES_FILE.get(adapter_name, ""), rel):
                 not_here[rel] = LFS_POINTER
                 continue
+            # As the pieces name it: those of web sections name the place of the source and no file.
+            document = src.location if matched_rule.strategy == "web_sections" else rel
+            if not is_code_path(rel) and keeps_back(src.name, document, text):
+                continue
             raw_chunks = []
             if matched_rule.strategy == "markdown_sections":
                 raw_chunks = chunk_markdown_sections(src.name, rel, text)
+            elif matched_rule.strategy == "list_lines":
+                raw_chunks = chunk_list_lines(src.name, rel, text)
             elif matched_rule.strategy == "code_symbols":
                 raw_chunks = chunk_code_symbols(src.name, rel, text)
             elif matched_rule.strategy == "law_articles":
@@ -315,7 +362,9 @@ def chunk_rows(
         for rel, why in not_here.items():
             unread[(src.name, rel)] = why
 
-    gave = {str(c["source"]) for c in new_chunks} | refused_sources | set(away)  # before the old chunks of unread files are added
+    kept_back = dict.fromkeys((source, document) for source, document, _, _ in personal)
+    back_sources = {source for source, _ in kept_back}
+    gave = {str(c["source"]) for c in new_chunks} | refused_sources | back_sources | set(away)  # before the old chunks of unread files are added
     if unread:
         names_file = {str(s["name"]): NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
         nameless = {source for source, _ in unread if not names_file[source]}
@@ -328,8 +377,11 @@ def chunk_rows(
             where = json.loads(old_chunk["locator_json"]).get(names_file.get(old_chunk["source"], ""))
             if any(source == old_chunk["source"] and (where == at or at.endswith("/") and str(where).startswith(at)) for source, at in unread):
                 new_chunks.append(dict(old_chunk))
+    if kept_back:
+        places = {(c["source"], c["locator_json"]) for c in new_chunks}
+        new_chunks += [dict(c) for key in kept_back for c in stored_pieces().get(key, []) if (c["source"], c["locator_json"]) not in places]
     if errors:
-        return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused))
+        return rows, IngestOutcome(ok=False, chunks_written=0, errors=errors, refused=tuple(refused), personal=personal)
     without_text, lost = [], {}
     if not only_if_changed:
         half_read = {source for source, _ in unread}
@@ -355,7 +407,7 @@ def chunk_rows(
             c["chunk_id"] = stable_chunk_id(str(c["source"]), f"{cid}#{seen[cid]}", str(c["text"]))
 
     # Replace chunks for ingested sources cleanly (preserving other sources).
-    affected_sources = {str(c["source"]) for c in new_chunks} | refused_sources
+    affected_sources = {str(c["source"]) for c in new_chunks} | refused_sources | back_sources
     if go_on:
         affected_sources = {str(s["name"]) for s in sources if s["name"] not in away}
     if only_if_changed:
@@ -372,7 +424,7 @@ def chunk_rows(
         kept_old = _reviewed_chunk_ids(rows)
         old = [c for c in rows.table("chunk") if not (c["chunk_id"] in kept_old and c["chunk_id"] not in new_ids)]
         if identity(old) == identity(new_chunks):
-            return rows, IngestOutcome(ok=True, chunks_written=0, errors=[], refused=tuple(refused))
+            return rows, IngestOutcome(ok=True, chunks_written=0, errors=[], refused=tuple(refused), personal=personal)
     kept_chunks = [c for c in rows.table("chunk") if c["source"] not in affected_sources]
     # A chunk that carries a reviewed or evidenced link is never deleted: its evidence
     # and review history would dangle. It reads as changed and is filtered at search.
@@ -395,7 +447,7 @@ def chunk_rows(
         json.loads(str(c["anchor_json"]))
 
     return rows, IngestOutcome(ok=True, chunks_written=len(new_chunks), errors=[], refused=tuple(refused), unread=unread, without_text=tuple(without_text), away=away, lost=lost,
-                              held=tuple(str(c["chunk_id"]) for c in held))
+                              held=tuple(str(c["chunk_id"]) for c in held), personal=personal)
 
 
 @locks_dumps
@@ -424,7 +476,7 @@ def ingest_sources(
         only_if_changed=only_if_changed,
         go_on=go_on,
     )
-    if outcome.ok and (outcome.chunks_written or outcome.refused or go_on):
+    if outcome.ok and (outcome.chunks_written or outcome.refused or go_on or (outcome.personal and not only_if_changed)):
         sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(stored.table("source"))}
         rows = keep_stored_anchors(stored, rows, sources, vcs_by_kind.get("code"))
         late = codec.write(dump_dir, rows)

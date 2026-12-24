@@ -143,11 +143,12 @@ def draw_tables(
     full: bool = False,
     dry_run: bool = False,
     leave: Mapping[str, str] | None = None,
+    tell: Callable[[str], None] = lambda line: None,
 ) -> DbRun:
     """Store tables and their use. Definitions are always read together, since one source may change
     a table of another; `only` limits the sources whose code is read. `make_readers` is called
     only when there is something to read: a definition, or a class that names its table (`names_tables`). `leave`: sources
-    not to open, with the reason."""
+    not to open, with the reason. `tell` gets what the user must know before anything is written."""
     rows = codec.read(dump_dir)
     registered = code_sources(rows, pack, fs, kb_dir)
     if unknown := sorted(set(only) - set(registered)):
@@ -245,7 +246,7 @@ def draw_tables(
             coverage[USE_KIND], given[USE_KIND] = "none", inputs[name][USE_KIND]
         sources[name] = ReadSource(pinned[name][1], analyzers, coverage, given, ddl=True, uses=uses, unread=frozenset(unread))
     facts.links, facts.gaps, facts.sources, facts.code_tables = links, gaps, sources, code_tables
-    written = write_db(fs, codec, pack, vcs, adapter, facts, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run)
+    written = write_db(fs, codec, pack, vcs, adapter, facts, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run, tell=tell)
     return DbRun(written, failed=failed, low=low)
 
 

@@ -152,8 +152,9 @@ def _recorded(
         pass
     doc_id = str(loc.data.get("doc_id") or "")
     if history is not None and doc_id:
+        cut = getattr(adapter, "cut", chunk_markdown_sections)
         for version in history.versions(src, doc_id):
-            for chunk in chunk_markdown_sections(src.name, doc_id, version):
+            for chunk in cut(src.name, doc_id, version):
                 if _matches(chunk.text, expected):
                     return chunk.text
     return ""

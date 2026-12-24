@@ -48,6 +48,45 @@ Who deleted this, and when?
 
 A deletion reaches the others only when you share it, as described below. To do it with commands, see [the reference](../../reference.md#행을-지우고-되살리기) (Korean).
 
+## Check that the usual questions are still answered
+
+The more you record, the more rows share the same words, and an answer that used to come first can be pushed down. Write your usual questions and the rows they should find into a file, and one command checks them. To try it on the shop example that comes along, save this as `eval.try.json`.
+
+```json
+{
+  "floor": {"first5": 2},
+  "questions": [
+    {"question": "where is apply_coupon?", "expected": ["fn.shop-code/coupons.py::apply_coupon"]},
+    {"question": "where is cancel_order?", "expected": ["fn.shop-code/orders.py::cancel_order"]}
+  ]
+}
+```
+
+```bash
+uv run scripts/build.py --kb examples/shop/kb
+uv run scripts/eval.py --kb examples/shop/kb --eval eval.try.json
+```
+
+`expected` holds the ids of the rows to find (the second column of the evidence table in an answer). `"first5": 2` means that at least 2 questions must find their row within the first 5; `first` is place 1 and `first20` is within 20. A pass prints a line that starts with `ok eval` and the exit code is 0.
+
+To see a failure, change `floor` to `{"first": 2}` and the `expected` of the first question to `["fn.shop-code/coupons.py::get_coupon_discount"]`, then run it again. The exit code is 1 and these lines appear.
+
+```text
+FAIL eval eval.try.json is below its floor: first 1 < 2
+FAIL eval eval.try.json: "where is apply_coupon?" expected fn.shop-code/coupons.py::get_coupon_discount, now place 3 (needed 1)
+```
+
+The row is in place 3 and has to be in place 1. A row that is not within the first 20 is shown as `not among the first 20`. There are two ways to fix it.
+
+- If the row you wrote down is the right answer, give it words. Tell the agent the question and the id and ask it to add words so that the question finds that row. New words count for the ranking only after they pass a review.
+- If the answer has changed and another row is right now, correct `expected` in the file.
+
+For your own knowledge base the question file is `eval.json` beside the KB folder (`../team-wiki/eval.json`). Run it before you commit, and fix things first if the exit code is not 0. We install nothing that runs it for you.
+
+```bash
+uv run scripts/eval.py --kb ../team-wiki/kb
+```
+
 ## Share with the team
 
 ```bash

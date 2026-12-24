@@ -68,14 +68,14 @@ uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --touched-by 
 ```
 
 ```text
-writes table.api/bookshop/orders
+creates table.api/bookshop/orders
   fn.web/src/api.ts::placeOrder -requests-> route.api/POST /api/orders  [tool-checked] web:src/api.ts:10
   route.api/POST /api/orders -routes-> fn.api/src/main/java/bookshop/OrderController.java::OrderController.create  [tool-checked] api:src/main/java/bookshop/OrderController.java:18
   fn.api/src/main/java/bookshop/OrderController.java::OrderController.create -calls-> fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save  [tool-checked] api:src/main/java/bookshop/OrderController.java:20
-  fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save -writes-> table.api/bookshop/orders  [tool-checked] api:src/main/java/bookshop/OrderStore.java:14
+  fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save -creates-> table.api/bookshop/orders  [tool-checked] api:src/main/java/bookshop/OrderStore.java:14
 ```
 
-The screen's `placeOrder` writes to the `orders` table. Each line ends with the location of its evidence. `fn.` is a function, `route.` is an API the server receives, and `table.` is a table. If several functions have the same name, give the value from the second column (ID) of the answer's evidence table (`fn.web/src/api.ts::placeOrder`) instead of the name.
+The screen's `placeOrder` adds rows to the `orders` table (`creates`). Each line ends with the location of its evidence. `fn.` is a function, `route.` is an API the server receives, and `table.` is a table. If several functions have the same name, give the value from the second column (ID) of the answer's evidence table (`fn.web/src/api.ts::placeOrder`) instead of the name.
 
 ## Things to know
 

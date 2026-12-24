@@ -243,7 +243,7 @@ def _moved_key(key: str, new: NewId) -> str:
     return format_row_key(table, _moved_pk(table, pk, new))
 
 
-def _moved_row(table: str, row: Row, new: NewId) -> Row:
+def moved_row(table: str, row: Row, new: NewId) -> Row:
     if table in ("evidence", "review"):
         return {**row, "row_key": _moved_key(str(row["row_key"]), new)}
     row = {**row, **dict(zip(_KEY_COLUMNS[table], _moved_pk(table, _pk(table, row), new), strict=True))}
@@ -259,7 +259,7 @@ def _moved_row(table: str, row: Row, new: NewId) -> Row:
 
 def _moved_content(content: Content, new: NewId) -> Content:
     return Content(
-        {t: [_moved_row(t, r, new) for r in rows] for t, rows in content.rows.items()},
+        {t: [moved_row(t, r, new) for r in rows] for t, rows in content.rows.items()},
         {new(gap): _moved_key(by, new) for gap, by in content.filled.items()},
         {_moved_key(k, new): v for k, v in content.times.items()}, content.applied,
         {_moved_key(k, new): v for k, v in content.uids.items()})

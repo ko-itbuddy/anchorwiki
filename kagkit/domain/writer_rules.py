@@ -14,7 +14,7 @@ from kagkit.domain.model import Rows
 from kagkit.domain.node_id import new_id, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
-from kagkit.domain.table_access import asks_for
+from kagkit.domain.table_access import asks_for, direction
 
 GAP = "gap"
 OPEN, FILLED, CONTRADICTED, VOID = "open", "filled", "contradicted", "void"
@@ -159,7 +159,7 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
     filled = {gap.get("filled_by") for gap in gaps}
     # A relation that was refuted, or whose target went away, stays with its reviews when another
     # one fills the gap. It is not in force and never `confirmed`.
-    refilled = {(gap.get("from"), gap["rel"]) for gap in gaps if gap.get("filled_by")}
+    refilled = {(gap.get("from"), direction(gap["rel"])) for gap in gaps if gap.get("filled_by")}
     evidence: dict[str, list[dict[str, Any]]] = {}
     for item in rows.table("evidence"):
         evidence.setdefault(str(item["row_key"]), []).append(item)
@@ -177,7 +177,7 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
                 continue  # written by `record_none` only, in place of the row a tool would draw
             if writer == "tool-only":
                 problems.append(f"{key}: written by hand")
-            elif key in refuted or table == "edge" and row["confidence"] == "heuristic" and (row["src"], row["rel"]) in refilled:
+            elif key in refuted or table == "edge" and row["confidence"] == "heuristic" and (row["src"], direction(row["rel"])) in refilled:
                 continue
             elif table == "edge" and row["origin"] == "agent" and row["confidence"] == "confirmed" and _cites_caller(pack, row, evidence.get(key, [])):
                 continue  # an older KB may hold it; kept with the line it rests on and a review; `kept_without_call` reads the line

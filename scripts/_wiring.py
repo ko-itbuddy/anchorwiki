@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import functools
+import json
 import os
 import signal
 import sys
@@ -29,7 +30,7 @@ from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
 from kagkit.adapters.evidence.folder_first import folder_first
 from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
 from kagkit.adapters.fs import LocalFS, is_closed, is_empty, is_here
@@ -60,6 +61,7 @@ from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source,
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
 from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.personal_data import looks_like
 from kagkit.domain.repository import repository_in
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.steps import count, in_step, listening, step, works_on
@@ -210,6 +212,25 @@ def report_refused(refused: Iterable[Any]) -> int:
         print(one_line(entry.format()))
         code = 1
     return code
+
+
+MOST_PERSONAL_LINES = 20
+
+
+def tell_personal(found: list[tuple[str, str, int, str]]) -> None:
+    """Name on stderr what was not stored for its personal data, and how to allow a document. No value is said.
+
+    `found`: (source, document, line, kind).
+    """
+    if not found:
+        return
+    for source, document, line, kind in found[:MOST_PERSONAL_LINES]:
+        print(f"FAIL ingest source {source!r}: {one_line(document)} line {line}: {looks_like(kind)}. Not stored.", file=sys.stderr)
+    if more := len(found[MOST_PERSONAL_LINES:]):
+        print(f"FAIL ingest {more} more lines of personal data are not shown; their documents are not stored either", file=sys.stderr)
+    source, document = (json.dumps(said, ensure_ascii=False) for said in found[0][:2])  # a text of TOML too
+    print("To store a document all the same, write in kb.toml why it may hold this:\n"
+          f'[[personal_data.allowed]]\nsource = {source}\ndocument = {document}\nreason = "<why>"', file=sys.stderr)
 
 
 def _is_recorded(argv: Any) -> bool:
@@ -389,6 +410,7 @@ def make_vcs_by_kind() -> dict[str, Any]:
     return {
         "code": git_vcs,
         "doc": none_vcs,
+        "doc_lines": none_vcs,
         "law": none_vcs,
         "paper": none_vcs,
         "web": none_vcs,
@@ -431,6 +453,7 @@ def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | 
         "kb": KbItemEvidence(PeerFolders()),
         "code": CodeEvidenceAdapter(git_vcs),
         "doc": DocEvidenceAdapter(),
+        "doc_lines": DocLinesAdapter(),
     }
     try:
         from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
@@ -515,6 +538,20 @@ def make_connector(kind: str) -> Any:
 
         return JiraConnector(image_cache=cache)
     raise ValueError(f"unsupported connector: {kind!r}")
+
+
+def make_sign_in() -> Any:
+    from kagkit.adapters.connectors.atlassian_sign_in import AtlassianSignIn
+    from kagkit.adapters.key_store import key_store
+    from kagkit.adapters.vcs.trust import settings_dir
+
+    return AtlassianSignIn(key_store, settings_dir())
+
+
+def make_atlassian(sign_in: Any) -> Any:
+    from kagkit.adapters.connectors.atlassian_mcp import AtlassianMcp
+
+    return AtlassianMcp(sign_in.access)
 
 
 def resolve_pack_path(pack_ref: str, kb_dir: Path | None = None) -> Path:

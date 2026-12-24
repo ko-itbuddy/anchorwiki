@@ -3,7 +3,8 @@
 Sources meet at a queue only when a binding `mq:<broker>` gives them the same owner; without
 one, a queue belongs to the source that names it. A publisher that names a RabbitMQ exchange
 reaches the queues its own source binds, and the pair of exchange and routing key, where a
-consumer in another source with exactly that binding meets it.
+consumer in another source with exactly that binding meets it. A queue or topic meets only one
+of the same broker and the same name.
 """
 
 from __future__ import annotations
@@ -15,8 +16,8 @@ from kagkit.adapters.route_map.backend import Spot
 from kagkit.domain.route_map import Gap, MapConfig, Use
 
 PUBLISHES, CONSUMES = "publishes", "consumes"
-RABBITMQ, KAFKA, LARAVEL = "rabbitmq", "kafka", "laravel"
-_KINDS = {RABBITMQ: "queue", KAFKA: "topic", LARAVEL: "job"}
+RABBITMQ, KAFKA, SQS, LARAVEL = "rabbitmq", "kafka", "sqs", "laravel"
+_KINDS = {RABBITMQ: "queue", KAFKA: "topic", SQS: "queue", LARAVEL: "job"}
 
 
 @dataclass(frozen=True)

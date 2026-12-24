@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.row_hash import parse_row_key
-from kagkit.domain.table_access import asks_for
+from kagkit.domain.table_access import asks_for, direction
 from kagkit.domain.writer_rules import GAP, OPEN, VOID, attrs_of
 
 
@@ -30,7 +30,7 @@ class Place:
 def _pairs(old: list[Place], new: list[Place]) -> Iterable[tuple[Place, Place]]:
     """The same relation first; by the statement alone only when one place is left on each side."""
     for rel in sorted({p.rel for p in new}):
-        before, now = [p for p in old if (p.answer or p.rel) == rel], [p for p in new if p.rel == rel]
+        before, now = [p for p in old if direction(p.answer or p.rel) == rel], [p for p in new if p.rel == rel]
         if len(before) == len(now) == 1:
             old.remove(before[0])
             new.remove(now[0])

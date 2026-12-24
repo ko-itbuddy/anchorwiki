@@ -39,6 +39,7 @@ from scripts._wiring import (  # noqa: E402
     load_kb_context,
     make_evidence_adapters,
     make_vcs_by_kind,
+    tell_personal,
 )
 
 
@@ -99,6 +100,7 @@ def _run_once(args: argparse.Namespace) -> int:
         auto_refresh=bool(sync_cfg["auto_refresh_on_drift"]),
         auto_rebuild=bool(sync_cfg["rebuild_on_drift"]),
     )
+    tell_personal(res.personal)
     tell_cleared(ctx, "sync")
     away, unseen = ctx.away(), ctx.unseen()
     for name, reason in unseen.items():
@@ -115,6 +117,10 @@ def _run_once(args: argparse.Namespace) -> int:
         "synced_at": res.synced_at,
         "errors": res.errors,
         "refused": [r.format() for r in res.refused],
+        "not_stored": [
+            {"source": source, "document": document, "kind": kind}
+            for source, document, kind in dict.fromkeys((source, document, kind) for source, document, _, kind in res.personal)
+        ],
         "not_checked": [{"source": name, "reason": reason} for name, reason in unseen.items()],
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))

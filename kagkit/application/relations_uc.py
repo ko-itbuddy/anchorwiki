@@ -13,7 +13,8 @@ from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree
-from kagkit.domain.relations import IN, OUT, asked_for, grouped
+from kagkit.domain.relations import IN, OUT, asked_for, grouped, without_the_wider
+from kagkit.domain.table_access import RESTORES, UPDATE, WRITE, WRITES, apart
 from kagkit.ports.protocols import KnowledgeStore
 
 if TYPE_CHECKING:
@@ -40,6 +41,18 @@ def direct_relations(
         return _collected(view, shown, pack, question, called, outcome, dates)
 
 
+def _that_it_can_have(asked: Mapping[str, str], pack: Pack, kind: str) -> dict[str, str]:
+    """Only tables have rows that are created, changed or deleted: "who changed this function?" asks for no relation of the map."""
+    out = {}
+    for rel, way in asked.items():
+        stored = UPDATE if rel == RESTORES else rel
+        if stored not in WRITES or stored == WRITE:
+            out[rel] = way
+        elif ways := [end for end, types in ((IN, pack.rels[stored].dst), (OUT, pack.rels[stored].src)) if kind in types and way in ("", end)]:
+            out[rel] = ways[0] if len(ways) == 1 else way
+    return out
+
+
 def _collected(
     view: CheckedView, shown: KnowledgeStore, pack: Pack, question: str, called: Mapping[str, str], outcome: QueryOutcome,
     dates: Callable[[Collection[str]], Mapping[str, RecordDate]],
@@ -60,10 +73,10 @@ def _collected(
     known = {_key(e): e for e in rows["e"]["items"]}
     recorded = dates(list(known)) if known else {}
 
-    def place(key: str) -> str:
+    def place(key: str, first: Mapping[str, Any] | None = None) -> str:
         if not (rows_of := cited(key)):
             return ""
-        first = rows_of[0]
+        first = first or rows_of[0]
         spec = pack.evidence_kinds.get(str(first["kind"]))
         where = extract_version_and_locator(spec.adapter if spec else str(first["kind"]), json.loads(first["locator_json"]), json.loads(first["anchor_json"]))[0]
         return f"{first['source']}:{where}"
@@ -74,9 +87,9 @@ def _collected(
             return {"status": _worst([e["status"] for e in entries])}
         return {"status": "superseded", "superseded_by": newer[key]} if key in newer else {}
 
-    def item(edge: Mapping[str, Any], other: str) -> dict[str, Any]:
+    def item(edge: Mapping[str, Any], other: str, proof: Mapping[str, Any] | None, what: Mapping[str, Any]) -> dict[str, Any]:
         key, node = _key(edge), nodes.get(other, {})
-        own = place(key)
+        own = place(key, proof)
         marks = {k: edge[k] for k in GRADED if edge.get(k)}
         if ends := [end for end in (str(edge["src"]), str(edge["dst"])) if is_open(view.decisions.get(end))]:
             marks["undecided"] = ends
@@ -84,8 +97,23 @@ def _collected(
             marks["decisions"] = beside
         if several := outcome.several.get(str(edge["dst"])) if other == edge["dst"] else None:
             marks["several_definitions"] = several
+        marks |= {name: str(what[of]) for name, of in (("said", "said"), ("unsure", "why")) if what.get(of)}
         return {"id": other, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": own or place(f"node:{other}"),
                 "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **marks, **state(key), **recorded.get(key, RecordDate()).to_dict()}
+
+    def under(edge: Mapping[str, Any]) -> str:
+        meant = pack.meaning(str(edge["rel"]), *(str(nodes.get(str(edge[end]), {}).get("type", "")) for end in ("src", "dst")))
+        return meant.under if meant else ""
+
+    def statements(edge: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any] | None, Mapping[str, Any]]]:
+        """(what is apart, the evidence, what it says) for each list that a relation belongs into: most have one."""
+        found: dict[str, tuple[str, Mapping[str, Any] | None, Mapping[str, Any]]] = {}
+        for proof in cited(_key(edge)) if edge["rel"] in WRITES else ():
+            what = json.loads(proof["locator_json"])
+            if "said" in what:
+                kind = apart(str(what["said"]))
+                found.setdefault(kind, (kind, proof, what))
+        return list(found.values()) or [("", None, {})]
 
     entries: dict[str, list[dict[str, Any]]] = {nid: [] for nid in called}
     for edge in edges:
@@ -94,7 +122,9 @@ def _collected(
         why = "" if row else _worst([e["status"] for k in (key, f"node:{edge['src']}", f"node:{edge['dst']}") for e in view.stale.get(k, ())])
         for nid, way, other in ((str(edge["dst"]), IN, str(edge["src"])), (str(edge["src"]), OUT, str(edge["dst"]))):
             if nid in entries:
-                entries[nid].append({"rel": edge["rel"], "direction": way, "why": why, "item": item(row, other) if row else None})
+                about = {"rel": edge["rel"], "direction": way, "under": under(edge), "why": why}
+                entries[nid] += [{**about, "apart": kind, "item": item(row, other, proof, what)} for kind, proof, what in statements(row)] if row else [
+                    {**about, "item": None}]
     there = {_key(e) for e in edges}
     for key in sorted(k for k in view.refuted if k.startswith("edge:") and k not in there):
         src, rel, dst = key.removeprefix("edge:").split("|")
@@ -102,9 +132,12 @@ def _collected(
             if nid in entries:
                 entries[nid].append({"rel": rel, "direction": way, "why": "refuted", "item": None})
 
+    entries = {nid: without_the_wider(those) for nid, those in entries.items()}
     labels = {rel: spec.label_ko for rel, spec in pack.rels.items()}
     types = [word for kind, spec in pack.node_types.items() for word in (kind, spec.label_ko)]
-    asked = {nid: asked_for(question, written, called.values(), labels, types) for nid, written in called.items()}
+    kinds = [*labels, *([RESTORES] if UPDATE in labels else [])]
+    asked = {nid: _that_it_can_have(asked_for(question, written, called.values(), kinds, types), pack, str(nodes.get(nid, {}).get("type", "")))
+             for nid, written in called.items()}
     if not any(entries.values()) and not any(asked.values()):
         return []
     named = {f"node:{nid}": cited(f"node:{nid}") for nid in called}

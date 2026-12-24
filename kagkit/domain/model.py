@@ -10,6 +10,7 @@ from enum import Enum
 from typing import Any
 
 from kagkit.domain.peers import Identity
+from kagkit.domain.personal_data import Settings as PersonalData
 
 # tool-checked: running the tool again on the indexed commit gives the same row. Not a review.
 TOOL_CHECKED = "tool-checked"
@@ -243,6 +244,7 @@ class KBConfig:
     identity_problems: tuple[str, ...] = ()
     timezone: str = ""  # which day a time belongs to when a search names a day; "" = the zone of the computer
     missed: bool = False  # keep the questions without an answer in a list on this machine
+    personal: PersonalData = PersonalData()  # own patterns, and the documents that may hold personal data
 
     def __post_init__(self) -> None:
         if isinstance(self.pack, str):

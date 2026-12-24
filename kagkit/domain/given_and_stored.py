@@ -46,7 +46,7 @@ class Comparison:
         return Counter(kind for _, kind in self.missing)
 
 
-def _bare(text: str) -> str:
+def bare(text: str) -> str:
     """Without what only gives a text its form: spaces, escapes and the marks of struck text."""
     return _SIGNS.sub("", text)
 
@@ -110,8 +110,8 @@ def storage_texts(xhtml: str) -> Iterator[Given]:
 
 def compare(texts: Iterator[Given], stored: str) -> Comparison:
     """`texts` as one of the functions above gives them, `stored` all that was written for the unit."""
-    inside = _bare(stored)
-    given = [one for one in texts if _bare(one[0])]
-    missing = tuple((text, kind) for text, kind, hidden in given if not hidden and _bare(text) not in inside)
+    inside = bare(stored)
+    given = [one for one in texts if bare(one[0])]
+    missing = tuple((text, kind) for text, kind, hidden in given if not hidden and bare(text) not in inside)
     left_out = sum(hidden for _, _, hidden in given)
     return Comparison(len(given), len(given) - left_out - len(missing), left_out, missing)

@@ -89,8 +89,8 @@ Eine neue Version erscheint nur, wenn die automatisierten Tests unter Windows, L
 
 | | Was gelesen wird |
 |---|---|
-| **An öffentlichem, echtem Code geprüft** | Verbindungen von Anfragen der Oberfläche (TypeScript, Angular) zu Spring- und Laravel-Servern · Funktionsaufrufe innerhalb eines Repositorys (einschließlich Vue-Templates und React-Events) · Tabellen, die von Java (JDBC, JPA, Spring Data, MyBatis) und Laravel (Eloquent) gelesen und geschrieben werden · SQL in Python-Code · Tabellendefinitionen für MySQL und PostgreSQL |
-| **Nur an erfundenen Beispielen getestet** | Tabellen von Django, Flask-SQLAlchemy, SQLAlchemy, Prisma und TypeORM · SQL in TypeScript-Code · HTTP-Anfragen von Spring- und Laravel-Servern an andere Server · RabbitMQ, Kafka, Job-Queues von Laravel |
+| **An öffentlichem, echtem Code geprüft** | Verbindungen von Anfragen der Oberfläche (TypeScript, Angular) zu Spring- und Laravel-Servern · API-Routen von FastAPI-, NestJS- und Express-Servern · Funktionsaufrufe innerhalb eines Repositorys (einschließlich Vue-Templates und React-Events) · Tabellen, die von Java (JDBC, JPA, Spring Data, MyBatis) und Laravel (Eloquent) gelesen und geschrieben werden · SQL in Python-Code · Tabellendefinitionen für MySQL und PostgreSQL |
+| **Nur an erfundenen Beispielen getestet** | Tabellen von Django, Flask-SQLAlchemy, SQLAlchemy, Prisma und TypeORM · SQL in TypeScript-Code · HTTP-Anfragen von Spring- und Laravel-Servern an andere Server · RabbitMQ, Kafka, Amazon SQS, Job-Queues von Laravel |
 
 **Verbindungen zwischen Funktionen und Tabellen:** In den öffentlichen Beispielen wurden 251 gefunden. Der KI-Agent, der AnchorWiki entwickelt, hat sie mit dem Code verglichen, und keine war falsch. Übersehene Verbindungen wurden nicht gezählt.
 

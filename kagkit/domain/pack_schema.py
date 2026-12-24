@@ -10,7 +10,7 @@ from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND, RESERVED
 from kagkit.domain.model import CORE_CONCEPT_RELS, PERSON, says_person
 
 VALID_FIELD_TYPES: frozenset[str] = frozenset({"text", "int", "float", "bool", "date"})
-VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "law", "paper", "web", "design"})
+VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "doc_lines", "law", "paper", "web", "design"})
 VALID_TERM_RULE_KINDS: frozenset[str] = frozenset({"identifier_split", "title_words", "field_value"})
 VALID_MIGRATION_OPS: frozenset[str] = frozenset(
     {
@@ -135,7 +135,7 @@ class ChunkerRule:
     name: str
     source_kind: str
     globs: tuple[str, ...]
-    strategy: str  # markdown_sections | code_symbols | law_articles | paper_paragraphs | web_sections
+    strategy: str  # markdown_sections | list_lines | code_symbols | law_articles | paper_paragraphs | web_sections
 
 
 @dataclass(frozen=True)
@@ -201,9 +201,18 @@ class Pack:
     raw_fingerprint: str = ""
     gap_reasons: dict[str, str] = field(default_factory=dict)  # reason code -> who may close it
     parts: tuple[Pack, ...] = ()  # the packs that were merged into this one, see domain/pack_merge.py
+    only_a_person_refutes: bool = False  # what a tool checked or a person confirmed; a model still refutes the rest
 
     def all_concept_rels(self) -> frozenset[str]:
         return frozenset(CORE_CONCEPT_RELS) | frozenset(self.concept_rels)
+
+    def person_refutes(self, node_type: str | None) -> bool:
+        """Whether only a person refutes a proven or confirmed row of this type: the pack that brings the type says so.
+
+        A row that is no node, or whose type no pack brings, is protected as soon as one of the packs asks for it.
+        """
+        packs = self.parts or (self,)
+        return any(p.only_a_person_refutes for p in [p for p in packs if node_type in p.node_types] or packs)
 
     def meaning(self, rel: str, src: str, dst: str) -> RelationMeaning | None:
         """What `rel` means between these two types. None: one-way, with the label of the pack and nothing else.
@@ -326,6 +335,12 @@ def lint_pack(pack: Pack) -> list[str]:
 
     if not pack.chunkers:
         errors.append("extract.toml defines zero chunkers (empty input)")
+    for rule in pack.chunkers:
+        adapters = {spec.adapter for key, spec in pack.evidence_kinds.items() if rule.source_kind in (key, spec.adapter)}
+        if adapters and (rule.strategy == "list_lines") != (adapters == {"doc_lines"}):
+            errors.append(
+                f"chunker {rule.name!r}: the strategy 'list_lines' and the evidence adapter 'doc_lines' go together; "
+                f"{rule.source_kind!r} has {rule.strategy!r} with {', '.join(sorted(adapters))}")
 
     for ex in pack.extractors:
         _check_type_ref(f"extractor {ex.name!r}", ex.node_type, known_types, errors)

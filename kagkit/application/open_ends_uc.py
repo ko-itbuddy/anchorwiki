@@ -14,11 +14,11 @@ from kagkit.domain.model import Rows, SourceUnreachableError
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import IN, OPENED
-from kagkit.domain.table_access import EITHER, asks_for
+from kagkit.domain.table_access import EITHER, READ, WRITE, WRITES, asks_for
 from kagkit.domain.writer_rules import GAP, OPEN
 from kagkit.ports.protocols import KnowledgeStore, VersionControl, WorkspaceFS
 
-FROM_CODE = frozenset({"reads", "writes", "requests", "calls"})  # what the map draws from code to another thing
+FROM_CODE = frozenset({READ, *WRITES, "requests", "calls"})  # what the map draws from code to another thing
 # The name or the address is only known when the program runs, or the file was not read: it may be any.
 _MAY_BE_ANY = frozenset({"table-dynamic", "base-unbound", "base-ambiguous", "url-dynamic", "path-not-literal", "parse-error"})
 _NAMED = 3  # places that are written out
@@ -34,7 +34,7 @@ def _place(store: KnowledgeStore, gap: str) -> str:
 
 
 def _open_places(store: KnowledgeStore, rel: str, node: str) -> list[str]:
-    rels = (rel, EITHER) if asks_for(EITHER, rel) else (rel,)
+    rels = tuple(asked for asked in (READ, WRITE, EITHER) if asks_for(asked, rel)) or (rel,)
     where = Where(types=(GAP,), conditions=(Condition("rel", "in", rels, (GAP,)), Condition("state", "=", (OPEN,), (GAP,))))
     found = store.matching(where)
     places = set()
@@ -63,14 +63,17 @@ def code_not_read(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
 
 
 def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pack: Pack, not_read: Callable[[], Mapping[str, str]]) -> None:
-    """Puts into each group that the map fills what may be missing from it."""
+    """Puts into each group that the map fills what may be missing from it. An open place that changes a table does not say how, so it
+    may belong into every list of changes: it stands in the first of them."""
     if INDEX not in pack.node_types or GAP not in pack.node_types:
         return
     files: Mapping[str, str] | None = None
     for one in relations[:OPENED]:
+        changes_told = False
         for group in one["groups"]:
-            if group["direction"] != IN or group["rel"] not in FROM_CODE:
+            if group["direction"] != IN or group["rel"] not in FROM_CODE or group["rel"] in WRITES and changes_told:
                 continue
+            changes_told |= group["rel"] in WRITES
             if files is None:
                 files = not_read()
             if places := _open_places(store, group["rel"], one["id"]):

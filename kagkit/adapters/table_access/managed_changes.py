@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.java_types import JavaType, annotations, argument, split_generic
-from kagkit.domain.table_access import WRITE, Unsure
+from kagkit.domain.table_access import CALL, UPDATE, WRITE, Unsure, mark
 
 if TYPE_CHECKING:
     from kagkit.adapters.table_access.java import _Around, _Source
@@ -38,6 +38,25 @@ _ONLY_TELLS = re.compile(r"(get|is|has|to|equals|hashCode|compareTo)(?=[A-Z]|$)"
 _DEPTH = 6
 
 
+def value_of(node: Node | None) -> str | None:
+    """The text of a literal, CALL for a value that a call gives, None for what the code does not say here."""
+    if node is None:
+        return None
+    if node.type in ("method_invocation", "object_creation_expression"):
+        return CALL
+    return text(node).strip('"') if node.type in ("null_literal", "true", "false", "decimal_integer_literal", "string_literal") else None
+
+
+def _field_of_setter(method: str) -> str:
+    return method[3:4].lower() + method[4:] if method.startswith("set") else ""
+
+
+def _one_mark(values: list[tuple[str, str | None]]) -> str:
+    """As `mark`; a method that both sets and clears the field does not say which of the two happens."""
+    found = [(name, said) for name, value in values if (said := mark([(name, value)]))]
+    return mark([(found[0][0], None)]) if len({said for _, said in found}) > 1 else found[0][1] if found else ""
+
+
 @dataclass(frozen=True)
 class _Loaded:
     entity: str  # full name
@@ -51,8 +70,8 @@ class ManagedChanges:
         self.open: list[tuple[str, Unsure]] = []  # (entity, place) of changes in doubt
 
     def finish(self) -> None:
-        """List what stayed in doubt, except where the same function writes the entity anyway."""
-        written = {(a.spot.file, a.spot.qualname, a.table) for a in self.source.use.accesses if a.rel == WRITE}
+        """List what stayed in doubt, except where the same function updates or saves the entity anyway."""
+        written = {(a.spot.file, a.spot.qualname, a.table) for a in self.source.use.accesses if a.rel in (UPDATE, WRITE)}
         self.source.use.unsure += [
             u for entity, u in self.open if (u.spot.file, u.spot.qualname, self.source.entities.get(entity)) not in written]
 
@@ -67,7 +86,8 @@ class ManagedChanges:
             return
         method, given = text(child(node, "name")), named(child(node, "arguments"))
         if not (holder.type == "method_invocation" and method in _HANDS_ON | _GIVES_TO_LAMBDA):
-            self._report(node, loaded, self._changes(owner, method, len(given)), f"{owner.qualname}.{method}", around, member)
+            self._report(node, loaded, self._changes(owner, method, len(given)), f"{owner.qualname}.{method}", around, member,
+                         self._mark_of(owner, method, given))
 
     def _referred(self, node: Node, around: _Around, member: Node) -> None:
         """`items.forEach(Item::cancel)`"""
@@ -110,9 +130,10 @@ class ManagedChanges:
         owner = self.types.get(loaded.entity) if loaded else None
         if loaded is not None and owner is not None:
             name = text(child(left, "field"))
-            self._report(node, loaded, self._stored(owner, name), f"{owner.qualname}.{name}", around, member)
+            self._report(node, loaded, self._stored(owner, name), f"{owner.qualname}.{name}", around, member,
+                         _one_mark([(name, value_of(child(node, "right")))]) if node.type == "assignment_expression" else "")
 
-    def _report(self, node: Node, loaded: _Loaded, changes: bool | None, what: str, around: _Around, member: Node) -> None:
+    def _report(self, node: Node, loaded: _Loaded, changes: bool | None, what: str, around: _Around, member: Node, said: str = "") -> None:
         if changes is False:
             return
         writes = self._transaction(around.type, member)
@@ -123,7 +144,7 @@ class ManagedChanges:
         if loaded.certain and self._let_go(member, around, loaded.entity, holder):
             loaded = _Loaded(loaded.entity, loaded.package, certain=False)
         if changes and writes and loaded.certain:
-            self.source._entity_use(spot, WRITE, loaded.entity, loaded.package)
+            self.source._entity_use(spot, UPDATE, loaded.entity, loaded.package, what + said)
             return
         why = "the transaction is not certain" if changes and loaded.certain else "whether it changes a loaded entity is not certain"
         self.open.append((loaded.entity, Unsure(spot, WRITE, f"{what}: {why}")))
@@ -207,6 +228,28 @@ class ManagedChanges:
                 elif self._own_field(holder, local) and _CHANGES_A_FIELD.match(name):
                     doubt = True  # a list or an object inside: which table it changes is another question
         return None if doubt else False
+
+    def _mark_of(self, owner: JavaType, method: str, given: list[Node]) -> str:
+        """What a call says of the field that keeps a deletion: a setter, or a method of the entity that sets the field itself."""
+        for kind in self._above(owner):
+            for one in kind.methods:
+                names = [text(child(n, "name")) for n in named(child(one, "parameters"))]
+                if text(child(one, "name")) != method or len(names) != len(given) or child(one, "body") is None:
+                    continue
+                handed = {name: value_of(node) for name, node in zip(names, given)}
+                local = {*names, *(text(child(n, "name")) for n in walk(one) if n.type == "variable_declarator")}
+                values = []
+                for node in walk(child(one, "body")):
+                    if node.type == "assignment_expression":
+                        name, right = self._own_field(child(node, "left"), local), child(node, "right")
+                    elif node.type == "method_invocation" and len(args := named(child(node, "arguments"))) == 1 and (
+                            (holder := child(node, "object")) is None or text(holder) == "this"):
+                        name, right = _field_of_setter(text(child(node, "name"))), args[0]
+                    else:
+                        continue
+                    values.append((name, handed[text(right)] if text(right) in handed else value_of(right)))
+                return _one_mark(values)
+        return _one_mark([(_field_of_setter(method), value_of(given[0]))]) if len(given) == 1 else ""
 
     @staticmethod
     def _own_field(node: Node, local: set[str]) -> str:

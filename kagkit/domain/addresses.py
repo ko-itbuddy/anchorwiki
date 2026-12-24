@@ -12,11 +12,12 @@ from typing import Any
 from kagkit.domain.model import MODEL, TOOL_CHECKED, Rows
 from kagkit.domain.node_id import source_of
 from kagkit.domain.route_map import split_path
+from kagkit.domain.table_access import READ, WRITES
 from kagkit.domain.told import told
 from kagkit.domain.writer_rules import attrs_of
 
 UNREVIEWED = "nobody"
-_BASES = {"publishes": "mq:", "consumes": "mq:", "reads": "db:", "writes": "db:"}
+_BASES = {"publishes": "mq:", "consumes": "mq:", **dict.fromkeys((READ, *WRITES), "db:")}
 _DRAWN = ("confirmed", TOOL_CHECKED)
 
 Address = dict[str, str]  # id, client, base, server, prefix, checked_by

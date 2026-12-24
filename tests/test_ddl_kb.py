@@ -21,6 +21,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application.group_uc import run_grouping  # noqa: E402
 from kagkit.domain.grouping import Group  # noqa: E402
+from kagkit.domain.table_access import direction  # noqa: E402
 from kagkit.domain.table_paths import reach  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
@@ -68,7 +69,9 @@ XML = """<mapper namespace="shop.OrderMapper">
   </select>
 </mapper>
 """
+USES = ("creates", "reads", "updates", "deletes", "writes")
 ORDERS, OLD = "table.db/shop/orders", "table.db/old/orders"
+MOVE, ITEM = "fn.api/src/OrderService.java::OrderService.move", "table.db/shop/order_item"
 FIND = "fn.api/src/OrderMapper.java::OrderMapper.find"
 SCREEN, ROUTE = "fn.web/src/order.ts::showOrder", "route.api/GET /orders/{}"
 BINDINGS = "bind.web/API_URL", "bind.api/db%3Adefault"
@@ -214,7 +217,7 @@ class TestTablesInKb(unittest.TestCase):
 
     def test_no_link_without_a_binding(self) -> None:
         self.ddl()
-        self.assertEqual(self.edges("reads", "writes"), {})
+        self.assertEqual(self.edges(*USES), {})
         gap = self.gap("base-unbound")[1]
         self.assertEqual((gap["base"], gap["waits"], gap["rel"]), ("db:default", 2, "binding"))
 
@@ -222,7 +225,7 @@ class TestTablesInKb(unittest.TestCase):
         self.ddl()
         self.bind()
         self.ddl()
-        self.assertEqual(self.edges("reads", "writes"), {(FIND, "reads", ORDERS): "heuristic"})
+        self.assertEqual(self.edges(*USES), {(FIND, "reads", ORDERS): "heuristic"})
         self.assertIn("table-dynamic", {a["reason"] for a in self.gaps().values()})
         self.assertEqual(self.gap("no-table")[1]["raw"], "missing_table")
         before = self.bytes()
@@ -233,7 +236,7 @@ class TestTablesInKb(unittest.TestCase):
         self.ddl()
         self.bind(schema="old")
         self.ddl()
-        self.assertEqual(set(self.edges("reads", "writes")), {(FIND, "reads", OLD)})
+        self.assertEqual(set(self.edges(*USES)), {(FIND, "reads", OLD)})
 
     def test_a_model_fills_a_table_from_a_variable(self) -> None:
         self.ddl()
@@ -249,7 +252,7 @@ class TestTablesInKb(unittest.TestCase):
         commit(self.root / "api", {"src/OrderService.java": code})
         self.ddl()
         self.assertEqual(self.gaps()[gap_id]["state"], "void")
-        self.assertEqual(self.edges("writes")[gap["from"], "writes", "table.db/shop/order_item"], "heuristic")
+        self.assertEqual(self.edges("deletes")[gap["from"], "deletes", "table.db/shop/order_item"], "heuristic")
 
     def test_an_answer_stays_when_the_reader_names_the_place_differently(self) -> None:
         """Each call: how another reader named the place, what was written there, what is asked now."""
@@ -291,6 +294,132 @@ class TestTablesInKb(unittest.TestCase):
         before = self.bytes()
         self.ddl("--full")
         self.assertEqual(self.bytes(), before)
+
+    def words(self) -> dict[tuple[str, str], list[tuple[int, str]]]:
+        """(relation, table) -> line and word of each statement in OrderService.move."""
+        proofs: dict[str, list] = {}
+        for e in self.rows().table("evidence"):
+            proofs.setdefault(str(e["row_key"]), []).append(json.loads(e["locator_json"]))
+        return {(rel, dst): [(w["line"], w.get("said", "")) for w in proofs[f"edge:{src}|{rel}|{dst}"]]
+                for src, rel, dst in self.edges(*USES) if src == MOVE}
+
+    def service(self, *lines: str) -> None:
+        body = "\n".join(f"    {line}" for line in lines)
+        commit(self.root / "api", {"src/OrderService.java": SERVICE.replace("  void none()", f"  void move(Long id) {{\n{body}\n  }}\n  void none()")})
+
+    def test_a_function_that_inserts_and_deletes_has_two_relations_with_a_line_each(self) -> None:
+        self.service('jdbc.update("INSERT INTO orders (id) VALUES (?)", id);', 'jdbc.update("DELETE FROM orders WHERE id = ?", id);',
+                     'jdbc.update("UPDATE old.orders SET deleted_at = now()");')
+        self.ddl()
+        self.bind()
+        out = self.ddl()
+        self.assertRegex(out, r"reads=\d+ creates=1 updates=1 deletes=1 writes=0")
+        self.assertEqual(self.words(), {
+            ("creates", ORDERS): [(8, "INSERT")], ("deletes", ORDERS): [(9, "DELETE")], ("updates", OLD): [(10, "UPDATE deleted_at")]})
+        shown = self.ddl("--touched-by", MOVE)
+        for line in (f"creates {ORDERS}", f"deletes {ORDERS}", f"updates {OLD}", "src/OrderService.java:8", "src/OrderService.java:9"):
+            self.assertIn(line, shown)
+        before = self.bytes()
+        self.ddl("--full")
+        self.assertEqual(self.bytes(), before)
+
+    def old_rows(self) -> None:
+        """A knowledge base as a program made it that knew only `writes`."""
+        from kagkit.adapters.table_access.java import JavaTableReader
+
+        read = JavaTableReader.read
+
+        def coarse(reader, *args, **more):
+            use = read(reader, *args, **more)
+            use.accesses = list(dict.fromkeys(replace(a, rel=direction(a.rel), said="", why="") for a in use.accesses))
+            return use
+
+        with mock.patch.object(JavaTableReader, "read", coarse):
+            self.ddl()
+            self.bind()
+            self.ddl("--full")
+
+    def verdict(self, key: str, verdict: str) -> None:
+        ctx = map_cli.load_kb_context(str(self.kb))
+        done = add_review_verdict(ctx.codec, CLOCK, str(ctx.dump_dir), ctx.pack, row_key=key, verdict=verdict, reason="read it", by_person=True)
+        self.assertTrue(done.ok, done.error)
+        if verdict == "pass":
+            done = promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, key)
+            self.assertTrue(done.ok, done.error)
+
+    def test_what_a_person_said_of_a_writes_holds_for_the_change_that_is_now_told(self) -> None:
+        self.service('jdbc.update("INSERT INTO orders (id) VALUES (?)", id);', 'jdbc.update("DELETE FROM order_item WHERE order_id = ?", id);',
+                     'jdbc.update("UPDATE old.orders SET id = 1");')
+        self.old_rows()
+        self.assertEqual({k[1:] for k in self.edges(*USES) if k[0] == MOVE}, {("writes", ORDERS), ("writes", ITEM), ("writes", OLD)})
+        gap_id, gap = self.gap("table-dynamic")
+        self.record("edge", {"src": gap["from"], "rel": "writes", "dst": ORDERS}, gap_id)
+        self.verdict(f"edge:{MOVE}|writes|{ORDERS}", "pass")
+        self.verdict(f"edge:{MOVE}|writes|{ITEM}", "refuted")
+        self.assertEqual(self.edges("writes")[MOVE, "writes", ORDERS], "confirmed")
+        before = self.bytes()
+        for args in (("--full", "--dry-run"), ("--full",)):
+            with self.subTest(args):
+                out = self.ddl(*args)
+                self.assertEqual(out.count("a program before AnchorWiki 0.8.0 can no longer check it"), 1, out)
+                self.assertIn(f"refuted, not stored: edge:{MOVE}|deletes|{ITEM}", out)
+                self.assertNotRegex(out, "lowered=[1-9]")
+                if "--dry-run" in args:
+                    self.assertEqual(self.bytes(), before)
+        self.assertEqual({k[1:]: v for k, v in self.edges(*USES).items() if k[0] == MOVE}, {
+            ("writes", ORDERS): "confirmed", ("creates", ORDERS): "heuristic", ("writes", ITEM): "heuristic", ("updates", OLD): "heuristic"})
+        self.assertEqual(self.gaps()[gap_id]["state"], "filled")
+        self.assertIn((gap["from"], "writes", ORDERS), self.edges("writes"))
+        before = self.bytes()
+        out = self.ddl("--full")
+        self.assertNotIn("0.4", out)
+        self.assertEqual(self.bytes(), before)
+        # The table is found in the code now, and what it does there fits the answer.
+        text = SERVICE.replace('"DELETE FROM " + table', '"DELETE FROM " + Texts.T').replace("  void none()", '  void move(Long id) {\n    jdbc.update("TRUNCATE orders");\n  }\n  void none()')
+        commit(self.root / "api", {"src/Texts.java": "package shop;\nclass Texts { static final String T = \"orders\"; }\n", "src/OrderService.java": text})
+        out = self.ddl()
+        self.assertIn(f"lowered edge:{MOVE}|writes|{ORDERS}", out)
+        self.assertEqual(self.edges("deletes"), {(MOVE, "deletes", ORDERS): "heuristic", (gap["from"], "deletes", ORDERS): "heuristic"})
+
+    def test_a_filled_place_whose_table_is_found_later_stays_filled(self) -> None:
+        self.old_rows()
+        gap_id, gap = self.gap("table-dynamic")
+        self.record("edge", {"src": gap["from"], "rel": "writes", "dst": ORDERS}, gap_id)
+        commit(self.root / "api", {"src/OrderService.java": SERVICE.replace("String table) {", "String given) { String table = Texts.T;")})
+        commit(self.root / "api", {"src/Texts.java": "package shop;\nclass Texts { static final String T = \"orders\"; }\n"})
+        self.ddl()
+        self.assertNotEqual(self.gaps().get(gap_id, {}).get("state"), "contradicted")
+
+    def test_a_pack_without_the_new_relations_keeps_writes_and_is_told_what_to_add(self) -> None:
+        from kagkit.adapters.pack_toml import TomlPackLoader
+
+        load = TomlPackLoader.load
+
+        def older(loader, path, **more):
+            pack = load(loader, path, **more)
+            return replace(pack, rels={k: v for k, v in pack.rels.items() if k not in ("creates", "updates", "deletes")})
+
+        self.service('jdbc.update("INSERT INTO orders (id) VALUES (?)", id);')
+        with mock.patch.object(TomlPackLoader, "load", older):
+            self.ddl()
+            self.bind()
+            out = self.ddl()
+        self.assertIn("has no relation creates: stored as 'writes'", out)
+        self.assertNotIn("before AnchorWiki", out)
+        self.assertEqual(self.words(), {("writes", ORDERS): [(8, "INSERT")]})
+
+    def test_a_row_that_is_only_marked_as_deleted_has_its_own_line(self) -> None:
+        jpa = "package shop;\nimport jakarta.persistence.*;\nimport org.hibernate.annotations.*;\n"
+        commit(self.root / "api", {
+            "src/Order.java": f'{jpa}@Entity @Table(name = "orders") @SoftDelete public class Order {{ @Id Long id; }}\n',
+            "src/OrderService.java": f"{jpa}class OrderService {{\n  private final EntityManager em;\n  void move(Order o) {{\n"
+            '    em.createQuery("update Order o set o.id = 1");\n    em.remove(o);\n  }\n}\n'})
+        self.ddl()
+        self.bind()
+        self.ddl()
+        found = [w for w in self.words()["updates", ORDERS] if w[1]]
+        self.assertEqual(found, [(7, "UPDATE"), (8, "soft delete")])
+        self.assertIn("    marks as deleted\n", self.ddl("--touched-by", MOVE))
 
     def test_a_file_that_breaks_keeps_its_rows(self) -> None:
         self.ddl()
@@ -346,13 +475,13 @@ COMMENT ON TABLE orders IS 'what was sold';
             "web/tag.ts": 'import { PrismaClient } from "@prisma/client";\nconst db = new PrismaClient();\n'
                           "export function tags() { db.ghost.count(); return db.tag.findMany(); }\n"})
         self.ddl()
-        self.assertEqual({k for k in self.edges("reads", "writes") if "/app/" in k[0] or "/web/" in k[0]}, set())
+        self.assertEqual({k for k in self.edges(*USES) if "/app/" in k[0] or "/web/" in k[0]}, set())
         self.assertEqual(len(self.edges("references")), 1)
         self.bind()
         self.ddl()
-        links = {k for k in self.edges("reads", "writes") if "/app/" in k[0] or "/web/" in k[0]}
+        links = {k for k in self.edges(*USES) if "/app/" in k[0] or "/web/" in k[0]}
         self.assertEqual(links, {
-            ("fn.api/app/repo.py::put", "writes", "table.db/public/orders"),
+            ("fn.api/app/repo.py::put", "creates", "table.db/public/orders"),
             ("fn.api/web/tag.ts::tags", "reads", "table.db/public/Tag")})
         # `Tag` without quotes is `tag` to PostgreSQL, and no such table exists; nor is there one for Ghost.
         self.assertLessEqual({"Tag", "Ghost"}, {a.get("raw") for a in self.gaps().values() if a["reason"] == "no-table"})
@@ -510,8 +639,8 @@ class Shelf {
         self.ddl()
         self.bind()
         self.ddl()
-        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges("reads", "writes") if "Shelf" in src}
-        self.assertEqual(found, {("Shelf.all", "reads", ORDERS), ("Shelf.empty", "writes", ORDERS)})
+        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges(*USES) if "Shelf" in src}
+        self.assertEqual(found, {("Shelf.all", "reads", ORDERS), ("Shelf.empty", "deletes", ORDERS)})
 
     def test_two_connections_lead_to_two_tables_of_one_name(self) -> None:
         files = {"src/Desk.java": """package app;
@@ -536,8 +665,8 @@ class Desk {
         self.bind("db:NowDb", schema="shop")
         self.bind("db:PastDb", schema="old")
         self.ddl()
-        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges("reads", "writes") if "Desk" in src}
-        self.assertEqual(found, {("Desk.sell", "writes", ORDERS), ("Desk.look", "reads", "table.db/old/orders")})
+        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges(*USES) if "Desk" in src}
+        self.assertEqual(found, {("Desk.sell", "creates", ORDERS), ("Desk.look", "reads", "table.db/old/orders")})
         waiting = [a for a in self.gaps().values() if str(a.get("from")).endswith("Desk.lost") and a["state"] == "open"]
         self.assertEqual([a["raw"] for a in waiting], ["one of several connections"])
 

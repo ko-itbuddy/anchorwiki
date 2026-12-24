@@ -24,11 +24,12 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
-from kagkit.application.check_uc import run_checks  # noqa: E402
+from kagkit.application.check_uc import run_checks, stored_personal  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
+from kagkit.domain.personal_data import looks_like  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     REPO_ROOT,
     KBContext,
@@ -91,6 +92,8 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
     for path, names in idle.items():
         print(f"WARN {one_line(path)} holds settings that change nothing: {one_line(', '.join(names))}. Take them out; the models of the agents "
               "stand in agent-src/models.toml")
+    for source, document, kind, count in stored_personal(state.rows.table("chunk"), ctx.cfg.personal):
+        print(f"NOTE personal data in source {source!r}: {one_line(document)}: {looks_like(kind)}, {count} found")
     unseen = ctx.unseen()
     for name, place in ctx.away().items():
         print(f"WARN {ctx.not_checked(name, unseen[name], place)}")

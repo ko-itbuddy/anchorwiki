@@ -1,7 +1,8 @@
 """CLI: uv run scripts/ingest.py [--source NAME] [--kb DIR]
 
 A new source without any text is named and is no error.
-Exit codes: 0 = done, 1 = something was refused or could not be read, or the command failed; what is printed says which,
+Exit codes: 0 = done, 1 = something was refused or could not be read, a document holds personal data and is not stored,
+or the command failed; what is printed says which,
 4 = the folder of a source is away, closed or emptied, or its origin cannot be reached; its pieces stay,
 5 = a source that gave pieces before gives none now, whatever else failed. Its pieces stay, the other sources are stored."""
 
@@ -31,6 +32,7 @@ from scripts._wiring import (  # noqa: E402
     make_evidence_adapters,
     make_vcs_by_kind,
     report_refused,
+    tell_personal,
     GIVES_NONE_NOW,
     SOURCE_NOT_READ,
     exit_4,
@@ -75,12 +77,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL ingest source {name!r} was not read: {unseen.get(name, FOLDER_CLOSED)}. The {had} piece(s) read before stay", file=sys.stderr)
     for (name, place), why in res.unread.items():
         print(f"FAIL ingest source {name!r}: {one_line(place)} cannot be read: {why}. What was read from it before stays", file=sys.stderr)
+    tell_personal(res.personal)
     tell_cleared(ctx, "ingest", res.gone, res.held)
-    print(f"{'FAIL' if res.refused or res.lost or res.away or res.unread else 'ok'} ingest chunks={res.chunks_written} refused={len(res.refused)}")
+    print(f"{'FAIL' if res.refused or res.lost or res.away or res.unread or res.personal else 'ok'} ingest chunks={res.chunks_written} refused={len(res.refused)}")
     refused = report_refused(res.refused)
     if res.away and not res.lost:
         return exit_4(SOURCE_NOT_READ)
-    return GIVES_NONE_NOW if res.lost else refused or int(bool(res.unread))
+    return GIVES_NONE_NOW if res.lost else refused or int(bool(res.unread or res.personal))
 
 
 if __name__ == "__main__":

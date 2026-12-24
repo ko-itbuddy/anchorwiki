@@ -1,10 +1,11 @@
-"""RabbitMQ and Kafka in a Spring service: who sends, who listens, and how queues are bound."""
+"""RabbitMQ, Kafka and Amazon SQS in a Spring service: who sends, who listens, and how queues are bound."""
 
 from __future__ import annotations
 
 import posixpath
 import re
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from kagkit.adapters.route_map.backend import Spot
 from kagkit.adapters.route_map.java_code import JavaCode, args, invocations, label
@@ -13,6 +14,7 @@ from kagkit.adapters.route_map.messages import (
     KAFKA,
     PUBLISHES,
     RABBITMQ,
+    SQS,
     Message,
     MessageRead,
     QueueBinding,
@@ -30,20 +32,53 @@ from kagkit.domain.redaction import find_values
 _CONFIG = re.compile(r"(^|/)src/main/resources/(?:config/)?(application|bootstrap)(-[\w-]+)?\.(properties|ya?ml)$")
 _PRIVATE_NAME = re.compile(r"(token|secret|password|passwd|pwd|credentials?|(api|access|private|secret)key)\d*$")
 _PLACEHOLDER = re.compile(r"\$\{([^${}:]+)(?::([^${}]*))?\}")
+_QUEUE_HOST = re.compile(r"sqs\.([a-z0-9-]+)\.amazonaws\.com")
 _AMQP = "org.springframework.amqp."
 _RABBIT = (_AMQP + "rabbit.core.RabbitTemplate", _AMQP + "core.AmqpTemplate", _AMQP + "rabbit.core.RabbitOperations",
            _AMQP + "rabbit.core.RabbitMessagingTemplate")
 _KAFKA = ("org.springframework.kafka.core.KafkaTemplate", "org.springframework.kafka.core.KafkaOperations",
           "org.apache.kafka.clients.producer.KafkaProducer", "org.apache.kafka.clients.producer.Producer")
 _RECORD = "org.apache.kafka.clients.producer.ProducerRecord"
-_LISTENERS = {_AMQP + "rabbit.annotation.RabbitListener": RABBITMQ, "org.springframework.kafka.annotation.KafkaListener": KAFKA}
+_LISTENERS = {_AMQP + "rabbit.annotation.RabbitListener": RABBITMQ, "org.springframework.kafka.annotation.KafkaListener": KAFKA,
+              "io.awspring.cloud.sqs.annotation.SqsListener": SQS}
+_HANDLERS = {RABBITMQ: "RabbitHandler", KAFKA: "KafkaHandler", SQS: "SqsHandler"}  # of a listening class
+_NAMED_BY = {RABBITMQ: ("queues",), KAFKA: ("topics",), SQS: ("value", "queueNames")}  # attributes of a listener
 _QUEUE = _AMQP + "core.Queue"
 _EXCHANGES = {_AMQP + f"core.{k.capitalize()}Exchange": k for k in ("direct", "topic", "fanout", "headers")}
 _SENDS = ("convertAndSend", "send", "convertSendAndReceive", "convertSendAndReceiveAsType", "sendAndReceive")
+_SQS = ("io.awspring.cloud.sqs.operations.SqsTemplate", "io.awspring.cloud.sqs.operations.SqsOperations")
+_SENDERS = {**dict.fromkeys(_RABBIT, RABBITMQ), **dict.fromkeys(_KAFKA, KAFKA), **dict.fromkeys(_SQS, SQS)}
+_SENDING = {RABBITMQ: (*_SENDS, "sendDefault"), KAFKA: (*_SENDS, "sendDefault"),  # methods of a sender
+            SQS: ("send", "sendAsync", "sendMany", "sendManyAsync")}
+_SEND_NAMES = frozenset(name for names in _SENDING.values() for name in names)
+_BRANCHES = ("if_statement", "switch_expression", "switch_statement", "for_statement", "enhanced_for_statement",
+             "while_statement", "do_statement", "try_statement", "try_with_resources_statement")
 
 
 class _Unsure(Exception):
     pass
+
+
+def _queue_name(written: str) -> str:
+    """The name of an SQS queue as the map keeps it.
+
+    A URL `https://sqs.<region>.amazonaws.com/<account>/<name>` and an ARN
+    `arn:aws:sqs:<region>:<account>:<name>` give `<region>/<name>`; the account number is dropped.
+    Anything else is a bare name. A bare name joins only a bare name, since it names no region.
+    A text with `/` or `:` in any other shape is not taken over: it may hold an account number."""
+    if "/" not in written and ":" not in written:
+        return written
+    arn = written.split(":")
+    if len(arn) == 6 and arn[:3] == ["arn", "aws", "sqs"] and arn[3] and arn[4] and arn[5] and "/" not in written:
+        return f"{arn[3]}/{arn[5]}"
+    try:
+        url = urlsplit(written)
+    except ValueError:
+        raise _Unsure("name_not_literal") from None
+    host, path = _QUEUE_HOST.fullmatch(url.netloc.lower()), url.path.split("/")
+    if url.scheme != "https" or host is None or len(path) != 3 or not path[1] or not path[2]:
+        raise _Unsure("name_not_literal")
+    return f"{host.group(1)}/{path[2]}"
 
 
 @dataclass
@@ -152,21 +187,19 @@ class SpringQueues:
 
     def _publish(self, file: str, call: Node) -> None:
         name, holder, given = label(call), child(call, "object"), args(call)
-        if holder is None or name not in (*_SENDS, "sendDefault"):
+        if holder is None or name not in _SEND_NAMES:
             return
-        rabbit = self.java.kind(file, holder, _RABBIT)
-        if not rabbit and not self.java.kind(file, holder, _KAFKA):
+        broker = _SENDERS.get(self.java.kind(file, holder, _SENDERS))
+        if broker is None or name not in _SENDING[broker]:
             return
         spot = self.java.spot(self.repo, file, call, child(call, "name"))
+        send = {RABBITMQ: self._to_exchange, KAFKA: self._to_topic, SQS: self._to_queue}[broker]
         try:
-            if rabbit:
-                self._to_exchange(file, spot, given)
-            else:
-                self._to_topic(file, spot, name, given)
+            send(file, spot, name, given)
         except _Unsure as reason:
-            self.result.gaps.append(message_gap(PUBLISHES, RABBITMQ if rabbit else KAFKA, spot, str(reason)))
+            self.result.gaps.append(message_gap(PUBLISHES, broker, spot, str(reason)))
 
-    def _to_exchange(self, file: str, spot: Spot, given: list[Node]) -> None:
+    def _to_exchange(self, file: str, spot: Spot, _name: str, given: list[Node]) -> None:
         if len(given) < 2:
             raise _Unsure("default_destination")
         exchange, key = "", given[0]
@@ -198,6 +231,37 @@ class SpringQueues:
             topic = args(topic)[0]
         self._add(PUBLISHES, KAFKA, spot, self._text(file, topic))
 
+    def _to_queue(self, file: str, spot: Spot, _name: str, given: list[Node]) -> None:
+        """`send(queue, payload)`, or `send(to -> to.queue(queue).payload(..))`."""
+        if len(given) == 1 and given[0].type == "lambda_expression":
+            queue = self._chosen(given[0])
+        elif len(given) >= 2:
+            queue = given[0]
+        else:
+            raise _Unsure("default_destination")
+        self._add(PUBLISHES, SQS, spot, _queue_name(self._text(file, queue)))
+
+    def _chosen(self, options: Node) -> Node:
+        """What the one `.queue(..)` on the lambda's own parameter is given; a block must run straight through."""
+        given, body = child(options, "parameters"), child(options, "body")
+        if given.type != "identifier":
+            given = named(given)[0]
+            given = child(given, "name") or given
+        own, found = text(given), []
+        for node in walk(body):
+            if body.type == "block" and node.type in _BRANCHES:
+                raise _Unsure("name_not_literal")
+            if node.type != "method_invocation" or label(node) != "queue":
+                continue
+            root = child(node, "object")
+            while root is not None and root.type == "method_invocation":
+                root = child(root, "object")
+            if root is not None and text(root) == own:
+                found.append(args(node))
+        if len(found) != 1 or len(found[0]) != 1:
+            raise _Unsure("name_not_literal")
+        return found[0][0]
+
     def _add(self, role: str, broker: str, spot: Spot, name: str = "", exchange: str = "", routing_key: str = "") -> None:
         self.result.add(Message(role, broker, spot, name, exchange, routing_key))
 
@@ -210,9 +274,8 @@ class SpringQueues:
                 continue
             handlers = [node]
             if node.type == "class_declaration":
-                kind = "RabbitHandler" if broker == RABBITMQ else "KafkaHandler"
                 handlers = [m for m in named(child(node, "body")) if m.type == "method_declaration"
-                            and any(_simple(a) == kind for a in _annotation_nodes(m))]
+                            and any(_simple(a) == _HANDLERS[broker] for a in _annotation_nodes(m))]
             first, last = lines(mark)
             for handler in handlers:
                 around = self.java.spot(self.repo, file, handler)
@@ -229,7 +292,7 @@ class SpringQueues:
     def _listened(self, file: str, mark: Node, broker: str) -> list[str]:
         found: list[str] = []
         for key, values in _arguments(mark):
-            if key == ("queues" if broker == RABBITMQ else "topics"):
+            if key in _NAMED_BY[broker]:
                 found += [self._marked(file, v) for v in values]
             elif key in ("queuesToDeclare", "topicPartitions"):
                 found += [self._inner(file, v, "value", "name", "topic") for v in values]
@@ -237,7 +300,7 @@ class SpringQueues:
                 found += [self._declared_binding(file, v) for v in values]
             elif key == "topicPattern":
                 raise _Unsure("name_is_a_pattern")
-        return found
+        return [_queue_name(name) for name in found] if broker == SQS else found
 
     def _inner(self, file: str, mark: Node, *names: str) -> str:
         for key, values in _arguments(mark) if mark.type == "annotation" else ():

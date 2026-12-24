@@ -7,12 +7,15 @@ import os
 import re
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.adapters.table_access.java import JavaTableReader
 from kagkit.domain.code_files import without_reader
+from kagkit.domain.table_access import direction
 from scripts import add_source, answer, build, ddl, fetch, init, map as draw, query, record, update
 from tests.test_ddl_kb import DDL, commit, git
 from tests.test_peers import run
@@ -30,6 +33,26 @@ class CleanupJob {
   void clean(String table) {
     jdbc.update("DELETE FROM " + table);
   }
+}
+"""
+SHOP = """package shop;
+import jakarta.persistence.*;
+@Entity @Table(name = "orders") class Order { @Id Long id; }
+class Shop {
+  private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+  private final EntityManager em;
+  void put(Long id) { jdbc.update("INSERT INTO orders (id) VALUES (?)", id); }
+  void fix(Long id) { jdbc.update("UPDATE orders SET total = 0 WHERE id = ?", id); }
+  void hide(Long id) { jdbc.update("UPDATE orders SET deleted_at = now() WHERE id = ?", id); }
+  void back(Long id) { jdbc.update("UPDATE orders SET deleted_at = NULL WHERE id = ?", id); }
+  void turn(Object at) { jdbc.update("UPDATE orders SET deleted_at = ?", at); }
+  void drop(Long id) { jdbc.update("DELETE FROM orders WHERE id = ?", id); }
+  void both(Long id) {
+    jdbc.update("UPDATE orders SET total = 1 WHERE id = ?", id);
+    jdbc.update("UPDATE orders SET deleted_at = now() WHERE id = ?", id);
+  }
+  void keep(Order one) { em.merge(one); }
+  Object see() { return jdbc.queryForList("SELECT * FROM orders"); }
 }
 """
 NIGHTLY = 'package shop\nclass Nightly(val jdbc: JdbcTemplate) { fun run() { jdbc.update("DELETE FROM orders") } }\n'
@@ -136,6 +159,92 @@ class WhatAListMayMissTest(unittest.TestCase):
         self.assertIn("CopyJob.clean", written)
         self.assertIn("2개 중 2개", written)
         self.assertNotIn("더 있을 수 있습니다", written)
+
+    def test_who_writes_names_the_same_places_as_with_the_old_relations(self) -> None:
+        """The same code, once stored as `writes` only and once with the kind of change."""
+        code = ORDERS.replace("}\n}\n", '}\n  void drop() { jdbc.update("DELETE FROM orders"); }\n  Object see() { return jdbc.queryForList("SELECT * FROM orders"); }\n}\n')
+        self.assertIn("void drop", code)
+        commit(self.top / "api", {"src/Orders.java": code})
+
+        def places() -> dict[str, set[str]]:
+            lines, found, group = self.run_it(answer, QUESTION)[1].splitlines(), {}, ""
+            for line in lines[lines.index(next(x for x in lines if x.startswith("## 1a."))) + 1:]:
+                if line.startswith("## "):
+                    break
+                if named := re.match(r"  - \*\*.*\(`(\w+)`\)", line):
+                    group = named[1]
+                elif where := re.search(r"Orders\.(?!java)(\w+)", line):
+                    found.setdefault(group, set()).add(where[1])
+            return found
+
+        read = JavaTableReader.read
+
+        def coarse(reader, *args, **more):
+            use = read(reader, *args, **more)
+            use.accesses = [replace(a, rel=direction(a.rel), said="", why="") for a in use.accesses]
+            return use
+
+        with mock.patch.object(JavaTableReader, "read", coarse):
+            self.tables()
+            self.bind()
+            self.assertEqual(places(), {"writes": {"add", "drop"}})
+        self.assertEqual(self.run_it(ddl, "--full")[0], 0)
+        self.tables()
+        self.assertEqual(places(), {"creates": {"add"}, "deletes": {"drop"}})
+
+    def lists(self, question: str) -> dict[str, set[str]]:
+        """What the answer lists for the kind asked for: relation, and what is apart -> the names of the functions or tables."""
+        packet = json.loads(self.run_it(answer, question, "--format", "json")[1])
+        return {g["rel"] + (f", {g['apart']}" if g.get("apart") else ""): {re.split(r"::Shop\.|/", i["id"])[-1] for i in g["items"]}
+                for one in packet["relations"] for g in one["groups"] if g["asked"] and g["items"]}
+
+    def test_who_creates_changes_deletes_and_restores(self) -> None:
+        commit(self.top / "api", {"src/Orders.java": SHOP})
+        self.tables()
+        self.bind()
+        deletes, marks, back = {"deletes": {"drop"}}, {"updates, marks as deleted": {"hide", "both"}}, {"updates, restores": {"back"}}
+        unknown, value = {"writes": {"keep"}}, {"updates, value not in the code": {"turn"}}
+        creates, updates = {"creates": {"put"}}, {"updates": {"fix", "both"}}
+        for questions, wanted in (
+            (("orders 테이블을 누가 지워?", "orders 테이블에서 행을 삭제하는 곳", "who deletes from the orders table?"), deletes | marks | unknown | value),
+            (("orders 테이블에 누가 넣어?", "who creates rows in the orders table?"), creates | unknown),
+            (("orders 테이블을 누가 고쳐?", "who changes the orders table?"), updates | marks | back | unknown | value),
+            (("orders 테이블을 누가 되살려?", "who restores rows of the orders table?"), back | unknown | value),
+            (("orders 테이블에 누가 써?", "who writes the orders table?"), creates | updates | deletes | marks | back | unknown | value),
+            (("Shop.both 가 뭘 지워?", "what does Shop.both delete?"), {"updates, marks as deleted": {"orders"}}),
+            (("Shop.drop 이 뭘 지워?", "what does Shop.drop delete?"), {"deletes": {"orders"}}),
+            (("Shop.both 가 뭘 고쳐?", "what does Shop.both change?"), {"updates": {"orders"}, "updates, marks as deleted": {"orders"}}),
+            (("Shop.fix 가 뭘 지워?", "what does Shop.fix delete?"), {}),
+            (("Shop.drop 을 누가 고쳤어?", "who changes Shop.drop?"), {}),
+        ):
+            for question in questions:
+                with self.subTest(question):
+                    self.assertEqual(self.lists(question), wanted)
+        said = self.run_it(answer, "orders 테이블을 누가 지워?")[1]
+        for line in ("**행을 지우는 곳 (`deletes`): 1개 중 1개**", "**지웠다고 표시만 하는 곳 (`updates`): 2개 중 2개**", "**쓰지만 지우는지는 코드에 없는 곳 (`writes`): 1개 중 1개**",
+                     "**지움 표시를 바꾸지만 켜는지 끄는지는 코드에 없는 곳 (`updates`): 1개 중 1개**", "[merge]", "[UPDATE deleted_at]", "[UPDATE deleted_at = ?]", "Orders.java:15"):
+            self.assertIn(line, said)
+        self.assertNotIn("종류가 나뉩니다", said)
+        said = self.run_it(query, "who deletes from the orders table?")[1]
+        for line in ("deletes, in: 1 of 1", "updates, in: marks as deleted, the row stays: 2 of 2", "writes, in: the code does not say whether it deletes: 1 of 1"):
+            self.assertIn(line, said)
+
+    def test_a_relation_stored_without_its_kind_is_said_to_be_one(self) -> None:
+        commit(self.top / "api", {"src/Orders.java": SHOP})
+        read = JavaTableReader.read
+
+        def coarse(reader, *args, **more):
+            use = read(reader, *args, **more)
+            use.accesses = list(dict.fromkeys(replace(a, rel=direction(a.rel), said="", why="") for a in use.accesses))
+            return use
+
+        with mock.patch.object(JavaTableReader, "read", coarse):
+            self.tables()
+            self.bind()
+        self.assertEqual(self.lists("orders 테이블을 누가 지워?"), {"writes": {"put", "fix", "hide", "back", "turn", "drop", "both", "keep"}})
+        said = self.run_it(answer, "orders 테이블을 누가 지워?")[1]
+        self.assertIn("**행을 지우는 곳 (`deletes`): 0개**", said)
+        self.assertIn("이 중 8개는 행에 무엇을 하는지 적히지 않은 관계입니다", said)
 
     def test_nothing_is_said_when_nothing_is_open(self) -> None:
         self.tables()

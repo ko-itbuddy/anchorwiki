@@ -239,10 +239,10 @@ def extract_version_and_locator(
             parts.append(f"blob:{blob}")
         return loc_str or "code:?", " ".join(parts) if parts else "sha:?"
 
-    if kind == "doc":
+    if kind in ("doc", "doc_lines"):
         doc_id = str(locator.get("doc_id") or "")
         section = str(locator.get("section") or "root")
-        para = locator.get("paragraph", 1)
+        para = locator.get("paragraph", 1) if kind == "doc" else locator.get("line", 1)
         loc_str = f"{doc_id}#{section}:{para}"
         rev = str(anchor.get("revision") or "")
         sha = str(anchor.get("sha256") or "")[:12]

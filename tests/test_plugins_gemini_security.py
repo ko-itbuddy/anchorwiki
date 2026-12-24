@@ -94,6 +94,7 @@ class TestPluginsGeminiSecurity(unittest.TestCase):
         data = json.loads(cp.stdout)
         self.assertIn("modes", data)
         self.assertIn("context_mode_mcp_snippet", data["modes"])
+        self.assertEqual(data["modes"]["plugin_mode"]["agy_plugin"], "agy plugin validate .")  # not strict: agy warns about files of other tools
 
 
 if __name__ == "__main__":

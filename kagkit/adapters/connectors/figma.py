@@ -43,6 +43,7 @@ _STRUCK = "STRIKETHROUGH"
 _NOT_READABLE = frozenset({"EMBED", "LINK_UNFURL", "WIDGET"})
 _UNITS = frozenset({"FRAME", "COMPONENT", "COMPONENT_SET", "SECTION"})
 _IDS_AT_ONCE = 50
+_NAMES_AT_MOST = 20
 
 
 def _children(node: dict[str, Any]) -> list[dict[str, Any]]:
@@ -90,6 +91,22 @@ def _collect_texts(node: dict[str, Any], shown: list[str], away: Counter[str], h
         _collect_texts(child, shown, away, hidden)
 
 
+def _collect_parts(node: dict[str, Any], found: dict[str, None]) -> None:
+    """The component of every instance that is shown, also of one inside another instance."""
+    if _is_hidden(node):
+        return
+    if node.get("type") == "INSTANCE" and node.get("componentId"):
+        found[str(node["componentId"])] = None
+    for child in _children(node):
+        _collect_parts(child, found)
+
+
+def _some(names: list[str]) -> str:
+    """Each name once; of many the first ones and how many more there are."""
+    each = list(dict.fromkeys(" ".join(name.split()) for name in names))
+    return ", ".join(each[:_NAMES_AT_MOST]) + (f" 외 {len(each) - _NAMES_AT_MOST}개" if len(each) > _NAMES_AT_MOST else "")
+
+
 def _kind_from_figma_type(ftype: str) -> str:
     up = ftype.upper()
     if up in ("COMPONENT", "COMPONENT_SET", "INSTANCE"):
@@ -101,7 +118,7 @@ def _kind_from_figma_type(ftype: str) -> str:
 
 class FigmaConnector:
     kind = "figma"
-    reader = "2"  # raise it when the same answer is stored as another text
+    reader = "3"  # raise it when the same answer is stored as another text
 
     def __init__(
         self,
@@ -280,6 +297,21 @@ class FigmaConnector:
         snippets = list(filter(None, [str(doc.get("description") or about.get("description") or "").strip()]))
         away: Counter[str] = Counter()
         _collect_texts(doc, snippets, away)
+        shown: dict[str, None] = {}
+        _collect_parts(doc, shown)
+        known, sets = node_entry.get("components") or {}, node_entry.get("componentSets") or {}
+        parts, names, elsewhere, unknown = [], [], [], 0
+        for part in shown:
+            one = known.get(part) or {}
+            group = str(one.get("componentSetId") or "")
+            name = str((sets.get(group) or {}).get("name") or one.get("name") or part)
+            if not one:
+                unknown += 1
+            elif one.get("remote"):
+                elsewhere.append(name)
+            else:
+                parts.append((part, group))
+                names.append(name)
         raw_body = "\n".join(f"- {s}" for s in snippets) if snippets else f"Figma node {node_id}"
         refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}")
         if refusal:
@@ -303,8 +335,10 @@ class FigmaConnector:
             f"숨긴 글자 {away['hidden']}개" if away["hidden"] else "",
             f"글자를 알 수 없는 끼워 넣은 층 {away['unreadable']}개" if away["unreadable"] else "",
             "" if img_url else "화면 그림",
+            f"다른 파일의 부품 {len(elsewhere)}개 ({_some(elsewhere)})" if elsewhere else "",
+            f"무엇인지 답에 없는 부품 {unknown}개" if unknown else "",
         )))
-        facts = {"node_id": f"{file_key}/{node_id}", LEFT_OUT: ", ".join(self.left_out)}
+        facts = {"node_id": f"{file_key}/{node_id}", "쓰인 부품": _some(names), LEFT_OUT: ", ".join(self.left_out)}
         body = with_facts(ensure_structured_unit_body("figma", raw_body, origin_url=origin_url, extra_meta=facts), facts)
 
         keywords = normalize_keywords([title, unit_kind, *(s for s in snippets[:3] if len(s) <= 24 and "~~" not in s)])
@@ -324,6 +358,7 @@ class FigmaConnector:
             image_height=height,
             cached_image_rel=cached_rel,
             keywords=keywords,
+            parts=tuple(parts),
             body=body,
         )
         write_unit(source_dir, f"{sanitize_unit_slug(uid)}.unit.md", render_unit_markdown(spec))

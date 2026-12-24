@@ -230,7 +230,7 @@ class FilterCommandsTest(unittest.TestCase):
         self.assertIn("filter: type regulation; effective_from >= 2025-01-01 (rows matched: 1)", out)
         code, out, err = self.run_command(answer, *asked)
         self.assertEqual(code, 0, err)
-        self.assertIn("거른 조건: type regulation; effective_from >= 2025-01-01 (행 1건이 맞음)", out)
+        self.assertIn("거른 조건: type regulation; effective_from >= 2025-01-01 (기록된 행 1건, 문서 문단 0건)", out)
 
     def test_both_commands_refuse_a_mistake_with_2(self) -> None:
         for command in (query, answer):

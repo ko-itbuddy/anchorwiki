@@ -103,6 +103,7 @@ from scripts._wiring import (  # noqa: E402
     read_at_origin,
     report_refused,
 )
+from scripts._screens import draw_screens_into_kb  # noqa: E402
 from scripts.ddl import draw_tables_into_kb  # noqa: E402
 
 _NAMED = 10  # files that were not read, in one run
@@ -124,7 +125,7 @@ def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:
 
 # Commands that store relations of their own after the map did, each `(ctx, sources, dry_run, full)
 # -> exit code`. One is called on every run, also when the map had nothing to read.
-AFTER_DRAW: tuple[Callable[..., int], ...] = (draw_tables_into_kb,)
+AFTER_DRAW: tuple[Callable[..., int], ...] = (draw_tables_into_kb, draw_screens_into_kb)
 
 
 def make_servers(choice: str, readings: Readings | None = None, full: bool = False) -> Servers | None:
@@ -449,7 +450,15 @@ def draw_into_kb(
         f" uncalled_routes={len(done.found.uncalled)} files_failed_to_parse={len(not_read)} files_in_other_languages={len(other)}"
         f" deleted={len(written.deleted)} lowered={len(written.lowered)} contradicted={len(written.contradicted)}"
         f" refused={len(written.refused)}"
+        f"{f' renamed={len(written.renamed)}' if written.renamed else ''}"
     )
+    if written.without_comment:
+        print(f"  {len(written.without_comment)} reviewed definitions keep the words that were reviewed; the comment in the code is added"
+              " when their code changes")
+    for key in written.reworded:
+        print(one_line(f"  the comment in the code has changed, review it again: {key}"))
+    for old, new in sorted(written.renamed.items()):
+        print(one_line(f"  renamed {old} -> {new}"))
     if written.schedules_left_out:
         print(f"NOTE map {written.schedules_left_out} scheduled start(s) (@Scheduled) were left out: the pack of this KB does not know "
               "them. To have them, add to its types.toml:\n"

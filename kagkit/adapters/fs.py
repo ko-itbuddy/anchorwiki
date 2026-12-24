@@ -20,6 +20,7 @@ from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
 from kagkit.domain.model import KBConfig
 from kagkit.domain.peers import identity_of, identity_problems
+from kagkit.domain.personal_data import read_settings as personal_data_settings
 
 
 
@@ -148,6 +149,10 @@ class LocalFS:
         missed = data.get("missed", "off")
         if missed not in ("on", "off"):
             raise ValueError(f'{cfg_path}: missed is "on" or "off", not {missed!r}')
+        try:
+            personal = personal_data_settings(data.get("personal_data", {}))
+        except ValueError as exc:
+            raise ValueError(f"{cfg_path}: {exc}") from None
         return KBConfig(
             pack=_packs(cfg_path, data["pack"]),
             store=str(data.get("store", "sqlite")),
@@ -158,6 +163,7 @@ class LocalFS:
             identity=identity_of(data.get("kb")),
             identity_problems=tuple(identity_problems(data.get("kb"))),
             missed=missed == "on",
+            personal=personal,
             timezone=str(kb.get("timezone", "")) if isinstance(kb := data.get("kb"), dict) else "",
         )
 
@@ -185,6 +191,35 @@ class LocalFS:
         try:
             self.write_text(temporary, text)
             os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+
+    def create_private(self, path: str, data: bytes) -> bool:
+        """A new file for this user alone, in a folder for this user alone. False: there is one already."""
+        target = Path(path)
+        target.parent.mkdir(mode=0o700, exist_ok=True)
+        try:
+            handle = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+        except FileExistsError:
+            return False
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+        return True
+
+    def exchange_bytes(self, path: str, before: bytes, after: bytes) -> bool:
+        """Replace a file that still holds `before`, keeping who may read it. False: it changed, and is left alone."""
+        target = Path(path)
+        if target.is_symlink():
+            raise ValueError(f"{target} is a link; not writing to what it points at")
+        handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=".", suffix=".tmp")
+        try:
+            with os.fdopen(handle, "wb") as out:
+                out.write(after)
+            os.chmod(temporary, target.stat().st_mode & 0o777)
+            if target.read_bytes() != before:
+                return False
+            os.replace(temporary, target)
+            return True
         finally:
             Path(temporary).unlink(missing_ok=True)
 
