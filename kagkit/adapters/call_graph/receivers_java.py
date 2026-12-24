@@ -104,9 +104,9 @@ class JavaReceivers(Receivers):
                 owner = static[site.name].split(".")[-2]
                 return self._type_named(file, owner)
             names = self._enclosing(call)
-            found = self._members(names, site.name)
+            members = self._members(names, site.name)
             static_all = any(w.startswith("static ") for w in self._imports(file)[2])
-            return None if not found.among and static_all else found
+            return None if not members.among and static_all else members
         if holder.type == "super":
             own = around(call, _CLASSES)
             return next((Origin(frozenset(c.supers)) if c.supers else None
