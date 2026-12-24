@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -21,6 +21,7 @@ from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.not_seen import reason_in_korean
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.names import is_written_in
+from kagkit.domain.read_from import read_from
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.signatures import signature_of
 from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations
@@ -57,15 +58,17 @@ class EvidencePin:
     read_error: str = ""
     when: SourceDate = SourceDate()
     kb: str = ""  # the KB that has the row
+    read_from: str = ""  # `<repository>@<branch>`, where the packet does not say it of all code evidence
 
     def __post_init__(self) -> None:
-        for name in ("source", "locator", "stated_url", "origin_url", "read_error"):  # the rows themselves are masked where they are found
+        for name in ("source", "locator", "read_from", "stated_url", "origin_url", "read_error"):  # the rows themselves are masked where they are found
             object.__setattr__(self, name, mask_values(getattr(self, name)))
 
     def to_dict(self) -> dict[str, str]:
         return {
             "kb": self.kb,
             "source": self.source,
+            **({"read_from": self.read_from} if self.read_from else {}),
             "kind": self.kind,
             "locator": self.locator,
             "version": self.version,
@@ -169,6 +172,7 @@ class AnswerPacket:
     kbs: tuple[Mapping[str, str], ...] = ()  # name, id and visibility; the first is the KB that answers
     links: tuple[Mapping[str, Any], ...] = ()  # items of other KBs: no facts of this one, and in no count
     links_left_out: int = 0
+    read_from: str = ""  # `<repository>@<branch>` when all code evidence has the same one
     parts: Mapping[str, int] = field(default_factory=dict)  # passages and facts with a word of the question: how many, and how many are not shown
 
     def _about_in_json(self) -> list[str]:
@@ -192,6 +196,7 @@ class AnswerPacket:
                 "store_fingerprint": self.store_fingerprint,
                 "fetched_sources": list(self.sync_fetched),
             },
+            **({"read_from": self.read_from} if self.read_from else {}),
             "facts": [f.to_dict() for f in self.facts],
             "undecided": [f.id for f in self.facts if f.is_open],
             "edges": [dict(e) for e in self.edges],
@@ -374,7 +379,18 @@ def build_answer_packet(
     leads: Sequence[dict[str, Any]] = (),
     kbs: Sequence[Mapping[str, str]] = (),
     stated_by_ev: Mapping[tuple[str, int], str] | None = None,
+    repositories: Mapping[str, str] | None = None,
 ) -> AnswerPacket:
+    names = repositories or {}
+    origins: set[str] = set()  # of all code evidence in the packet
+
+    def origin_of(source: object, kind: str, anchor: Mapping[str, Any]) -> str:
+        if kind != "code":
+            return ""
+        found = mask_values(read_from(str(source), anchor, names))
+        origins.add(found)
+        return found
+
     sk_map = source_kind_by_name or {}
     edges_lookup = edge_by_key or {}
     excerpts = excerpt_by_ev or {}
@@ -427,6 +443,8 @@ def build_answer_packet(
             info["source"] = mask_values(str(ev0["source"]))
             info["locator"] = mask_values(loc_s)
             info["version"] = ver_s
+            if origin := origin_of(ev0["source"], ad_kind, anc_obj):
+                info["read_from"] = origin
             info |= dates.get((rk, int(ev0.get("seq") or 0)), SourceDate()).to_dict()
             status = drifts_map.get((rk, int(ev0.get("seq") or 0)), ("same", ""))[0]
             if status in NOT_CURRENT:
@@ -460,6 +478,7 @@ def build_answer_packet(
                     read_error=errors.get(ev_id, ""),
                     when=dates.get(ev_id, SourceDate()),
                     kb=home,
+                    read_from=origin_of(ev["source"], ad_kind, anc_obj),
                 )
             )
         return CitedFact(
@@ -554,6 +573,7 @@ def build_answer_packet(
                                 drift_status=ch_status,
                                 when=dates.get((cid, 0), SourceDate()),
                                 kb=home,
+                                read_from=origin_of(ch.get("source"), ad_kind, anc_obj),
                             ),
                         ),
                     )
@@ -577,7 +597,14 @@ def build_answer_packet(
             facts = [*line, *found[first:]]
 
     facts.sort(key=lambda f: (f.weak, place(f.decision)))
+    led = [_fact(n) for n in leads]
+    everywhere = origins.pop() if len(origins) == 1 else ""
+    if everywhere:  # said once, at the top
+        facts, led = ([replace(f, evidence=tuple(replace(ev, read_from="") for ev in f.evidence)) for f in some] for some in (facts, led))
+        for edge in edges:
+            edge.pop("read_from", None)
     return AnswerPacket(
+        read_from=everywhere,
         question=question,
         kb=kb,
         synced_at=synced_at,
@@ -594,7 +621,7 @@ def build_answer_packet(
         unchecked=tuple({"kb": home, **s} for s in unchecked or []),
         gone=gone,
         answered_at=answered_at,
-        leads=tuple(_fact(n) for n in leads),
+        leads=tuple(led),
         kbs=tuple(kbs),
         found=frozenset(asked_for),
     )
@@ -734,9 +761,12 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
     def recorded(fact: CitedFact) -> str:
         return f" · {describe_record_korean(fact.written)}" if now and fact.node_type != "chunk" else ""
 
+    def where(ev: EvidencePin) -> str:
+        return _code(f"{ev.read_from} {ev.locator}" if ev.read_from else ev.locator)
+
     def pinned(fact: CitedFact) -> str:
         """The evidence of a row outside the table, with its dates."""
-        pins = ", ".join(f"`{_code(ev.locator)}` (`{version_of(ev)}`{dated(ev.when)})" for ev in fact.evidence)
+        pins = ", ".join(f"`{where(ev)}` (`{version_of(ev)}`{dated(ev.when)})" for ev in fact.evidence)
         return f"{pins or packet.unverified_badge}{recorded(fact)}"
 
     def said_once() -> tuple[str, str]:
@@ -760,7 +790,7 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
                 origin_cell = f"[원본]({link})" if (link := address(ev.origin_url)) else f"[문서에 적힌 링크]({link}) (확인 안 함)" if (link := address(ev.stated_url)) else "-"
                 out.append(
                     f"| `{badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | `{_code(ev.source)}`{ended.get(ev.source, '')} | "
-                    f"`{_code(ev.locator)}` | {origin_cell} | `{version_of(ev)}`{'' if same_date else dated(ev.when)} | {_cell(f.summary or f.label)}{_signature(f)}{_cell_mark(f)}{_notes(f)}{written} |"
+                    f"`{where(ev)}` | {origin_cell} | `{version_of(ev)}`{'' if same_date else dated(ev.when)} | {_cell(f.summary or f.label)}{_signature(f)}{_cell_mark(f)}{_notes(f)}{written} |"
                 )
         else:
             out.append(
@@ -786,6 +816,7 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
         f"- KB: `{_code(packet.kb)}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
         f"- 동기화: `mode={_code(packet.sync_mode)}` | 시각: `{_code(packet.synced_at) or 'n/a'}` | 갱신 소스: `{_code(', '.join(packet.sync_fetched)) or 'none(fresh)'}`",
         f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.stale) + packet.gone or sum(1 for d in packet.drifts if d.get('status') not in ('same', 'unchecked'))}건**",
+        *([f"- 코드 근거의 저장소@브랜치: `{_code(packet.read_from)}`"] if packet.read_from else []),
         *(f"- {about(line)}" for line in packet.about),
         *(["", "## 1a. 물은 이름의 관계 (Direct relations of the name asked for: all of them)",
            *lines_of_relations(packet.relations, lambda item: grade_badge(item, packet.unverified_badge), korean=True)] if packet.relations else []),
@@ -853,7 +884,7 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
         for e in shown_edges:
             ebadge = grade_badge(e, packet.unverified_badge)
             when = SourceDate(*(e.get(k, "") for k in ("source_date", "date_precision", "date_unknown_reason", "date_meaning")))
-            extra = f" ({_cell(e['locator'])} @ {_cell(e['version'])}{dated(when)})" if e.get("locator") else ""
+            extra = f" ({_cell(' '.join(filter(None, (e.get('read_from'), e['locator']))))} @ {_cell(e['version'])}{dated(when)})" if e.get("locator") else ""
             mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
             written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if now else ""
             undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
@@ -889,14 +920,14 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
         for f in facts:
             for ev in f.evidence:
                 if ev.excerpt and ev.drift_status not in NOT_CURRENT:
-                    out.append(f"- **`{_code(ev.locator)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
+                    out.append(f"- **`{where(ev)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
                     most = max(6, min(EXCERPT_LINES, room))
                     out.extend(quotation(ev.excerpt, most, "  "))
                     if (long := len(ev.excerpt.splitlines())) > most:
                         out.append(f"  {long}줄 중 {most}줄입니다 (cut: {most} of {long} lines)")
                     room -= min(long, most)
                 elif ev.read_error and ev.drift_status not in NOT_CURRENT:
-                    out.append(f"- **`{_code(ev.locator)}`**: 읽기 오류 (`{_code(ev.read_error)}`)")
+                    out.append(f"- **`{where(ev)}`**: 읽기 오류 (`{_code(ev.read_error)}`)")
         return out
 
     behind = {id(f) for f in later}
@@ -972,6 +1003,14 @@ _BADGE_RE = re.compile(r"(\[confirmed(?::model|:person)?\]|\[tool-checked\]|\[re
 _VERSION_PIN_RE = re.compile(
     r"(git:[0-9a-f]{7,}|rev:[^\s`|)]+|effective:\d{4}-\d{2}-\d{2}|@v?[A-Za-z0-9._-]+|sha:[0-9a-f]{7,}|img:[0-9a-f]{7,})"
 )
+# `desk@main fees.py:12`: a branch moves on, so it is no version of the text.
+_READ_FROM_RE = re.compile(r"(?<![^\s`|(*])[^\s`|(*:@]+@[^\s`|]+ (?=[^\s`|]*:\d)")
+
+
+def _names_version(text: str) -> bool:
+    return _VERSION_PIN_RE.search(_READ_FROM_RE.sub("", text)) is not None
+
+
 # Whether a text holds a place at all. Each part begins at one point of a word only, so the time grows with the length of a line.
 _LOCATOR_RE = re.compile(
     r"(?<=[A-Za-z0-9_./-])\.[A-Za-z0-9]+:\d"  # path/file.py:12
@@ -1005,7 +1044,7 @@ def validate_ai_response_markdown(
         )
     no_results = "일치하는 근거를 찾지 못했습니다" in md_text or "관계 경로/집계/드리프트 결과를 확인하세요" in md_text
     if require_commit_or_version and not no_results:
-        if not _VERSION_PIN_RE.search(md_text):
+        if not _names_version(md_text):
             errors.append("missing commit/version pin (git:/rev:/effective:/@v/sha:)")
     if require_locator and ("[confirmed" in md_text or f"[{TOOL_CHECKED}]" in md_text) and not _LOCATOR_RE.search(md_text):
         errors.append("confirmed citation requires a concrete locator (path:line, doc#sec:para, figma:/confluence:/jira:/제N조)")

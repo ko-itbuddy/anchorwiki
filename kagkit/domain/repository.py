@@ -14,6 +14,7 @@ from typing import Any
 from kagkit.domain.disclosure import PEER_KIND
 
 REPOSITORY = "repository"
+READ_FROM_A_FOLDER = ("code", "doc", "doc_lines")  # the adapters whose source is a folder, which may lie in a repository
 
 
 def repository_in(source: Mapping[str, Any]) -> dict[str, Any]:

@@ -24,6 +24,7 @@ from kagkit.domain.filters import Filtered, Page, Where
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.read_from import repository_names
 from kagkit.domain.redaction import MASK, mask_tree
 from kagkit.domain.relations import edges_in, ids_on_lines
 from kagkit.domain.row_hash import format_row_key
@@ -241,6 +242,7 @@ def produce_answer(
         ev_by_key=ev_by_key,
         adapter_by_kind=adapter_by_kind,
         source_kind_by_name=source_kind_by_name,
+        repositories=repository_names(own_sources(rows.table("source"))),
         edge_by_key=edge_by_key,
         excerpt_by_ev=excerpt_by_ev,
         error_by_ev=error_by_ev,

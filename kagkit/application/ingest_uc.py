@@ -28,6 +28,7 @@ from kagkit.domain.model import Rows, Anchor, Locator, canonical_json
 from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.personal_data import Settings, document_of, find_personal, piece_texts, values_of
+from kagkit.domain.read_from import with_branch
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, in_the_cloud, is_lfs_pointer
@@ -325,7 +326,7 @@ def chunk_rows(
                         "blob_sha": vcs.blob_sha(src, sha, rel),
                         "sha256": _sha256_text(rc.text),
                     }
-                    anc = Anchor(kind="code", data=anc_data)
+                    anc = Anchor(kind="code", data=with_branch(anc_data, vcs.branch_read(src)))
                 elif adapter_name == "law":
                     anc_data = {
                         "effective_from": str(rc.locator.get("effective_from", "")),
