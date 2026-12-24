@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import json
 from collections import defaultdict, deque
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -14,8 +14,8 @@ from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.same_name_uc import SEVERAL, names_with_several
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
-from kagkit.application.sources import own_sources, resolve_source
-from kagkit.application.stated_links_uc import stated_links
+from kagkit.application.sources import all_but, own_sources, resolve_source
+from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.domain.alignment import (
     LEADS,
     LONGER,
@@ -65,7 +65,7 @@ from kagkit.domain.filters import (
     parse_condition,
     settled,
 )
-from kagkit.domain.names import Name, cuts, either_or, exact_names, is_called, joined_to, rest_of, together, words_with
+from kagkit.domain.names import Name, cuts, either_or, exact_names, is_called, joined_to, keys_of_name, rest_of, together, words_with
 from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread, two_sides
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
@@ -208,15 +208,6 @@ def graded(
     return marked
 
 
-def _known_words(rows: Rows) -> set[str]:
-    """Every word a question could name: terms, concepts and the names of rows."""
-    return (
-        {str(t["term"]) for t in rows.table("term") if not t["concept"].startswith(OWN_WORDS)}
-        | {str(c["phrase"]) for c in rows.table("concept") if c["phrase"] and not c["key"].startswith(OWN_WORDS)}
-        | {str(n["label"]) for n in rows.table("node") if n["label"]}
-    )
-
-
 NO_TIMES = "this KB stores no dates of its rows yet; `uv run scripts/migrate.py --times` gives it those that its history tells"
 
 
@@ -254,13 +245,15 @@ def _marks(item: Mapping[str, Any], said: set[str] | None = None) -> str:
     return f"{out} [weak: holds only a part of the question]" if item.get("weak") else out
 
 
-def _widened(named: list[Named], rows: Rows) -> list[str]:
+def _widened(named: list[Named], read: Iterable[Rows]) -> list[str]:
     """`"typed words" as other words of the same concept`, for each concept a question named."""
     others: dict[str, list[str]] = defaultdict(list)
-    for concept in rows.table("concept"):
+    concepts = {str(c["key"]): c for rows in read for c in rows.table("concept")}
+    terms = {(str(t["term"]), str(t["concept"])): t for rows in read for t in rows.table("term")}
+    for _, concept in sorted(concepts.items()):
         if not concept["key"].startswith(OWN_WORDS):
             others[concept["key"]].append(str(concept["phrase"]).lower())
-    for term in rows.table("term"):
+    for _, term in sorted(terms.items()):
         if term["concept"] in others:
             others[term["concept"]].append(str(term["term"]))
     out = []
@@ -289,6 +282,86 @@ class CitedEvidence(dict[str, list[dict[str, Any]]]):
         if key not in self:
             self[key] = self._store.evidence(key)
         return self[key]
+
+    def read(self, keys: Iterable[str]) -> None:
+        """Read these together, before each of them is asked for."""
+        if missing := {key for key in keys if key not in self}:
+            self.update(self._store.evidence_of(missing))
+
+    def read_for(self, results: Iterable[Mapping[str, Any]]) -> None:
+        """The evidence of all rows and relations in these results of steps."""
+        for data in results:
+            items, relations = data.get("items", ()), data.get("edges", ())
+            if data.get("kind") == "edges":
+                items, relations = (), items
+            if data.get("kind") in ("nodes", "graph", "edges"):
+                self.read([*(format_row_key("node", (n["id"],)) for n in items if "id" in n), *(row_key_for_row("edge", e) for e in relations)])
+
+
+class ById(Mapping[str, dict[str, Any]]):
+    """Rows of "node" or "chunk" by their id, read from the store when they are asked for; `read` takes many at once."""
+
+    def __init__(self, store: KnowledgeStore, table: str) -> None:
+        self._store, self._table = store, table
+        self._key = "id" if table == "node" else "chunk_id"
+        self._found: dict[str, dict[str, Any] | None] = {}
+
+    def read(self, ids: Iterable[str]) -> None:
+        if new := {str(i) for i in ids if i not in self._found}:
+            self._found |= dict.fromkeys(new) | {str(r[self._key]): r for r in self._store.by_id(self._table, new)}
+
+    def __getitem__(self, one: str) -> dict[str, Any]:
+        self.read([one])
+        if (row := self._found[one]) is None:
+            raise KeyError(one)
+        return row
+
+    def __iter__(self) -> Iterator[str]:
+        raise TypeError("a question reads the rows it needs, not all of them")
+
+    def __len__(self) -> int:
+        raise TypeError("a question reads the rows it needs, not all of them")
+
+
+def _path_between(store: KnowledgeStore, a_ids: list[str], b_ids: set[str], max_hops: int, refuted: Collection[str]) -> list[dict[str, Any]]:
+    """The shortest path; the relations are read step by step from `a_ids`, until one of `b_ids` is reached."""
+    edges: dict[tuple[str, str, str], dict[str, Any]] = {}
+    reached, ring = set(a_ids), set(a_ids)
+    for _ in range(max_hops):
+        if not ring or reached & b_ids:
+            break
+        new = [e for e in store.neighbours(sorted(ring), depth=1)[1] if row_key_for_row("edge", e) not in refuted]
+        edges |= {(e["src"], e["rel"], e["dst"]): e for e in new}
+        ring = {end for e in new for end in (e["src"], e["dst"])} - reached
+        reached |= ring
+    return _shortest_path([edges[key] for key in sorted(edges)], a_ids, b_ids, max_hops)
+
+
+class Links:
+    """Which passages and rows belong together, read from the store for those that are asked for.
+
+    Dicts and not sets: these are walked, and a set has another order in every run. A link that review refuted does not come back because the text names the row.
+    """
+
+    def __init__(self, store: KnowledgeStore, refuted: Collection[str]) -> None:
+        self._store, self._refuted = store, refuted
+        self._read: dict[str, dict[str, dict[str, None]]] = {"chunk_id": {}, "node_id": {}}
+
+    def rows_of(self, passages: Collection[str]) -> dict[str, dict[str, None]]:
+        return self._of("chunk_id", passages)
+
+    def passages_of(self, rows: Collection[str]) -> dict[str, dict[str, None]]:
+        return self._of("node_id", rows)
+
+    def _of(self, end: str, ids: Collection[str]) -> dict[str, dict[str, None]]:
+        known = self._read[end]
+        if new := {i for i in ids if i not in known}:
+            known.update((i, {}) for i in new)
+            for passage, row, recorded in self._store.links_of(end, new):
+                if recorded or row_key_for_row("chunk_node", {"chunk_id": passage, "node_id": row}) not in self._refuted:
+                    here, there = (passage, row) if end == "chunk_id" else (row, passage)
+                    known[here][there] = None
+        return {i: known[i] for i in ids}
 
 
 def _reads_in_one_go(search: Callable[..., QueryOutcome]) -> Callable[..., QueryOutcome]:
@@ -362,22 +435,11 @@ def execute_query(
         page = replace(page, by=TIMES["updated"], desc=True)
     if page and plan is not None:
         raise FilterError("--sort, --limit and --after work without --plan: a plan has its own Sort step and limit")
-    rows = store.load_all(without=("evidence",))
-    node_by_id = {n["id"]: n for n in rows.table("node")}
-    chunk_by_id = {c["chunk_id"]: c for c in rows.table("chunk")}
+    sources = own_sources(store.load_all(without=all_but("source")).table("source"))
+    node_by_id, chunk_by_id = ById(store, "node"), ById(store, "chunk")
     ev_by_key = CitedEvidence(store)
-    src_map = {s["name"]: resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
-    term_rules = store.term_rules()
-    # A link that review refuted does not come back because the text names the node.
-    cn_rules = [r for r in store.chunk_node_rules() if row_key_for_row("chunk_node", r) not in refuted]
-    cn_links = rows.table("chunk_node")
-
-    # Dicts and not sets: these are walked, and a set has another order in every run. What is recorded comes before what the text only names.
-    chunk_to_nodes: dict[str, dict[str, None]] = defaultdict(dict)
-    node_to_chunks: dict[str, dict[str, None]] = defaultdict(dict)
-    for link in (*cn_links, *cn_rules):
-        chunk_to_nodes[link["chunk_id"]][link["node_id"]] = None
-        node_to_chunks[link["node_id"]][link["chunk_id"]] = None
+    src_map = {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}
+    links = Links(store, refuted)
 
     # Auto-prune cache if fetch stamp is newer than last prune.
     if cache is not None:
@@ -407,7 +469,11 @@ def execute_query(
     env: dict[str, Any] = {}
     searched: list[str] = []
     named_words: list[Named] = []
-    known = standing(rows, pack, refuted=refuted_directly(rows)) if decisions is None else decisions
+    concept_rows: list[Rows] = []  # what was read for each text that was searched for
+    if decisions is None:  # who has looked at the whole base hands them over
+        everything = store.load_all(without=("evidence",))
+        decisions = standing(everything, pack, refuted=refuted_directly(everything))
+    known = decisions
     best: list[str] = []  # the best row in force of each search
     leads: dict[str, tuple[float, list[str]]] = {}  # row that only unreviewed everyday words lead to -> its fit, the words
     weak: dict[str, list[str]] = {}  # row or chunk that holds too little to be an answer -> the words it holds
@@ -434,8 +500,13 @@ def execute_query(
             dated[name] = store.values(name)
         return dated[name]
 
+    def under(names: Collection[str]) -> dict[str, dict[str, Any]]:
+        found = {str(n["id"]): n for n in store.under_names(names)}
+        node_by_id.read(found)
+        return found
+
     def words_of_row(nid: str) -> list[str]:
-        return [str(t["term"]) for t in rows.table("term") if t["concept"] == OWN_WORDS + nid and t["confidence"] != "confirmed"]
+        return [str(t["term"]) for t in store.terms_of(OWN_WORDS + nid) if t["confidence"] != "confirmed"]
 
     def value(row: dict[str, Any], name: str) -> Any:
         """A field as it stands now: a plan that asks for valid decisions must not get replaced ones."""
@@ -473,7 +544,7 @@ def execute_query(
         start = held(page.after), page.after
 
     def in_order(
-        items: list[dict[str, Any]], types: list[str] | None = None, allowed: Collection[str] | None = None
+        items: list[dict[str, Any]], types: list[str] | None = None, allowed: Collection[str] | None = None, apart: Collection[str] = ()
     ) -> list[dict[str, Any]]:
         """What holds first, then what is open, then what was replaced; with the successors the store has.
 
@@ -484,7 +555,13 @@ def execute_query(
         if not any(n["id"] in known for n in items):
             return items
         given = {n["id"]: n for n in items}
-        there = {i for i in known if i in node_by_id and format_row_key("node", (i,)) not in refuted
+        near, todo = set(), [i for i in given if i in known]  # the decisions that may be added, and what they lead to
+        while todo:
+            if (one := todo.pop()) not in near:
+                near.add(one)
+                todo += [i for i in (*known[one]["conflicts_with"], known[one]["replaced_by"]) if i in known]
+        node_by_id.read(near)
+        there = {i for i in near if i in node_by_id and format_row_key("node", (i,)) not in refuted and i not in apart
                  and (not types or node_by_id[i]["type"] in types) and (allowed is None or i in allowed)}
         out: list[str] = []
         for faint in (False, True):
@@ -540,7 +617,7 @@ def execute_query(
             citations.append(c)
 
     # Nothing is read from a folder that is away, and its facts are said to be unchecked: its age stops no question.
-    away = folders_away(fs, own_sources(rows.table("source")), kb_dir, rows.table)
+    away = folders_away(fs, sources, kb_dir, lambda table: store.sources_read() if table == "chunk" else ())
 
     def _check_fresh(src_names: list[str]) -> str | None:
         src_names = [name for name in src_names if name not in away]
@@ -552,7 +629,7 @@ def execute_query(
 
     # Pre-check freshness if any step is Source or Drift.
     if any(s.op in ("Source", "Drift") for s in active_plan.steps):
-        all_src_names = [s["name"] for s in own_sources(rows.table("source"))]
+        all_src_names = [s["name"] for s in sources]
         if all_src_names:
             err = _check_fresh(all_src_names)
             if err:
@@ -563,7 +640,7 @@ def execute_query(
                     errors=[err],
                 )
 
-    def by_themselves(linked: list[dict[str, Any]], own: list[dict[str, Any]], asked: Where, all_of_them: bool = False) -> tuple[list[dict[str, Any]], set[str]]:
+    def by_themselves(linked: list[dict[str, Any]], own: list[dict[str, Any]], asked: Where) -> tuple[list[dict[str, Any]], set[str]]:
         """(the passages that the filter leaves, best first, those whose date nobody knows).
 
         `linked` came with a row that matches; `own` are all of the sources asked for, judged by the date of their text.
@@ -573,13 +650,12 @@ def execute_query(
         others = [c for c in own if c["chunk_id"] not in known]
         blank: set[str] = set()
         when: dict[Cited, SourceDate] = {}
-        first = len(others) if all_of_them else AT_FIRST
         for n, c in enumerate(others):
-            if n in (0, first):  # two steps and no more: each asks git again for every file that it touches
-                if len(brought) >= row_budget and not all_of_them:
+            if n in (0, AT_FIRST):  # two steps and no more: each asks git again for every file that it touches
+                if len(brought) >= row_budget:
                     break
                 if asked.times:
-                    step_of = (chunk_as_cited(one, src_map) for one in (others[:first] if n == 0 else others[first:]))
+                    step_of = (chunk_as_cited(one, src_map) for one in (others[:AT_FIRST] if n == 0 else others[AT_FIRST:]))
                     when = date_citations(step_of, pack, src_map, evidence_adapters, clock.now(), drift or {})
             found = when.get((c["chunk_id"], 0))
             yes, unknown = asked.by_date(as_text(datetime.fromisoformat(found.at)) if found and found.at and found.meaning != IN_FORCE else None)
@@ -587,7 +663,7 @@ def execute_query(
                 brought.append({**c, "unknown": [name.removeprefix("@") for name in unknown]} if unknown else c)
             elif unknown:
                 blank.add(c["chunk_id"])
-        return sorted(brought, key=lambda c: (-c["score"], c["chunk_id"]))[: None if all_of_them else row_budget], blank
+        return sorted(brought, key=lambda c: (-c["score"], c["chunk_id"]))[:row_budget], blank
 
     for step in active_plan.steps:
         op = step.op
@@ -597,7 +673,9 @@ def execute_query(
             text = str(args.get("text", active_plan.question))
             types = [str(t) for t in args["types"]] if args.get("types") else None
             limit = page.limit if page else min(int(args.get("limit", 10)), row_budget)
-            words = expand(text, rows, term_rules) if use_alignment else Expansion(tokenize_question(text))
+            if use_alignment:
+                concept_rows.append(store.concepts_in(text))
+            words = expand(text, concept_rows[-1], store.term_rules) if use_alignment else Expansion(tokenize_question(text))
             given = args.get("where") or []
             if not isinstance(given, list):
                 raise FilterError(f"Seed {step.out!r}: `where` is a list of conditions, such as [\"decided_on >= 2026-12-01\"]")
@@ -615,12 +693,18 @@ def execute_query(
                 if not only.types:  # what the tools note for themselves is found only by its type
                     only = replace(only, types=tuple(k for k, spec in pack.node_types.items() if spec.writer != "tool-only"))
                 states = {i: str(item["state"]) for i, item in known.items()}
-                filters = {"where": settled(only, node_by_id, states, holds, recorded)}
+                with_state: dict[str, dict[str, Any]] = {}
+                if by_state := [c for c in only.conditions if c.field == "state"]:  # the rows that have a state, and those that could have one
+                    may_have = {*known, *store.values("state"), *(store.matching(Where(types=by_state[0].types)) if only.include_unknown else ())}
+                    node_by_id.read(may_have)
+                    with_state = {i: node_by_id[i] for i in may_have if i in node_by_id}
+                filters = {"where": settled(only, with_state, states, holds, recorded)}
                 allowed = store.matching(filters["where"])
                 missing = {k.removeprefix("@"): n for k, n in store.unknown(filters["where"]).items()}
-                if by_state := [c for c in only.conditions if c.field == "state"]:
+                if by_state:
                     rest = replace(only, conditions=tuple(c for c in only.conditions if c.field != "state"))
-                    left = store.matching(settled(rest, node_by_id, states, holds, recorded))
+                    left = store.matching(settled(rest, with_state, states, holds, recorded))
+                    node_by_id.read(left)
                     missing["state"] = sum(node_by_id[i]["type"] in by_state[0].types and recorded(node_by_id[i], "state") is None for i in left)
                 order_said = page.by.removeprefix("@") + " desc" * page.desc if page and page.by else "id" if listing else "rank"
                 done.append(Filtered(asked, len(allowed), missing, only.include_unknown, order_said))
@@ -630,10 +714,9 @@ def execute_query(
                 listed = listed[: page.limit]
                 done[-1] = replace(done[-1], next=listed[-1] if more else "")
                 if free and not listed:  # no rows, and perhaps text: that is not "nothing"
-                    texts = [dict(c, score=0.0) for c in chunk_by_id.values() if not only.sources or c["source"] in only.sources]
-                    fit_too, blank = by_themselves([], texts, dated_by, all_of_them=True)
-                    done[-1] = replace(done[-1], texts=len(fit_too), passages=len(blank))
+                    done[-1] = replace(done[-1], texts=any(not only.sources or s["source"] in only.sources for s in store.sources_read()))
                 answers.update(listed)
+                node_by_id.read(listed)
                 env[step.out] = {"kind": "nodes", "items": [dict(node_by_id[nid], score=0.0) for nid in listed], "chunk_hits": []}
                 continue
             sorting = {"page": page, "start": start} if page and page.by else {}
@@ -644,7 +727,9 @@ def execute_query(
 
             chunk_hits = store.search_chunks([*words.typed, *words.added], limit=row_budget, **filters)
             if allowed is not None:
-                chunk_hits = [c for c in chunk_hits if any(may(nid) for nid in chunk_to_nodes.get(c["chunk_id"], ()))]
+                rows_of = links.rows_of([c["chunk_id"] for c in chunk_hits])
+                node_by_id.read(nid for found in rows_of.values() for nid in found)
+                chunk_hits = [c for c in chunk_hits if any(may(nid) for nid in rows_of[c["chunk_id"]])]
                 own = store.search_chunks([*words.typed, *words.added], limit=-1, where=of_passages)  # no bound: the only one that fits may rank last
                 if free:
                     chunk_hits, unjudged = by_themselves(chunk_hits, own, dated_by)
@@ -662,8 +747,8 @@ def execute_query(
             names_held = [one for one, _ in zip(looked_up, in_one_piece)]
             joined_held, two_held = looked_up[len(in_one_piece): len(in_one_piece) + len(joined)], looked_up[len(in_one_piece) + len(joined):]
             has_name: dict[str, dict[str, str]] = {name.typed.lower(): held for name, held in zip(in_one_piece, names_held)}
-            for typed_name, holds_it in has_name.items():  # an id is in no index, so `shop.orders` is looked up here
-                holds_it.update({nid: typed_name for nid, node in node_by_id.items() if nid not in holds_it and may(nid) and is_called(nid, str(node["label"]), typed_name)})
+            for typed_name, holds_it in has_name.items():  # an id is in no search index, so `shop.orders` is looked up here
+                holds_it.update({nid: typed_name for nid, node in under(keys_of_name(typed_name)).items() if nid not in holds_it and may(nid) and is_called(nid, str(node["label"]), typed_name)})
             in_pieces: dict[str, tuple[str, ...]] = {}  # a Korean word written together -> its parts, when they stand here only one without the other
             if joined:
                 as_typed = store.holders([w for n in joined for w in (n.typed, n.typed[:-1])], [])[1]
@@ -688,7 +773,7 @@ def execute_query(
             if not only or free and not only.times:  # by a path alone, or behind the limit of the search
                 there = {c["chunk_id"] for c in chunk_hits}
                 named_here = dict.fromkeys(i for of_one in (*(has_name[key] for key in kept), *(ids for _, ids in pairs_as_typed)) for i in sorted(of_one))
-                brought = store.chunks([i for i in named_here if i in chunk_by_id and i not in there]) if named_here else []
+                brought = store.chunks([i for i in named_here if i not in there]) if named_here else []
                 chunk_hits += [c for c in brought if not only.sources or c["source"] in only.sources][:row_budget]
 
             subject = words_with(text, list(kept.values())) if kept else content_words(text)
@@ -711,11 +796,11 @@ def execute_query(
                 """Which rows and chunks hold enough of the question, themselves or by the concepts it names, and the weak ones."""
                 if not hasattr(store, "holders"):
                     return dict.fromkeys(ids, 1.0), {}
-                linked = {c for i in ids for c in node_to_chunks.get(i, ())}
+                linked = {c for found in links.passages_of(ids).values() for c in found}
                 asked = sorted({*ids, *linked})
 
                 def with_rows(holding: Collection[str]) -> set[str]:
-                    return {*holding, *(n for c in holding for n in chunk_to_nodes.get(c, ()))}
+                    return {*holding, *(n for found in links.rows_of(holding).values() for n in found)}
 
                 strong, weak = weigh(ids, named, said, asked, with_rows, whole=True)
                 if any(len(w) == 1 for w in subject):
@@ -762,14 +847,17 @@ def execute_query(
                 if sorting and len(hits) == row_budget:
                     ends.append(str(hits[-1]["id"]))
                 found = {str(n["id"]): float(n["score"]) for n in hits}
-                for hit in store.search_chunks(terms, limit=limit, **filters):
-                    for nid in chunk_to_nodes.get(hit["chunk_id"], ()):
+                passages = store.search_chunks(terms, limit=limit, **filters)
+                rows_of = links.rows_of([hit["chunk_id"] for hit in passages])
+                node_by_id.read(nid for linked in rows_of.values() for nid in linked)
+                for hit in passages:
+                    for nid in rows_of[hit["chunk_id"]]:
                         if may(nid):
                             found[nid] = max(found.get(nid, 0.0), float(hit["score"]) * 0.8)
                 return found
 
+            node_by_id.read(words.nodes)
             named = {nid: weight for nid, weight in words.nodes.items() if may(nid)}
-            confirmed = {nid for nid, node in node_by_id.items() if node["confidence"] == "confirmed"}
             typed, added = word_scores(words.typed), word_scores(words.added) if words.added else {}
             pairs = letter_pairs(words.typed) if use_alignment else []
 
@@ -780,19 +868,21 @@ def execute_query(
             # Of a longer name that was typed, what could be read is not the thing asked for.
             whole = {name.typed.lower() for name in in_one_piece if not name.cut}
             alone_asked = text.strip(" \t\n?!.,\"'`").lower()
-            called_so = {nid for nid, node in node_by_id.items() if may(nid) and (
+            may_be_called = under({alone_asked}.union(*(keys_of_name(key) for key in (alone_asked, *kept)))) if alone_asked or kept else {}
+            called_so = {nid for nid, node in may_be_called.items() if may(nid) and (
                 use_alignment and alone_asked in (str(node["label"]).lower(), nid.lower()) or any(is_called(nid, str(node["label"]), key) for key in kept if key in whole))}
             # `order` in a sentence may be the table or just the word: beside the word of its type it is the table, and else such a row is
             # looked at and stands where it fits.
             words_alone = rest_of(text, [name for name in in_one_piece if name.goes_beyond_words])
             everyday = {w.lower() for w in content_words(words_alone)} if use_alignment else set()
-            called_so |= {nid for nid, node in node_by_id.items() if str(node["label"]).lower() in everyday and may(nid) and beside_its_type(
+            just_so = under(everyday)
+            called_so |= {nid for nid, node in just_so.items() if str(node["label"]).lower() in everyday and may(nid) and beside_its_type(
                 words_alone, str(node["label"]), (str(node["type"]), pack.node_types[node["type"]].label_ko if node["type"] in pack.node_types else ""))}
             if len(whole_id := {nid for nid in called_so if nid.lower() == alone_asked}) == 1 and any(sign in alone_asked for sign in "./:#"):
                 called_so = whole_id  # who asks for one of several by its full id wants that one
             called |= called_so
             typed.update(dict.fromkeys(called_so, max(typed.values(), default=1.0)))
-            for nid in [i for i, node in node_by_id.items() if may(i) and str(node["label"]).lower() in everyday][:limit]:
+            for nid in [i for i, node in just_so.items() if may(i) and str(node["label"]).lower() in everyday][:limit]:
                 typed.setdefault(nid, min(typed.values(), default=1.0))
             offered = {*typed, *added, *named, *(c["chunk_id"] for c in chunk_hits)}
             by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit, **filters)} if words.added else set()
@@ -817,7 +907,10 @@ def execute_query(
             if unjudged:
                 done[-1] = replace(done[-1], passages=sum(map(len, fit(unjudged))))
             chunk_hits = [c for c in chunk_hits if c["chunk_id"] in keep]
-            scored = {nid: score for nid, score in rank(typed, added, named, confirmed, alike(store.search_nodes)).items() if nid in keep}
+            looks_alike = alike(store.search_nodes)
+            node_by_id.read({*typed, *added, *named, *looks_alike})
+            confirmed = {nid for nid in {*typed, *added, *named, *looks_alike} if nid in node_by_id and node_by_id[nid]["confidence"] == "confirmed"}
+            scored = {nid: score for nid, score in rank(typed, added, named, confirmed, looks_alike).items() if nid in keep}
             if use_alignment:
                 most = max(strong.values(), default=0.0) or 1.0
                 scored = {nid: score * strong.get(nid, sum(holding.get(nid, {}).values()) if len(subject) >= LONGER else most) / most for nid, score in scored.items()}
@@ -860,7 +953,7 @@ def execute_query(
             for key in keep:
                 mine = holding.get(key, {})
                 parts.setdefault(key, ([w for w in subject if w in mine], [*(w for w in subject if w not in mine), *(n.typed for n in lost)]))
-            seen_here = {i for c in chunk_hits for i in (c["chunk_id"], *same_heading.get(c["chunk_id"], ()))} | {c for n in shown[:limit] for c in node_to_chunks.get(n, ())}
+            seen_here = {i for c in chunk_hits for i in (c["chunk_id"], *same_heading.get(c["chunk_id"], ()))} | {c for found in links.passages_of(shown[:limit]).values() for c in found}
             same_file.update(more_in_file(chunk_hits, in_order_all, strong, seen_here))
             left_out |= offered - set(shown) - seen_here
             if not page:
@@ -895,7 +988,7 @@ def execute_query(
                 (in_force if is_in_force(n["id"]) else superseded_rows).append(n)
             best += [str(n["id"]) for n in in_force[:1]]
             if not sorting:
-                in_force = in_order(in_force, types, (node_by_id.keys() if allowed is None else allowed) - others)
+                in_force = in_order(in_force, types, allowed, others)
                 taken = {n["id"] for n in in_force}
                 ranked = in_force + [n for n in superseded_rows if n["id"] not in taken]
             env[step.out] = {"kind": "nodes", "items": ranked, "chunk_hits": chunk_hits}
@@ -938,8 +1031,7 @@ def execute_query(
             else:
                 b_ids = {b_ref} if b_ref in node_by_id else set()
             max_hops = min(int(args.get("max", 4)), 4)
-            sound_edges = [e for e in rows.table("edge") if row_key_for_row("edge", e) not in refuted]
-            path_edges = _shortest_path(sound_edges, a_ids, b_ids, max_hops)
+            path_edges = _path_between(store, a_ids, b_ids, max_hops, refuted)
             env[step.out] = {"kind": "edges", "items": path_edges[:row_budget]}
 
         elif op == "Chunks":
@@ -947,11 +1039,13 @@ def execute_query(
             # A row of the source asked for is linked to every passage that names it, also to those of other sources.
             of_source: dict[str, Any] = {"where": Where(sources=where.sources, passages=True)} if where.sources else {}
             collected: dict[str, dict[str, Any]] = {ch["chunk_id"]: ch for ch in var_data.get("chunk_hits", []) if ch.get("beside")}
+            passages_of = links.passages_of([item["id"] for item in var_data.get("items", []) if item.get("id")])
+            chunk_by_id.read(cid for found in passages_of.values() for cid in found)
             for item in var_data.get("items", []):
                 nid = item.get("id")
                 if not nid:
                     continue
-                for cid in node_to_chunks.get(nid, ()):
+                for cid in passages_of[nid]:
                     linked_by.setdefault(cid, set()).add(nid)
                     ch = chunk_by_id.get(cid)
                     if ch is not None and (not where.sources or ch["source"] in where.sources):
@@ -968,7 +1062,7 @@ def execute_query(
             # search chunks directly using the plan question.
             if not collected and active_plan.question.strip() and active_plan.question not in searched:
                 q_terms, _ = expand_terms(
-                    active_plan.question, rows, term_rules, use_alignment=use_alignment
+                    active_plan.question, store.concepts_in(active_plan.question), store.term_rules, use_alignment=use_alignment
                 )
                 q_limit = min(int(args.get("limit", 10)), row_budget)
                 for ch in store.search_chunks(q_terms, limit=q_limit, **of_source):
@@ -1008,6 +1102,7 @@ def execute_query(
             var_data = env[str(args["var"])]
             limit = min(int(args.get("context", 5)), row_budget)
             snippets: list[dict[str, Any]] = []
+            ev_by_key.read_for([dict(var_data, items=var_data.get("items", [])[:limit], edges=())])
             for item in var_data.get("items", [])[:limit]:
                 if "id" in item:
                     rk = format_row_key("node", (item["id"],))
@@ -1102,6 +1197,7 @@ def execute_query(
         elif op == "Drift":
             var_data = env[str(args["var"])]
             drifts: list[dict[str, Any]] = []
+            ev_by_key.read_for([dict(var_data, edges=())])
             for item in var_data.get("items", []):
                 if "id" not in item:
                     continue
@@ -1164,6 +1260,7 @@ def execute_query(
                                   undecided=sorted(undecided & linked_by.get(s["id"], set()))) for s in data["items"]]
 
     # Collect citations from primary node/chunk results as well.
+    ev_by_key.read_for(env.values())
     for vdata in env.values():
         if vdata.get("kind") in ("nodes", "graph"):
             for item in vdata.get("items", []):
@@ -1203,7 +1300,7 @@ def execute_query(
         if one.passages:
             lines.append(f"  {one.passages} passage(s) of the originals {'have no date that is known' if listing else 'match the question and cannot be judged by this filter: left out, ask without it to see them'}")
         if one.texts:
-            lines.append(f"  {one.texts} passage(s) of the originals fit the filter: ask with words to see them")
+            lines.append("  the originals have passages too, which are judged by the filter only with words: ask with words to see them")
         if one.next:
             lines.append(f"  next: {option_in_text('--after', one.next, NEXT_IN_JSON)}")
     seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]
@@ -1213,7 +1310,7 @@ def execute_query(
         result = WEAK
         lines.append("RESULT weak: no row matches the filter, but there are passages of the originals, see above")
     elif empty:
-        result, near = NOTHING, mask_tree(nearest(" ".join(searched), _known_words(rows)))
+        result, near = NOTHING, mask_tree(nearest(" ".join(searched), store.sharing))
         lines.append("RESULT nothing: no recorded row or passage holds enough of this question" if not done else "RESULT nothing: no row that the filter leaves holds enough of this question" if not listing else "RESULT nothing: no row matches the filter")
         if not listing:
             lines.append(f"  known words that look alike: {', '.join(map(in_text, near))}; ask again with one of them" if near
@@ -1239,7 +1336,7 @@ def execute_query(
         lines.append(f"left out: {edges_left_out} more relation(s)")
     if too_little := len(left_out - no_place):
         lines.append(f"left out: {too_little} weaker match(es) that hold too little of the question")
-    widened = _widened(named_words, rows)
+    widened = _widened(named_words, concept_rows)
     if nowhere:
         parts_of = {w: f" (only in parts: {', '.join(found)})" for w, found in only_parts.items()}
         lines.append(f"not in this knowledge base: {', '.join(w + parts_of.get(w, '') for w in nowhere)}")
@@ -1264,9 +1361,11 @@ def execute_query(
     ]}}), refuted, by_person, addresses, ev_by_key)["leads"]["items"]
     listed_nodes = [n for v in (*bundle.values(), {"kind": "nodes", "items": led_rows}) if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     listed_edges = [e for v in bundle.values() for e in (v.get("items", []) if v.get("kind") == "edges" else v.get("edges", []))]
+    may_be_several = [*called_as, *(str(n["id"]) for n in listed_nodes), *(str(e["dst"]) for e in (*listed_edges, *direct))]
+    ev_by_key.read(format_row_key("node", (i,)) for i in may_be_several)
     several, several_unread = names_with_several(
-        [*called_as, *(str(n["id"]) for n in listed_nodes), *(str(e["dst"]) for e in (*listed_edges, *direct))],
-        node_by_id, rows, pack, src_map, evidence_adapters, ev_by_key)
+        may_be_several,
+        node_by_id, pack, src_map, evidence_adapters, ev_by_key)
     for item, end in (*((n, "id") for n in listed_nodes), *((e, "dst") for e in listed_edges)):
         if item[end] in several:
             item[SEVERAL] = several[item[end]]
@@ -1287,7 +1386,7 @@ def execute_query(
                 shown += [chunk_as_cited(chunk_by_id[s["id"]], src_map) for s in items if s["id"] in chunk_by_id]
             elif vdata.get("kind") == "chunks":
                 shown += [chunk_as_cited(ch, src_map) for ch in items[:10]]
-        stated = stated_links(shown, chunk_by_id.values(), drift or {})
+        stated = stated_links(shown, store.passages_in(documents_of(shown)), drift or {})
         dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), drift or {})
         listed = [format_row_key("node", (n["id"],)) for v in dated if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
         written = dates_of(listed, clock.now()) if dates_of else codec.record_dates(dump_dir, listed, clock.now())
