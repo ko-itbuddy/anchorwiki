@@ -107,7 +107,9 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
 
 def _replace(
     base: Path, tables: tuple[str, ...], changed: Mapping[str, bytes], check: Callable[[Path], None] | None = None,
+    known: Mapping[str, str] | None = None,
 ) -> None:
+    """`known`: the content ids of the files as they are, for who has them already; one that is not named is not there."""
     # All-or-nothing: stage every file, commit with one rename, then move them into place.
     # A crash before COMMIT keeps the old set; after it, the next lock finishes the new set.
     refuse_while_git_writes(base)
@@ -121,7 +123,7 @@ def _replace(
         except BaseException:
             shutil.rmtree(journal)
             raise
-    held = [f"{name} {_content_id(base / name)} {_blob(data)}" for name, data in changed.items()]
+    held = [f"{name} {_content_id(base / name) if known is None else known.get(name, _NONE)} {_blob(data)}" for name, data in changed.items()]
     _fsync_write(journal / "COMMIT.tmp", "\n".join(held).encode("utf-8"))
     os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
     _recover(base.resolve(), tables, own=True)

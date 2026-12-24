@@ -256,7 +256,7 @@ def _times_file(times: Mapping[str, dict[str, Any]]) -> bytes:
 _MARK = f"'{RESERVED}"  # the line of such a row holds it in any case
 
 
-def _refuse_newer(table: str, row: dict[str, Any]) -> None:
+def refuse_newer(table: str, row: dict[str, Any]) -> None:
     if needs_newer(table, row):
         raise ValueError(
             f"{table}.sql holds a link to another knowledge base, which needs a newer version of AnchorWiki. "
@@ -268,7 +268,7 @@ def _refuse_newer_rows(files: dict[str, bytes]) -> None:
     for table in (t for t in KIND_COLUMNS if _MARK.encode("ascii") in files.get(t, b"")):
         for line in _lines(files[table].decode("utf-8", errors="replace")):
             if _MARK in line and _INSERT_RE.match(line):
-                _refuse_newer(table, parse_line(line, table))
+                refuse_newer(table, parse_line(line, table))
 
 
 def _number(said: Any) -> int:
@@ -342,7 +342,7 @@ def _parse_files(
                 errors.append(f"{table}.sql:{lineno}: {exc}")
                 continue
             if not apart:
-                _refuse_newer(table, row)
+                refuse_newer(table, row)
             rows.append(row)
             if table in SIDE_SPECS:
                 continue  # git may have joined the lines of two sides
@@ -381,6 +381,26 @@ def _waiting(journal: Path) -> dict[str, bytes]:
         except FileNotFoundError:
             time.sleep(0.05)
     raise ValueError(f"another session is writing into {journal.parent.parent}; run this again")
+
+
+@dataclass(frozen=True)
+class Beside:
+    """What a write leaves beside the rows. `gone`: the lines of `deleted_row`, None where they are those of before."""
+
+    uids: dict[Any, int]
+    gone: list[dict[str, Any]] | None
+    notes: dict[str, str]
+    times: dict[str, dict[str, Any]]
+
+
+def side_files(beside: Beside, state: DumpState) -> dict[str, bytes]:
+    """The files of deletions and notes, where this write changes them."""
+    files = {}
+    if beside.gone is not None:
+        files[f"{deleted.TABLE}.sql"] = _lines_file(deleted.TABLE, beside.gone, UID)
+    if beside.notes != state.notes:
+        files["note.sql"] = _lines_file("note", [{**n, UID: tsid.to_text(note_number(n))} for n in note_lines(beside.notes)], UID)
+    return files
 
 
 @dataclass(frozen=True)
@@ -474,6 +494,11 @@ class SqlDumpCodec:
         self.tables = DUMP_FORMATS[dump_format]
         self._clock = clock or SystemClock()
         self._guard = guard
+
+    @property
+    def attaches(self) -> bool:
+        """Whether rows are added that follow from others, whatever stands around the changed ones."""
+        return self._attach is not None
 
     def checked_by(self, first: RowsFirst | None) -> SqlDumpCodec:
         """This codec for rows that keep the rules of another pack than the one it was made for."""
@@ -630,18 +655,42 @@ class SqlDumpCodec:
         """
         with self.locked(dump_dir):
             state = self.load(dump_dir)
-            if deletions is None:
-                deletions = self.settled(state)
-            if self._attach is not None:  # before the deletions are looked at: what a person deleted is not attached again
-                rows = self._attach(state.rows, rows, _new_or_changed(state.rows, rows))
-            rows, refused = self.screen(not_deleted(rows, deletions, by_hand), state.rows, by_hand)
-            if refused and whole:
-                return refused
-            if former_names.TABLE in self.tables:  # after the screen: only the nodes that are written have former names
-                rows = former_names.settled(rows, moved or {})
-            deletions = deletions.gone_with(state.rows, rows, as_text(self._clock.now()))
-            self._write_locked(Path(dump_dir), rows, state, moved, restored, deletions, seen)
+            rows, refused, deletions = self.ruled(state, rows, by_hand, moved, deletions)
+            if not (refused and whole):
+                self._write_locked(Path(dump_dir), rows, state, moved, restored, deletions, seen)
         return refused
+
+    def ruled(
+        self, state: DumpState, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
+        deletions: Deletions | None = None,
+    ) -> tuple[Rows, tuple[Refusal, ...], Deletions]:
+        """(the rows as the rules of a write leave them, what they refuse, the deletions then)."""
+        if deletions is None:
+            deletions = self.settled(state)
+        if self._attach is not None:  # before the deletions are looked at: what a person deleted is not attached again
+            rows = self._attach(state.rows, rows, _new_or_changed(state.rows, rows))
+        rows, refused = self.screen(not_deleted(rows, deletions, by_hand), state.rows, by_hand)
+        if former_names.TABLE in self.tables:  # after the screen: only the nodes that are written have former names
+            rows = former_names.settled(rows, moved or {})
+        return rows, refused, deletions.gone_with(state.rows, rows, as_text(self._clock.now()))
+
+    def beside(
+        self, state: DumpState, rows: Rows, deletions: Deletions, moved: Mapping[str, Collection[str]] | None = None,
+        restored: Mapping[str, tuple[str | None, str | None]] | None = None, seen: Seen = Seen(),
+    ) -> Beside:
+        """The numbers of the rows that `ruled` gave, and all that is told of them elsewhere."""
+        if foreign := [t for t, count in rows.counts().items() if count and t not in self.tables]:
+            raise ValueError(f"the format of this KB has no table for {', '.join(foreign)}; nothing was written")
+        held = [(t, row, tsid.from_text(uid) if uid else None) for t, row, uid in state.deletions.numbered()]
+        ids = RowIds(self._clock, {*state.uids.values(), *(uid for _, _, uid in held if uid is not None)})
+        uids = assign(rows, state.rows, state.uids, ids, moved, held)
+        lines = deletions.with_uids(
+            lambda table, row: None if (uid := state.uids.get(key_of(table, row))) is None else tsid.to_text(uid)).lines()
+        now = self._clock.now()
+        return Beside(
+            uids,
+            None if lines == state.deletions.lines() else [{**line, UID: line.get(UID) or tsid.to_text(ids.new())} for line in lines],  # a line without a number is new
+            notes_after(state.notes, state.rows, rows, seen, now), stamp(state.rows, rows, state.times, now, moved, restored))
 
     def look_at_new(self, stored: Rows, rows: Rows) -> None:
         """RowsRefused when a new or changed row is wrong by itself; nothing is asked where the codec has no rules."""
@@ -663,23 +712,17 @@ class SqlDumpCodec:
     ) -> None:
         state = state or self.load(str(base))
         deletions = deletions if deletions is not None else self.settled(state)
-        if foreign := [t for t, count in rows.counts().items() if count and t not in self.tables]:
-            raise ValueError(f"the format of this KB has no table for {', '.join(foreign)}; nothing was written")
+        beside = self.beside(state, rows, deletions, moved, restored, seen)
         base.mkdir(parents=True, exist_ok=True)
-        held = [(t, row, tsid.from_text(uid) if uid else None) for t, row, uid in state.deletions.numbered()]
-        ids = RowIds(self._clock, {*state.uids.values(), *(uid for _, _, uid in held if uid is not None)})
-        uids = assign(rows, state.rows, state.uids, ids, moved, held)
-        deletions = deletions.with_uids(
-            lambda table, row: None if (uid := state.uids.get(key_of(table, row))) is None else tsid.to_text(uid))
         contents: dict[str, bytes] = {}
         for table in (t for t in self.tables if t not in SIDE_SPECS):
             cols, _ = TABLE_SPECS[table]
             items = sorted(rows.table(table), key=lambda r: row_pk_tuple(table, r))
-            cols, items = (*cols, UID), [{**r, UID: tsid.to_text(uids[key_of(table, r)])} for r in items]
+            cols, items = (*cols, UID), [{**r, UID: tsid.to_text(beside.uids[key_of(table, r)])} for r in items]
             lines = _encoded(table, cols, items)
             content = ("\n".join(lines) + "\n") if lines else ""
             for line, row in zip(_lines(content), items, strict=True):
-                _refuse_newer(table, row)
+                refuse_newer(table, row)
                 parsed = parse_line(line, table)
                 if any(isinstance(row[c], str) and parsed[c] != row[c] for c in cols):
                     raise ValueError(f"{table}: row does not survive a dump round trip")
@@ -698,25 +741,18 @@ class SqlDumpCodec:
             return path.read_bytes().replace(b"\r\n", b"\n") != contents[table]
 
         changed = {f"{table}.sql": data for table, data in contents.items() if differs(table)}
-        if deletions.lines() != state.deletions.lines():  # a line without a number is new
-            gone = [{**line, UID: line.get(UID) or tsid.to_text(ids.new())} for line in deletions.lines()]
-            changed[f"{deleted.TABLE}.sql"] = _lines_file(deleted.TABLE, gone, UID)
-        notes = notes_after(state.notes, state.rows, rows, seen, self._clock.now())
-        if notes != state.notes:
-            said = [{**n, UID: tsid.to_text(note_number(n))} for n in note_lines(notes)]
-            changed["note.sql"] = _lines_file("note", said, UID)
+        changed |= side_files(beside, state)
         if not changed:
             return  # also when lines of times wait to be settled: only a write that says something new does that
-        lines_of_times = stamp(state.rows, rows, state.times, self._clock.now(), moved, restored)
-        contents["row_time"] = _times_file(lines_of_times)
+        contents["row_time"] = _times_file(beside.times)
         if differs("row_time"):
             changed["row_time.sql"] = contents["row_time"]
         if self._first is None:
             _replace(base, self.tables, changed)
             return
-        dates = all_times(rows, by_key(lines_of_times.values()))
+        dates = all_times(rows, by_key(beside.times.values()))
         files = _files(base) | {name.removesuffix(".sql"): data for name, data in changed.items()}
-        self._first(state.rows, rows, uids, dates, _fingerprint(files, self.tables), lambda: _replace(base, self.tables, changed))
+        self._first(state.rows, rows, beside.uids, dates, _fingerprint(files, self.tables), lambda: _replace(base, self.tables, changed))
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)

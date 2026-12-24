@@ -47,6 +47,7 @@ NAME = "rows.db"
 CLEANING_WAIT = 1.0  # seconds that cleaning waits for others: the caller holds the lock of the wiki, and the next command can clean
 WHOLE = 5  # a change of more than one row in this many: filling anew is faster
 SAME = "same"  # in build_info while the lines that SQLite writes for the rows are the lines of the files
+WRITTEN = "written"  # the value of `SAME` while a write of ours was the last that changed the files: every rule of a write holds for all rows
 FORM_ERRORS = "format_errors"  # in build_info, a JSON list: what is wrong with the form of the files, where something is
 NOT_CLEAN = "not_clean"  # in build_info while words that were taken out may still lie in the files
 MADE_IN = ("kagkit/domain", "kagkit/adapters/store")  # the program files that say what stands in the tables; uv.lock says which Peewee makes them
@@ -341,6 +342,19 @@ def drop_old_words(db: Writing) -> None:
 
     for model in (NODE_FTS, SAID_FTS, CHUNK_FTS):
         optimize(db, model)
+
+
+def end_rows(db: Writing, takes_out: bool) -> None:
+    """After `apply`, in its transaction. SQLite looks at references when it commits, which is too late for who writes files before."""
+    from kagkit.adapters.store.rows import note
+
+    conn = db.connection()
+    if conn.execute("SELECT 1 FROM pragma_foreign_key_check LIMIT 1").fetchone():
+        raise sqlite3.IntegrityError("a reference to nothing")
+    if takes_out:
+        drop_old_words(db)
+        note_taken_out(db)
+    note(db, {"content_hash": content_hash(conn)})
 
 
 def note_taken_out(db: Writing) -> None:

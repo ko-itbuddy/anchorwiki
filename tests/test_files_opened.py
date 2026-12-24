@@ -28,6 +28,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.domain.row_time import as_text  # noqa: E402
 from kagkit.ports.rows import Why  # noqa: E402
+from tests.living_codec import LivingCodec  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, D, PACK, SEED, node  # noqa: E402
 
 # A hook cannot be taken away again: it counts only while a test has put a counter here.
@@ -218,6 +219,11 @@ class TestFilesOpenedOverTheFiles(FilesOpened, unittest.TestCase):
     test_a_write_that_deletes_nothing_opens_no_file = not_yet(FilesOpened.test_a_write_that_deletes_nothing_opens_no_file)
     test_a_write_and_then_a_question_open_no_file = not_yet(FilesOpened.test_a_write_and_then_a_question_open_no_file)
     test_a_write_that_deletes_opens_only_the_deleted_rows = not_yet(FilesOpened.test_a_write_that_deletes_opens_only_the_deleted_rows)
+
+
+class TestFilesOpenedByTheDatabase(FilesOpened, unittest.TestCase):
+    def adapter(self, cache: Path) -> Any:
+        return LivingCodec(cache)
 
 
 if __name__ == "__main__":

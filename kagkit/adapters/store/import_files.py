@@ -22,11 +22,10 @@ from kagkit.adapters.codec.sqldump import state_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.store import dump_lines
 from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
-from kagkit.adapters.store.living import FORM_ERRORS, SAME, Damaged, LivingDatabase, NotLiving, drop_old_words, fits, note_taken_out, put_sum
+from kagkit.adapters.store.living import FORM_ERRORS, SAME, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum
 from kagkit.adapters.store.models import MODELS
 from kagkit.adapters.store.rows import Writing, add, note, take
-from kagkit.adapters.store.sqlite_store import content_hash
-from kagkit.adapters.store.stamps import Found, clock_at, kept, look, migrations, state_of, still
+from kagkit.adapters.store.stamps import Found, Stamp, clock_at, kept, look, migrations, state_of, still
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import IN, Change, apply, js
 from kagkit.domain import tsid
@@ -57,26 +56,26 @@ class FileImport:
     """`reading`: holds the files as one write left them, shared with other readers."""
 
     def __init__(self, database: LivingDatabase, files: Path, reading: Callable[[], AbstractContextManager[Any]]) -> None:
-        self._database, self._files, self._reading = database, files, reading
-        self._clock = clock_at(files.parent / ".state" / "dumps.lock")
+        self.database, self._files, self._reading = database, files, reading
+        self.clock = clock_at(files.parent / ".state" / "dumps.lock")
 
     def bring_up(self) -> str:
         """Returns what was done: "same", "changed" (the short way) or "whole"."""
-        with self._reading(), unquoted(self._database.path):
-            return str(self._database.even_when_damaged(self._up))
+        with self._reading(), unquoted(self.database.path):
+            return str(self.database.even_when_damaged(self._up))
 
     @contextmanager
     def up_to_date(self) -> Iterator[sqlite3.Connection]:
         """One state of the rows for the whole block: that of the files when it began, or a later one."""
         self.bring_up()
-        with self._database.reading() as conn:
-            if self._database.says(conn)[0] != self._database.made_by:
+        with self.database.reading() as conn:
+            if self.database.says(conn)[0] != self.database.made_by:
                 raise NotLiving("another version of this program has just filled the database")
             yield conn
 
     def _up(self) -> str:
-        if self._database.agrees_with(self._files):
-            self._database.clean()
+        if self.database.agrees_with(self._files):
+            self.database.clean()
             return "same"
         for _ in range(2):  # the lock keeps out who asks for it; git and an editor do not
             with suppress(_Changed):
@@ -85,24 +84,24 @@ class FileImport:
 
     def _once(self) -> str:
         with suppress(Aside), ExitStack() as unit:
-            db = self._database.begin(unit)
+            db = self.database.begin(unit)
             conn = db.connection()
-            usable = self._database.says(conn)[0] == self._database.made_by
+            usable = self.database.says(conn)[0] == self.database.made_by
             known = kept(conn) if usable else {}  # only now: another process may have been faster
-            found = look(self._files, known, self._clock, migrations(self._files))
+            found = look(self._files, known, self.clock, migrations(self._files))
             if not usable:
                 raise Aside("no database of this program")
             nothing_new = not found.changed and (bool(known) or says_same(conn))
             if not nothing_new or found.stamps != known:
                 if not fits(conn.serialize()):
-                    raise Damaged(str(self._database.path))
+                    raise Damaged(str(self.database.path))
                 if nothing_new:
                     keep_stamps(db, found.stamps)
                 else:
-                    ShortWay(db, self._database).go(found)
+                    ShortWay(db, self.database).go(found)
                     self._end(db, found, True)
                 put_sum(conn)
-            with self._database.ready(unit, db):
+            with self.database.ready(unit, db):
                 return "same" if nothing_new else "changed"
         return self._whole(found)
 
@@ -114,20 +113,44 @@ class FileImport:
             state = state_in(self._files, files, tuple(dump_lines.COLUMNS))
 
             def last(db: Writing) -> None:
-                if _keep_beside(db, state):
-                    note_taken_out(db)
                 self._end(db, found, all(
                     _as_stored(data) == dump_lines.file_of(lines_in_database(db.connection(), table)) for table, data in files.items() if table in ORDER))
                 if state.format_errors not in ([], ["empty input"]):  # that one the rows tell
                     note(db, {FORM_ERRORS: js(state.format_errors)})
 
-            transaction, _ = self._database.become(state.rows, state.uids, all_times(state.rows, state.times), last)
+            transaction = self.become(state, last)
         except ValueError:
             if not still(self._files, found.stamps, migrations(self._files)):  # half of a change of git is no fault of the files
                 raise _Changed from None
             raise
         with transaction:
             return "whole"
+
+    def become(self, state: DumpState, last: Callable[[Writing], None]) -> AbstractContextManager[Any]:
+        """The open transaction in which the database holds all of this state. `last`: what is done in it before its sum is made."""
+        def beside(db: Writing) -> None:
+            if _keep_beside(db, state):
+                note_taken_out(db)
+            last(db)
+
+        return self.database.become(state.rows, state.uids, all_times(state.rows, state.times), beside)[0]
+
+    def begin(self) -> tuple[ExitStack[bool | None], Writing]:
+        """The one transaction of a write, which sees the rows as the files say them. The caller has the lock of the files."""
+        def begun() -> tuple[ExitStack[bool | None], Writing]:
+            self._up()
+            with ExitStack() as unit:
+                db = self.database.begin(unit)
+                if self.database.says(db.connection())[0] != self.database.made_by:
+                    raise NotLiving("another version of this program has just filled the database")
+                if not fits(db.connection().serialize()):
+                    raise Damaged(str(self.database.path))
+                return unit.pop_all(), db
+            raise AssertionError("no block of this keeps an error")
+
+        with unquoted(self.database.path):
+            found: tuple[ExitStack[bool | None], Writing] = self.database.even_when_damaged(begun)
+            return found
 
     def _read(self, name: str) -> bytes:
         try:
@@ -139,11 +162,15 @@ class FileImport:
         """What the database says of the files. The stamps are those of what was read, or everything is taken back."""
         if not still(self._files, found.stamps, migrations(self._files)):
             raise _Changed
+        self.say(db, found.stamps, "1" if same else "")
+
+    def say(self, db: Writing, stamps: Mapping[str, Stamp], same: str) -> None:
+        """Which files the rows are of. `same`: the value of `SAME`, "" where the lines of the files are others than SQLite writes."""
         since = since_of(by_key(_lines_of_times(db.connection(), [SINCE])))
-        self._database.note_state(db, compute_fingerprint(self._database.pack.raw_fingerprint, state_of(found.stamps)), RowTimes(since, {}))
+        self.database.note_state(db, compute_fingerprint(self.database.pack.raw_fingerprint, state_of(stamps)), RowTimes(since, {}))
         if same:
-            note(db, {SAME: "1"})
-        keep_stamps(db, found.stamps)
+            note(db, {SAME: same})
+        keep_stamps(db, stamps)
 
 
 class ShortWay:
@@ -190,19 +217,14 @@ class ShortWay:
             apply(self._db, self._pack, change)
         self._put_notes(new.get("note", []), gone.get("note", []))
         self._put_times(new, gone)
-        if conn.execute("SELECT 1 FROM pragma_foreign_key_check LIMIT 1").fetchone():
-            raise Aside("a reference to nothing")
         for table, lines in files.items():
             if lines != lines_in_database(conn, table):
                 raise Aside(f"the lines of {table} are in another order, or one stands there twice")
-        if change.takes_out:
-            drop_old_words(self._db)
-            note_taken_out(self._db)
-        note(self._db, {"content_hash": content_hash(conn)})
+        end_rows(self._db, change.takes_out)
 
     def _look_at_names(self, new: Mapping[str, list[dump_lines.Taken]]) -> None:
         """A deletion hides its row and all that hangs on it, whatever file that stands in. Who changes `deleted_row` goes the whole way."""
-        keys = deleted_keys(self._conn)
+        keys = deletions_in(self._conn).keys()
         if keys and take_out(Rows({table: [t.row for t in taken] for table, taken in new.items() if table in TABLE_SPECS}), keys)[1]:
             raise Aside("a row that is, or hangs on, the key of a deleted one")
 
@@ -213,9 +235,8 @@ class ShortWay:
             raise Aside("a number twice")
         for table, uids in come.items():
             own = {t.uid for t in gone[table]}
-            other = js(uid for uid in uids if uid not in own)
-            if any(self._conn.execute(f"SELECT 1 FROM {t} WHERE uid {IN} LIMIT 1", (other,)).fetchone() for t in TABLE_ORDER) or any(
-                    self._conn.execute(f"SELECT 1 FROM {t} WHERE uid {IN} LIMIT 1", (js(uids),)).fetchone() for t in TABLE_ORDER if t != table):
+            other = [uid for uid in uids if uid not in own]
+            if numbers_there(self._conn, other) or numbers_there(self._conn, uids, table):
                 raise Aside("a number that another row has")
 
     def _put_notes(self, new: Iterable[dump_lines.Taken], gone: Iterable[dump_lines.Taken]) -> None:
@@ -238,10 +259,22 @@ class ShortWay:
             add(self._db, TIME_LINE, sorted(left.elements(), key=repr))
         keys = touched | {row["row_key"] for row in both["evidence"]} | {
             format_row_key(t, row_pk_tuple(t, row)) for t in TIMED_TABLES for row in both[t]}
-        rows, numbers = _rows_with_evidence(self._conn, keys)
-        dates = all_times(rows, by_key(_lines_of_times(self._conn, keys))).rows
-        take(self._db, MODELS["row_time"], numbers.values())
-        add(self._db, MODELS["row_time"], ((numbers[key], line[0], line[1], int(line[2])) for key, line in dates.items() if line))
+        settle_times(self._db, keys)
+
+
+def settle_times(db: Writing, keys: Iterable[str]) -> None:
+    """`row_time` of the rows with these keys, from their lines, their content and their evidence as they stand now."""
+    keys = set(keys)
+    rows, numbers = _rows_with_evidence(db.connection(), keys)
+    dates = all_times(rows, by_key(_lines_of_times(db.connection(), keys))).rows
+    take(db, MODELS["row_time"], numbers.values())
+    add(db, MODELS["row_time"], ((numbers[key], line[0], line[1], int(line[2])) for key, line in dates.items() if line))
+
+
+def numbers_there(conn: sqlite3.Connection, uids: Iterable[int], but: str = "") -> bool:
+    """Whether a row has one of these numbers, in any table `but` this one."""
+    wanted = (js(uids),)
+    return any(conn.execute(f"SELECT 1 FROM {t} WHERE uid {IN} LIMIT 1", wanted).fetchone() for t in TABLE_ORDER if t != but)
 
 
 def says_same(conn: sqlite3.Connection) -> bool:
@@ -253,26 +286,34 @@ def _as_stored(data: bytes) -> bytes:
     return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
 
 
-def deleted_keys(conn: sqlite3.Connection) -> frozenset[str]:
-    """The keys that nobody may see, by the names they have now."""
+def deletions_in(conn: sqlite3.Connection) -> Deletions:
+    """What is deleted, by the names it has now, without the text of any row."""
     held = GONE._meta.sorted_field_names
     lines = [dict(zip(held, r)) for r in conn.execute(f"SELECT {', '.join(held)} FROM gone")]
-    return Deletions({**dict.fromkeys(SIDE_SPECS["deleted_row"][0]), **line} for line in lines).keys()
+    return Deletions({**dict.fromkeys(SIDE_SPECS["deleted_row"][0]), **line, UID: tsid.to_text(line[UID])} for line in lines)
 
 
 def _keep_beside(db: Writing, state: DumpState) -> bool:
     """What the files say besides the rows. Whether something went out for it."""
-    of_times, of_gone = TIME_LINE._meta.sorted_field_names, GONE._meta.sorted_field_names
-    gone = [{**e.line, "row_key": e.key, UID: tsid.from_text(e.line[UID])} for entries in state.deletions.entries.values() for e in entries]
     return any([
-        _settle(db, MODELS["note"], ((note_number(n), *(n[c] for c in SIDE_SPECS["note"][0])) for n in note_lines(state.notes)), UID),
-        _settle(db, TIME_LINE, (tuple(line[c] for c in of_times) for lines in state.times.values() for line in lines), "row_key"),
-        _settle(db, GONE, (tuple(line[c] for c in of_gone) for line in gone), "row_key"),
+        settle(db, MODELS["note"], ((note_number(n), *(n[c] for c in SIDE_SPECS["note"][0])) for n in note_lines(state.notes)), UID),
+        settle(db, TIME_LINE, lines_of_times(state.times), "row_key"),
+        keep_gone(db, state.deletions),
     ])
 
 
-def _settle(db: Writing, model: type[pw.Model], lines: Iterable[tuple[Any, ...]], by: str) -> bool:
-    """The table holds these lines then, those with one value of `by` in their order. Only what differs is written. Whether lines went out."""
+def keep_gone(db: Writing, deletions: Deletions) -> bool:
+    gone = ({**e.line, "row_key": key, UID: tsid.from_text(e.line[UID])} for key, entries in deletions.entries.items() for e in entries)
+    return settle(db, GONE, (tuple(line[c] for c in GONE._meta.sorted_field_names) for line in gone), "row_key")
+
+
+def lines_of_times(times: Mapping[str, Iterable[Row]]) -> Iterator[tuple[Any, ...]]:
+    return (tuple(line[c] for c in TIME_LINE._meta.sorted_field_names) for lines in times.values() for line in lines)
+
+
+def settle(db: Writing, model: type[pw.Model], lines: Iterable[tuple[Any, ...]], by: str, only: Iterable[Any] | None = None) -> bool:
+    """The table holds these lines then, those with one value of `by` in their order. Only what differs is written. Whether lines went out.
+    `only`: the values of `by` that this is about; lines with others stay."""
     names = model._meta.sorted_field_names
     at = names.index(by)
 
@@ -282,7 +323,8 @@ def _settle(db: Writing, model: type[pw.Model], lines: Iterable[tuple[Any, ...]]
             held.setdefault(line[at], []).append(line)
         return held
 
-    was = grouped(db.connection().execute(f"SELECT {', '.join(names)} FROM {model._meta.table_name} ORDER BY rowid"))
+    where, given = ("", ()) if only is None else (f"WHERE {by} {IN} ", (js(only),))
+    was = grouped(db.connection().execute(f"SELECT {', '.join(names)} FROM {model._meta.table_name} {where}ORDER BY rowid", given))
     now = grouped(lines)
     other = {key for key in was.keys() | now.keys() if was.get(key) != now.get(key)}
     take(db, model, other & was.keys(), by)

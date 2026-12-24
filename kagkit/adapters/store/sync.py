@@ -51,18 +51,26 @@ class Change:
 
 def compare(conn: sqlite3.Connection, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None) -> Change:
     """What differs between the database and these rows; `uids` has the number of every row."""
-    change = Change()
-    for table in TABLE_ORDER:
+    def held(table: str) -> dict[int, Row]:
         cols = TABLE_SPECS[table][0]
-        had = {r[0]: r[1:] for r in conn.execute(f"SELECT uid, {', '.join(cols)} FROM {table}")}
-        now = {uids[key_of(table, row)]: row for row in rows.table(table)}
-        change.gone[table] = had.keys() - now.keys()
-        change.rows[table] = {uid: row for uid, row in now.items() if had.get(uid) != tuple(row[c] for c in cols)}
-        change.takes_out = change.takes_out or bool(change.gone[table]) or not had.keys().isdisjoint(change.rows[table])
+        return {r[0]: dict(zip(cols, r[1:])) for r in conn.execute(f"SELECT uid, {', '.join(cols)} FROM {table}")}
+
+    change = difference(held, rows, uids)
     if dates is not None:
         said = {r[0]: [r[1], r[2], bool(r[3])] for r in conn.execute("SELECT uid, created_at, updated_at, elsewhere FROM row_time")}
         now = {uids[key_of(t, row)]: dates.rows.get(key_as_said(t, row)) for t in TIMED_TABLES for row in rows.table(t)}
         change.dates = {uid: line and list(line) for uid, line in now.items() if said.get(uid) != (line and list(line))}
+    return change
+
+
+def difference(held: Callable[[str], Mapping[int, Row]], rows: Rows, uids: Mapping[Any, int]) -> Change:
+    """What differs between the rows of each table by number, as `held` gives them, and these."""
+    change = Change()
+    for table in TABLE_ORDER:
+        had, now = held(table), {uids[key_of(table, row)]: row for row in rows.table(table)}
+        change.gone[table] = had.keys() - now.keys()
+        change.rows[table] = {uid: row for uid, row in now.items() if had.get(uid) != row}
+        change.takes_out = change.takes_out or bool(change.gone[table]) or not had.keys().isdisjoint(change.rows[table])
     return change
 
 
