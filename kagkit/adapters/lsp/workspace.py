@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import posixpath
-import re
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -22,7 +21,6 @@ from kagkit.ports.lsp import ServerFailed
 
 _STUBS = Path(__file__).resolve().parent / "stubs"
 STUB_DIR = "anchorwiki-stubs"
-_DRIVE = re.compile(r"^(/[A-Za-z])%3A(?=/)", re.IGNORECASE)
 
 
 def is_ts_config(name: str) -> bool:
@@ -242,7 +240,10 @@ class Workspace:
         if parts.scheme != "file":
             return None
         # Servers write the drive of Windows as `c%3A`, which url2pathname there takes for the name of a folder.
-        path = url2pathname(_DRIVE.sub(r"\1:", parts.path))  # undoes the other percent signs itself
+        path = parts.path
+        if path[2:6].lower() == "%3a/":
+            path = f"{path[:2]}:{path[5:]}"
+        path = url2pathname(path)  # undoes the other percent signs itself
         try:
             return Path(path).resolve().relative_to(self.root).as_posix()
         except (ValueError, OSError):
