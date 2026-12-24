@@ -615,6 +615,28 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             verdict TEXT NOT NULL
         ) WITHOUT ROWID, STRICT""",
         "CREATE INDEX node_review_by_verdict ON node_review (verdict)",
+        # The rows that can be members of a calculated group, filled when groups are stored. A row that review refuted is in none
+        # of them, so every number that comes from here is one of rows that may be shown.
+        """CREATE TABLE group_row (
+            no INTEGER PRIMARY KEY,
+            id TEXT NOT NULL UNIQUE,
+            words INTEGER NOT NULL
+        ) STRICT""",
+        """CREATE TABLE group_word (
+            word TEXT NOT NULL,
+            no INTEGER NOT NULL,
+            PRIMARY KEY (word, no)
+        ) WITHOUT ROWID, STRICT""",
+        """CREATE TABLE group_member (
+            grp TEXT NOT NULL,
+            no INTEGER NOT NULL,
+            PRIMARY KEY (grp, no)
+        ) WITHOUT ROWID, STRICT""",
+        "CREATE INDEX group_member_by_row ON group_member (no, grp)",
+        """CREATE TABLE group_size (
+            grp TEXT PRIMARY KEY,
+            members INTEGER NOT NULL
+        ) WITHOUT ROWID, STRICT""",
         """CREATE TABLE chunk_node_rule (
             chunk_id TEXT NOT NULL,
             node_id TEXT NOT NULL,

@@ -139,6 +139,7 @@ class KnowledgeStore(Protocol):
     def rebuild(
         self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False,
         times: Mapping[str, Mapping[str, str]] | None = None,
+        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
     ) -> str | None: ...
     def search_nodes(
         self, query_terms: list[str], types: list[str] | None = None, limit: int = 20
@@ -187,6 +188,28 @@ class Filters(Protocol):
         """Ids in the order of `page`, from behind `start` (its value and id): one page, and one more when there is more.
 
         `search_nodes` takes `page` and `start` too and then orders its hits so, instead of by rank."""
+        ...
+
+
+class GroupWords(Protocol):
+    """Optional for a store that knows the calculated groups: what a wide search asks, each answered through an index.
+
+    A word is what `themes.parts` makes of a text. Only rows that may be shown in this store are counted."""
+
+    def group_counts(self) -> tuple[int, int, int]:
+        """The rows that can be members of a group, the groups that have a member, the members in all."""
+        ...
+
+    def rows_with_words(self, words: Collection[str]) -> dict[str, int]:
+        """Word -> the rows that hold it, in a group or not; a word that none holds is not in it."""
+        ...
+
+    def groups_with_words(self, words: Collection[str]) -> dict[str, tuple[int, dict[str, int]]]:
+        """Group -> (its members, word -> those of them that hold it), for the groups that hold one of the words."""
+        ...
+
+    def members_of(self, groups: Collection[str], words: Collection[str]) -> dict[str, dict[str, tuple[int, frozenset[str]]]]:
+        """Group -> member -> (how many words it holds in all, which of `words` it holds)."""
         ...
 
 

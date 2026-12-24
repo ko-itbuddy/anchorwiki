@@ -6,12 +6,14 @@ import hashlib
 import json
 import re
 from collections import Counter
+from collections.abc import Mapping
 from typing import Any
 
 from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import search_text
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.themes import parts
 
 _WORD_RE = re.compile(r"[A-Za-z0-9가-힣_]+")
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
@@ -29,6 +31,11 @@ def split_identifier(name: str) -> list[str]:
             if len(low) >= 2:
                 pieces.append(low)
     return pieces
+
+
+def words_for_groups(row: Mapping[str, Any]) -> set[str]:
+    """The words by which a wide search finds this row: those that `themes.find_themes` takes out of its name and its text."""
+    return parts(f"{search_text(str(row['id']))} {row['label']} {row['summary']}")
 
 
 def tokenize_text(text: str) -> list[str]:
