@@ -102,7 +102,7 @@ def _cited(
     """(all evidence that the answer cites, the keys of its rows and relations, where the evidence of a row is read)."""
     source_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in sources}
     ev_by_key = CitedEvidence(result.store)
-    parts = (*result.outcome.bundle.values(), {"kind": "nodes", "items": result.outcome.leads})
+    parts: tuple[Mapping[str, Any], ...] = (*result.outcome.bundle.values(), {"kind": "nodes", "items": result.outcome.leads})
     ev_by_key.read_for(parts)
     cited: list[dict[str, Any]] = []
     said: list[str] = []
