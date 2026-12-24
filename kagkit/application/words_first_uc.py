@@ -39,13 +39,16 @@ class Quick:
     match: str  # all words as a full-text expression
 
 
-def _with_plain_forms(words: Sequence[str], known: Callable[[Collection[str]], set[str]]) -> list[str]:
-    """`refunds` finds `refund` too. `known`: those words that the wiki has; a form that it has not is left out."""
+def _with_plain_forms(words: Sequence[str], known: Callable[[Collection[str]], Mapping[str, bool]]) -> list[str]:
+    """`refunds` finds `refund` too. `known`: those words that the wiki has, and whether each names a concept.
+
+    A form that it has not is left out. So is one that names no concept when the wiki has the word as it was typed:
+    `news` is no `new`."""
     forms = {
         word: [word[: -len(end)] + instead for end, instead in _ENDINGS if word.endswith(end) and len(word) - len(end) >= LONG_ENOUGH]
         for word in words if not (word.isascii() and len(word) == 1)}
-    there = known({form for some in forms.values() for form in some})
-    return list(dict.fromkeys([*forms, *(form for some in forms.values() for form in some if form in there)]))
+    there = known({word for typed, some in forms.items() if some for word in (typed, *some)})
+    return list(dict.fromkeys([*forms, *(form for typed, some in forms.items() for form in some if form in there and (there[form] or typed not in there))]))
 
 
 def _file(place: str) -> str:
@@ -88,14 +91,19 @@ def _by_id(store: KnowledgeStore, ids: list[str]) -> list[dict[str, Any]]:
 
 
 def joined(quick: Quick, wide: Wide) -> list[tuple[str, tuple[str, ...], str]]:
-    """The places of both searches as name, rows and who found them; each keeps its own order, and they take turns."""
+    """The places of both searches as name, rows and who found them; each keeps its own order, and they take turns.
+
+    The wide search gives its names and ids masked, so both are compared in that form."""
+    second = dict(quick.places)
+    names = {mask_tree(name): name for name in second}
+    ids = {mask_tree(i): i for some in second.values() for i in some}
     first: dict[str, list[Place]] = {}
     for place in wide.places:
-        first.setdefault(_file(place.name), []).append(place)
-    second = dict(quick.places)
+        name = _file(place.name)
+        first.setdefault(names.get(name, name), []).append(place)
     order = dict.fromkeys(name for pair in _turns(list(first), list(second)) for name in pair)
     return [(
-        name, tuple(dict.fromkeys([*(i for p in first.get(name, ()) for i in p.rows), *second.get(name, ())])),
+        name, tuple(dict.fromkeys([*(ids.get(i, i) for p in first.get(name, ()) for i in p.rows), *second.get(name, ())])),
         " and ".join(["sql"] * any(p.sql for p in first.get(name, ())) + ["group"] * any(p.wide for p in first.get(name, ())) + ["words"] * (name in second)),
     ) for name in order]
 
@@ -105,14 +113,14 @@ def _turns(a: list[str], b: list[str]) -> list[list[str]]:
 
 
 def quick_text(store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | None = None, note: str = "") -> str:
-    """One page of the places; `wide`: what the wide search found, for one list of both; `note`: why it was not asked."""
+    """One page of the places; `wide`: what the wide search found, for one list of both; `note`: why it has no part in it."""
     places = joined(quick, wide) if wide else [(name, ids, "words") for name, ids in quick.places]
     rows = {**(wide.rows if wide else {}), **quick.rows}
     status = {**(wide.status if wide else {}), **quick.status}
 
     def row(node_id: str) -> str:
         old = f" [{status[node_id]}]" if node_id in status else ""
-        at = _place_of(store, node_id)
+        at = _place_of(store, node_id) or (wide.at.get(node_id, "") if wide else "")
         return f"[{rows[node_id]['confidence']}]{old} {in_text(mask_tree(node_id))}" + (f" ({in_text(mask_tree(at))})" if at else "")
 
     lines = ["[words] added by the word tables of this wiki: " + in_text(mask_values(", ".join(quick.added))) if quick.added

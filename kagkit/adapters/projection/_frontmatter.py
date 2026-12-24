@@ -25,6 +25,13 @@ def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     return meta, body
 
 
+def only_reads(meta: dict[str, str]) -> str:
+    """The `tools` of an agent that may run nothing, for Gemini CLI: without them it has every tool of the session."""
+    if meta.get("may_run") != "false":
+        return ""
+    return "tools:\n  - read_file\n" + ("  - grep_search\n" if meta.get("may_search") == "true" else "")
+
+
 def diff_trees(rendered: dict[str, str], existing: dict[str, str]) -> list[str]:
     diffs: list[str] = []
     for path in sorted(rendered):

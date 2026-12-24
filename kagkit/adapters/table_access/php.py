@@ -17,6 +17,7 @@ from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import laravel_pivot, laravel_table
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.table_access import (
     CALL,
     CREATE,
@@ -207,7 +208,7 @@ class _Source:
         self.by_path: dict[str, _File] = {}
         self.classes: dict[str, list[_Class]] = {}
         self.used_text: set[tuple[str, int]] = set()
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             try:
                 self._load(name, parse("php", source))
                 self.use.files += 1

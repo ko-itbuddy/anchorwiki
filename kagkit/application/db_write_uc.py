@@ -444,8 +444,8 @@ def _to_tell(before: Rows, after: Rows, pack: Pack, unnamed: set[str]) -> list[s
     old, new = ({str(e["rel"]) for e in rows.table("edge") if e["origin"] == "extract"} for rows in (before, after))
     out = []
     if old & {READ, WRITE} and not old & set(WHICH_CHANGE) and new & set(WHICH_CHANGE):
-        out.append(f"this knowledge base now tells {', '.join(WHICH_CHANGE)} apart: AnchorWiki 0.4 can no longer check it, build it or answer from it, "
-                   "so update every place that uses it")
+        out.append(f"this knowledge base now tells {', '.join(WHICH_CHANGE)} apart: a program before AnchorWiki 0.6.0 can no longer check it, "
+                   "build it or answer from it, so update every place that uses it")
     if unnamed:
         names = ", ".join(sorted(unnamed))
         out.append(f"pack {pack.name!r} has no relation {names}: stored as {WRITE!r}. To tell them apart, copy [rels.{WRITE}] in its "
