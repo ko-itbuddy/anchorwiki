@@ -86,3 +86,7 @@ On Windows run one file at a time with `uv run python -m unittest discover -s te
 2. **Do not edit generated files**: change `agent-src/` and run `uv run scripts/project.py`.
 3. **Security and privacy**: never commit real company data, internal hosts, API tokens or binary pictures. `security_audit.py` has to pass.
 4. **License**: by opening a pull request you agree that it is distributed under the terms of this repository's [`LICENSE`](../../LICENSE).
+
+### Comments say what holds now
+
+Comments and docstrings say what the code does now and why. What it did before, when it changed and which issue it came from go into the text of the pull request; a maintainer brings them into `CHANGELOG.md`. The only exception is a `deprecated` mark on something that will go: it names what to use instead and the version that removes it. When a new comment holds the number of an issue or a version, `ready_for_pr.py` names the line as a `note`.
