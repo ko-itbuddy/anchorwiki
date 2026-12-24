@@ -24,7 +24,8 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
-from kagkit.adapters.store import findings_store  # noqa: E402
+from kagkit.adapters.store.built_tables import FINDING  # noqa: E402
+from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
 from kagkit.application.query_uc import path_between  # noqa: E402
 from kagkit.domain.found_rows import shortest_path  # noqa: E402
 from scripts import answer, build, fetch, query  # noqa: E402
@@ -119,11 +120,11 @@ class Watch:
             conn = real(path, uri=uri)  # a file that is opened by its address is explained by its address
             try:
                 if path == ":memory:":  # the copy of the findings: another connection does not see it
-                    conn.execute(findings_store._TABLE)
+                    make_tables(Writing(conn), [FINDING])
                 tables = whole_reads(conn, sql)
             finally:
                 conn.close()
-        except sqlite3.Error as error:  # an exception in here would be swallowed by sqlite3
+        except Exception as error:  # sqlite3 swallows what is raised in here, and the statement would pass unseen
             tables = [f"not explained ({error})"]
         for table in tables:
             self.found.setdefault((table, f"{who} > {in_store[0] if in_store else '?'}"), " ".join(sql.split())[:300])
