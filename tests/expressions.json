@@ -72,7 +72,7 @@
  "kagkit/domain/telling.py": 6,
  "kagkit/domain/themes.py": 1,
  "kagkit/domain/told.py": 8,
- "kagkit/domain/yaml_config.py": 8,
+ "kagkit/domain/yaml_config.py": 7,
  "scripts/_filters.py": 1,
  "scripts/_output.py": 1,
  "scripts/add_source.py": 1,

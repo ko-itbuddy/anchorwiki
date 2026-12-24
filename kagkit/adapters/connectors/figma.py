@@ -6,10 +6,10 @@ import os
 import urllib.parse
 from collections import Counter
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Iterable
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
-from kagkit.adapters.connectors._http import NotSetUp, safe_get_bytes, safe_get_json
+from kagkit.adapters.connectors._http import BytesGetter, JsonGetter, NotSetUp, default_get_bytes, default_get_json
 from kagkit.adapters.connectors._unit import refuse, stored_images, written
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
@@ -23,18 +23,6 @@ from kagkit.domain.source_date import moment_of
 from kagkit.domain.struck import strike
 from kagkit.domain.unit_links import screen_at
 from kagkit.ports.protocols import BinaryAssetCachePort
-
-JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
-BytesGetter = Callable[[str, dict[str, str]], bytes]
-
-
-def _default_get_json(url: str, headers: dict[str, str]) -> dict[str, Any]:
-    return safe_get_json(url, headers, allowed_origin_url=url)
-
-
-def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
-    return safe_get_bytes(url, headers, allowed_origin_url=None)
-
 
 _STRUCK = "STRIKETHROUGH"
 _NOT_READABLE = frozenset({"EMBED", "LINK_UNFURL", "WIDGET"})
@@ -178,8 +166,8 @@ class FigmaConnector:
     ) -> None:
         self._token = token
         self._api_base = api_base.rstrip("/")
-        self._get_json = http_get_json or _default_get_json
-        self._get_bytes = http_get_bytes or _default_get_bytes
+        self._get_json = http_get_json or default_get_json
+        self._get_bytes = http_get_bytes or default_get_bytes
         self._cache = image_cache
         self.left_out: tuple[str, ...] = ()
         self.answer: dict[str, Any] = {}
@@ -189,7 +177,7 @@ class FigmaConnector:
 
     def _headers(self) -> dict[str, str]:
         tok = self._token if self._token is not None else os.environ.get("FIGMA_TOKEN", "")
-        if not tok and self._get_json is _default_get_json:
+        if not tok and self._get_json is default_get_json:
             raise NotSetUp(
                 "FIGMA_TOKEN environment variable is not set; export FIGMA_TOKEN in a terminal window of your own "
                 "or use the zero-token `figma-read` MCP / local export workflow."

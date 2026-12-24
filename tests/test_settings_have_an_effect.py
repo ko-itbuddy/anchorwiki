@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import tempfile
@@ -13,7 +14,7 @@ from unittest import mock
 
 from kagkit.adapters.reader import config as reader_config
 from kagkit.domain.design_unit import DesignUnitSpec, ensure_structured_unit_body
-from kagkit.domain.yaml_config import DEFAULT_KAG_CONFIG, dump_simple_yaml, lint_unit_against_conventions, merge_kag_config, parse_simple_yaml
+from kagkit.domain.yaml_config import DEFAULT_KAG_CONFIG, lint_unit_against_conventions, merge_kag_config, parse_simple_yaml
 from scripts import answer, check, init, skill_share, sync
 from tests.test_peers import run
 
@@ -55,7 +56,8 @@ class SettingsTest(unittest.TestCase):
         home = self.top / "home"
         shutil.rmtree(home, ignore_errors=True)
         (home / "agent-src").mkdir(parents=True)
-        (home / "kag.yaml").write_text(dump_simple_yaml({"models": settings}), encoding="utf-8")
+        lines = "".join(f"  {key}: {json.dumps(value)}\n" for key, value in settings.items())
+        (home / "kag.yaml").write_text("models:\n" + lines, encoding="utf-8")
         with mock.patch.dict(os.environ):
             for name in ("KAG_READER_BACKEND", "OLLAMA_HOST", "OLLAMA_MODEL"):
                 os.environ.pop(name, None)

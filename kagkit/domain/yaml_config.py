@@ -5,7 +5,6 @@ Only imports from `PURE_STDLIB` so it stays valid inside `kagkit/domain/`.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
@@ -222,41 +221,6 @@ def parse_simple_yaml(text: str, name: str = "kag.yaml") -> dict[str, Any]:
     if not isinstance(parsed, dict):
         raise ValueError("top-level YAML document must be a mapping")
     return parsed
-
-
-def _format_scalar(val: Any) -> str:
-    if isinstance(val, bool):
-        return "true" if val else "false"
-    if val is None:
-        return "null"
-    if isinstance(val, (int, float)):
-        return str(val)
-    if isinstance(val, list):
-        return "[" + ", ".join(_format_scalar(v) for v in val) + "]"
-    s = str(val)
-    if (
-        s == ""
-        or any(ch in s for ch in (":", "#", "[", "]", ",", '"', "'", "\n", "\r", "\t"))
-        or s.lower() in ("true", "false", "null", "none", "~")
-        or bool(re.match(r"^-?\d+(?:\.\d+)?$", s))
-        or s.startswith(("-", " ", "{", "*"))
-        or s.endswith(" ")
-    ):
-        return json.dumps(s, ensure_ascii=False)
-    return s
-
-
-def dump_simple_yaml(data: dict[str, Any], indent: int = 0) -> str:
-    lines: list[str] = []
-    pad = " " * indent
-    for key, val in data.items():
-        if isinstance(val, dict):
-            lines.append(f"{pad}{key}:")
-            if val:
-                lines.append(dump_simple_yaml(val, indent + 2).rstrip("\n"))
-        else:
-            lines.append(f"{pad}{key}: {_format_scalar(val)}")
-    return "\n".join(lines) + "\n"
 
 
 def _deep_copy(obj: Any) -> Any:

@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
+from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, Settings, SettingUnsure, documents, is_application_file
 from kagkit.domain.signs import is_word
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, text, walk
@@ -15,7 +16,7 @@ from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import ANY_VERB, DEFAULT_ENVIRONMENT, PARAM, Gap, MapConfig, Path, Prefix, Route, Unread, split_path
-from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
+from kagkit.ports.lsp import LanguageServer, Place, Servers
 from kagkit.ports.route_map import ReadResult
 
 READS = {"java": ("org.springframework.web.bind.annotation",)}  # the libraries it reads, as adapters/libraries/known.toml names them
@@ -490,15 +491,7 @@ class SpringRouteReader:
             for node in walk(parse_loosely("java", source.encode("utf-8"))))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
-        server = self._servers.open(repo, "java", files) if self._servers is not None else None
-        if self._servers is None or server is None:
-            return self._read(repo, files, config, None)
-        try:
-            return self._read(repo, files, config, server)
-        except ServerFailed:
-            return self._read(repo, files, config, None)  # nothing of a failed server is kept
-        finally:
-            self._servers.done(server)
+        return with_server(self._servers, repo, "java", files, lambda server: self._read(repo, files, config, server))
 
     def _read(
         self, repo: str, files: dict[str, str], config: MapConfig, server: LanguageServer | None

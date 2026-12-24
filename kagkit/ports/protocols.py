@@ -25,7 +25,6 @@ from kagkit.domain.peer_items import PeerReading
 from kagkit.domain.record_date import RecordDate, RowTimes
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Content, Deletions, Held
-from kagkit.domain.source_date import SourceDate
 from kagkit.domain.stale_note import Seen
 from kagkit.domain.disclosure import RowKey
 from kagkit.ports.rows import Change, Look
@@ -321,45 +320,6 @@ class EvidenceAdapter(Protocol):
         ...
 
 
-class PartedEvidence(Protocol):
-    """Optional for an adapter whose `is_current` reads one part (a file) of a source."""
-
-    part_key: str
-    """The locator field that names the part."""
-
-    def part_states(
-        self, src: Source, parts: dict[str, list[dict[str, Any]]], since: str | None
-    ) -> dict[str, str]:
-        """A value per part. While it stays equal, evidence with these anchors that was "same" is "same".
-
-        `since` is the source state at the earlier check, None when the check is being made now.
-        A part for which this cannot be shown is left out.
-        """
-        ...
-
-
-class DatedEvidence(Protocol):
-    """Optional for an adapter that can tell when the cited original last changed."""
-
-    def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
-        """One date per citation, in order. What cannot be known is `unknown`, never a guess."""
-        ...
-
-    def outdated_since(self, src: Source, loc: Locator, anc: Anchor) -> str:
-        """Optional: date of the change since which the cited text is gone, "" when nobody can tell."""
-        ...
-
-
-class LineHistory(Protocol):
-    """When lines of a file last changed, from the version history."""
-
-    def line_dates(
-        self, src: Source, sha: str, rel_path: str, ranges: list[tuple[int, int]]
-    ) -> dict[tuple[int, int], SourceDate]:
-        """The newest change inside each range (first and last line) of the file as it is at `sha`."""
-        ...
-
-
 class ViewCache(Protocol):
     """Keeps the files of the last checked view between commands, with what a question needs beside them and what a new check needs."""
 
@@ -417,14 +377,6 @@ class RevisionedDocPort(Protocol):
 
     def current_revision(self, src: Source, doc_id: str) -> str | None: ...
     def fetch_doc(self, src: Source, doc_id: str, revision: str) -> str: ...
-
-
-class ClosedFolders(Protocol):
-    """Optional for a `VersionControl` that reads folders as they are on this machine; one that reads commits needs it not."""
-
-    def closed_folders(self, src: Source) -> list[str]:
-        """The folders below this source that the user may not list or not enter. `list_files` has nothing of them."""
-        ...
 
 
 class VersionControl(Protocol):
@@ -611,26 +563,3 @@ class ReaderPort(Protocol):
     def read_document(
         self, title: str, text: str, *, image_bytes: bytes | None = None
     ) -> dict[str, Any]: ...
-
-
-class WorkspaceCollabPort(Protocol):
-    """Port for cross-space multi-agent collaboration (herdr-core, herdr CLI, orca)."""
-
-    name: str
-
-    def is_available(self) -> bool: ...
-    def list_spaces(self) -> list[dict[str, Any]]: ...
-    def open_space(
-        self,
-        space_name: str,
-        folder: str,
-        *,
-        agent_cli: str = "claude",
-        role: str = "kb-reader",
-        task: str = "",
-        focus: bool = False,
-    ) -> dict[str, Any]: ...
-    def send_message(
-        self, target: str, message: str, *, wait: bool = False
-    ) -> dict[str, Any]: ...
-    def read_status(self, target: str) -> dict[str, Any]: ...

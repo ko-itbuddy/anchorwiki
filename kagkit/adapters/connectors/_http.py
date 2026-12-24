@@ -9,7 +9,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, Callable
 
 from kagkit.domain.design_unit import MAX_UNIT_IMAGE_BYTES
 
@@ -139,3 +139,15 @@ def safe_get_bytes(
     if len(data) > max_bytes:
         raise ValueError(f"remote download exceeds max_bytes limit ({max_bytes})")
     return data
+
+
+JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
+BytesGetter = Callable[[str, dict[str, str]], bytes]
+
+
+def default_get_json(url: str, headers: dict[str, str]) -> dict[str, Any]:
+    return safe_get_json(url, headers, allowed_origin_url=url)
+
+
+def default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
+    return safe_get_bytes(url, headers, allowed_origin_url=None)

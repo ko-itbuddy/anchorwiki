@@ -18,7 +18,7 @@ from scripts import build, delete, query, record, restore, review  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from kagkit.domain.former_names import Found, find, find_key, settled  # noqa: E402
+from kagkit.domain.former_names import Found, find, find_in_key, settled  # noqa: E402
 from kagkit.domain.renamed import Renames, take_along  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from tests.test_living_database import node  # noqa: E402
@@ -71,8 +71,8 @@ class FormerNames(unittest.TestCase):
         self.assertEqual(self.number(NEWEST), number)
         rows = self.codec.load(self.files).rows
         self.assertEqual(find(rows, OLD), Found((NEWEST,), True))
-        self.assertEqual(find_key(rows, f"edge:{CALLER}|calls|{NEW}"), [f"edge:{CALLER}|calls|{NEWEST}"])
-        self.assertEqual(find_key(rows, f"node:{NEWEST}"), [f"node:{NEWEST}"])
+        self.assertEqual(find_in_key(rows, f"edge:{CALLER}|calls|{NEW}").ids, (f"edge:{CALLER}|calls|{NEWEST}",))
+        self.assertEqual(find_in_key(rows, f"node:{NEWEST}").ids, (f"node:{NEWEST}",))
 
     def test_a_row_that_goes_takes_its_names_along_and_one_renamed_back_has_none_of_its_own(self) -> None:
         self.rename(OLD, NEW)

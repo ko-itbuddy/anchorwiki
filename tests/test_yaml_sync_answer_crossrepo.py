@@ -18,7 +18,6 @@ from tests import in_program  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
 from kagkit.domain.design_unit import DesignUnitSpec  # noqa: E402
 from kagkit.domain.yaml_config import (  # noqa: E402
-    dump_simple_yaml,
     lint_unit_against_conventions,
     merge_kag_config,
     parse_simple_yaml,
@@ -44,10 +43,7 @@ class TestYamlSyncAnswerCrossRepo(unittest.TestCase):
         merged = merge_kag_config(parsed)
         self.assertEqual(validate_kag_config(merged), [])
         self.assertEqual(merged["models"]["reader_backend"], "haiku")
-
-        roundtrip = parse_simple_yaml(dump_simple_yaml(parsed))
-        self.assertEqual(roundtrip["sync"]["mode"], parsed["sync"]["mode"])
-        self.assertEqual(roundtrip["conventions"]["figma"]["max_dimension_px"], 4096)
+        self.assertEqual(parsed["conventions"]["figma"]["max_dimension_px"], 4096)
 
     def test_convention_linter_for_figma_and_confluence(self) -> None:
         cfg = merge_kag_config({})

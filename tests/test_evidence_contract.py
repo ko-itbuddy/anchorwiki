@@ -19,10 +19,7 @@ from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import (  # noqa: E402
-    DocEvidenceAdapter,
-    FixtureRevisionedDocAdapter,
-)
+from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
@@ -38,6 +35,34 @@ from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
+
+
+class FixtureRevisionedDocAdapter:
+    """A `RevisionedDocPort` in memory: no live service."""
+
+    def __init__(self, docs: dict[str, tuple[str, str]] | None = None) -> None:
+        # doc_id -> (revision, markdown_text)
+        self._docs: dict[str, tuple[str, str]] = dict(docs or {})
+        self.revision_calls: dict[str, int] = {}
+        self.fetch_calls: dict[str, int] = {}
+
+    def set_doc(self, doc_id: str, revision: str, text: str) -> None:
+        self._docs[doc_id] = (revision, text)
+
+    def current_revision(self, src: Source, doc_id: str) -> str | None:
+        self.revision_calls[doc_id] = self.revision_calls.get(doc_id, 0) + 1
+        entry = self._docs.get(doc_id)
+        return entry[0] if entry is not None else None
+
+    def fetch_doc(self, src: Source, doc_id: str, revision: str) -> str:
+        self.fetch_calls[doc_id] = self.fetch_calls.get(doc_id, 0) + 1
+        entry = self._docs.get(doc_id)
+        if entry is None:
+            raise FileNotFoundError(f"revisioned doc not found: {doc_id}")
+        cur_rev, text = entry
+        if revision and cur_rev != revision:
+            raise FileNotFoundError(f"revision mismatch for {doc_id}: requested {revision}, current {cur_rev}")
+        return text
 
 
 class TestEvidenceContract(unittest.TestCase):
