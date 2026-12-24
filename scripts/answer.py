@@ -22,6 +22,7 @@ stop_if_too_old("answer", packages=True)  # before an import that such a Python 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS, is_here  # noqa: E402
 from kagkit.adapters.program import program_line  # noqa: E402
+from kagkit.adapters.vcs.running_branch import files_on  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
 from kagkit.application.answer_uc import AnswerOutcome, about_others, completed, produce_answer  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
@@ -333,6 +334,7 @@ def _produced(
         folders=ctx.folders,
         originals=originals_of(ctx.folders),
         latest_sources=ctx.snapshotted,
+        files_on=files_on,
         history=make_history(),
         notes=ctx.notes,
         about=lambda: tuple(f"{name}: {line}" for name, line in zip(("읽은 원본", "읽지 못한 원본"), ctx.age(), strict=True) if line),

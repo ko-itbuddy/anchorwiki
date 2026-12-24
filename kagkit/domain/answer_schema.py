@@ -59,9 +59,11 @@ class EvidencePin:
     when: SourceDate = SourceDate()
     kb: str = ""  # the KB that has the row
     read_from: str = ""  # `<repository>@<branch>`, where the packet does not say it of all code evidence
+    running: str = ""  # the mark of evidence that is not, or may not be, on the running branch
+    against: str = ""  # what it was compared with, or why nobody can say
 
     def __post_init__(self) -> None:
-        for name in ("source", "locator", "read_from", "stated_url", "origin_url", "read_error"):  # the rows themselves are masked where they are found
+        for name in ("source", "locator", "read_from", "stated_url", "origin_url", "read_error", "against"):  # the rows themselves are masked where they are found
             object.__setattr__(self, name, mask_values(getattr(self, name)))
 
     def to_dict(self) -> dict[str, str]:
@@ -78,6 +80,7 @@ class EvidencePin:
             "drift_status": self.drift_status,
             "superseded_by": self.superseded_by,
             "read_error": self.read_error,
+            **({"running_branch": self.running, "compared_with": self.against} if self.running else {}),
             **self.when.to_dict(),
         }
 
@@ -368,6 +371,7 @@ class _Packing:
     decisions: Mapping[str, Any]
     repositories: Mapping[str, str]
     home: str
+    running: Mapping[tuple[str, int], tuple[str, str]] = field(default_factory=dict)  # evidence that is not on the running branch
     origins: set[str] = field(default_factory=set)
 
     def origin_of(self, source: object, kind: str, anchor: Mapping[str, Any]) -> str:
@@ -413,13 +417,17 @@ class _Packing:
             info |= self.dates.get(number, SourceDate()).to_dict()
             if (status := self.drifts.get(number, ("same", ""))[0]) in NOT_CURRENT:
                 info["drift_status"] = status
+            if number in self.running:
+                info["running_branch"], info["compared_with"] = self.running[number][0], mask_values(self.running[number][1])
         return info
 
     def pin(self, source: object, kind: str, locator: dict[str, Any], anchor: dict[str, Any], number: tuple[str, int], excerpt: str) -> EvidencePin:
         said, version = extract_version_and_locator(kind, locator, anchor)
         origin = web_address(extract_origin_url(kind, locator, anchor))
         status, newer = self.drifts.get(number, ("same", ""))
+        running, against = self.running.get(number, ("", ""))
         return EvidencePin(
+            running=running, against=against,
             source=str(source or ""), kind=kind, locator=said, version=version, origin_url=origin,
             stated_url="" if origin else self.stated.get(number, ""), excerpt="" if status in NOT_CURRENT else excerpt,
             drift_status=status, superseded_by=newer if status == "superseded" else "", read_error=self.errors.get(number, ""),
@@ -573,12 +581,13 @@ def build_answer_packet(
     kbs: Sequence[Mapping[str, str]] = (),
     stated_by_ev: Mapping[tuple[str, int], str] | None = None,
     repositories: Mapping[str, str] | None = None,
+    running_by_ev: Mapping[tuple[str, int], tuple[str, str]] | None = None,
 ) -> AnswerPacket:
     home = str(kbs[0].get("name") or "") if kbs else ""
     packing = _Packing(
         ev_by_key, adapter_by_kind, source_kind_by_name or {}, edge_by_key or {}, excerpt_by_ev or {}, error_by_ev or {},
         {} if drift_by_ev is None else drift_by_ev, date_by_ev or {}, record_by_key or {}, stated_by_ev or {},
-        {} if decisions is None else decisions, repositories or {}, home,
+        {} if decisions is None else decisions, repositories or {}, home, running_by_ev or {},
     )
     parts = _parts_of(bundle, packing, question)
     facts, edges = sorted(parts.facts, key=lambda f: (f.weak, place(f.decision))), list(parts.edges.values())
@@ -724,6 +733,25 @@ def shown_in_text(packet: AnswerPacket) -> set[str]:
     return {f"{'chunk' if f.node_type == 'chunk' else 'node'}:{f.id}" for f in facts} | {f"node:{i}" for i in ids_on_lines(packet.relations)}
 
 
+def _behind(mark: str) -> str:
+    return f" **[{mark}]**" if mark else ""
+
+
+def _not_running(packet: AnswerPacket) -> list[str]:
+    """The top of the answer: which rows are not on the running branch, said once for each thing they were compared with."""
+    rows: dict[tuple[str, str], dict[str, None]] = {}
+    for fact in facts_in_tables(packet):
+        for ev in fact.evidence:
+            if ev.running:
+                rows.setdefault((ev.running, ev.against), {})[fact.id] = None
+    out = []
+    for (mark, against), ids in rows.items():
+        named = ", ".join(f"`{_code(i)}`" for i in list(ids)[:3]) + (f" 외 {len(ids) - 3}건" if len(ids) > 3 else "")
+        how = f"이 컴퓨터가 받아 둔 `{_code(against)}` 와 비교" if "@" in against else f"이유: {_cell(against)}"
+        out += [f"> **{mark}: {named}** ({how})", ""]
+    return out
+
+
 class _Page:
     """One answer as it is written out: what several of its parts need."""
 
@@ -762,7 +790,7 @@ class _Page:
 
     def pinned(self, fact: CitedFact) -> str:
         """The evidence of a row outside the table, with its dates."""
-        pins = ", ".join(f"`{self.where(ev)}` (`{self.version_of(ev)}`{self.dated(ev.when)})" for ev in fact.evidence)
+        pins = ", ".join(f"`{self.where(ev)}` (`{self.version_of(ev)}`{self.dated(ev.when)}){_behind(ev.running)}" for ev in fact.evidence)
         return f"{pins or self.packet.unverified_badge}{self.recorded(fact)}"
 
     def badge(self, item: Mapping[str, Any]) -> str:
@@ -779,7 +807,7 @@ class _Page:
         for ev in f.evidence:
             origin_cell = f"[원본]({link})" if (link := address(ev.origin_url)) else f"[문서에 적힌 링크]({link}) (확인 안 함)" if (link := address(ev.stated_url)) else "-"
             out.append(
-                f"| `{badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | `{_code(ev.source)}`{self.ended.get(ev.source, '')} | "
+                f"| `{badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | `{_code(ev.source)}`{self.ended.get(ev.source, '')}{_behind(ev.running)} | "
                 f"`{self.where(ev)}` | {origin_cell} | `{self.version_of(ev)}`{'' if self.same_date else self.dated(ev.when)} | {said}"
             )
         return out
@@ -789,7 +817,7 @@ class _Page:
         for f in facts:
             for ev in f.evidence:
                 if ev.excerpt and ev.drift_status not in NOT_CURRENT:
-                    out.append(f"- **`{self.where(ev)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
+                    out.append(f"- **`{self.where(ev)}`** (`{_code(ev.version)}`){_behind(ev.running)}{_cell_mark(f)}{_notes(f)}:")
                     most = max(6, min(EXCERPT_LINES, self.room))
                     out.extend(quotation(ev.excerpt, most, "  "))
                     if (long := len(ev.excerpt.splitlines())) > most:
@@ -809,7 +837,7 @@ class _Page:
                 return plain(line)
             return f"{NEXT_PAGE} {to_copy('--after', after, 'JSON 답의 filter 에 있는 next 값 다음부터')}"
 
-        out = [f"# AnchorWiki 응답: {packet.question}", ""]
+        out = [f"# AnchorWiki 응답: {packet.question}", "", *_not_running(packet)]
         if packet.stale or packet.gone:
             out += [f"> **원본이 바뀌었습니다 (the original has changed): {len(packet.stale) + packet.gone}건.** 바뀐 항목은 4b 를 확인하세요.", ""]
         if packet.unchecked:
@@ -875,7 +903,7 @@ class _Page:
         written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if self.now else ""
         undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
         several = f" **[{_cell(e['several_definitions'])}]**" if e.get("several_definitions") else ""
-        return f"- `{self.badge(e)}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}"
+        return f"- `{self.badge(e)}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{_behind(str(e.get('running_branch') or ''))}{undecided}"
 
     def relations(self, unsure: bool) -> list[str]:
         packet = self.packet

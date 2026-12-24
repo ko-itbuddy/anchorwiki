@@ -9,6 +9,7 @@ from typing import Any
 from kagkit.application.findings import KeepsFindings
 from kagkit.application.index_uc import never_read
 from kagkit.application.parts_uc import waiting
+from kagkit.application.running_uc import compared_with_running
 from kagkit.application.wiki_reads import CitedEvidence
 from kagkit.domain.found_rows import FOUND, NOTHING, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
@@ -34,6 +35,7 @@ from kagkit.domain.relations import edges_in, ids_on_lines
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.steps import in_step, step
 from kagkit.domain.told import span, told
+from kagkit.ports.running_branch import FilesOnBranch
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -139,7 +141,7 @@ def _of_rows(view: CheckedView, result: ViewQuery, packet: AnswerPacket, said: l
 def _packet(
     *, fs: WorkspaceFS, codec: DumpCodec, clock: Clock, pack: Pack, evidence_adapters: dict[str, EvidenceAdapter], view: CheckedView,
     result: ViewQuery, sources: Sequence[Mapping[str, Any]], kb_label: str, kb_dir: str, dump_dir: str, fetched: list[str], sync_mode: str,
-    unverified_badge: str, peers: PeerGuard | None,
+    unverified_badge: str, peers: PeerGuard | None, files_on: FilesOnBranch | None,
 ) -> tuple[AnswerPacket, list[str]]:
     """(the facts and relations of what was found, with their evidence; the keys of those rows)."""
     qres = result.outcome
@@ -163,6 +165,8 @@ def _packet(
         adapter_by_kind={k: v.adapter for k, v in pack.evidence_kinds.items()},
         source_kind_by_name={str(s["name"]): str(s["kind"]) for s in sources},
         repositories=repository_names(sources),
+        running_by_ev=compared_with_running(
+            ev_by_key, source_map, {k for k, v in pack.evidence_kinds.items() if v.adapter == "code"}, files_on) if files_on else {},
         edge_by_key=graded_edges(qres.bundle),
         excerpt_by_ev=excerpt_by_ev,
         error_by_ev=error_by_ev,
@@ -242,6 +246,7 @@ def produce_answer(
     history: SourceHistory | None = None,
     notes: tuple[str, ...] = (),
     about: Callable[[], tuple[str, ...]] = tuple,  # asked when the originals have been read
+    files_on: FilesOnBranch | None = None,  # None: nothing is compared with a running branch
     include_stale: bool = False,
     include_refuted: bool = False,
     peers: PeerGuard | None = None,
@@ -289,7 +294,7 @@ def produce_answer(
 
     packet, said = _packet(
         fs=fs, codec=codec, clock=clock, pack=pack, evidence_adapters=evidence_adapters, view=view, result=result, sources=sources,
-        kb_label=kb_label, kb_dir=kb_dir, dump_dir=dump_dir, fetched=fetched, sync_mode=sync_mode, unverified_badge=unverified_badge, peers=peers,
+        kb_label=kb_label, kb_dir=kb_dir, dump_dir=dump_dir, fetched=fetched, sync_mode=sync_mode, unverified_badge=unverified_badge, peers=peers, files_on=files_on,
     )
     passages = sum(fact.node_type == "chunk" for fact in packet.facts)  # those of the originals that are shown beside no row's own text
     warnings[at:at] = _of_rows(view, result, packet, said, all_warnings)
