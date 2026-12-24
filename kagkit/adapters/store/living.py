@@ -47,6 +47,7 @@ NAME = "rows.db"
 CLEANING_WAIT = 1.0  # seconds that cleaning waits for others: the caller holds the lock of the wiki, and the next command can clean
 WHOLE = 5  # a change of more than one row in this many: filling anew is faster
 SAME = "same"  # in build_info while the lines that SQLite writes for the rows are the lines of the files
+FORM_ERRORS = "format_errors"  # in build_info, a JSON list: what is wrong with the form of the files, where something is
 NOT_CLEAN = "not_clean"  # in build_info while words that were taken out may still lie in the files
 MADE_IN = ("kagkit/domain", "kagkit/adapters/store")  # the program files that say what stands in the tables; uv.lock says which Peewee makes them
 
@@ -188,14 +189,27 @@ class LivingDatabase:
             return self.even_when_damaged(lambda: self._take(rows, fingerprint, uids, dates, anew))
 
     def _take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool) -> Taken:
+        return self.become(rows, uids, dates, lambda db: self.note_state(db, fingerprint, dates), fingerprint, anew)
+
+    def become(
+        self, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None, last: Callable[[Writing], None], holds: str | None = None, anew: bool = False,
+    ) -> Taken:
+        """`take`, where `last` says in the open transaction which state it is. Only what differs is written, where that is little.
+        `holds`: a database that says this state has these rows already."""
         uids = numbers_for(rows, uids)
         with suppress(sqlite3.IntegrityError), ExitStack() as unit:  # filling anew says what is wrong, row by row
             db = self.begin(unit)
             conn = db.connection()
-            if self.says(conn)[0] == self.made_by and not fits(conn.serialize()):
-                raise Damaged(str(self.path))
-            if not anew and (done := self._change(db, rows, fingerprint, uids, dates)):
-                return self.ready(unit, db), done
+            made_by, state = self.says(conn)
+            if made_by == self.made_by:
+                if not fits(conn.serialize()):
+                    raise Damaged(str(self.path))
+                if not anew and state == holds:
+                    return self.ready(unit, db), "same"  # another process was faster
+                if not anew and self._change(db, rows, uids, dates):
+                    last(db)
+                    put_sum(conn)
+                    return self.ready(unit, db), "changed"
         from kagkit.adapters.store.file_tables import FILE_TABLES
         from kagkit.adapters.store.rows import make_tables
 
@@ -204,11 +218,11 @@ class LivingDatabase:
             conn = db.connection()
             had = conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() is not None
             _empty(conn)
-            SqliteStore(str(self.path)).fill(db, rows, self.pack, fingerprint, uids=uids, dates=dates)
+            SqliteStore(str(self.path)).fill(db, rows, self.pack, "", uids=uids, dates=dates)
             make_tables(db, FILE_TABLES)
-            self.note_state(db, fingerprint, dates)
             if had:
                 note_taken_out(db)
+            last(db)
             put_sum(conn)
             return self.ready(unit, db), "whole"
 
@@ -228,20 +242,15 @@ class LivingDatabase:
         db.after_commit(clean)
         return unit.pop_all()
 
-    def _change(self, db: Writing, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None) -> str:
-        """"" when filling anew is the way."""
+    def _change(self, db: Writing, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None) -> bool:
+        """False when filling anew is the way."""
         from kagkit.adapters.store.rows import note
         from kagkit.adapters.store.sync import apply, compare
 
         conn = db.connection()
-        made_by, holds = self.says(conn)
-        if (made_by, holds) == (self.made_by, fingerprint):
-            return "same"  # another process was faster
-        if made_by != self.made_by:
-            return ""
         change = compare(conn, rows, uids, dates)
         if len(change) * WHOLE > sum(len(rows.table(t)) for t in TABLE_ORDER):
-            return ""
+            return False
         apply(db, self.pack, change)
         # SQLite looks at references when it commits. That is too late here: files are written before.
         if conn.execute("SELECT 1 FROM pragma_foreign_key_check LIMIT 1").fetchone():
@@ -250,16 +259,14 @@ class LivingDatabase:
         if change.takes_out:
             note_taken_out(db)
         note(db, {"content_hash": content_hash(conn)})
-        self.note_state(db, fingerprint, dates)
-        put_sum(conn)
-        return "changed"
+        return True
 
     def note_state(self, db: Writing, fingerprint: str, dates: RowTimes | None) -> None:
         from kagkit.adapters.store.built_tables import BUILD_INFO
         from kagkit.adapters.store.rows import note, take
 
         said = {"made_by": self.made_by, "fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)})
-        take(db, BUILD_INFO, {"times_since", SAME} - said.keys())
+        take(db, BUILD_INFO, {"times_since", SAME, FORM_ERRORS} - said.keys())
         note(db, said)
 
     def holds(self, fingerprint: str) -> tuple[Rows, dict[Any, int], RowTimes] | None:
@@ -312,7 +319,7 @@ class LivingDatabase:
         db = Writing(copy)
         with db.atomic():
             drop_file_tables(db)
-            take(db, BUILD_INFO, [SAME])
+            take(db, BUILD_INFO, [SAME, FORM_ERRORS])
             if _has_links(copy):
                 rows, uids = rows_in(copy)
                 apply(db, self.pack, compare(copy, without_links(rows), uids, None))

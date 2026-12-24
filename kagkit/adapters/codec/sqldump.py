@@ -41,7 +41,7 @@ from kagkit.domain.removal import Content, Deletions
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
 from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, stamp
-from kagkit.domain.stale_note import Seen, note_lines, note_problem, noticed, notes_after
+from kagkit.domain.stale_note import Seen, note_lines, note_number, note_problem, noticed, notes_after
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Attach, Clock, RowsFirst
 from kagkit.ports.rows import Change, Look
@@ -438,6 +438,16 @@ def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[d
     return tables
 
 
+def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...]) -> DumpState:
+    """What all files of the folder `base` say together, read under one lock. A row that a deletion hides stands beside the others."""
+    numbers: dict[str, list[int]] = {}
+    tables, errors = _parse_files(files, known, strict=True, uids=numbers)
+    uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(tables[table], items, strict=True)}
+    times, notes, lines = by_key(tables.pop("row_time", ())), noticed(tables.pop("note", ())), tables.pop(deleted.TABLE, ())
+    rows, hidden = deleted.without_deleted(base, Rows(tables), lines)
+    return DumpState(rows, _fingerprint(files, known), errors, times, notes, uids=uids, **hidden)
+
+
 Known = tuple[Rows, dict[Any, int], RowTimes]  # rows, their numbers, their times
 
 
@@ -532,12 +542,7 @@ class SqlDumpCodec:
             side = {table: data if table == "note" else b"" for table, data in files.items()}
             told = noticed(_parse_files(side, self.tables, strict=True, uids={})[0].get("note", ()))
             return DumpState(held[0], _fingerprint(files, self.tables), [], notes=told, uids=held[1], dates=held[2])
-        numbers: dict[str, list[int]] = {}
-        tables, errors = _parse_files(files, self.tables, strict=True, uids=numbers)
-        uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(tables[table], items, strict=True)}
-        times, notes, lines = by_key(tables.pop("row_time", ())), noticed(tables.pop("note", ())), tables.pop(deleted.TABLE, ())
-        rows, hidden = deleted.without_deleted(base, Rows(tables), lines)
-        return DumpState(rows, _fingerprint(files, self.tables), errors, times, notes, uids=uids, **hidden)
+        return state_in(base, files, self.tables)
 
     def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
         path = Path(dump_dir) / f"{table}.sql"
@@ -694,8 +699,8 @@ class SqlDumpCodec:
             gone = [{**line, UID: line.get(UID) or tsid.to_text(ids.new())} for line in deletions.lines()]
             changed[f"{deleted.TABLE}.sql"] = _lines_file(deleted.TABLE, gone, UID)
         notes = notes_after(state.notes, state.rows, rows, seen, self._clock.now())
-        if notes != state.notes:  # the key of a note never changes, so its number is worked out each time
-            said = [{**n, UID: tsid.to_text(tsid.from_key("note", (n["kind"], n["subject"])))} for n in note_lines(notes)]
+        if notes != state.notes:
+            said = [{**n, UID: tsid.to_text(note_number(n))} for n in note_lines(notes)]
             changed["note.sql"] = _lines_file("note", said, UID)
         if not changed:
             return  # also when lines of times wait to be settled: only a write that says something new does that
