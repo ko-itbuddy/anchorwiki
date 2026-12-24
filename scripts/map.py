@@ -449,7 +449,15 @@ def draw_into_kb(
         f" uncalled_routes={len(done.found.uncalled)} files_failed_to_parse={len(not_read)} files_in_other_languages={len(other)}"
         f" deleted={len(written.deleted)} lowered={len(written.lowered)} contradicted={len(written.contradicted)}"
         f" refused={len(written.refused)}"
+        f"{f' renamed={len(written.renamed)}' if written.renamed else ''}"
     )
+    if written.without_comment:
+        print(f"  {len(written.without_comment)} reviewed definitions keep the words that were reviewed; the comment in the code is added"
+              " when their code changes")
+    for key in written.reworded:
+        print(one_line(f"  the comment in the code has changed, review it again: {key}"))
+    for old, new in sorted(written.renamed.items()):
+        print(one_line(f"  renamed {old} -> {new}"))
     if written.schedules_left_out:
         print(f"NOTE map {written.schedules_left_out} scheduled start(s) (@Scheduled) were left out: the pack of this KB does not know "
               "them. To have them, add to its types.toml:\n"

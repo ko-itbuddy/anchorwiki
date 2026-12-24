@@ -23,7 +23,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.application.migrate_uc import IdMigration, _new_table, migrate_ids, still_held  # noqa: E402
+from kagkit.application.migrate_uc import IdMigration, new_table, migrate_ids, still_held  # noqa: E402
 from kagkit.domain.model import SIDE_SPECS  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.row_time import evidence_by_key, said_by, times_of  # noqa: E402
@@ -262,13 +262,13 @@ class TestTablesTellTheirOrder(_Case):
         fs = LocalFS(ROOT)
         names = []
         for fingerprint in ("aa", "bb", "aa", "bb"):  # there, back, and both again: the dumps are the same as before
-            path, after = _new_table(fs, str(folder), fingerprint)
+            path, after = new_table(fs, str(folder), fingerprint)
             self.assertEqual(after, sorted(names))
             fs.write_json(path, {"after": after})
             names.append(Path(path).name)
         self.assertEqual(names, ["id-migration-aa.json", "id-migration-bb.json", "id-migration-aa-2.json", "id-migration-bb-2.json"])
         # The dumps were taken back from git and the same run made again: nothing came after it.
-        self.assertEqual(Path(_new_table(fs, str(folder), "bb")[0]).name, "id-migration-bb-2.json")
+        self.assertEqual(Path(new_table(fs, str(folder), "bb")[0]).name, "id-migration-bb-2.json")
 
     def test_a_run_writes_it(self) -> None:
         kb = TestUpgradeChoices.java(self)  # type: ignore[arg-type]
