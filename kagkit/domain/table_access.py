@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from kagkit.domain.db_schema import TableKey, TableName
 
 READ, WRITE = "reads", "writes"
+EITHER = "reads or writes"  # a gap only: the code does not say which of the two
 DEFAULT_BASE = "db:default"
 
 # Reason codes of the pack that the join and the readers use.
@@ -60,7 +61,7 @@ class Unsure:
     """A statement that uses a table the reader could not name."""
 
     spot: Spot
-    rel: str
+    rel: str  # reads | writes | reads or writes
     raw: str  # names only; never a source line or a literal value
     reason: str = DYNAMIC
 
@@ -95,11 +96,16 @@ class TableLink:
 class AccessGap:
     spot: Spot
     reason: str
-    rel: str  # reads | writes | binding
+    rel: str  # reads | writes | reads or writes | binding
     raw: str = ""
     base: str = ""
     candidates: tuple[tuple[str, ...], ...] = ()  # (group, schema) or (group, schema, table)
     waits: int = 1
+
+
+def asks_for(gap_rel: str, rel: str) -> bool:
+    """Whether a relation of this kind can be what an open place stands for."""
+    return gap_rel == rel or gap_rel == EITHER and rel in (READ, WRITE)
 
 
 def join(

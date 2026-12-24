@@ -122,6 +122,22 @@ def _number(group: Mapping[str, Any], korean: bool) -> str:
     return ", ".join([said, *((ko if korean else en).format(group[why]) for why, ko, en in LEFT_OUT if group[why])])
 
 
+def _what_may_be_missing(group: Mapping[str, Any], korean: bool) -> list[str]:
+    lines = []
+    for key in ("open", "not_read"):
+        if not (short := group.get(key)):
+            continue
+        n, more = short["total"], short["total"] - len(short["places"])
+        named = ", ".join(f"`{_cell(p)}`" if korean else in_text(p) for p in short["places"])
+        if korean:
+            what = f"정하지 못한 곳이 {n}곳 있습니다" if key == "open" else f"읽지 못하는 언어의 코드 파일이 {n}개 있습니다({_cell(short['languages'])})"
+            lines.append(f"    - {what}. 더 있을 수 있습니다: {named}{f' 외 {more}곳' if more else ''}")
+        else:
+            what = f"{n} place(s) could not be decided" if key == "open" else f"{n} code file(s) in a language that is not read ({in_text(short['languages'])})"
+            lines.append(f"      {what}, there may be more: {named}{f' and {more} more' if more else ''}")
+    return lines
+
+
 def number_of(one: Mapping[str, Any]) -> int:
     return sum(g["total"] for g in one["groups"])
 
@@ -187,6 +203,7 @@ def lines_of_relations(relations: Sequence[Mapping[str, Any]], badge: Callable[[
             for item, date in zip(group["items"], written, strict=True):
                 name = f"`{badge(item)}` `{_code(item['id'])}`" if korean else f"{badge(item)} {in_text(item['id'])}"
                 lines.append(f"    - {name} {code(item['place']) or '미확인'}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
+            lines += _what_may_be_missing(group, korean)
         if others:
             lines.append("  - 다른 관계 (이름만 물으면 모두 나옴): " + ", ".join(f"{_cell(_name(g))} {g['total']}개" for g in others) if korean
                          else "    other relations (ask for the name alone to see them): " + ", ".join(f"{in_text(g['rel'])}, {g['direction']}: {g['total']}" for g in others))

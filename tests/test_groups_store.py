@@ -31,7 +31,7 @@ from kagkit.application.review_uc import add_review_verdict, count_review_items,
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.grouping import Group, GroupingFailed, UnknownGrouper, grouping_input, look  # noqa: E402
 from kagkit.domain.model import Change, canonical_json  # noqa: E402
-from kagkit.domain.node_id import new_id, place_of  # noqa: E402
+from kagkit.domain.node_id import new_id, place_of, source_of  # noqa: E402
 from kagkit.domain.redaction import Refusal  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
 from scripts import check as check_cli  # noqa: E402
@@ -469,7 +469,8 @@ class TestTheNotice(GroupCase):
         self.name_it("none")
         line = self.notice()
         self.assertTrue(line.startswith("FAIL C21_groups"), line)
-        self.assertIn("--clear", line)
+        self.assertIn("scripts/group.py --clear removes them", line)
+        self.assertNotIn("anew", line)  # with "none" there is nothing to calculate
 
     def test_two_branches_that_both_ran_meet_in_one_line(self) -> None:
         nodes = Path(self.dumps) / "node.sql"
@@ -598,6 +599,7 @@ class TestTheCommand(GroupCase):
         table, unread = "table.db/shop/orders", "table.db/shop/old"
         self.tool(
             *(node(t, "table", database="db", schema="shop") for t in (table, unread)),
+            node("bind.app/db%3Adefault", "binding", client=source_of(A), base="db:default", server="db"),
             edge(A, table, "reads"), edge(C, table, "writes"), edge(D, table, "reads", "heuristic"))
         self.name_it("by-table")
         code, said = self.cli(group_cli)

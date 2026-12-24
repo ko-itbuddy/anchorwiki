@@ -1,4 +1,4 @@
-"""Rows that earlier versions gave the text of another file, and their removal by extraction."""
+"""Rows that hold the text of another file, and their removal by extraction."""
 
 from __future__ import annotations
 

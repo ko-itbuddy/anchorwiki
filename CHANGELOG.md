@@ -22,6 +22,104 @@
 
 - English: Answers from large wikis are faster. All items are no longer walked again for each function in an answer, and only the relations and group members that are needed are read.
 
+## 0.4.3
+
+[English](#043-in-english)
+
+### 새로워진 점
+
+- **내 계정으로 확인하는 명령:** `connect.py figma|confluence|jira check`에 주소를 1~3개 주면 새로 읽어 보고, 저장할 때 빠질 글의 수만 알려 줍니다. 아무것도 저장하지 않습니다. **Figma, Confluence, Jira를 읽는 기능은 지어낸 예로만 시험했고, 실제 계정으로는 아직 확인하지 않았습니다.** 중요한 화면이나 페이지는 이 명령으로 먼저 확인해 주세요([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
+- **읽기 전용 토큰:** Jira와 Confluence Cloud를 범위(scope)를 정한 토큰으로도 읽습니다. 읽기 권한만 넣은 토큰을 쓰세요. 필요한 권한은 [작성 규격](docs/conventions.md)에 있습니다([#158](https://github.com/ko-itbuddy/anchorwiki/issues/158)).
+
+### 고친 점
+
+- **업데이트한 뒤에:** 이미 가져온 Figma 화면, Confluence 페이지, Jira 티켓은 `connect.py … sync`를 다시 해야 빠진 글이 채워집니다. 다시 가져올 것은 `connect.py … status`가 `stale`로 알려 줍니다. 글이 달라져서 그 글을 근거로 적은 사실이 「바뀜」으로 나올 수 있습니다. 그 밖의 지식 베이스는 `update.py`만 실행하면 됩니다.
+- **Figma 글자:** 화면마다 글자를 30개까지만 가져오고 나머지를 말없이 뺐습니다. 이제 모두 가져옵니다. 숨긴 글자는 빼고 개수를 알립니다. 섹션 안에 든 화면도 목록에 나옵니다([#146](https://github.com/ko-itbuddy/anchorwiki/issues/146)).
+- **Confluence 페이지:** 취소선을 그은 글이 지금 규칙처럼 저장됐습니다. 이제 `~~옛 기한~~`으로 표시합니다. 사라지던 링크, 날짜, ✅ 같은 표시, 코드 안의 `<…>`를 남기고, 공간의 페이지 목록을 끝까지 가져옵니다([#147](https://github.com/ko-itbuddy/anchorwiki/issues/147)).
+- **Jira 티켓:** 사라지던 할 일, 결정, 상태, 날짜, 카드 링크를 남깁니다. 이어진 티켓은 막는 쪽인지 막힌 쪽인지까지, 상위·하위 티켓은 번호를 적습니다. 읽지 않은 댓글과 첨부는 개수를 알립니다([#148](https://github.com/ko-itbuddy/anchorwiki/issues/148)).
+- **서비스가 거절할 때:** `HTTP Error 429`처럼 번호만 나오던 오류가 무엇을 하면 되는지 말합니다. 요청이 많다고 하면 서비스가 알려 준 시간만큼 기다렸다가 다시 묻습니다([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
+- **Confluence Cloud의 새 호출:** Atlassian이 없애겠다고 알린 옛 호출 대신 새 호출(`/wiki/api/v2`)로 읽습니다. Data Center는 전과 같이 읽습니다([#153](https://github.com/ko-itbuddy/anchorwiki/issues/153)).
+- **읽을 수 없는 파일:** 열 권한이 없거나 UTF-8이 아닌 파일이 하나 있어도 `ingest.py`, `extract.py`, `refresh.py`가 멈추지 않습니다. 파일 이름과 까닭을 알리고 나머지는 저장합니다. 전에는 오류로 끝나고 다른 소스도 저장하지 않았습니다([#82](https://github.com/ko-itbuddy/anchorwiki/issues/82)).
+- **문서만 있는 지식 베이스:** `extract.py`가 할 일이 없다고 알리고 종료 코드 0으로 끝납니다([#63](https://github.com/ko-itbuddy/anchorwiki/issues/63)).
+- **아직 읽지 않은 소스:** 읽은 기록이 없는 소스의 이름을 모두 알리고, 그대로 복사해 실행할 명령을 보여 줍니다([#44](https://github.com/ko-itbuddy/anchorwiki/issues/44)).
+- **확인할 수 없는 근거:** `refresh.py`가 확인하지 못한 소스를 `WARN` 줄로 알립니다. `update.py`는 바뀐 근거와 확인하지 못한 근거의 수를 따로 적습니다([#53](https://github.com/ko-itbuddy/anchorwiki/issues/53)).
+- **종료 코드 4의 까닭:** 소스를 읽지 못했으면 `exit 4: source_not_read`, 아직 믿지 않는 폴더면 `exit 4: not_trusted`가 나옵니다. 그때는 사람이 터미널에서 `uv run scripts/trust.py --kb <폴더>`를 실행합니다([#88](https://github.com/ko-itbuddy/anchorwiki/issues/88)).
+- **읽지 못하는 언어의 코드:** 저장소에 Kotlin, Go, C#처럼 읽지 못하는 언어의 파일이 있으면 `map.py`와 `map.py --status`가 그 수와 이름을 보여 주고, 모두 읽었다(`full`)고 하지 않습니다([#118](https://github.com/ko-itbuddy/anchorwiki/issues/118)).
+- **더 있을 수 있는 관계:** "이 테이블에 누가 써?"에 답할 때, 테이블 이름을 실행 중에 정하는 코드나 읽지 못하는 언어의 파일이 있으면 개수 아래에 그 수와 위치를 적습니다([#119](https://github.com/ko-itbuddy/anchorwiki/issues/119)).
+- **토큰 안내:** 토큰이 거절되면 거절된 이유를 보여 줍니다. 전에는 그 뒤에 난 다른 오류가 이유를 가렸습니다. 토큰을 안전하게 넣는 방법은 [작성 규격](docs/conventions.md)에 있습니다([#150](https://github.com/ko-itbuddy/anchorwiki/issues/150)).
+- **여러 세션이 함께 쓸 때:** 같은 지식 베이스에 동시에 적으면 가끔 하나가 `No such file or directory`로 실패했습니다. 이제 실패하지 않습니다. 읽기만 하는 명령끼리는 서로 기다리지 않습니다([#142](https://github.com/ko-itbuddy/anchorwiki/issues/142)).
+- **틀렸다고 판정한 주소:** 주소는 호출이 어느 서버나 데이터베이스로 가는지 알려 주는 설정값입니다. 화면과 API, 코드와 테이블을 이은 주소를 틀렸다고 판정하면, 그 주소로 이은 연결이 `answer.py`, `query.py`, `ddl.py`, `map.py --status`에서 바로 빠집니다. 전에는 지도를 다시 그릴 때까지 확인된 연결로 남았습니다. 어느 주소로 이었는지 알 수 없는 연결은 확인되지 않은 것으로 보여 줍니다([#116](https://github.com/ko-itbuddy/anchorwiki/issues/116)).
+- **AI만 확인한 주소의 표시:** `ddl.py --touched-by`도 AI만 확인한 주소로 이은 연결에 `answer.py`와 같은 표시를 붙입니다. `--json`에는 `rests_on`이 들어갑니다([#117](https://github.com/ko-itbuddy/anchorwiki/issues/117)).
+- **묶음의 제목:** `answer.py --group-of`가 보여 주는 묶음에서, 제목이 된 함수의 원본이 바뀌었거나 없어졌으면 제목 뒤에 그렇게 적습니다. JSON에는 `title_status`가 들어갑니다([#73](https://github.com/ko-itbuddy/anchorwiki/issues/73)).
+- **이름이 같은 함수의 수:** TypeScript에서 같은 메서드를 여러 형태로 선언해도 하나로 셉니다. 저장소에서 커밋을 읽을 수 없으면 확인하지 못한 파일의 수를 답에 적습니다([#54](https://github.com/ko-itbuddy/anchorwiki/issues/54)).
+- **등급 설명:** 답에 주의할 점이 하나라도 있으면 「사람이 확인한 것은 아닙니다」 같은 등급 설명이 빠졌습니다. 이제 함께 나옵니다.
+- **아주 긴 줄이 있는 Vue 파일:** 템플릿의 속성 하나가 수만 자이면 `map.py`가 몇 초에서 몇 분까지 멈춘 듯 보였습니다. 이제 바로 읽습니다.
+- **git 서버에 묻는 횟수:** 한 컴퓨터의 모든 세션을 합해 git 서버에 동시에 6번까지만 묻습니다. 수는 환경 변수 `KAG_GIT_AT_ONCE`로 바꿉니다. 같은 저장소를 함께 묻는 세션들은 결과를 같이 쓰고, 서버가 거절하면 한동안 다시 묻지 않습니다. 그동안 질문하면 종료 코드 4로 끝나고, 서버 이름과 다시 물을 수 있는 시각이 나옵니다([#19](https://github.com/ko-itbuddy/anchorwiki/issues/19)).
+- **임시 폴더에 남던 사본:** 답을 만들다가 강제로 끝나도, 다음 질문이나 `update.py`가 남은 사본을 지웁니다([#56](https://github.com/ko-itbuddy/anchorwiki/issues/56)).
+- **시험용 지식 베이스:** 내 설정을 건드리지 않고 시험하는 방법을 [참고 문서](docs/reference.md)에 적었습니다([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
+- **테이블을 바꾸는 코드:** `WITH` 안에서 지우거나 바꾸는 테이블, `MERGE`가 바꾸는 테이블, `SELECT … INTO`가 만드는 테이블, `@Modifying`이 붙은 메서드가 「쓰는 곳」으로 나옵니다. 읽는지 쓰는지 코드에 없는 곳은 「누가 써?」와 「누가 읽어?」 두 답에 모두 「더 있을 수 있는 곳」으로 나옵니다([#166](https://github.com/ko-itbuddy/anchorwiki/issues/166)).
+- **두 사람이 적은 것 합치기:** 각자 브랜치에서 적은 것을 합치며 양쪽 줄을 모두 남기면 `UNIQUE constraint failed` 오류로 멈출 때가 있었습니다. 이제 똑같은 줄은 하나로 읽고, 다르게 적은 것은 어느 줄인지 알려 줍니다([#201](https://github.com/ko-itbuddy/anchorwiki/issues/201)).
+- **안내와 다르던 곳:** 안내의 명령을 순서대로 실행하면 끝까지 됩니다. 0.1.0에서 만든 지식 베이스도 안내대로 옮길 수 있습니다([#132](https://github.com/ko-itbuddy/anchorwiki/issues/132), [#131](https://github.com/ko-itbuddy/anchorwiki/issues/131)).
+- **묶기 프로그램이 없는 컴퓨터:** `update.py`가 묶음만 두고 나머지를 끝냅니다([#120](https://github.com/ko-itbuddy/anchorwiki/issues/120)).
+- **설정:** 아무 일도 하지 않던 설정을 `kag.yaml`에서 뺐습니다. 자기 파일에 남아 있으면 `check.py`가 이름을 알려 줍니다([#124](https://github.com/ko-itbuddy/anchorwiki/issues/124)).
+- **정해진 시간마다 실행:** `sync.py schedule`의 결과를 그대로 붙여 넣을 수 있습니다. `macos_launchd_interval_sec` 대신 파일의 내용인 `macos_launchd_text`가 나옵니다([#123](https://github.com/ko-itbuddy/anchorwiki/issues/123)).
+- **스킬의 예:** 적힌 팩에서 그대로 실행됩니다. 지우기 전 미리 보기에 함께 사라지는 검토의 수가 나옵니다([#115](https://github.com/ko-itbuddy/anchorwiki/issues/115)).
+- **다른 지식 베이스의 내용:** 답은 목록에 있는 비공개 지식 베이스의 이름이나 내용이 담긴 행을 빼고, 뺀 행의 수를 알려 줍니다. 비교하지 못한 지식 베이스가 있으면 그 수도 알려 줍니다.
+- **검토 결과:** 검토에서 `refuted`나 `unresolved`를 받은 행은 내용이나 근거가 바뀌거나 사람이 판정할 때까지 그대로 `미확인`입니다. 답에는 지금 내용이 검토를 통과한 행만 `confirmed`로 나옵니다.
+- **거절된 기록:** `record.py`, `link.py`, `words.py`의 한 번 실행은 전부 저장되거나 하나도 저장되지 않습니다.
+- **완전히 지우기:** `delete.py --purge`를 하면 그 사실의 글이 다른 삭제 기록에서도 함께 지워집니다. 예전에 남은 글은 다음에 위키에 쓸 때 지워지고, `check.py`가 어디에 남았는지 알려 줍니다. git 기록에는 그대로 남습니다.
+- **일반 설정만 읽는 큐 이름:** Spring 큐 이름은 일반 설정에서만 가져옵니다. 다른 설정에서 온 이름은 이어지지 않은 곳에 나옵니다.
+- **키 가리기:** 명령을 살피는 두 훅이 같은 기준으로 판단하고, 출력에서 키를 가리는 범위를 넓혔습니다.
+- **아주 긴 줄:** 아주 긴 줄이 든 답과 코드도 바로 읽습니다.
+
+### 0.4.3 in English
+
+#### New
+
+- **A command to check with your own account:** give `connect.py figma|confluence|jira check` one to three addresses: it reads them, stores nothing and tells only how much would be missing. **Reading Figma, Confluence and Jira was tested with invented examples only, not yet with real accounts.** Check important screens and pages with this command first ([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
+- **Read-only tokens:** Jira and Confluence Cloud can be read with a token that has scopes. Use one that may only read; [the conventions page](docs/conventions.md) names the scopes ([#158](https://github.com/ko-itbuddy/anchorwiki/issues/158)).
+
+#### Fixed
+
+- **After the update:** run `connect.py … sync` again for screens, pages and tickets you already have: only then the missing text is filled in. `connect.py … status` calls them `stale`. Facts that quote a changed text may be shown as changed. Any other knowledge base needs only `update.py`.
+- **Figma text:** at most 30 texts of a screen were taken and the rest was dropped without a word. Now all of them are taken. Hidden text is left out and counted. Screens inside sections are listed too ([#146](https://github.com/ko-itbuddy/anchorwiki/issues/146)).
+- **Confluence pages:** text that was struck through was stored like a rule that holds. Now it is marked as `~~old period~~`. Links, dates, signs such as ✅ and `<…>` inside code no longer vanish, and the list of a space is read to its end ([#147](https://github.com/ko-itbuddy/anchorwiki/issues/147)).
+- **Jira tickets:** tasks, decisions, statuses, dates and link cards no longer vanish. Linked tickets come with their relation, such as blocks or is blocked by, and parent and subtasks with their keys. Comments and attachments that are not read are counted ([#148](https://github.com/ko-itbuddy/anchorwiki/issues/148)).
+- **When a service refuses:** instead of a bare `HTTP Error 429` the message says what to do. After too many requests AnchorWiki waits as long as the service says and asks again ([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
+- **New calls for Confluence Cloud:** pages are read with `/wiki/api/v2` instead of the calls Atlassian is going to remove. Data Center is read as before ([#153](https://github.com/ko-itbuddy/anchorwiki/issues/153)).
+- **Files that cannot be read:** one file that you may not open, or that is not saved as UTF-8, no longer stops `ingest.py`, `extract.py` and `refresh.py`. They name the file and the reason and store the rest. Before, they ended with an error and stored no other source either ([#82](https://github.com/ko-itbuddy/anchorwiki/issues/82)).
+- **A knowledge base of documents only:** `extract.py` says that there is nothing to do and ends with exit code 0 ([#63](https://github.com/ko-itbuddy/anchorwiki/issues/63)).
+- **Sources that were never read:** all of them are named, with the command to copy ([#44](https://github.com/ko-itbuddy/anchorwiki/issues/44)).
+- **Evidence that could not be checked:** `refresh.py` names such a source in a `WARN` line, and `update.py` counts it apart from evidence that changed ([#53](https://github.com/ko-itbuddy/anchorwiki/issues/53)).
+- **The reason for exit code 4:** `exit 4: source_not_read` when a source could not be read, `exit 4: not_trusted` for a folder that is not trusted yet; then a person runs `uv run scripts/trust.py --kb <folder>` in a terminal ([#88](https://github.com/ko-itbuddy/anchorwiki/issues/88)).
+- **Code in a language that is not read:** when a repository holds files in Kotlin, Go, C# or another such language, `map.py` and `map.py --status` show how many and which, and no longer call the source `full` ([#118](https://github.com/ko-itbuddy/anchorwiki/issues/118)).
+- **Relations that may be missing:** the answer to "who writes this table?" names below the count the places where the table is only known at run time, and the files in a language that is not read ([#119](https://github.com/ko-itbuddy/anchorwiki/issues/119)).
+- **Token advice:** when a token is refused, the reason is shown. Before, a later error hid it. [The conventions page](docs/conventions.md) tells how to enter a token safely ([#150](https://github.com/ko-itbuddy/anchorwiki/issues/150)).
+- **Several sessions at once:** when sessions wrote to one knowledge base at the same time, one of them sometimes failed with `No such file or directory`. It no longer does. Commands that only read do not wait for each other ([#142](https://github.com/ko-itbuddy/anchorwiki/issues/142)).
+- **An address that was judged wrong:** an address here is the setting that tells which server or database a call goes to. When the address that joins a screen to an API, or code to a table, is refuted, every relation made by it leaves `answer.py`, `query.py`, `ddl.py` and `map.py --status` at once. Before, it stayed as a checked relation until the map was drawn again. A relation of which nobody can tell which address made it is shown as not confirmed ([#116](https://github.com/ko-itbuddy/anchorwiki/issues/116)).
+- **The mark for an address that only a model reviewed:** `ddl.py --touched-by` marks such relations as `answer.py` does; `--json` has `rests_on` ([#117](https://github.com/ko-itbuddy/anchorwiki/issues/117)).
+- **The title of a group:** in a group that `answer.py --group-of` shows, when the original of the function in the title has changed or is gone, the title says so; the JSON has `title_status` ([#73](https://github.com/ko-itbuddy/anchorwiki/issues/73)).
+- **The number of functions of one name:** a TypeScript method that is declared in several forms counts as one. When a commit cannot be read from the repository, the answer says how many files nobody could look into ([#54](https://github.com/ko-itbuddy/anchorwiki/issues/54)).
+- **What the grades mean:** when an answer had any warning, the sentences on the grades, such as "not confirmed by a person", were left out. Now both are there.
+- **A Vue file with a very long line:** when one attribute of a template had tens of thousands of characters, `map.py` seemed to hang for seconds or minutes. Now it is read at once.
+- **Questions to git servers:** all sessions of a computer together ask git servers at most 6 questions at a time; the environment variable `KAG_GIT_AT_ONCE` changes the number. Sessions that ask for the same repository together share the result, and a server that refuses is left alone for a while. A question in that time ends with exit code 4 and names the server and when it can be asked again ([#19](https://github.com/ko-itbuddy/anchorwiki/issues/19)).
+- **Copies left in the temporary folder:** when a command is killed while it makes an answer, the next question or `update.py` removes the copy it left ([#56](https://github.com/ko-itbuddy/anchorwiki/issues/56)).
+- **Trial knowledge bases:** [the reference](docs/reference.md) tells how to try things without touching your own settings ([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
+- **Code that changes a table:** a table changed inside `WITH`, the target of a `MERGE`, the table that `SELECT … INTO` makes and a method with `@Modifying` are now shown as writes. A place where the code does not say whether it reads or writes is named as possibly missing in both answers, who writes and who reads ([#166](https://github.com/ko-itbuddy/anchorwiki/issues/166)).
+- **Joining what two people wrote:** a merge that kept the lines of both sides could stop with `UNIQUE constraint failed`. Equal lines are now read as one, and where the two sides differ you are told which lines ([#201](https://github.com/ko-itbuddy/anchorwiki/issues/201)).
+- **Guides:** their commands now run to the end in the order given, and a knowledge base made with 0.1.0 can be moved as the guide says ([#132](https://github.com/ko-itbuddy/anchorwiki/issues/132), [#131](https://github.com/ko-itbuddy/anchorwiki/issues/131)).
+- **A computer without the grouping program:** `update.py` leaves the groups as they are and finishes the rest ([#120](https://github.com/ko-itbuddy/anchorwiki/issues/120)).
+- **Settings:** settings that did nothing are gone from `kag.yaml`. If your own file still has one, `check.py` names it ([#124](https://github.com/ko-itbuddy/anchorwiki/issues/124)).
+- **Schedules:** what `sync.py schedule` prints can be pasted as it is. `macos_launchd_text`, the content of the file, takes the place of `macos_launchd_interval_sec` ([#123](https://github.com/ko-itbuddy/anchorwiki/issues/123)).
+- **Examples in the skills:** they run in the pack they name. The preview of a deletion counts the reviews that go with it ([#115](https://github.com/ko-itbuddy/anchorwiki/issues/115)).
+- **Content of other knowledge bases:** an answer leaves out rows that hold names or content of a private knowledge base on your list and says how many. It also says how many knowledge bases could not be compared.
+- **Results of a review:** a row that a review found `refuted` or `unresolved` stays unconfirmed until its content or evidence changes or a person decides. An answer shows a row as confirmed only when its present content passed the review.
+- **Refused records:** one run of `record.py`, `link.py` or `words.py` is stored whole or not at all.
+- **Deleting for good:** `delete.py --purge` also takes the text of a fact out of the records of other deletions. Text left from before goes with the next write to the wiki, and `check.py` names where it is. The history of git keeps it.
+- **Queue names from plain settings only:** Spring queue names are taken only from plain settings. Names from other settings are listed as not connected.
+- **Masking keys:** the two hooks that check commands judge by the same rules, and keys are masked in more layouts of an output.
+- **Very long lines:** answers and code with very long lines are read at once.
+
 ## 0.4.2
 
 [English](#042-in-english)

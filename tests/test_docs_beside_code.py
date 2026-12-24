@@ -37,7 +37,7 @@ QUESTIONS = {
 
 SET = json.loads((ROOT / "tests/fixtures/docs_beside_code/questions.json").read_text(encoding="utf-8"))
 # What was reached: questions with an answer in (a document, the code); then unmarked wrong rows for these and for questions without an answer.
-# Of the 48 one is the file that holds `check_refund_window`: linked to the row that is asked for by name, so no longer called weak.
+# Of the 48 one is the file that holds `check_refund_window`: linked to the row that is asked for by name, so not called weak.
 REACHED = {"shop": {"first": (10, 4), "shown": (10, 13), "wrong": (30, 48, 2)}, "library": {"first": (8, 8), "shown": (8, 9), "wrong": (15, 35, 0)}}
 
 
@@ -71,7 +71,7 @@ class _DocsAndCode(unittest.TestCase):
         return json.loads(self.cli(answer, question, "--format", "json", *more))["facts"]
 
     def the_set_stays(self, name: str) -> None:
-        """Questions written before the repair, but for those that name code: these were added before the order was chosen."""
+        """No question is written to fit the order of the answers."""
         case = next(case for case in SET if case["name"] == name)
         first, shown, wrong = ({"doc": 0, "code": 0, "none": 0} for _ in range(3))
         with command_scope():  # the sources do not change between two questions

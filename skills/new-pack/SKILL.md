@@ -15,5 +15,10 @@ Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of Anch
 3. Fill `types.toml`, `evidence.toml`, `extract.toml`, `terms.toml`, and `reviewer.md`.
 4. Add 5 invented example files and `examples/eval.json` (10 questions with expected citations).
 5. Validate: `anc pack lint <folder of the user>/<name>`.
-6. Initialize an example KB, fetch/ingest/extract/build, run `anc check`, and run `anc eval`.
+6. Try it with an example KB. It lies in `examples/kb`, because `anc eval` reads the `eval.json` beside the KB folder; a location that is not a full path starts at the KB folder, so `..` is `examples`:
+   1. `anc init --pack packs/<name> --name <name>-example --visibility private --kb packs/<name>/examples/kb`
+   2. `anc add_source examples .. --kind doc --kb packs/<name>/examples/kb`
+   3. `anc update --kb packs/<name>/examples/kb`
+   4. `anc check --kb packs/<name>/examples/kb`
+   5. `anc eval --kb packs/<name>/examples/kb`: `cited=` has to name all questions.
 7. Report the results to the user in plain Korean.

@@ -28,31 +28,45 @@ def addresses(rows: Rows, by_person: Collection[str]) -> list[Address]:
     for node in rows.table("node"):
         if node["type"] != "binding" or f"node:{node['id']}" in by_person and node["confidence"] == "confirmed":
             continue
-        attrs = attrs_of(node)
-        found.append({
-            "id": str(node["id"]), "checked_by": MODEL if node["confidence"] == "confirmed" else UNREVIEWED,
-            **{k: str(attrs.get(k) or "") for k in ("client", "base", "server", "prefix")},
-        })
+        found.append(address_of(node))
     return sorted(found, key=lambda a: a["id"])
+
+
+def address_of(node: Mapping[str, Any]) -> Address:
+    """What a binding says, and who checked it when no person did."""
+    attrs = attrs_of(node)
+    return {
+        "id": str(node["id"]), "checked_by": MODEL if node["confidence"] == "confirmed" else UNREVIEWED,
+        **{k: str(attrs.get(k) or "") for k in ("client", "base", "server", "prefix")},
+    }
+
+
+def base_kind(rel: str) -> str | None:
+    """How the bases begin that join a relation of this kind, "" for a web address; None: no address joins it."""
+    return "" if rel == "requests" else _BASES.get(rel)
 
 
 def rests_on(edge: Mapping[str, Any], known: Iterable[Address]) -> list[dict[str, str]]:
     """The addresses that a relation of a tool may have been joined by, each with who checked it."""
     if edge.get("origin") != "extract" or edge.get("confidence") not in _DRAWN:
         return []
-    rel, src, dst = str(edge["rel"]), str(edge["src"]), str(edge["dst"])
-    if rel != "requests" and rel not in _BASES:
+    return [{"id": one["id"], "checked_by": one["checked_by"]} for one in fitting(edge, known)]
+
+
+def fitting(edge: Mapping[str, Any], known: Iterable[Address]) -> list[Address]:
+    """The addresses that lead from the source of this relation to where it ends, whatever its grade."""
+    kind, dst = base_kind(str(edge["rel"])), str(edge["dst"])
+    if kind is None:
         return []
-    kind = _BASES.get(rel, "")
-    pair = source_of(src), source_of(dst)
-    path = split_path(dst.partition("/")[2].partition(" ")[2]) if rel == "requests" else ()
+    pair = source_of(str(edge["src"])), source_of(dst)
+    path = () if kind else split_path(dst.partition("/")[2].partition(" ")[2])
     found = []
     for one in known:
         prefix = split_path(one["prefix"])
         fits = one["base"].startswith(kind) if kind else (
             not one["base"].startswith(tuple(_BASES.values())) and path[:len(prefix)] == prefix)
         if fits and (one["client"], one["server"]) == pair:
-            found.append({"id": one["id"], "checked_by": one["checked_by"]})
+            found.append(one)
     return found
 
 
