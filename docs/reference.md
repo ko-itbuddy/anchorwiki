@@ -100,7 +100,7 @@ uv run scripts/answer.py --validate-file ./reply.md
 - `always`: 매 실행마다 강제 동기화
 - `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
 - `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
-- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력). 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
+- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd`에 붙여 넣을 내용 출력). cron이 나타낼 수 없는 간격이면 가까운 간격으로 적고 `cron_note`에 알립니다. macOS에서는 `macos_launchd_text`를 `macos_launchd_file`에 저장한 뒤 `macos_launchd_start`를 실행합니다. 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
 
 ### `ingest.py`와 `update.py`의 종료 코드
 
