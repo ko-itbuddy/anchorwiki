@@ -195,8 +195,8 @@ class _Java:
             value = self._constants[file].get(text(node))
             return self.literal(file, value, depth + 1) if value is not None else None
         if node.type == "binary_expression" and text(child(node, "operator")) == "+":
-            parts = [self.literal(file, child(node, side), depth + 1) for side in ("left", "right")]
-            return None if None in parts else "".join(parts)
+            left, right = (self.literal(file, child(node, side), depth + 1) for side in ("left", "right"))
+            return None if left is None or right is None else left + right
         return None
 
     def mapping(self, name: str, mark: _Mark) -> _Mapping:
@@ -313,9 +313,9 @@ class _Addresses:
                 lost[key] = lost.get(key, False) or bool(environment) or isinstance(error, SettingUnsure)
             except ValueError as error:
                 lost[str(error), ""] = True
-        for (reason, name), counts in lost.items():
+        for (why, name), counts in lost.items():
             if counts or not found:  # a server may have a value in each environment and no default
-                gap(reason, name)
+                gap(why, name)
         everywhere = len(found) == 1 and not lost
         return [self._address(path, by, everywhere) for path, by in found.items()]
 
