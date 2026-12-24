@@ -20,6 +20,7 @@ from kagkit.adapters.call_graph.plain_code import without_comments  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.redaction import is_code_path, mask_tree, mask_values  # noqa: E402
+from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.application.changed_evidence_uc import ChangedFacts, ChangedRow, Piece, changed_rows  # noqa: E402
@@ -129,8 +130,8 @@ def _shown_piece(piece: Piece) -> dict[str, Any]:
 
 
 def _shell() -> dict[str, str]:
-    """On Windows the quotes in `ways` are those of PowerShell. That stands beside the commands: in one, it would be run."""
-    return {"ways_are_for": "PowerShell"} if in_powershell("<why>") else {}
+    """The words to fill in stand in single quotes, which cmd.exe does not know. That stands beside the commands: in one, it would be run."""
+    return {"ways_are_for": "PowerShell"} if shell_words.on_windows else {}
 
 
 def _ways(row: ChangedRow, kb: str) -> dict[str, list[str]]:

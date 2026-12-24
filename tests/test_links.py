@@ -15,6 +15,7 @@ from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peers import read_identity
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain import shell_words
 from kagkit.domain.disclosure import PEER_ITEM, Peer
 from kagkit.domain.links import Link, address_of, link_rows, links_of, quoted, state_of, without_links
 from kagkit.domain.model import Rows
@@ -275,7 +276,7 @@ class TestLinks(LinkCase):
         self.link("--rel", "same_as")
         self.assertIn("--reason", self.refused(link, "remove", POLICY, "shop", API, "--kb", str(self.plan)))
         out = self.ok(link, "remove", POLICY, "shop", API, "--reason", "another subject", "--kb", str(self.plan))
-        self.assertIn(f"restore.py '{self.edge('ext.same_as')}'", out)
+        self.assertIn(f"restore.py {shell_words.quoted(self.edge('ext.same_as'))}", out)
         self.ok(build, "--kb", str(self.plan))
         self.assertEqual(self.ask()["links"], [])
         listed = self.ok(delete, "--list", "--kb", str(self.plan))

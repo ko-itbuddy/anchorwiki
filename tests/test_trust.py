@@ -262,7 +262,7 @@ class TestTrust(Case):
         self.assertEqual(self.answer()[0], 0)
 
     def test_a_command_to_paste_starts_nothing_else(self) -> None:
-        for text, bare in (("C:\\team\\my-kb_1.0", True), ("C:\\a b", False), ("C:\\$(calc)", False), ("C:\\it's", False), ("C:\\x\u2019; calc", False), ("-x", False), ("--%", False), ("+refs/heads/main:refs/remotes/origin/main", True), ("+", False), ("+$(calc)", False), ("--kb", True), ("--row-key", True), ("--kb;calc", False), ("a&b", False)):
+        for text, bare in (("team/my-kb_1.0", True), ("C:\\a$ b", False), ("C:\\$(calc)", False), ("C:\\it's %x%", False), ("C:\\x\u2019; calc", False), ("-x", False), ("--%", False), ("+refs/heads/main:refs/remotes/origin/main", True), ("+$(calc)", False), ("--kb", True), ("--row-key", True), ("--kb;calc", False), ("a&b\u2019", False)):
             with self.subTest(text):
                 got = trust_list.quoted(text, windows=True)
                 self.assertEqual((got == text, trust_list.in_powershell(text, windows=True) == ""), (bare, bare))
@@ -271,6 +271,12 @@ class TestTrust(Case):
                     inner = got[1:-1]
                     for quote in "'\u2018\u2019\u201a\u201b":
                         self.assertNotIn(quote, inner.replace(quote * 2, ""))
+        for text in ("C:\\team\\my-kb_1.0", "C:\\a b", "C:\\it's", "+", "a&b", "a|b;c", "(calc)", "@(calc)", "<x>", "\ud658\ubd88 {a}"):
+            with self.subTest(text):
+                self.assertEqual((trust_list.quoted(text, windows=True), trust_list.in_powershell(text, windows=True)), (f'"{text}"', ""))
+        for sign in "$`\"%!\u201c\u201d\u201e\n\0":
+            with self.subTest(sign=sign):  # each of them means something between double quotes, in one shell or another
+                self.assertEqual(trust_list.quoted(f"C:\\a b{sign}c", windows=True)[0], "'")
         self.assertEqual(trust_list.quoted("/a b", windows=False), "'/a b'")
         tab = trust_list.how_to_accept(Path("/x/a\tb"))
         self.assertIn("rename the folder", tab)

@@ -13,6 +13,8 @@ import shlex
 import shutil
 import string
 import subprocess
+import sys
+import tempfile
 import unittest
 from collections import Counter
 from collections.abc import Iterator
@@ -352,11 +354,44 @@ class TestQuoted(unittest.TestCase):
             self.assertEqual(shlex.split(quoted(text, windows=False)), [text])
 
     def test_powershell(self) -> None:
-        self.assertEqual(quoted(BAD, windows=True), "'rule.x''; touch PWNED; '''")
+        self.assertEqual(quoted(BAD, windows=True), f'"{BAD}"')
+        self.assertEqual(quoted(f"{BAD}$", windows=True), "'rule.x''; touch PWNED; ''$'")
         self.assertEqual(quoted("a\u2019b", windows=True), "'a\u2019\u2019b'")
-        self.assertEqual((in_powershell(BAD, windows=True), in_powershell("node:rule.x", windows=True), in_powershell(BAD, windows=False)), (" (in PowerShell)", "", ""))
+        self.assertEqual((in_powershell(f"{BAD}$", windows=True), in_powershell("node:rule.x", windows=True), in_powershell(BAD, windows=False)), (" (in PowerShell)", "", ""))
         with mock.patch.object(shell_words, "on_windows", True):
-            self.assertEqual((quoted("a b'c"), in_powershell("a b")), ("'a b''c'", " (in PowerShell)"))
+            self.assertEqual((quoted("a b'c"), in_powershell("a b")), ('"a b\'c"', ""))
+        for text in ("C:\\a\\", "\\\\server\\share", "C:\\a\\\\b", "/usr/x"):  # no spelling is right in all three shells
+            self.assertEqual(quoted(text, windows=True), text)
+        for text in ("\\\\server\\my share", "C:\\a b\\", "/a b", "a=/b c", "-a b", "50% x"):
+            self.assertEqual((quoted(text, windows=True), in_powershell(text, windows=True)), (f"'{text}'", " (in PowerShell)"))
+
+    @unittest.skipUnless(os.name == "nt", "the shells of Windows")
+    def test_the_shells_of_windows_hand_on_the_text(self) -> None:
+        everywhere = ["C:\\Users\\x", "C:\\a b\\it's", "C:\\R&D (x86)\\new", "a|b;c<d>", "node:route.GET /api/{id}", "~", "*", "#a", "@(b)", "\ud658\ubd88 \uaddc\uce59", "a^b=c,d"]
+        two = ["C:\\a\\", "\\\\server\\share", "/usr/x"]
+        powershell = ["$HOME x", "a`b", "50% x", "it\u2019s $x"]
+        git = shutil.which("git")
+        bash = next((str(up / "bin" / "bash.exe") for up in Path(git or "").parents if (up / "bin" / "bash.exe").is_file()), None)
+        with tempfile.TemporaryDirectory() as tmp:
+            told = Path(tmp) / "told.py"
+            told.write_text("import json, sys\nprint(json.dumps(sys.argv[1:]))\n", encoding="utf-8")
+            start = f'"{Path(sys.executable).as_posix()}" "{told.as_posix()}" '
+
+            def line(texts: list[str]) -> str:
+                return start + " ".join(quoted(text, windows=True) for text in texts)
+
+            script = Path(tmp) / "line.ps1"
+            script.write_text("& " + line(everywhere + two + powershell), encoding="utf-8-sig")
+            shells: list[tuple[list[str], list[str] | str]] = [
+                (everywhere + two + powershell, ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]),
+                (everywhere + two, f'cmd.exe /d /s /c "{line(everywhere + two)}"'),
+            ]
+            if bash:
+                shells.append((everywhere, [bash, "--noprofile", "--norc", "-c", line(everywhere)]))
+            for texts, command in shells:
+                with self.subTest(command[0] if isinstance(command, list) else "cmd"):
+                    done = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+                    self.assertEqual(json.loads(done.stdout or "[]"), texts, done.stderr)
 
 
 class TestAStrangersId(PeersCase):
@@ -632,7 +667,7 @@ class TestAStrangersId(PeersCase):
     def test_the_schedules_of_a_windows_path(self) -> None:
         with mock.patch.object(shell_words, "on_windows", True):
             made = json.loads(self.ok(sync, "schedule", "--kb", "C:\\team wiki\\kb"))
-            self.assertIn("C:\\team wiki\\kb' --interval", made["herdr_core"])
+            self.assertIn('"C:\\team wiki\\kb" --interval', made["herdr_core"])
             self.assertIn("rename the folder", self.refused(sync, "schedule", "--kb", "C:\\a'b\\kb"))
 
     def test_the_next_page_in_json(self) -> None:

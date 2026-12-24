@@ -15,6 +15,7 @@ from kagkit.adapters.seen_kbs import note, repository_of
 from kagkit.domain.disclosure import leave_out
 from kagkit.domain.links import stored_address
 from kagkit.domain.model import TABLE_ORDER, Rows
+from kagkit.domain.shell_words import quoted
 from scripts import answer, build, check, delete, init, link, peers, restore
 from scripts._wiring import load_kb_context
 from tests.test_links import API, POLICY, LinkCase
@@ -322,7 +323,7 @@ class TestLeftovers(PlaceCase):
         self.assertEqual(self.add(POLICY, "shop", API, "--rel", "same_as")[0], 0)
         self.assertEqual(self.add(POLICY, "shop", OTHER)[0], 0)
         said = self.remove(API)
-        self.assertIn(f"delete.py --purge '{self.edge_to(API)}' '{self.edge_to(API, 'ext.same_as')}' --apply", said)
+        self.assertIn(f"delete.py --purge {quoted(self.edge_to(API))} {quoted(self.edge_to(API, 'ext.same_as'))} --apply", said)
         both, one, name = [f"ext.kb.shop/{OTHER}", f"ext.kb.shop/{API}"], [f"ext.kb.shop/{OTHER}"], ["kb.shop"]
         self.assertEqual(self.left(), (both, name))
         self.purge(self.edge_to(API), "--apply")
