@@ -198,7 +198,7 @@ def answer_none(
     state = codec.load(dump_dir)
     rows = state.rows
     here, problem = name_here(rows, reading, name, "")
-    if problem := problem or ("" if ask_again else reason_problem(codec, state, reason)):
+    if problem := problem or ("" if ask_again else reason_problem(codec, rows, reason)):
         return Answered(problem)
     gaps = [g for g in _plan(rows, state.deletions, reading, here, answered_too=ask_again).gaps if g.value in (value, value.upper())]
     sites = {s for g in gaps if g.why == OTHER_SITE for s in _sites(g)}
