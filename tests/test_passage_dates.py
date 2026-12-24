@@ -57,9 +57,12 @@ class PassageDatesTest(unittest.TestCase):
             (docs / f"{name}.md").write_text(f"# {name}\n\n## Part\n\n{text}\n", encoding="utf-8")
             git("add", f"{name}.md")
             git("commit", "-qm", name, day=day)
-        (docs / "loose.md").write_text("# loose\n\n## Part\n\nA parcel note that nobody committed.\n", encoding="utf-8")
+        loose = top / "loose"  # no git keeps this folder, so nothing says when its text was written
+        loose.mkdir()
+        (loose / "loose.md").write_text("# loose\n\n## Part\n\nA parcel note that nobody committed.\n", encoding="utf-8")
         cls.kb = str(top / "kb")
         for command, *args in ((init, "--pack", str(ROOT / "packs/policy-docs")), (add_source, "handbook", str(docs), "--kind", "doc"),
+                               (add_source, "loose", str(loose), "--kind", "doc"),
                                (fetch,), (ingest,), (build,)):
             code, out = run(command, *args, "--kb", cls.kb)[:2]
             if code:

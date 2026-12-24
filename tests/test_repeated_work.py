@@ -4,6 +4,7 @@ import unittest
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.domain.chunking import Defined  # noqa: E402
 from kagkit.adapters.codec import sqldump
 from kagkit.application import view_uc
 
@@ -25,7 +26,8 @@ class RepeatedWork(unittest.TestCase):
             self.assertEqual([text], sqldump._parse_values_expr(sqldump._encode_value(text)))
 
     def test_of_two_symbols_with_one_name_the_first_is_shown(self) -> None:
-        texts = view_uc._symbol_texts("code", "a.py", "def f():\n    return 1\n\ndef g():\n    pass\n\ndef f():\n    return 2\n")
+        found = [Defined("f", 1, 2, True, 1), Defined("g", 4, 5, True, 4), Defined("f", 7, 8, True, 7)]
+        texts = view_uc._symbol_texts(lambda path, text: found, "code", "a.py", "def f():\n    return 1\n\ndef g():\n    pass\n\ndef f():\n    return 2\n")
         self.assertEqual({"f", "g"}, set(texts))
         self.assertIn("return 1", texts["f"])
 

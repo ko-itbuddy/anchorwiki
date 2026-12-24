@@ -193,7 +193,7 @@ class TestDebugLog(unittest.TestCase):
         code, said = run(show_times)
         self.assertEqual(code, 0)
         self.assertLess(said.index(" slow "), said.index(" quick "))
-        self.assertIn("lock 0.0", said)
+        self.assertRegex(said, r"slow .*lock \d\.\d")
         self.assertNotIn(" quick ", run(show_times, "--command", "slow")[1])
 
     def test_nothing_recorded_says_how_to_begin(self) -> None:

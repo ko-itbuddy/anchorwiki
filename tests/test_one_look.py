@@ -158,7 +158,7 @@ class QuestionTest(GitKBCase):
         (self.kb / "dumps").mkdir(parents=True)
         self._write_kb_toml(ROOT / "packs" / "code-repo")
         self.register()
-        self.held_to(19, 2)
+        self.held_to(25, 2)  # three for each source say what of it is not committed
 
 
 if __name__ == "__main__":

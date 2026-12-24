@@ -19,6 +19,7 @@ from first_search_case import FirstSearchCase, checked_view  # noqa: E402
 from kagkit.adapters.cache import view_cache  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from kagkit.adapters.store.following import FollowingStore, SeededStore  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.faults import RowsRefused  # noqa: E402
@@ -239,7 +240,8 @@ class OtherStateTest(CutCase):
 
     def test_a_check_that_failed_leaves_no_note(self) -> None:
         self.by_hand("chunk", without_first_chunk("app"))
-        with mock.patch.object(SqliteStore, "rebuild", side_effect=RowsRefused(["wrong"])):
+        with mock.patch.object(SeededStore, "rebuild", side_effect=RowsRefused(["wrong"])), \
+                mock.patch.object(FollowingStore, "rebuild", side_effect=RowsRefused(["wrong"])):
             self.assertEqual(checked_view(self.kb, keep=True), {"errors": ["wrong"]})
         self.assertEqual(self.cut("after it"), ["app"])
 

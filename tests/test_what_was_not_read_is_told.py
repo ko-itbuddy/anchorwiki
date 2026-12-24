@@ -136,7 +136,8 @@ class TwoCausesOfExitFourTest(ToldTest):
 
     def test_a_folder_away_and_a_folder_not_trusted_are_told_apart(self) -> None:
         self.add("one")
-        subprocess.run(["git", "init", "-q", str(self.top / "one")], check=True, capture_output=True)
+        for step in (("init", "-q"), ("add", "-A"), ("-c", "user.name=n", "-c", "user.email=n@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "x")):
+            subprocess.run(["git", "-C", str(self.top / "one"), *step], check=True, capture_output=True)
         self.assertEqual(self.run_it(update)[0], 0)
         (self.top / "one").rename(self.top / "gone")
         for command in (ingest, update):

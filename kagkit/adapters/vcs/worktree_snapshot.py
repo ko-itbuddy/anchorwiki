@@ -172,7 +172,7 @@ class GitWorktreeSnapshotter:
         """A source without a pushed state to read: the commit that is checked out, or of the branch it names."""
         rel = target.relative_to(repo).as_posix()
         wanted = _short(branch).removeprefix("refs/heads/")
-        head, commit = self._here(repo, "HEAD"), ""
+        head, commit = git_facts.once(("head", str(repo)), lambda: self._here(repo, "HEAD")), ""
         if wanted:
             self._plain(name, wanted)
             for ref in (f"refs/heads/{wanted}", f"refs/remotes/origin/{wanted}", wanted):
