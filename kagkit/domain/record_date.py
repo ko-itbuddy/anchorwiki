@@ -63,7 +63,7 @@ class RowTimes:
     """What the lines of some rows come to, whatever the time is now: row key -> created, last changed, changed elsewhere."""
 
     since: str | None
-    rows: Mapping[str, Sequence[Any]]
+    rows: Mapping[str, Sequence[Any] | None]
 
     def of(self, keys: Iterable[str], now: datetime) -> dict[str, RecordDate]:
         return {key: _date(self.rows.get(key), self.since, now) for key in dict.fromkeys(keys)}

@@ -914,11 +914,11 @@ class SqliteStore:
             ]
 
     def row_times(self, keys: Collection[str]) -> RowTimes:
-        """The times of these rows; `rows` lacks a row that has none."""
+        """The times of these rows: None for one without times, and no entry for one that is not in the store."""
         with self._read() as conn:
             since = conn.execute("SELECT value FROM build_info WHERE key = 'times_since'").fetchone()
-            return RowTimes(json.loads(since[0]) if since else None, {r[0]: [r[1], r[2], bool(r[3])] for r in conn.execute(
-                "SELECT i.row_key, t.created_at, t.updated_at, t.elsewhere FROM item i JOIN row_time t ON t.uid = i.uid"
+            return RowTimes(json.loads(since[0]) if since else None, {r[0]: None if r[3] is None else [r[1], r[2], bool(r[3])] for r in conn.execute(
+                "SELECT i.row_key, t.created_at, t.updated_at, t.elsewhere FROM item i LEFT JOIN row_time t ON t.uid = i.uid"
                 " WHERE i.row_key IN (SELECT value FROM json_each(?))", (json.dumps(sorted(keys)),))})
 
     def fingerprint(self) -> str | None:

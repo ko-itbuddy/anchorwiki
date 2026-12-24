@@ -38,7 +38,7 @@ from kagkit.domain.redaction import mask_tree
 from kagkit.domain.refuted import refuted_rows, with_doubts, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
-from kagkit.domain.record_date import RecordDate, RowTimes, all_times, filter_times
+from kagkit.domain.record_date import RecordDate, all_times, filter_times
 from kagkit.domain.relations import lines_of_relations
 from kagkit.domain.row_time import times_of
 from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
@@ -95,7 +95,7 @@ class CheckedView:
     addresses: list[Address] = field(default_factory=list)  # bindings that no person confirmed
     decisions: dict[str, Standing] = field(default_factory=dict)  # how each decision stands
     links: list[Link] = field(default_factory=list)  # to items of other KBs; the stores hold nothing of them
-    times: RowTimes | None = None  # of the nodes; None: this KB stores no times
+    timed: bool = False  # this KB stores times; those of a row lie in `full`
     history: SourceHistory | None = None  # where an old text is read again that is not kept
     groups: StoredGroups | None = None  # calculated, and in neither store: no search meets them
     left_out: int = 0  # as in `Readable`
@@ -267,7 +267,7 @@ def open_view(
                 kept["addresses"],
                 kept["decisions"],
                 [Link(**link) for link in kept["links"]],
-                RowTimes(**kept["times"]) if kept["times"] else None,
+                kept["timed"],
                 groups=StoredGroups.from_meta(kept["groups"]) if kept["groups"] else None,
                 history=history,
                 left_out=kept["beside"][0],
@@ -350,13 +350,13 @@ def open_view(
                 "addresses": view.addresses,
                 "decisions": view.decisions,
                 "links": [asdict(link) for link in links],
-                "times": {"since": known_times.since, "rows": known_times.rows} if known_times else None,
+                "timed": known_times is not None,
                 "groups": groups.to_meta() if groups else None,
                 "beside": [shown.left_out, shown.not_compared],
             },
         )
     return CheckedView(
-        full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person | passed, view.addresses, view.decisions, links, known_times,
+        full, current, view.stale, view.superseded, view.downgraded, view.refuted, view.by_person | passed, view.addresses, view.decisions, links, known_times is not None,
         groups=groups, history=history, left_out=shown.left_out, not_compared=shown.not_compared,
     ), []
 
@@ -561,10 +561,13 @@ def drift_of(view: CheckedView) -> dict[tuple[str, int], str]:
 
 
 def dates_of(view: CheckedView, codec: DumpCodec, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
-    """Row key -> its dates. The view knows those of the nodes; for any other row the dumps are read."""
-    if view.times is not None and all(key.startswith("node:") for key in keys):
-        return view.times.of(keys, now)
-    return codec.record_dates(dump_dir, keys, now)
+    """Row key -> its dates. The view knows those of its rows; for a refuted row and a link to another wiki the dumps are read."""
+    if not view.timed:
+        return codec.record_dates(dump_dir, keys, now)
+    known = view.full.row_times(keys)
+    away = [key for key in dict.fromkeys(keys) if key not in known.rows]
+    found = known.of(keys, now) | (codec.record_dates(dump_dir, away, now) if away else {})
+    return {key: found[key] for key in dict.fromkeys(keys)}
 
 
 def _with_outdated_since(
@@ -583,7 +586,7 @@ def _with_outdated_since(
     return {**{k: v for k, v in entry.items() if k != "place"}, "outdated_since": since}
 
 
-def _noticed(entries: list[dict[str, str]], found: list[dict[str, str]], codec: DumpCodec, dump_dir: str, now: datetime) -> list[dict[str, str]]:
+def _noticed(entries: list[dict[str, str]], found: list[dict[str, str]], view: CheckedView, codec: DumpCodec, dump_dir: str, now: datetime) -> list[dict[str, str]]:
     """Where git has no date: when `refresh` first noticed the change. In a KB that stores no such notes nothing is added."""
     if "note" not in codec.tables or not entries:
         return entries
@@ -593,7 +596,7 @@ def _noticed(entries: list[dict[str, str]], found: list[dict[str, str]], codec: 
         for entry, raw in zip(entries, found, strict=True)
     ]
     keys = {e["id"] for e, s in zip(entries, subjects, strict=True) if s in notes and e["id"].startswith(("node:", "edge:"))}
-    since = codec.record_dates(dump_dir, keys, now) if keys else {}
+    since = dates_of(view, codec, dump_dir, keys, now) if keys else {}
 
     def at(entry: dict[str, str], subject: str) -> str:
         when = notes.get(subject, "")
@@ -657,7 +660,7 @@ def query_view(
     found = [entry for item in cited for entry in view.stale.get(item, [])]
     named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))} if found else {}
     matched = _noticed([
-        _with_outdated_since(_with_old_text(entry, named, evidence_adapters, view.history), named, evidence_adapters, clock.now()) for entry in found], found, codec, dump_dir, clock.now())
+        _with_outdated_since(_with_old_text(entry, named, evidence_adapters, view.history), named, evidence_adapters, clock.now()) for entry in found], found, view, codec, dump_dir, clock.now())
     matched = mask_tree(matched)  # with the old and the new text of the original
     outcome = full if store is view.full else run(store)
     unchecked = [e for e in matched if e["status"] == DriftStatus.UNCHECKED.value]
