@@ -152,7 +152,7 @@ class QuickTest(GroupCase):
         self.assertRegex(said, r"app/orders\.py \(words\)")
 
     def test_the_places_of_the_words_stay_when_the_wide_search_has_no_answer(self) -> None:
-        key = "token=" + "Zq7" * 9
+        key = "token=" + "0a1b2c3d" * 4  # invented
         alone = [line for line in self.quick("orders").splitlines() if re.match(r"\d+\. |   - ", line)]
         self.assertTrue(alone)
         for grouped in (False, True):
@@ -160,13 +160,16 @@ class QuickTest(GroupCase):
                 self.ready()
                 self.tool(node("fn.app/orders.py::extra"))  # now the groups are old
                 alone = [line for line in self.quick("orders").splitlines() if re.match(r"\d+\. |   - ", line)]
-            for sql in (None, "SELECT nothing FROM nowhere", "SELECT 'no such row'", f'SELECT "{key}"'):
+            for sql in (None, "SELECT nothing FROM nowhere", "SELECT 'no such row'", f'SELECT id FROM "{key}"'):
                 with self.subTest(grouped=grouped, sql=sql):
                     more = ("--global-sql", self.file(sql)) if sql else ()
                     said = self.quick("orders", "--global", *more)
                     self.assertRegex(said, r"(?m)^\[note\] --global gave no answer: .*the groups cannot be used")
                     self.assertEqual([line for line in said.splitlines() if re.match(r"\d+\. |   - ", line)], alone)
                     self.assertNotIn(key, said)
+                    nothing = self.quick("zzqx", "--global", *more)
+                    self.assertIn("[note] --global gave no answer: ", nothing)
+                    self.assertIn("RESULT: nothing found", nothing)
                     self.assertEqual(self.cli(query_cli, "orders", "--global", *more)[0], 2)  # without --quick it is refused as ever
 
     def test_what_it_does_not_heed_is_refused(self) -> None:
