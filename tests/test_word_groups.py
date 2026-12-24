@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import random
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -11,6 +13,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.domain.alignment import expand, find_named, letter_pairs, rank  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 
@@ -92,6 +96,43 @@ class RankTest(unittest.TestCase):
     def test_no_hits(self) -> None:
         self.assertEqual(rank({}, {}, {}), {})
         self.assertEqual(rank({"a": 0.0}, {}, {}), {"a": 0.0})
+
+
+class TestOnlyWhatIsNamed(unittest.TestCase):
+    """A question reads the concepts it names, and finds the same as with all of them."""
+
+    WORDS = ["환불", "환불 기간", "부분 환불", "자동결제", "refund", "refund policy", "배송", "배송비", "반납", "대출", "a", "회원_등급", "취소"]
+    ENDS = ["", "", "은", "를", "에서", "받고", "이", " ", "?", "기한"]
+
+    def test_as_with_all_rows(self) -> None:
+        rnd = random.Random(5)
+        concepts = [f"c_{i}" for i in range(30)]
+        rows = Rows.empty()
+        fact = {"evidence": "x", "confidence": "confirmed"}
+        node = dict(type="function", label="n", summary="", attrs_json='{"path": "a.py", "symbol": "a"}', origin="agent", confidence="heuristic")
+        rows.set_table("node", [dict(node, id=f"fn.{i}", label=f"cancel_{i}") for i in range(20)])
+        rows.set_table("concept", [{"key": c, "phrase": rnd.choice(self.WORDS), "confidence": "confirmed"} for c in concepts]
+                       + [{"key": f"say.fn.{i}", "phrase": f"fn.{i}", "confidence": "heuristic"} for i in range(5)])
+        terms = {(rnd.choice(self.WORDS), rnd.choice([*concepts, *(f"say.fn.{i}" for i in range(5))])) for _ in range(60)}
+        rows.set_table("term", [dict(fact, term=t, concept=c, origin="agent", confidence=rnd.choice(["confirmed", "heuristic"])) for t, c in sorted(terms)])
+        rels = {(rnd.choice(concepts), rnd.choice(["synonym", "isA"]), rnd.choice(concepts)) for _ in range(25)}
+        rows.set_table("concept_rel", [dict(fact, src=s, rel=r, dst=d) for s, r, d in sorted(rels) if s != d])
+        links = {(f"fn.{rnd.randrange(20)}", rnd.choice(concepts)) for _ in range(40)} | {(f"fn.{i}", f"say.fn.{i}") for i in range(5)}
+        rows.set_table("node_concept", [dict(fact, node_id=n, concept=c) for n, c in sorted(links)])
+        with tempfile.TemporaryDirectory() as tmp:
+            store = SqliteStore(str(Path(tmp) / "x.db"))
+            store.rebuild(rows, TomlPackLoader().load(str(ROOT / "packs" / "code-repo")), "x")
+            fewer = named = 0
+            for _ in range(300):
+                asked = "".join(rnd.choice([*self.WORDS, "cancel", "전혀"]) + rnd.choice(self.ENDS) + rnd.choice([" ", " ", ""]) for _ in range(rnd.randint(1, 4)))
+                some = store.concepts_in(asked)
+                found = expand(asked, some, store.term_rules)
+                self.assertEqual(found, expand(asked, rows, store.term_rules()), asked)
+                self.assertEqual(list(found.nodes), list(expand(asked, rows, store.term_rules()).nodes), asked)
+                named += bool(found.nodes)
+                fewer += len(some.table("concept")) < len(rows.table("concept"))
+            self.assertGreater(named, 200)
+            self.assertGreater(fewer, 200)
 
 
 if __name__ == "__main__":
