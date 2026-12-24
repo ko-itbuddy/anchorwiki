@@ -160,6 +160,31 @@ class A {
             ("publishes", "A.chosen", "name_not_literal")])
         self.assertEqual({g.base for g in found.gaps}, {"mq:sqs"})
 
+    def test_a_name_from_the_settings_files(self) -> None:
+        found = read("shop", """class A {
+  SqsTemplate sqs;
+  @Value("${orders.queue}") String queue;
+  void a(Object body) { sqs.send(queue, body); }
+  void b(Object body) { sqs.send(to -> to.queue(queue).payload(body)); }
+  @SqsListener("${orders.queue}") void c(String m) {}
+}
+""", application_yml="orders:\n  queue: orders\n")
+        self.assertEqual(reasons(found), [])
+        self.assertEqual(uses(found), [
+            "publishes sqs/orders A.a", "publishes sqs/orders A.b", "consumes sqs/orders A.c"])
+
+    def test_an_unknown_setting_is_a_gap_on_both_sides(self) -> None:
+        found = read("shop", """class A {
+  SqsTemplate sqs;
+  @Value("${orders.queue}") String queue;
+  void a(Object body) { sqs.send(queue, body); }
+  @SqsListener("${QUEUE}") void b(String m) {}
+}
+""")
+        self.assertEqual(found.uses, [])
+        self.assertEqual(reasons(found), [
+            ("publishes", "A.a", "setting_not_found"), ("consumes", "A.b", "setting_not_found")])
+
     def test_an_address_keeps_region_and_name_and_no_account(self) -> None:
         found = read("shop", f"""class A {{
   SqsTemplate sqs;
