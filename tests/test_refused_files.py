@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.adapters import slow_files
+from kagkit.adapters.cache.reading_cache import FolderReadings
 from kagkit.adapters.lsp import pool
 from kagkit.adapters.lsp.catalog import Ready
 from kagkit.adapters.lsp.patience import Patience
@@ -148,6 +153,61 @@ class LeftOutTest(unittest.TestCase):
             self.assertEqual(self.read({"a.py": "x = 1\n"}), ([], {}))
         search.assert_not_called()
         self.assertEqual([use.state for use in self.servers.uses()], ["missing"])
+
+    def next_run(self, files: dict[str, str], program: str = "p", **how) -> tuple[dict[str, str], int]:
+        """What is left out by a new process, and how often it had to search."""
+        self.servers = pool.LocalServers(
+            patience=Patience(quiet=1.0, most=3.0), store=FolderReadings(self.top / "k/readings", self.top, program), **how)
+        self.addCleanup(self.servers.close)
+        with mock.patch.object(pool, "find_refused", wraps=pool.find_refused) as search:
+            found, gone = self.read(files)
+        self.assertEqual(sorted([*found, *gone]), sorted(files))
+        return gone, search.call_count
+
+    def test_what_a_server_refuses_by_itself_is_searched_for_once(self) -> None:
+        good, bad = {"a.py": "x = 1\n", "b.py": "y = 2\n"}, {"bad.py": "# SPOILS\n"}
+        first = self.next_run({**good, **bad})
+        self.assertEqual((list(first[0]), first[1]), (["bad.py"], 1))
+        self.assertEqual(self.next_run({**good, **bad}), (first[0], 0))  # the same words, no search
+        self.assertEqual(self.next_run({**good, "a.py": "x = 3\n", **bad}), (first[0], 0))
+        self.assertEqual(self.next_run({**good, "bad.py": "z = 1\n"}), ({}, 0))  # repaired
+        self.assertEqual(self.next_run({**good, "bad.py": "# SPOILS more\n"})[1], 1)
+        self.assertEqual(self.next_run({**good, "bad.py": "# SPOILS more\n", "new.py": "# SPOILS too\n"})[1], 1)
+        self.assertEqual(self.next_run({**good, "bad.py": "# SPOILS more\n", "new.py": "# SPOILS too\n"})[1], 0)
+        self.assertEqual(self.next_run({**good, "bad.py": "# SPOILS more\n"}, fresh=True)[1], 1)
+
+    def test_another_server_another_program_or_no_cache_searches_again(self) -> None:
+        files = {"a.py": "x = 1\n", "bad.py": "# SPOILS\n"}
+        first = self.next_run(files)
+        with mock.patch.object(pool, "find", lambda server, installed: Ready(
+                server, (sys.executable, str(self.top / "server.py"), str(self.top / "seen")), "another", "")):
+            self.assertEqual(self.next_run(files), first)
+        self.assertEqual(self.next_run(files, program="another"), first)
+        shutil.rmtree(self.top / "k")
+        self.assertEqual(self.next_run(files), first)
+
+    def test_only_a_refusal_of_the_file_alone_is_kept(self) -> None:
+        for word in ("KILLS ALL", "KILLS", "SILENCES"):  # may come from a busy computer
+            with self.subTest(word):
+                files = {"a.py": "x = 1\n", "bad.py": f"# {word}\n"}
+                first = self.next_run(files)
+                self.assertEqual(list(first[0]), ["bad.py"])
+                self.assertEqual(self.next_run(files), first)
+        files = {"a.py": "x = 1\n", "pair.py": "y = 1\n"}  # refused only beside a.py: alone the server answers
+        for _ in range(2):
+            with mock.patch.object(pool, "_ask_the_known", side_effect=[ServerFailed("refused with code 1")] + [None] * 9), \
+                    mock.patch.object(pool.LocalServers, "_try", return_value=""), \
+                    mock.patch.object(pool, "find_refused", return_value={"pair.py": "refused with code 1"}) as search:
+                servers = pool.LocalServers(store=FolderReadings(self.top / "k/readings", self.top, "p"))
+                self.addCleanup(servers.close)
+                self.assertIsNone(servers.open("shop", "python", files))
+                self.assertEqual((list(servers.left_out("shop")), search.call_count), (["pair.py"], 1))
+
+    def test_a_long_search_says_what_it_does(self) -> None:
+        told = io.StringIO()
+        with redirect_stderr(told), mock.patch.object(slow_files, "AFTER", 0.05), slow_files.telling_slow_files("map"):
+            self.read({"a.py": "x = 1\n", "bad.py": "# SPOILS\n"})
+        self.assertIn("still reading parts of shop (looking for files that the python language server cannot take)", told.getvalue())
 
     def test_update_names_the_file_and_keeps_what_was_stored_of_it(self) -> None:
         shop, kb = self.top / "shop", ("--kb", str(self.top / "kb"))

@@ -81,7 +81,7 @@ from kagkit.domain.told import one_line, told  # noqa: E402
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
 from kagkit.ports.call_graph import CallReader  # noqa: E402
 from kagkit.ports.lsp import Servers, ServerUse  # noqa: E402
-from kagkit.ports.route_map import RouteMapReader  # noqa: E402
+from kagkit.ports.route_map import Readings, RouteMapReader  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -113,9 +113,9 @@ def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:
 AFTER_DRAW: tuple[Callable[..., int], ...] = (draw_tables_into_kb,)
 
 
-def make_servers(choice: str) -> Servers | None:
+def make_servers(choice: str, readings: Readings | None = None, full: bool = False) -> Servers | None:
     """The language servers of this machine; None with `--servers off`."""
-    return LocalServers() if choice == "auto" else None
+    return LocalServers(store=readings, fresh=full) if choice == "auto" else None
 
 
 def server_line(use: ServerUse) -> str:
@@ -321,7 +321,8 @@ def draw_into_kb(
     open, with the reason. `failed` receives (source or "", why) of what went wrong."""
     failed = [] if failed is None else failed
     vcs = make_vcs_by_kind()["code"]
-    servers = make_servers(choice)
+    readings = make_readings(ctx.cfg, ctx.kb_dir)
+    servers = make_servers(choice, readings, full)
     try:
         done = draw_map(
             ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
@@ -329,7 +330,7 @@ def draw_into_kb(
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
             callers=make_callers(servers), full=full, dry_run=dry_run,
-            readings=make_readings(ctx.cfg, ctx.kb_dir), leave=leave,
+            readings=readings, leave=leave,
         )
     finally:
         if servers is not None:
