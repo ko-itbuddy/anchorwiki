@@ -100,7 +100,8 @@ from scripts._wiring import (  # noqa: E402
 )
 from scripts.ddl import draw_tables_into_kb  # noqa: E402
 
-_NAMED = 10  # files that could not be parsed, in one run
+_NAMED = 10  # files that were not read, in one run
+_GENERATED = "taken for a generated file: a line over 5,000 characters, or made by webpack"
 SHOWN = 20  # items of a preview; the rest is counted
 
 
@@ -408,10 +409,12 @@ def draw_into_kb(
         f" deleted={len(written.deleted)} lowered={len(written.lowered)} contradicted={len(written.contradicted)}"
         f" refused={len(written.refused)}"
     )
-    for item in not_read[:_NAMED]:
-        print(one_line(f"  not read {item.repo}:{item.file}: {item.reason.removeprefix('parse_error: ')}"))
-    if len(not_read) > _NAMED:
-        print(f"  not read: {len(not_read) - _NAMED} more")
+    passed_over = [u for u in left_unread(done.found.unread) if u in not_read or u.reason == "generated_file"]
+    for item in passed_over[:_NAMED]:
+        why = _GENERATED if item.reason == "generated_file" else item.reason.removeprefix("parse_error: ")
+        print(one_line(f"  not read {item.repo}:{item.file}: {why}"))
+    if len(passed_over) > _NAMED:
+        print(f"  not read: {len(passed_over) - _NAMED} more, {len(passed_over)} in all")
     for label, items in (("lowered", written.lowered), ("contradicted", written.contradicted)):
         for item in items:
             print(one_line(f"  {label} {item}"))
