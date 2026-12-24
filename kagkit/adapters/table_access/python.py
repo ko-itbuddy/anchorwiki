@@ -21,6 +21,7 @@ from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel
 
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.table_access import (
+    CALL,
     CREATE,
     DEFAULT_BASE,
     DELETE,
@@ -33,6 +34,7 @@ from kagkit.domain.table_access import (
     Spot,
     TableUse,
     Unsure,
+    mark,
 )
 
 _SITES = re.compile(r"\.execute(?:many|script)?\(|\.objects\.|\b(?:select|insert|update|delete)\([A-Z]|\.query\(|__tablename__")
@@ -85,6 +87,25 @@ class _Around:
     file: str
     name: str
     lines: tuple[int, int]
+
+
+def _value(given: ast.AST) -> str | None:
+    if isinstance(given, ast.Constant):
+        return str(given.value)
+    return CALL if isinstance(given, ast.Call) else None
+
+
+def _marked(call: ast.Call | None) -> str:
+    """` deleted_at` for `update(deleted_at=now())` and `values({"deleted_at": now()})`, see `mark`."""
+    if call is None:
+        return ""
+    pairs = [(k.arg, _value(k.value)) for k in call.keywords if k.arg]
+    for given in call.args[:1]:
+        if isinstance(given, ast.Dict):
+            for key, value in zip(given.keys, given.values, strict=True):
+                name = key.value if isinstance(key, ast.Constant) else key.attr if isinstance(key, ast.Attribute) else ""
+                pairs.append((str(name), _value(value)))
+    return mark(pairs)
 
 
 def _bare(node: ast.AST) -> ast.AST:
@@ -434,8 +455,9 @@ class _Reader:
             self._unsure(around, node, rel, f"{model.node.name} on a connection from a variable")
             return True
         for name, call in ((n, c) for n, (_, c) in zip(done, links) if n in _DJANGO_EFFECTS):
+            word = name + (_marked(call) if name == "update" else "")
             for kind, why in self._django_effects(model, name, call):
-                self._emit(around, node, kind, model, base, name, why)
+                self._emit(around, node, kind, model, base, word, why)
         if rel == READ or set(done) & _DJANGO_BOTH:
             self._emit(around, node, READ, model, base)
         named = {k.arg for n, c in links if n in ("annotate", "alias") and c is not None for k in c.keywords}
@@ -528,10 +550,13 @@ class _Reader:
             model = self.models.of_class(file, cls) if cls is not None else None
         else:
             model = self._instance(file, holder)
-        rel, why = READ if name == "refresh_from_db" else WRITE, ""
+        rel, why, marked = READ if name == "refresh_from_db" else WRITE, "", ""
         given = {k.arg for k in node.keywords if not (isinstance(k.value, ast.Constant) and not k.value.value)}
         if name in ("save", "asave") and given & {"force_insert", "force_update", "update_fields"}:
             rel = CREATE if "force_insert" in given else UPDATE
+            listed = next((k.value for k in node.keywords if k.arg == "update_fields"), None)
+            if isinstance(listed, (ast.List, ast.Tuple, ast.Set)):
+                marked = mark((str(e.value), None) for e in listed.elts if isinstance(e, ast.Constant))
         elif name in ("delete", "adelete") and model is not None:
             in_super = isinstance(holder, ast.Call) and isinstance(holder.func, ast.Name) and holder.func.id == "super"
             why = self.models.own_delete(model, above=in_super)
@@ -540,7 +565,7 @@ class _Reader:
             if any(k.arg == "using" for k in node.keywords):
                 self._unsure(around, node, rel, f"{model.node.name} on a chosen connection")
             else:
-                self._emit(around, node, rel, model, word="" if rel == READ else name.removeprefix("a"), why=why)
+                self._emit(around, node, rel, model, word="" if rel == READ else name.removeprefix("a") + marked, why=why)
             return True
         if model is None and self._knows_models(file):
             self._unsure(around, node, rel, f"{ast.unparse(holder)[:60] if isinstance(holder, (ast.Name, ast.Attribute)) else 'an object'}.{name}()")
@@ -681,7 +706,7 @@ class _Reader:
             word = steps[-1][0] if steps[-1][0] in ("delete", "update") else ""
             rel = _STATEMENTS.get(word, READ)
             if found:
-                self._emit(around, node, rel, found[0], word=word)
+                self._emit(around, node, rel, found[0], word=word + (_marked(steps[-1][1]) if word == "update" else ""))
             for other in found[1:]:
                 self._emit(around, node, READ, other)
             if not whole or not found:
@@ -700,6 +725,8 @@ class _Reader:
         self, around: _Around, node: ast.Call, kind: str, first: ast.Call | None, target: Model | None, steps: list[tuple[str, ast.Call]]
     ) -> None:
         rel, word = _STATEMENTS[kind], "" if kind == "select" else kind
+        if kind == "update":
+            word += next(filter(None, (_marked(call) for name, call in steps if name in ("values", "ordered_values"))), "")
         both = next((n for n, _ in steps if n in _INSERT_OR_UPDATE), "") if kind == "insert" else ""
         seen: set[int] = set()
         if target is not None:

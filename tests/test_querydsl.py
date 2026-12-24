@@ -13,7 +13,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.domain.table_access import CREATE, DELETE, READ, UPDATE, WRITE, TableUse  # noqa: E402
+from kagkit.domain.table_access import CREATE, DELETE, MARKS, READ, RESTORES, UNKNOWN_VALUE, UPDATE, WRITE, TableUse, apart  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 
 JPA = "package shop.domain;\nimport jakarta.persistence.*;\n"
@@ -131,6 +131,14 @@ class Desk {{ private final MySQLQueryFactory factory; void go() {{ factory.{met
         files = {**ENTITIES, "Order": marked, **MADE}
         code = f"{IMPORTS}class Desk {{ {FACTORY} void drop() {{ queryFactory.delete(order).execute(); }} }}"
         self.assertEqual({(a.rel, a.table.name) for a in self.read({**files, "Desk": code}).accesses}, {(UPDATE, "orders")})
+
+    def test_e_an_update_that_marks_or_restores(self) -> None:
+        for chain, wanted in ((".set(order.state, 1)", ""), (".set(order.state, 1).set(order.deletedAt, Instant.now())", MARKS),
+                              (".setNull(order.deletedAt)", RESTORES), (".set(order.deletedAt, at)", UNKNOWN_VALUE), (".set(order.deleted, true)", MARKS)):
+            with self.subTest(chain):
+                code = f"{IMPORTS}class Desk {{ {FACTORY} void go(Instant at) {{ queryFactory.update(order){chain}.where(order.id.eq(1L)).execute(); }} }}"
+                use = self.read({**ENTITIES, **MADE, "Desk": code})
+                self.assertEqual([(a.rel, apart(a.said)) for a in use.accesses], [(UPDATE, wanted)])
 
     def test_f_many_rows_with_the_classes_for_sql(self) -> None:
         code = """package shop.app;

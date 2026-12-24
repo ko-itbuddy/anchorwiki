@@ -19,6 +19,7 @@ from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import typeorm_table
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.table_access import (
+    CALL,
     CREATE,
     DEFAULT_BASE,
     DELETE,
@@ -32,6 +33,7 @@ from kagkit.domain.table_access import (
     Spot,
     TableUse,
     Unsure,
+    mark,
 )
 
 _CODE = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
@@ -102,6 +104,15 @@ class Holds:
     entity: Entity | None = None
     links: list[Link] = field(default_factory=list)  # steps a query builder already has
     at: Ref | None = None
+
+
+def _value(given: Node) -> str | None:
+    """The value that a column is set to, as `mark` takes it."""
+    if given.type in ("null", "true", "false", "number"):
+        return text(given)
+    if given.type == "string":
+        return text(given)[1:-1]
+    return CALL if given.type in ("call_expression", "new_expression") else None
 
 
 def unroll(node: Node) -> tuple[Node, list[Link]]:
@@ -690,8 +701,9 @@ class _Reader:
             return
         if entity is None:
             return self._unsure(at, rel, f"{name}() of a repository without a known entity")
+        marked = self._marked(at.at(args[1])) if name == "update" and len(args) > 1 else ""
         for kind, word in _REPO_EFFECTS.get(name, ((READ, ""),)):
-            self._emit(at, kind, entity, word)
+            self._emit(at, kind, entity, word + marked)
         for relation in self._relation_names(entity):
             _, _, options, _ = self._relation(entity, relation) or (None, None, {}, "")
             if rel == READ and name.startswith("find") and "eager" in options and text(options["eager"].node) == "true":
@@ -757,6 +769,8 @@ class _Reader:
             function = _unwrap(child(node, "function"))
             node = _unwrap(child(function, "object")) if function.type == "member_expression" else function
         origin = holds.at or at
+        marked = next(filter(None, (self._marked(origin.at(a)) for n, c in holds.links if n == "set" and c is not None for a in _arguments(c)[:1])), "")
+        does = [(rel, word + marked if word == "update" else word) for rel, word in does]
         for name, call in holds.links:
             args = _arguments(call) if call is not None else []
             here = call is not None and call.id in mine
@@ -833,14 +847,23 @@ class _Reader:
             self._prisma_args(at, model, at.at(args[0]))
         return True
 
+    def _marked(self, given: Ref | None) -> str:
+        """` deletedAt` for `{ deletedAt: new Date() }`, see `mark`."""
+        literal = self.project.object_literal(given) if given is not None else None
+        entries = self.project.entries(literal)[0] if literal is not None else {}
+        return mark((name, _value(_unwrap(one.node))) for name, one in entries.items() if text(one.node) != "undefined")
+
     def _prisma_does(self, at: Ref, model: PrismaModel, name: str, given: Ref | None) -> None:
         effects = _PRISMA_EFFECTS.get(name, (READ,))
         if name == "upsert" and given is not None and self._leaves_what_is_there(given):
             effects = (CREATE,)
+        marked = ""
+        if effects == (UPDATE,) and given is not None and (literal := self.project.object_literal(given)) is not None:
+            marked = self._marked(self.project.entries(literal)[0].get("data", given))
         for rel in effects:
             own = rel == DELETE and self.own_deletes
             why = "the client is changed by the code: a delete may keep the row" if own else ""
-            self._access(at, WRITE if own else rel, model.table, model.named, word="" if rel == READ else name, why=why)
+            self._access(at, WRITE if own else rel, model.table, model.named, word="" if rel == READ else name + marked, why=why)
 
     def _leaves_what_is_there(self, given: Ref) -> bool:
         """An `upsert` with `update: {}`: a row that exists stays as it is."""

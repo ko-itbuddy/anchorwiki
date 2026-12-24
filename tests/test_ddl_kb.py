@@ -419,7 +419,7 @@ class TestTablesInKb(unittest.TestCase):
         self.ddl()
         found = [w for w in self.words()["updates", ORDERS] if w[1]]
         self.assertEqual(found, [(7, "UPDATE"), (8, "soft delete")])
-        self.assertIn("    soft delete\n", self.ddl("--touched-by", MOVE))
+        self.assertIn("    marks as deleted\n", self.ddl("--touched-by", MOVE))
 
     def test_a_file_that_breaks_keeps_its_rows(self) -> None:
         self.ddl()

@@ -10,7 +10,7 @@ from kagkit.domain.addresses import addresses, rests_on
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.row_hash import checked_by_person, format_row_key
-from kagkit.domain.table_access import READ, SOFT_DELETE, WRITES
+from kagkit.domain.table_access import READ, WRITES, apart
 from kagkit.domain.table_paths import Hop, reach
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
 from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
@@ -75,12 +75,12 @@ def touched_by(rows: Rows, name: str, fs: WorkspaceFS, adapter: EvidenceAdapter,
         own, *more = [json.loads(str(e["locator_json"])) for e in proof] or [{}]
         # The second line of a table names it, unless it is another statement: that one has a word of its own.
         named = more[0] if more and (hop.rel == READ or hop.rel in WRITES) and "said" not in more[0] else None
-        soft = any(where.get("said") == SOFT_DELETE for where in (own, *more))
+        kinds = dict.fromkeys(filter(None, (apart(str(where.get("said", ""))) for where in (own, *more))))
         return Step(
             hop.src, hop.rel, hop.dst, _place(proof[0]) if proof else "no evidence", str(edges[hop.edge]["confidence"]),
             bool(proof) and all(_is_current(e, sources, adapter) for e in proof),
             _place(proof[1]) if named else "", str(named.get("symbol", "")) if named else "",
-            SOFT_DELETE if soft else str(own.get("why", "")),
+            ", ".join(kinds) or str(own.get("why", "")),
             tuple(rests_on(edges[hop.edge], known)))
 
     touches = tuple(Touch(rel, table, tuple(map(step, hops))) for (rel, table), hops in sorted(found.items()))

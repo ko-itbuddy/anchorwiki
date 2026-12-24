@@ -12,7 +12,16 @@ from sqlglot.errors import SqlglotError
 
 from kagkit.adapters.ddl.mysql_sqlglot import PINNED
 from kagkit.domain.db_schema import TableName
-from kagkit.domain.table_access import CREATE, DELETE, EITHER, READ, UPDATE, WRITE
+from kagkit.domain.table_access import (
+    CALL,
+    CREATE,
+    DELETE,
+    EITHER,
+    READ,
+    UPDATE,
+    WRITE,
+    mark,
+)
 
 if sqlglot.__version__ != PINNED:
     raise ImportError(f"sqlglot {PINNED} is required, found {sqlglot.__version__}")
@@ -84,6 +93,17 @@ def _name(table: exp.Table) -> TableName:
     return TableName(table.db, table.name, folds=not getattr(table.this, "quoted", False))
 
 
+def _value(given: exp.Expression) -> str | None:
+    """The value that a column is set to, as `mark` takes it."""
+    if isinstance(given, exp.Null):
+        return "NULL"
+    if isinstance(given, exp.Boolean):
+        return "TRUE" if given.this else "FALSE"
+    if isinstance(given, exp.Literal):
+        return str(given.this)
+    return CALL if isinstance(given, exp.Func) and not isinstance(given, (exp.Case, exp.If, exp.Coalesce)) else None
+
+
 def _does(statement: exp.Expression, replaces: bool) -> Does:
     """What a statement does to the rows of the table it writes. `REPLACE` takes the old row out and puts another one
     in its place, so whoever looks for changed values needs it as well."""
@@ -103,9 +123,7 @@ def _does(statement: exp.Expression, replaces: bool) -> Does:
         } or {WRITE}
         return tuple((rel, "MERGE") for rel in sorted(rels - {""}))
     if isinstance(statement, exp.Update):
-        # The name of a column proves no soft delete; it is quoted, so that a person can see it.
-        marks = [e.this.name for e in statement.expressions if isinstance(e.this, exp.Column) and "delete" in e.this.name.lower()]
-        return ((UPDATE, " ".join(["UPDATE", *marks[:1]])),)
+        return ((UPDATE, "UPDATE" + mark((e.this.name, _value(e.expression)) for e in statement.expressions if isinstance(e.this, exp.Column))),)
     return ((DELETE, "TRUNCATE" if isinstance(statement, exp.TruncateTable) else "DELETE"),)
 
 

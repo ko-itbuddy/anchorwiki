@@ -13,10 +13,19 @@ from kagkit.domain.addresses import address_note
 from kagkit.domain.alignment import strip_korean_particle
 from kagkit.domain.model import PERSON
 from kagkit.domain.record_date import RecordDate, describe_record, describe_record_korean
+from kagkit.domain.table_access import CREATE, DELETE, MARKS, RESTORES, UNKNOWN_VALUE, UPDATE, WRITE
 from kagkit.domain.told import cell as _cell, cell_code as _code, in_text, inert, to_copy
 
 IN, OUT = "in", "out"  # towards the thing that was named, or from it
+Place = tuple[str, str, str]  # relation, what is apart, direction
 OPENED = 10  # of how many things of one name the lists are written out; the others are on a line with their number
+
+
+def _change(korean: str, english: str, done: str) -> re.Pattern[str]:
+    """`삭제된` and `deleted` before a name tell which rows are meant and ask for nothing; `is deleted` and `deleted by` do ask."""
+    return re.compile(rf"(?<![가-힣])(?:{korean})(?!된|됐|되었|진\s)|\b(?:{english})\b"
+                      rf"|\b(?:is|are|was|were|gets?|be|been)\s+(?:\S+\s+){{0,3}}?(?:{done})\b|\b(?:{done})\s+(?:by|from|in|into)\b", re.I)
+
 
 # Words of a question -> the relation of a pack. `쓰이다` says only that a thing is used: that is no kind.
 _KINDS = {
@@ -24,11 +33,31 @@ _KINDS = {
     "reads": re.compile(r"(?<![가-힣])(?:읽|조회하|조회한)|\bread(?:s|ing|ers?)?\b", re.I),
     "calls": re.compile(r"(?<![가-힣])(?:불러(?!오|와|온|올)|불렀|부르|부른|부릅|불리|불려|불린|호출)|\bcall(?:s|ed|ing|ers?|ees?)?\b", re.I),
     "imports": re.compile(r"(?<![가-힣])임포트|\bimport(?:s|ed|ing|ers?)?\b", re.I),
+    CREATE: _change("넣|만드|만들|추가|생성", "creat(?:es?|ing|ors?)|insert(?:s|ing|ers?)?|adds?|adding", "created|inserted|added"),
+    UPDATE: _change("고치|고쳐|고친|고칠|바꾸|바꿔|바꾼|바꿀|수정|변경|갱신", "updat(?:es?|ing|ers?)|chang(?:es?|ing)|modif(?:y|ies|ying)", "updated|changed|modified"),
+    DELETE: _change("지우|지워|지운|지울|삭제", "delet(?:es?|ing|ers?)|remov(?:es?|ing|ers?)", "deleted|removed"),
+    RESTORES: _change("되살리|되살려|되살린|복구|복원", "restor(?:es?|ing)", "restored"),
+}
+# Which lists answer who creates, updates, deletes or restores, in their order: (relation, what is apart from a common change).
+# A place where the code does not say what it does may do the thing asked for, so it is named, in a list that says so.
+_ANSWERED_BY = {
+    CREATE: ((CREATE, ""), (WRITE, "")),
+    UPDATE: ((UPDATE, ""), (UPDATE, MARKS), (UPDATE, RESTORES), (WRITE, ""), (UPDATE, UNKNOWN_VALUE)),
+    DELETE: ((DELETE, ""), (UPDATE, MARKS), (WRITE, ""), (UPDATE, UNKNOWN_VALUE)),
+    RESTORES: ((UPDATE, RESTORES), (WRITE, ""), (UPDATE, UNKNOWN_VALUE)),
 }
 _KOREAN = {
     ("writes", IN): "쓰는 곳", ("writes", OUT): "쓰는 대상", ("reads", IN): "읽는 곳", ("reads", OUT): "읽는 대상",
+    (CREATE, IN): "행을 넣는 곳", (CREATE, OUT): "행을 넣는 대상", (UPDATE, IN): "행을 고치는 곳", (UPDATE, OUT): "행을 고치는 대상",
+    (DELETE, IN): "행을 지우는 곳", (DELETE, OUT): "행을 지우는 대상",
     ("calls", IN): "부르는 곳", ("calls", OUT): "부르는 대상", ("imports", IN): "가져다 쓰는 곳", ("imports", OUT): "가져다 쓰는 대상",
 }
+_APART = {  # Korean before 곳 or 대상, English
+    MARKS: ("지웠다고 표시만 하는", "marks as deleted, the row stays"),
+    RESTORES: ("되살리는", "restores what was marked as deleted"),
+    UNKNOWN_VALUE: ("지움 표시를 바꾸지만 켜는지 끄는지는 코드에 없는", "changes the mark of a deletion, the code does not say whether on or off"),
+}
+_MAY = {CREATE: ("새로 넣는지는", "creates"), UPDATE: ("고치는지는", "updates"), DELETE: ("지우는지는", "deletes"), RESTORES: ("되살리는지는", "restores")}
 _WHO = re.compile(r"누가|누구|어디서|어디에서|뭐가|무엇이|뭣이|불리|불려|불린|호출\s?(?:되|돼|된|됨|됩)|읽히|읽혀|읽힌"
                   r"|\bwho\b|\b(?:called|written|read|imported)\s+by\b|\b(?:callers?|writers?|readers?|importers?)\b", re.I)
 _WHAT = re.compile(r"뭘|뭐를|무엇을|무얼|무슨|어디에(?!서)|어디로|\bwhat\s+(?:does|do|did)\b|\bcallees?\b", re.I)
@@ -89,33 +118,47 @@ def grouped(entries: Sequence[Mapping[str, Any]], asked: Mapping[str, str], labe
     """The relations of one thing by kind and direction, the kinds asked for first; one that it does not have is there with 0.
 
     An entry has `rel`, `direction`, `why` ("" or why it is left out) and `item`; `under`: the wider relation it belongs to. Who asks for
-    the wider one is asking for it too. `labels`: relation -> its name in the pack, in its order.
+    the wider one is asking for it too. `apart`: MARKS, RESTORES or UNKNOWN_VALUE, which have a list of their own. `labels`: relation -> its
+    name in the pack, in its order.
     """
-    places = {(e["rel"], e["direction"]) for e in entries}
-    wanted = {(e["rel"], e["direction"]) for e in entries if _is_asked((e["rel"], e["direction"]), asked)
-              or _is_asked((e.get("under", ""), e["direction"]), asked)}
+    places: dict[Place, set[str]] = {}  # -> the wider relations of it
+    for e in entries:
+        places.setdefault((e["rel"], e.get("apart", ""), e["direction"]), set()).add(e.get("under", ""))
+    wanted: dict[Place, int] = {}
+    may: dict[Place, str] = {}  # a list of what may do the thing asked for -> that thing
     for rel, way in asked.items():
-        if not any(rel in (e["rel"], e.get("under")) and (e["rel"], e["direction"]) in wanted for e in entries):
-            places.add((rel, way or IN))
-            wanted.add((rel, way or IN))
+        answers = _ANSWERED_BY.get(rel, ())
+        for place, wider in places.items():
+            if way in ("", place[2]) and (place[:2] in answers if answers else rel == place[0] or rel in wider):
+                rank = answers.index(place[:2]) if answers else 0
+                wanted[place] = min(rank, wanted.get(place, rank))
+                if answers and place[0] == WRITE:
+                    may.setdefault(place, rel)
+        first = (*(answers[0] if answers else (rel, "")), way or IN)
+        if first not in wanted and (answers or not any(rel in places[p] for p in wanted if p in places)):
+            wanted[first] = 0
+            places.setdefault(first, set())
     order = {rel: at for at, rel in enumerate(labels)}
     out = []
-    for rel, way in sorted(places, key=lambda p: (p not in wanted, order.get(p[0], len(order)), p[0], p[1])):
-        mine = [e for e in entries if (e["rel"], e["direction"]) == (rel, way)]
+    for place in sorted(places, key=lambda p: (p not in wanted, wanted.get(p, 0), order.get(p[0], len(order)), p)):
+        rel, apart, way = place
+        mine = [e for e in entries if (e["rel"], e.get("apart", ""), e["direction"]) == place]
         items = [e["item"] for e in mine if not e["why"]]
         out.append({
-            "rel": rel, "label_ko": labels.get(rel, ""), "direction": way, "asked": (rel, way) in wanted, "total": len(mine), "shown": len(items),
+            "rel": rel, "label_ko": labels.get(rel, ""), "direction": way, "asked": place in wanted, "total": len(mine), "shown": len(items),
+            **({"apart": apart} if apart else {}), **({"may": may[place]} if place in may else {}),
             **{why: sum(e["why"] == why for e in mine) for why, _, _ in LEFT_OUT}, "items": items,
         })
     return out
 
 
 def without_the_wider(entries: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """One thing is listed once: `writes` goes when `deletes` between the same two is listed. What was confirmed of it stands there."""
+    """One thing is listed once: a `writes` of which no kind is recorded goes when `deletes` between the same two is listed. What was
+    confirmed of it stands there. A `writes` with the word of the code (`save`) is a statement of its own and stays."""
     listed = {(e["under"], e["direction"], e["item"]["id"]): e["item"] for e in entries if e.get("under") and e["item"]}
     out = []
     for e in entries:
-        same = listed.get((e["rel"], e["direction"], e["item"]["id"])) if e["item"] else None
+        same = listed.get((e["rel"], e["direction"], e["item"]["id"])) if e["item"] and not e["item"].get("said") else None
         if same is None:
             out.append(e)
         elif e["item"]["confidence"] == "confirmed" and same["confidence"] != "confirmed":
@@ -125,11 +168,15 @@ def without_the_wider(entries: Sequence[Mapping[str, Any]]) -> list[Mapping[str,
     return out
 
 
-def _is_asked(place: tuple[str, str], asked: Mapping[str, str]) -> bool:
-    return place[0] in asked and asked[place[0]] in ("", place[1])
-
-
-def _name(group: Mapping[str, Any]) -> str:
+def _name(group: Mapping[str, Any], korean: bool = True) -> str:
+    end = "곳" if group["direction"] == IN else "대상"
+    if not korean:
+        more = f": {_APART[group['apart']][1]}" if group.get("apart") else f": the code does not say whether it {_MAY[group['may']][1]}" if group.get("may") else ""
+        return f"{in_text(group['rel'])}, {group['direction']}{more}"
+    if group.get("apart"):
+        return f"{_APART[group['apart']][0]} {end}"
+    if group.get("may"):
+        return f"쓰지만 {_MAY[group['may']][0]} 코드에 없는 {end}"
     known = _KOREAN.get((group["rel"], group["direction"]))
     return known or f"{group['label_ko'] or group['rel']} ({'이 항목으로' if group['direction'] == IN else '이 항목에서'})"
 
@@ -158,7 +205,9 @@ def _what_may_be_missing(group: Mapping[str, Any], korean: bool) -> list[str]:
 
 
 def number_of(one: Mapping[str, Any]) -> int:
-    return sum(g["total"] for g in one["groups"])
+    """How many relations it has. One relation can stand in two lists: a function that changes rows and marks others as deleted."""
+    twice = [(g["rel"], g["direction"], item["id"]) for g in one["groups"] for item in g["items"]]
+    return sum(g["total"] for g in one["groups"]) - (len(twice) - len(set(twice)))
 
 
 def _parted(one: Mapping[str, Any]) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
@@ -198,6 +247,20 @@ def _marks(item: Mapping[str, Any], code: Callable[[object], str], korean: bool)
     return out + inert(address_note(item)) + (f" {inert(item['decisions'])}" if item.get("decisions") else "")
 
 
+def _word(group: Mapping[str, Any], item: Mapping[str, Any], code: Callable[[object], str]) -> str:
+    """The word of the code, where the list is there because of it: `save`, `UPDATE deleted_at`."""
+    if not item.get("said") or not (group.get("may") or group.get("apart")):
+        return ""
+    return f" [{code(item['said'] + (': ' + item['unsure'] if item.get('unsure') else ''))}]"
+
+
+def _kind_not_recorded(group: Mapping[str, Any], korean: bool) -> list[str]:
+    if not group.get("may") or not (n := sum(not item.get("said") for item in group["items"])):
+        return []
+    return [f"    - 이 중 {n}개는 행에 무엇을 하는지 적히지 않은 관계입니다. `map.py`를 실행하면 도구가 그린 것은 종류가 나뉩니다" if korean
+            else f"      {n} of them were stored without what they do to the rows; map.py tells the kinds of those that a tool has drawn"]
+
+
 def lines_of_relations(relations: Sequence[Mapping[str, Any]], badge: Callable[[Mapping[str, Any]], str], *, korean: bool) -> list[str]:
     """One short line for each relation, in Markdown (Korean) or for a terminal (English)."""
     lines: list[str] = []
@@ -224,14 +287,15 @@ def lines_of_relations(relations: Sequence[Mapping[str, Any]], badge: Callable[[
             once = len(written) > 1 and len(set(written)) == 1  # the same date for all of them is said above them
             of_all = f" · {'모두' if korean else 'all'} {inert(written[0])}" if once else ""
             lines.append(f"  - **{_cell(_name(group))} (`{_code(group['rel'])}`): {_number(group, True)}**{of_all}" if korean
-                         else f"    {in_text(group['rel'])}, {group['direction']}: {_number(group, False)}{of_all}")
+                         else f"    {_name(group, False)}: {_number(group, False)}{of_all}")
             for item, date in zip(group["items"], written, strict=True):
                 name = f"`{badge(item)}` `{_code(item['id'])}`" if korean else f"{badge(item)} {in_text(item['id'])}"
-                lines.append(f"    - {name} {code(item['place']) or '미확인'}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
+                lines.append(f"    - {name} {code(item['place']) or '미확인'}{_word(group, item, code)}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
+            lines += _kind_not_recorded(group, korean)
             lines += _what_may_be_missing(group, korean)
         if others:
             lines.append("  - 다른 관계 (이름만 물으면 모두 나옴): " + ", ".join(f"{_cell(_name(g))} {g['total']}개" for g in others) if korean
-                         else "    other relations (ask for the name alone to see them): " + ", ".join(f"{in_text(g['rel'])}, {g['direction']}: {g['total']}" for g in others))
+                         else "    other relations (ask for the name alone to see them): " + ", ".join(f"{_name(g, False)}: {g['total']}" for g in others))
         if any(g[why] for g in one["groups"] for why in ("changed", "gone", "unchecked")):
             lines.append("  - 원본이 바뀌었거나 확인하지 못한 것은 `--include-stale` 로 함께 보입니다" if korean else "    --include-stale lists the changed, gone and unchecked ones too")
     return [" ".join(line.splitlines()) for line in lines]  # a name with a line end forges no line

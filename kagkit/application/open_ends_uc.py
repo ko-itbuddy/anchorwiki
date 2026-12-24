@@ -63,14 +63,17 @@ def code_not_read(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
 
 
 def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pack: Pack, not_read: Callable[[], Mapping[str, str]]) -> None:
-    """Puts into each group that the map fills what may be missing from it."""
+    """Puts into each group that the map fills what may be missing from it. An open place that changes a table does not say how, so it
+    may belong into every list of changes: it stands in the first of them."""
     if INDEX not in pack.node_types or GAP not in pack.node_types:
         return
     files: Mapping[str, str] | None = None
     for one in relations[:OPENED]:
+        changes_told = False
         for group in one["groups"]:
-            if group["direction"] != IN or group["rel"] not in FROM_CODE:
+            if group["direction"] != IN or group["rel"] not in FROM_CODE or group["rel"] in WRITES and changes_told:
                 continue
+            changes_told |= group["rel"] in WRITES
             if files is None:
                 files = not_read()
             if places := _open_places(store, group["rel"], one["id"]):

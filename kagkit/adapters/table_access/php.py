@@ -19,6 +19,7 @@ from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import laravel_pivot, laravel_table
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.table_access import (
+    CALL,
     CREATE,
     DEFAULT_BASE,
     DELETE,
@@ -32,6 +33,7 @@ from kagkit.domain.table_access import (
     Spot,
     TableUse,
     Unsure,
+    mark,
 )
 
 _MODELS = frozenset({
@@ -154,6 +156,20 @@ def _string(node: Node | None) -> str | None:
 def _given(call: Node) -> list[Node]:
     holder = child(call, "arguments")
     return [named(a)[-1] for a in named(holder) if a.type == "argument" and named(a)] if holder is not None else []
+
+
+def _value(given: Node) -> str | None:
+    if given.type in ("null", "boolean", "integer"):
+        return text(given)
+    if given.type in ("string", "encapsed_string"):
+        return text(given)[1:-1]
+    return CALL if given.type.endswith(("call_expression", "creation_expression")) and not given.type.startswith("array") else None
+
+
+def _marked(given: list[Node]) -> str:
+    """` deleted_at` for `update(['deleted_at' => now()])`, see `mark`."""
+    pairs = [named(i) for i in named(given[0])] if given and given[0].type == "array_creation_expression" else []
+    return mark((text(pair[0]).strip("'\""), _value(pair[1])) for pair in pairs if len(pair) == 2)
 
 
 def _effects(model: _Model, word: str) -> list[tuple[str, str, str]]:
@@ -613,7 +629,8 @@ class _Source:
 
     def _builder(self, model: _Model, links: list[tuple[str, list[Node]]], spot: Spot, around: _Around) -> None:
         names = [name for name, _ in links]
-        rels = [use for n in names if n in _WRITES for use in _effects(model, n)] or [
+        marked = next(filter(None, (_marked(given) for n, given in links if n in ("update", "updateQuietly"))), "")
+        rels = [(rel, word + marked if rel == UPDATE else word, why) for n in names if n in _WRITES for rel, word, why in _effects(model, n)] or [
             use for n in names if n in _BOTH for use in ((READ, "", ""), *((rel, n, "") for rel in _LOOK_FIRST[n]))] or (
             [(READ, "", "")] if any(n in _READS for n in names) else [])
         if not rels:

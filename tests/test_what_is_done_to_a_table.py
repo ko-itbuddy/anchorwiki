@@ -37,6 +37,13 @@ class TestStatements(unittest.TestCase):
             "INSERT OR REPLACE INTO a (x) VALUES (1)": "creates a = REPLACE, deletes a = REPLACE, updates a = REPLACE",
             "UPDATE a SET x = 1": "updates a = UPDATE",
             "UPDATE a SET deleted_at = NOW() WHERE i = 1": "updates a = UPDATE deleted_at",
+            "UPDATE a SET n = 2, deleted_at = CURRENT_TIMESTAMP": "updates a = UPDATE deleted_at",
+            "UPDATE a SET deleted_at = NULL WHERE i = 1": "updates a = UPDATE deleted_at = NULL",
+            "UPDATE a SET deleted_at = ? WHERE i = 1": "updates a = UPDATE deleted_at = ?",
+            "UPDATE a SET is_deleted = 1": "updates a = UPDATE is_deleted", "UPDATE a SET is_deleted = FALSE": "updates a = UPDATE is_deleted = FALSE",
+            "UPDATE a SET del_yn = 'Y'": "updates a = UPDATE del_yn", "UPDATE a SET del_yn = 'N'": "updates a = UPDATE del_yn = N",
+            "UPDATE a SET is_deleted = CASE WHEN n > 1 THEN 1 ELSE 0 END": "updates a = UPDATE is_deleted = ?",
+            "UPDATE a SET can_delete = 1, delete_count = 2, deleted_by = 3": "updates a = UPDATE",
             "DELETE FROM a WHERE i = 1": "deletes a = DELETE",
             "TRUNCATE TABLE a": "deletes a = TRUNCATE",
             "SELECT * INTO a FROM b": "creates a = SELECT INTO, reads b",
@@ -170,6 +177,9 @@ class TestPhp(Base):
         for body, wanted in {
             "Order::create([]);": {"creates orders = create"}, "$order->save();": {"writes orders = save"},
             "Order::where('a', 1)->update(['b' => 1]);": {"updates orders = update"}, "$order->increment('n');": {"updates orders = increment"},
+            "Order::where('a', 1)->update(['deleted_at' => now()]);": {"updates orders = update deleted_at"},
+            "DB::table('orders')->update(['b' => 1, 'deleted_at' => null]);": {"updates orders = update deleted_at = null"},
+            "$order->update(['is_deleted' => $given]);": {"updates orders = update is_deleted = ?"},
             "Order::upsert([], 'a');": {"creates orders = upsert", "updates orders = upsert"},
             "Order::updateOrCreate([]);": {"reads orders", "creates orders = updateOrCreate", "updates orders = updateOrCreate"},
             "Order::firstOrCreate([]);": {"reads orders", "creates orders = firstOrCreate"},
@@ -219,6 +229,10 @@ class TestPython(Base):
             "Order.objects.create(a=1)": {"creates orders = create"}, "Order.objects.bulk_create([])": {"creates orders = bulk_create"},
             "Order.objects.bulk_create([], update_conflicts=True)": {"creates orders = bulk_create", "updates orders = bulk_create"},
             "Order.objects.filter(a=1).update(a=2)": {"updates orders = update"}, "Order.objects.filter(a=1).delete()": {"deletes orders = delete"},
+            "Order.objects.filter(a=1).update(deleted_at=timezone.now())": {"updates orders = update deleted_at"},
+            "Order.objects.filter(a=1).update(a=2, is_deleted=False)": {"updates orders = update is_deleted = False"},
+            "Order.objects.filter(a=1).update(is_deleted=given)": {"updates orders = update is_deleted = ?"},
+            "given.save(update_fields=['a', 'deleted_at'])": {"updates orders = save deleted_at = ?"},
             "Order.objects.get_or_create(a=1)": {"reads orders", "creates orders = get_or_create"},
             "Order.objects.update_or_create(a=1)": {"reads orders", "creates orders = update_or_create", "updates orders = update_or_create"},
             "given.save()": {"writes orders = save"}, "given.save(update_fields=['a'])": {"updates orders = save"},
@@ -257,7 +271,11 @@ class TestPython(Base):
             "db.bulk_insert_mappings(Order, [])": {"creates orders = bulk_insert_mappings"},
             "db.execute(insert(Order).values(a=1))": {"creates orders = insert"}, "db.execute(update(Order).values(a=1))": {"updates orders = update"},
             "db.execute(delete(Order))": {"deletes orders = delete"}, "db.query(Order).delete()": {"deletes orders = delete"},
-            "db.query(Order).filter(Order.id == 1).update({})": {"updates orders = update"}, "db.execute(select(Order))": {"reads orders"},
+            "db.query(Order).filter(Order.id == 1).update({})": {"updates orders = update"},
+            "db.execute(update(Order).where(Order.id == 1).values(deleted_at=func.now()))": {"updates orders = update deleted_at"},
+            "db.execute(update(Order).values({'is_deleted': False}))": {"updates orders = update is_deleted = False"},
+            "db.query(Order).update({'deleted_at': None})": {"updates orders = update deleted_at = None"}, "db.query(Order).update({Order.deleted_at: when()})": {
+                "updates orders = update deleted_at"}, "db.execute(select(Order))": {"reads orders"},
             "db.execute(pg_insert(Order).values(a=1).on_conflict_do_update(set_={}))": {
                 "creates orders = on_conflict_do_update", "updates orders = on_conflict_do_update"},
             "db.execute(pg_insert(Order).values(a=1).on_conflict_do_nothing())": {"creates orders = insert"},
@@ -281,6 +299,9 @@ class TestTypeScript(Base):
             "this.orders.delete(1)": {"deletes orders = delete"}, "this.orders.remove(x)": {"deletes orders = remove"},
             "this.orders.softDelete(1)": {"updates orders = soft delete"}, "this.orders.restore(1)": {"updates orders = restore"},
             "this.orders.createQueryBuilder().insert().values(x).orUpdate(['a']).execute()": {"creates orders = insert", "updates orders = orUpdate"},
+            "this.orders.update(1, { deletedAt: new Date() })": {"updates orders = update deletedAt"},
+            "this.orders.update(1, { n: 1, deletedAt: null })": {"updates orders = update deletedAt = null"},
+            "this.orders.createQueryBuilder().update().set({ isDeleted: true }).execute()": {"updates orders = update isDeleted"},
             "this.orders.createQueryBuilder().softDelete().where('a = 1').execute()": {"updates orders = soft delete"},
         }.items():
             with self.subTest(code):
@@ -309,6 +330,12 @@ model Tag { id Int @id
         for code, wanted in {
             "db.user.create({ data: { id: 1 } })": {"creates User = create"}, "db.user.updateMany({ data: { id: 1 } })": {"updates User = updateMany"},
             "db.user.deleteMany({})": {"deletes User = deleteMany"},
+            "db.user.update({ where: { id: 1 }, data: { deletedAt: new Date() } })": {"updates User = update deletedAt"},
+            "db.user.update({ where: { id: 1 }, data: { deletedAt: null } })": {"updates User = update deletedAt = null"},
+            "db.user.update({ where: { id: 1 }, data: { deletedAt: undefined } })": {"updates User = update"},
+            "db.user.updateMany({ data: { isDeleted: x } })": {"updates User = updateMany isDeleted = ?"},
+            "db.user.update({ data: { posts: { update: { where: { id: 1 }, data: { deletedAt: new Date() } } } } })": {
+                "updates User = update", "updates Post = update deletedAt"},
             "db.user.upsert({ where: { id: 1 }, create: {}, update: { id: 2 } })": {"reads User", "creates User = upsert", "updates User = upsert"},
             "db.user.upsert({ where: { id: 1 }, create: {}, update: {} })": {"reads User", "creates User = upsert"},
             "db.user.upsert({ where: { id: 1 }, create: {}, update: { ...more } })": {"reads User", "creates User = upsert", "updates User = upsert"},
@@ -341,6 +368,18 @@ class TestOpenPlaces(unittest.TestCase):
 
         said = tomllib.loads((Path(__file__).resolve().parents[1] / "packs" / "relations.toml").read_text(encoding="utf-8"))
         self.assertEqual({name for name, one in said.items() if isinstance(one, dict) and one.get("under") == WRITE} | {WRITE}, set(WRITES))
+
+    def test_what_is_no_common_change(self) -> None:
+        from kagkit.domain.table_access import MARKS, RESTORES, UNKNOWN_VALUE, apart
+
+        for said, wanted in {
+            "soft delete": MARKS, "UPDATE deleted_at": MARKS, "update deletedAt": MARKS, "updateMany isDeleted": MARKS, "UPDATE del_yn": MARKS,
+            "restore": RESTORES, "recover": RESTORES, "UPDATE deleted_at = NULL": RESTORES, "update isDeleted = false": RESTORES, "UPDATE del_yn = N": RESTORES,
+            "UPDATE deleted_at = ?": UNKNOWN_VALUE, "save deleted_at = ?": UNKNOWN_VALUE,
+            "": "", "UPDATE": "", "update": "", "save": "", "ON CONFLICT DO UPDATE": "", "UPDATE deleted_by": "", "delete": "",
+        }.items():
+            with self.subTest(said):
+                self.assertEqual(apart(said), wanted)
 
     def test_an_open_place_says_only_whether_it_reads_or_changes(self) -> None:
         from kagkit.domain.db_schema import TableName

@@ -6,7 +6,8 @@ the code, so `join` links a name only through a binding of the source to a datab
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+import re
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from kagkit.domain.db_schema import TableKey, TableName
@@ -16,6 +17,9 @@ READ, WRITE = "reads", "writes"  # `writes`: the code does not say which of the 
 CREATE, UPDATE, DELETE = "creates", "updates", "deletes"
 WRITES = frozenset({CREATE, UPDATE, DELETE, WRITE})
 SOFT_DELETE = "soft delete"  # the framework marks the row as deleted: it stays in the table
+# What a change of a row can be apart from a common change. Each has a list of its own in an answer.
+MARKS, RESTORES, UNKNOWN_VALUE = "marks as deleted", "restores", "value not in the code"
+CALL = "()"  # a value that a call gives: `now()`
 EITHER = "reads or writes"  # a gap only: the code does not say which of the two
 DEFAULT_BASE = "db:default"
 
@@ -120,6 +124,37 @@ class AccessGap:
     base: str = ""
     candidates: tuple[tuple[str, ...], ...] = ()  # (group, schema) or (group, schema, table)
     waits: int = 1
+
+
+_MOMENT = r"(?:is_?)?(?:soft_?)?deleted_?(?:at|on|date|time)|(?:delete|del)_?at|date_?deleted"
+_KEEPS_THE_DELETION = re.compile(rf"{_MOMENT}|(?:is_?)?(?:soft_?)?deleted(?:_?(?:flag|yn))?|(?:delete|del)_?(?:yn|flag)", re.IGNORECASE)
+_CLEARED = frozenset("null none false 0 n no f".split())
+
+
+def mark(values: Iterable[tuple[str, str | None]]) -> str:
+    """What an update says of the column that keeps the deletion of a row: ` deleted_at`, ` deleted_at = NULL`, ` deleted_at = ?`.
+
+    The value is the text of a literal, CALL, or None when the code does not say it here. Without such a column: empty.
+    """
+    for column, value in values:
+        if _KEEPS_THE_DELETION.fullmatch(column):
+            if value is None or value == CALL and not re.fullmatch(_MOMENT, column, re.IGNORECASE):
+                return f" {column} = ?"
+            return f" {column} = {value}" if value.lower() in _CLEARED else f" {column}"
+    return ""
+
+
+def apart(said: str) -> str:
+    """MARKS, RESTORES or UNKNOWN_VALUE, by the word that stands with a change; empty for a common change."""
+    if said == SOFT_DELETE:
+        return MARKS
+    if said in ("restore", "recover"):
+        return RESTORES
+    _, _, rest = said.partition(" ")
+    column, given, value = rest.partition(" = ")
+    if not _KEEPS_THE_DELETION.fullmatch(column):
+        return ""
+    return MARKS if not given else UNKNOWN_VALUE if value == "?" else RESTORES
 
 
 UNKNOWN = "모름"

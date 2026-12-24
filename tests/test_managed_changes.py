@@ -13,7 +13,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.domain.table_access import READ, UPDATE, WRITE  # noqa: E402
+from kagkit.domain.table_access import MARKS, READ, RESTORES, UNKNOWN_VALUE, UPDATE, WRITE, apart  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 
 JPA = "package shop;\nimport jakarta.persistence.*;\n"
@@ -138,6 +138,26 @@ class TestManagedChanges(unittest.TestCase):
             with self.subTest(body):
                 self.assertEqual(self.run_in(body), wanted)
         self.assertEqual(self.run_in("repo.findAll().forEach(Item::raise);", "@Transactional(readOnly = true)"), (READS, []))
+
+    def test_a_change_that_marks_or_restores(self) -> None:
+        from kagkit.adapters.table_access.java import JavaTableReader
+
+        item = ITEM.replace("  int getN()", """  java.time.Instant deletedAt;
+  void setDeletedAt(java.time.Instant at) { this.deletedAt = at; }
+  void hide() { n = 0; this.deletedAt = java.time.Instant.now(); }
+  void hideToo() { setDeletedAt(java.time.Instant.now()); }
+  void back() { deletedAt = null; }
+  void turn(boolean on) { if (on) { deletedAt = java.time.Instant.now(); } else { deletedAt = null; } }
+  int getN()""")
+        self.assertNotEqual(item, ITEM)
+        for change, wanted in (("i.setN(5)", ""), ("i.hide()", MARKS), ("i.hideToo()", MARKS), ("i.setDeletedAt(java.time.Instant.now())", MARKS),
+                               ("i.deletedAt = java.time.Instant.now()", MARKS), ("i.back()", RESTORES), ("i.setDeletedAt(null)", RESTORES),
+                               ("i.deletedAt = null", RESTORES), ("i.setDeletedAt(at)", UNKNOWN_VALUE), ("i.turn(true)", UNKNOWN_VALUE)):
+            with self.subTest(change):
+                code = ("package shop;\nimport org.springframework.transaction.annotation.*;\nimport java.time.Instant;\nclass Desk {\n  Items repo;\n"
+                        f"  @Transactional public void run(Long id, Instant at) {{ Item i = repo.findById(id).get(); {change}; }}\n}}\n")
+                use = JavaTableReader().read({"Item.java": item, "Items.java": REPO, "Desk.java": code})
+                self.assertEqual([apart(a.said) for a in use.accesses if a.rel == UPDATE], [wanted])
 
     def test_a_save_leaves_no_doubt(self) -> None:
         self.assertEqual(self.run_in("Item i = repo.findById(id).get(); i.setN(5); repo.save(i);", mark=""), ({(READ, "item"), (WRITE, "item")}, []))
