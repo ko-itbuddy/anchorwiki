@@ -34,6 +34,7 @@ from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
+from kagkit.domain.steps import count, step  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._filters import add_filter_options, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
 from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
@@ -60,6 +61,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     args = parser.parse_args(argv)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
+        count("question", len(args.question))
 
     if args.validate_file:
         fp = Path(args.validate_file)
@@ -180,9 +182,10 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
             _, errors = refresh_stamp(ctx.fs, ctx.codec, ctx.clock, make_vcs_by_kind(), **what, mode=raw_mode, ttl_seconds=int(cfg["sync"]["ttl_seconds"]))
             view = None
             if not errors:
-                view, errors = open_view(
-                    ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir), **what, stores=stores,
-                    cache=view_cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
+                with step("read"):
+                    view, errors = open_view(
+                        ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir), **what, stores=stores,
+                        cache=view_cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
             if view is None:
                 print("\n".join(f"FAIL answer {e}" for e in errors), file=sys.stderr)
                 return 1

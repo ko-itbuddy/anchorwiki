@@ -27,6 +27,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.steps import in_step, step
 from kagkit.domain.told import span, told
 from kagkit.ports.protocols import (
     Clock,
@@ -76,6 +77,7 @@ def _filter_lines(done: Filtered, listing: bool) -> list[str]:
     return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
 
 
+@in_step("answer")
 def produce_answer(
     *,
     fs: WorkspaceFS,
@@ -110,25 +112,28 @@ def produce_answer(
     originals: OpenOriginals | None = None,
 ) -> AnswerOutcome:
     """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
-    fetched, fetch_errors = refresh_stamp(
-        fs, codec, clock, vcs_by_kind,
-        kb_dir=kb_dir, dump_dir=dump_dir, mode=sync_mode, ttl_seconds=ttl_seconds,
-    )
+    with step("check"):
+        fetched, fetch_errors = refresh_stamp(
+            fs, codec, clock, vcs_by_kind,
+            kb_dir=kb_dir, dump_dir=dump_dir, mode=sync_mode, ttl_seconds=ttl_seconds,
+        )
     if fetch_errors:
         return AnswerOutcome(False, 1, errors=tuple(fetch_errors))
-    view, view_errors = open_view(
-        fs, codec, clock, pack, vcs_by_kind, evidence_adapters,
-        kb_dir=kb_dir, dump_dir=dump_dir, latest_sources=latest_sources, history=history,
-        include_refuted=include_refuted, peers=peers,
-        stores=stores, cache=view_cache,
-    )
+    with step("read"):
+        view, view_errors = open_view(
+            fs, codec, clock, pack, vcs_by_kind, evidence_adapters,
+            kb_dir=kb_dir, dump_dir=dump_dir, latest_sources=latest_sources, history=history,
+            include_refuted=include_refuted, peers=peers,
+            stores=stores, cache=view_cache,
+        )
     if view is None:
         return AnswerOutcome(False, 1, errors=tuple(view_errors))
-    result = query_view(
-        fs, codec, clock, pack, evidence_adapters, view,
-        kb_dir=kb_dir, dump_dir=dump_dir, include_stale=include_stale,
-        question=question, plan=plan, use_alignment=use_alignment, cache=cache, where=where, page=page, grouper=grouper,
-    )
+    with step("search"):
+        result = query_view(
+            fs, codec, clock, pack, evidence_adapters, view,
+            kb_dir=kb_dir, dump_dir=dump_dir, include_stale=include_stale,
+            question=question, plan=plan, use_alignment=use_alignment, cache=cache, where=where, page=page, grouper=grouper,
+        )
     qres = result.outcome
     if not qres.ok:
         return AnswerOutcome(False, qres.exit_code, errors=tuple(qres.errors))

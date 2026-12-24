@@ -21,6 +21,7 @@ from kagkit.application.links_uc import ONLY_THERE, links_for  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, query_view, refresh_stamp  # noqa: E402
+from kagkit.domain.steps import count, step  # noqa: E402
 from kagkit.domain.alignment import content_words  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.links import render_links  # noqa: E402
@@ -54,6 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
+        count("question", len(args.question))
 
     try:
         ctx = load_kb_context(args.kb)
@@ -101,21 +103,23 @@ def main(argv: list[str] | None = None) -> int:
     adapters = make_evidence_adapters(ctx.kb_dir)
     vcs_by_kind = make_vcs_by_kind()
     mode = "auto_before_io" if sync_arg == "auto" else sync_arg
-    _, errors = refresh_stamp(
-        ctx.fs, ctx.codec, ctx.clock, vcs_by_kind,
-        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), mode=mode, ttl_seconds=1800,
-    )
+    with step("check"):
+        _, errors = refresh_stamp(
+            ctx.fs, ctx.codec, ctx.clock, vcs_by_kind,
+            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), mode=mode, ttl_seconds=1800,
+        )
     if errors:
         for err in errors:
             print(f"FAIL query sync {err}", file=sys.stderr)
         return 1
     with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
         stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
-        view, errors = open_view(
-            ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
-            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=view_cache,
-            latest_sources=ctx.snapshotted, history=make_history(), include_refuted=include_refuted, peers=ctx.peers,
-        )
+        with step("read"):
+            view, errors = open_view(
+                ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
+                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=view_cache,
+                latest_sources=ctx.snapshotted, history=make_history(), include_refuted=include_refuted, peers=ctx.peers,
+            )
         if view is None:
             for err in errors:
                 print(f"FAIL query {err}", file=sys.stderr)
@@ -127,11 +131,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"FAIL query {exc}", file=sys.stderr)
                 return 2
             return 0
-        res = query_view(
-            ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
-            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
-            question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True, where=where, page=page, grouper=ctx.cfg.grouper,
-        ).outcome
+        with step("search"):
+            res = query_view(
+                ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
+                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
+                question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache, with_dates=True, where=where, page=page, grouper=ctx.cfg.grouper,
+            ).outcome
     if not res.ok:
         for err in res.errors:
             print(f"FAIL query {err}", file=sys.stderr)

@@ -41,6 +41,7 @@ from kagkit.domain.row_time import times_of
 from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
 from kagkit.domain.source_date import in_future
 from kagkit.domain.row_hash import checked_by_person, cited_subject, parse_row_key, row_key_for_row
+from kagkit.domain.steps import count, step
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
     Clock,
@@ -268,6 +269,8 @@ def open_view(
     # One read gives the rows and their fingerprint, and the states are taken before and after
     # the check: a file edited meanwhile must not pass for the state that was checked.
     dump = codec.load(dump_dir)
+    count("items", len(dump.rows.table("node")))
+    count("passages", len(dump.rows.table("chunk")))
     fingerprint = compute_fingerprint(pack.raw_fingerprint, dump.fingerprint)
     sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(dump.rows.table("source"))}
     # Links are looked at when an answer shows them: a teammate without the other KB gets the same view.
@@ -290,20 +293,23 @@ def open_view(
         proven = read_note(cache.last(), rules)
     known = {(str(n), str(a)): state for n, a, state in before}
     stored = without_links(peers.readable(dump.rows) if peers else dump.rows)
-    view, errors = build_view(
-        fs, stored, clock, pack, vcs_by_kind, evidence_adapters,
-        kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
-        proven=proven, states=known,
-    )
+    with step("evidence"):
+        view, errors = build_view(
+            fs, stored, clock, pack, vcs_by_kind, evidence_adapters,
+            kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
+            proven=proven, states=known,
+        )
     if errors:
         return None, errors
     full = current = stores("full")
     known_times = node_times(dump.rows, dump.times) if "row_time" in codec.tables else None
     times = filter_times(known_times, clock.now()) if known_times else {}
-    full.rebuild(view.rows, pack, fingerprint, times=times)
+    with step("index"):
+        full.rebuild(view.rows, pack, fingerprint, times=times)
     if view.stale:
         current = stores("current")
-        current.rebuild(without_stale(view), pack, fingerprint, times=times)
+        with step("index"):
+            current.rebuild(without_stale(view), pack, fingerprint, times=times)
     changed_at = {k: str(line["updated_at"] or "") for k, line in _grouping_times(dump, pack).items()} if known_times else {}
     groups = stored_groups(dump.rows, view.rows, pack, changed_at)
     unsure = any(e["status"] == DriftStatus.UNCHECKED.value for entries in view.stale.values() for e in entries)
