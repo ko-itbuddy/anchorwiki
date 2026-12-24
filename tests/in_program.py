@@ -37,7 +37,7 @@ CONTAINERS = (
 )
 GIVEN_ONCE = {"kagkit.domain.markdown._reader"}  # set when the adapters are imported, the same for every command
 VALUES = {"kagkit.domain.steps._listening": None}
-THREAD_LOCALS = ("kagkit.adapters.state_lock._HELD",)
+THREAD_LOCALS = ("kagkit.adapters.codec.units._OPEN", "kagkit.adapters.state_lock._HELD")
 # A command runs in a context of its own, so every `ContextVar` has its first value.
 CONTEXT_VARS = ("kagkit.adapters.vcs.git_facts._FACTS",)
 
