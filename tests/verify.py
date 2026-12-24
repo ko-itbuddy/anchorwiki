@@ -20,7 +20,8 @@ The last job of ci.yml adds up what all parts ran: every test, and none of them 
 `--read-times LOG...` writes test-seconds.json anew from the logs of such a run (`gh run view ID --log`).
 
 Exit codes: 0 all passed, 1 something failed, 2 it could not run. It does not start inside itself.
-On Windows `COMMIT --record DIR` runs all tests and checks in the checkout itself, which has to be that commit without a change.
+On Windows `COMMIT --record DIR` runs all tests and checks in the checkout itself, which has to be that commit without a change;
+`--files` runs in a clone there, too.
 """
 from __future__ import annotations
 
@@ -57,6 +58,7 @@ LIMIT = 1800  # seconds for one job, so that a hanging one ends too
 MARKER = "anchorwiki-verify.json"  # in the folder of a run: which folder, and the process it belongs to
 KEPT = 200_000  # bytes of a failed log, from its end
 RUNS = "ANCHORWIKI_SCRIPT_RUNS"  # set for all that a script of ours starts, see docs/maintainers/scripts.md
+ENDINGS = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]  # Windows has no SIGHUP
 CHOSEN_JOBS = 3  # chosen tests run while others work on the same computer
 
 _LIST = """
@@ -96,8 +98,8 @@ def remove(folder: Path) -> None:
             continue
         shutil.rmtree(entry, ignore_errors=True)
         if entry.exists():  # a test took the rights from a folder and was ended before it gave them back
-            for place, folders, _ in os.walk(entry):
-                for name in folders:
+            for place, folders, files in os.walk(entry):
+                for name in folders + (files if os.name == "nt" else []):  # git writes its objects read-only, and Windows deletes no such file
                     if not os.path.islink(os.path.join(place, name)):
                         os.chmod(os.path.join(place, name), 0o700)
             shutil.rmtree(entry, ignore_errors=True)
@@ -113,7 +115,8 @@ def clear_left_behind(place: Path) -> list[Path]:
         folder = marker.parent
         try:
             said = json.loads(marker.read_text(encoding="utf-8"))
-            ours = (not folder.is_symlink() and not marker.is_symlink() and folder.stat().st_uid == os.getuid()
+            mine = os.name == "nt" or folder.stat().st_uid == os.getuid()  # Windows has a temporary folder for each user
+            ours = (not folder.is_symlink() and not marker.is_symlink() and mine
                     and said["folder"] == str(folder.resolve()) and not _runs(int(said["process"])))
         except (OSError, ValueError, KeyError, TypeError, OverflowError):
             continue
@@ -124,6 +127,9 @@ def clear_left_behind(place: Path) -> list[Path]:
 
 
 def _runs(process: int) -> bool:
+    if os.name == "nt":  # os.kill would end it there
+        said = subprocess.run(["tasklist", "/NH", "/FO", "CSV", "/FI", f"PID eq {process}"], capture_output=True, check=False)
+        return bool(said.returncode) or f'"{process}"'.encode() in said.stdout
     try:
         os.kill(process, 0)
     except ProcessLookupError:
@@ -227,6 +233,10 @@ def deal(jobs: list[tuple[float, str, list[str]]], total: int) -> list[list[tupl
         parts[lightest].append((file, tests))
         loads[lightest] += took
     return parts
+
+
+def python_of(clone: Path) -> str:
+    return str(clone / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python"))
 
 
 def command_for(python: str, file: str, chosen: list[str]) -> list[str]:
@@ -428,7 +438,9 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     temporary.mkdir()
     settings.write_text("[user]\n\tuseConfigOnly = true\n", encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "VIRTUAL_ENV")}
-    env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(settings), "PYTHONUTF8": "1", "UV_PYTHON": "3.11"}
+    env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(settings), "UV_PYTHON": "3.11"}
+    if os.name != "nt":  # there the tests meet the code page that users have
+        env["PYTHONUTF8"] = "1"
     env |= dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))
     env |= git_itself(work / "git-itself", env)
     # Each test process makes settings and a cache of its own (tests/__init__.py). What stands in these two
@@ -463,19 +475,18 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     commands = [] if chosen else ci_checks((checks / ".github/actions/verify/action.yml").read_text(encoding="utf-8"))
     if not chosen and not commands or with_tests and not files:
         raise CannotRun("the commit holds no tests or no checks")
-    python = str(Path(".venv/bin/python"))
-    names = json.loads(_ask([python, "-c", _LIST, *files], tests, env).splitlines()[-1]) if with_tests else {}
+    names = json.loads(_ask([python_of(tests), "-c", _LIST, *files], tests, env).splitlines()[-1]) if with_tests else {}
     seconds = weights(tests / "tests", files)
 
     def test_job(number: int, file: str, chosen: list[str]) -> tuple[str, int, Path]:
         log = logs / f"{number:03}-{file}.log"
-        return file, processes.run(command_for(python, file, chosen), tests, env, log), log
+        return file, processes.run(command_for(python_of(tests), file, chosen), tests, env, log), log
 
     def all_checks() -> list[tuple[str, int, Path]]:
         done = []
         for number, command in enumerate(commands):
             log = logs / f"check-{number:02}.log"
-            done.append((command, processes.run([python, *command.split()], checks, env_of_checks, log), log))
+            done.append((command, processes.run([python_of(checks), *command.split()], checks, env_of_checks, log), log))
         return done
 
     with ThreadPoolExecutor(jobs + bool(commands)) as pool:
@@ -540,7 +551,8 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
 def default_jobs() -> int:
     cores = os.cpu_count() or 2
     jobs = max(1, min(6, cores // 2))
-    return max(1, jobs // 2) if os.getloadavg()[0] > 2 * cores else jobs
+    busy = hasattr(os, "getloadavg") and os.getloadavg()[0] > 2 * cores  # Windows does not say
+    return max(1, jobs // 2) if busy else jobs
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -574,9 +586,9 @@ def main(argv: list[str] | None = None) -> int:
         except CannotRun as why:
             print(f"FAILED could not run: {why}", file=sys.stderr)
             return 2
-    if os.name == "nt":
+    if os.name == "nt" and not args.files:
         if not args.record:
-            print("on Windows a whole run needs COMMIT and --record DIR, or --part as in ci.yml", file=sys.stderr)
+            print("on Windows a whole run needs COMMIT and --record DIR; --files runs chosen tests, --part a part as in ci.yml", file=sys.stderr)
             return 2
         try:
             with tempfile.TemporaryDirectory(prefix="anchorwiki-whole-", ignore_cleanup_errors=True) as folder:
@@ -585,8 +597,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAILED could not run: {why}", file=sys.stderr)
             return 2
     jobs = args.jobs or (min(CHOSEN_JOBS, default_jobs()) if args.files else default_jobs())
-    os.nice(5)
-    for ending in (signal.SIGTERM, signal.SIGHUP):
+    if hasattr(os, "nice"):
+        os.nice(5)
+    for ending in ENDINGS:
         signal.signal(ending, signal.default_int_handler)
     clear_left_behind(Path(tempfile.gettempdir()))
     work = new_folder()

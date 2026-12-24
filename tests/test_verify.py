@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+import venv
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
@@ -161,7 +162,6 @@ class TestVerify(unittest.TestCase):
                     verify.private_words(file, ROOT)
                 self.assertNotIn("quillfeather", str(told.exception))
 
-    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_a_job_ends_at_its_limit_and_when_all_is_stopped(self) -> None:
         sleep = [sys.executable, "-c", "import time; time.sleep(60)"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -176,14 +176,13 @@ class TestVerify(unittest.TestCase):
                     while not processes._running:
                         time.sleep(0.01)
                     processes.stop()
-                    self.assertEqual(job.result(10), -9)
+                    self.assertEqual(job.result(10), 1 if os.name == "nt" else -9)
                 self.assertEqual(processes.run(sleep, place, dict(os.environ), log), 130)
                 self.assertIsNone(other.poll())
             finally:
                 other.kill()
                 other.wait()
 
-    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_only_a_folder_that_names_itself_and_a_process_that_is_gone_is_cleared(self) -> None:
         gone = subprocess.Popen([sys.executable, "-c", ""])
         gone.wait()
@@ -200,9 +199,11 @@ class TestVerify(unittest.TestCase):
                 return made
 
             left = folder("left", gone.pid)
-            (left / "tests" / "closed").chmod(0)
+            closed = left / "tests" / "closed"
+            (closed / "file" if os.name == "nt" else closed).chmod(0)  # what keeps rmtree from removing it
             stay = [folder("runs", os.getpid()), folder("unmarked", None), folder("copied", gone.pid, "left"), folder("odd", "?")]
-            (place / "link").symlink_to(stay[2])
+            if os.name != "nt":  # there a link needs a right that few users have
+                (place / "link").symlink_to(stay[2])
             self.assertEqual(verify.clear_left_behind(place), [left])
             self.assertFalse(left.exists())
             for one in stay:
@@ -230,6 +231,9 @@ class TestVerify(unittest.TestCase):
         def ask(command: list[str], cwd: Path, env: dict[str, str]) -> str:
             if command[0] != "uv":
                 return real(command, cwd, env)
+            if os.name == "nt":
+                venv.create(cwd / ".venv")
+                return ""
             (cwd / ".venv" / "bin").mkdir(parents=True)
             (cwd / ".venv" / "bin" / "python").symlink_to(sys.executable)
             return ""
@@ -240,14 +244,14 @@ class TestVerify(unittest.TestCase):
             self.assertEqual(list(place.iterdir()), [])  # clones, environment and the folder that the test left
             return code, said.getvalue()
 
-        for ending in (signal.SIGTERM, signal.SIGHUP):
+        for ending in verify.ENDINGS:
             self.addCleanup(signal.signal, ending, signal.getsignal(ending))
-        for change in (mock.patch.object(verify, "ROOT", repo), mock.patch.object(verify, "_ask", ask), mock.patch.object(verify.os, "nice"),
+        for change in (mock.patch.object(verify, "ROOT", repo), mock.patch.object(verify, "_ask", ask), mock.patch.object(verify.os, "nice", create=True),
                        mock.patch.object(tempfile, "tempdir", str(place)), mock.patch.dict(os.environ, KAG_CACHE_DIR=str(cache))):
             self.enterContext(change)
         return repo, cache, commit, run
 
-    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    @unittest.skipIf(os.name == "nt", "a whole run on Windows is in the checkout itself")
     def test_a_record_says_that_the_last_whole_run_of_a_commit_passed(self) -> None:
         repo, cache, commit, run = self.small_repository()
         records = cache.parent / "records"
@@ -266,7 +270,6 @@ class TestVerify(unittest.TestCase):
             with self.subTest(wrong=wrong), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 verify.main(wrong)
 
-    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_the_run_in_the_checkout_itself_is_for_that_commit_alone_and_records_a_green_one(self) -> None:
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         root, records = top / "root", top / "records"
@@ -291,6 +294,7 @@ class TestVerify(unittest.TestCase):
         subprocess.run([*git, "commit", "-qam", "a check that fails"], check=True)
         self.assertEqual((whole(), list(records.rglob("*.json"))), (1, []))
 
+    @unittest.skipIf(os.name == "nt", "a whole run on Windows is in the checkout itself")
     def test_two_failed_runs_leave_no_more_than_one(self) -> None:
         """Whole runs of a small repository: nothing but the logs of the last failure stays."""
         _, cache, commit, run = self.small_repository()
@@ -316,7 +320,6 @@ class TestVerify(unittest.TestCase):
         self.assertIn("test_small.py: 1 known, 2 ran", said)
         self.assertEqual(len(list(cache.rglob("*test_small.py.log"))), 1)
 
-    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_chosen_files_of_the_work_folder_or_of_a_commit(self) -> None:
         repo, cache, commit, run = self.small_repository()
         test = "import unittest\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        import helper\n"
@@ -343,7 +346,7 @@ class TestVerify(unittest.TestCase):
             self.assertEqual(run("HEAD", "--files", "test_new")[0], 2)
         self.assertIn("no such test file: test_new.py", told.getvalue())
 
-    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    @unittest.skipIf(os.name == "nt", "a whole run on Windows is in the checkout itself")
     def test_a_test_that_writes_into_the_users_settings_fails_the_run(self) -> None:
         """Tests once left 542 accepted folders in the list of the person who ran them."""
         _, _, commit, run = self.small_repository()
@@ -354,7 +357,6 @@ class TestVerify(unittest.TestCase):
                 code, said = run()
                 self.assertEqual((code, "tests=1/1" in said, "list.txt: b'a line'" in said), (1, True, True), said)
 
-    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
     def test_it_does_not_start_inside_itself(self) -> None:
         """A script of ours once started itself until the computer had 5,000 processes."""
         repo, _, commit, run = self.small_repository()
@@ -369,7 +371,7 @@ class TestVerify(unittest.TestCase):
                 self.assertEqual(run(*more), (2, ""))
             self.assertIn("running already", told.getvalue())
 
-    @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    @unittest.skipIf(os.name == "nt", "a whole run on Windows is in the checkout itself")
     def test_an_unknown_commit_ends_with_2(self) -> None:
         done = subprocess.run([sys.executable, str(ROOT / "tests/verify.py"), "no-such-commit"], capture_output=True, text=True)
         self.assertEqual(done.returncode, 2, done.stderr)
