@@ -1,5 +1,19 @@
 # 변경 기록 (Changelog)
 
+## 0.5.0
+
+[English](#050-in-english)
+
+### 새로워진 점
+
+- **넓은 질문:** 여러 파일에 걸친 일을 물으면 AI가 SQL과 함수 묶음으로 함께 찾아, 관련 파일을 더 많이 더 빨리 보여 줍니다([#210](https://github.com/ko-itbuddy/anchorwiki/issues/210)).
+
+### 0.5.0 in English
+
+#### New
+
+- **Wide questions:** when you ask about something spread over many files, the AI searches with SQL and with groups of functions together, and shows more of the files that matter, sooner ([#210](https://github.com/ko-itbuddy/anchorwiki/issues/210)).
+
 ## 0.4.2
 
 [English](#042-in-english)
