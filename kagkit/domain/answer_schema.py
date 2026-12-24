@@ -672,6 +672,17 @@ def facts_in_tables(packet: AnswerPacket) -> list[CitedFact]:
     return [f for f in packet.facts if f.id in packet.found or f.is_open or f.node_type == "chunk"]
 
 
+def not_covered(packet: AnswerPacket) -> tuple[str, ...] | None:
+    """None: the question found rows of its own, or the complete list of the name asked for is there. Otherwise somebody has to
+    look in the originals: only weak rows, a word that is nowhere, or so many rows that none stands out. The words are those of
+    the question that no row holds."""
+    rows = [f for f in packet.facts if not f.is_open]
+    if packet.relations or not packet.question or packet.result not in ("nothing", "weak") and not packet.missing and len(rows) <= ROWS:
+        return None
+    held = {word for f in rows for word in f.holds}
+    return tuple(dict.fromkeys((*packet.missing, *(w for f in rows for w in f.lacks if w not in held))))
+
+
 def shown_in_text(packet: AnswerPacket) -> set[str]:
     """`chunk:<id>` or `node:<id>` of all that the text of this answer names as a row of its own."""
     facts = (*facts_in_tables(packet), *packet.leads)

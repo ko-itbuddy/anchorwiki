@@ -1,6 +1,6 @@
 ---
 name: kb-part-reader
-description: Reads one file of passages for the skill ask and gives back their marks. Runs no command.
+description: Reads one part, for the skill ask.
 may_write: false
 may_run: false
 model_tier: fast

@@ -7,7 +7,7 @@ import json
 import sys
 import tempfile
 import unicodedata
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,15 +18,18 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("answer")  # before an import that such a Python cannot do
 
-from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.fs import LocalFS, is_here  # noqa: E402
 from kagkit.adapters.program import program_line  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
 from kagkit.application.answer_uc import produce_answer  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.part_files_uc import remove_old_parts  # noqa: E402
+from kagkit.application.places_uc import MOST_LINES, look_up  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
+from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
+    not_covered,
     render_answer_markdown,
     validate_ai_response_against_packet,
     validate_ai_response_markdown,
@@ -35,10 +38,48 @@ from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from kagkit.domain.told import one_line, quotation, told  # noqa: E402
 from scripts._filters import add_filter_options, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
 from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of  # noqa: E402
+
+LOOK = "원본을 찾아봐야 함 (look in the originals):"
+
+
+def _folders(ctx: KBContext) -> dict[str, Path]:
+    """Where the originals lie on this computer, for somebody who looks there."""
+    rows = own_sources(ctx.codec.read_table(str(ctx.dump_dir), "source"))
+    places = {str(r["name"]): (ctx.kb_dir / str(r["location"])).resolve() for r in rows if not str(r["location"]).startswith(("http://", "https://"))}
+    return {name: place for name, place in places.items() if is_here(place)}
+
+
+def _look_there(words: tuple[str, ...], folders: dict[str, Path]) -> str:
+    lacking = f"어느 행에도 없는 낱말: {', '.join(words)}" if words else "질문에 꼭 맞는 행이 없음"
+    return f"{LOOK} {lacking}. 원본 폴더: {', '.join(f'{name}={place}' for name, place in folders.items())}"
+
+
+def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int:
+    folders = _folders(ctx)
+    sources = {str(r["name"]): resolve_source(r, str(ctx.kb_dir), ctx.fs) for r in own_sources(ctx.codec.read_table(str(ctx.dump_dir), "source"))}
+
+    def in_folder(name: str, path: str) -> str | None:
+        file = folders[name] / path if name in folders else None
+        return file.read_text(encoding="utf-8", errors="replace") if file is not None and file.is_file() else None
+
+    found, dropped = look_up(places, sources, make_vcs_by_kind(), in_folder)
+    if as_json:
+        print(json.dumps({"places": [asdict(f) | {"text": told(f.text), "badge": f"heuristic:{badge}", "found_by": "model"} for f in found],
+                          "dropped": [{"place": told(d.place), "why": d.why} for d in dropped]}, ensure_ascii=False, indent=2))
+        return 0 if found else 1
+    print(f"원본에서 찾은 곳 {len(found) + len(dropped)}개 중 {len(found)}개. AI가 찾았고 아무도 검토하지 않았습니다. 위키에 적힌 사실이 아닙니다.")
+    for f in found:
+        moved = " (이 컴퓨터의 폴더에서는 다른 줄에 있음)" if f.moved else ""
+        print(f"\n- `[heuristic:{badge}]` `{one_line(f.source)}` `{one_line(f.path)}:{f.line}-{f.end}` (`{f.version}`){moved}:")
+        print("\n".join(quotation(f.text, MOST_LINES, "  ")))
+    if dropped:
+        print(f"\n뺀 곳 {len(dropped)}개 (left out):")
+        print("\n".join(f"- `{one_line(d.place)}`: {d.why}" for d in dropped))
+    return 0 if found else 1
 
 
 @closes_snapshots("answer")
@@ -57,6 +98,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
     parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
     parser.add_argument("--all-rows", action="store_true", help="Every row and relation that was found, also those that fit less (Markdown; JSON always holds them)")
+    parser.add_argument("--place", action="append", metavar="SOURCE:PATH:LINE-LINE", help="Print these lines of an original as answers read it; once for each place that somebody found by looking there")
     add_part_options(parser)
     add_filter_options(parser)
     args = parser.parse_args(argv)
@@ -139,6 +181,9 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     beside = sys.stderr if as_json else sys.stdout  # JSON stays whole
     if asked or kb.why not in ("", "--kb"):
         print(f"KB: {kb.label}{f' ({kb.why})' if kb.why else ''}", file=beside)
+
+    if args.place:
+        return _places(args.place, ctx, str(cfg["answer"]["unverified_badge"]), as_json)
 
     try:
         check_part_options(args)
@@ -256,6 +301,9 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
                 packet = replace(packet, about=(*packet.about, f"이 질문을 이 컴퓨터의 {kept} 에 남겼습니다 (kb.toml 의 missed)"))
         except OSError as exc:  # a KB folder that cannot be written still answers
             print(f"WARN answer the question was not kept in the missed list: {exc}", file=sys.stderr)
+
+    if not where and page is None and (words := not_covered(packet)) is not None and (folders := _folders(ctx)):
+        packet = replace(packet, about=(*packet.about, _look_there(words, folders)))
 
     if as_json:
         print(json.dumps(packet.to_dict(), ensure_ascii=False, indent=2))

@@ -1,6 +1,6 @@
 ---
 name: kb-part-reader
-description: Reads one file of passages for the skill ask and gives back their marks. Runs no command.
+description: Reads one part, for the skill ask.
 tools: read_file
 model: flash_lite
 ---
