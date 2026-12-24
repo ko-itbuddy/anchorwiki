@@ -12,7 +12,7 @@ From a fork to a draft pull request. The commands are the same on macOS, Linux a
 ## 2. Choose an issue
 
 1. Pick one from the [list of issues](https://github.com/ko-itbuddy/anchorwiki/issues). If what you want is not there, open an issue that says what you want to change and why. A typo needs no issue.
-2. Before you start, comment on the issue that you are taking it, so that two people do not do the same work. A maintainer assigns it to you.
+2. Before you start, comment "I'll take this" on the issue, so that two people do not do the same work. A maintainer assigns it to you and shows it on the [board](https://github.com/users/ko-itbuddy/projects/7). The tasks there bundle related issues; for a first contribution one issue of a task is enough. Ask first when somebody has the task in work.
 3. Look at the milestone of the issue. With `v0.4.0` you work on `release/0.4.0`, and `<version>` below is `0.4.0`. If there is no milestone, wait until a maintainer has set one. The rule is in [Contributing](../i18n/CONTRIBUTING.en.md#work-begins-with-an-issue).
 4. Look up the folders of that work in [Which files to change](areas.md). If you need others too, say so in the issue first.
 

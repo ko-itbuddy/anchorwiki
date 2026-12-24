@@ -24,7 +24,7 @@ The [board](https://github.com/users/ko-itbuddy/projects/7) shows who does what.
 - A **task** is what one person does in one go: an issue with the label `task` whose title begins with `[작업]`. It bundles related issues as sub-issues, or it is an improvement, a rebuild or an experiment that comes from no issue. Only tasks are on the board.
 
 1. **Issue:** [Open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why.
-2. **Task:** From the [issues in no task yet](https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease) take those that change the same place or are tested together, and add them as sub-issues. No more than one person can finish in one version. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.
+2. **Task:** From the [issues in no task yet](https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease) take those that change the same place or are tested together, and add them as sub-issues. No more than one person can finish in one version. Write down which places it changes and which other tasks change the same ones. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.
 3. **Take it:** Before you start, assign yourself, move the card to 하는 중, and comment "I'll take this" with what you do first, which folders you change and the name of your branch. Does it touch the same files as a task in work, talk to that person first. Finish one task before you take the next.
 4. **Branch:** The milestone names the branch: `v0.4.0` is `release/0.4.0`. Make your own branch from its newest commit, and commit with `git commit -s`. Without a milestone, wait until a maintainer has set one.
 5. **Pull request:** Open a draft into the same `release/0.4.0` early, even if it is not finished, with the numbers of the task and its issues. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
@@ -32,6 +32,16 @@ The [board](https://github.com/users/ko-itbuddy/projects/7) shows who does what.
 7. **Finish:** Take the draft mark off and name a reviewer. Somebody else than the writer reviews, and the maintainer who leads the version merges.
 
 Whoever does the task moves its card at once: 할 일 (nobody has it), 하는 중 (assigned and begun), 확인 중 (waits for review), 합침 (merged into `release/X.Y.Z`, not released), 끝 (released; GitHub closes the task when its card comes here). If you cannot go on, say how far it is, take your name off and move the card back to 할 일.
+
+What to do when:
+
+- **Data gets lost or a command hangs:** do not bundle it. Make it a task at once, for the version that comes out first. A security fault is reported [in private](../../SECURITY.md).
+- **Two tasks change the same place:** agree who merges first and write it in both. The other one merges `release/X.Y.Z` afterwards and goes on.
+- **A related issue appears after a task has begun:** it waits for the next task.
+- **The version comes before the task is finished:** merge what is done, and move the open issues to another task.
+- **It turns out not to be worth it:** write what you measured and why, and close it as not planned.
+- **No review for more than two days:** ask once more. Then the maintainer who leads the version may merge after a review by somebody else or by a fresh AI session. A change about data loss or security waits for a person.
+- **No word from a task in work for more than three days:** ask in a comment. The maintainer who leads the version decides, nobody just takes it.
 
 Without the right to change the board, comment "I'll take this" on the issue or task. A maintainer assigns it, moves the card and names your files and the tests to run.
 

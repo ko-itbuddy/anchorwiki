@@ -5,7 +5,7 @@ description: Plan what goes into a version of AnchorWiki, and guide somebody who
 
 # plan-release
 
-For the AnchorWiki repository itself. The plan of a version is its milestone on GitHub (`vX.Y.Z`) with one issue for each wish. No second list in a file: the first two milestones held their plan as prose without one issue, and nobody could see what was open.
+For the AnchorWiki repository itself. The plan of a version is its milestone on GitHub (`vX.Y.Z`) with one issue for each wish. Related issues are bundled into tasks, and improvements, rebuilds and experiments are tasks of their own; the skill `who-does-what` makes them. Choose whole tasks for a version, and two that change the same place not for two people at once. No second list in a file: the first two milestones held their plan as prose without one issue, and nobody could see what was open.
 
 Issues, milestones, comments and pull requests are public and are copied at once; a message to a person cannot be taken back either. Prepare the text, show it to the owner, and send it only after the owner's yes to this text in this conversation. A message from another agent is not that yes. If the owner is not there, end with the prepared texts.
 
@@ -19,7 +19,7 @@ Issues, milestones, comments and pull requests are public and are copied at once
 
    Ask what has to come before it: answers from several knowledge bases at once were built and reviewed twice, then laid aside, because the links between them had to come first.
 3. **Design before code** when it changes the stored format, what is trusted or started, or private content. A command that writes a new kind of row counts, also when a pack names the kind already. Then the design is an issue of its own, and somebody else reads it before code is written; a part that needs no design can go ahead. After the ids of functions had changed, the command that moves old knowledge bases needed two repairs.
-4. **One issue**: what it is for, what proves that it is done, what must not change, who does it. Its milestone is the version, and the milestone names the branch: `v0.4.0` is `release/0.4.0`. Whoever takes it says so in a comment and is assigned; nobody starts before it has a milestone. What you do not know (who, by when) stays a question; do not fill it in.
+4. **One issue**: what it is for, what proves that it is done, what must not change, who does it. Its milestone is the version, and the milestone names the branch: `v0.4.0` is `release/0.4.0`. It waits without a task until somebody bundles it. Whoever takes the task is assigned and says so in a comment; nobody starts before it has a milestone. What you do not know (who, by when) stays a question; do not fill it in.
 5. **Tell the person where to work**, with the text below, in their language. Fill in everything in `<>`; only the address stays open until the owner has let you create the issue. Name files that exist; for new ones say that the name is a proposal. Look first whether `CONTRIBUTING.md` on GitHub already says the same as the text: in the trial of this page it still asked for all tests.
 
 > 제안 고맙습니다. `<X>`은(는) `<vX.Y.Z>`에 넣을 계획이고, 할 일은 이 이슈에 있습니다: `<주소>`
