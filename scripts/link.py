@@ -200,7 +200,6 @@ def _listed_id(name: str) -> str:
         return ""
 
 
-@closes_snapshots("link")
 def _tell_removed(keys: Sequence[str], peer: str) -> None:
     print("\n".join(f"deleted {our_id(key)}; uv run scripts/restore.py {quoted(key)}{in_powershell(key)} brings it back" for key in keys))
     purge = " ".join(quoted(key) for key in keys)
@@ -213,6 +212,7 @@ def _failed(command: str, error: str) -> int:
     return 1
 
 
+@closes_snapshots("link")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Links from an item of this knowledge base to one of another.")
     commands = parser.add_subparsers(dest="command", required=True)
