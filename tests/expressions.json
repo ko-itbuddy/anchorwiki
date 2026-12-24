@@ -56,7 +56,7 @@
  "kagkit/adapters/route_map/spring_clients.py": 3,
  "kagkit/adapters/route_map/spring_queues.py": 4,
  "kagkit/adapters/route_map/spring_schedules.py": 2,
- "kagkit/adapters/route_map/spring_settings.py": 9,
+ "kagkit/adapters/route_map/spring_settings.py": 3,
  "kagkit/adapters/route_map/ts_calls.py": 13,
  "kagkit/adapters/route_map/ts_screens.py": 3,
  "kagkit/adapters/route_map/ts_values.py": 7,

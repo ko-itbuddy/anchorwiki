@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, Settings, SettingUnsure, documents, is_application_file
+from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, Settings, SettingUnsure, documents, is_application_file, is_word
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
@@ -233,10 +233,6 @@ class _Inherited:
     gap: Callable[..., None]
 
 
-def _is_word(value: str, also: str = "_") -> bool:
-    return bool(value) and all(c.isalnum() or c in also for c in value)
-
-
 def _unconstrained(source: str) -> str:
     """`{id:[0-9]{2}}` -> `{id}`: the constraint of a path variable ends where its braces close."""
     out, at = [], 0
@@ -246,7 +242,7 @@ def _unconstrained(source: str) -> str:
             level += {"{": 1, "}": -1}.get(source[end], 0)
             end += 1
         name, colon, _ = source[start + 1:end - 1].partition(":")
-        constrained = not level and colon and _is_word(name)
+        constrained = not level and colon and is_word(name)
         out.append(source[at:start] + (f"{{{name}}}" if constrained else source[start]))
         at = end if constrained else start + 1
     return "".join(out) + source[at:]
@@ -259,7 +255,7 @@ def _pattern(source: str) -> tuple[str, ...]:
     segments = []
     for segment in split_path(_unconstrained(source)):
         inner = segment[1:-1] if segment.startswith("{") and segment.endswith("}") else ""
-        if _is_word(inner, "_-"):
+        if is_word(inner, "_-"):
             segments.append(PARAM)
         elif inner.startswith("$") and len(inner) > 1 and not any(c in "{}$" for c in inner[1:]):
             segments.append("{" + inner[1:] + "}")  # a setting whose value is not shown
