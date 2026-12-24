@@ -147,8 +147,9 @@ def _replaced(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], numbe
 def _show(key: str, kb: str) -> int:
     try:
         ctx = load_kb_context(kb, sources="skip")
-        if (key := named_row(ctx, key, key=True)) is None:
+        if (found := named_row(ctx, key, key=True)) is None:
             return 0
+        key = found
         table, pk = parse_row_key(key)
         with ctx.codec.look(str(ctx.dump_dir), table) as seen:
             row = seen.get(table, pk)
@@ -228,8 +229,9 @@ def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) 
 
     try:
         ctx = load_kb_context(kb, sources="read")
-        if (gap_id := named_row(ctx, gap_id, ("record.py", argv))) is None:
+        if (named := named_row(ctx, gap_id, ("record.py", argv))) is None:
             return 2
+        gap_id = named
         evidence, adapters = _cited(ctx, values), make_evidence_adapters(ctx.kb_dir)
         with ctx.codec.look(str(ctx.dump_dir)) as seen:
             rows = seen.everything()
@@ -284,7 +286,7 @@ def _line(text: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
         if part in given and not isinstance(given[part], kind):
             raise ValueError(f"{part} must be {({list: 'a list', str: 'a text', dict: 'an object'})[kind]}")
     table, row = str(given.get("table") or ""), given.get("row")
-    if problem := _unwritable(table, row):
+    if (problem := _unwritable(table, row)) or not isinstance(row, dict):  # it names every row that is no object
         raise ValueError(problem)
     if table == "source":
         raise ValueError("a source is registered on its own (add_source.py, or one record), before the rows that cite it")
