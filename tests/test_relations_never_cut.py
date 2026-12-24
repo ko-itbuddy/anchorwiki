@@ -225,7 +225,7 @@ class RelationsNeverCutTest(unittest.TestCase):
     def listed(self, text: str) -> list[str]:
         """The names on the short lines of the relations, in the order of the text."""
         part = text.split("## 1a.")[1].split("\n## ")[0] if "## 1a." in text else text.split("\n[relations] ")[1].split("\n[s1]")[0]
-        return re.findall(r"^ {4}- `?\[[^\]]*\]`? `?\S*?::(\w+)", part, re.M)
+        return re.findall(r"^ {4}(?:- `?\[[^\]]*\]`? |\| (?:`\[[^\]]*\]` )?)`?\S*?::(\w+)", part, re.M)
 
     def group(self, question: str, rel: str, direction: str, at: int = 0) -> dict:
         found = self.packet(question)["relations"][at]
@@ -238,8 +238,8 @@ class RelationsNeverCutTest(unittest.TestCase):
             for question in (f"{name} 테이블에 누가 써?", *((f"누가 {name} 에 써?", f"who writes {name}?", f"{name}을 쓰는 함수") if extra else ())):
                 with self.subTest(question):
                     said, asked = self.said(answer, question), self.said(query, question)
-                    self.assertIn(f"쓰는 곳 (`writes`): {many}개 중 {many}개", said)
-                    self.assertIn(f"writes, in: {many} of {many}", asked)
+                    self.assertIn(f"이 테이블의 내용을 바꾸는 코드 (`writes`): {many}개 중 {many}개", said)
+                    self.assertIn(f"written by (writes): {many} of {many}", asked)
                     for text in (said, asked):
                         self.assertEqual(sorted(self.listed(text)), wanted)
                     self.assertRegex(said, rf"\n *- `\[heuristic:미확인\]` `{re.escape(self.ids[wanted[0]])}` near:near\.py:\d")
@@ -248,15 +248,15 @@ class RelationsNeverCutTest(unittest.TestCase):
 
     def test_the_name_alone_has_all_its_relations_by_kind(self) -> None:
         said = self.said(answer, "order_daily_info")
-        self.assertIn("쓰는 곳 (`writes`): 31개 중 31개", said)
-        self.assertIn("읽는 곳 (`reads`): 1개 중 1개", said)
+        self.assertIn("`order_daily_info ← *` CRUD", said)
+        self.assertIn("코드 32곳, 관계 32개 중 32개", said)
         self.assertEqual(len(self.listed(said)), 32)
         self.assertEqual(len(self.listed(self.said(query, "order_daily_info"))), 32)
 
     def test_only_the_kind_that_was_asked_for_and_the_others_as_a_number(self) -> None:
         said = self.said(answer, "order_daily_info 를 누가 읽어?")
         self.assertEqual(self.listed(said), ["month_step_7"])
-        self.assertRegex(said, r"다른 관계.*쓰는 곳 31개")
+        self.assertRegex(said, r"다른 관계.*← 이 테이블의 내용을 바꾸는 코드 31개")
 
     def test_callers_and_what_it_calls_itself(self) -> None:
         self.assertEqual(len(self.listed(self.said(answer, "누가 send_mail_now 를 불러?"))), 30)
@@ -267,12 +267,12 @@ class RelationsNeverCutTest(unittest.TestCase):
 
     def test_a_kind_that_it_does_not_have_is_zero_and_the_others_are_shown(self) -> None:
         said = self.said(answer, "send_mail_now 는 누가 써?")
-        self.assertIn("쓰는 곳 (`writes`): 0개", said)
-        self.assertIn("부르는 곳 (`calls`): 30개 중 30개", said)
+        self.assertIn("`send_mail_now ← *` 씀 (이 항목으로) (`writes`): 0개", said)
+        self.assertIn("이것을 부르는 곳 (`calls`): 30개 중 30개", said)
         said = self.said(answer, "누가 order_daily_info 를 불러?")
-        self.assertIn("부르는 곳 (`calls`): 0개", said)
-        self.assertIn("쓰는 곳 (`writes`): 31개 중 31개", said)
-        self.assertIn("calls, in: 0", self.said(query, "누가 order_daily_info 를 불러?"))
+        self.assertIn("`order_daily_info ← *` 호출 (이 항목으로) (`calls`): 0개", said)
+        self.assertIn("이 테이블의 내용을 바꾸는 코드 (`writes`): 31개 중 31개", said)
+        self.assertIn("order_daily_info ← * calls (calls): 0", self.said(query, "누가 order_daily_info 를 불러?"))
 
     def test_changed_refuted_and_removed_ones_are_in_no_list_and_the_number_says_so(self) -> None:
         question = "tax_rate_day 에 누가 써?"

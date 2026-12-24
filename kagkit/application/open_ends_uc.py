@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from kagkit.application.index_uc import INDEX
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import counted, without_reader
+from kagkit.domain.crud_table import NOT_KNOWN, in_table
 from kagkit.domain.filters import Condition, Where
 from kagkit.domain.model import Rows, SourceUnreachableError
 from kagkit.domain.node_id import source_of
@@ -129,9 +130,25 @@ def code_not_read(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
     return found
 
 
+def _open_in(store: KnowledgeStore, table: str, functions: Collection[str]) -> dict[str, str]:
+    """Function -> the cells of the table that an open place in it may belong into: one that names no other table."""
+    where = Where(types=(GAP,), conditions=(Condition("rel", "in", (READ, *sorted(WRITES), EITHER), (GAP,)), Condition("state", "=", (OPEN,), (GAP,))))
+    found = store.matching(where) if functions else ()
+    cells: dict[str, set[str]] = {}
+    for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
+        attrs = json.loads(gap.get("attrs_json") or "{}")
+        candidates = json.loads(attrs.get("candidates") or "[]")
+        if (one := attrs.get("from")) in functions and (not candidates or table in candidates or attrs.get("kind") == "db"):
+            cells.setdefault(str(one), set()).update(NOT_KNOWN.get(str(attrs.get("rel")), NOT_KNOWN["reads_or_writes"]))
+    return {one: "".join(sorted(those)) for one, those in cells.items()}
+
+
 def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pack: Pack, not_read: Callable[[], Mapping[str, str]]) -> None:
     """Puts into each group that the map fills what may be missing from it. An open place that changes a table does not say how, so it
-    may belong into every list of changes: it stands in the first of them."""
+    may belong into every list of changes: it stands in the first of them.
+
+    Of a table: `also_open` is what may be missing of reading or changing it where it has no such list, and `unknown` names the
+    functions with an open place of their own, or with a database connection that nobody has tied."""
     if INDEX not in pack.node_types or GAP not in pack.node_types:
         return
     files: Mapping[str, str] | None = None
@@ -142,7 +159,10 @@ def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pa
         component = in_code and str(one["id"]).partition("::")[0].endswith(_FILES_WITH_TAGS) \
             and str(one["label"]).rpartition(".")[2][:1].isupper()  # as React writes a component
         calls_listed = any(g["rel"] == "calls" and g["direction"] == IN for g in one["groups"])
-        for group in one["groups"]:
+        have = {WRITE if g["rel"] in WRITES else g["rel"] for g in one["groups"] if g["direction"] == IN}
+        also = [{"rel": rel, "direction": IN} for rel in (READ, WRITE) if one.get("table") and rel not in have]
+        untied_sources: set[str] = set()
+        for group in (*one["groups"], *also):
             direction = group["direction"]
             if direction != IN and one["type"] not in _CODE or group["rel"] not in FROM_CODE \
                     or group["rel"] in WRITES and direction in changes_told:
@@ -166,6 +186,8 @@ def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pa
             if places:
                 group["open"] = {"total": total, "places": places[:_NAMED]}
             of, untied = _untied_places(store, group["rel"], one, direction)
+            if of == "table":
+                untied_sources.update(place.partition(":")[0] for place in untied)
             if untied:
                 group["untied"] = {"of": of, "total": len(untied), "places": untied[:_NAMED]}
             if files and direction == IN:
@@ -173,6 +195,15 @@ def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pa
             for key in ("open", "untied", "not_read"):
                 if key in group:
                     group[key] = mask_tree(group[key])
+        if not one.get("table"):
+            continue
+        rows = {str(item["id"]) for group in one["groups"] if in_table(group) for item in group["items"]}
+        unknown = _open_in(store, str(one["id"]), rows)
+        unknown.update((row, NOT_KNOWN["reads_or_writes"]) for row in rows if source_of(row) in untied_sources)
+        if unknown:
+            one["unknown"] = unknown
+        if said := [group for group in also if any(key in group for key in ("open", "untied", "not_read"))]:
+            one["also_open"] = said
 
 
 __all__ = ["add_open_ends", "code_not_read"]

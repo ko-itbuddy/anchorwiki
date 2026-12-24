@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,6 +18,7 @@ for place in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.names import either_or, exact_names, is_called  # noqa: E402
+from kagkit.domain.relation_catalogue import read_catalogue  # noqa: E402
 from kagkit.domain.relations import IN, OUT, asked_for, grouped, lines_of_relations  # noqa: E402
 from scripts import add_source, answer, build, check, init, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
@@ -24,6 +26,7 @@ from test_map_kb import PINNED, StandIn, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
+CATALOGUE = ROOT / "packs" / "relations.toml"
 LABELS = {"reads": "읽기", "writes": "쓰기", "calls": "호출", "uses_component": "컴포넌트 사용", "requests": "API 호출",
           "routes": "처리"}
 
@@ -89,7 +92,9 @@ class Uses(unittest.TestCase):
 
     def test_the_names_of_the_lists(self) -> None:
         entries = [entry("uses_component", IN, "a"), entry("uses_component", OUT, "b")]
-        groups = grouped(entries, {}, LABELS)
+        meant = read_catalogue(tomllib.loads(CATALOGUE.read_text(encoding="utf-8"))).relations["uses_component"]
+        names = {("uses_component", way): (end.ko, end.en, False) for way, end in ((IN, meant.at_dst), (OUT, meant.at_src))}
+        groups = grouped(entries, {}, LABELS, names)
         items = [{**g, "items": [{"id": i["id"], "place": "", "confidence": "heuristic"} for i in g["items"]]} for g in groups]
         one = {"id": "x", "label": "X", "type": "function", "place": "", "confidence": "heuristic", "groups": items}
         said = "\n".join(lines_of_relations([one], lambda _: "-", korean=True))

@@ -126,8 +126,9 @@ class CalledByNameTest(unittest.TestCase):
     def test_the_edges_keep_their_limit_and_the_list_of_relations_has_all(self) -> None:
         packet = self.packet("busy_hour_sum")
         self.assertEqual((len(packet["edges"]), packet["edges_left_out"]), (24, 6))
-        self.assertIn("쓰는 곳 (`writes`): 30개 중 30개", self.do(answer, "busy_hour_sum"))
-        self.assertIn("writes, in: 30 of 30", self.do(query, "busy_hour_sum"))
+        for command in (answer, query):  # a table asked about by its name alone: the table of its CRUD
+            said = self.do(command, "busy_hour_sum")
+            self.assertEqual(sum(line.startswith("    | ") and "::" in line for line in said.splitlines()), 30)
 
     def test_a_name_that_no_row_has_changes_nothing(self) -> None:
         out = self.do(answer, "parcel_daily_info 테이블에 누가 써?", "--format", "json")

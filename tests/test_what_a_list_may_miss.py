@@ -221,12 +221,12 @@ class WhatAListMayMissTest(unittest.TestCase):
                 with self.subTest(question):
                     self.assertEqual(self.lists(question), wanted)
         said = self.run_it(answer, "orders 테이블을 누가 지워?")[1]
-        for line in ("**행을 지우는 곳 (`deletes`): 1개 중 1개**", "**지웠다고 표시만 하는 곳 (`updates`): 2개 중 2개**", "**쓰지만 지우는지는 코드에 없는 곳 (`writes`): 1개 중 1개**",
-                     "**지움 표시를 바꾸지만 켜는지 끄는지는 코드에 없는 곳 (`updates`): 1개 중 1개**", "[merge]", "[UPDATE deleted_at]", "[UPDATE deleted_at = ?]", "Orders.java:15"):
+        for line in ("**`orders ← *` 이 테이블의 행을 지우는 코드 (`deletes`): 1개 중 1개**", "**`orders ← *` 지웠다고 표시만 하는 곳 (`updates`): 2개 중 2개**", "**`orders ← *` 쓰지만 지우는지는 코드에 없는 곳 (`writes`): 1개 중 1개**",
+                     "**`orders ← *` 지움 표시를 바꾸지만 켜는지 끄는지는 코드에 없는 곳 (`updates`): 1개 중 1개**", "[merge]", "[UPDATE deleted_at]", "[UPDATE deleted_at = ?]", "Orders.java:15"):
             self.assertIn(line, said)
         self.assertNotIn("종류가 나뉩니다", said)
         said = self.run_it(query, "who deletes from the orders table?")[1]
-        for line in ("deletes, in: 1 of 1", "updates, in: marks as deleted, the row stays: 2 of 2", "writes, in: the code does not say whether it deletes: 1 of 1"):
+        for line in ("orders ← * deleted by (deletes): 1 of 1", "orders ← * marks as deleted, the row stays (updates): 2 of 2", "orders ← * the code does not say whether it deletes (writes): 1 of 1"):
             self.assertIn(line, said)
 
     def test_a_relation_stored_without_its_kind_is_said_to_be_one(self) -> None:
@@ -243,7 +243,7 @@ class WhatAListMayMissTest(unittest.TestCase):
             self.bind()
         self.assertEqual(self.lists("orders 테이블을 누가 지워?"), {"writes": {"put", "fix", "hide", "back", "turn", "drop", "both", "keep"}})
         said = self.run_it(answer, "orders 테이블을 누가 지워?")[1]
-        self.assertIn("**행을 지우는 곳 (`deletes`): 0개**", said)
+        self.assertIn("**`orders ← *` 이 테이블의 행을 지우는 코드 (`deletes`): 0개**", said)
         self.assertIn("이 중 8개는 행에 무엇을 하는지 적히지 않은 관계입니다", said)
 
     def test_nothing_is_said_when_nothing_is_open(self) -> None:

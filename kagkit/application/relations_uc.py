@@ -14,7 +14,7 @@ from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree
-from kagkit.domain.relations import IN, OUT, TABLE_WORDS, asked_for, grouped, without_the_wider
+from kagkit.domain.relations import IN, OUT, TABLE_WORDS, asked_for, grouped, names_of, without_the_wider
 from kagkit.domain.table_access import RESTORES, UPDATE, WRITE, WRITES, apart
 from kagkit.ports.protocols import KnowledgeStore
 
@@ -109,7 +109,7 @@ def _collected(
             marks["several_definitions"] = several
         marks |= {name: str(what[of]) for name, of in (("said", "said"), ("unsure", "why")) if what.get(of)}
         return {"id": other, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": own or place(f"node:{other}"),
-                "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **marks, **state(key), **recorded.get(key, RecordDate()).to_dict()}
+                "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **({} if edge.get("origin") == "extract" else {"by_hand": True}), **marks, **state(key), **recorded.get(key, RecordDate()).to_dict()}
 
     def under(edge: Mapping[str, Any]) -> str:
         meant = pack.meaning(str(edge["rel"]), *(str(nodes.get(str(edge[end]), {}).get("type", "")) for end in ("src", "dst")))
@@ -132,16 +132,16 @@ def _collected(
         why = "" if row else _worst([e["status"] for k in (key, f"node:{edge['src']}", f"node:{edge['dst']}") for e in view.stale.get(k, ())])
         for nid, way, other in ((str(edge["dst"]), IN, str(edge["src"])), (str(edge["src"]), OUT, str(edge["dst"]))):
             if nid in entries:
-                about = {"rel": edge["rel"], "direction": way, "under": under(edge), "why": why}
+                about = {"rel": edge["rel"], "direction": way, "under": under(edge), "why": why, "other": other}
                 entries[nid] += [{**about, "apart": kind, "item": item(row, other, proof, what)} for kind, proof, what in statements(row)] if row else [
                     {**about, "item": None}]
     there = {_key(e) for e in edges}
     view.refuted_at.read(called)
     for key in sorted({k for nid in called for k in view.refuted_at.get(nid, ())} - there):
         src, rel, dst = key.removeprefix("edge:").split("|")
-        for nid, way in ((dst, IN), (src, OUT)):
+        for nid, way, other in ((dst, IN, src), (src, OUT, dst)):
             if nid in entries:
-                entries[nid].append({"rel": rel, "direction": way, "why": "refuted", "item": None})
+                entries[nid].append({"rel": rel, "direction": way, "why": "refuted", "item": None, "other": other})
 
     entries = {nid: without_the_wider(those) for nid, those in entries.items()}
     labels = {rel: spec.label_ko for rel, spec in pack.rels.items()}
@@ -155,6 +155,7 @@ def _collected(
     themselves = graded({"n": {"kind": "nodes", "items": [nodes[nid] for nid in called if nid in nodes]}}, view.refuted, view.by_person, view.addresses, named)
     graded_as = {str(n["id"]): n for n in themselves["n"]["items"]}
     out = []
+    names = {nid: names_of(pack, str(nodes.get(nid, {}).get("type", "")), entries[nid]) for nid in called}
     for nid in called:
         node = graded_as.get(nid, {})
         mark = {k: node[k] for k in GRADED if node.get(k)} | ({"several_definitions": outcome.several[nid]} if nid in outcome.several else {})
@@ -162,7 +163,7 @@ def _collected(
             mark["decisions"] = stands
         if shown is not view.full and f"node:{nid}" in view.stale:  # named with its numbers only: nothing here may read like a fact that holds
             out.append({"id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": "", "not_current": True,
-                        **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels)})
+                        **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels, names[nid])})
             continue
         kind = str(node.get("type", ""))  # only what has a relation of an order is walked
         ordered = any((meant := pack.meaning(e["rel"], kind, kind)) and meant.waits for e in entries[nid])
@@ -170,7 +171,8 @@ def _collected(
         out.append({
             **({"blocking": blocking} if blocking else {}),
             "id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": place(format_row_key("node", (nid,))),
-            "confidence": str(node.get("confidence", "heuristic")), **mark, **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels),
+            "confidence": str(node.get("confidence", "heuristic")), **mark, **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels, names[nid]),
+            **({"table": True} if (kind := pack.node_types.get(str(node.get("type", "")))) and kind.part == "data" else {}),
         })
     return mask_tree(out)
 
