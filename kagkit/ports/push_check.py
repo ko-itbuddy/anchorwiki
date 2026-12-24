@@ -8,7 +8,7 @@ from typing import Any, Collection, Mapping, Protocol
 from kagkit.domain.publicity import Seen
 
 
-NO_ID = "-"  # a KB that states no id goes by this and its folder; alone, in a line of 0.2.0, it is any such KB
+NO_ID = "-"  # a KB that states no id goes by this and its folder; alone, in an older line, it is any such KB
 
 
 @dataclass(frozen=True)

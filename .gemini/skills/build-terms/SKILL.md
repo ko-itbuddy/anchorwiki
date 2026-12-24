@@ -12,7 +12,11 @@ Words only help a search to find a row. They are never evidence and never cited.
 1. Find the row the user meant: `uv run scripts/query.py --kb <dir> '<words of the row itself>'`. If no row holds it, words do not help: say that it is not recorded and offer `add-source` or `record`.
 2. Choose the kind:
    - What people call **one row**: everyday words, step 3.
-   - Two words that mean the same **everywhere**: `concept`, `term`, `concept_rel` and `node_concept` rows via `uv run scripts/record.py` as `heuristic`, checked with `review`.
+   - Two words that mean the same **everywhere**: rows via `uv run scripts/record.py <table> --kb <dir> --json '{...}'`, checked with `review`. Each table takes exactly these columns, `evidence` as `<source>:<document>`:
+     - `concept`: `{"key": "<key>", "phrase": "<word>", "confidence": "heuristic"}`
+     - `term`: `{"term": "<other word>", "concept": "<key>", "origin": "agent", "evidence": "<place>", "confidence": "heuristic"}`
+     - `node_concept`: `{"node_id": "<id>", "concept": "<key>", "evidence": "<place>", "confidence": "heuristic"}`
+     - `concept_rel`: `{"src": "<key>", "rel": "isA", "dst": "<key>", "evidence": "<place>", "confidence": "heuristic"}`
 3. Add everyday words: `uv run scripts/words.py --kb <dir> --row '<id>' --add 'word; two words'`. For many rows, take them from `--missing` and give `--file words.json` with `{"<id>": ["word", "two words"]}`.
    - 6 to 10 short phrases for a row, 1 to 4 words each, as people who do not know the official name would say it. Name what sets this row apart from the rows beside it.
    - Add no fact, number or rule that the row does not state.

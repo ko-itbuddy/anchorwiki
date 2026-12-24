@@ -131,7 +131,7 @@ def validate_single_row(
     if table == "node":
         ntype = pack.node_types.get(row["type"])
         if ntype is None:
-            errors.append(f"node {row['id']!r}: unknown type {row['type']!r}")
+            errors.append(f"node {row['id']!r}: unknown type {row['type']!r}; this pack has {', '.join(sorted(pack.node_types))}")
         else:
             for e in validate_attrs(ntype, row["attrs_json"]):
                 errors.append(f"node {row['id']!r}: {e}")

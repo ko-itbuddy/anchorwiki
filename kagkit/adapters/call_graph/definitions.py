@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from kagkit.adapters.call_graph.sites import parse_code
+from kagkit.adapters.call_graph.sites import Definition, parse_code
 from kagkit.adapters.route_map.syntax import MissingParsers, ParseFailed
 from kagkit.adapters.route_map.ts_calls import script_of
 
@@ -51,7 +51,15 @@ def definitions_in(path: str, text: str) -> dict[tuple[str, str], tuple[int, ...
         return None
     except (ParseFailed, SyntaxError, ValueError) as error:
         return None if isinstance(error.__cause__, RecursionError) else {}
+    def key(item: Definition) -> tuple[str, str]:
+        return item.symbol.kind, item.symbol.qualname
+
+    # In TypeScript the lines without a body say how the one with a body may be called: they are no definitions of their own.
+    # In Java a method without a body stands beside others as a method with other parameters.
+    whole = {key(item) for item in code.definitions if not item.abstract} if grammar in ("typescript", "tsx") else set()
     starts: dict[tuple[str, str], set[int]] = {}
     for item in code.definitions:
-        starts.setdefault((item.symbol.kind, item.symbol.qualname), set()).add(item.symbol.line)
-    return {key: tuple(sorted(lines)) for key, lines in starts.items()}
+        if item.abstract and key(item) in whole:
+            continue
+        starts.setdefault(key(item), set()).add(item.symbol.line)
+    return {name: tuple(sorted(lines)) for name, lines in starts.items()}

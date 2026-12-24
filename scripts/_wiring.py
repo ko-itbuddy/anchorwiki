@@ -10,7 +10,7 @@ import sys
 import tempfile
 import threading
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.reading_cache import FolderReadings
+from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
@@ -34,6 +35,7 @@ from kagkit.adapters.fs import LocalFS, is_closed, is_empty, is_here
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
+from kagkit.adapters.program import kind_of, starter
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.dump_history import GitDumpHistory
@@ -52,9 +54,12 @@ from kagkit.application.links_uc import Originals
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
+from kagkit.domain.freshness import RUN_FETCH
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
-from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY
+from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.repository import repository_in
+from kagkit.domain.shell_words import quoted
 from kagkit.domain.told import one_line
 from scripts._output import plain_output
 from kagkit.ports.protocols import Clock
@@ -79,6 +84,8 @@ class KBContext:
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
 
+    unreached: Mapping[str, str] = field(default_factory=dict)  # source whose origin did not answer -> why
+
     def closed(self) -> dict[str, str]:
         """The sources whose folder this user may not open, with the reason. Those read from their origin are none of them."""
         at_origin = {name for name, _, _ in self.read}
@@ -97,15 +104,23 @@ class KBContext:
 
     def unseen(self) -> dict[str, str]:
         """Each source that nobody can look at now, with the reason."""
-        return {**self.closed(), **{name: FOLDER_EMPTY if is_empty(Path(place)) else FOLDER_AWAY for name, place in self.away().items()}}
+        away = {name: FOLDER_EMPTY if is_empty(Path(place)) else FOLDER_AWAY for name, place in self.away().items()}
+        return {**self.closed(), **away, **{name: NOT_REACHED for name in self.unreached if name in away}}
 
     def not_checked(self, name: str, reason: str, place: str = "") -> str:
         """The line about a source that nobody could look at; `place` is where its folder should be."""
         rows, passages = (sum(row["source"] == name for row in self.codec.read_table(str(self.dump_dir), table)) for table in ("evidence", "chunk"))
+        place = "" if name in self.unreached else place  # its folder may well be here
         advice = f". Bring the folder back to {one_line(place)}, or give its new place with scripts/add_source.py" if place else ""
         if reason == FOLDER_EMPTY:  # no other command takes the passages of a source out
             advice += ". If its files were deleted for good, put any file there, an empty one too, and run update.py: then the passages go"
         return f"source {one_line(name)!r} was not checked: {reason}. Not compared with the original: {rows} piece(s) of evidence, {passages} passage(s){advice}"
+
+    @staticmethod
+    def _from(source: Mapping[str, Any]) -> str:
+        """Where a source can be fetched, when its row keeps that."""
+        place = repository_in(source)
+        return f", from {place['address']}" if place else ""
 
     def age(self) -> tuple[str, str]:
         """Which state of each source this command read and how old that is; and the sources that cannot be read, with the time of the last read."""
@@ -113,9 +128,15 @@ class KBContext:
         now = self.clock.now()
         stamp = load_fetch_stamp(self.fs, str(self.kb_dir), now)
         closed = self.closed()
-        nowhere = {*closed, *self.away()}
+        away = self.away()
+        nowhere = {*closed, *away}
+        # As the KB writes the place: an answer goes on to others, and a path of this computer says nothing there.
+        places = {
+            str(s["name"]): f"{s['location']}, seen from the folder of the knowledge base{self._from(s)}" for s in sources
+            if s["name"] in away and s["name"] not in self.unreached and not is_here(Path(away[str(s["name"])]))
+        }
         unread = [str(s["name"]) for s in sources if s["name"] in nowhere]
-        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread), age_of_unread(unread, stamp, now, closed)
+        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread), age_of_unread(unread, stamp, now, closed, places)
 
 
 _SNAPSHOTTERS: list[GitWorktreeSnapshotter] = []
@@ -167,6 +188,17 @@ atexit.register(close_snapshots)
 GIVES_NONE_NOW = 5  # the exit code of ingest.py and update.py when a source that gave text gives none any more
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def with_fetch_line(error: str, kb_dir: Path) -> str:
+    """The error, and where reading the originals helps the whole line that does it."""
+    if not error.endswith(RUN_FETCH):
+        return error
+    program = f"{starter(ROOT)} fetch" if kind_of(ROOT) == "plugin" else "uv run scripts/fetch.py"
+    return f"{error.removesuffix(RUN_FETCH)}run: {program} --kb {quoted(str(kb_dir))}"
+
+
 def report_refused(refused: Iterable[Any]) -> int:
     """Print every refused item on stdout; the exit code is 1 when there is any."""
     code = 0
@@ -174,6 +206,16 @@ def report_refused(refused: Iterable[Any]) -> int:
         print(one_line(entry.format()))
         code = 1
     return code
+
+
+NOT_TRUSTED, SOURCE_NOT_READ = "not_trusted", "source_not_read"
+
+
+def exit_4(reason: str) -> int:
+    """Exit code 4 has two causes that ask for different things. A script tells them apart by this line, whose words stay the same:
+    `not_trusted` waits for a person and scripts/trust.py, `source_not_read` for a folder, a disk or a server."""
+    print(f"exit 4: {reason}", file=sys.stderr)
+    return 4
 
 
 def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..., int]]:
@@ -190,7 +232,7 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
                     return main(*args, **kwargs)
             except SourceUnreachableError as exc:
                 print(f"FAIL {command} {exc}", file=sys.stderr)
-                return 4
+                return exit_4(NOT_TRUSTED if isinstance(exc, UntrustedRepositoryError) else SOURCE_NOT_READ)
             except DumpFormatError as exc:
                 print(f"FAIL {command} {exc}", file=sys.stderr)
                 return 1
@@ -524,7 +566,8 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     if questions := _about_state(kb_dir):
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
     pack = loader.load(str(pack_path))
-    peers = PeersOfThisMachine(kb_dir, cfg.identity, cfg.identity_problems)
+    peers = PeersOfThisMachine(
+        kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
     codec = make_codec(cfg.codec, peers.refuse, clock)
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_store(cfg.store, kb_dir)
@@ -552,6 +595,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
             snapshotted = plan.names
     return KBContext(
         snapshotted=snapshotted,
+        unreached=unreached or {},
         notes=notes,
         read=read,
         kb_dir=kb_dir,

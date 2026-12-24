@@ -1,8 +1,8 @@
 """Code node ids.
 
 Current form: `<kind>.<source>/<path>::<qualified name>` (`mod.<source>/<path>` for a module),
-made of nothing but the source name, the path and the full name. Ids written before 0.2.0 have
-no `/` and depended on which other sources and files existed; `old_ids` lists what that old
+made of nothing but the source name, the path and the full name. Ids of the old form have
+no `/` and depend on which other sources and files there were; `old_ids` lists what the old
 rule could have produced, so leftovers are recognised from the rows themselves.
 """
 
@@ -74,7 +74,7 @@ def search_text(node_id: str) -> str:
 
 
 def old_ids(node_type: str, source: str, path: str, name: str) -> set[str]:
-    """Every id the pre-0.2.0 rule could give the definition `name` of `source`'s `path`."""
+    """Every id the old rule could give the definition `name` of `source`'s `path`."""
     stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
     clean_source = re.sub(r"[^A-Za-z0-9_-]+", "-", source).strip("-") or "src"
     parent = ""
@@ -109,7 +109,7 @@ def evidence_by_key(rows: Rows) -> dict[str, list[dict[str, Any]]]:
 
 
 def old_form_nodes(rows: Rows, pack: Pack) -> dict[str, dict[str, Any]]:
-    """Node id -> its first evidence, for every node still named by the pre-0.2.0 rule."""
+    """Node id -> its first evidence, for every node still named by the old rule."""
     evidence = evidence_by_key(rows)
     found: dict[str, dict[str, Any]] = {}
     for node in rows.table("node"):

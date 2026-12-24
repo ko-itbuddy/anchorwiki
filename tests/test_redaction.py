@@ -300,7 +300,7 @@ class TestWritePaths(unittest.TestCase):
         )
         rows = migrated
 
-        # A value stored before this rule stays on disk, is reported by place, never printed.
+        # A value that is already stored stays on disk, is reported by place, never printed.
         rows.upsert("node", dict(node, summary=ASSIGN))
         with codec.locked(str(dump)):
             codec._write_locked(dump, rows)

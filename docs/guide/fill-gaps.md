@@ -67,7 +67,7 @@ uv run scripts/review.py add --kb ../team-wiki/kb --row-key "node:bind.web//api"
 uv run scripts/promote.py "node:bind.web//api" --kb ../team-wiki/kb
 ```
 
-틀렸으면 `pass` 대신 `refuted`를 적습니다. 그러면 답에서 빠지고 다시 빈 곳이 됩니다.
+틀렸으면 `pass` 대신 `refuted`를 적습니다. 그러면 그 주소로 이은 연결이 바로 답에서 빠지고, 주소는 다시 빈 곳이 됩니다. 이때는 `promote.py` 대신 `update.py`를 실행해 지도를 다시 그립니다.
 
 확인한 사람의 이름은 저장되지 않습니다. 사람이 확인했다는 것과 이유, 시각만 남습니다. 누가 했는지는 `team-wiki`의 커밋에서 볼 수 있습니다.
 
