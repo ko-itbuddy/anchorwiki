@@ -23,6 +23,7 @@ from kagkit.adapters.table_access.java_types import (
     split_generic,
 )
 from kagkit.adapters.table_access.mybatis_xml import Mappers, MapperStatement, Texts, XmlUnread, parse_xml
+from kagkit.adapters.table_access.querydsl import QueryDsl
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import HOLE, holes_are_values
 from kagkit.adapters.table_access.sql import UNREADABLE as _UNREADABLE
@@ -109,7 +110,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"3+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"4+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
@@ -170,12 +171,14 @@ class _Source:
         self.entities: dict[str, TableName | str] = {
             t.full_name: self._table_of(t) for t in self.types.all() if self._marked(t, t.node, _ENTITY | _ROW_TABLE)
         }
+        self.query_tables: dict[str, TableName] = {}  # full name of a class that QueryDSL made for SQL -> its table
         self.repositories = {
             t.full_name: e for t in self.types.all() if t.is_interface and (e := self._entity_of(t, {}, 0)) is not None
         }
+        self._named_tables()
+        self.dsl = QueryDsl(self)
         for kind in self.types.all():
             self._type(kind)
-        self._named_tables()
         self._generated()
         self._xml()
         self._left_over()
@@ -242,7 +245,9 @@ class _Source:
             if isinstance(table, TableName) and not self.named[kind.full_name].by_default and self._marked(kind, kind.node, _ENTITY):
                 found.append(NamedTable(table, self.named[kind.full_name], tuple(self._entity_columns(kind))))
             elif any(self.types.could_be(kind.file, split_generic(p)[0], _QUERYDSL_TABLE, kind) for p in kind.parents()):
-                found += self._querydsl_table(kind)
+                for item in self._querydsl_table(kind):
+                    found.append(item)
+                    self.query_tables[kind.full_name], self.named[kind.full_name] = item.table, item.at
         # With several connections nothing says that two classes mean the same table.
         times = Counter(item.table.name for item in found)
         self.use.named = [item for item in found if not self.connections or times[item.table.name] == 1]
@@ -442,7 +447,10 @@ class _Source:
                 around = _Around(kind, kind.qualname, "class", lines(kind.node), {}, set())
             for node in walk(member):
                 if node.type == "method_invocation":
-                    self._call(node, around)
+                    if not self.dsl.call(node, around):
+                        self._call(node, around)
+                elif node.type == "object_creation_expression":
+                    self.dsl.created(node, around)
                 elif node.type == "method_reference":
                     self._reference(node, around)
 
@@ -683,7 +691,10 @@ class _Source:
             first, *more = target.split(".")
             steps = [*more, *steps]
         found = [own] if target == "anc_own_entity" else [e for e in self.entities if e == target or e.rpartition(".")[2] == target]
-        entity = found[0] if len(found) == 1 else ""
+        return self._joined_from(spot, found[0] if len(found) == 1 else "", steps, path, package)
+
+    def _joined_from(self, spot: Spot, entity: str, steps: list[str], path: str, package: str) -> bool:
+        """The same for the fields `steps`, one after the other, of an entity."""
         between: list[tuple[str, str]] = []
         for step in steps:
             owner = self.types.get(entity)

@@ -379,6 +379,24 @@ COMMENT ON TABLE orders IS 'what was sold';
         self.assertRegex(self.ddl("--touched-by", "showOrder"), re.compile(r"-reads->.*CHANGED since it was read"))
         self.ddl("--touched-by", "nobody", code=1)
 
+    def test_querydsl_code_leads_to_the_table_of_the_binding(self) -> None:
+        commit(self.root / "api", {
+            "src/Basket.java": 'package shop;\nimport jakarta.persistence.*;\n@Entity @Table(name = "orders")\nclass Basket { @Id Long id; }\n',
+            "src/Shelf.java": """package shop;
+import com.querydsl.jpa.impl.JPAQueryFactory;
+import static shop.QBasket.basket;
+class Shelf {
+  private JPAQueryFactory queryFactory;
+  Object all() { return queryFactory.selectFrom(basket).fetch(); }
+  void empty() { queryFactory.delete(basket).execute(); }
+}
+"""})
+        self.ddl()
+        self.bind()
+        self.ddl()
+        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges("reads", "writes") if "Shelf" in src}
+        self.assertEqual(found, {("Shelf.all", "reads", ORDERS), ("Shelf.empty", "writes", ORDERS)})
+
     def test_who_changes_a_table_names_the_job_and_the_job_its_time(self) -> None:
         commit(self.root / "api", {"src/Nightly.java": """import org.springframework.scheduling.annotation.Scheduled;
 class Nightly {
