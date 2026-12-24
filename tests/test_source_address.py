@@ -17,6 +17,7 @@ from kagkit.domain.repository import not_known_public, repository_in
 from scripts import add_source, peers, record
 from scripts._wiring import load_kb_context
 from tests.test_peers import PeersCase, run
+from tests import sourced  # noqa: E402
 
 SHOWN = Seen(200, "application/x-git-upload-pack-advertisement")
 URL = "https://git.example.org/shop/app"
@@ -162,7 +163,7 @@ class TestSource(PeersCase):
         folder.rename(self.tmp / "away")
         kb = self.new_kb("open", "--name", "open")
         row = {"id": "rule.x", "type": "policy_rule", "label": "a rule", "summary": f"see {URL}", "attrs_json": '{"doc_id": "d", "section": "s"}', "origin": "agent", "confidence": "heuristic"}
-        self.assertIn("shop", self.refused(record, "node", "--json", json.dumps(row), "--kb", str(kb)))
+        self.assertIn("shop", self.refused(record, "node", "--json", json.dumps(row), *sourced.a_line(kb), "--kb", str(kb)))
 
     def test_wrong_use(self) -> None:
         kb = self.new_kb("home", "--name", "home", "--visibility", "private")

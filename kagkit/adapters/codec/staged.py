@@ -38,6 +38,9 @@ class Staged:
     def load(self, dump_dir: str):
         return replace(self._state, rows=self._rows.copy())
 
+    def settled(self, state):
+        return self._deletions
+
     def read_table(self, dump_dir: str, table: str) -> list[dict]:
         return [dict(row) for row in self._rows.table(table)]
 

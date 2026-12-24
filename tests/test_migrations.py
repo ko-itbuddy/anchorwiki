@@ -20,8 +20,9 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.gateway import init_kb, record_row  # noqa: E402
+from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations  # noqa: E402
+from kagkit.domain.model import normalize_row  # noqa: E402
 
 
 class TestMigrations(unittest.TestCase):
@@ -38,10 +39,8 @@ class TestMigrations(unittest.TestCase):
             kb_dir=str(kb_dir), pack_rel=str(pack_dir), pack_abs=str(pack_dir),
         )
         pack = loader.load(str(pack_dir))
-        record_row(
-            codec,
-        str(kb_dir / "dumps"), pack, faults_of, "node",
-            {
+        rows = codec.read(str(kb_dir / "dumps"))  # stored earlier, without evidence
+        rows.upsert("node", normalize_row("node", {
                 "id": "ob.1",
                 "type": "obligation",
                 "label": "반납 의무",
@@ -49,8 +48,8 @@ class TestMigrations(unittest.TestCase):
                 "attrs_json": "{}",
                 "origin": "owner",
                 "confidence": "heuristic",
-            },
-        )
+            }))
+        codec.write(str(kb_dir / "dumps"), rows)
         return pack_dir, kb_dir, loader, codec, clock
 
     def test_add_field_rename_field_rename_type_map_values(self) -> None:

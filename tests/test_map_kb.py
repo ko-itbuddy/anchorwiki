@@ -41,6 +41,8 @@ from kagkit.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
 from scripts import add_source, answer, check, extract, fetch, init, promote, query, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from scripts._wiring import make_vcs_by_kind  # noqa: E402
+from scripts._wiring import load_kb_context  # noqa: E402
+from tests import sourced  # noqa: E402
 from test_map_write import CLOCK, PACK, commit, git  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
@@ -214,7 +216,8 @@ class KbCase(unittest.TestCase):
         """`cited`: with the line that uses the address, as a model's review needs one."""
         attrs = {"client": "web", "base": "API_URL", "server": server, "prefix": prefix}
         row = {"id": BIND, "type": "binding", "label": "API_URL", "summary": "", "attrs_json": json.dumps(attrs)}
-        done = self.record("node", row, self.gaps("base-unbound")[0]["id"], *(("--evidence", "web:src/orders.ts:2") if cited else ()))
+        line = "web:src/orders.ts:2" if cited else "api:src/main/java/Orders.java:1"  # no row without a source
+        done = self.record("node", row, self.gaps("base-unbound")[0]["id"], "--evidence", line)
         self.assertEqual(done[0], 0, done)
         return done[1]
 
@@ -559,7 +562,7 @@ class TestFillingUncertainCalls(KbCase):
         gap = self.fillable("--reason", "base-unbound")["gaps"][0]
         row = gap["fill"]["row"]
         attrs = {**json.loads(row["attrs_json"]), "server": "api", "prefix": "/v1"}
-        self.assertEqual(self.record("node", {**row, "attrs_json": json.dumps(attrs)}, gap["id"])[0], 0)
+        self.assertEqual(self.record("node", {**row, "attrs_json": json.dumps(attrs)}, gap["id"], *sourced.of_gap(self.kb, gap["id"]))[0], 0)
         self.assertEqual(self.fillable("--reason", "base-unbound")["gaps"], [])
 
     def judge(self, key: str, verdict: str) -> None:
@@ -1145,6 +1148,10 @@ class TestMapIntoKb(KbCase):
         self.map()
         self.assertEqual(run(fetch.main, "--kb", str(self.kb))[0], 0)
         self.assertNotIn("note record", self.bind())  # every call fits, and still nothing shows the server
+        ctx = load_kb_context(str(self.kb), sources="skip")
+        rows = ctx.codec.read(str(ctx.dump_dir))  # as stored earlier, when a row could cite nothing
+        rows.set_table("evidence", [e for e in rows.table("evidence") if e["row_key"] != f"node:{BIND}"])
+        self.assertFalse(ctx.codec.write(str(ctx.dump_dir), rows))
         passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{BIND}", "--verdict", "pass", "--reason", "x")
         self.assertEqual((passed[0], "has no evidence" in passed[2]), (1, True), passed)
         self.assertEqual(run(promote.main, f"node:{BIND}", "--kb", str(self.kb))[0], 1)
@@ -1184,13 +1191,13 @@ class TestMapIntoKb(KbCase):
 
         def record_it(*cited: tuple[str, str, int]) -> str:
             proofs = []
-            for source, path, line in cited:
+            for source, path, line in cited or (("web", "src/orders.ts", 1),):  # no row without a source; this line shows no server
                 text = (self.root / source / path).read_text(encoding="utf-8").splitlines()[line - 1]
                 proofs.append({"kind": "code", "source": source, "locator_json": json.dumps({"path": path, "line": line, "line_end": line}),
                                "anchor_json": json.dumps({"commit": git(self.root / source, "rev-parse", "HEAD"),
                                                           "sha256": hashlib.sha256(text.encode()).hexdigest()})})
             done = run(record.main, "node", "--kb", str(self.kb), "--gap", gap["id"], "--json", json.dumps(row),
-                       *(("--evidence", json.dumps(proofs)) if proofs else ()))
+                       "--evidence", json.dumps(proofs))
             self.assertEqual(done[0], 0, done)
             return done[1]
 
@@ -1421,7 +1428,7 @@ class TestMapIntoKb(KbCase):
         code, _, err = self.record("node", {**route, "id": "route.web/GET /api/x"}, gap)
         self.assertEqual(code, 1)
         self.assertIn("must have the id 'route.shop/GET /api/x'", err)
-        self.assertEqual(self.record("node", {**route, "id": "route.shop/GET /api/x"}, gap)[0], 0)
+        self.assertEqual(self.record("node", {**route, "id": "route.shop/GET /api/x"}, gap, *sourced.of_gap(self.kb, gap))[0], 0)
 
         handler = self.gaps("handler-unresolved")[0]
         self.assertEqual((handler["from"], handler["raw"]), ("route.shop/GET /api/carts", "CartController.show"))

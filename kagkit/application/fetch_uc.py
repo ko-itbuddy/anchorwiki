@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from kagkit.application.snapshot_uc import is_emptied
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.not_seen import FOLDER_EMPTY
+from kagkit.domain.writer_rules import SOURCE_FIRST
 from kagkit.ports.protocols import Clock, DumpCodec, VersionControl, WorkspaceFS
 
 STAMP_REL = ".state/fetch-stamp.json"
@@ -53,7 +54,7 @@ def fetch_sources(
     `leave` are sources not to touch."""
     sources = own_sources(codec.read_table(dump_dir, "source"))
     if not sources:
-        return FetchOutcome(ok=False, fetched={}, errors=["empty input: zero sources registered"])
+        return FetchOutcome(ok=False, fetched={}, errors=[f"empty input: zero sources registered; {SOURCE_FIRST}"])
 
     stamp_path = fs.join_path(kb_dir, STAMP_REL)
     stamp: dict[str, str] = {}

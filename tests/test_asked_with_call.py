@@ -17,6 +17,7 @@ for place in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(place))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import sourced  # noqa: E402
 from kagkit.domain.names import either_or, exact_names, is_called  # noqa: E402
 from kagkit.domain.relation_catalogue import read_catalogue  # noqa: E402
 from kagkit.domain.relations import IN, OUT, asked_for, grouped, lines_of_relations  # noqa: E402
@@ -176,7 +177,7 @@ class AskedByTheAddress(unittest.TestCase):
             row = {"id": f"bind.{client}//", "type": "binding", "label": "/", "summary": "", "origin": "agent",
                    "confidence": "heuristic",
                    "attrs_json": json.dumps({"client": client, "base": "/", "server": "api", "prefix": ""})}
-            cls.cli(record.main, "node", "--json", json.dumps(row), "--gap", gap["id"])
+            cls.cli(record.main, "node", "--json", json.dumps(row), "--gap", gap["id"], *sourced.of_gap(cls.kb, gap["id"]))
         cls.cli(map_cli.main)
         cls.cli(build.main)
 

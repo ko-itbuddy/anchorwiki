@@ -23,6 +23,7 @@ from kagkit.domain.route_map import Binding, MapConfig, Route, SourceConfig, joi
 from scripts import add_source  # noqa: E402
 from test_map_kb import KbCase, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
+from tests import sourced  # noqa: E402
 from tests.test_lsp import HAS_PARSERS, NEEDS_JAVA, _ready  # noqa: E402
 
 NEEDS_PARSERS = unittest.skipUnless(HAS_PARSERS, "parsers missing")
@@ -496,7 +497,7 @@ class TestStored(KbCase):
         gap = next(g["id"] for g in self.gaps("base-unbound") if g["base"] == base and g["at"].startswith(client + ":"))
         done = self.record("node", {
             "id": new_id("binding", client, base), "type": "binding", "label": base, "summary": "",
-            "attrs_json": json.dumps(attrs)}, gap)
+            "attrs_json": json.dumps(attrs)}, gap, *sourced.of_gap(self.kb, gap))
         self.assertEqual(done[0], 0, done)
 
     def test_an_unknown_queue_is_a_gap_of_messages(self) -> None:

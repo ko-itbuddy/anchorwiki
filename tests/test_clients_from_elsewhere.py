@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
+from tests import sourced  # noqa: E402
 
 HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("sqlglot", "tree_sitter", "tree_sitter_typescript"))
 needs_parsers = unittest.skipUnless(HAS_PARSERS, "needs the map and ddl extras (uv run --extra map --extra ddl)")
@@ -389,7 +390,7 @@ class TestInKb(unittest.TestCase):
         gap = next(n["id"] for n in self.rows("node") if n["type"] == "gap" and attrs_of(n).get("base") == "db:default")
         row = {"id": "bind.api/db%3Adefault", "type": "binding", "label": "db:default", "summary": "", "origin": "agent",
                "confidence": "heuristic", "attrs_json": json.dumps({"client": "api", "base": "db:default", "server": "db"})}
-        done = self.run_cli(self.record_cli.main, "node", "--kb", str(self.kb), "--json", json.dumps(row), "--gap", gap)
+        done = self.run_cli(self.record_cli.main, "node", "--kb", str(self.kb), "--json", json.dumps(row), "--gap", gap, *sourced.of_gap(self.kb, gap))
         self.assertEqual(done[0], 0, done)
 
     def deletes(self) -> list[str]:

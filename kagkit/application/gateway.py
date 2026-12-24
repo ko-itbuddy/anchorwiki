@@ -26,13 +26,14 @@ from kagkit.domain.model import (
 from kagkit.domain.pack_schema import TWO_WAY, Pack
 from kagkit.domain.pack_steps import add_seed_words, numbered
 from kagkit.domain.peers import Identity
+from kagkit.domain.removal import take_out
 from kagkit.domain.row_hash import compute_row_sha256, deciding, row_key_for_row
 from kagkit.domain.signatures import carried, hand_problem as signature_problem
 from kagkit.domain.row_time import with_merge_attributes
 from kagkit.domain.faults import in_words
 from kagkit.domain.stale_note import Seen, subject_of
 from kagkit.domain.stored_tables import with_parents
-from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, SOURCE_FIRST, attrs_of, hand_write_problem, said_without_source
 from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, RowChecker, WorkspaceFS
 
 
@@ -119,6 +120,32 @@ def apply_gateway_changes(
     if errs := _faults_of_touched(rows, working, pack, check_rows, touched):
         return rows, ApplyResult(ok=False, error="; ".join(errs[:20]))
     return working, ApplyResult(ok=True, applied=applied)
+
+
+def _source_problem(codec: DumpCodec, dump_dir: str, before: Rows, after: Rows, written: Sequence[tuple[str, tuple[Any, ...]]]) -> str:
+    """Why rows written by hand are refused for citing nothing; "" when they may be written."""
+    if not said_without_source(before, after, written):
+        return ""
+    # What hangs on a deleted row is left to the write, which says that it is deleted and how to bring it back.
+    shown = take_out(after, codec.settled(codec.load(dump_dir)).keys())[0]
+    bare = said_without_source(before, shown, written)
+    return f"{', '.join(bare[:5])}: no row without a source; {SOURCE_FIRST}" if bare else ""
+
+
+def _stored(
+    codec: DumpCodec, dump_dir: str, before: Rows, after: Rows, changes: list[Change], allow_confirmed: bool, result: ApplyResult,
+) -> ApplyResult:
+    """Writes what `record_row` has found good, unless it cites nothing or the files refuse it."""
+    # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
+    by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
+    # Cited just now: the text holds again, also when an earlier change of it was noted.
+    cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
+    if problem := _source_problem(codec, dump_dir, before, after, by_hand):
+        return ApplyResult(ok=False, error=problem)
+    refused = codec.write(dump_dir, after, by_hand, seen=Seen(holds=cited), whole=True)
+    if refused:
+        return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
+    return result
 
 
 def _faults_of_touched(before: Rows, after: Rows, pack: Pack, check_rows: RowChecker, touched: Sequence[tuple[str, tuple[Any, ...]]]) -> list[str]:
@@ -432,11 +459,4 @@ def record_row(
             return filled
     if not result.ok:
         return result
-    # SQL dumps are the source of truth; SQLite is only ever produced from them by build.
-    by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
-    # Cited just now: the text holds again, also when an earlier change of it was noted.
-    cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
-    refused = codec.write(dump_dir, updated, by_hand, seen=Seen(holds=cited), whole=True)
-    if refused:
-        return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
-    return result
+    return _stored(codec, dump_dir, rows, updated, changes, allow_confirmed, result)

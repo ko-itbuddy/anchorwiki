@@ -16,6 +16,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import sourced  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application.definition_files_uc import definition_files  # noqa: E402
 from kagkit.application.gap_uc import offered_places  # noqa: E402
@@ -173,7 +174,7 @@ class TestBinding(KbCase):
         row = gap["fill"]["row"]
         attrs = {**json.loads(row["attrs_json"]), **values}
         self.ok(record.main, "node", "--kb", str(self.kb), "--gap", gap["id"],
-                "--json", json.dumps({**row, "attrs_json": json.dumps(attrs)}))
+                "--json", json.dumps({**row, "attrs_json": json.dumps(attrs)}), *sourced.of_gap(self.kb, gap["id"]))
 
     def one_source(self, sql: str = SCHEMA, settings: str = "") -> None:
         self.repo("api", {"db/schema.sql": sql, **ORDER_CODE})

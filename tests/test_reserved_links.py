@@ -19,6 +19,7 @@ from scripts import (
 from scripts import eval as evaluate
 from scripts import map as map_script
 from tests.test_peers import ID, PeersCase, run
+from tests import sourced  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SAYS = "needs a newer version of AnchorWiki"
@@ -104,8 +105,8 @@ class TestReserved(PeersCase):
         self.ok(peers, "name", "--name", "shop", "--kb", str(shop))
         self.ok(peers, "add", str(shop))
         row = {"id": "rule.a", "type": "policy_rule", "label": "a", "summary": f"see {read_identity(shop).id}", "attrs_json": '{"doc_id":"a"}', "origin": "agent", "confidence": "heuristic"}
-        self.assertIn("of the knowledge base shop", self.refused(record, "node", "--json", json.dumps(row), "--kb", str(home)))
-        self.ok(record, "node", "--json", json.dumps({**row, "summary": "mine"}), "--kb", str(home))
+        self.assertIn("of the knowledge base shop", self.refused(record, "node", "--json", json.dumps(row), *sourced.a_line(home), "--kb", str(home)))
+        self.ok(record, "node", "--json", json.dumps({**row, "summary": "mine"}), *sourced.a_line(home), "--kb", str(home))
 
     def test_a_pack_may_not_take_the_names(self) -> None:
         for file, old, new, said in (

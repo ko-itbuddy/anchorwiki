@@ -591,9 +591,17 @@ class TestTheCommand(GroupCase):
 
     def test_a_hand_made_type_of_that_name_stays_a_fact(self) -> None:
         fields = 'fields = { grouper = "text", key = "text" }\n'
-        pack = self.pack_with(fields + 'writer = "tool-only"', fields)
+        self.pack_with(fields + 'writer = "tool-only"', fields)
+        kinds = self.kb / "pack" / "evidence.toml"  # a kind of evidence that the hand-made type may cite
+        kinds.write_text(kinds.read_text(encoding="utf-8").replace('node_types = ["module",', 'node_types = ["cluster", "module",', 1), encoding="utf-8")
+        pack = TomlPackLoader().load(str(self.kb / "pack"))
         row = {**node("cluster.prod", "cluster", "heuristic", grouper="x", key="prod").row, "origin": "agent"}
-        done = record_row(self.codec, self.dumps, pack, faults_of, "node", row)
+        rows = self.codec.read(self.dumps)
+        rows.upsert("source", {"name": "app", "kind": "code", "location": "../app", "main_branch": "main", "settings_json": "{}"})
+        self.codec.write(self.dumps, rows)
+        line = {"kind": "code", "source": "app", "locator_json": {"path": "a.py", "line": 1, "line_end": 1},
+                "anchor_json": {"commit": "0" * 40, "sha256": "0" * 64}}
+        done = record_row(self.codec, self.dumps, pack, faults_of, "node", row, [line])
         self.assertTrue(done.ok, done.error)
 
     def test_by_table_from_the_setting_to_the_stored_groups(self) -> None:

@@ -108,7 +108,7 @@ class TestWhatTheSourcesShouldGive(unittest.TestCase):
         code, docs, both = {"a": "code"}, {"d": "doc"}, {"a": "code", "d": "minutes"}
         for given, missing in (
             (self.rows({}), ["sources=0"]),
-            (self.rows({}, facts=True), []),  # all of it was written down by hand
+            (self.rows({}, facts=True), ["sources=0"]),  # rows alone are no source
             (self.rows(code, facts=True), []),  # code alone: no word about chunks
             (self.rows(code), ["nodes=0 from a"]),
             (self.rows(docs, ("d",)), []),  # nothing is recorded yet, and nothing is missing

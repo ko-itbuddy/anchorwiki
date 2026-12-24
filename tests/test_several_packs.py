@@ -272,10 +272,13 @@ class InAWiki(_Own):
         for name in "abcd":
             rows.upsert("node", {**item(name, "ticket", TICKET), "confidence": "heuristic"})
         rows.upsert("edge", {**joined("d", "relates_to", "c"), "confidence": "heuristic"})  # stored the other way round
+        rows.upsert("source", {"name": "app", "kind": "code", "location": "../app", "main_branch": "main", "settings_json": "{}"})
         ctx.codec.write(str(ctx.dump_dir), rows)
+        line = {"kind": "code", "source": "app", "locator_json": {"path": "a.py", "line": 1, "line_end": 1},
+                "anchor_json": {"commit": "0" * 40, "sha256": "0" * 64}}
         for src, rel, dst in (("b", "relates_to", "a"), ("a", "relates_to", "b"), ("c", "relates_to", "d"), ("b", "blocks", "a")):
             row = {**joined(src, rel, dst), "confidence": "heuristic"}
-            done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, faults_of, "edge", row)
+            done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, faults_of, "edge", row, [line])
             self.assertTrue(done.ok, done.error)
         stored = {(e["src"], e["rel"], e["dst"]) for e in ctx.codec.read(str(ctx.dump_dir)).table("edge")}
         self.assertEqual(stored, {("a", "relates_to", "b"), ("d", "relates_to", "c"), ("b", "blocks", "a")})

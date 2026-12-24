@@ -13,6 +13,7 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 import test_map_kb  # noqa: E402
+from tests import sourced  # noqa: E402
 from scripts import answer, build, extract, fetch, query  # noqa: E402
 from test_tables_after_add_source import CANCEL, ORDER_CODE, KbCase, ddl_settings  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
@@ -48,7 +49,7 @@ class TestUntiedDatabase(KbCase):
         gap = json.loads(self.ok(map_cli.main, "--kb", str(self.kb), "--gaps", "--fillable"))["gaps"][0]
         row = gap["fill"]["row"]
         row["attrs_json"] = json.dumps({**json.loads(row["attrs_json"]), **gap["places"][0]})
-        self.ok(record.main, "node", "--kb", str(self.kb), "--gap", gap["id"], "--json", json.dumps(row))
+        self.ok(record.main, "node", "--kb", str(self.kb), "--gap", gap["id"], "--json", json.dumps(row), *sourced.of_gap(self.kb, gap["id"]))
         for command in (ddl.main, build.main):
             self.ok(command, "--kb", str(self.kb))
 

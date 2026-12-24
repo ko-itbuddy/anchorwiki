@@ -397,10 +397,11 @@ class TestHandWrites(MapCase):
             "origin": "agent", "confidence": "heuristic",
         }
         implements = self.edge("rule.cart", rel="implements")
+        said = [{"kind": "doc", "source": "notes", "locator_json": {"doc_id": "said.md", "section": "Said", "paragraph": 1}, "anchor_json": {}}]
         for table, row in (
             ("node", rule), ("edge", implements), ("concept", {"key": "cart", "phrase": "cart", "confidence": "heuristic"})
         ):
-            done = self.record(row, table)
+            done = self.record(row, table, None if table == "concept" else said)
             self.assertTrue(done.ok, done.error)
         self.assert_refused(self.record(implements, gap=self.gap()["id"]), "--gap is only for")
 
@@ -419,7 +420,8 @@ class TestHandWrites(MapCase):
         self.assert_refused(self.record(binding("OTHER"), "node", gap=gap), "another client or base")
         self.assert_refused(self.record(binding(server="nowhere"), "node", gap=gap), "unregistered source")
         self.assert_refused(self.record(binding(node_id="bind.x"), "node", gap=gap), "must have the id")
-        done = self.record(binding(), "node", gap=gap)
+        code = {"kind": "code", "source": "web", "locator_json": {"path": "src/orders.ts", "line": 5}, "anchor_json": {}}
+        done = self.record(binding(), "node", [code], gap=gap)
         self.assertTrue(done.ok, done.error)
         self.draw(gaps=())  # the calls are joined now, so the gap is not reported again
         self.assertEqual((self.gap()["state"], self.gap()["filled_by"]), ("filled", "node:bind.web/API_URL"))
