@@ -1,8 +1,8 @@
 """Is this branch ready for a pull request? `uv run --extra map --extra ddl python tests/ready_for_pr.py`
 
 It looks at what is committed: the name of the branch, the newest `release/X.Y.Z`, the sign-off of every commit, files that
-are generated or belong to the maintainers, tokens and keys, and the tests that belong to the changed files. Each line
-says `ok` or `MISSING`, and below it stands the command that repairs it. It changes nothing in your folder and sends
+are generated or belong to the maintainers, new comments that tell history, tokens and keys, and the tests that belong to
+the changed files. Each line says `ok` or `MISSING`, and below it stands the command that repairs it. It changes nothing in your folder and sends
 nothing; the only thing it asks the network for is the newest `release/X.Y.Z`.
 
 Which version? The one whose branch yours was made from; git remembers it, and the first line says it. When git does not
@@ -19,13 +19,16 @@ Exit codes: 0 ready, 1 something is missing, 2 it could not look.
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib.util
+import io
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import time
+import tokenize
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -42,6 +45,7 @@ ALWAYS = ("test_layers", "test_own_settings", "test_projection", "test_workflows
 MAINTAINERS = ("CHANGELOG.md", "kagkit/__init__.py")  # the sentence for the first goes into the text of the pull request
 ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")  # a hook of git sets them; the rest is how the user reaches the network
 PARSERS = ("tree_sitter", "sqlglot")  # of the extras map and ddl; without them tests fail that have nothing to do with the change
+HISTORY = re.compile(r"(?<![\w&])#\d+(?![0-9A-Za-z])|(?:\b(?:issues?|PR)|이슈)[ /#]*\d+|\bpull/\d+|(?<![\w.])v?\d+\.\d+\.\d+(?!\.?\d)", re.I)  # the number of an issue or of a version; an address such as 127.0.0.1 is neither
 SAID = {"ok": "ok     ", "missing": "MISSING", "note": "note   "}
 
 
@@ -133,6 +137,17 @@ class Look:
             why = "write the sentence into the text of the pull request; a maintainer brings it here" if name == "CHANGELOG.md" else "the number of the version changes with a release"
             self.say("missing", f"{name} is changed: {why}", f"git checkout {self.start[:12]} -- {name}, then: git commit -s")
 
+    def comments(self) -> None:
+        """Comments and docstrings say what the code does now. A number can be right there, so this only names the lines."""
+        found = []
+        for name, added in added_lines(git("diff", "--unified=0", "--no-renames", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", f"{self.base_commit}...{self.commit}", "--", "*.py")).items():
+            found += [f"{name}:{line} ({number})" for line, number in history_in(git("show", f"{self.commit}:{name}")) if line in added]
+        if found:
+            self.say("note", f"{len(found)} new comment line(s) name an issue or a version: {', '.join(found[:10])}" + (", ..." if len(found) > 10 else ""),
+                     "say what the code does now and why; what was before goes into the text of the pull request. Only a deprecated mark keeps its version")
+        else:
+            self.say("ok", "no new comment names an issue or a version")
+
     def checked(self, good: str, bad: str, repair: str, *command: str) -> None:
         done = subprocess.run([sys.executable, *command], cwd=self.folder, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=self.env())
         if done.returncode:
@@ -183,6 +198,46 @@ class Look:
             self.say("note", f"{len(left)} more test files name what you changed and run in the pull request only: {', '.join(left[:8])}" + (", ..." if len(left) > 8 else ""))
         if any(name.startswith(("kagkit/", "scripts/")) for name in self.changed) and not any(name.startswith("tests/test_") for name in self.changed):
             self.say("note", "the code changed and no test did; a reviewer asks for one, unless only a comment or a text changed", "add a test that fails without your change: tests/test_<what it is about>.py")
+
+
+def added_lines(diff: str) -> dict[str, set[int]]:
+    """The numbers of the lines that a diff without context adds, for each file."""
+    lines: dict[str, set[int]] = {}
+    name, header = "", False
+    for line in diff.split("\n"):
+        if line.startswith("diff --git "):
+            name, header = "", True
+        elif header and line.startswith("+++ b/"):
+            name = line[6:].rstrip("\t")  # git ends a name with a space in it so
+        elif part := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line):
+            header = False
+            if name:
+                first = int(part[1])
+                lines.setdefault(name, set()).update(range(first, first + int(part[2] or 1)))
+    return lines
+
+
+def history_in(source: str) -> list[tuple[int, str]]:
+    """The lines of comments and docstrings that name an issue or a version, with what they name. A mark `deprecated` may, with all of its paragraph."""
+    try:
+        tree = ast.parse(source)
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (SyntaxError, ValueError, tokenize.TokenError):
+        return []  # its tests say what is wrong with it
+    texts = {token.start[0]: token.string for token in tokens if token.type == tokenize.COMMENT}
+    lines = source.split("\n")
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and ast.get_docstring(node, clean=False) is not None:
+            place = node.body[0]
+            texts |= {number: lines[number - 1] for number in range(place.lineno, (place.end_lineno or place.lineno) + 1)}
+    paragraphs: list[list[int]] = []
+    for number in sorted(number for number, text in texts.items() if text.strip(" \t\r#")):
+        if paragraphs and paragraphs[-1][-1] == number - 1:
+            paragraphs[-1].append(number)
+        else:
+            paragraphs.append([number])
+    return [(number, found[0]) for part in paragraphs if not any("deprecated" in texts[number].lower() for number in part)
+            for number in part if (found := HISTORY.search(texts[number]))]
 
 
 def tests_for(changed: list[str], tests: Path) -> tuple[list[str], list[str]]:
@@ -279,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.commit == "HEAD":
             look.left_behind()
         look.others()
+        look.comments()
         with tempfile.TemporaryDirectory(prefix="anchorwiki-ready-", ignore_cleanup_errors=True) as folder:
             look.copy(Path(folder).resolve())
             look.checked("the files for the AI programs are the generated ones", "files for the AI programs differ from what agent-src/ gives", "change agent-src/ and not the copies, then: uv run scripts/project.py", "scripts/project.py", "--check")
