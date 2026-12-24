@@ -47,6 +47,7 @@ class RouteMap:
     read_by: dict[str, dict[str, int]] = field(default_factory=dict)  # repo -> reader -> code files read
     first_file: dict[str, dict[str, str]] = field(default_factory=dict)  # repo -> reader -> one of them
     facts: dict[str, dict[str, list[FileFacts]]] = field(default_factory=dict)  # repo -> call reader -> files
+    declared: dict[str, list[FileFacts]] = field(default_factory=dict)  # repo whose calls are not read -> named files
     servers: list[ServerUse] = field(default_factory=list)  # every language server that was needed
     not_started: set[tuple[str, str]] = field(default_factory=set)  # (repo, language): only earlier answers were used
     reused: dict[str, list[str]] = field(default_factory=dict)  # repo -> readers whose last reading still holds
@@ -163,6 +164,14 @@ def build_route_map(
                 g.repo == repo and g.reason == "unknown_client" and (g.file, g.line, g.verb, g.detail) in registered)]
             result.calls[repo] -= len(result.gaps) - len(requests)
             result.gaps = requests
+        if repo not in call_sources:  # what a reading names there is called as its file says
+            named = {c.file for c in calls if c.repo == repo and c.function}
+            named |= {r.handler_file for r in routes if r.repo == repo}
+            named |= {x.file for x in (*result.gaps, *result.uses) if x.repo == repo and x.function}
+            for caller in callers:
+                wanted = {f: t for f, t in loaded.files.items() if f in named and caller.language(f) is not None}
+                if wanted:
+                    result.declared.setdefault(repo, []).extend(caller.declared(wanted))
         for caller in inside:  # after the routes of the same source: both ask the same running servers
             wanted = {f: t for f, t in loaded.files.items() if caller.language(f) is not None}
             key = shelf.key(repo, caller.name, caller.version, (caller.server,), wanted, None) if shelf else ""

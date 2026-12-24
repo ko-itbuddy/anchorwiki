@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -253,7 +254,7 @@ class Knowing(StandIn):
 @NEEDS_PARSERS
 class TestCallsInsideASource(KbCase):
     RUN, SAVE, SQL, CHECK, DONE = (
-        f"fn.api/src/Store.java::{n}" for n in ("Service.run", "Store.save", "SqlStore.save", "SqlStore.check", "Service.done"))
+        f"fn.api/src/Store.java::{n}" for n in ("Service.run()", "Store.save(int)", "SqlStore.save(int)", "SqlStore.check()", "Service.done()"))
 
     def setUp(self) -> None:
         super().setUp()
@@ -270,8 +271,8 @@ class TestCallsInsideASource(KbCase):
         def c16() -> str:
             return next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if "C16" in x)
 
-        real = reader._look_up
-        with mock.patch.object(reader, "_look_up", lambda *a: None if a[2].name == "save" else real(*a)):
+        real = reader._resolve
+        with mock.patch.object(reader, "_resolve", lambda *a: None if a[2].name == "save" else real(*a)):
             err = self.map()[1]
         said = r"src/Store\.java: \d+ calls read but not accounted for"
         self.assertRegex(err, rf"WARN map api: {said}")
@@ -342,8 +343,8 @@ class TestCallsInsideASource(KbCase):
         lines = STORE.splitlines(keepends=True)
         commit(self.root / "api", {"src/Store.java": "".join(x for x in lines if "void done" not in x and "void check" not in x)})
         out, _ = self.map("--dry-run")
-        for name in ("Service.done", "SqlStore.check"):
-            self.assertRegex(out, rf"  function \S*{name} \(src/Store.java\): its code was deleted or changed")
+        for name in ("Service.done()", "SqlStore.check()"):
+            self.assertRegex(out, rf"  function \S*{re.escape(name)} \(src/Store.java\): its code was deleted or changed")
         found = {v["row_key"]: v for v in self.preview()["vanishing"]}
         call = found[f"edge:{self.RUN}|calls|{self.DONE}"]
         self.assertIn(f"node:{call['goes_with']}", found)
@@ -378,7 +379,7 @@ class TestCallsInsideASource(KbCase):
         commit(self.root / "api", {"src/Store.java": "".join(x for x in lines if "void done" not in x and "void check" not in x)})
         first = self.preview()["vanishing"][0]
         self.assertEqual((first["row_key"], first["reviewed"], first["stays"]), (key, True, True))
-        self.assertRegex(self.map("--dry-run")[0], r"would vanish: \d+\n  reviewed, would stay as heuristic: function \S*done ")
+        self.assertRegex(self.map("--dry-run")[0], r"would vanish: \d+\n  reviewed, would stay as heuristic: function \S*done\(\) ")
 
     def test_a_dry_run_shows_twenty_and_counts_the_rest(self) -> None:
         names = [f"part{n}" for n in range(21)]
@@ -390,7 +391,7 @@ class TestCallsInsideASource(KbCase):
         self.assertEqual(out.count("  function "), 20, out)
         self.assertIn("would vanish: 21\n", out)
         self.assertIn("  and 1 more (--json lists all)\n  relations that go with them: 21\n", out)
-        self.assertEqual({v["name"].rsplit(".", 1)[-1] for v in self.preview()["vanishing"] if v["kind"] == "function"}, set(names))
+        self.assertEqual({v["name"].rsplit(".", 1)[-1] for v in self.preview()["vanishing"] if v["kind"] == "function"}, {f"{n}()" for n in names})
 
     def test_a_missing_server_stores_no_calls(self) -> None:
         self.states["java"] = "missing"
@@ -479,7 +480,7 @@ class Unsure(StandIn):
 
 @NEEDS_PARSERS
 class TestFillingUncertainCalls(KbCase):
-    RUN, MORE, MAIL, POST, STOP = (f"fn.api/src/Jobs.java::{n}" for n in ("Job.run", "Job.more", "Mail.send", "Post.send", "Mail.stop"))
+    RUN, MORE, MAIL, POST, STOP = (f"fn.api/src/Jobs.java::{n}" for n in ("Job.run()", "Job.more()", "Mail.send()", "Post.send()", "Mail.stop()"))
 
     def setUp(self) -> None:
         super().setUp()
@@ -536,7 +537,7 @@ class TestFillingUncertainCalls(KbCase):
         )  # not: two sends in one line, a parameter, a name of a library
         self.assertEqual(len({g["id"] for g in found}), 3)
         for gap in found:
-            self.assertRegex(gap["id"], r"^gap\.api/src/Jobs\.java::Job\.(run|more)#call:[0-9a-f]{8}$")
+            self.assertRegex(gap["id"], r"^gap\.api/src/Jobs\.java::Job\.(run|more)\(\)#call:[0-9a-f]{8}$")
             self.assertIsNone(self.stored_gap(gap["id"]))
         self.assertEqual([(g["waits"]) for g in self.gaps("call-unresolved")], [6])
 
@@ -772,6 +773,14 @@ class Job {
         self.assertEqual(self.stored_gap(gap["id"])["state"], "filled")
         self.assertTrue(validate_rows(self.rows(), PACK) == [])
 
+    def test_the_rows_of_a_filled_call_have_their_parameters(self) -> None:
+        self.assertEqual(self.fill(self.send_gap(), self.MAIL)[0], 0)
+        stored = {n: json.loads(self.rows().get("node", (n,))["attrs_json"]).get("signature") for n in (self.RUN, self.MAIL)}
+        self.assertEqual({n: bool(said) for n, said in stored.items()}, {self.RUN: True, self.MAIL: True})
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+
     def test_what_is_refused(self) -> None:
         gap, before = self.send_gap(), self.bytes()
         edge = {k: v for k, v in gap["fill"]["row"].items()}
@@ -796,7 +805,7 @@ class Job {
             with self.subTest(what):
                 code, _, err = self.fill(gap, self.MAIL, cited=line)
                 self.assertEqual(code, 1)
-                self.assertIn("no cited line shows that 'mail.send' at src/Jobs.java:5 is 'Mail.send' of src/Jobs.java", err)
+                self.assertIn("no cited line shows that 'mail.send' at src/Jobs.java:5 is 'Mail.send()' of src/Jobs.java", err)
                 self.assertIn("that names 'Jobs' or 'Mail' or 'mail')", err)
         self.assertEqual(self.bytes(), before)
         self.assertEqual(self.fill(gap, self.MAIL)[0], 0)
@@ -1077,8 +1086,8 @@ class TestMapIntoKb(KbCase):
         self.assertEqual(
             self.edges("routes"),
             {
-                (LIST, "fn.api/src/main/java/Orders.java::Orders.list"): "tool-checked",
-                (ONE, "fn.api/src/main/java/Orders.java::Orders.one"): "tool-checked",
+                (LIST, "fn.api/src/main/java/Orders.java::Orders.list()"): "tool-checked",
+                (ONE, "fn.api/src/main/java/Orders.java::Orders.one(Long)"): "tool-checked",
             },
         )
 

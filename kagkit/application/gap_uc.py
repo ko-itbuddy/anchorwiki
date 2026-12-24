@@ -58,7 +58,7 @@ def save_open_calls(fs: WorkspaceFS, kb_dir: str, read: Mapping[str, OpenCalls],
         ]
         data[name] = {
             "commit": found.commit, "tree": found.tree, "inputs": found.inputs, "calls": items,
-            "places": [[p.path, p.qualname, p.line, p.line_end, p.kind] for p in places],
+            "places": [[p.path, p.qualname, p.line, p.line_end, p.kind, p.signature] for p in places],
         }
     fs.mkdir(fs.join_path(kb_dir, ".state"))
     fs.replace_text(fs.join_path(kb_dir, LIST_REL), canonical_json({"format": _FORMAT, "sources": data}) + "\n")
@@ -72,7 +72,8 @@ def load_open_calls(fs: WorkspaceFS, kb_dir: str) -> dict[str, OpenCalls]:
             return {}
         found = {}
         for name, item in data["sources"].items():
-            places = [CodePlace(name, *p) for p in item["places"]]
+            places = [CodePlace(name, path, qualname, line, line_end, kind, signature="".join(said))
+                      for path, qualname, line, line_end, kind, *said in item["places"]]
             calls = {
                 key: OpenCall(places[at], line, line_end, called, tuple(places[i] for i in among), waits, tool)
                 for key, at, line, line_end, called, among, waits, tool in item["calls"]
