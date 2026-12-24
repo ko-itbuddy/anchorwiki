@@ -12,7 +12,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema
-from kagkit.application.db_write_uc import DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, ReadSource, stored_counts, write_db
+from kagkit.application.db_write_uc import (
+    DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, Definitions, ReadSource, stored_counts, write_db,
+)
 from kagkit.application.index_uc import INDEX, STALE, mixed_up
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import language_without_reader
@@ -141,6 +143,7 @@ def draw_tables(
     make_readers: Callable[[], tuple[DdlReader, tuple[TableReader, ...]]],
     *,
     names_tables: Callable[[Mapping[str, str]], bool],
+    defined_in: Definitions,
     kb_dir: str,
     dump_dir: str,
     only: Sequence[str] = (),
@@ -251,7 +254,8 @@ def draw_tables(
             coverage[USE_KIND], given[USE_KIND] = "none", inputs[name][USE_KIND]
         sources[name] = ReadSource(pinned[name][1], analyzers, coverage, given, ddl=True, uses=uses, unread=frozenset(unread))
     facts.links, facts.gaps, facts.sources, facts.code_tables = links, gaps, sources, code_tables
-    written = write_db(fs, codec, pack, check_rows, vcs, adapter, facts, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run, tell=tell)
+    written = write_db(
+        fs, codec, pack, check_rows, vcs, adapter, facts, defined_in, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run, tell=tell)
     return DbRun(written, failed=failed, low=low)
 
 

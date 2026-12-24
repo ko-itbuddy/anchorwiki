@@ -1,4 +1,4 @@
-"""Verification checks C1-C21. Every check fails on empty input; C15 to C21 may have nothing to check."""
+"""Verification checks C1-C22. Every check fails on empty input; C15 to C22 may have nothing to check."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.personal_data import Settings, document_of, piece_texts, values_by_kind
+from kagkit.domain.qualified_name import named_twice
 from kagkit.domain.redaction import find_values, is_code_path, mask_values, stored_values
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.refuted import without_refuted
@@ -606,6 +607,12 @@ def run_checks(
             ". Two knowledge bases got one name here, often by a merge. For each link: put the right one on your list (peers.py add), "
             "link.py add <node> <its name on your list> <item> --as <a new name here>, then link.py remove <node> <the old name> <item> --reason <why>")
     results.append(CheckResult("C20_links", not (lost or mixed), detail, warning=bool(unseen)))
+
+    # C22: a function has one row, not one with the types of its parameters and one without
+    functions = [str(n["id"]) for n in rows.table("node") if n["type"] == "function"]
+    twice = [f"{plain} beside {', '.join(typed)}" for plain, typed in named_twice(functions)]
+    detail = f"{'; '.join(twice[:5])}. Draw the map again: uv run --extra map --extra ddl scripts/map.py" if twice else str(len(functions))
+    results.append(CheckResult("C22_function_names", not twice, detail))
 
     # C21: the stored groups are the result of one run, from the rows there are now
     results.append(_groups(rows, pack, grouper, merge_gate))

@@ -8,24 +8,29 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from kagkit.application.follow_renames_uc import follow_renames, write_renamed
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.code_facts import SymbolFact
+from kagkit.domain.code_map import CodePlace
 from kagkit.domain.db_schema import Column, Place, Reference, Table, database_id, schema_id, table_id
 from kagkit.domain.earlier_answers import Place as AnsweredPlace
 from kagkit.domain.earlier_answers import still_answered
 from kagkit.domain.grouping import is_calculated
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
-from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
+from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, place_of
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.qualified_name import types_of
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import confirmed_problems, latest_verdicts, row_key_for_row
+from kagkit.domain.signatures import one_per_name
 from kagkit.domain.table_access import (
     CREATE,
     DELETE,
@@ -103,8 +108,12 @@ class DbOutcome:
     contradicted: tuple[str, ...] = ()
     refuted: tuple[str, ...] = ()  # read from the code, but refuted as `writes` before: not stored
     refused: tuple[Refusal, ...] = ()
+    renamed: Mapping[str, str] = field(default_factory=dict)  # id of a function -> the one it has now
+    again: Mapping[str, str] = field(default_factory=dict)  # those of them whose review no longer holds
+    unclear: tuple[str, ...] = ()  # rows that no one can link to a function of today
 
 
+Definitions = Callable[[Source, str, str], Sequence[SymbolFact]]  # (source, commit, path) -> what the map finds defined there
 Drawn = tuple[str, dict[str, Any], list[dict[str, Any]]]
 
 
@@ -486,6 +495,33 @@ def _to_tell(before: Rows, after: Rows, pack: Pack, unnamed: set[str]) -> list[s
     return out
 
 
+def _defined(
+    rows: Rows, drawer: _Drawer, sources: Mapping[str, Source], definitions: Definitions
+) -> dict[tuple[str, str], tuple[CodePlace, ...]]:
+    """The definitions of the Java files where a function is new, or is stored without the types of its parameters."""
+    stored = {str(n["id"]) for n in rows.table("node") if n["type"] == "function"}
+    places = [(place_of(i), i in stored) for i in stored | {i for i, (_, row, _) in drawer.functions.items() if row["type"] == "function"}]
+    asked = {(p[1], p[2]) for p, known in places if p and p[2].endswith(".java") and (not known or types_of(p[3]) is None)}
+    found = {}
+    for source, path in sorted(asked):
+        read = drawer.facts.sources.get(source)
+        if read is None or not read.uses or path in read.unread:
+            continue
+        try:
+            symbols = one_per_name(definitions(sources[source], read.commit, path))
+        except FileNotFoundError:
+            continue
+        if symbols:
+            found[source, path] = tuple(CodePlace(source, path, s.qualname, s.line, s.line_end, s.kind) for s in symbols)
+    return found
+
+
+def misnamed(functions: Iterable[str], defined: Mapping[tuple[str, str], Sequence[CodePlace]]) -> list[str]:
+    """Ids of functions that the map would not give: nothing in their file has this name. A file that is not in `defined` tells nothing."""
+    names = {file: {p.node_id for p in places} for file, places in defined.items()}
+    return sorted(i for i in functions if (p := place_of(i)) and p[3] and i not in names.get((p[1], p[2]), {i}))
+
+
 @locks_dumps
 def write_db(
     fs: WorkspaceFS,
@@ -494,6 +530,7 @@ def write_db(
     vcs: VersionControl,
     adapter: EvidenceAdapter,
     facts: DbFacts,
+    definitions: Definitions,
     *,
     kb_dir: str,
     dump_dir: str,
@@ -502,7 +539,8 @@ def write_db(
 ) -> DbOutcome:
     """Store `facts` in one write; an error writes nothing. Rows of files that were not read stay.
     `tell` gets what the user must know before anything is written."""
-    rows = codec.read(dump_dir)
+    state = codec.load(dump_dir)
+    rows = state.rows
     reasons = {g.reason for g in facts.ddl_gaps} | {g.reason for gaps in facts.gaps.values() for g in gaps}
     missing = [
         *sorted({*DB_TYPES, GAP, INDEX} - set(pack.node_types)), *sorted(DB_RELS - set(WHICH_CHANGE) - set(pack.rels)),
@@ -525,6 +563,13 @@ def write_db(
         drawer.database()
         drawer.uses()
         drawer.gaps()
+        commits = {n: r.commit for n, r in facts.sources.items()}
+        functions = {f"node:{i}": row for i, row in drawer.functions.items()}
+        defined = _defined(rows, drawer, sources, definitions)
+        if wrong := misnamed(drawer.functions, defined):
+            return DbOutcome(False, (f"nothing was written, the map has no function of these names: {', '.join(wrong[:5])}",))
+        rows, moved, renames = follow_renames(
+            state, defined, {**functions, **drawer.rows}, {}, adapter, sources, commits)
         indexes = [index_row(rows, vcs, sources[n], r.commit, r.analyzers, r.coverage, None, r.inputs) for n, r in facts.sources.items()]
     except (RuntimeError, OSError, ValueError) as exc:
         return DbOutcome(False, (str(exc),))
@@ -538,7 +583,8 @@ def write_db(
     updated = keep_stored_anchors(rows, updated, sources, vcs)
     for line in _to_tell(rows, updated, pack, drawer.unnamed):
         tell(line)
-    refused = () if dry_run else codec.write(dump_dir, updated)
+    refused = () if dry_run else write_renamed(fs, codec, kb_dir, dump_dir, updated, renames.nodes, moved)
     return DbOutcome(
         True, (), stored_counts(updated), tuple(merge.deleted), tuple(merge.lowered), tuple(merge.contradicted),
-        tuple(merge.refuted), refused)
+        tuple(merge.refuted), refused,
+        {old: new for old, new in renames.nodes.items() if not old.startswith(f"{GAP}.")}, renames.again, tuple(renames.unclear))

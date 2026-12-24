@@ -115,7 +115,7 @@ def check_kb(ctx: KBContext, gate: str | None = None) -> int:
 
 @closes_snapshots("check")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run KB verification checks C1-C21.")
+    parser = argparse.ArgumentParser(description="Run KB verification checks C1-C22.")
     add_kb_option(parser)
     parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source")
     args = parser.parse_args(argv)

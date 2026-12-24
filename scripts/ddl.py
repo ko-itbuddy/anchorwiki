@@ -37,7 +37,7 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
@@ -55,7 +55,9 @@ from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema 
 from kagkit.application.db_kb_uc import code_sources, ddl_setting, draw_tables  # noqa: E402
 from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E402
 from kagkit.domain.addresses import address_note  # noqa: E402
+from kagkit.domain.code_facts import SymbolFact  # noqa: E402
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
+from kagkit.domain.model import Source  # noqa: E402
 from kagkit.domain.refuted import without_refuted  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line, told  # noqa: E402
@@ -64,6 +66,7 @@ from scripts._wiring import (  # noqa: E402
     add_kb_option,
     closes_snapshots,
     load_kb_context,
+    make_definition_reader,
     make_evidence_adapters,
     make_vcs_by_kind,
     report_refused,
@@ -146,6 +149,22 @@ def _names_tables(files: Mapping[str, str]) -> bool:
     return names_tables(files) or loads_mongoose(files)
 
 
+def _definitions(src: Source, commit: str, path: str) -> Sequence[SymbolFact]:
+    return make_definition_reader().definitions(src, commit, path)
+
+
+def tell_renamed(renamed: Mapping[str, str], unclear: Sequence[str], again: Mapping[str, str], kb_dir: str) -> None:
+    """What became of the rows of functions with another name. Also said by map.py."""
+    for old, new in sorted(renamed.items()):
+        print(one_line(f"  renamed {old} -> {new}"))
+    for said in unclear:
+        print(one_line(f"  {said}"))
+    for old, new in sorted(again.items()):
+        was, now = (i.partition("::")[2] for i in (old, new))
+        print(one_line(f"  `{was}` is called `{now}` now; its confirmation has to be given again: uv run scripts/review.py add"
+                       f" --row-key {quoted(f'node:{new}')} --verdict pass --reason '<what you saw>' --kb {quoted(kb_dir)}"))
+
+
 def draw_tables_into_kb(
     ctx: KBContext, only: list[str], dry_run: bool, full: bool, leave: Mapping[str, str] | None = None,
     failed: list[tuple[str, str]] | None = None,
@@ -163,7 +182,7 @@ def draw_tables_into_kb(
         run = draw_tables(
             ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
             lambda pinned: CommitSourceTree(vcs, pinned), _make_readers,
-            names_tables=_names_tables,
+            names_tables=_names_tables, defined_in=_definitions,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run, leave=leave,
             tell=lambda line: print(one_line(f"NOTE tables {line}"), file=sys.stderr),
         )
@@ -196,6 +215,7 @@ def draw_tables_into_kb(
         + f" deleted={len(run.written.deleted)} lowered={len(run.written.lowered)} contradicted={len(run.written.contradicted)}"
         + (f" refuted={len(run.written.refuted)}" if run.written.refuted else "")
     )
+    tell_renamed(run.written.renamed, run.written.unclear, run.written.again, str(ctx.kb_dir))
     for label, items in (("lowered", run.written.lowered), ("contradicted", run.written.contradicted), ("refuted, not stored:", run.written.refuted)):
         for item in items:
             print(one_line(f"  {label} {item}"))

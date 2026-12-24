@@ -13,6 +13,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
+from kagkit.domain.qualified_name import without_types  # noqa: E402
 from kagkit.domain.table_access import MARKS, READ, RESTORES, UNKNOWN_VALUE, UPDATE, WRITE, apart  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 
@@ -52,9 +53,9 @@ class TestManagedChanges(unittest.TestCase):
         code = ("package shop;\nimport org.springframework.transaction.annotation.*;\nimport jakarta.persistence.EntityManager;\n"
                 f"{on_class}\nclass Desk {{\n  Items repo;\n  Boxes boxes;\n  EntityManager em;\n  {mark}\n  {head} {{\n    {body}\n  }}\n  {more}\n}}\n")
         use = JavaTableReader().read({"Item.java": ITEM, "Box.java": LOMBOK, "Items.java": REPO, "Boxes.java": BOXES, "Desk.java": code})
-        self.lines = {a.spot.line for a in use.accesses if a.spot.qualname == "Desk.run" and a.rel == UPDATE}
-        return ({(a.rel, a.table.name) for a in use.accesses if a.spot.qualname == "Desk.run"},
-                [u.raw.partition(": ")[2] for u in use.unsure if u.spot.qualname == "Desk.run"])
+        self.lines = {a.spot.line for a in use.accesses if without_types(a.spot.qualname) == "Desk.run" and a.rel == UPDATE}
+        return ({(a.rel, a.table.name) for a in use.accesses if without_types(a.spot.qualname) == "Desk.run"},
+                [u.raw.partition(": ")[2] for u in use.unsure if without_types(u.spot.qualname) == "Desk.run"])
 
     def test_a_change_in_a_transaction_is_an_update_at_its_line(self) -> None:
         self.assertEqual(self.run_in("Item i = repo.findById(id).orElseThrow();\n    i.setN(5);"), (UPDATES, []))

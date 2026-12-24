@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.domain.qualified_name import without_types  # noqa: E402
 from kagkit.domain.db_schema import TableName  # noqa: E402
 from kagkit.domain.table_access import CREATE, DELETE, READ, UPDATE, WRITE, Access, Spot, TableUse, Target, join  # noqa: E402
 
@@ -239,10 +240,10 @@ class TestJava(unittest.TestCase):
         return JavaTableReader().read({n.replace("__", "/") + (".xml" if t.lstrip().startswith("<") else ".java"): t for n, t in files.items()})
 
     def found(self, use: TableUse) -> set[tuple[str, str, str]]:
-        return {(a.spot.qualname, a.rel, f"{a.table.schema}.{a.table.name}".strip(".")) for a in use.accesses}
+        return {(without_types(a.spot.qualname), a.rel, f"{a.table.schema}.{a.table.name}".strip(".")) for a in use.accesses}
 
     def unsure(self, use: TableUse) -> set[tuple[str, str]]:
-        return {(u.spot.qualname, u.raw) for u in use.unsure}
+        return {(without_types(u.spot.qualname), u.raw) for u in use.unsure}
 
     def test_where_the_table_is_unknown_the_direction_is_no_guess(self) -> None:
         head = "import org.springframework.data.jpa.repository.query.Procedure;\n"
@@ -253,7 +254,7 @@ class TestJava(unittest.TestCase):
   void whatever();
 }
 """)
-        self.assertEqual({u.spot.qualname.rpartition(".")[2]: u.rel for u in use.unsure}, {
+        self.assertEqual({without_types(u.spot.qualname).rpartition(".")[2]: u.rel for u in use.unsure}, {
             "changed": "writes", "asked": "reads", "moved": "reads or writes", "whatever": "reads or writes"})
         fields = "private final org.springframework.jdbc.core.JdbcTemplate jdbc; private final jakarta.persistence.EntityManager em;"
         for body, wanted in {
@@ -262,7 +263,7 @@ class TestJava(unittest.TestCase):
             'em.createQuery("delete from " + given.sql())': "writes", 'jdbc.update("INSERT INTO a SELECT * FROM " + given.sql())': "reads", 'em.createNamedQuery("x")': "reads or writes",
         }.items():
             with self.subTest(body):
-                self.assertEqual([u.rel for u in self.service(body + ";", fields).unsure if u.spot.qualname.startswith("Service")], [wanted])
+                self.assertEqual([u.rel for u in self.service(body + ";", fields).unsure if without_types(u.spot.qualname).startswith("Service")], [wanted])
 
     def service(self, body: str, fields: str = "private final OrderRepository orders;") -> TableUse:
         code = HEAD + f"class Service {{\n  {fields}\n  void run(Long id, Order given) {{\n    {body}\n  }}\n}}\n"
@@ -339,7 +340,7 @@ class TestJava(unittest.TestCase):
 
     def test_a_default_name_cites_its_class(self) -> None:
         use = self.read(Order=ENTITY, OrderRepository=REPOSITORY)
-        named = {a.named for a in use.accesses if a.spot.qualname.endswith("findByState")}
+        named = {a.named for a in use.accesses if without_types(a.spot.qualname).endswith("findByState")}
         self.assertEqual({(n.file, n.line, n.by_default) for n in named}, {("Order.java", 4, "")})
 
     def test_joins_through_a_mapping(self) -> None:
@@ -421,7 +422,7 @@ class Desk {
             with self.subTest(scan):
                 use = self.read(Desk=code, OrderDb=order, MemberDb=config("Member", scan, ref),
                                 O=entity("order"), M=entity("member"), X=entity("other"))
-                self.assertEqual({(a.spot.qualname, a.rel, a.base) for a in use.accesses}, found)
+                self.assertEqual({(without_types(a.spot.qualname), a.rel, a.base) for a in use.accesses}, found)
                 self.assertIn(("Desk.d", "one of several connections"), self.unsure(use))
 
     def test_sql_text(self) -> None:
@@ -483,6 +484,22 @@ class Desk {
 </mapper>
 """
 
+    def test_methods_of_one_name_are_told_apart_by_their_parameters(self) -> None:
+        use = self.read(
+            Order=ENTITY, Base=HEAD + "interface Base { List<Order> findOld(Long id); List<Order> findNew(Long id); List<Order> findAny(Long id); }\n",
+            OrderRepository=HEAD + """interface OrderRepository extends JpaRepository<Order, Long>, Base {
+  default void deleteById(Long id, String why) {}
+}
+""", OrderRepositoryImpl="""class OrderRepositoryImpl {
+  public java.util.List<Order> findOld(final Long id) { return null; }
+  public java.util.List<Order> findNew(Long id, int most) { return null; }
+  public java.util.List<Order> findAny(String id) { return null; }
+}
+""", Service=HEAD + "class Service {\n  private OrderRepository orders;\n  void a() { orders.deleteById(1L); }\n  void b() { orders.deleteById(1L, null); }\n}\n")
+        self.assertEqual({(a.spot.qualname, a.rel) for a in use.accesses}, {("Base.findNew(Long)", READ), ("Service.a()", DELETE)})
+        self.assertEqual({(u.spot.qualname, u.raw) for u in use.unsure},
+                         {("Base.findAny(Long)", "whether OrderRepository has a method of its own instead is not certain")})
+
     def test_mapper_files(self) -> None:
         use = self.read(ItemMapper=self.MAPPER, mapper__Item=self.XML)
         self.assertEqual(self.found(use), {
@@ -490,7 +507,7 @@ class Desk {
             ("ItemMapper.save", READ, "item_seq"), ("ItemMapper.save", CREATE, "item"), ("ItemMapper.move", UPDATE, "item"),
         })
         self.assertEqual({q for q, _ in self.unsure(use)}, {"ItemMapper.any", ""})
-        spot = next(a.spot for a in use.accesses if a.spot.qualname == "ItemMapper.move")
+        spot = next(a.spot for a in use.accesses if without_types(a.spot.qualname) == "ItemMapper.move")
         self.assertEqual((spot.file, spot.at_file, spot.line), ("ItemMapper.java", "mapper/Item.xml", 13))
 
     def test_mapper_annotations(self) -> None:
@@ -534,9 +551,9 @@ class TestPhp(unittest.TestCase):
         )
         use = PhpTableReader().read({"app/Models.php": MODELS.replace("\\\\", "\\"), "app/C.php": code})
         self.assertEqual(use.unread, {})
-        mine = [a for a in use.accesses if a.spot.qualname == "C.run"]
-        self.open = [u.rel for u in use.unsure if u.spot.qualname == "C.run"]
-        return {(a.rel, a.table.name, a.base) for a in mine}, [u.raw for u in use.unsure if u.spot.qualname == "C.run"]
+        mine = [a for a in use.accesses if without_types(a.spot.qualname) == "C.run"]
+        self.open = [u.rel for u in use.unsure if without_types(u.spot.qualname) == "C.run"]
+        return {(a.rel, a.table.name, a.base) for a in mine}, [u.raw for u in use.unsure if without_types(u.spot.qualname) == "C.run"]
 
     def test_where_the_table_is_unknown_the_direction_is_no_guess(self) -> None:
         for body, wanted in {
@@ -601,8 +618,8 @@ class Moved extends Model { public function getTable() { return config('x'); } }
         auth = "<?php return ['providers' => ['users' => ['model' => App\\User::class]]];"
         use = PhpTableReader().read({"app/M.php": models, "app/C.php": code, "config/auth.php": auth} | {f"config/{k}.php": v for k, v in config.items()})
         self.assertEqual(use.unread, {})
-        self.trait = {(a.rel, a.table.name) for a in use.accesses if a.spot.qualname == "Likes.like"}
-        return {(a.rel, a.table.name) for a in use.accesses if a.spot.qualname == "C.run"}, [u.raw for u in use.unsure if u.spot.qualname == "C.run"]
+        self.trait = {(a.rel, a.table.name) for a in use.accesses if without_types(a.spot.qualname) == "Likes.like"}
+        return {(a.rel, a.table.name) for a in use.accesses if without_types(a.spot.qualname) == "C.run"}, [u.raw for u in use.unsure if without_types(u.spot.qualname) == "C.run"]
 
     def test_default_names_and_relations(self) -> None:
         for body, wanted in (

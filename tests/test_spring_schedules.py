@@ -63,7 +63,7 @@ class TestScheduleInTheKb(KbCase):
                 '  @Scheduled(cron = "${jobs.sweep}")\n  void sweep() { }\n}\nclass Books { void total() { } }\n')
         commit(self.root / "api", {"src/main/java/Nightly.java": java})
         self.map()
-        close = "fn.api/src/main/java/Nightly.java::Nightly.close"
+        close = "fn.api/src/main/java/Nightly.java::Nightly.close()"
         self.assertIn((close, "schedule.api/Nightly.close cron=0 0 2 * * *"), self.edges("runs_at"))
         waiting = next(n for n in self.rows().table("node") if n["type"] == "schedule" and "sweep" in n["id"])
         self.assertEqual(json.loads(waiting["attrs_json"]), {"when": "cron=미확인", "setting": "jobs.sweep"})

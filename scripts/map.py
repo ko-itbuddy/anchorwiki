@@ -109,7 +109,7 @@ from scripts._wiring import (  # noqa: E402
     report_refused,
 )
 from scripts._screens import draw_screens_into_kb  # noqa: E402
-from scripts.ddl import draw_tables_into_kb  # noqa: E402
+from scripts.ddl import draw_tables_into_kb, tell_renamed  # noqa: E402
 
 _NAMED = 10  # files that were not read, in one run
 _GENERATED = "taken for a generated file: a line over 5,000 characters, or made by webpack"
@@ -470,14 +470,7 @@ def draw_into_kb(
               " when their code changes")
     for key in written.reworded:
         print(one_line(f"  the comment in the code has changed, review it again: {key}"))
-    for old, new in sorted(written.renamed.items()):
-        print(one_line(f"  renamed {old} -> {new}"))
-    for said in written.unclear:
-        print(one_line(f"  {said}"))
-    for old, new in sorted(written.again.items()):
-        was, now = (i.partition("::")[2] for i in (old, new))
-        print(one_line(f"  `{was}` is called `{now}` now; its confirmation has to be given again: uv run scripts/review.py add"
-                       f" --row-key {quoted(f'node:{new}')} --verdict pass --reason '<what you saw>' --kb {quoted(str(ctx.kb_dir))}"))
+    tell_renamed(written.renamed, written.unclear, written.again, str(ctx.kb_dir))
     if written.schedules_left_out:
         print(f"NOTE map {written.schedules_left_out} scheduled start(s) (@Scheduled) were left out: the pack of this KB does not know "
               "them. To have them, add to its types.toml:\n"
