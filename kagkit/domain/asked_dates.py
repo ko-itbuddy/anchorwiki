@@ -11,6 +11,8 @@ GIVE = "a date: 2026, 2026-12, 2026-12-01, today, yesterday, 7d, 2w, 3m, 1y, thi
 _ISO = re.compile(r"(\d{4})(?:-(\d\d)(?:-(\d\d))?)?")
 _AGO = re.compile(r"(\d{1,4})([dwmy])")
 _NAMED = re.compile(r"(this|last)-(week|month|year)")
+_KOREAN = {"오늘": "today", "어제": "yesterday", "이번주": "this-week", "지난주": "last-week", "이번달": "this-month",
+           "지난달": "last-month", "올해": "this-year", "작년": "last-year"}
 
 
 def _month_after(day: date, months: int) -> date:
@@ -28,6 +30,7 @@ def _months_ago(day: date, months: int) -> date:
 def days_of(text: str, today: date) -> tuple[date, date] | None:
     """The first and the last day of what is written; None when it is no date."""
     text = text.strip().lower()
+    text = _KOREAN.get(text.replace(" ", ""), text)
     try:
         if text in ("today", "yesterday"):
             day = today - timedelta(days=text == "yesterday")

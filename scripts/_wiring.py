@@ -61,6 +61,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import looks_like
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.repository import repository_in
+from kagkit.domain.source_state import ended_mark, said_of_source
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.steps import count, in_step, listening, step, works_on
 from kagkit.domain.told import one_line
@@ -89,6 +90,7 @@ class KBContext:
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
+    branches: tuple[tuple[str, str], ...] = ()  # (source, the branch that was read)
 
     unreached: Mapping[str, str] = field(default_factory=dict)  # source whose origin did not answer -> why
 
@@ -128,6 +130,11 @@ class KBContext:
         place = repository_in(source)
         return f", from {place['address']}" if place else ""
 
+    def ended_marks(self) -> tuple[tuple[str, str], ...]:
+        """(source, what is said of each of its rows) for the sources whose service has ended."""
+        sources = own_sources(self.codec.read_table(str(self.dump_dir), "source"))
+        return tuple((str(s["name"]), mark) for s in sources if (mark := ended_mark(json.loads(str(s.get("settings_json") or "{}")))))
+
     def age(self) -> tuple[str, str]:
         """Which state of each source this command read and how old that is; and the sources that cannot be read, with the time of the last read."""
         sources = own_sources(self.codec.read_table(str(self.dump_dir), "source"))
@@ -142,7 +149,9 @@ class KBContext:
             if s["name"] in away and s["name"] not in self.unreached and not is_here(Path(away[str(s["name"])]))
         }
         unread = [str(s["name"]) for s in sources if s["name"] in nowhere]
-        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread), age_of_unread(unread, stamp, now, closed, places)
+        branches = dict(self.branches)
+        notes = {str(s["name"]): said_of_source(branches.get(str(s["name"]), ""), json.loads(str(s.get("settings_json") or "{}"))) for s in sources}
+        return age_of_read(self.read, stamp, [str(s["name"]) for s in sources], now, unread, notes), age_of_unread(unread, stamp, now, closed, places)
 
 
 _SNAPSHOTTERS: list[GitWorktreeSnapshotter] = []
@@ -751,6 +760,7 @@ def load_kb_context(
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()
+    branches: tuple[tuple[str, str], ...] = ()
     if sources != "skip":
         snapshotter = GitWorktreeSnapshotter(_warn)
         _SNAPSHOTTERS.append(snapshotter)
@@ -766,7 +776,7 @@ def load_kb_context(
                 nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
             )
         count("originals", len(plan.names))
-        notes, read = plan.notes, plan.read
+        notes, read, branches = plan.notes, plan.read, plan.branches
         for note in notes:
             _warn(note)
         if sources == "read":
@@ -777,6 +787,7 @@ def load_kb_context(
         unreached=unreached or {},
         notes=notes,
         read=read,
+        branches=branches,
         kb_dir=kb_dir,
         dump_dir=kb_dir / "dumps",
         cfg=cfg,

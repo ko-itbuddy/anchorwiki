@@ -346,7 +346,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
             print(f"FAIL answer {with_fetch_line(e, ctx.kb_dir)}", file=sys.stderr)
         return res.exit_code
 
-    packet = res.packet
+    packet = replace(res.packet, ended=ctx.ended_marks())
     if kept is None and res.result == NOTHING and not where:  # a filter that leaves nothing is no gap in the KB
         try:
             if where_kept := note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), packet.question):

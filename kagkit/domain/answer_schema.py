@@ -153,6 +153,7 @@ class AnswerPacket:
     gone: int = 0
     answered_at: str = ""
     about: tuple[str, ...] = ()  # what was searched and read; no warning
+    ended: tuple[tuple[str, str], ...] = ()  # (source, what is said behind it on each of its rows)
     result: str = "found"  # or "weak", "nothing", "undecided"
     missing: tuple[str, ...] = ()  # words of the question that can be a name and are nowhere in this KB
     stands: tuple[Mapping[str, Any], ...] = ()  # `words` and the places they are `in`, when no place holds them all
@@ -748,6 +749,8 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
 
     same_date, same_record = said_once()
     has_any = bool(packet.facts or packet.edges or packet.relations or packet.counts or packet.drifts)
+    ended = {name: f" ({_cell(mark)})" for name, mark in packet.ended}
+
     def table_lines(f: CitedFact) -> list[str]:
         out: list[str] = []
         badge = grade_badge(f.to_dict(), packet.unverified_badge)
@@ -756,7 +759,7 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
             for ev in f.evidence:
                 origin_cell = f"[원본]({link})" if (link := address(ev.origin_url)) else f"[문서에 적힌 링크]({link}) (확인 안 함)" if (link := address(ev.stated_url)) else "-"
                 out.append(
-                    f"| `{badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | `{_code(ev.source)}` | "
+                    f"| `{badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | `{_code(ev.source)}`{ended.get(ev.source, '')} | "
                     f"`{_code(ev.locator)}` | {origin_cell} | `{version_of(ev)}`{'' if same_date else dated(ev.when)} | {_cell(f.summary or f.label)}{_signature(f)}{_cell_mark(f)}{_notes(f)}{written} |"
                 )
         else:
