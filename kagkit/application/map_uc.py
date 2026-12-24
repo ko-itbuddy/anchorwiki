@@ -121,6 +121,7 @@ def build_route_map(
         failed: set[str] = set()
         sites = {"call": 0, "route": 0}
         found = {"call": 0, "route": 0}
+        registered: set[tuple[str, int, str, str]] = set()
         for reader in readers:
             wanted = {f: t for f, t in loaded.files.items() if reader.language(f) is not None}
             key = shelf.key(repo, reader.name, reader.version, reader.servers, wanted, config) if shelf else ""
@@ -138,6 +139,7 @@ def build_route_map(
             routes += read.routes
             result.uses += read.uses
             result.prefixes += read.prefixes
+            registered |= {(r.file, r.line, r.verb, r.holder) for r in read.registered}
             lost = {u.file for u in read.unread}
             code = sorted(f for f in wanted if f not in lost and not str(reader.language(f)).endswith("-config"))
             result.read_by.setdefault(repo, {})[reader.name] = len(code)
@@ -146,7 +148,7 @@ def build_route_map(
             unjoined = sum(g.side == "call" for g in read.gaps)
             result.calls[repo] = result.calls.get(repo, 0) + len(read.calls) + unjoined
             result.gaps += read.gaps
-            result.unread += read.unread
+            result.unread += [u for u in read.unread if u not in result.unread]  # several readers may want one file
             failed.update(u.file for u in read.unread)
             sites[reader.side] += found_sites
             if shelf and servers is not None and not kept:
@@ -154,6 +156,11 @@ def build_route_map(
             facts = read.calls if reader.side == "call" else read.routes
             found[reader.side] += len({(x.file, x.line) for x in facts})
             found[reader.side] += sum(g.side == reader.side for g in read.gaps)
+        if registered:  # what one reader knows to be a route is no request whose client another one misses
+            requests = [g for g in result.gaps if not (
+                g.repo == repo and g.reason == "unknown_client" and (g.file, g.line, g.verb, g.detail) in registered)]
+            result.calls[repo] -= len(result.gaps) - len(requests)
+            result.gaps = requests
         for caller in inside:  # after the routes of the same source: both ask the same running servers
             wanted = {f: t for f, t in loaded.files.items() if caller.language(f) is not None}
             key = shelf.key(repo, caller.name, caller.version, (caller.server,), wanted, None) if shelf else ""
