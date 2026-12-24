@@ -7,7 +7,7 @@ one when a paragraph of a registered document says so. Everything else is refuse
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from kagkit.domain.model import Rows
@@ -29,7 +29,7 @@ SOURCE_FIRST = (
 STATEMENTS = ("node", "edge")  # they say something about the world; a search word, a review and an open gap do not
 
 
-def attrs_of(row: dict[str, Any]) -> dict[str, Any]:
+def attrs_of(row: Mapping[str, Any]) -> dict[str, Any]:
     attrs = json.loads(row["attrs_json"] or "{}")
     return attrs if isinstance(attrs, dict) else {}
 
