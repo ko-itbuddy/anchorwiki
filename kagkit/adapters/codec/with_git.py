@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
 from kagkit.adapters.vcs.state_folder import _tracked
@@ -49,11 +49,12 @@ def _held_by_git(base: Path) -> set[str]:
     return {name for name in found if "/" not in name and name.endswith(".sql")}
 
 
-def refuse_gone(base: Path, tables: Collection[str]) -> None:
+def refuse_gone(base: Path, tables: Collection[str], files: Mapping[str, bytes] | None = None) -> None:
     """ValueError for a file of a table that is not there and should be: an empty table is an empty file, or none from the start.
 
-    Git is asked only when a file is missing. Where git holds no dump file, the other files have to tell."""
-    there = {table: base / f"{table}.sql" for table in tables if (base / f"{table}.sql").is_file()}
+    `files` are the files that were read already. Git is asked only when a file is missing. Where git holds no dump file, the other files have to tell."""
+    there = ({table: base / f"{table}.sql" for table in tables if (base / f"{table}.sql").is_file()} if files is None
+             else {table: base / f"{table}.sql" for table in tables if table in files})
     missing = [table for table in tables if table not in there]
     if not missing:
         return
@@ -64,13 +65,13 @@ def refuse_gone(base: Path, tables: Collection[str]) -> None:
                 raise ValueError(f"{base / f'{table}.sql'} is not there although git holds it, so nothing was read or written: "
                                  "bring it back with git restore, or take it out with git rm if that was meant")
         return
-    read: dict[str, bytes] = {}
+    read = dict(files or {})
     for table in (t for t in missing if t not in SIDE_SPECS):
         key = f"VALUES ('{table}:".encode()
         for other, path in there.items():
             names_it = table in _NAMES.get(other, ()) and path.stat().st_size > 0
             if not names_it and other in _BY_KEY:
-                names_it = key in (read.get(other) or read.setdefault(other, path.read_bytes()))
+                names_it = key in (read[other] if other in read else read.setdefault(other, path.read_bytes()))
             if names_it:
                 refuse_while_git_writes(base)
                 raise ValueError(f"{base / f'{table}.sql'} is not there although {path.name} names rows of it, "
