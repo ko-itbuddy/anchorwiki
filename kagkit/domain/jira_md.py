@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from itertools import groupby
 from typing import Any
 
+from kagkit.domain.kinds import note
 from kagkit.domain.struck import strike
 
 JIRA_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*-\d+$")
@@ -217,7 +218,7 @@ class _Reader:
         if self.away["mention"]:
             told.append(f"언급한 사람 이름 {self.away['mention']}개")
         if self.unknown:
-            told.append(f"모르는 모양 {self.unknown.total()}개의 꾸밈({', '.join(sorted(self.unknown))}), 글자는 남김")
+            told.append(note(f"모르는 모양 {self.unknown.total()}개의 꾸밈", self.unknown, ", 글자는 남김"))
         return told
 
 

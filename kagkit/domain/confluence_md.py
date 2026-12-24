@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.domain.design_unit import sanitize_unit_slug
+from kagkit.domain.kinds import note
 from kagkit.domain.struck import strike
 
 _ATTACHMENT_IMG_RE = re.compile(
@@ -304,7 +305,7 @@ class _Writer:
     def left_out(self) -> list[str]:
         told = []
         if self.elsewhere:
-            told.append(f"다른 곳의 내용을 보여 주는 매크로 {self.elsewhere.total()}개({', '.join(sorted(self.elsewhere))})")
+            told.append(note(f"다른 곳의 내용을 보여 주는 매크로 {self.elsewhere.total()}개", self.elsewhere))
         if self.away["user"]:
             told.append(f"언급한 사람 이름 {self.away['user']}개")
         if self.away["placeholder"]:

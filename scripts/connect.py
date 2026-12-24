@@ -24,6 +24,7 @@ from kagkit.application.unit_uc import resolve_source_dir  # noqa: E402
 from kagkit.domain.redaction import RefusedContent  # noqa: E402
 from kagkit.domain.design_unit import MAX_UNIT_DIMENSION_PX  # noqa: E402
 from kagkit.domain.given_and_stored import Given, adf_texts, compare, figma_texts, storage_texts  # noqa: E402
+from kagkit.domain.kinds import known_only  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_connector, report_refused  # noqa: E402
 
 
@@ -78,9 +79,9 @@ def _check(connector: str, conn: Any, addresses: list[str], max_px: int) -> int:
         print(f"{'ok' if res.ok else 'FAIL'} {connector} {number}: texts={res.given} stored={res.stored} "
               f"hidden_and_told={res.left_out} missing={len(res.missing)} images={images}")
         if res.missing:
-            print("  lost without a word: " + ", ".join(f"{kind} {count}" for kind, count in res.kinds().most_common(8)))
+            print("  lost without a word: " + known_only(res.kinds(), "kinds of its own"))
         if conn.left_out:
-            print("  told as not taken: " + ", ".join(conn.left_out)[:300])
+            print("  told as not taken: " + ", ".join(getattr(what, "without_own_names", what) for what in conn.left_out))
     print(f"{'ok' if good == len(addresses) else 'FAIL'} {connector}: {good} of {len(addresses)} units complete")
     return 0 if good == len(addresses) else 1
 

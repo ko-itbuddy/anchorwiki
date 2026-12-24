@@ -6,29 +6,9 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
-### 고친 점
-
-- **Figma 글자:** 화면마다 글자를 30개까지만 가져오고 나머지를 말없이 뺐습니다. 이제 모두 가져옵니다. 숨긴 글자는 빼고 개수를 알립니다. 섹션 안에 든 화면도 목록에 나옵니다([#146](https://github.com/ko-itbuddy/anchorwiki/issues/146)).
-- **Confluence 페이지:** 취소선을 그은 글이 지금 규칙처럼 저장됐습니다. 이제 `~~옛 기한~~`으로 표시합니다. 사라지던 링크, 날짜, ✅ 같은 표시, 코드 안의 `<…>`를 남기고, 공간의 페이지 목록을 끝까지 가져옵니다([#147](https://github.com/ko-itbuddy/anchorwiki/issues/147)).
-- **Jira 티켓:** 사라지던 할 일, 결정, 상태, 날짜, 카드 링크를 남깁니다. 이어진 티켓은 막는 쪽인지 막힌 쪽인지까지, 상위·하위 티켓은 번호를 적습니다. 읽지 않은 댓글과 첨부는 개수를 알립니다([#148](https://github.com/ko-itbuddy/anchorwiki/issues/148)).
-- **서비스가 거절할 때:** `HTTP Error 429`처럼 번호만 나오던 오류가 무엇을 하면 되는지 말합니다. 요청이 많다고 하면 서비스가 알려 준 시간만큼 기다렸다가 다시 묻습니다([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
-- **내 계정으로 확인하는 명령:** `connect.py figma|confluence|jira check`가 원본과 저장한 글을 비교해 빠진 개수만 알려 줍니다([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
-
-이미 가져온 Figma 화면, Confluence 페이지, Jira 티켓은 `connect.py … sync`를 다시 해야 빠진 글이 채워집니다. `status`가 `unchanged`여도 한 번은 다시 가져오세요. 글이 달라져서 그 글을 근거로 적은 사실이 「바뀜」으로 나올 수 있습니다.
-
 ### 0.4.3 in English
 
 This version is not released yet. Changes are written here as they are merged.
-
-#### Fixed
-
-- **Figma text:** at most 30 texts of a screen were taken and the rest was dropped without a word. Now all of them are taken. Hidden text is left out and counted. Screens inside sections are listed too ([#146](https://github.com/ko-itbuddy/anchorwiki/issues/146)).
-- **Confluence pages:** text that was struck through was stored like a rule that holds. Now it is marked as `~~old period~~`. Links, dates, signs such as ✅ and `<…>` inside code no longer vanish, and the list of a space is read to its end ([#147](https://github.com/ko-itbuddy/anchorwiki/issues/147)).
-- **Jira tickets:** tasks, decisions, statuses, dates and link cards no longer vanish. Linked tickets come with their relation, such as blocks or is blocked by, and parent and subtasks with their keys. Comments and attachments that are not read are counted ([#148](https://github.com/ko-itbuddy/anchorwiki/issues/148)).
-- **When a service refuses:** instead of a bare `HTTP Error 429` the message says what to do. After too many requests AnchorWiki waits as long as the service says and asks again ([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
-- **A command to check with your own account:** `connect.py figma|confluence|jira check` compares the original with what is stored and shows only how much is missing ([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
-
-Run `connect.py … sync` again for screens, pages and tickets you already have, once even when `status` says `unchanged`: only then the missing text is filled in. Facts that quote a changed text may be shown as changed.
 
 ## 0.4.2
 
