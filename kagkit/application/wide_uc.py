@@ -58,7 +58,8 @@ def search_wide(
     store = view.full if include_stale else view.current
     rows = store.load_all()
     nodes = {str(n["id"]): n for n in rows.table("node")}
-    may = {i: n for i, n in nodes.items() if n["type"] in pack.rels[GROUPS].dst and f"node:{i}" not in view.refuted}
+    kinds = pack.rels[GROUPS].dst if GROUPS in pack.rels else ()  # a pack need not have groups; the SELECT stands alone
+    may = {i: n for i, n in nodes.items() if n["type"] in kinds and f"node:{i}" not in view.refuted}
     if not words:
         found = expand(question, rows, None)
         words = [*content_words(question), *found.added]
