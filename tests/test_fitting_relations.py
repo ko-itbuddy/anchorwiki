@@ -7,10 +7,12 @@ import re
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from scripts import init, pack, record
+from kagkit.adapters.store.sqlite_store import SqliteStore
+from scripts import build, init, pack, record
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
 
@@ -32,6 +34,9 @@ class FittingRelations(unittest.TestCase):
             attrs = {f: "x" for f, spec in ctx.pack.node_types[kind].fields.items() if spec.required}
             code, out, err = cls.write("node", {"id": name, "type": kind, "label": name, "summary": name, "attrs_json": attrs, **SOME})
             assert code == 0, out + err
+        code, out, err = run_script(build.main, "--kb", cls.kb)
+        assert code == 0, out + err
+        cls.ticket = ctx.codec.read(str(ctx.dump_dir)).get("node", ("ticket.a",))
 
     @classmethod
     def write(cls, table: str, row: dict) -> tuple[int, str, str]:
@@ -45,6 +50,7 @@ class FittingRelations(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertRegex(out, r"(?m)^changes: ")
         rows = [json.loads(r) for r in re.findall(r"\{.*\}", out)]
+        self.addCleanup(run_script, build.main, "--kb", self.kb)  # the others look items up in it
         self.assertIn({"src": "ticket.a", "rel": "changes", "dst": "fn.a"}, rows)
         for row in rows:
             with self.subTest(row["rel"]):
@@ -76,6 +82,41 @@ class FittingRelations(unittest.TestCase):
                 code, _, err = self.write("edge", {"src": src, "rel": rel, "dst": dst, **SOME})
                 self.assertEqual(code, 1)
                 self.assertIn('{"src": "ticket.a", "rel": "changes", "dst": "fn.a"}', err)
+
+    def test_items_are_found_by_key_and_no_file_is_read_whole(self) -> None:
+        asked, connect = [], SqliteStore._connect
+
+        def traced(store: SqliteStore):
+            conn = connect(store)
+            conn.set_trace_callback(asked.append)
+            return conn
+
+        codec = type(load_kb_context(self.kb, sources="skip").codec)
+        with unittest.mock.patch.object(SqliteStore, "_connect", traced), \
+                unittest.mock.patch.object(codec, "read", side_effect=AssertionError("read whole")), \
+                unittest.mock.patch.object(codec, "read_table", side_effect=AssertionError("read whole")):
+            self.assertEqual(self.between("ticket.a", "fn.a")[0], 0)
+        of_nodes = [sql for sql in asked if re.search(r"(?i)\bfrom\s+\"?node\b", sql)]
+        self.assertTrue(of_nodes, asked)
+        conn = connect(load_kb_context(self.kb, sources="skip").store)
+        self.addCleanup(conn.close)
+        for sql in of_nodes:
+            plan = [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}")]
+            self.assertEqual([step for step in plan if step.startswith("SCAN")], [], plan)
+
+    def test_an_older_store_says_what_to_do_and_types_still_work(self) -> None:
+        kb = self.tmp / "older"
+        shutil.copytree(self.kb, kb)
+        row = {"id": "ticket.new", "type": "ticket", "label": "n", "summary": "n", "attrs_json": json.loads(self.ticket["attrs_json"]), **SOME}
+        self.assertEqual(run_script(record.main, "node", "--json", json.dumps(row), "--kb", str(kb))[0], 0)
+        code, _, err = run_script(record.main, "relations", "--between", "ticket.new", "fn.a", "--kb", str(kb))
+        self.assertEqual(code, 1)
+        self.assertIn("scripts/build.py", err)
+        code, out, _ = run_script(record.main, "relations", "--between", "ticket", "function", "--kb", str(kb))
+        self.assertEqual((code, "changes: " in out), (0, True))
+        code, _, err = run_script(record.main, "edge", "--json", json.dumps({"src": "fn.a", "rel": "changes", "dst": "ticket.new", **SOME}), "--kb", str(kb))
+        self.assertEqual(code, 1)
+        self.assertIn('{"src": "ticket.new", "rel": "changes", "dst": "fn.a"}', err)
 
     def test_nothing_that_fits_and_nothing_that_is_known_are_said(self) -> None:
         alone = next(

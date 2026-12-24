@@ -27,7 +27,6 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("record")  # before an import that such a Python cannot do
 
-from kagkit.domain.fitting_relations import fitting  # noqa: E402
 from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
 from kagkit.application.base_uc import binding_evidence, binding_problem  # noqa: E402
 from kagkit.application.cite_uc import evidence_at  # noqa: E402
@@ -36,6 +35,8 @@ from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E
 from kagkit.application.gateway import record_none, record_row  # noqa: E402
 from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
 from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
+from kagkit.domain.derived import compute_fingerprint  # noqa: E402
+from kagkit.domain.fitting_relations import fitting  # noqa: E402
 from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, normalize_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
@@ -97,24 +98,35 @@ def _show(key: str, kb: str) -> int:
     return 0
 
 
+def _joining(ctx: KBContext, ends: list[tuple[str, str]]) -> list[str]:
+    """The relations that fit these two, each a type and what to write in the row."""
+    return fitting(ctx.pack, *ends) or [f"no relation joins {' and '.join(kind for kind, _ in ends)} in the packs of this KB"]
+
+
 def _between(ctx: KBContext, ends: list[str]) -> list[str]:
-    """The relations that fit these two, each an item of the KB or a type. ValueError: one is neither."""
-    nodes, known = {str(n["id"]): str(n["type"]) for n in ctx.codec.read_table(str(ctx.dump_dir), "node")}, []
-    for end in ends:
-        if end not in nodes and end not in ctx.pack.node_types:
+    """The same for two items or types as they are asked for. Items are looked up by key. ValueError: one is neither."""
+    ids = [end for end in ends if end not in ctx.pack.node_types]
+    if ids and ctx.store.fingerprint() != compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(str(ctx.dump_dir))):
+        raise ValueError("the items are looked up in the built KB, which is older than what is recorded; "
+                         f"run: uv run scripts/build.py --kb {quoted(str(ctx.kb_dir))}, or give the two types in place of the ids")
+    kinds = {str(n["id"]): str(n["type"]) for n in ctx.store.neighbours(ids, depth=0)[0]}
+    for end in ids:
+        if end not in kinds:
             raise ValueError(f"{end!r} is no item of this KB and no type of its packs{packs_that_know('node_types', end)}")
-        known.append((nodes.get(end, end), end))
-    joins = " and ".join(kind for kind, _ in known)
-    return fitting(ctx.pack, known[0], known[1]) or [f"no relation joins {joins} in the packs of this KB"]
+    return _joining(ctx, [(kinds.get(end, end), end) for end in ends])
 
 
 def _relations_for(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
     """For a relation that is unknown or does not join these two: those that do."""
-    nodes = {str(n["id"]): str(n["type"]) for n in ctx.codec.read_table(str(ctx.dump_dir), "node")} if table == "edge" else {}
-    ends, rel = [str(row.get("src")), str(row.get("dst"))], ctx.pack.rels.get(str(row.get("rel")))
-    if not all(end in nodes for end in ends) or (rel and rel.allows(nodes[ends[0]], nodes[ends[1]])):
+    if table != "edge":
         return ""
-    return "\nBetween these two:\n" + "\n".join(f"  {line}" for line in _between(ctx, ends))
+    ends = [str(row.get("src")), str(row.get("dst"))]
+    # The write that was refused has read these rows already; the built KB may not hold them yet.
+    kinds = {str(n["id"]): str(n["type"]) for n in ctx.codec.read_table(str(ctx.dump_dir), "node") if n["id"] in ends}
+    rel = ctx.pack.rels.get(str(row.get("rel")))
+    if not all(end in kinds for end in ends) or (rel and rel.allows(kinds[ends[0]], kinds[ends[1]])):
+        return ""
+    return "\nBetween these two:\n" + "\n".join(f"  {line}" for line in _joining(ctx, [(kinds[end], end) for end in ends]))
 
 
 def _pack_for(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
