@@ -62,7 +62,6 @@
  "kagkit/adapters/route_map/ts_values.py": 7,
  "kagkit/adapters/seen_kbs.py": 3,
  "kagkit/adapters/store/bigram.py": 4,
- "kagkit/adapters/table_access/java.py": 10,
  "kagkit/adapters/table_access/java_names.py": 2,
  "kagkit/adapters/table_access/managed_changes.py": 4,
  "kagkit/adapters/table_access/mongoose.py": 2,

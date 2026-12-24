@@ -338,6 +338,25 @@ class TestJava(unittest.TestCase):
                 found, unsure = self.with_naming("class OrderLine", **more)
                 self.assertEqual((found, len(unsure)), (set(), 1))
 
+    def test_what_decides_names_is_code_or_a_setting(self) -> None:
+        kept = "org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl"
+        for more, found in (
+            ({"code": "// implements PhysicalNamingStrategy\nclass X {}"}, {"order_line"}),
+            ({"settings": f"# naming-strategy: shop.Ours\nspring.jpa.hibernate.naming.physical-strategy: {kept}"}, {"OrderLine"}),
+            ({"settings": "naming:\n  physical-strategy: ${STRATEGY}"}, set()),
+            ({"settings": "naming:\n  physical-strategy: [unclosed"}, set()),
+            ({"code": 'class X { String k = "hibernate.physical_naming_strategy"; }'}, set()),
+        ):
+            with self.subTest(more):
+                self.assertEqual(self.with_naming("class OrderLine", **more)[0], found)
+
+    def test_a_place_of_table_use_is_counted_where_it_is_code(self) -> None:
+        from kagkit.adapters.table_access.java import JavaTableReader
+
+        source = 'import a.EntityManager;\n// extends JpaRepository\nclass K { String s = "@Select(x)"; EntityManager em; }\n' \
+                 'interface R extends Other, JpaRepository<K, Long> {}\n'
+        self.assertEqual(JavaTableReader().count_sites({"K.java": source}), 2)
+
     def test_a_default_name_cites_its_class(self) -> None:
         use = self.read(Order=ENTITY, OrderRepository=REPOSITORY)
         named = {a.named for a in use.accesses if without_types(a.spot.qualname).endswith("findByState")}

@@ -466,7 +466,7 @@ def _generators(files: dict[str, str]) -> list[tuple[str, str | None, bool]]:
 
 class SpringRouteReader:
     name = "spring-routes"
-    version = f"6+{grammar_version('tree-sitter-java')}+{grammar_version('PyYAML')}"
+    version = f"7+{grammar_version('tree-sitter-java')}+{grammar_version('PyYAML')}"
     side = "route"
     servers: tuple[str, ...] = ("java", "spring")
 
