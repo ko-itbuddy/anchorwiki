@@ -60,13 +60,16 @@ class LongNamesTest(unittest.TestCase):
 
         with mock.patch.object(SqliteStore, "_read", told):
             self.ask(Where(), text="gizmo AB-12 가나다라마바사아자차 카타파하거너더러머버 뭐야?")
-        reads = [s for s in said if "chunk_fts_key" in s and "locator_json" in s and "MATCH" not in s]
+        reads = [s for s in said if '"chunk_fts_key"' in s and " MATCH " not in s and " IN (" not in s]
         self.assertEqual(reads, [])
-        paths = [s for s in said if s.startswith("SELECT no, path FROM document")]
+        self.assertEqual([s for s in said if '"chunk_fts_key"' in s and "json_each('[]')" in s], [])  # nothing is asked for an empty list
+        paths = [s for s in said if s.startswith('SELECT "t1"."no", "t1"."path" FROM "document"')]
         self.assertTrue(paths)
         self.assertEqual(len(paths), len(set(paths)))
-        self.assertTrue(all("document_letters WHERE letters IN" in s for s in paths), paths[:3])  # through its key
-        self.assertLessEqual(len([s for s in said if s.startswith("SELECT k.docid") and " MATCH " in s]), 6)  # three names in two indexes
+        self.assertTrue(all('"document_letters" AS "t2" WHERE ("t2"."letters" IN' in s for s in paths), paths[:3])  # through its key
+        searched = [s for s in said if s.startswith('SELECT "t1"."docid"') and " MATCH " in s]
+        self.assertTrue(searched)
+        self.assertLessEqual(len(searched), 6)  # three names in two indexes
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ class ByName(Opened):
             for name, index, keys, key in _SEARCHED:
                 also = said and name == "node_fts"
                 total += int(self.info(f"{name}_lines"))  # type: ignore[arg-type]  # without it the build is not whole
-                docs = dict(self.pairs(keys.select(keys.docid, key).where(key.in_(among(ids)))))
+                docs = dict(self.pairs(keys.select(keys.docid, key).where(key.in_(among(ids))))) if ids else {}
                 for word in words:
                     if not (expr := match_expr([word])):
                         continue
@@ -71,6 +71,8 @@ class ByName(Opened):
                     lines = self.pairs(DOCUMENT.select(DOCUMENT.no, DOCUMENT.path).where(DOCUMENT.no.in_(every)))
                     paths |= {no: path for no, path in lines if all(p in path.lower() for p in parts)}
                 there = {no: said for no, path in paths.items() if (said := written(path))}
+                if not there:
+                    continue
                 passages = CHUNK_FTS_KEY.select(CHUNK_FTS_KEY.chunk_id, CHUNK_FTS_KEY.document).where(CHUNK_FTS_KEY.document.in_(among(there)))
                 for chunk_id, no in self.pairs(passages.order_by(CHUNK_FTS_KEY.chunk_id)):
                     mine.setdefault(chunk_id, there[no])
@@ -88,6 +90,8 @@ class ByName(Opened):
 
     def _texts(self, index: str, found: list[int], said: bool) -> dict[int, str]:
         """What was indexed of each of these rows of a search table, which itself keeps no text."""
+        if not found:
+            return {}
         if index == "chunk_fts":
             chunks = CHUNK_FTS_KEY.select(CHUNK_FTS_KEY.docid, *cols("chunk")).join(CHUNK, on=CHUNK.chunk_id == CHUNK_FTS_KEY.chunk_id)
             return {r["docid"]: f"{chunk_title(r)}\n{r['text']}" for r in self.dicts(chunks.where(CHUNK_FTS_KEY.docid.in_(among(found))))}
