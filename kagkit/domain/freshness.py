@@ -31,6 +31,13 @@ def _never_read(sources: list[str]) -> str:
     return f"fetch stamp missing for source {', '.join(map(repr, sources))}; {RUN_FETCH}"
 
 
+def sync_mode_of(asked: str | None, configured: str, snapshotted: bool) -> str:
+    """The mode of a `--sync` option, or of the settings without one. A KB read from a remote is always fetched again."""
+    if snapshotted:
+        return "always"
+    return "auto_before_io" if asked == "auto" else asked or configured
+
+
 def require_fresh_fetch(
     sources: list[str],
     stamp: dict[str, str] | None,

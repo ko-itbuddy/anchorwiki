@@ -7,8 +7,9 @@ import hashlib
 import json
 import sys
 import unicodedata
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
+from typing import Any, TextIO
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -22,45 +23,36 @@ from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS, is_here  # noqa: E402
 from kagkit.adapters.program import program_line  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
-from kagkit.application.answer_uc import about_others, produce_answer  # noqa: E402
+from kagkit.application.answer_uc import AnswerOutcome, about_others, completed, produce_answer  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
-from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
 from kagkit.application.places_uc import MOST_LINES, look_up  # noqa: E402
-from kagkit.domain.found_rows import NOTHING  # noqa: E402
+from kagkit.domain.answer_lines import LOOK  # noqa: E402, F401 - said by the command
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
-    not_covered,
     render_answer_markdown,
     validate_ai_response_against_packet,
     validate_ai_response_markdown,
 )
-from kagkit.domain.filters import FilterError  # noqa: E402
+from kagkit.domain.filters import FilterError, Page, Where  # noqa: E402
+from kagkit.domain.freshness import sync_mode_of  # noqa: E402
 from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
-from kagkit.domain.logical_form import parse_plan  # noqa: E402
+from kagkit.domain.logical_form import QueryPlan  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
 from kagkit.domain.redaction import mask_output  # noqa: E402
 from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
 from kagkit.domain.told import one_line, quotation, told  # noqa: E402
-from scripts._filters import add_filter_options, as_of_today, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
+from scripts._filters import add_filter_options, as_of_today, deleted_of, deleted_table, groups_of, plan_of, search_of, wants_deleted  # noqa: E402
 from scripts._several import Kept, answer_several, names_of  # noqa: E402
 from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
-from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of, with_fetch_line  # noqa: E402
-
-LOOK = "아래 발췌에 답이 없으면 원본을 찾아봐야 함 (no excerpt states the answer: look in the originals):"
-
+from scripts._wiring import KBContext, add_kb_option, cache_or_none, closes_snapshots, kb_or_exit, load_kb_context, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of, with_fetch_line  # noqa: E402
 
 def _folders(ctx: KBContext) -> dict[str, Path]:
     """Where the originals lie on this computer, for somebody who looks there."""
     rows = own_sources(ctx.codec.read_table(str(ctx.dump_dir), "source"))
     places = {str(r["name"]): (ctx.kb_dir / str(r["location"])).resolve() for r in rows if not str(r["location"]).startswith(("http://", "https://"))}
     return {name: place for name, place in places.items() if is_here(place)}
-
-
-def _look_there(words: tuple[str, ...], folders: dict[str, Path]) -> str:
-    lacking = f"어느 행에도 없는 낱말: {', '.join(words)}" if words else "질문에 꼭 맞는 행이 없음"
-    return f"{LOOK} {lacking}. 원본 폴더: {', '.join(f'{name}={place}' for name, place in folders.items())}"
 
 
 def _fitted(whole: str, most: int, ctx: KBContext) -> str:
@@ -237,126 +229,37 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
             if asked:
                 print(program_line(ROOT), file=beside)
             return 0
-        listing = wants_groups(args)
-        where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
-        page = None if listing else page_of(args, ctx.pack, where)
-        if not listing and not args.question and not args.plan and not where:
-            raise FilterError("without a question a filter is needed, such as --type")
+        listing, _, where, page = search_of(args, ctx)
     except FilterError as exc:
         print(f"FAIL answer {exc}", file=sys.stderr)
         return 2
-    include_refuted = args.include_refuted or "refuted" in where.reviewed  # otherwise no refuted row is in the view
-
     try:
         remove_old_parts(ctx.fs, ctx.clock, str(ctx.kb_dir))
     except OSError as exc:
         print(f"WARN answer files of an earlier reading in parts could not be deleted: {one_line(exc)}", file=sys.stderr)
-
-    plan = None
-    if args.plan:
-        try:
-            plan = parse_plan(json.loads(Path(args.plan).read_text(encoding="utf-8")), max_steps=ctx.pack.max_steps)
-        except Exception as exc:  # noqa: BLE001
-            print(f"FAIL answer invalid plan: {exc}", file=sys.stderr)
-            return 2
-
-    cache = None
     try:
-        cache = make_cache(ctx.cfg.cache)
-    except Exception:  # noqa: BLE001
-        cache = None
+        plan = plan_of(args, ctx.pack)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL answer invalid plan: {exc}", file=sys.stderr)
+        return 2
 
-    raw_mode = str(cfg["sync"]["mode"]) if args.sync is None else ("auto_before_io" if args.sync == "auto" else args.sync)
-    if ctx.snapshotted:
-        raw_mode = "always"
+    mode = sync_mode_of(args.sync, str(cfg["sync"]["mode"]), bool(ctx.snapshotted))
     with passing_folder("kag-view-") as view_dir:
-        stores, view_cache, notes = make_view(ctx.cfg, ctx.kb_dir, view_dir)
+        made = make_view(ctx.cfg, ctx.kb_dir, view_dir)
         if listing or args.in_parts:
-            what = dict(kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
-            _, errors = refresh_stamp(ctx.fs, ctx.codec, ctx.clock, make_vcs_by_kind(), **what, mode=raw_mode, ttl_seconds=int(cfg["sync"]["ttl_seconds"]))
-            view = None
-            if not errors:
-                with step("read"):
-                    view, errors = open_view(
-                        ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir), **what, stores=stores,
-                        notes=notes, cache=view_cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
-            if view is None:
-                print("\n".join(f"FAIL answer {e}" for e in errors), file=sys.stderr)
-                return 1
-            if not as_of_today(args, ctx, view):
-                return 0
-            page = page and page_of(args, ctx.pack, where)
-            for line in about_others(view):
-                print(line, file=beside)
-            try:
-                if args.in_parts:
-                    said = in_parts(args, ctx, view, where, ctx.clock.now(), kb.label, str(cfg["answer"]["unverified_badge"]), as_json)
-                    if said.text:
-                        print(said.text)
-                    if said.error:
-                        print(f"FAIL answer {said.error}", file=sys.stderr)
-                    if asked:
-                        print(program_line(ROOT), file=beside)
-                    return said.code
-                members = groups_of(args, ctx, view)
-            except FilterError as exc:
-                print(f"FAIL answer {exc}", file=sys.stderr)
-                return 2
-            print(json.dumps({"group_of": members.to_dict()}, ensure_ascii=False, indent=2) if as_json else list_table(members))
-            if asked:
-                print(program_line(ROOT), file=beside)
-            return 0
-        res = produce_answer(
-            include_stale=args.include_stale,
-            where=where,
-            page=page,
-            grouper=ctx.cfg.grouper,
-            include_refuted=include_refuted,
-            all_warnings=args.all_warnings,
-            peers=ctx.peers,
-            folders=ctx.folders,
-            originals=originals_of(ctx.folders),
-            latest_sources=ctx.snapshotted,
-            history=make_history(),
-            notes=ctx.notes,
-            about=lambda: tuple(f"{label}: {line}" for label, line in zip(("읽은 원본", "읽지 못한 원본"), ctx.age(), strict=True) if line),
-            fs=ctx.fs,
-            codec=ctx.codec,
-            stores=stores,
-            findings=notes,
-            view_cache=view_cache,
-            clock=ctx.clock,
-            pack=ctx.pack,
-            vcs_by_kind=make_vcs_by_kind(),
-            evidence_adapters=make_evidence_adapters(ctx.kb_dir),
-            kb_label=kb.label,
-            kb_dir=str(ctx.kb_dir),
-            dump_dir=str(ctx.dump_dir),
-            question=args.question,
-            plan=plan,
-            use_alignment=not args.no_align,
-            cache=cache,
-            sync_mode=raw_mode,
-            ttl_seconds=int(cfg["sync"]["ttl_seconds"]),
-            unverified_badge=str(cfg["answer"]["unverified_badge"]),
-        )
+            return _without_answer(args, ctx, cfg, kb.label, where, mode, made, beside, as_json, asked)
+        res = _produced(args, ctx, cfg, kb.label, where, page, plan, mode, made)
 
     if not res.ok or res.packet is None:
         for e in res.errors:
             print(f"FAIL answer {with_fetch_line(e, ctx.kb_dir)}", file=sys.stderr)
         return res.exit_code
-
-    packet = replace(res.packet, ended=ctx.ended_marks())
-    if kept is None and res.result == NOTHING and not where:  # a filter that leaves nothing is no gap in the KB
-        try:
-            if where_kept := note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), packet.question):
-                packet = replace(packet, about=(*packet.about, f"이 질문을 이 컴퓨터의 {where_kept} 에 남겼습니다 (kb.toml 의 missed)"))
-        except OSError as exc:  # a KB folder that cannot be written still answers
-            print(f"WARN answer the question was not kept in the missed list: {exc}", file=sys.stderr)
-
-    if not where and page is None and (words := not_covered(packet)) is not None and (folders := _folders(ctx)):
-        packet = replace(packet, about=(*packet.about, _look_there(words, folders)))
-
+    packet, warning = completed(
+        res.packet, fs=ctx.fs, clock=ctx.clock, cfg=ctx.cfg, kb_dir=str(ctx.kb_dir), ended=ctx.ended_marks(), keep=kept is None,
+        result=res.result, where=where, page=page, folders=lambda: _folders(ctx),
+    )
+    if warning:
+        print(f"WARN answer {warning}", file=sys.stderr)
     if kept is not None:
         kept.packet, kept.ctx = packet, ctx
         return 0
@@ -368,6 +271,89 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
     if asked:
         print(program_line(ROOT), file=beside)
     return 0
+
+
+def _without_answer(
+    args: argparse.Namespace, ctx: KBContext, cfg: Any, label: str, where: Where, mode: str, made: tuple[Any, Any, Any],
+    beside: TextIO, as_json: bool, asked: bool,
+) -> int:
+    """A calculated group, or the passages in parts: printed from the view."""
+    stores, view_cache, notes = made
+    vcs_by_kind = make_vcs_by_kind()
+    kb_dir, dump_dir = str(ctx.kb_dir), str(ctx.dump_dir)
+    _, errors = refresh_stamp(ctx.fs, ctx.codec, ctx.clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir, mode=mode, ttl_seconds=int(cfg["sync"]["ttl_seconds"]))
+    view = None
+    if not errors:
+        with step("read"):
+            view, errors = open_view(
+                ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, make_evidence_adapters(ctx.kb_dir), kb_dir=kb_dir, dump_dir=dump_dir,
+                stores=stores, notes=notes, cache=view_cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
+    if view is None:
+        print("\n".join(f"FAIL answer {e}" for e in errors), file=sys.stderr)
+        return 1
+    if not as_of_today(args, ctx, view):
+        return 0
+    for line in about_others(view):
+        print(line, file=beside)
+    try:
+        if args.in_parts:
+            said = in_parts(args, ctx, view, where, ctx.clock.now(), label, str(cfg["answer"]["unverified_badge"]), as_json)
+            if said.text:
+                print(said.text)
+            if said.error:
+                print(f"FAIL answer {said.error}", file=sys.stderr)
+            if asked:
+                print(program_line(ROOT), file=beside)
+            return said.code
+        members = groups_of(args, ctx, view)
+    except FilterError as exc:
+        print(f"FAIL answer {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps({"group_of": members.to_dict()}, ensure_ascii=False, indent=2) if as_json else list_table(members))
+    if asked:
+        print(program_line(ROOT), file=beside)
+    return 0
+
+
+def _produced(
+    args: argparse.Namespace, ctx: KBContext, cfg: Any, label: str, where: Where, page: Page | None, plan: QueryPlan | None, mode: str,
+    made: tuple[Any, Any, Any],
+) -> AnswerOutcome:
+    stores, view_cache, notes = made
+    return produce_answer(
+        include_stale=args.include_stale,
+        where=where,
+        page=page,
+        grouper=ctx.cfg.grouper,
+        include_refuted=args.include_refuted or "refuted" in where.reviewed,  # otherwise no refuted row is in the view
+        all_warnings=args.all_warnings,
+        peers=ctx.peers,
+        folders=ctx.folders,
+        originals=originals_of(ctx.folders),
+        latest_sources=ctx.snapshotted,
+        history=make_history(),
+        notes=ctx.notes,
+        about=lambda: tuple(f"{name}: {line}" for name, line in zip(("읽은 원본", "읽지 못한 원본"), ctx.age(), strict=True) if line),
+        fs=ctx.fs,
+        codec=ctx.codec,
+        stores=stores,
+        findings=notes,
+        view_cache=view_cache,
+        clock=ctx.clock,
+        pack=ctx.pack,
+        vcs_by_kind=make_vcs_by_kind(),
+        evidence_adapters=make_evidence_adapters(ctx.kb_dir),
+        kb_label=label,
+        kb_dir=str(ctx.kb_dir),
+        dump_dir=str(ctx.dump_dir),
+        question=args.question,
+        plan=plan,
+        use_alignment=not args.no_align,
+        cache=cache_or_none(ctx.cfg.cache),
+        sync_mode=mode,
+        ttl_seconds=int(cfg["sync"]["ttl_seconds"]),
+        unverified_badge=str(cfg["answer"]["unverified_badge"]),
+    )
 
 
 if __name__ == "__main__":

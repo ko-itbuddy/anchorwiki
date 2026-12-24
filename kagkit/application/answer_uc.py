@@ -10,20 +10,22 @@ from kagkit.application.findings import KeepsFindings
 from kagkit.application.index_uc import never_read
 from kagkit.application.parts_uc import waiting
 from kagkit.application.wiki_reads import CitedEvidence
-from kagkit.domain.found_rows import FOUND, NOTHING
+from kagkit.domain.found_rows import FOUND, NOTHING, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.application.view_uc import CheckedView, ViewQuery, dates_of, drift_detail_of, drift_of, open_view, query_view, refresh_stamp, warnings_of_rows
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.links_uc import OpenOriginals, ONLY_THERE, links_for
+from kagkit.application.missed_uc import note_missed
 from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import content_words
-from kagkit.domain.answer_lines import about_the_search, excerpts_of, graded_edges, result_warnings
-from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet, shown_in_text
+from kagkit.domain.answer_lines import about_the_search, excerpts_of, graded_edges, look_there, result_warnings
+from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet, not_covered, shown_in_text
 from kagkit.domain.filters import Page, Where
 from kagkit.domain.grouping import NO_GROUPER
+from kagkit.domain.links import render_links
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.read_from import repository_names
@@ -176,6 +178,42 @@ def _packet(
         unverified_badge=unverified_badge,
     )
     return packet, said
+
+
+def beside_the_text(view: CheckedView, found: QueryOutcome, folders: PeerKB | None, originals: OpenOriginals | None) -> list[str]:
+    """The lines of `query.py` behind what was found: rows that were left out, and links to other knowledge bases."""
+    out = []
+    if view.left_out:
+        out.append(f"left out: {view.left_out} row(s) that name another knowledge base or hold its content; check.py says which")
+    if view.not_compared:
+        out.append(f"not compared: {view.not_compared} knowledge base(s) of your list cannot be read, so a row may hold their content")
+    listed = [str(n.get("id")) for v in found.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
+    links, more = links_for(content_words(found.question), view.links, listed, folders, originals, view.by_person)
+    if links:
+        out.append(f"[links] {len(links)} of {len(links) + more} item(s) in other knowledge bases; no facts of this one, and in no count")
+        out += [ONLY_THERE] if found.result == NOTHING else []
+        out.append("\n".join(render_links(links, more)))
+    return out
+
+
+def completed(
+    packet: AnswerPacket, *, fs: WorkspaceFS, clock: Clock, cfg: Any, kb_dir: str, ended: tuple[tuple[str, str], ...],
+    keep: bool, result: str, where: Where, page: Page | None, folders: Callable[[], Mapping[str, object]],
+) -> tuple[AnswerPacket, str]:
+    """(the packet with what only the computer that asks knows, "" or why the question was not kept).
+
+    `keep`: a question that finds nothing goes to the missed list; a filter that leaves nothing is no gap in the KB.
+    """
+    packet, warning = replace(packet, ended=ended), ""
+    if keep and result == NOTHING and not where:
+        try:
+            if kept_in := note_missed(fs, clock, cfg, kb_dir, packet.question):
+                packet = replace(packet, about=(*packet.about, f"이 질문을 이 컴퓨터의 {kept_in} 에 남겼습니다 (kb.toml 의 missed)"))
+        except OSError as exc:  # a KB folder that cannot be written still answers
+            warning = f"the question was not kept in the missed list: {exc}"
+    if not where and page is None and (words := not_covered(packet)) is not None and (there := folders()):
+        packet = replace(packet, about=(*packet.about, look_there(words, there)))
+    return packet, warning
 
 
 @in_step("answer")

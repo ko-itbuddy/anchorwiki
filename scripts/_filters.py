@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime, timedelta, timezone, tzinfo
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -15,6 +17,7 @@ from kagkit.application.view_uc import CheckedView
 from kagkit.application.removal_uc import list_deletions
 from kagkit.domain.asked_dates import Calendar
 from kagkit.domain.filters import REVIEWED, STATES, FilterError, Page, Where, read_page, read_where
+from kagkit.domain.logical_form import QueryPlan, parse_plan
 from kagkit.domain.model import CONFIDENCE_VALUES
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_time import shown
@@ -132,6 +135,22 @@ def wants_groups(args: argparse.Namespace) -> bool:
     if given := _given(args, *_CHOOSE, "tz"):
         raise FilterError(f"--group-of lists a calculated group; it takes --limit, --after and --include-stale, and not {', '.join(given)}")
     return True
+
+
+def search_of(args: argparse.Namespace, ctx: KBContext) -> tuple[bool, bool, Where, Page | None]:
+    """(a calculated group is listed, the places of a subject are asked, the filter, the page), as the options of a command ask."""
+    listing = wants_groups(args)
+    wide = "wide" in vars(args) and wants_wide(args, ctx)
+    where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())
+    page = None if listing or wide else page_of(args, ctx.pack, where)
+    if not listing and not args.question and not args.plan and not where:
+        raise FilterError("without a question a filter is needed, such as --type")
+    return listing, wide, where, page
+
+
+def plan_of(args: argparse.Namespace, pack: Pack) -> QueryPlan | None:
+    """The plan of the file of `--plan`."""
+    return parse_plan(json.loads(Path(args.plan).read_text(encoding="utf-8")), max_steps=pack.max_steps) if args.plan else None
 
 
 def wants_wide(args: argparse.Namespace, ctx: KBContext) -> bool:

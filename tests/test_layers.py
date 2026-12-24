@@ -38,14 +38,13 @@ LEFT_LONG = {
     "kagkit/application/view_uc.py:open_view": 126,
     "kagkit/application/view_uc.py:build_view": 150,
     "scripts/add_source.py:main": 110,
-    "scripts/answer.py:_answer": 168,
     "scripts/design_unit.py:_cmd_import_dir": 149,
     "scripts/log.py:main": 102,
     "scripts/map.py:draw_into_kb": 112,
-    "scripts/query.py:main": 164,
     "scripts/record.py:_write": 124,
     "scripts/review.py:main": 120,
     "scripts/sync.py:main": 130,
+    "scripts/query.py:main": 164,
 }
 
 
