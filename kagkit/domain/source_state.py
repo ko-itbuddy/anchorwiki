@@ -9,6 +9,7 @@ from typing import Any
 from kagkit.domain.repository import REPOSITORY
 
 RUNNING, ENDED = "running_branch", "ended"
+ENDED_MARK = "운영 종료"
 UNKNOWN = "운영 상태 모름"  # neither the running branch nor an end is written: nobody may take it for running
 NOT_THERE = "아직 운영 브랜치에 없음"
 NOT_TOLD = "운영 브랜치에 있는지 확인 못 함"
@@ -42,7 +43,7 @@ def _sha256(text: str) -> str:
 
 def ended_mark(settings: Mapping[str, Any]) -> str:
     day = settings.get(ENDED)
-    return f"운영 종료 {day}" if day else ""
+    return f"{ENDED_MARK} {day}" if day else ""
 
 
 def said_of_source(branch: str, settings: Mapping[str, Any]) -> str:

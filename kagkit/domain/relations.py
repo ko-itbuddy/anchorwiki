@@ -329,6 +329,8 @@ def kind_was_found(relations: Sequence[Mapping[str, Any]]) -> bool:
 
 def _marks(item: Mapping[str, Any], code: Callable[[object], str], korean: bool) -> str:
     out = ""
+    if ended := item.get("ended"):
+        out += f" [{code(ended)}]"
     if status := item.get("status"):
         out += f" [{status} -> {code(item['superseded_by'])}]" if item.get("superseded_by") else f" [{status}]"
     if item.get("no_source"):  # as the evidence table and the rows of `query.py` say it

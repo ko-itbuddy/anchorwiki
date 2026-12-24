@@ -23,7 +23,7 @@ from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import content_words
 from kagkit.domain.answer_lines import about_the_search, excerpts_of, graded_edges, look_there, result_warnings
-from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet, not_covered, shown_in_text
+from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet, not_covered, shown_in_text, with_ended_callers
 from kagkit.domain.filters import Page, Where
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.links import render_links
@@ -208,7 +208,7 @@ def completed(
 
     `keep`: a question that finds nothing goes to the missed list; a filter that leaves nothing is no gap in the KB.
     """
-    packet, warning = replace(packet, ended=ended), ""
+    packet, warning = with_ended_callers(replace(packet, ended=ended)), ""
     if keep and result == NOTHING and not where:
         try:
             if kept_in := note_missed(fs, clock, cfg, kb_dir, packet.question):

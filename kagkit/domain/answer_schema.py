@@ -22,6 +22,7 @@ from kagkit.domain.not_seen import reason_in_korean
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.names import is_written_in
 from kagkit.domain.read_from import read_from
+from kagkit.domain.source_state import ENDED_MARK
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.signatures import signature_of
 from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations
@@ -716,6 +717,20 @@ def _holds_little(rows: Sequence[CitedFact]) -> bool:
     return bool(rows) and all((f.holds or f.lacks) and 3 * len(f.holds) <= len(f.holds) + len(f.lacks) for f in rows)
 
 
+def with_ended_callers(packet: AnswerPacket) -> AnswerPacket:
+    """Each related item whose lines stand in the code of an ended service says so, as the rows of the table do."""
+    ended = {name: mark for name, mark in packet.ended if mark.startswith(ENDED_MARK)}
+    if not ended:
+        return packet
+
+    def marked(item: Mapping[str, Any]) -> Mapping[str, Any]:
+        return {**item, "ended": ended[item["source"]]} if item.get("source") in ended else item
+
+    relations = tuple({**one, "groups": [{**g, "items": [marked(i) for i in g["items"]]} for g in one["groups"]]} for one in packet.relations)
+    edges = tuple({**e, "ended": ended[e["source"]]} if e.get("source") in ended else e for e in packet.edges)
+    return replace(packet, relations=relations, edges=edges)
+
+
 def not_covered(packet: AnswerPacket) -> tuple[str, ...] | None:
     """None: the question found rows of its own, or the complete list of the name asked for is there. Otherwise somebody has to
     look in the originals: only weak rows, so many rows that none stands out, or a best row that holds a third of the question or less. A word that is nowhere is no reason by itself: it is
@@ -903,7 +918,7 @@ class _Page:
         written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if self.now else ""
         undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
         several = f" **[{_cell(e['several_definitions'])}]**" if e.get("several_definitions") else ""
-        return f"- `{self.badge(e)}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{_behind(str(e.get('running_branch') or ''))}{undecided}"
+        return f"- `{self.badge(e)}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{_behind(str(e.get('running_branch') or ''))}{_behind(_cell(e.get('ended', '')))}{undecided}"
 
     def relations(self, unsure: bool) -> list[str]:
         packet = self.packet
