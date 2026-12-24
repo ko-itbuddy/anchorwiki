@@ -204,6 +204,10 @@ class LookupsTest(unittest.TestCase):
                         code, said = self.run_command(command, *asked)
                     self.assertEqual(code, 0, said)
                     self.assertGreater(watch.statements, before, "nothing was looked up")
+        before = watch.statements
+        with watch.on():
+            self.assertEqual(self.run_command(query, "대출 기간", "--quick")[0], 0)
+        self.assertGreater(watch.statements, before, "nothing was looked up")
         with watch.on():
             self.assertEqual(self.run_command(query, "--group-of", "reg.이용규칙")[0], 2)  # nothing is grouped here
             self.read_in_parts("대출 기간")
