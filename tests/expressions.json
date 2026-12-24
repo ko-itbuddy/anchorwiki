@@ -43,7 +43,6 @@
  "kagkit/adapters/reader/rule_reader.py": 1,
  "kagkit/adapters/route_map/backend.py": 5,
  "kagkit/adapters/route_map/colon_address.py": 2,
- "kagkit/adapters/route_map/express_routes.py": 8,
  "kagkit/adapters/route_map/fastapi_routes.py": 3,
  "kagkit/adapters/route_map/java_code.py": 4,
  "kagkit/adapters/route_map/laravel_routes.py": 6,

@@ -6,13 +6,12 @@ app takes in, and a part that is not a plain text, gives a gap and never a short
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.colon_address import colon_segments
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import (
     _FUNCTIONS, Project, Ref, Symbol, TsCallReader, _arguments, _callee, _function, _site_line, _string, _unwrap,
@@ -25,12 +24,9 @@ from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
 _VERBS = {**{v: v.upper() for v in "get post put patch delete head options".split()}, "all": ANY_VERB}
-_IMPORTS = re.compile(r"""(?:from\s+|require\(\s*|import\s+)['"]express['"]""")
-_MAKES = re.compile(r"\bexpress\s*\(|\bRouter\s*(?:<[^>]*>)?\(")
-_NAMED_SO = re.compile(r"(?:app|router|routes?|server)$", re.I)
-_SITE = re.compile(rf"\b\w*(?:app|router)\.(?:{'|'.join(_VERBS)})\(\s*(['\"`])/[^'\"`]*\1\s*,", re.I)
-_WRAPS = re.compile(r"async|catch|wrap|handle", re.I)  # `asyncHandler(list)` hands the request on to `list`
-_GIVES_TEXT = re.compile(r"path|url|prefix|join|concat|resolve", re.I)
+_NAMED_SO = ("app", "router", "route", "routes", "server")  # how the name of an app or router ends
+_WRAPS = ("async", "catch", "wrap", "handle")  # `asyncHandler(list)` hands the request on to `list`
+_GIVES_TEXT = ("path", "url", "prefix", "join", "concat", "resolve")
 _WHOLE = "module.exports"
 _DEPTH = 12
 
@@ -51,7 +47,7 @@ class _Joined:
 
 class ExpressRouteReader:
     name = "express-routes"
-    version = f"1+{grammar_version('tree-sitter-typescript')}"
+    version = f"2+{grammar_version('tree-sitter-typescript')}"
     side = "route"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -64,12 +60,16 @@ class ExpressRouteReader:
 
     @staticmethod
     def _uses_express(files: dict[str, str]) -> bool:
-        return any(_IMPORTS.search(s) and _MAKES.search(s) for s in files.values())
+        return any(
+            any(map(_takes_express, nodes)) and any(map(_makes_app, nodes))
+            for nodes in (_nodes(name, source) for name, source in files.items()))
 
     def count_sites(self, files: dict[str, str]) -> int:
         if not self._uses_express(files):
             return 0
-        return sum(len(_SITE.findall(source)) for source in files.values() if _IMPORTS.search(source))
+        return sum(
+            sum(map(_is_site, nodes))
+            for nodes in (_nodes(name, source) for name, source in files.items()) if any(map(_takes_express, nodes)))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         if not self._uses_express(files):
@@ -83,11 +83,56 @@ class ExpressRouteReader:
             if name.endswith(".json"):
                 continue
             try:
-                project.load(name, parse("typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx", source))
+                project.load(name, parse(_grammar(name), source))
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
         _Reading(repo, project, config, result).run()
         return result
+
+
+def _grammar(name: str) -> str:
+    return "typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx"
+
+
+def _nodes(name: str, source: str) -> list[Node]:
+    """The nodes of a file that can have to do with Express."""
+    if name.endswith(".json") or "express" not in source:
+        return []  # cheap: without the word nothing is taken from the package
+    return list(walk(parse_loosely(_grammar(name), source.encode("utf-8"))))
+
+
+def _takes_express(node: Node) -> bool:
+    """`import .. from 'express'`, `export .. from 'express'`, `require('express')`."""
+    if node.type in ("import_statement", "export_statement", "import_require_clause"):
+        source = child(node, "source")
+        return source is not None and _string(source) == "express"
+    return _required(node) == "express"
+
+
+def _makes_app(node: Node) -> bool:
+    """`express()`, `Router()`, `express.Router()`, `require('express')()`."""
+    if node.type not in ("call_expression", "new_expression"):
+        return False
+    made = child(node, "function") or child(node, "constructor")
+    return made is not None and (_required(made) == "express" or text(made).rpartition(".")[2] in ("express", "Router"))
+
+
+def _is_site(node: Node) -> bool:
+    """`app.get('/a', ..)`: what a route looks like, to notice a reader that reads too few."""
+    function = child(node, "function") if node.type == "call_expression" else None
+    if function is None or function.type != "member_expression" or text(child(function, "property")) not in _VERBS:
+        return False
+    holder = text(child(function, "object")).rpartition(".")[2].lower()
+    given = _arguments(node)
+    return (holder.endswith(("app", "router")) and len(given) > 1 and given[0].type in ("string", "template_string")
+            and text(given[0])[1:2] == "/")
+
+
+def _exported(target: str) -> str:
+    """`a` of `exports.a` and `module.exports.a`; "" for any other target."""
+    name = target.removeprefix("module.").removeprefix("exports.")
+    written = target in (f"exports.{name}", f"module.exports.{name}")
+    return name if written and name and all(c.isalnum() or c == "_" for c in name) else ""
 
 
 def _required(node: Node | None) -> str:
@@ -134,8 +179,8 @@ class _CommonProject(Project):
                     last = child(last, "right")
                 if target == _WHOLE:
                     whole.append(module.root.at(last))
-                elif (part := re.fullmatch(r"(?:module\.)?exports\.(\w+)", target)) is not None:
-                    self._add(found, part.group(1), module.root.at(last))
+                elif part := _exported(target):
+                    self._add(found, part, module.root.at(last))
                 one = value if value.type == "assignment_expression" else None
         if len(whole) == 1:
             self._add(found, _WHOLE, whole[0])
@@ -348,7 +393,7 @@ class _Reading:
         if any(self._made(m) is not None or self._function(m) is not None for m in members):
             return [""]
         if node.type == "call_expression":  # `cors()` makes a handler, `join(..)` an address
-            return [None] if _GIVES_TEXT.search(_callee(node)) else [""]
+            return [None] if any(w in _callee(node).lower() for w in _GIVES_TEXT) else [""]
         return list(self._texts(first) or [None])
 
     def _fronts(self, made: _Made, seen: tuple[_Made, ...] = ()) -> set[str | None]:
@@ -381,7 +426,7 @@ class _Reading:
         paths = self._texts(given[0])
         if made is None:
             name = text(_unwrap(holder.node)).rpartition(".")[2]
-            if _NAMED_SO.search(name) and paths and all(p.startswith("/") for p in paths):
+            if name.lower().endswith(_NAMED_SO) and paths and all(p.startswith("/") for p in paths):
                 self._register(call, verb)
                 self._gap("unknown_router", call, verb, paths[0], name)
             return
@@ -407,7 +452,7 @@ class _Reading:
     def _register(self, call: Ref, verb: str) -> None:
         holder = text(child(_function(call.node), "object"))
         self.result.registered.append(
-            Registration(call.file, _site_line(call), verb, holder if re.fullmatch(r"[\w$.]+", holder) else ""))
+            Registration(call.file, _site_line(call), verb, holder if holder and all(c.isalnum() or c in "_$." for c in holder) else ""))
 
     @staticmethod
     def _chain(holder: Ref) -> Ref | None:
@@ -439,7 +484,7 @@ class _Reading:
             function, given = _function(node), _arguments(node)
             if function.type == "member_expression" and text(child(function, "property")) == "bind":
                 return self._handler(at.at(child(function, "object")), depth + 1)
-            if len(given) == 1 and _WRAPS.search(_callee(node)):
+            if len(given) == 1 and any(w in _callee(node).lower() for w in _WRAPS):
                 return self._handler(at.at(given[0]), depth + 1)
             return None
         found = self._function(at.at(node))

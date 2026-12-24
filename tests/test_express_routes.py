@@ -54,6 +54,19 @@ class TestExpressRoutes(unittest.TestCase):
         return self.shown(self.read(app="const express = require('express');\nconst app = express();\n"
                                         "function list(req, res) {}\n" + code))
 
+    def test_a_route_is_counted_where_it_is_code(self) -> None:
+        code = "const app = require('express')();\n// app.get('/old', x);\nconst help = \"router.post('/a', x)\";\n" \
+               "function list() {}\nthis.app.get(`/b`, list);\n"
+        self.assertEqual(ExpressRouteReader().count_sites({"app.js": code}), 1)
+        self.assertEqual(self.shown(self.read(app=code)), (set(), ["unknown_router"]))  # seen, and said
+        self.assertEqual(ExpressRouteReader().count_sites({"a.js": "// require('express'); Router()\napp.get('/a', x);"}), 0)
+
+    def test_a_broken_file_is_named_and_its_routes_are_counted(self) -> None:
+        code = "const express = require('express');\nconst app = express();\napp.get('/a', list);\nfunction (((\n"
+        read = self.read(app=code)
+        self.assertEqual(([u.file for u in read.unread], read.routes), (["app.js"], []))
+        self.assertEqual(ExpressRouteReader().count_sites({"app.js": code}), 1)
+
     def test_front_and_end_of_an_address_in_two_files(self) -> None:
         read = self.read(app=APP, routes__orders=ORDERS, controllers__orders=CONTROLLER)
         self.assertEqual(self.shown(read), (WANTED, []))
