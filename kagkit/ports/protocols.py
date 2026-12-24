@@ -342,7 +342,7 @@ class VersionControl(Protocol):
         through this rule. RuntimeError when two files are possible and the commit is unknown."""
         ...
     def has_nested(self, src: Source, sha: str) -> bool:
-        """Does the source hold files that earlier versions took for another file?"""
+        """Does the source hold files that can be taken for another file?"""
         ...
     def is_misread(self, src: Source, sha: str, rel_path: str, blob: str) -> bool:
         """Was `blob`, recorded for this path, the content of another file that the path can also name?"""

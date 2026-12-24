@@ -1,4 +1,4 @@
-"""One regression test per review finding (invented fixtures only)."""
+"""One test for each fault that must not come back (invented fixtures only)."""
 
 from __future__ import annotations
 

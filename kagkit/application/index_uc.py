@@ -123,7 +123,7 @@ def calls_are_mapped(rows: Rows, vcs: VersionControl, src: Source, commit: str) 
 
 
 def mixed_up(attrs: Mapping[str, str], kinds: Iterable[str] | None = None) -> list[str]:
-    """Kinds of a source with nested paths that an old version read, giving one file the text of another."""
+    """Kinds of a source with nested paths for which one file has the text of another."""
     known, coverage = _pairs(attrs.get("inputs", ""), "="), _pairs(attrs.get("coverage", ""), "=")
     return sorted(
         k for k, state in coverage.items() if state != STALE and NESTED + k not in known and (kinds is None or k in kinds)
@@ -161,7 +161,7 @@ class SourceStatus:
     drawn_by: dict[str, int] = field(default_factory=dict)  # tool | model | person -> relations
     unreviewed: int = 0  # relations of a model or a person that did not pass review (yet)
     error: str = ""  # the tip could not be read
-    mixed: tuple[str, ...] = ()  # kinds an old version read from the wrong files
+    mixed: tuple[str, ...] = ()  # kinds that were read from the wrong files
     not_read: dict[str, str] = field(default_factory=dict)  # code file -> its language, which no reader understands
 
     @property

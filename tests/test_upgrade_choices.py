@@ -1,4 +1,4 @@
-"""Upgrading a KB of 0.1.0 whose rows about Java were written by hand: what is held, and choosing."""
+"""Upgrading a KB with the old ids whose rows about Java were written by hand: what is held, and choosing."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ class _Java(_KB):
         )
 
     def write(self, table: str, row: dict, key: str, source: str, path: str, line: int) -> None:
-        """A row as the program of 0.1.0 let an agent write it."""
+        """A row as a program with the old ids lets an agent write it."""
         rows = self.rows()
         rows.upsert(table, row)
         sha = git(self.root / source, "rev-parse", "HEAD").strip()
@@ -226,7 +226,7 @@ class TestUpgradeChoices(_Case):
         )
 
     def test_a_python_row_is_not_made_ambiguous_by_java(self) -> None:
-        """The old program never gave an id to Java code, so a tool's row cannot mean it."""
+        """The old rule gives no id to Java code, so a tool's row cannot mean it."""
         kb = self.reused_ids()
         kb.__class__ = _Java
         commit(self.tmp / "api", {"tools.java": "class tools {\n    void purge() { }\n}\n"})

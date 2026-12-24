@@ -172,7 +172,7 @@ class TestTablesOfAFormat(unittest.TestCase):
 
 class OlderKBsStayAsTheyAre(unittest.TestCase):
     def test_a_write_changes_no_byte_and_the_fingerprint_is_the_old_one(self) -> None:
-        """Programs of 0.1.0 and 0.2.0 meet in one KB: the format with times must not reach the others."""
+        """Programs of several formats meet in one KB: the format with times must not reach the others."""
         tables = (
             "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review",
             "schema_migration",

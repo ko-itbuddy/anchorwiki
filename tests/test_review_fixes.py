@@ -1,4 +1,4 @@
-"""Regressions found by review: rows merged back from 0.1.0, file moves, unparsed files, init."""
+"""Rows merged back from a clone with the old ids, file moves, unparsed files, init."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def code_evidence(repo: Path, key: str, seq: int, path: str, line: int, symbol: 
 
 
 class MergedBackRowsTest(_Case):
-    """A teammate on 0.1.0 adds rows; git merges them into the migrated KB without their nodes."""
+    """A teammate whose program writes the old ids adds rows; git merges them into the migrated KB without their nodes."""
 
     def migrated(self) -> tuple[_KB, Path, object]:
         kb, repo = _KB(self.tmp), self.tmp / "one"
