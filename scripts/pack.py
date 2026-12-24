@@ -19,7 +19,7 @@ from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
 from kagkit.application.kb_packs_uc import add_pack, remove_pack  # noqa: E402
 from kagkit.domain.pack_merge import merge_packs  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
-from scripts._wiring import add_kb_option, load_kb_context, open_packs, pack_as_written, resolve_pack_path  # noqa: E402
+from scripts._wiring import add_kb_option, load_kb_context, make_first, open_packs, pack_as_written, resolve_pack_path  # noqa: E402
 from kagkit.application.pack_service import create_pack, lint_pack_at, pack_warnings_at  # noqa: E402
 
 
@@ -84,8 +84,10 @@ def _add(loader: TomlPackLoader, args: argparse.Namespace) -> int:
             raise ValueError(f"the KB has the pack {new.name!r} already")
         fs = LocalFS(ROOT)
         named = (*fs.read_kb_config(str(kb_dir)).pack, pack_as_written(place, kb_dir))
+        merged = merge_packs([*parts, new], loader.catalogue())
+        codec = ctx.codec.checked_by(make_first(ctx.cfg, kb_dir, merged))  # the rows of this write follow the new pack
         done = add_pack(
-            fs, ctx.codec, ctx.clock, kb_dir=str(kb_dir), dump_dir=str(ctx.dump_dir), merged=merge_packs([*parts, new], loader.catalogue()), renamed=lambda text: with_packs(text, named), apply=args.apply)
+            fs, codec, ctx.clock, kb_dir=str(kb_dir), dump_dir=str(ctx.dump_dir), merged=merged, renamed=lambda text: with_packs(text, named), apply=args.apply)
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL pack add {exc}", file=sys.stderr)
         return 1

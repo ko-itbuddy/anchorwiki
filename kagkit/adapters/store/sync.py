@@ -24,6 +24,7 @@ from kagkit.domain.row_hash import node_verdicts, row_key_for_row
 from kagkit.domain.row_time import TIMED_TABLES
 from kagkit.domain.row_uids import key_of
 from kagkit.domain.stored_tables import REFERENCES
+from kagkit.domain.validator import faults_without_sqlite
 
 Row = dict[str, Any]
 STORED = {t: f"{t}_row" if t in REFERENCES else t for t in TABLE_ORDER}
@@ -170,6 +171,11 @@ def _held(conn: sqlite3.Connection, table: str, uid: int) -> tuple[Any, ...]:
 
 def apply(conn: sqlite3.Connection, pack: Pack, change: Change) -> None:
     """The caller has opened a transaction with BEGIN IMMEDIATE and commits it; an error leaves everything to its ROLLBACK."""
+    new = Rows.empty()
+    for table, coming in change.rows.items():
+        new.set_table(table, list(coming.values()))
+    if faults := faults_without_sqlite(new):
+        raise sqlite3.IntegrityError(faults[0])
     conn.execute("PRAGMA defer_foreign_keys = ON")
     conn.execute("INSERT INTO syncing (n) VALUES (1)")
     _pointing_at(conn, change)

@@ -38,9 +38,10 @@ _WORDS = {"type": "type", "rel": "relation", "kind": "kind of source", "origin":
 
 
 class RowsRefused(ValueError):
-    """Rows that break a rule; `faults` tells each, at most SHOWN of them, and how many more there are."""
+    """Rows that break a rule; `faults` tells each, at most SHOWN of them, and how many more there are. `every` has all."""
 
     def __init__(self, faults: Sequence[str]) -> None:
+        self.every = tuple(faults)
         self.faults = [*faults[:SHOWN], *([f"{len(faults) - SHOWN} more"] if len(faults) > SHOWN else [])]
         super().__init__("; ".join(self.faults))
 

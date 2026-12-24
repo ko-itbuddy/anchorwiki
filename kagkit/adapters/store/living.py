@@ -36,6 +36,20 @@ class NotLiving(Exception):
     """This place cannot hold a database for several processes. The caller works from the SQL files."""
 
 
+class Taken:
+    """Rows in an open transaction. `done`: "same", "changed" or "whole"."""
+
+    def __init__(self, conn: sqlite3.Connection, done: str) -> None:
+        self._conn, self.done = conn, done
+
+    def keep(self) -> None:
+        with closing(self._conn) as conn:
+            conn.execute("COMMIT")
+
+    def undo(self) -> None:
+        self._conn.close()
+
+
 Loaded = tuple[Rows, str, Mapping[Any, int], RowTimes | None]  # rows, fingerprint, numbers, times: one state of the files
 
 
@@ -91,18 +105,6 @@ class LivingDatabase:
             yield conn
             conn.execute("COMMIT")
 
-    @contextmanager
-    def writing(self, checks: bool = True) -> Iterator[sqlite3.Connection]:
-        with closing(self._open(checks)) as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                yield conn
-                conn.execute("COMMIT")
-            except BaseException:
-                if conn.in_transaction:
-                    conn.execute("ROLLBACK")
-                raise
-
     def _says(self, conn: sqlite3.Connection) -> tuple[str, str]:
         """(by what it was made, which state of the files it holds)."""
         if conn.execute("SELECT 1 FROM sqlite_schema WHERE name = 'build_info'").fetchone() is None:
@@ -113,42 +115,76 @@ class LivingDatabase:
     def bring_up(self, fingerprint: str, load: Callable[[], Loaded]) -> str:
         """Up to the state of the files; `load` reads them and is asked only when they say something else. Returns what was done:
         "same", "changed" or "whole". RowsRefused when the rows are broken; the database then holds the state before."""
+        return self._even_when_damaged(lambda: self._follow(fingerprint, load))
+
+    def _even_when_damaged(self, work: Callable[[], Any]) -> Any:
+        """A file that is damaged further in than where it is opened is taken away, and the work is done again."""
         try:
-            return self._follow(fingerprint, load)
+            return work()
         except sqlite3.DatabaseError as exc:
             if type(exc) is not sqlite3.DatabaseError:  # busy, no right to write, or rows that break a rule
                 raise
-            with state_lock(self.path.parent):  # damaged further in than where it is opened
+            with state_lock(self.path.parent):
                 self._take_away()
-            return self._follow(fingerprint, load)
+            return work()
 
     def _follow(self, fingerprint: str, load: Callable[[], Loaded]) -> str:
         with self.reading() as conn:
             if self._says(conn) == (self._made_by, fingerprint):
                 return "same"
         rows, fingerprint, uids, dates = load()
+        taken = self.take(rows, fingerprint, uids, dates)
+        taken.keep()
+        return taken.done
+
+    def take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None) -> Taken:
+        """The rows stand in the open transaction and keep every rule, or RowsRefused and the state before. Who asked says `keep`
+        or `undo`."""
+        return self._even_when_damaged(lambda: self._take(rows, fingerprint, uids, dates))
+
+    def _take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None) -> Taken:
         uids = numbers_for(rows, uids)
+        conn = self._open()
         try:
-            with self.writing() as conn:
-                made_by, holds = self._says(conn)
-                if (made_by, holds) == (self._made_by, fingerprint):
-                    return "same"  # another process was faster
-                if made_by == self._made_by:
-                    change = compare(conn, rows, uids, dates)
-                    if len(change) * WHOLE <= sum(len(rows.table(t)) for t in TABLE_ORDER):
-                        apply(conn, self._pack, change)
-                        for table in ("node_fts", "said_fts", "chunk_fts"):  # else words that were taken out stay in the file
-                            conn.execute(f"INSERT INTO {table} ({table}) VALUES ('optimize')")
-                        conn.execute("UPDATE build_info SET value = ? WHERE key = 'content_hash'", (content_hash(conn),))
-                        self._note(conn, fingerprint, dates)
-                        return "changed"
+            conn.execute("BEGIN IMMEDIATE")
+            if done := self._change(conn, rows, fingerprint, uids, dates):
+                return Taken(conn, done)
         except sqlite3.IntegrityError:
             pass  # filling anew says what is wrong, row by row
-        with self.writing(checks=False) as conn:
+        except BaseException:
+            conn.close()  # takes back what is not committed
+            raise
+        conn.close()
+        conn = self._open(checks=False)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
             _empty(conn)
             SqliteStore(str(self.path)).fill(conn, rows, self._pack, fingerprint, uids=uids, dates=dates)
             self._note(conn, fingerprint, dates)
-        return "whole"
+        except BaseException:
+            conn.close()
+            raise
+        return Taken(conn, "whole")
+
+    def _change(self, conn: sqlite3.Connection, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None) -> str:
+        """"" when filling anew is the way."""
+        made_by, holds = self._says(conn)
+        if (made_by, holds) == (self._made_by, fingerprint):
+            return "same"  # another process was faster
+        if made_by != self._made_by:
+            return ""
+        change = compare(conn, rows, uids, dates)
+        if len(change) * WHOLE > sum(len(rows.table(t)) for t in TABLE_ORDER):
+            return ""
+        apply(conn, self._pack, change)
+        # SQLite looks at references when it commits. That is too late here: files are written before.
+        if conn.execute("SELECT 1 FROM pragma_foreign_key_check LIMIT 1").fetchone():
+            raise sqlite3.IntegrityError("a reference to nothing")
+        for table in ("node_fts", "said_fts", "chunk_fts"):  # else words that were taken out stay in the file
+            conn.execute(f"INSERT INTO {table} ({table}) VALUES ('optimize')")
+        conn.execute("UPDATE build_info SET value = ? WHERE key = 'content_hash'", (content_hash(conn),))
+        self._note(conn, fingerprint, dates)
+        return "changed"
 
     def _note(self, conn: sqlite3.Connection, fingerprint: str, dates: RowTimes | None) -> None:
         said = {"made_by": self._made_by, "fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)})

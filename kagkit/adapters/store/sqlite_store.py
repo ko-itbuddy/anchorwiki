@@ -372,12 +372,8 @@ class SqliteStore:
             tmp_path.unlink(missing_ok=True)
         return warning
 
-    def fill(
-        self, conn: sqlite3.Connection, rows: Rows, pack: Pack, fingerprint: str, times: Mapping[str, Mapping[str, str]] | None = None,
-        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
-        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
-    ) -> None:
-        """Makes all tables in an empty database and fills them; who calls commits."""
+    def put_rows(self, conn: sqlite3.Connection, rows: Rows, pack: Pack, uids: Mapping[Any, int]) -> dict[str, dict[Any, int]]:
+        """Makes all tables and puts in the rows alone. RowsRefused tells every fault. Returns the numbers by name."""
         for stmt in generate_sqlite_ddl(pack):
             conn.execute(stmt)
         self._populate_vocab(conn, pack)
@@ -386,10 +382,19 @@ class SqliteStore:
             raise faults.RowsRefused(found)
         conn.execute("PRAGMA defer_foreign_keys = ON")  # holds for the open transaction: a row may stand before the one it refers to
         numbers: dict[str, dict[Any, int]] = {}
-        every = numbers_for(rows, uids or {})
+        every = numbers_for(rows, uids)
         refused = [x for table in TABLE_ORDER for x in self._insert_rows(conn, table, rows.table(table), numbers, every)]
         if found := self._faults(conn, rows, pack, refused, every):
             raise faults.RowsRefused(found)
+        return numbers
+
+    def fill(
+        self, conn: sqlite3.Connection, rows: Rows, pack: Pack, fingerprint: str, times: Mapping[str, Mapping[str, str]] | None = None,
+        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
+        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
+    ) -> None:
+        """Makes all tables in an empty database and fills them; who calls commits."""
+        numbers = self.put_rows(conn, rows, pack, uids or {})
         if dates is not None:
             conn.executemany("INSERT INTO row_time (uid, created_at, updated_at, elsewhere) VALUES (?, ?, ?, ?)", (
                 (uid, created, updated, int(elsewhere)) for key, (created, updated, elsewhere) in dates.rows.items()
@@ -942,3 +947,14 @@ class SqliteStore:
         with self._read() as conn:
             fk = conn.execute("PRAGMA foreign_key_check").fetchall()
             return [f"fk violation in {r[0]} rowid={r[1]} target={r[2]}" for r in fk]
+
+
+def faults_of(rows: Rows, pack: Pack) -> list[str]:
+    """Every rule that these rows break, in sentences: looked at in a database in memory, without its search tables."""
+    with closing(sqlite3.connect(":memory:", isolation_level=None)) as conn:
+        conn.execute("BEGIN")
+        try:
+            SqliteStore(":memory:").put_rows(conn, rows, pack, {})
+        except faults.RowsRefused as exc:
+            return list(exc.every)
+    return []

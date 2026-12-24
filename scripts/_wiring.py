@@ -38,6 +38,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
 from kagkit.adapters.program import kind_of, starter
+from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.following import FollowingStore
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
@@ -332,9 +333,9 @@ def add_kb_option(
     parser.add_argument("--kb", type=folder, default=None if preview else _NotGiven("kb"), help=what, metavar="KB")
 
 
-def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None) -> Any:
+def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None) -> Any:
     if name in DUMP_FORMATS:
-        return SqlDumpCodec(name, guard, clock)
+        return SqlDumpCodec(name, guard, clock, first)
     raise ValueError(f"unknown codec adapter: {name!r} (supported: {', '.join(map(repr, DUMP_FORMATS))})")
 
 
@@ -342,6 +343,13 @@ def make_store(name: str, kb_dir: Path) -> Any:
     if name == "sqlite":
         return SqliteStore(str(kb_dir / "kb.db"))
     raise ValueError(f"unknown store adapter: {name!r} (supported: 'sqlite')")
+
+
+def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
+    """What checks the rows of a write before the files are written."""
+    if cfg.store != "sqlite":
+        return None
+    return RowsFirst((lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder, pack)
 
 
 def make_kept_store(cfg: KBConfig, kb_dir: Path) -> Any:
@@ -663,7 +671,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     pack = open_packs(loader, pack_paths)
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
-    codec = make_codec(cfg.codec, peers.refuse, clock)
+    codec = make_codec(cfg.codec, peers.refuse, clock, make_first(cfg, kb_dir, pack))
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_kept_store(cfg, kb_dir)
     snapshotted: frozenset[str] = frozenset()

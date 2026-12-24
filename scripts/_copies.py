@@ -14,11 +14,15 @@ from scripts._wiring import KBContext
 IN_GIT = "The history of git still holds them, and an answer shows one while a row cites its old commit. A password that stood there must be changed."
 
 
-def clear_copies(ctx: KBContext, always: bool = False, building: bool = False) -> tuple[list[str], list[str]]:
-    """Clears them when the rows are not those of the last time. Returns (what was cleared, what may still hold an old text)."""
+def clear_copies(ctx: KBContext, always: bool = False, building: bool = False, spare: bool = True) -> tuple[list[str], list[str]]:
+    """Clears them when the rows are not those of the last time. Returns (what was cleared, what may still hold an old text).
+
+    `spare`: the living database may stay when it holds these rows and nothing older."""
     copies = KeptCopies(default_cache_dir(), ctx.kb_dir)
     state = ctx.codec.fingerprint(str(ctx.dump_dir))
-    return ([], []) if not always and copies.cleared_for(state) else copies.clear(state, compute_fingerprint(ctx.pack.raw_fingerprint, state), building)
+    if not always and copies.cleared_for(state):
+        return [], []
+    return copies.clear(state, compute_fingerprint(ctx.pack.raw_fingerprint, state) if spare else None, building)
 
 
 def tell_cleared(ctx: KBContext, command: str, gone: int = 0, held: Sequence[str] = (), always: bool = False, building: bool = False) -> None:
@@ -26,7 +30,8 @@ def tell_cleared(ctx: KBContext, command: str, gone: int = 0, held: Sequence[str
 
     `gone`: texts that left the rows. `held`: passages that stay, because somebody reviewed them, although no original has them any more.
     """
-    _, left = clear_copies(ctx, always, building)
+    # A passage that stays although no original has it is in the rows: no copy of the rows is spared.
+    _, left = clear_copies(ctx, always, building, spare=not held)
     if left:
         print(f"WARN {command} an old text may still be in {' and '.join(left)} on this computer; the next {command} tries again", file=sys.stderr)
     if held:
