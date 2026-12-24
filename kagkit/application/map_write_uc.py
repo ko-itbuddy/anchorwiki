@@ -631,6 +631,52 @@ def _stored_state(codec: DumpCodec, dump_dir: str) -> DumpState:
         return DumpState(look.everything(), look.mark(), [], deletions=look.deletions())
 
 
+def _for_pack(found: CodeMap, pack: Pack) -> tuple[CodeMap, int, int, int]:
+    """`found` without what this pack cannot hold, and how many schedules, uses of components and library gaps that left out."""
+    schedules = 0
+    if not holds_schedules(pack):
+        kept = tuple(u for u in found.uses if u.type != "schedule")
+        schedules, found = len(found.uses) - len(kept), replace(found, uses=kept)
+    components = 0
+    if not holds_components(pack):
+        calls = tuple(c for c in found.calls if c.rel != USES_COMPONENT)
+        gaps = tuple(g for g in found.gaps if g.rel != USES_COMPONENT)
+        components = len(found.calls) - len(calls) + sum(g.waits for g in found.gaps if g.rel == USES_COMPONENT)
+        found = replace(found, calls=calls, gaps=gaps)
+    gaps = tuple(g for g in found.gaps if g.reason != _UNREAD_LIBRARY or _UNREAD_LIBRARY in pack.gap_reasons
+                 and (g.rel == EITHER or g.rel in pack.rels or g.rel in pack.node_types))
+    libraries = len(found.gaps) - len(gaps)
+    return replace(found, gaps=gaps), schedules, components, libraries
+
+
+def _cited(found: CodeMap) -> dict[str, set[str]]:
+    """source -> the files that a fact of `found` points into."""
+    places = [p for c in found.calls for p in (c.src, c.dst)] + [link.caller for link in found.links] + [u.src for u in found.uses] + [c.at for c in found.open_calls] + [g.at for g in found.gaps]
+    pairs = [(p.source, p.path) for p in places] + [(r.source, r.path) for r in found.routes] + [(x.source, x.path) for x in found.screens]
+    cited: dict[str, set[str]] = {}
+    for source, path in pairs:
+        cited.setdefault(source, set()).add(path)
+    return cited
+
+
+def _settle_open_calls(drawer: _Drawer, rows: Rows, statements: Sequence[tuple[OpenCall, str, dict[str, Any]]]) -> dict[str, OpenCall]:
+    """One open call for each statement, the waiting ones counted together. Where somebody filled it, the gap stays."""
+    open_calls: dict[str, OpenCall] = {}
+    stored = {str(n["id"]) for n in rows.table("node")}
+    by_hand = {(e["src"], e["dst"]) for e in rows.table("edge") if e["rel"] == "calls" and e["origin"] != "extract"}
+    for open_call, node_id, evidence in statements:
+        if earlier := open_calls.get(node_id):
+            open_call = replace(earlier, waits=earlier.waits + open_call.waits)
+        open_calls[node_id] = open_call
+        if node_id in stored:  # somebody filled it: the gap and what the relation names stay
+            drawer.drawn.rows.pop(f"node:{node_id}", None)
+            drawer.call_gap(open_call, node_id, evidence)
+            for target in open_call.candidates:
+                if (open_call.at.node_id, target.node_id) in by_hand:
+                    drawer.place(target, True)
+    return open_calls
+
+
 @locks_dumps
 def write_map(
     fs: WorkspaceFS,
@@ -653,21 +699,9 @@ def write_map(
     rows = state.rows
     if not found.indexes:
         return MapOutcome(ok=False, errors=("empty input: no source was indexed",))
-    left_out = 0
-    if not holds_schedules(pack):
-        kept = tuple(u for u in found.uses if u.type != "schedule")
-        left_out, found = len(found.uses) - len(kept), replace(found, uses=kept)
-    parts_left_out = 0
-    if not holds_components(pack):
-        calls = tuple(c for c in found.calls if c.rel != USES_COMPONENT)
-        gaps = tuple(g for g in found.gaps if g.rel != USES_COMPONENT)
-        parts_left_out = len(found.calls) - len(calls) + sum(g.waits for g in found.gaps if g.rel == USES_COMPONENT)
-        found = replace(found, calls=calls, gaps=gaps)
-    gaps = tuple(g for g in found.gaps if g.reason != _UNREAD_LIBRARY or _UNREAD_LIBRARY in pack.gap_reasons
-                 and (g.rel == EITHER or g.rel in pack.rels or g.rel in pack.node_types))
-    libraries_left_out, found = len(found.gaps) - len(gaps), replace(found, gaps=gaps)
+    found, schedules_left_out, components_left_out, libraries_left_out = _for_pack(found, pack)
     types = {INDEX, "route", GAP, *(u.type for u in found.uses)}
-    rels = {*_ALWAYS_DRAWN, *(x.rel for x in (*found.calls, *found.uses))}
+    rels = {*_ALWAYS_DRAWN, *(c.rel for c in found.calls), *(u.rel for u in found.uses)}
     missing = sorted(types - set(pack.node_types)) + sorted(rels - set(pack.rels))
     if missing:
         return MapOutcome(ok=False, errors=(f"pack {pack.name!r} cannot hold a map; types.toml lacks {missing}",))
@@ -676,10 +710,7 @@ def write_map(
     if unknown := sorted(set(commits) - set(sources)):
         return MapOutcome(ok=False, errors=(f"unregistered source(s): {unknown}",))
 
-    cited: dict[str, set[str]] = {}
-    places = [p for c in found.calls for p in (c.src, c.dst)] + [link.caller for link in found.links] + [u.src for u in found.uses] + [c.at for c in found.open_calls] + [g.at for g in found.gaps]
-    for source, path in [(p.source, p.path) for p in places] + [(r.source, r.path) for r in (*found.routes, *found.screens)]:
-        cited.setdefault(source, set()).add(path)
+    cited = _cited(found)
     for source in commits:
         vcs.prefetch(sources[source], commits[source], sorted(cited.get(source, ())))
     drawer = _Drawer(sources, commits, adapter, pack, _comments(found))
@@ -700,19 +731,7 @@ def write_map(
         rows, moved, renames = follow_renames(
             state, found.defined, drawer.drawn.rows, {node_id: (c.at, evidence) for c, node_id, evidence in statements},
             adapter, sources, commits)
-        open_calls: dict[str, OpenCall] = {}
-        stored = {str(n["id"]) for n in rows.table("node")}
-        by_hand = {(e["src"], e["dst"]) for e in rows.table("edge") if e["rel"] == "calls" and e["origin"] != "extract"}
-        for open_call, node_id, evidence in statements:
-            if earlier := open_calls.get(node_id):
-                open_call = replace(earlier, waits=earlier.waits + open_call.waits)
-            open_calls[node_id] = open_call
-            if node_id in stored:  # somebody filled it: the gap and what the relation names stay
-                drawer.drawn.rows.pop(f"node:{node_id}", None)
-                drawer.call_gap(open_call, node_id, evidence)
-                for target in open_call.candidates:
-                    if (open_call.at.node_id, target.node_id) in by_hand:
-                        drawer.place(target, True)
+        open_calls = _settle_open_calls(drawer, rows, statements)
         choices = {key: {p.node_id for p in c.candidates} for key, c in open_calls.items()}
         indexes = [
             index_row(rows, vcs, sources[i.source], i.commit, i.analyzers, i.coverage, i.methods, i.inputs, i.unaccounted)
@@ -737,8 +756,8 @@ def write_map(
     vanishing = merge.vanishing(_still_there(rows, indexes)) if dry_run else ()
     return replace(
         stored_counts(updated),
-        schedules_left_out=left_out,
-        components_left_out=parts_left_out,
+        schedules_left_out=schedules_left_out,
+        components_left_out=components_left_out,
         libraries_left_out=libraries_left_out,
         fallen=_fallen(rows, updated, commits),
         deleted=tuple(merge.deleted),
