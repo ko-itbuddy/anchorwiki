@@ -346,7 +346,7 @@ class Catalog:
     def apply(self, ddl: SourceDdl) -> None:
         for _, statements in ddl.statements:
             current = ddl.schema  # a USE lasts until the end of its own file
-            path = (ddl.schema,) if ddl.schema else ("public",)
+            path: tuple[str, ...] = (ddl.schema,) if ddl.schema else ("public",)
             called: dict[str, list[Statement]] = {}
             for statement in statements:
                 self.gaps.extend(statement.gaps)
@@ -412,9 +412,9 @@ class Catalog:
         if s.action in ("drop-index", "rename-index"):
             return self._named_index(group, current, s)
         if s.table is None:  # its gap is already recorded
-            for table in self.tables.values():
-                if table.group == group and table.name in s.mentions:
-                    table.incomplete = True
+            for named in self.tables.values():
+                if named.group == group and named.name in s.mentions:
+                    named.incomplete = True
             return
         key = self._key(group, current, s.table)
         if s.action in ("create", "view") and not s.table.schema and s.dialect == POSTGRES:
