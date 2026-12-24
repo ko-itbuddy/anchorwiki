@@ -87,7 +87,7 @@ def unroll(node: Node) -> tuple[Node, list[Link]]:
 
 class TypeScriptTableReader:
     name = "ts-tables"
-    version = f"1+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}"
+    version = f"3+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".prisma"):

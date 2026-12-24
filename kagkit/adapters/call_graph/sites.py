@@ -8,6 +8,7 @@ import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from kagkit.adapters.route_map.react import ReactNames, react_names, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import SymbolFact
@@ -38,12 +39,24 @@ class Site:
     unsure: str = ""  # why this is no certain call, whatever the name turns out to be
 
 
+@dataclass(frozen=True)
+class OtherName:
+    """A place that stands for a component of another place: `Card` in `const Card = memo(Plain)`."""
+
+    name: str  # "" when nothing is called by it
+    row: int
+    column: int
+    real_row: int  # the name of the component meant
+    real_column: int
+
+
 @dataclass
 class FileCode:
     definitions: list[Definition] = field(default_factory=list)
     sites: list[Site] = field(default_factory=list)
     imported: set[tuple[int, int]] = field(default_factory=set)  # where import statements write names
     aliases: set[str] = field(default_factory=set)  # names that imports give to something else
+    others: list[OtherName] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -99,6 +112,32 @@ def _definition(node: Node, around: _Around) -> tuple[Definition, _Around] | Non
     header = max(first, body.start_point.row + 1) if body is not None else first
     symbol = SymbolFact("class" if kind in _TYPES else "function", inner.caller, first, last, signature_end=header)
     return Definition(symbol, *name.start_point, abstract), inner
+
+
+_NAMES = ("identifier", "property_identifier", "private_property_identifier")
+
+
+def _wrapped(node: Node, around: _Around, react: ReactNames) -> tuple[Definition | None, _Around, list[OtherName]] | None:
+    """What `memo` or `forwardRef` makes: a definition by the name others use, or only another name for one."""
+    if (found := wrapped(node, react)) is None or (found.name is not None and found.name.type not in _NAMES):
+        return None
+    name, inside = found.name, found.inside
+    is_default = node.type == "export_statement"
+    if inside.type == "identifier":
+        here = node if is_default else name
+        return None, around, [OtherName("" if is_default else text(name), *here.start_point, *inside.start_point)]
+    if inside.type not in _FUNCTION_VALUES or name is None:
+        return None
+    inner = around.inside(text(name))
+    first, last = lines(inside if is_default else node)
+    symbol = SymbolFact("function", inner.caller, first, last,
+                        signature_end=max(first, child(inside, "body").start_point.row + 1))
+    # A server ends at the statement of a default export, and at the name inside for a call from within.
+    places = [("", inside), *([("", node)] if is_default else [])]
+    if (own := child(inside, "name")) is not None and not is_default:
+        places.append((text(own), own))
+    others = [OtherName(known, *place.start_point, *name.start_point) for known, place in places]
+    return Definition(symbol, *name.start_point), inner, others
 
 
 def _assigned(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
@@ -194,6 +233,7 @@ def _handlers(node: Node) -> Iterator[tuple[Node, str, str]]:
 def syntax_code(root: Node) -> FileCode:
     """Definitions and calls of a TypeScript, JavaScript, Java or PHP tree."""
     code = FileCode()
+    react = react_names(root)
     stack = [(root, _Around())]
     while stack:
         node, around = stack.pop()
@@ -216,6 +256,10 @@ def syntax_code(root: Node) -> FileCode:
         if (found := _definition(node, around) or _assigned(node, around)) is not None:
             code.definitions.append(found[0])
             around = found[1]
+        elif (made := _wrapped(node, around, react)) is not None:
+            code.definitions += [made[0]] if made[0] is not None else []
+            around = made[1]
+            code.others += made[2]
         elif node.type in ("class_body", "declaration_list") and node.parent.type in (
                 "object_creation_expression", "class", "anonymous_class"):
             around = around.inside(ANONYMOUS, is_class=True)

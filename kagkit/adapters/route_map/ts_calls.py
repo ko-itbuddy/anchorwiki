@@ -17,6 +17,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
+from kagkit.adapters.route_map.react import names_around, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import (
@@ -1006,6 +1007,11 @@ def _enclosing(call: Ref) -> Iterator[Ref]:
         node = node.parent
 
 
+def _may_wrap(node: Node) -> bool:
+    value = child(node, "value")
+    return value is not None and any(n.type == "call_expression" for n in (value, _unwrap(value)))
+
+
 def enclosing_function(call: Ref) -> tuple[str, Lines]:
     """Dotted name and lines of the nearest named function around a node; ("", (0, 0)) outside one.
 
@@ -1016,6 +1022,7 @@ def enclosing_function(call: Ref) -> tuple[str, Lines]:
     node = call.node.parent
     while node is not None:
         label, value = None, node
+        made = wrapped(node, names_around(node)) if _may_wrap(node) else None
         if node.type in ("function_declaration", "class_declaration", "method_definition"):
             label = child(node, "name")
         elif node.type == "variable_declarator":
@@ -1026,9 +1033,11 @@ def enclosing_function(call: Ref) -> tuple[str, Lines]:
             label = child(node, "key")
         elif node.type in ("public_field_definition", "field_definition"):
             label, value = child(node, "name") or child(node, "property"), child(node, "value")
+        if made is not None and made.inside.type in _FUNCTIONS:
+            label, value = made.name, made.inside
         if label is not None and label.type != "object_pattern":
             if not names and value is not None and value.type in _FUNCTIONS:
-                where = lines(node)
+                where = lines(value if node.type == "export_statement" else node)
             if where != (0, 0):
                 names.append(_label(label))
         node = node.parent
@@ -1092,7 +1101,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
 
 class TsCallReader:
     name = "ts-calls"
-    version = f"1+{grammar_version('tree-sitter-typescript')}"
+    version = f"2+{grammar_version('tree-sitter-typescript')}"
     side = "call"
     servers: tuple[str, ...] = ("typescript",)
 

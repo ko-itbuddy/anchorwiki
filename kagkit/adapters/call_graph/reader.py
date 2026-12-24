@@ -24,12 +24,15 @@ from kagkit.adapters.call_graph.templates import Component, components, template
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
 from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
-from kagkit.adapters.route_map.syntax import ParseFailed, grammar_version, parse
+from kagkit.adapters.route_map.react import FUNCTIONS, names_around, within
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, text
+from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import FileFacts, RefFact
-from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
+from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 
 # A bundle or a minified library: its calls are not the source's own.
 _GENERATED = re.compile(r"__webpack_require__|[^\n]{5000}")
+_MOST_WRAPPED = 20  # `memo(memo(...))`; more is a name that is given to itself
 Target = tuple[str, str]
 Fallback = Callable[[str, Site], "Target | None"]
 
@@ -55,6 +58,7 @@ class _Read:
     def __post_init__(self) -> None:
         self.places: dict[tuple[str, int, int], Definition] = {}
         self.names: set[str] = set()
+        self.others: dict[tuple[str, int, int], tuple[str, int, int]] = {}  # place -> the place that is meant
         self.members: dict[Target, Definition] = {}
 
     def add(self, file: str, code: FileCode) -> None:
@@ -63,11 +67,51 @@ class _Read:
             self.places[(file, item.row, item.column)] = item
             self.names.add(item.symbol.qualname.rpartition(".")[2])
             self.members.setdefault((file, item.symbol.qualname), item)
+        for other in code.others:
+            self.others[(file, other.row, other.column)] = (file, other.real_row, other.real_column)
+            if other.name:
+                self.names.add(other.name)
 
     def own_member(self, file: str, site: Site) -> Target | None:
         """`site` as a member that the class around it defines itself."""
         found = self.members.get((file, f"{site.owner}.{site.name}")) if site.owner else None
         return (file, found.symbol.qualname) if found is not None and found.symbol.kind == "function" else None
+
+
+def _declared(
+    read: _Read, file: str, site: Site, server: LanguageServer, shown: dict[str, str], real: dict[str, str],
+) -> list[Place]:
+    """Where the name is declared; another name for a component leads on to that component."""
+    found: list[Place] = []
+    waiting, asked = [(file, site.row, site.column)], set()
+    while waiting:
+        at = waiting.pop()
+        if at in asked:  # a name that is only given to itself
+            continue
+        asked.add(at)
+        for place in server.definition(shown.get(at[0], at[0]), at[1], at[2]):
+            origin = real.get(place.file, place.file)
+            meant = read.others.get((origin, place.row, place.column))
+            if meant is None:
+                found.append(place)
+            elif meant in read.places:
+                found.append(replace(place, row=meant[1], column=meant[2]))
+            else:
+                waiting.append(meant)
+    return found
+
+
+def _own_name(node: Node | None, name: str) -> Node | None:
+    """The function around `node` that calls itself `name`: `function Row() { Row() }` as a value."""
+    while node is not None:
+        if node.type == "function_expression" and text(child(node, "name")) == name:
+            return node
+        node = node.parent
+    return None
+
+
+def _holds(outer: Node, inner: Node) -> bool:
+    return outer.start_byte <= inner.start_byte and inner.end_byte <= outer.end_byte
 
 
 def _call(site: Site, target: Target | None, reason: str = "", among: Iterable[Target] = ()) -> RefFact:
@@ -93,7 +137,7 @@ def _look_up(
     """The call as a reference, or that it certainly leaves this source."""
     # A name nobody here defines or renames cannot be a call to this source.
     if server is not None and (site.name in read.names or site.name in read.codes[file].aliases):
-        places = server.definition(shown.get(file, file), site.row, site.column)
+        places = _declared(read, file, site, server, shown, real)
         if places and not any(p.file for p in places):
             return Outside.BY_SERVER
         if places:
@@ -258,7 +302,7 @@ class PhpCallReader(_Reader):
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"4+{grammar_version('tree-sitter-typescript')}"
+    version = f"5+{grammar_version('tree-sitter-typescript')}"
     server = "typescript"
     asks_implementations = True
 
@@ -303,7 +347,20 @@ class TsFunctionCallReader(_Reader):
             root = project.modules[file].root
             end = site.column + len(site.name.encode("utf-8"))
             at = root.at(root.node.descendant_for_point_range((site.row, site.column), (site.row, end)))
-            found = project.resolve(site.name, at)
+            found, given = project.resolve(site.name, at), 0
+            if (own := _own_name(at.node, site.name)) is not None and (
+                    found is None or found.ref is not None and not _holds(own, found.ref.node)):
+                place = read.others.get((file, *child(own, "name").start_point), ("", 0, 0))
+                return (file, read.places[place].symbol.qualname) if place in read.places else None
+            while found is not None and found.kind == "var" and found.ref is not None:
+                inside = within(found.ref.node, names_around(found.ref.node))
+                if inside is not None and inside.type in FUNCTIONS:
+                    place = read.others.get((found.ref.file, *inside.start_point), ("", 0, 0))
+                    return (place[0], read.places[place].symbol.qualname) if place in read.places else None
+                given += 1
+                if inside is None or inside.type != "identifier" or given > _MOST_WRAPPED:
+                    return None
+                found = project.resolve(text(inside), found.ref.at(inside))
             if found is None or found.kind not in ("func", "class") or found.ref is None:
                 return None
             node = found.ref.node
