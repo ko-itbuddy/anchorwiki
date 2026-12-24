@@ -28,7 +28,8 @@ def _change(korean: str, english: str, done: str) -> re.Pattern[str]:
                       rf"|\b(?:is|are|was|were|gets?|be|been)\s+(?:\S+\s+){{0,3}}?(?:{done})\b|\b(?:{done})\s+(?:by|from|in|into)\b", re.I)
 
 
-# Words of a question -> the relation of a pack. `쓰이다` says only that a thing is used: that is no kind.
+# Words of a question -> the relation of a pack. `쓰이다` says only that a thing is used: of a table that is no kind, of a
+# component it asks who shows it.
 _KINDS = {
     "writes": re.compile(r"(?<![가-힣])(?:써(?!레)|썼|쓰(?:는|나|니|고|지|기|면|던|려|냐)|쓴|쓸|씁|씀|기록하|기록한|저장하|저장한)|\b(?:writ(?:es?|ing|ten|ers?)|wrote)\b", re.I),
     "reads": re.compile(r"(?<![가-힣])(?:읽|조회하|조회한)|\bread(?:s|ing|ers?)?\b", re.I),

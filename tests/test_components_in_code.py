@@ -67,7 +67,8 @@ CASES: dict[str, dict[str, str]] = {
         "Page.tsx": "export function Page({ big }) { const Tag = big ? 'h1' : 'h2'; return <Tag/> }\n",
     },
     "library": {"Page.tsx": "import { Suspense } from 'react'\nimport { Button } from '@mui/material'\n"
-                            "export function Page() { return <Suspense><Button/></Suspense> }\n"},
+                            "export function Page() { return <Suspense><Button/></Suspense> }\n",
+                "adapters/react/index.ts": "export function bind() {}\n"},  # a folder of ours named like React
     "library and a name of ours": {
         "Button.tsx": "export function Button() { return <button/> }\n",
         "Page.tsx": "import { Button } from '@mui/material'\nexport function Page() { return <Button/> }\n",

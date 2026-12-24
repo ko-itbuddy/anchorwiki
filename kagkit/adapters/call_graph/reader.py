@@ -41,6 +41,7 @@ Components = Callable[[str, Site, str], "str | Outside"]
 _OF_CONTEXT = ("Provider", "Consumer")
 # A specifier that begins so names a file of the repository.
 _OWN_FILES = (".", "/", "@/", "~/", "#")
+_REACT = ("react", "react-dom")  # never a short name for a folder of the source
 
 NOT_HERE = "no such name in this source"  # a library's, or one a build generates
 NO_ANSWER = "definition not certain"
@@ -359,7 +360,7 @@ class TsFunctionCallReader(_Reader):
 
     def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
         project = self._project(read, files)
-        self._asked = project  # for `_components`, which follows names in the same way
+        self._followed = project  # for `_components`, which follows names in the same way
 
         def answer(file: str, site: Site) -> Target | None:
             if site.form == "self":
@@ -395,7 +396,7 @@ class TsFunctionCallReader(_Reader):
         return answer
 
     def _components(self, read: _Read, files: dict[str, str]) -> Components:
-        project = self._asked
+        project = self._followed
         folders: set[str] = set()  # what a specifier without a dot may begin with and still mean this source
         for name in read.codes:
             folders.update(name.rsplit(".", 1)[0].split("/"))
@@ -408,8 +409,10 @@ class TsFunctionCallReader(_Reader):
             name = site.holder.partition(".")[0] if site.holder else site.name
             bound = project.lookup(name, at)
             imported = bound is not None and bound.kind == "import"
-            of_library = imported and not bound.source.startswith(_OWN_FILES) \
-                and bound.source.partition("/")[0].lstrip("@") not in folders
+            of_library = False
+            if imported and not bound.source.startswith(_OWN_FILES):
+                package = bound.source.partition("/")[0]
+                of_library = package in _REACT or package.lstrip("@") not in folders
             if not reason:
                 if of_library:
                     return Outside.BY_RECEIVER
