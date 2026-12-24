@@ -62,6 +62,42 @@ def _that_it_can_have(asked: Mapping[str, str], pack: Pack, kind: str) -> dict[s
     return out
 
 
+def _state(view: CheckedView, key: str) -> dict[str, str]:
+    """What is wrong with the evidence of a row that is shown all the same, or the citation of its newer version."""
+    if entries := view.stale.get(key):
+        return {"status": _worst([e["status"] for e in entries])}
+    newer = view.newer.get(key, {})  # of several versions the one of the greatest number counts
+    return {"status": "superseded", "superseded_by": newer[max(newer, key=int)]} if newer else {}
+
+
+def _where(pack: Pack, proof: Mapping[str, Any]) -> str:
+    """Source and place of this evidence, as a person reads it."""
+    spec = pack.evidence_kinds.get(str(proof["kind"]))
+    adapter = spec.adapter if spec else str(proof["kind"])
+    where = extract_version_and_locator(adapter, json.loads(proof["locator_json"]), json.loads(proof["anchor_json"]))[0]
+    return f"{proof['source']}:{where}"
+
+
+def _statements(proofs: list[dict[str, Any]]) -> list[tuple[str, Mapping[str, Any] | None, Mapping[str, Any]]]:
+    """(what is apart, the evidence, what it says) for each list that a relation belongs into: most have one."""
+    found: dict[str, tuple[str, Mapping[str, Any] | None, Mapping[str, Any]]] = {}
+    for proof in proofs:
+        what = json.loads(proof["locator_json"])
+        if "said" in what:
+            kind = apart(str(what["said"]))
+            found.setdefault(kind, (kind, proof, what))
+    return list(found.values()) or [("", None, {})]
+
+
+def _add_refuted(entries: dict[str, list[dict[str, Any]]], keys: set[str]) -> None:
+    """A refuted relation is counted for both of its ends that were asked about."""
+    for key in sorted(keys):
+        src, rel, dst = key.removeprefix("edge:").split("|")
+        for nid, way, other in ((dst, IN, src), (src, OUT, dst)):
+            if nid in entries:
+                entries[nid].append({"rel": rel, "direction": way, "why": "refuted", "item": None, "other": other})
+
+
 def _collected(
     view: CheckedView, shown: KnowledgeStore, pack: Pack, question: str, called: Mapping[str, str], outcome: QueryOutcome,
     dates: Callable[[Collection[str]], Mapping[str, RecordDate]],
@@ -71,11 +107,6 @@ def _collected(
     nodes = {str(n["id"]): n for n in found}
     keys = {_key(e) for e in here}
     view.newer.read(_key(e) for e in edges)
-
-    def newer(key: str) -> str:
-        """The citation of the newer version of the evidence of this relation; of several that of the greatest number."""
-        found = view.newer.get(key, {})
-        return found[max(found, key=int)] if found else ""
 
     evidence = view.full.evidence_of([_key(e) for e in edges])
 
@@ -92,17 +123,7 @@ def _collected(
     def place(key: str, first: Mapping[str, Any] | None = None) -> str:
         if not (rows_of := cited(key)):
             return ""
-        first = first or rows_of[0]
-        spec = pack.evidence_kinds.get(str(first["kind"]))
-        where = extract_version_and_locator(spec.adapter if spec else str(first["kind"]), json.loads(first["locator_json"]), json.loads(first["anchor_json"]))[0]
-        return f"{first['source']}:{where}"
-
-    def state(key: str) -> dict[str, str]:
-        """What is wrong with the evidence of a row that is shown all the same."""
-        if entries := view.stale.get(key):
-            return {"status": _worst([e["status"] for e in entries])}
-        by = newer(key)
-        return {"status": "superseded", "superseded_by": by} if by else {}
+        return _where(pack, first or rows_of[0])
 
     def item(edge: Mapping[str, Any], other: str, proof: Mapping[str, Any] | None, what: Mapping[str, Any]) -> dict[str, Any]:
         key, node = _key(edge), nodes.get(other, {})
@@ -118,21 +139,11 @@ def _collected(
             marks["link"] = linked
         marks |= {name: str(what[of]) for name, of in (("said", "said"), ("unsure", "why")) if what.get(of)}
         return {"id": other, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": own or place(f"node:{other}"),
-                "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **({} if edge.get("origin") == "extract" else {"by_hand": True}), **marks, **state(key), **recorded.get(key, RecordDate()).to_dict()}
+                "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **({} if edge.get("origin") == "extract" else {"by_hand": True}), **marks, **_state(view, key), **recorded.get(key, RecordDate()).to_dict()}
 
     def under(edge: Mapping[str, Any]) -> str:
         meant = pack.meaning(str(edge["rel"]), *(str(nodes.get(str(edge[end]), {}).get("type", "")) for end in ("src", "dst")))
         return meant.under if meant else ""
-
-    def statements(edge: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any] | None, Mapping[str, Any]]]:
-        """(what is apart, the evidence, what it says) for each list that a relation belongs into: most have one."""
-        found: dict[str, tuple[str, Mapping[str, Any] | None, Mapping[str, Any]]] = {}
-        for proof in cited(_key(edge)) if edge["rel"] in WRITES else ():
-            what = json.loads(proof["locator_json"])
-            if "said" in what:
-                kind = apart(str(what["said"]))
-                found.setdefault(kind, (kind, proof, what))
-        return list(found.values()) or [("", None, {})]
 
     entries: dict[str, list[dict[str, Any]]] = {nid: [] for nid in called}
     for edge in edges:
@@ -142,29 +153,24 @@ def _collected(
         for nid, way, other in ((str(edge["dst"]), IN, str(edge["src"])), (str(edge["src"]), OUT, str(edge["dst"]))):
             if nid in entries:
                 about = {"rel": edge["rel"], "direction": way, "under": under(edge), "why": why, "other": other}
-                entries[nid] += [{**about, "apart": kind, "item": item(row, other, proof, what)} for kind, proof, what in statements(row)] if row else [
+                entries[nid] += [{**about, "apart": kind, "item": item(row, other, proof, what)} for kind, proof, what in _statements(cited(_key(row)) if row["rel"] in WRITES else [])] if row else [
                     {**about, "item": None}]
-    there = {_key(e) for e in edges}
     view.refuted_at.read(called)
-    for key in sorted({k for nid in called for k in view.refuted_at.get(nid, ())} - there):
-        src, rel, dst = key.removeprefix("edge:").split("|")
-        for nid, way, other in ((dst, IN, src), (src, OUT, dst)):
-            if nid in entries:
-                entries[nid].append({"rel": rel, "direction": way, "why": "refuted", "item": None, "other": other})
+    _add_refuted(entries, {k for nid in called for k in view.refuted_at.get(nid, ())} - {_key(e) for e in edges})
 
-    entries = {nid: without_the_wider(those) for nid, those in entries.items()}
+    listed_once = {nid: without_the_wider(those) for nid, those in entries.items()}
     labels = {rel: spec.label_ko for rel, spec in pack.rels.items()}
     types = [*(word for kind, spec in pack.node_types.items() for word in (kind, spec.label_ko)), *TABLE_WORDS]
     kinds = [*labels, *([RESTORES] if UPDATE in labels else [])]
     asked = {nid: _that_it_can_have(asked_for(question, written, called.values(), kinds, types), pack, str(nodes.get(nid, {}).get("type", "")))
              for nid, written in called.items()}
-    if not any(entries.values()) and not any(asked.values()):
+    if not any(listed_once.values()) and not any(asked.values()):
         return []
     named = {f"node:{nid}": cited(f"node:{nid}") for nid in called}
     themselves = graded({"n": {"kind": "nodes", "items": [nodes[nid] for nid in called if nid in nodes]}}, view.refuted, view.by_person, view.addresses, named)
     graded_as = {str(n["id"]): n for n in themselves["n"]["items"]}
     out = []
-    names = {nid: names_of(pack, str(nodes.get(nid, {}).get("type", "")), entries[nid]) for nid in called}
+    names = {nid: names_of(pack, str(nodes.get(nid, {}).get("type", "")), listed_once[nid]) for nid in called}
     for nid in called:
         node = graded_as.get(nid, {})
         mark = {k: node[k] for k in GRADED if node.get(k)} | ({"several_definitions": outcome.several[nid]} if nid in outcome.several else {})
@@ -172,16 +178,16 @@ def _collected(
             mark["decisions"] = stands
         if shown is not view.full and f"node:{nid}" in view.stale:  # named with its numbers only: nothing here may read like a fact that holds
             out.append({"id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": "", "not_current": True,
-                        **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels, names[nid])})
+                        **_state(view, f"node:{nid}"), "groups": grouped(listed_once[nid], asked[nid], labels, names[nid])})
             continue
         kind = str(node.get("type", ""))  # only what has a relation of an order is walked
-        ordered = any((meant := pack.meaning(e["rel"], kind, kind)) and meant.waits for e in entries[nid])
+        ordered = any((meant := pack.meaning(e["rel"], kind, kind)) and meant.waits for e in listed_once[nid])
         blocking = blocking_of(shown, view.full, pack, nid, view.refuted, view.stale, place, cited) if ordered else {}
         out.append({
             **({"blocking": blocking} if blocking else {}),
             "id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": place(format_row_key("node", (nid,))),
-            "confidence": str(node.get("confidence", "heuristic")), **mark, **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels, names[nid]),
-            **({"table": True} if (kind := pack.node_types.get(str(node.get("type", "")))) and kind.part == "data" else {}),
+            "confidence": str(node.get("confidence", "heuristic")), **mark, **_state(view, f"node:{nid}"), "groups": grouped(listed_once[nid], asked[nid], labels, names[nid]),
+            **({"table": True} if (spec := pack.node_types.get(str(node.get("type", "")))) and spec.part == "data" else {}),
         })
     return mask_tree(out)
 
