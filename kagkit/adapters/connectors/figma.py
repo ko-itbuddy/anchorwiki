@@ -127,7 +127,7 @@ class FigmaConnector:
         tok = self._token if self._token is not None else os.environ.get("FIGMA_TOKEN", "")
         if not tok and self._get_json is _default_get_json:
             raise NotSetUp(
-                "FIGMA_TOKEN environment variable is not set; export FIGMA_TOKEN in your shell "
+                "FIGMA_TOKEN environment variable is not set; export FIGMA_TOKEN in a terminal window of your own "
                 "or use the zero-token `figma-read` MCP / local export workflow."
             )
         return {"X-Figma-Token": tok} if tok else {}
