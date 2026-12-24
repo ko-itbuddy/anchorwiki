@@ -12,6 +12,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+import tests  # noqa: E402, F401 - settings of its own
+
 KNOWN = Path(__file__).with_name("expressions.json")
 CALLS = frozenset({"compile", "sub", "subn", "match", "search", "findall", "finditer", "fullmatch", "split"})
 

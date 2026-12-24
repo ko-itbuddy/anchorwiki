@@ -23,7 +23,7 @@ from kagkit.domain.qualified_name import last
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import LIVE, take_out
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
-from kagkit.domain.row_hash import parse_row_key, row_key_for_row
+from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import TIMED_TABLES
 from kagkit.ports.protocols import (
     Clock,
@@ -684,6 +684,10 @@ def migrate_ids(
                 lowered_by_move += move.lowered
                 deleted_by_move += move.deleted
             rekey.target.update(moved)
+            before: dict[str, list[str]] = {}
+            for was, now in moved.items():
+                before.setdefault(format_row_key("node", (now,)), []).append(format_row_key("node", (was,)))
+            final = former_names.settled(final, before)  # an old name leads to the row where it is now
             errors = rekey.new_errors(final)
             if errors:
                 return IdMigration(False, 1, tuple(f"new error, nothing written: {e}" for e in errors[:10]))
