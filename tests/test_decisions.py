@@ -21,7 +21,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import query_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
-from kagkit.domain.alignment import judge  # noqa: E402
+from kagkit.domain.alignment import judge_each  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.decision import back_in_force, describe, doubts, open_decisions, standing, stored_problems  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
@@ -291,7 +291,7 @@ class DecisionKbTest(unittest.TestCase):
 
     def judged(self, question: str, strong: list[str], weak: list[str]) -> tuple[str, list[tuple[str, bool]]]:
         """The answer when the search holds `strong` for answers and `weak` for weak rows."""
-        with mock.patch.object(query_uc, "judge", return_value=(dict.fromkeys(strong, 1.0), {i: ["refund"] for i in weak})):
+        with mock.patch.object(query_uc, "judge_each", return_value=(dict.fromkeys(strong, 1.0), {i: ["refund"] for i in weak})):
             packet = self.packet(question)
         return packet["result"], [(f["id"], f["weak"]) for f in packet["facts"] if f["type"] == "decision"]
 
@@ -314,7 +314,7 @@ class DecisionKbTest(unittest.TestCase):
     def test_the_text_lists_an_open_answer_before_weak_rows(self) -> None:
         self.replaced()
         self.waits()
-        with mock.patch.object(query_uc, "judge", return_value=({WAITS: 1.0}, {NEW: ["refund"]})):
+        with mock.patch.object(query_uc, "judge_each", return_value=({WAITS: 1.0}, {NEW: ["refund"]})):
             shown = self.ok(query, "gift card fee refund window")
         at = [shown.index(f"{i} (decision)") for i in (WAITS, NEW, OLD)]
         self.assertEqual(at, sorted(at), shown)
@@ -328,10 +328,10 @@ class DecisionKbTest(unittest.TestCase):
             (self.home / "plan.json").write_text(json.dumps({"question": "refund", "steps": steps}), encoding="utf-8")
             return json.loads(self.ok(answer, "--plan", str(self.home / "plan.json"), "--format", "json"))
 
-        def found(words_: list[str], total: int, holders: dict, ids: set, named: set = frozenset(), both: bool = True) -> tuple[dict, dict]:
+        def found(numbers: list[str], words_: list[str], total: int, holders: dict, ids: set, named: set = frozenset(), both: bool = True) -> tuple[dict, dict]:
             return ({NEW: 1.0}, {}) if "fourteen" in words_ else ({}, {OLD: ["seven"]})
 
-        with mock.patch.object(query_uc, "judge", side_effect=found):
+        with mock.patch.object(query_uc, "judge_each", side_effect=found):
             packet = ask("fourteen", "seven")
         self.assertEqual(packet["result"], "found")
         self.assertEqual({f["id"]: f["weak"] for f in packet["facts"]}, {NEW: False, OLD: True})
@@ -353,8 +353,8 @@ class DecisionKbTest(unittest.TestCase):
         self.replaced()
         self.waits()
         # The question names two things, so each row holds a part of it. Here all are answers: the order is what is tested.
-        sound = lambda *args, **more: judge(*args, **{**more, "both": False})  # noqa: E731
-        self.enterContext(mock.patch.object(query_uc, "judge", side_effect=sound))
+        sound = lambda *args, **more: judge_each(*args, **{**more, "both": False})  # noqa: E731
+        self.enterContext(mock.patch.object(query_uc, "judge_each", side_effect=sound))
         text = self.ok(query, "refund window gift card fee")
         places = [text.index(part) for part in (f"] {NEW} (", "not decided yet: 1", f"] {WAITS} (", "no longer in force: 1", f"] {OLD} (")]
         self.assertEqual(places, sorted(places), text)
