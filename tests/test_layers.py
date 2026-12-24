@@ -42,7 +42,8 @@ LEFT_LONG = {
 }
 
 # The calls that still read or write the whole knowledge base through the codec, outside the adapters. A file takes rows from
-# `codec.look` and `codec.change` instead; then its number goes down, and at 0 its line goes. No number goes up.
+# `codec.look` and `codec.change` instead. No file has more than its number here, and a file that is not here has none; who joins
+# the work of several hands writes the lower numbers in, and takes a line out at 0.
 WHOLE_CALLS = ("read", "read_table", "load", "write")
 LEFT_WHOLE = {
     "kagkit/application/build_uc.py": 2,
@@ -201,7 +202,8 @@ class TestLayers(unittest.TestCase):
         paths = (path for folder in ("kagkit", "scripts") for path in sorted((ROOT / folder).rglob("*.py")))
         found = {path.relative_to(ROOT).as_posix(): count for path in paths
                  if not path.is_relative_to(ROOT / "kagkit" / "adapters") and (count := _whole_calls(path.read_text(encoding="utf-8")))}
-        self.assertEqual(found, LEFT_WHOLE, "a lower number is written into LEFT_WHOLE; a new call takes `codec.look` or `codec.change`")
+        self.assertEqual({name: count for name, count in found.items() if count > LEFT_WHOLE.get(name, 0)}, {},
+                         "a new call takes `codec.look` or `codec.change`")
 
     def test_empty_layer_fails(self) -> None:
         valid_min = {layer: {"dummy.py": "x = 1\n"} for layer in REQUIRED_LAYERS}
