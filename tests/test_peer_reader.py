@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import json
 import shutil
 import threading
 import unittest
@@ -41,11 +42,11 @@ class ReaderCase(NamingCase):
 
     def content(self) -> Rows:
         rows = Rows.empty()
-        rows.upsert("source", {"name": "docs", "kind": "docs", "location": "docs", "main_branch": None, "settings_json": "{}"})
+        rows.upsert("source", {"name": "docs", "kind": "doc", "location": "docs", "main_branch": None, "settings_json": "{}"})
         for node_id in (RULE, "rule.delivery"):
             rows.upsert("node", a_node(node_id, label=f"{MARK} {node_id}", summary=f"summary {MARK}"))
             rows.upsert("evidence", {
-                "row_key": f"node:{node_id}", "seq": 1, "kind": "doc_span", "source": "docs",
+                "row_key": f"node:{node_id}", "seq": 1, "kind": "doc", "source": "docs",
                 "locator_json": f'{{"path":"{MARK}.md","line":1}}', "anchor_json": '{"sha256":"00"}',
             })
         return rows
@@ -82,7 +83,7 @@ class TestReading(ReaderCase):
         rows, _ = self.write(self.shop, Rows.empty())
         node = rows.get("node", (RULE,))
         evidence = [e for e in rows.table("evidence") if e["row_key"] == f"node:{RULE}"]
-        self.assertEqual(item, PeerItem(RULE, "policy_rule", node["label"], node["summary"], "{}", "heuristic", "", False, compute_row_sha256("node", node, evidence), tuple(evidence)))
+        self.assertEqual(item, PeerItem(RULE, "policy_rule", node["label"], node["summary"], node["attrs_json"], "heuristic", "", False, compute_row_sha256("node", node, evidence), tuple(evidence)))
 
     def test_nothing_is_left_there_and_nothing_is_touched(self) -> None:
         shutil.rmtree(self.shop / ".state", ignore_errors=True)
@@ -118,8 +119,14 @@ class TestReading(ReaderCase):
 
     def test_what_is_no_item(self) -> None:
         rows = Rows.empty()
-        for node_id, kind in (("gap.x", "gap"), ("idx.x", "source_index"), ("bind.x", "binding"), ("cluster.x", "cluster"), ("ext.kb.third/a", "ext.item")):
-            rows.upsert("node", a_node(node_id, type=kind))
+        gap = {"kind": "call", "reason": "no target", "rel": "calls", "waits": 0, "tool": "map", "state": "open"}
+        index = {"source": "docs", "commit": "0" * 40, "tree": "0" * 40, "analyzers": "none", "coverage": "none"}
+        binding = {"client": "web", "base": "api", "server": "api"}
+        for node_id, kind, fields in (
+            ("gap.x", "gap", gap), ("idx.x", "source_index", index), ("bind.x", "binding", binding),
+            ("cluster.x", "cluster", {"grouper": "none", "key": "x"}), ("ext.kb.third/a", "ext.item", {}),
+        ):
+            rows.upsert("node", a_node(node_id, type=kind, attrs_json=json.dumps(fields)))
         self.write(self.shop, rows)
         self.assertEqual(sorted(self.read().items), ["rule.delivery", RULE])
 
@@ -208,6 +215,7 @@ class TestNotRead(ReaderCase):
         node = self.dumps / "node.sql"
         good = node.read_bytes()
         first, second = good.splitlines(keepends=True)
+        fields = b"""'{"doc_id":"d"}'"""  # as a row of `good` holds them
         deep = "[" * 100_000
         for name, bad in {
             "a conflict": b"<<<<<<< HEAD\n" + first + b"=======\n" + second + b">>>>>>> theirs\n",
@@ -219,11 +227,12 @@ class TestNotRead(ReaderCase):
             "a row of another table": good.replace(b'INTO "node"', b'INTO "chunk"'),
             "a column too many": good.replace(b'"confidence",', f'"{MARK}",'.encode()),
             "a column too few": good.replace(b'"id", ', b"").replace(b"('rule.refund', ", b"("),
-            "broken JSON": good.replace(b"'{}'", f"'{{{MARK}'".encode()),
-            "deep JSON": good.replace(b"'{}'", f"'{deep}'".encode()),
-            "a huge number": good.replace(b"'{}'", b"9" * 5000),
+            "broken JSON": good.replace(fields, f"'{{{MARK}'".encode()),
+            "deep JSON": good.replace(fields, f"'{deep}'".encode()),
+            "a huge number": good.replace(fields, b"9" * 5000),
         }.items():
             with self.subTest(name):
+                self.assertNotEqual(bad, good)
                 node.write_bytes(bad)
                 self.not_read()
         for name, bad in {"no TOML": f"[{MARK}", "twice": f'[{MARK}]\n[{MARK}]\n', "no codec": "codec = 3\n", "deep": f"x = {deep}"}.items():
