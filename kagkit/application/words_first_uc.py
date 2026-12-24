@@ -13,8 +13,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.application.view_uc import CheckedView
-from kagkit.application.wide_uc import Wide, wide_text
+from kagkit.application.wide_uc import Wide, search_wide, wide_text
 from kagkit.domain.alignment import content_words, expand, rank, tokenize_question
+from kagkit.domain.filters import FilterError
+from kagkit.domain.grouping import GROUPS
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import KIND_PREFIX
 from kagkit.domain.pack_schema import Pack
@@ -193,3 +195,23 @@ def _place_of(evidence: Sequence[Mapping[str, Any]]) -> str:
         if where := place.get("path") or place.get("doc_id"):
             return f"{one['source']}:{where}" + (f":{place['line']}" if place.get("line") else "")
     return ""
+
+
+def subject_text(
+    view: CheckedView, pack: Pack, grouper: str, question: str, words: Sequence[str], sql: str | None, match: Callable[..., Any],
+    *, wide: bool, quick: bool, include_stale: bool, limit: int,
+) -> str | None:
+    """What `--global` (`wide`) and `--quick` say of a subject, None when nothing. `match` writes words as the text index asks for them."""
+    engine = wide and not (quick and GROUPS not in pack.rels)
+    note = "--global was not asked: the pack of this KB has no calculated groups" if wide and not engine else ""
+    found = None
+    try:
+        if engine:
+            found = search_wide(view, pack, grouper, question, words, sql, include_stale=include_stale, limit=limit)
+    except FilterError as exc:
+        if not quick:
+            raise
+        note = f"--global gave no answer: {exc}"  # the words have theirs all the same
+    if quick:
+        return quick_text(view.full, search_words(view, pack, question, words, match, include_stale=include_stale), limit, found, note)
+    return wide_text(found) if found else None

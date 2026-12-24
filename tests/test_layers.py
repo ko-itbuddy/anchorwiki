@@ -44,7 +44,6 @@ LEFT_LONG = {
     "scripts/record.py:_write": 124,
     "scripts/review.py:main": 120,
     "scripts/sync.py:main": 130,
-    "scripts/query.py:main": 164,
 }
 
 
