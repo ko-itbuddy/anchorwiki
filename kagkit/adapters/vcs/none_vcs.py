@@ -32,7 +32,8 @@ class NoneVersionControl:
             yield from (Path(folder, name) for name in (*below, *names))
 
     def closed_folders(self, src: Source) -> list[str]:
-        base, closed = self._base(src), []
+        base = self._base(src)
+        closed: list[Path] = []
         for _ in self._below(base, closed):
             pass
         return sorted(p.relative_to(base).as_posix() for p in closed if p != base)
