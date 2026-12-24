@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import os
 import re
-import shutil
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, suppress
@@ -18,10 +16,10 @@ from typing import Any
 
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted, units
+from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover, _replace
 from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.inside import refuse_kb_link
-from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
 from kagkit.domain import former_names, tsid
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
 from kagkit.domain.joined_lines import each_once
@@ -180,47 +178,7 @@ def _parsed_line(line: str, expected_table: str) -> dict[str, Any]:
     return row
 
 
-def _fsync_write(path: Path, data: bytes) -> None:
-    with path.open("wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-
-
 _LOOKS = 40
-
-
-def _journal_dir(base: Path) -> Path:
-    return base.parent / ".state" / "dumps-journal"
-
-
-def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
-    """Finish a committed write, or throw away one that never committed. Caller holds the lock.
-
-    `own` is for the write that this process has just staged; any other has to be from this machine."""
-    dump_files = {f"{table}.sql" for table in tables}
-    journal = _journal_dir(base)
-    if not journal.is_dir():
-        return
-    commit = journal / "COMMIT"
-    names = commit.read_text(encoding="utf-8").split() if _is_plain(commit) else []
-    # All of it is looked at before anything moves: a KB from someone else can bring a journal.
-    found = list(journal.iterdir())
-    if not (
-        all(_is_plain(path) for path in found)
-        and {path.name for path in found} <= dump_files | {"COMMIT", "COMMIT.tmp"}
-        and dump_files.issuperset(names)
-    ):
-        raise ValueError(
-            f"{journal} is not what this program writes (a name that is no dump file, or a link); "
-            "nothing was moved. If you do not know where it comes from, delete that folder"
-        )
-    if names and not own:
-        refuse_unknown_journal(base.parent)
-    for name in names:
-        if (journal / name).is_file():
-            os.replace(journal / name, base / name)
-    shutil.rmtree(journal)
 
 
 def _lines(text: str) -> list[str]:
@@ -229,10 +187,6 @@ def _lines(text: str) -> list[str]:
     if lines and not lines[-1]:
         lines.pop()
     return [line.removesuffix("\r") for line in lines]
-
-
-def _is_plain(path: Path) -> bool:
-    return path.is_file() and not path.is_symlink()
 
 
 def _read_dump(path: Path) -> bytes:
@@ -740,11 +694,11 @@ class SqlDumpCodec:
         if differs("row_time"):
             changed["row_time.sql"] = contents["row_time"]
         if self._first is None:
-            self._replace(base, changed)
+            _replace(base, self.tables, changed)
             return
         dates = all_times(rows, by_key(lines_of_times.values()))
         files = _files(base) | {name.removesuffix(".sql"): data for name, data in changed.items()}
-        self._first(state.rows, rows, uids, dates, _fingerprint(files, self.tables), lambda: self._replace(base, changed))
+        self._first(state.rows, rows, uids, dates, _fingerprint(files, self.tables), lambda: _replace(base, self.tables, changed))
 
     def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
         """Gives the rows without times those that the history tells (None = nobody read it)."""
@@ -752,24 +706,7 @@ class SqlDumpCodec:
             state = self.load(dump_dir)
             if SINCE in state.times:
                 raise ValueError("this KB has times already")
-            self._replace(Path(dump_dir), {"row_time.sql": _times_file(lines_from_history(state.rows, state.times, known))})
-
-    def _replace(self, base: Path, changed: Mapping[str, bytes], check: Callable[[Path], None] | None = None) -> None:
-        # All-or-nothing: stage every file, commit with one rename, then move them into place.
-        # A crash before COMMIT keeps the old set; after it, the next lock finishes the new set.
-        journal = _journal_dir(base.resolve())
-        journal.mkdir(parents=True)
-        for name, data in changed.items():
-            _fsync_write(journal / name, data)
-        if check:  # sees the staged files; when it raises, none of them is taken
-            try:
-                check(journal)
-            except BaseException:
-                shutil.rmtree(journal)
-                raise
-        _fsync_write(journal / "COMMIT.tmp", "\n".join(changed).encode("utf-8"))
-        os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
-        _recover(base.resolve(), self.tables, own=True)
+            _replace(Path(dump_dir), self.tables, {"row_time.sql": _times_file(lines_from_history(state.rows, state.times, known))})
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)

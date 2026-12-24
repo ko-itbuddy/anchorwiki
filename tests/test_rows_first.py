@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
-from kagkit.adapters.codec import sqldump  # noqa: E402
+from kagkit.adapters.codec import journal  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
@@ -107,7 +107,7 @@ class RowsFirstTest(unittest.TestCase):
 
     def test_files_that_cannot_be_written_leave_the_database_as_it_was(self) -> None:
         files, rows = self.bytes(), told(self.database.path)
-        with mock.patch.object(SqlDumpCodec, "_replace", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "disk full"):
+        with mock.patch("kagkit.adapters.codec.sqldump._replace", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "disk full"):
             self.add(node("fn.new::a"))
         self.assertEqual((self.bytes(), told(self.database.path)), (files, rows))
         self.same()
@@ -130,7 +130,7 @@ class RowsFirstTest(unittest.TestCase):
         self.ended(AFTER_THE_RENAME)
         self.assertNotIn(b"fn.new::ended", self.bytes()["node.sql"], "not yet moved into place")
         self.assertEqual(told(self.database.path), rows)
-        with mock.patch.object(sqldump, "refuse_unknown_journal"):  # the user accepts the write that waits
+        with mock.patch.object(journal, "refuse_unknown_journal"):  # the user accepts the write that waits
             self.codec.load(str(self.files))  # the next command finishes the exchange
         self.assertIn(b"fn.new::ended", self.bytes()["node.sql"])
         self.assertEqual(self.bring_up(), "changed")
