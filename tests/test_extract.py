@@ -16,8 +16,8 @@ import tests  # noqa: E402, F401 - settings of its own
 from old_form import commit  # noqa: E402
 from test_id_migration import _KB, evidence  # noqa: E402
 
-from kagkit.application.view_uc import _current, _symbol_texts  # noqa: E402
-from kagkit.domain.model import Locator  # noqa: E402
+from kagkit.application.view_uc import _current  # noqa: E402
+from kagkit.domain.model import Anchor, Locator  # noqa: E402
 from kagkit.domain.node_id import new_id, search_text  # noqa: E402
 from scripts._wiring import make_evidence_adapters  # noqa: E402
 
@@ -126,7 +126,7 @@ class TestExtract(unittest.TestCase):
 
         src = resolve_source(source, str(self.kb.dir), self.kb.fs)
         loc = Locator("code", {"path": "store.py", "line": 1, "line_end": 1, "symbol": "Dog.save"})
-        text, _ = _current(make_evidence_adapters(self.kb.dir)["code"], src, loc, "", _symbol_texts)
+        text, _ = _current(make_evidence_adapters(self.kb.dir)["code"], src, loc, Anchor("code"), "", lambda *_: {})
         self.assertTrue(text.startswith("    def save(self, obj):"), text)
 
     def test_ids_escape_separators_and_search_only_file_and_name(self) -> None:
