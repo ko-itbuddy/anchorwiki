@@ -614,6 +614,7 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             node_id TEXT PRIMARY KEY,
             verdict TEXT NOT NULL
         ) WITHOUT ROWID, STRICT""",
+        "CREATE INDEX node_review_by_verdict ON node_review (verdict)",
         """CREATE TABLE chunk_node_rule (
             chunk_id TEXT NOT NULL,
             node_id TEXT NOT NULL,
