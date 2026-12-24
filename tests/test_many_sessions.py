@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters import state_lock as lock  # noqa: E402
 from kagkit.adapters.codec import sqldump  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, files_apart  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
@@ -170,6 +171,24 @@ class TestTheLock(Case):
                 order.append("first")
             thread.join(SOON)
             self.assertEqual(order, ["first", "second"])
+
+    def test_a_folder_that_is_just_being_deleted_stops_nobody(self) -> None:
+        for said in (ValueError("leads out"), PermissionError("being deleted"), FileExistsError("no folder"), FileNotFoundError("gone")):
+            with (
+                self.subTest(type(said).__name__),
+                mock.patch.object(lock, "refuse_kb_link", side_effect=[said, said, None]) as asked,
+                state_lock(self.kb) as taken,
+            ):
+                self.assertTrue(taken)
+                self.assertEqual(asked.call_count, 3)
+
+    def test_a_refusal_that_stays_is_said(self) -> None:
+        for said in (ValueError("leads out"), PermissionError("not yours")):
+            with (
+                self.subTest(type(said).__name__), mock.patch.object(lock, "refuse_kb_link", side_effect=said),
+                self.assertRaisesRegex(type(said), str(said)), state_lock(self.kb),
+            ):
+                self.fail("the lock was given")
 
     def test_a_reader_does_not_become_a_writer(self) -> None:
         with self.codec.reading(str(self.dumps)), self.assertRaises(RuntimeError), self.codec.locked(str(self.dumps)):
