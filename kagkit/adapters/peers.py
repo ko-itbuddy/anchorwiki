@@ -362,13 +362,16 @@ class PeersOfThisMachine:
 
     def _taken_out(self, peer: Peer, files: Apart) -> Facts:
         place = Path(peer.path)
-        folders = folders_of(place, files.rows("source").get("source", ())).values()
-        content = json.dumps([peer.id, files.mark(), address_marks(folders)])
+        sources = files.rows("source").get("source", ())
+        folders = folders_of(place, sources).values()
+        # Facts differ by who is written to only where this peer links to it.
+        written = self._me.id if any(who == self._me.id for who, _ in claims(sources).values()) else ""
+        content = json.dumps([peer.id, files.mark(), address_marks(folders), written])
         if self._kept and (facts := self._kept.get(place, content)):
             return facts
         tables = files.rows()
         stored = [str(r["address"]) for s in tables.get("source", ()) if (r := repository_in(s))]  # its clone may not be on this machine
-        facts = facts_of(tables, peer.id, [*addresses_of(folders), *stored])
+        facts = facts_of(tables, peer.id, [*addresses_of(folders), *stored], written)
         if self._kept and _may_be_kept(place):
             self._kept.put(place, content, facts)
         return facts

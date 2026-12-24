@@ -41,6 +41,10 @@ class Staged:
     def settled(self, state):
         return self._deletions
 
+    def fingerprint(self, dump_dir: str) -> str:
+        """Of the files, which nothing kept here has reached yet."""
+        return self._codec.fingerprint(dump_dir)
+
     def read_table(self, dump_dir: str, table: str) -> list[dict]:
         return [dict(row) for row in self._rows.table(table)]
 
