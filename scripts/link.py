@@ -228,9 +228,9 @@ def main(argv: list[str] | None = None) -> int:
     none = commands.add_parser("none", help="answer a gap of the scan: none of its items are the same, or its two sites are two systems")
     none.add_argument("peer", help="name on your list (peers.py list)")
     none.add_argument("value", metavar="key", help="the key that the gap names, such as PAY-12")
-    why = none.add_mutually_exclusive_group(required=True)
-    why.add_argument("--reason", default="", help="why; it is kept with the answer")
-    why.add_argument("--ask-again", action="store_true", help="take back the answer that two sites are two systems")
+    reasons = none.add_mutually_exclusive_group(required=True)
+    reasons.add_argument("--reason", default="", help="why; it is kept with the answer")
+    reasons.add_argument("--ask-again", action="store_true", help="take back the answer that two sites are two systems")
     none.add_argument("--as", dest="name", default="", metavar="NAME", help="what this KB calls the other one, when its own name is taken here")
     for command in (add, remove, listing, scan, none):
         add_kb_option(command)
@@ -279,15 +279,15 @@ def main(argv: list[str] | None = None) -> int:
         reading = _named(ctx.folders, peer)
         first = reading.peer.id not in {who[0] for who in stored.values()}
         address, folder = repository_of(Path(reading.peer.path)) if reading.peer.path else ("", None)
-        res = add_link(
+        added = add_link(
             ctx.codec, dumps, ctx.pack, ctx.check_rows, reading, node=args.node, item_id=args.item, rel=RESERVED + args.rel, itself=ctx.cfg.identity.id,
             name=args.name, kept=Kept(address, folder, tuple(map(stored_address, args.address)), args.branch),
         )
-        if res.ok and first and reading.peer.visibility == PRIVATE == ctx.cfg.identity.visibility:
+        if added.ok and first and reading.peer.visibility == PRIVATE == ctx.cfg.identity.visibility:
             print(f"note: both knowledge bases are private. Whoever can read this one will see the name of the linked item of {peer}")
-        if res.ok and first:
+        if added.ok and first:
             _place_note(ctx, peer, {PEER_SOURCE + name for name in stored})
-        if res.ok and first and not (address or args.address):
+        if added.ok and first and not (address or args.address):
             print(f"note: no address is stored for {peer}, so teammates cannot fetch it. Give one: the same command with --address <https or ssh address>")
     if not res.ok:
         print(f"FAIL link {args.command} {res.error}", file=sys.stderr)
