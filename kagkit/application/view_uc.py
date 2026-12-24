@@ -307,8 +307,8 @@ def open_view(
     if errors:
         return None, errors
     full = current = stores("full")
-    dates = all_times(dump.rows, dump.times) if "row_time" in codec.tables else None
-    known_times = dates.of_nodes() if dates else None
+    dates = all_times(dump.rows, dump.times)
+    known_times = dates.of_nodes()
     times = filter_times(known_times, clock.now()) if known_times else {}
     changed_at = {k: str(line["updated_at"] or "") for k, line in _grouping_times(dump, pack).items()} if known_times else {}
     groups = stored_groups(dump.rows, view.rows, pack, changed_at)
@@ -654,8 +654,8 @@ def _with_outdated_since(
 
 
 def _noticed(entries: list[dict[str, str]], found: list[dict[str, str]], view: CheckedView, codec: DumpCodec, dump_dir: str, now: datetime) -> list[dict[str, str]]:
-    """Where git has no date: when `refresh` first noticed the change. In a KB that stores no such notes nothing is added."""
-    if "note" not in codec.tables or not entries:
+    """Where git has no date: when `refresh` first noticed the change."""
+    if not entries:
         return entries
     subjects = [
         "" if entry["outdated_since"] or entry["status"] != DriftStatus.CHANGED.value else cited_subject(entry["source"], *json.loads(raw["place"])[:2])

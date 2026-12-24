@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Collection
+from typing import Any
 from dataclasses import dataclass
 
 from kagkit.application.code_rows import CodeRows, extract_code_rows
@@ -19,7 +20,7 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import chunk_design_units, chunk_law_articles
 from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
 from kagkit.domain.freshness import require_fresh_fetch
-from kagkit.domain.model import Anchor, Locator, Source, canonical_json
+from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.now_reading import one_by_one

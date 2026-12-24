@@ -18,7 +18,7 @@ _SLOW_CLOCK = timedelta(minutes=5)  # two computers never agree to the second
 def unusable_keys(codec: DumpCodec, rows: Rows) -> list[str]:
     """Rows whose name no key can hold, so that nothing can be said about their times. Our own writer refuses them."""
     found = []
-    for table in TIMED_TABLES if "row_time" in codec.tables else ():
+    for table in TIMED_TABLES:
         for row in rows.table(table):
             try:
                 row_key_for_row(table, row)
@@ -73,14 +73,12 @@ def times_and_deletions(
     fs: WorkspaceFS, codec: DumpCodec, state: DumpState, dump_dir: str, now: datetime | None, again: Sequence[str] = ()
 ) -> tuple[bool, str, bool]:
     """(whether it holds, what is wrong or was counted, whether it is a warning). `again`: from `drawn_again`."""
-    if "row_time" not in codec.tables:
-        return True, "0 (this format keeps no times)", False
     wrong = _wrong(state)
     path = fs.join_path(dump_dir, ".gitattributes")
     lines = fs.read_text(path).splitlines() if fs.exists(path) else []
     if missing := [line for line in MERGE_ATTRIBUTES.splitlines() if line not in lines]:
         wrong.append(f"dumps/.gitattributes lacks {'; '.join(missing)}: without it every merge stops at these files; "
-                     f"add the line{'s' * (len(missing) > 1)} to that file")
+                     "uv run scripts/migrate.py --format with --kb of this knowledge base fills them in")
     if wrong:
         return False, "; ".join(wrong[:5]) + (f"; +{len(wrong) - 5} more" if len(wrong) > 5 else ""), False
     if unclear := [*again[:5], *([f"+{len(again) - 5} more such rows"] if len(again) > 5 else []), *_unclear(state, now)]:

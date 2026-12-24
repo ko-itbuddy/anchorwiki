@@ -218,7 +218,7 @@ class NumbersOfTwoBranches(unittest.TestCase):
         path.write_text(path.read_text(encoding="utf-8").replace("review.sql merge=union\n", ""), encoding="utf-8", newline="\n")
         out = base.run(check, "--kb", str(self.kb))[1]
         self.assertIn("FAIL C19_times_and_deletions dumps/.gitattributes lacks review.sql merge=union", out)
-        self.assertIn("add the line to that file", out)
+        self.assertIn("scripts/migrate.py --format", out)
 
     def test_a_renamed_function_meets_a_new_one_under_its_old_name(self) -> None:
         self.write([function(F, "the first")], [proof(F, "first")], [review(F, "of the first")])

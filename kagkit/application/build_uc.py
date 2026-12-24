@@ -50,7 +50,7 @@ def build_kb(
     try:
         warning = store.rebuild(
             without_links(rows), pack, fp, discard=discard_db_changes, uids=dumps.uids,
-            dates=all_times(rows, dumps.times) if "row_time" in codec.tables else None,
+            dates=all_times(rows, dumps.times),
         )
     except RowsRefused as exc:
         return BuildResult(ok=False, errors=exc.faults)

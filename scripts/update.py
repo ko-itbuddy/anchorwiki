@@ -71,7 +71,6 @@ from kagkit.application.keywords_uc import waiting_line  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.application.update_uc import (  # noqa: E402
     corrected_by_hand,
-    first_time,
     load_states,
     map_reason,
     save_states,
@@ -444,12 +443,6 @@ class Update:
             yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more{in_powershell(self.kb_dir, failure.source or 'kb')}: uv run {shows}"
         if said := already_public(ctx.kb_dir):
             yield said
-        if not self.failures and "row_time" not in ctx.codec.tables and first_time(self.readings, "dates"):
-            yield (
-                "note, said once: this KB does not store when its rows were written and changed, so answers cannot say it."
-                f" To add it, commit the KB, then{in_powershell(self.kb_dir)}: uv run scripts/migrate.py --times --kb {quoted(self.kb_dir)}"
-                " (shows what it would do; --apply does it). From then on everyone who uses this KB needs version 0.2.0 or later"
-            )
 
 
 STEPS = ("fetch", "evidence", "ingest", "map", "extract", "group", "build")

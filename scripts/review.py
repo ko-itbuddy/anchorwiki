@@ -35,7 +35,6 @@ from kagkit.application.review_uc import (  # noqa: E402
 )
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.links import links_of  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.pack_merge import pack_of  # noqa: E402
 from kagkit.domain.pack_schema import Pack  # noqa: E402
 from kagkit.ports.route_map import SourceFiles  # noqa: E402

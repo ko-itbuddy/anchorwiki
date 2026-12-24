@@ -241,6 +241,20 @@ class MoveTest(_Wiki):
         self.assertEqual((code, out), (0, "ok migrate --format nothing to do\n"))
         self.assertEqual((self.backups(), self.files()), (kept, files))
 
+    def test_a_run_on_a_moved_wiki_fills_in_the_lines_that_git_joins_by(self) -> None:
+        self.move()
+        kept, rows = self.backups(), self.files()
+        path = self.kb / "dumps" / ".gitattributes"
+        whole = path.read_text(encoding="utf-8")
+        path.write_text("own.sql text\n" + whole.replace("review.sql merge=union\n", ""), encoding="utf-8", newline="\n")
+
+        code, out, _ = self.move()
+
+        self.assertEqual((code, out), (0, "ok migrate --format filled in dumps/.gitattributes: commit it\n"))
+        self.assertEqual(sorted(path.read_text(encoding="utf-8").splitlines()), sorted(["own.sql text", *whole.splitlines()]))
+        self.assertEqual(self.backups(), kept)
+        self.assertEqual({k: v for k, v in self.files().items() if k.endswith(".sql")}, {k: v for k, v in rows.items() if k.endswith(".sql")})
+
     def test_line_ends_of_windows_move_too(self) -> None:
         for path in (self.kb / "dumps").glob("*.sql"):
             path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
@@ -266,13 +280,13 @@ class MoveTest(_Wiki):
 class StopsTest(_Wiki):
     """Whatever is wrong, nothing is exchanged: the old files are byte for byte what they were."""
 
-    def stopped(self, expected: str) -> str:
+    def stopped(self, expected: str, ended: int = 1) -> str:
         before, settings = self.files(), self.settings()
         code, out, err = self.move()
-        self.assertEqual(code, 1, out + err)
+        self.assertEqual(code, ended, out + err)
         self.assertNotIn("rows moved", out)
         self.assertRegex(err, expected)
-        self.assertIn("uv run scripts/migrate.py --format --kb ", err)
+        self.assertIn("uv run scripts/migrate.py --format ", err)
         self.assertNotIn(SAID, out + err)
         self.assertEqual((self.files(), self.settings()), (before, settings))
         self.assertFalse((self.kb / ".state" / "dumps-journal").exists())
@@ -342,7 +356,7 @@ class StopsTest(_Wiki):
         path = self.kb / "dumps" / "node.sql"
         path.write_bytes(path.read_bytes() + b"INSERT INTO \"node\" (\"id\") VALUES ('" + SAID.encode() + b"\n")
 
-        err = self.stopped(r"1 of \d+ lines cannot be moved")
+        err = self.stopped(r"\n1 of \d+ lines need a look: ", ended=5)
 
         self.assertIn("node.sql line 6: ", err)
 

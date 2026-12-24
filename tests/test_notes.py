@@ -1,4 +1,4 @@
-"""Since when a text that git does not follow is known to have changed: the table `note` of the format sqldump-4."""
+"""Since when a text that git does not follow is known to have changed: the table `note`."""
 
 from __future__ import annotations
 

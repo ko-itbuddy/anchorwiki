@@ -44,7 +44,7 @@ def _status(ctx: KBContext, as_json: bool) -> int:
     state, named = ctx.codec.load(str(ctx.dump_dir)), ctx.cfg.grouper
     found, missing = look(state.rows, ctx.pack, named), _not_here(named)
     at = None
-    if found.made_from and "row_time" in ctx.codec.tables:
+    if found.made_from:
         at = times_of(state.rows, state.times, {found.made_from})[found.made_from]["updated_at"]
     if as_json:
         said: dict[str, Any] = {

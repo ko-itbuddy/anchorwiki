@@ -76,7 +76,7 @@ class DumpCodec(Protocol):
         ...
 
     def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
-        """For `migrate.py --times` alone: gives a KB without times those that its history tells."""
+        """Gives a KB without times those that its history tells."""
         ...
 
     def settled(self, state: DumpState, more: Mapping[str, Content] | None = None) -> Deletions:

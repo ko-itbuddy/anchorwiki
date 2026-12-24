@@ -198,7 +198,7 @@ class TestTheCommandsOfTheSkills(unittest.TestCase):
                     out = io.StringIO()
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), self.assertRaises(_Taken, msg=out):
                         COMMANDS[script].main(filled(rest, dir=shlex.quote(str(ROOT / "examples" / "shop" / "kb"))))
-        for skill, script in (("add-source", "init"), ("add-source", "peers"), ("add-source", "pack"), ("add-source", "words"),
+        for skill, script in (("add-source", "init"), ("add-source", "peers"), ("add-source", "pack"),
                               ("map", "ddl"), ("map", "link"), ("map", "peers"), ("build-terms", "words")):
             self.assertIn((skill, script), seen)
 
@@ -234,9 +234,6 @@ class TestFromNothingToACitedAnswer(PeersCase):
         for name, location in sources.items():
             self.step("add-source", "add_source", dir=wiki, name=name, location=location)
         self.step("add-source", "update", dir=wiki)
-        counted = json.loads(self.step("add-source", "words", "--count", dir=wiki))
-        self.assertEqual(counted["without_words"], counted["of"])
-        self.assertGreater(counted["of"]["function"], 0)
         listed = self.step("add-source", "peers", "list")
         self.assertIn("ok bakery ", listed)
         return self.ok(answer, "--kb", "bakery", "until when can an order be cancelled?")
@@ -247,7 +244,7 @@ class TestFromNothingToACitedAnswer(PeersCase):
             self.assertIn("app/orders.py:1-2", self.make("kb", {"bakery": ".."}))
             self.commit(repo)  # the wiki goes in with the code
             self.step("add-source", "update", dir="kb")
-            rows = SqlDumpCodec("sqldump-4").read("kb/dumps")
+            rows = SqlDumpCodec().read("kb/dumps")
             read = [json.loads(chunk["locator_json"])["path"] for chunk in rows.table("chunk")]
             read += [node["id"] for node in rows.table("node")]
             self.assertEqual([place for place in read if "kb/" in place], [])

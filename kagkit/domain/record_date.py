@@ -11,11 +11,10 @@ from kagkit.domain.model import Rows
 from kagkit.domain.row_time import COMMIT_DATE, Lines, precision_since, since_of, times_of
 from kagkit.domain.source_date import IN_FUTURE, KOREAN_REASONS, UNKNOWN, day_of, in_future
 
-NO_TIMES = "this knowledge base stores no dates yet"  # `migrate.py --times`
 NOT_STORED = "none was stored"
 ELSEWHERE = "changed by something else than this program"
 _KOREAN = KOREAN_REASONS | {
-    NO_TIMES: "이 위키는 아직 날짜를 저장하지 않음", NOT_STORED: "저장된 날짜 없음", ELSEWHERE: "이 프로그램 밖에서 바뀜",
+    NOT_STORED: "저장된 날짜 없음", ELSEWHERE: "이 프로그램 밖에서 바뀜",
 }
 _SKEW = timedelta(minutes=5)  # between the clocks of two computers
 

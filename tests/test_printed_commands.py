@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import ast
+import importlib
 import json
 import os
 import plistlib
@@ -277,6 +279,71 @@ class TestEveryPrintedCommand(unittest.TestCase):
                 found += between_marks(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix())
         # to_copy() itself, which gives words for a value that holds a backtick
         self.assertEqual([x for x in found if not x.startswith("kagkit/domain/told.py:")], [], "use to_copy() of kagkit/domain/told.py in Markdown, no marks elsewhere")
+
+
+_SCRIPT = re.compile(r"(?<![\w/.-])(?:scripts/)?(\w+)\.py\b")
+_ENDS = re.compile(r"[`;|&,)\n\"]|:\s")  # where the words of one command are over
+_OPTION = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
+_VERB = re.compile(r"[ \t]+([a-z][a-z_]*)")  # `anc.py <name> ...` hands on to the script of that name
+
+
+class _Parser(Exception):
+    pass
+
+
+def options_of(script: str) -> set[str]:
+    """Every option that the script takes, those of its subcommands too: read from the parser that it builds."""
+    def caught(parser: argparse.ArgumentParser, *_a: object, **_k: object) -> None:
+        raise _Parser(parser)
+
+    with mock.patch.object(argparse.ArgumentParser, "parse_known_args", caught):
+        try:
+            importlib.import_module(f"scripts.{script}").main([])
+        except _Parser as built:
+            waiting, found = [built.args[0]], set()
+            while waiting:
+                for action in waiting.pop()._actions:
+                    found |= set(action.option_strings)
+                    waiting += action.choices.values() if isinstance(action, argparse._SubParsersAction) else []
+            return found
+    raise AssertionError(f"scripts/{script}.py builds no parser before it starts")
+
+
+def named_options(source: str) -> Iterator[tuple[int, str, str]]:
+    """(line, script, option) for each option that a text names behind a script of ours."""
+    scripts = {path.stem for path in (ROOT / "scripts").glob("*.py")}
+    for line, parts in Text(source).all():
+        if isinstance(parts, str):
+            continue
+        text = "".join(part if isinstance(part, str) else "X" for part in parts)
+        found = list(_SCRIPT.finditer(text))
+        for here, then in zip(found, [*found[1:], None]):
+            script, rest = here[1], text[here.end():then.start() if then else len(text)]
+            if script == "anc":
+                verb = _VERB.match(rest)
+                script = verb[1] if verb else ""
+            if script in scripts:
+                for option in _OPTION.findall(_ENDS.split(rest, maxsplit=1)[0]):
+                    yield line, script, option
+
+
+class TestEveryNamedOption(unittest.TestCase):
+    def test_the_search_sees_what_it_is_for(self) -> None:
+        source = """print(f"run: uv run scripts/migrate.py --gone --kb {kb}; then build.py --kb {kb}")\nsaid = "`restore.py --apply`, or --other" """
+        self.assertEqual(sorted({(script, option) for _, script, option in named_options(source)}),
+                         [("build", "--kb"), ("migrate", "--gone"), ("migrate", "--kb"), ("restore", "--apply")])
+        self.assertNotIn("--gone", options_of("migrate"))
+        self.assertIn("--format", options_of("migrate"))
+
+    def test_no_printed_command_names_an_option_that_its_script_does_not_have(self) -> None:
+        has: dict[str, set[str]] = {}
+        wrong = []
+        for folder in ("kagkit", "scripts", "hooks"):
+            for path in sorted((ROOT / folder).rglob("*.py")):
+                for line, script, option in named_options(path.read_text(encoding="utf-8")):
+                    if option not in has.setdefault(script, options_of(script)):
+                        wrong.append(f"{path.relative_to(ROOT).as_posix()}:{line}: {script}.py has no {option}")
+        self.assertEqual(sorted(set(wrong)), [])
 
 
 class TestQuoted(unittest.TestCase):

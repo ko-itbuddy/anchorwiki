@@ -5,7 +5,9 @@ The tables of the older formats are written out here: a table that the program g
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
@@ -13,7 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.codec import deletions as deleted
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, _files, _parse_files, _parse_time, _refuse_newer, parse_line
+from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, _files, _parse_files, _parse_time, _parse_values_expr, _refuse_newer, parse_line
+from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.state_folder import STATE, ignored
 from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, DumpLine, normalize_row
 from kagkit.domain.row_time import line_problem
@@ -26,6 +29,9 @@ _TWELVE: tuple[str, ...] = (
 OLD_TABLES: dict[str, tuple[str, ...]] = {"sqldump-2": _TWELVE, "sqldump-3": (*_TWELVE, "row_time", "note", "deleted_row")}
 _NEW_TABLES: tuple[str, ...] = (*_TWELVE, "row_time", "note", "deleted_row")
 _ATTRIBUTES = ".gitattributes"
+_BOM = b"\xef\xbb\xbf"
+_WHOLE = re.compile(r"-?[0-9]+")
+_ONE_LINE = (*_TWELVE, deleted.TABLE)  # one row has one line: the same line again says nothing new
 
 Rows_ = dict[str, list[dict[str, Any]]]
 
@@ -58,23 +64,79 @@ def _read_line(table: str, text: str) -> tuple[dict[str, Any], str | None]:
     return row, number
 
 
-def read_lines(files: Mapping[str, bytes], tables: tuple[str, ...]) -> list[DumpLine]:
-    """Every line of these files, each on its own: one that cannot be read does not stop the others."""
+def _marks(body: bytes, mark: bytes) -> bool:
+    return body == mark or body.startswith(mark + b" ")
+
+
+def _conflicts(bodies: list[bytes]) -> list[tuple[int, int | None, int, int]]:
+    """Where each whole conflict that git wrote begins, holds its common ancestor, parts its sides and ends."""
+    found, start = [], 0
+    while start < len(bodies):
+        if _marks(bodies[start], b"<<<<<<<"):
+            base = middle = None
+            for at in range(start + 1, len(bodies)):
+                if _marks(bodies[at], b"<<<<<<<"):
+                    break
+                if middle is None and base is None and _marks(bodies[at], b"|||||||"):
+                    base = at
+                elif middle is None and bodies[at] == b"=======":
+                    middle = at
+                elif middle is not None and _marks(bodies[at], b">>>>>>>"):
+                    found.append((start, base, middle, at))
+                    start = at
+                    break
+        start += 1
+    return found
+
+
+def _set_aside(bodies: list[bytes]) -> tuple[dict[int, str], dict[int, str]]:
+    """(line -> why it holds no row that would be missed, line -> why nobody but a person can say whether it stays)"""
+    empty: dict[int, str] = {}
+    open_: dict[int, str] = {}
+    for start, base, middle, end in _conflicts(bodies):
+        empty |= {at: "a marker of a git conflict" for at in (start, base, middle, end) if at is not None}
+        empty |= {at: "the common ancestor in a git conflict" for at in range(base + 1, middle)} if base is not None else {}
+        sides = [[at for at in side if bodies[at].strip()] for side in (range(start + 1, middle if base is None else base), range(middle + 1, end))]
+        if not all(sides) and any(sides):
+            open_ |= {at: "one side of a git conflict does not have it: keep it or leave it out" for at in sides[0] + sides[1]}
+        else:
+            ours = {bodies[at] for at in sides[0]}
+            empty |= {at: "the other side of a git conflict says the same" for at in sides[1] if bodies[at] in ours}
+    return empty, open_
+
+
+def read_lines(files: Mapping[str, bytes], tables: tuple[str, ...], repair: bool = True) -> list[DumpLine]:
+    """Every line of these files, each on its own: one that cannot be read does not stop the others.
+
+    What has exactly one right answer is put right and named: a byte order mark, a line end of Windows, a blank line, a row that
+    stands twice where one row has one line, and a git conflict whose sides are equal or hold rows of their own. Without `repair`
+    the lines are taken as they stand: so the new files are read, which nobody may have to put right.
+    """
     found: list[DumpLine] = []
     for table in (t for t in tables if t in files):
-        parts = files[table].replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
-        if not parts[-1]:
-            parts.pop()
-        for number, part in enumerate(parts, start=1):
-            try:
-                text = part.decode("utf-8")
-                if not text:
-                    raise ValueError("it is blank")
-                found.append(DumpLine(table, number, *_read_line(table, text)))
-            except UnicodeDecodeError:
-                found.append(DumpLine(table, number, None, problem="its bytes are not UTF-8"))
-            except ValueError as exc:
-                found.append(DumpLine(table, number, None, problem=str(exc)))
+        data = files[table].removeprefix(_BOM) if repair else files[table]
+        raws = data.splitlines(keepends=True)
+        bodies = [raw.rstrip(b"\r\n") for raw in raws]
+        empty, open_ = _set_aside(bodies) if repair else ({}, {})
+        first: dict[bytes, int] = {}
+        for at, body in enumerate(bodies):
+            put_right = ["a byte order mark"] if not at and data != files[table] else []
+            put_right += ["a line end of Windows"] if raws[at].endswith((b"\r", b"\r\n")) else []
+            row, uid, problem, nothing = None, None, open_.get(at, ""), empty.get(at, "")
+            if repair and not nothing and not body.strip():
+                nothing = "a blank line"
+            elif repair and not nothing and table in _ONE_LINE and body in first:  # merges may leave several lines of one time or note
+                nothing = f"the same line as line {first[body] + 1}"
+            if not nothing and not problem:
+                try:
+                    row, uid = _read_line(table, body.decode("utf-8"))
+                    first.setdefault(body, at)
+                except UnicodeDecodeError:
+                    problem = "its bytes are not UTF-8"
+                except ValueError as exc:
+                    problem = str(exc)
+            said = "" if problem or not repair else nothing or " and ".join(put_right)
+            found.append(DumpLine(table, at + 1, row, uid, problem, said, body.decode("utf-8", "replace")))
     return found
 
 
@@ -88,6 +150,7 @@ class OldWiki:
     def __init__(self, kb_dir: Path, codec: SqlDumpCodec) -> None:
         self.kb_dir, self.dumps, self._codec = kb_dir, kb_dir / "dumps", codec
         self._kept = kb_dir / STATE / "backup"
+        self._readable: dict[str, list[DumpLine]] = {}  # table -> its file in the last commit in which every line reads
 
     def locked(self) -> Any:
         """Alone with the dumps. A write that was stopped after its COMMIT is finished first."""
@@ -103,11 +166,8 @@ class OldWiki:
     def files(self) -> dict[str, bytes]:
         return _files(self.dumps)
 
-    def lines(self, old: str, files: Mapping[str, bytes]) -> list[DumpLine]:
-        return read_lines(files, OLD_TABLES[old])
-
-    def rows(self, old: str, files: dict[str, bytes]) -> Rows_:
-        return read_old(files, old)[0]
+    def lines(self, old: str, files: Mapping[str, bytes], repair: bool = True) -> list[DumpLine]:
+        return read_lines(files, OLD_TABLES[old], repair)
 
     def new_rows(self, files: dict[str, bytes]) -> Rows_:
         """The rows as the codec of the new format reads these files."""
@@ -117,7 +177,9 @@ class OldWiki:
     def encode(self, table: str, rows: list[dict[str, Any]]) -> bytes:
         """The file of the new format with these rows, in this order; each has its number under `uid`."""
         columns = SIDE_SPECS[table][0] if table in SIDE_SPECS else TABLE_SPECS[table][0]
-        return "".join(f"{line}\n" for line in _encoded(table, (*columns, UID), rows)).encode("utf-8")
+        if table != "row_time":  # the one table whose lines have no number
+            columns = (*columns, UID)
+        return "".join(f"{line}\n" for line in _encoded(table, columns, rows)).encode("utf-8")
 
     def exchange(self, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None:
         """Stage the files of `changed` (name -> content), hand `check` all of them as they read from the disk, then exchange.
@@ -132,6 +194,105 @@ class OldWiki:
 
         self.dumps.mkdir(parents=True, exist_ok=True)
         self._codec._replace(self.dumps, changed, looked_at)
+
+    def leading_values(self, table: str, text: str) -> list[Any]:
+        """The values, from the first column on, that a line written by this program still says whole, however it ends."""
+        columns = SIDE_SPECS[table][0] if table in SIDE_SPECS else TABLE_SPECS[table][0]
+        head = f'INSERT INTO "{table}" (' + ", ".join(f'"{column}"' for column in columns) + ") VALUES ("
+        found: list[Any] = []
+        start = at = len(head)
+        while text.startswith(head) and len(found) < len(columns):
+            if text.startswith("'", at):
+                end = text.find("'", at + 1)
+                while end >= 0 and text.startswith("''", end):
+                    end = text.find("'", end + 2)
+                if end < 0:
+                    break
+                at = end + 1
+            elif text.startswith(("char(10)", "char(13)"), at):
+                at += len("char(10)")
+            elif text.startswith("NULL", at):
+                at += len("NULL")
+            else:
+                number = _WHOLE.match(text, at)
+                if not number:
+                    break
+                at = number.end()
+            if text.startswith(" || ", at):
+                at += len(" || ")
+                continue
+            if not text.startswith((", ", ")"), at):  # a value is whole only where its end is written
+                break
+            try:
+                found += _parse_values_expr(text[start:at])
+            except ValueError:
+                break
+            if text[at] == ")":
+                break
+            start = at = at + 2
+        return found
+
+    def as_line(self, table: str, row: Mapping[str, Any]) -> DumpLine:
+        """The line that the older format writes for this row, as it is read back."""
+        columns = SIDE_SPECS[table][0] if table in SIDE_SPECS else TABLE_SPECS[table][0]
+        try:
+            written = next(iter(_encoded(table, columns, [dict(row)])))
+        except (ValueError, TypeError, KeyError):
+            return DumpLine(table, 1, None, problem="a column holds what it cannot hold")
+        return read_lines({table: written.encode("utf-8", "replace")}, (table,), repair=False)[0]
+
+    def proposal(self, table: str, text: str) -> dict[str, Any] | None:
+        """The one row that begins with `text`, in the last commit in which this file could be read. None where git has none."""
+        if not text.strip():
+            return None
+        if table not in self._readable:
+            self._readable[table] = self._last_readable(table)
+        fits = [line.row for line in self._readable[table] if line.row is not None and line.text != text and line.text.startswith(text)]
+        return fits[0] if len(fits) == 1 else None
+
+    def _last_readable(self, table: str) -> list[DumpLine]:
+        name = f"dumps/{table}.sql"
+        told = run_git(self.kb_dir, ["log", "-n30", "--format=%H", "--", name])
+        for commit in told.stdout.decode().split() if told.returncode == 0 else []:
+            held = run_git(self.kb_dir, ["cat-file", "blob", f"{commit}:./{name}"])
+            if held.returncode:
+                continue
+            lines = read_lines({table: held.stdout}, (table,))
+            if not any(line.problem for line in lines):
+                return lines
+        return []
+
+    def note_beside(self, name: str, head: str, text: str) -> Path:
+        """Writes `<kb>/<name>`, a file that git takes in. A file of that name that does not begin with `head` is the user's."""
+        path = self.kb_dir / name
+        if path.exists() and not path.read_bytes().startswith(head.encode("utf-8")):
+            raise ValueError(f"{path} is a file of yours: give it another name, then run the command again")
+        part = path.with_name(f"{name}.part")
+        part.write_bytes(text.encode("utf-8", "replace"))
+        os.replace(part, path)
+        return path
+
+    def notes_of_move(self, name: str) -> dict[str, Any]:
+        """A file of `.state/move/`, {} where there is none or it holds no JSON object."""
+        try:
+            held = json.loads((self.kb_dir / STATE / "move" / name).read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError, RecursionError):
+            return {}
+        return held if isinstance(held, dict) else {}
+
+    def note_of_move(self, name: str, held: Mapping[str, Any] | None) -> Path:
+        """Writes a file of `.state/move/`, for this user alone and whole or not at all; None takes it away."""
+        path = self.kb_dir / STATE / "move" / name
+        if held is None:
+            path.unlink(missing_ok=True)
+            return path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(path.parent, 0o700)
+        part = path.with_name(f"{name}.part")
+        part.write_text(json.dumps(held, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        os.chmod(part, 0o600)
+        os.replace(part, path)
+        return path
 
     def back_up(self, old: str, now: datetime) -> Path:
         """A copy of dumps/ and kb.toml below `.state/backup/`, compared byte for byte. One that holds the same is used again.

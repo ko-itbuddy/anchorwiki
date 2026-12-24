@@ -574,7 +574,7 @@ class TestChecks(_KB):
         path.write_text(path.read_text(encoding="utf-8").replace("deleted_row.sql merge=union\n", ""), encoding="utf-8")
         found = self.look("C19")
         self.assertEqual((found.ok, "lacks deleted_row.sql merge=union" in found.detail), (False, True))
-        self.assertIn("add the line to that file", found.detail)
+        self.assertIn("scripts/migrate.py --format", found.detail)
 
     def line(self) -> str:
         return next(x for x in self.files()["row_time.sql"].decode().splitlines() if "'node:a'" in x)

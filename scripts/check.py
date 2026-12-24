@@ -24,7 +24,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
-from kagkit.application.check_uc import run_checks, stored_personal  # noqa: E402
+from kagkit.application.check_uc import CheckResult, run_checks, stored_personal  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402

@@ -61,12 +61,6 @@ def reason_problem(codec: DumpCodec, state: DumpState, reason: str) -> str:
     return f"--reason is refused ({refused[0].kind}); nothing was written" if refused else ""
 
 
-def _format_problem(codec: DumpCodec) -> str:
-    if TABLE in codec.tables:
-        return ""
-    return "this KB has an older format without a place for deletions; first: uv run scripts/migrate.py --times --apply"
-
-
 def _decisions(before: Rows, after: Rows, pack: Pack) -> tuple[str, ...]:
     """What a reader is told of a decision now, where it was told something else before."""
     old, new = (standing(rows, pack, refuted=refuted_directly(rows)) for rows in (before, after))
@@ -104,15 +98,13 @@ def delete_rows(
             if (row := state.rows.get(*parse_row_key(key))) is not None and is_calculated(pack, parse_row_key(key)[0], row):
                 raise ValueError(f"{key} is a calculated group; uv run scripts/group.py --clear removes the groups")
         back = back_in_force(state.rows, pack, named)
-        given, blocked = sorted(set(reinstates or ()) - {NO_ID}), _format_problem(codec)
-        if blocked and apply:
-            return Removal(False, blocked, named)
+        given, blocked = sorted(set(reinstates or ()) - {NO_ID}), ""
         if back != given:
             wanted = " ".join(f"--reinstates {quoted(i)}" for i in back or [NO_ID]) + in_powershell(*back)
             problem = f"this brings {', '.join(back) or 'no decision'} back into force; say so: {wanted}"
             if apply or reinstates:
                 return Removal(False, problem, named)
-            blocked = "; ".join(filter(None, (blocked, problem)))
+            blocked = problem
         taken = take_out(state.rows, named)[1]
         times = times_of(state.rows, state.times, {k for c in taken.values() for k in c.keys()})
         now, applied = as_text(clock.now()), [str(m["version"]) for m in state.rows.table("schema_migration")]

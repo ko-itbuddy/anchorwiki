@@ -48,7 +48,7 @@ class FirstSearchRowsTest(FirstSearchCase):
         lines = evidence.read_text(encoding="utf-8").splitlines(keepends=True)
         code = [line for line in lines if '"path":"alpha.py"' in line]
         self.assertGreater(len(code), 1)
-        sha = json.loads(code[0].split("'")[-2])["sha256"]
+        sha = json.loads(next(part for part in code[0].split("'") if '"sha256"' in part))["sha256"]
         evidence.write_text("".join(lines).replace(sha, "0" * 64), encoding="utf-8")
         self.same("evidence with another hash")
         self.assertIn("changed", self.stale())

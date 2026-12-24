@@ -381,7 +381,7 @@ class TestInKb(unittest.TestCase):
     def rows(self, table: str):
         from kagkit.adapters.codec.sqldump import SqlDumpCodec
 
-        return SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table(table)
+        return SqlDumpCodec().read(str(self.kb / "dumps")).table(table)
 
     def bind(self) -> None:
         from kagkit.domain.writer_rules import attrs_of

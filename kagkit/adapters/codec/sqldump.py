@@ -660,7 +660,7 @@ class SqlDumpCodec:
         self._replace(base, changed)
 
     def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
-        """For `migrate.py --times` alone: gives the rows without times those that the history tells (None = nobody read it)."""
+        """Gives the rows without times those that the history tells (None = nobody read it)."""
         with self.locked(dump_dir):
             state = self.load(dump_dir)
             if SINCE in state.times:
