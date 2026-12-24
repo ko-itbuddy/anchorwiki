@@ -39,7 +39,7 @@ from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
 from kagkit.adapters.program import kind_of, starter
 from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.store.following import FollowingStore
+from kagkit.adapters.store.following import FollowingStore, seeded_view
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.dump_history import GitDumpHistory
@@ -376,7 +376,10 @@ def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], 
         (work / part).mkdir(exist_ok=True)
         return make_store(cfg.store, work / part)
 
-    return stores, None if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, work)
+    if cfg.cache == "null":
+        return stores, None
+    cache = FolderViewCache(default_cache_dir() / "views", kb_dir, work)
+    return seeded_view(cache.rows_folder, work) if cfg.store == "sqlite" else stores, cache
 
 
 def make_readings(cfg: KBConfig, kb_dir: Path) -> FolderReadings | None:
