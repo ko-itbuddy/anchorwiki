@@ -22,6 +22,7 @@ from kagkit.adapters.table_access.java_types import (
     declared_inside,
     split_generic,
 )
+from kagkit.adapters.table_access.managed_changes import ManagedChanges
 from kagkit.adapters.table_access.mybatis_xml import Mappers, MapperStatement, Texts, XmlUnread, parse_xml
 from kagkit.adapters.table_access.querydsl import QueryDsl
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
@@ -111,7 +112,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"5+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"6+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
@@ -177,9 +178,10 @@ class _Source:
             t.full_name: e for t in self.types.all() if t.is_interface and (e := self._entity_of(t, {}, 0)) is not None
         }
         self._named_tables()
-        self.dsl = QueryDsl(self)
+        self.dsl, self.managed = QueryDsl(self), ManagedChanges(self)
         for kind in self.types.all():
             self._type(kind)
+        self.managed.finish()
         self._generated()
         self._xml()
         self._left_over()
@@ -502,6 +504,9 @@ class _Source:
                 if node.type == "method_invocation":
                     if not self.dsl.call(node, around):
                         self._call(node, around)
+                        self.managed.call(node, around, member)
+                elif node.type in ("assignment_expression", "update_expression"):
+                    self.managed.assigned(node, around, member)
                 elif node.type == "object_creation_expression":
                     self.dsl.created(node, around)
                 elif node.type == "method_reference":
