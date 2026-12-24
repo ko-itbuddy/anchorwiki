@@ -234,8 +234,8 @@ class TestStoreContract(unittest.TestCase):
                 store.rebuild(reviewed, self.pack, "fp-review", discard=True)
                 conn = sqlite3.connect(str(store.db_path))
                 try:
-                    for statement in ("UPDATE review SET reason = 'mutated'", "DELETE FROM review"):
-                        with self.assertRaises(sqlite3.Error):
+                    for statement in ("UPDATE review_row SET reason = 'mutated'", "DELETE FROM review_row"):
+                        with self.assertRaises(sqlite3.IntegrityError):
                             conn.execute(statement)
                 finally:
                     conn.close()

@@ -37,7 +37,7 @@ from kagkit.domain.redaction import mask_tree
 from kagkit.domain.refuted import refuted_rows, with_doubts, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
-from kagkit.domain.record_date import RecordDate, RowTimes, filter_times, node_times
+from kagkit.domain.record_date import RecordDate, RowTimes, all_times, filter_times
 from kagkit.domain.relations import lines_of_relations
 from kagkit.domain.row_time import times_of
 from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
@@ -310,17 +310,18 @@ def open_view(
     if errors:
         return None, errors
     full = current = stores("full")
-    known_times = node_times(dump.rows, dump.times) if "row_time" in codec.tables else None
+    dates = all_times(dump.rows, dump.times) if "row_time" in codec.tables else None
+    known_times = dates.of_nodes() if dates else None
     times = filter_times(known_times, clock.now()) if known_times else {}
     changed_at = {k: str(line["updated_at"] or "") for k, line in _grouping_times(dump, pack).items()} if known_times else {}
     groups = stored_groups(dump.rows, view.rows, pack, changed_at)
     members = groups.members if groups else {}
     with step("index"):
-        full.rebuild(view.rows, pack, fingerprint, times=times, groups=members, refuted=view.refuted)
+        full.rebuild(view.rows, pack, fingerprint, times=times, groups=members, refuted=view.refuted, uids=dump.uids, dates=dates)
     if view.stale:
         current = stores("current")
         with step("index"):
-            current.rebuild(without_stale(view), pack, fingerprint, times=times, groups=members, refuted=view.refuted)
+            current.rebuild(without_stale(view), pack, fingerprint, times=times, groups=members, refuted=view.refuted, uids=dump.uids, dates=dates)
     unsure = any(e["status"] == DriftStatus.UNCHECKED.value for entries in view.stale.values() for e in entries)
     same = note(view.same, view.carried, sources, evidence_adapters) if cache is not None else []
     if (

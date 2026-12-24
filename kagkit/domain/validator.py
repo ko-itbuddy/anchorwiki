@@ -23,6 +23,7 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack
 from kagkit.domain.row_hash import KEY_SEP, parse_row_key, row_key_for_row
+from kagkit.domain.stored_tables import CORE_TABLES
 
 
 def _sql_quote(value: str) -> str:
@@ -424,17 +425,17 @@ def _node_attrs_triggers(pack: Pack, timing: str) -> list[str]:
 def _edge_endpoint_triggers(timing: str) -> str:
     return (
         f"CREATE TRIGGER trg_edge_endpoints_{timing.lower()}\n"
-        f"BEFORE {timing} ON edge\n"
+        f"BEFORE {timing} ON edge_row\n"
         f"BEGIN\n"
         f"  SELECT RAISE(ABORT, 'edge src type not allowed by vocab_rel')\n"
         f"  WHERE NOT EXISTS (\n"
         f"    SELECT 1 FROM node n, vocab_rel r, json_each(r.src_types_json) j\n"
-        f"    WHERE n.id = NEW.src AND r.key = NEW.rel AND j.value = n.type\n"
+        f"    WHERE n.uid = NEW.src AND r.key = NEW.rel AND j.value = n.type\n"
         f"  );\n"
         f"  SELECT RAISE(ABORT, 'edge dst type not allowed by vocab_rel')\n"
         f"  WHERE NOT EXISTS (\n"
         f"    SELECT 1 FROM node n, vocab_rel r, json_each(r.dst_types_json) j\n"
-        f"    WHERE n.id = NEW.dst AND r.key = NEW.rel AND j.value = n.type\n"
+        f"    WHERE n.uid = NEW.dst AND r.key = NEW.rel AND j.value = n.type\n"
         f"  );\n"
         f"END"
     )
@@ -450,12 +451,12 @@ def _pair_ddl(pack: Pack) -> list[str]:
         "CREATE TABLE vocab_rel_pair (rel TEXT, src TEXT, dst TEXT, PRIMARY KEY (rel, src, dst)) STRICT, WITHOUT ROWID",
         f"INSERT INTO vocab_rel_pair VALUES {listed}",
         *(
-            f"CREATE TRIGGER trg_edge_pair_{timing.lower()}\nBEFORE {timing} ON edge\n"
+            f"CREATE TRIGGER trg_edge_pair_{timing.lower()}\nBEFORE {timing} ON edge_row\n"
             f"WHEN EXISTS (SELECT 1 FROM vocab_rel_pair WHERE rel = NEW.rel)\nBEGIN\n"
             f"  SELECT RAISE(ABORT, 'edge joins two types that no pack joins with this relation')\n"
             f"  WHERE NOT EXISTS (\n"
             f"    SELECT 1 FROM node a, node b, vocab_rel_pair p\n"
-            f"    WHERE a.id = NEW.src AND b.id = NEW.dst AND p.rel = NEW.rel AND p.src = a.type AND p.dst = b.type\n"
+            f"    WHERE a.uid = NEW.src AND b.uid = NEW.dst AND p.rel = NEW.rel AND p.src = a.type AND p.dst = b.type\n"
             f"  );\nEND"
             for timing in ("INSERT", "UPDATE")
         ),
@@ -493,99 +494,7 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         """CREATE TABLE vocab_verdict (
             key TEXT PRIMARY KEY
         ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE source (
-            name TEXT PRIMARY KEY,
-            kind TEXT NOT NULL REFERENCES vocab_evidence_kind(key),
-            location TEXT NOT NULL,
-            main_branch TEXT,
-            settings_json TEXT NOT NULL CHECK (json_valid(settings_json))
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE node (
-            id TEXT PRIMARY KEY,
-            type TEXT NOT NULL REFERENCES vocab_node_type(key),
-            label TEXT NOT NULL,
-            summary TEXT NOT NULL,
-            attrs_json TEXT NOT NULL CHECK (json_valid(attrs_json) AND json_type(attrs_json) = 'object'),
-            origin TEXT NOT NULL REFERENCES vocab_origin(key),
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE edge (
-            src TEXT NOT NULL REFERENCES node(id),
-            rel TEXT NOT NULL REFERENCES vocab_rel(key),
-            dst TEXT NOT NULL REFERENCES node(id),
-            origin TEXT NOT NULL REFERENCES vocab_origin(key),
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-            PRIMARY KEY (src, rel, dst),
-            CHECK (src <> dst)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE evidence (
-            row_key TEXT NOT NULL,
-            seq INTEGER NOT NULL CHECK (seq >= 1),
-            kind TEXT NOT NULL REFERENCES vocab_evidence_kind(key),
-            source TEXT NOT NULL REFERENCES source(name),
-            locator_json TEXT NOT NULL CHECK (json_valid(locator_json)),
-            anchor_json TEXT NOT NULL CHECK (json_valid(anchor_json)),
-            PRIMARY KEY (row_key, seq)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE chunk (
-            chunk_id TEXT PRIMARY KEY,
-            source TEXT NOT NULL REFERENCES source(name),
-            locator_json TEXT NOT NULL CHECK (json_valid(locator_json)),
-            anchor_json TEXT NOT NULL CHECK (json_valid(anchor_json)),
-            parent_id TEXT REFERENCES chunk(chunk_id),
-            text TEXT NOT NULL
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE chunk_node (
-            chunk_id TEXT NOT NULL REFERENCES chunk(chunk_id),
-            node_id TEXT NOT NULL REFERENCES node(id),
-            origin TEXT NOT NULL REFERENCES vocab_origin(key),
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-            PRIMARY KEY (chunk_id, node_id)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE concept (
-            key TEXT PRIMARY KEY,
-            phrase TEXT NOT NULL,
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE concept_rel (
-            src TEXT NOT NULL REFERENCES concept(key),
-            rel TEXT NOT NULL REFERENCES vocab_concept_rel(key),
-            dst TEXT NOT NULL REFERENCES concept(key),
-            evidence TEXT NOT NULL,
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-            PRIMARY KEY (src, rel, dst)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE term (
-            term TEXT NOT NULL CHECK (term = lower(term)),
-            concept TEXT NOT NULL REFERENCES concept(key),
-            origin TEXT NOT NULL REFERENCES vocab_origin(key),
-            evidence TEXT NOT NULL,
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-            PRIMARY KEY (term, concept)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE node_concept (
-            node_id TEXT NOT NULL REFERENCES node(id),
-            concept TEXT NOT NULL REFERENCES concept(key),
-            evidence TEXT NOT NULL,
-            confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-            PRIMARY KEY (node_id, concept)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE review (
-            row_key TEXT NOT NULL,
-            round INTEGER NOT NULL CHECK (round >= 1),
-            verdict TEXT NOT NULL REFERENCES vocab_verdict(key),
-            row_sha256 TEXT NOT NULL,
-            reason TEXT NOT NULL,
-            reviewer_checklist_version TEXT NOT NULL,
-            reviewed_at TEXT NOT NULL,
-            PRIMARY KEY (row_key, round)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE schema_migration (
-            version TEXT PRIMARY KEY,
-            pack TEXT NOT NULL,
-            applied_at TEXT NOT NULL,
-            sha256 TEXT NOT NULL
-        ) WITHOUT ROWID, STRICT""",
+        *CORE_TABLES,
         """CREATE TABLE build_info (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
@@ -643,12 +552,8 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             matched_literal TEXT NOT NULL,
             PRIMARY KEY (chunk_id, node_id)
         ) WITHOUT ROWID, STRICT""",
-        # The primary key serves lookups by `src`; this one serves lookups by `dst`.
-        "CREATE INDEX edge_by_dst ON edge (dst, rel)",
         "CREATE INDEX node_by_type ON node (type, confidence)",
-        "CREATE INDEX chunk_by_doc ON chunk (source, json_extract(locator_json, '$.doc_id'))",
-        # The primary keys serve lookups by passage; these serve lookups by row.
-        "CREATE INDEX chunk_node_by_node ON chunk_node (node_id, chunk_id)",
+        # The primary key serves lookups by passage; this one serves lookups by row.
         "CREATE INDEX chunk_node_rule_by_node ON chunk_node_rule (node_id, chunk_id)",
         # By what a row can be called (`keys_of_row`), in small letters as Python makes them.
         """CREATE TABLE node_name (
@@ -662,9 +567,6 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             concept TEXT NOT NULL,
             PRIMARY KEY (name, concept)
         ) WITHOUT ROWID, STRICT""",
-        "CREATE INDEX term_by_concept ON term (concept)",
-        "CREATE INDEX concept_rel_by_dst ON concept_rel (dst)",
-        "CREATE INDEX node_concept_by_concept ON node_concept (concept)",
         # Every word a question could name, and its letter pairs: what looks like a misspelt word is found by the pairs they share.
         """CREATE TABLE known_word (
             no INTEGER PRIMARY KEY,
@@ -720,12 +622,12 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             tokenize = 'unicode61'
         )""",
         """CREATE TRIGGER trg_review_no_update
-        BEFORE UPDATE ON review
+        BEFORE UPDATE ON review_row
         BEGIN
           SELECT RAISE(ABORT, 'review table is append-only');
         END""",
         """CREATE TRIGGER trg_review_no_delete
-        BEFORE DELETE ON review
+        BEFORE DELETE ON review_row
         BEGIN
           SELECT RAISE(ABORT, 'review table is append-only');
         END""",

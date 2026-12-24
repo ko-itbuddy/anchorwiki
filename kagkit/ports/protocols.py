@@ -23,7 +23,7 @@ from kagkit.domain.model import (
 from kagkit.domain.filters import Page, Where
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import PeerReading
-from kagkit.domain.record_date import RecordDate
+from kagkit.domain.record_date import RecordDate, RowTimes
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Content, Deletions, Held
 from kagkit.domain.source_date import SourceDate
@@ -140,7 +140,9 @@ class KnowledgeStore(Protocol):
         self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False,
         times: Mapping[str, Mapping[str, str]] | None = None,
         groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
+        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
     ) -> str | None: ...
+    def row_times(self, keys: Collection[str]) -> RowTimes: ...
     def search_nodes(
         self, query_terms: list[str], types: list[str] | None = None, limit: int = 20
     ) -> list[dict[str, Any]]: ...

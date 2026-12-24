@@ -41,7 +41,11 @@ from kagkit.domain.filters import Page, Where
 from kagkit.domain.names import keys_of_row
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.passages import document_of
-from kagkit.domain.row_hash import node_verdicts
+from kagkit.domain.record_date import RowTimes
+from kagkit.domain.row_hash import node_verdicts, row_key_for_row
+from kagkit.domain.row_time import TIMED_TABLES
+from kagkit.domain.row_uids import key_of
+from kagkit.domain.stored_tables import NAMED, REFERENCES, numbers_for
 from kagkit.domain.validator import generate_sqlite_ddl
 
 
@@ -211,13 +215,25 @@ class SqliteStore:
         for v in VERDICT_VALUES:
             conn.execute("INSERT INTO vocab_verdict (key) VALUES (?)", (v,))
 
-    def _insert_rows(self, conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]]) -> None:
+    @staticmethod
+    def _insert_rows(conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> None:
+        """`numbers`: kind of row -> its name -> its number, filled here table by table; a table comes after those it refers to."""
         cols, _ = TABLE_SPECS[table]
-        placeholders = ", ".join("?" for _ in cols)
-        col_sql = ", ".join(f'"{c}"' for c in cols)
+        refers = REFERENCES.get(table, {})
+        own = [uids[key_of(table, row)] for row in rows]
+        if table in NAMED:
+            numbers.setdefault(table, {}).update((row[NAMED[table]], uid) for row, uid in zip(rows, own))
+        if table in TIMED_TABLES:
+            numbers.setdefault("item", {}).update((row_key_for_row(table, row), uid) for row, uid in zip(rows, own))
+
+        def held(row: dict[str, Any], col: str) -> Any:
+            if col not in refers or row[col] is None:
+                return row[col]
+            return numbers.get(refers[col][0], {}).get(row[col], 0)  # no row has the number 0: the foreign key refuses it
+
         conn.executemany(
-            f'INSERT INTO "{table}" ({col_sql}) VALUES ({placeholders})',
-            (tuple(row[c] for c in cols) for row in rows),
+            f'INSERT INTO {table}{"_row" if refers else ""} (uid, {", ".join(refers[c][1] if c in refers else c for c in cols)}) VALUES (?{", ?" * len(cols)})',
+            ((uid, *(held(row, c) for c in cols)) for row, uid in zip(rows, own)),
         )
 
     def _copy_aside(self, label: str) -> Path:
@@ -280,6 +296,7 @@ class SqliteStore:
     def rebuild(
         self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None,
         groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
+        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
     ) -> str | None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.db_path.with_suffix(self.db_path.suffix + ".tmp")
@@ -288,13 +305,21 @@ class SqliteStore:
         conn = sqlite3.connect(str(tmp_path))
         try:
             conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("PRAGMA temp_store = MEMORY")  # an insert that fills `item` too keeps a journal for each statement: not in a file
             conn.execute("PRAGMA defer_foreign_keys = ON")
             for stmt in generate_sqlite_ddl(pack):
                 conn.execute(stmt)
             self._populate_vocab(conn, pack)
 
+            numbers: dict[str, dict[Any, int]] = {}
+            every = numbers_for(rows, uids or {})
             for table in TABLE_ORDER:
-                self._insert_rows(conn, table, rows.table(table))
+                self._insert_rows(conn, table, rows.table(table), numbers, every)
+            if dates is not None:
+                conn.executemany("INSERT INTO row_time (uid, created_at, updated_at, elsewhere) VALUES (?, ?, ?, ?)", (
+                    (uid, created, updated, int(elsewhere)) for key, (created, updated, elsewhere) in dates.rows.items()
+                    if (uid := numbers.get("item", {}).get(key)) is not None))
+                conn.execute("INSERT INTO build_info (key, value) VALUES ('times_since', ?)", (json.dumps(dates.since),))
 
             # Derived tables
             own_words, said = row_words(rows, reviewed=True), row_words(rows, reviewed=False)
@@ -828,6 +853,14 @@ class SqliteStore:
                     "SELECT chunk_id, node_id, matched_literal FROM chunk_node_rule ORDER BY chunk_id, node_id"
                 ).fetchall()
             ]
+
+    def row_times(self, keys: Collection[str]) -> RowTimes:
+        """The times of these rows; `rows` lacks a row that has none."""
+        with self._read() as conn:
+            since = conn.execute("SELECT value FROM build_info WHERE key = 'times_since'").fetchone()
+            return RowTimes(json.loads(since[0]) if since else None, {r[0]: [r[1], r[2], bool(r[3])] for r in conn.execute(
+                "SELECT i.row_key, t.created_at, t.updated_at, t.elsewhere FROM item i JOIN row_time t ON t.uid = i.uid"
+                " WHERE i.row_key IN (SELECT value FROM json_each(?))", (json.dumps(sorted(keys)),))})
 
     def fingerprint(self) -> str | None:
         if not self.db_path.is_file():

@@ -68,6 +68,9 @@ class RowTimes:
     def of(self, keys: Iterable[str], now: datetime) -> dict[str, RecordDate]:
         return {key: _date(self.rows.get(key), self.since, now) for key in dict.fromkeys(keys)}
 
+    def of_nodes(self) -> RowTimes:
+        return RowTimes(self.since, {key: line for key, line in self.rows.items() if key.startswith("node:")})
+
 
 def _settled(rows: Rows, times: Lines, keys: Collection[str]) -> RowTimes:
     return RowTimes(since_of(times), {
@@ -88,9 +91,9 @@ def _date(known: Sequence[Any] | None, since: str | None, now: datetime) -> Reco
     return RecordDate(updated or "", precision_since(updated, since), created or "", precision_since(created, since), reason)
 
 
-def node_times(rows: Rows, times: Lines) -> RowTimes:
-    """The times of all nodes, for `filter_times` and for every answer from the same rows."""
-    return _settled(rows, times, frozenset(k for k in times if k.startswith("node:")))
+def all_times(rows: Rows, times: Lines) -> RowTimes:
+    """The times of every row that has a line, for the store."""
+    return _settled(rows, times, frozenset(times))
 
 
 def filter_times(nodes: RowTimes, now: datetime) -> dict[str, dict[str, str]]:
