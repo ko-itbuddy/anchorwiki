@@ -2,7 +2,8 @@
 
 It looks at what is committed: the name of the branch, the newest `release/X.Y.Z`, the sign-off of every commit, files that
 are generated or belong to the maintainers, new comments that tell history, the size of what an AI program reads at each start,
-tokens and keys, and the tests that belong to the changed files. Each line
+tokens and keys, and the tests that belong to the changed files. A new file brings the tests that walk over its folder, and a
+function that takes other arguments the tests that put something in its place. Each line
 says `ok` or `MISSING`, and below it stands the command that repairs it. It changes nothing in your folder and sends
 nothing; the only thing it asks the network for is the newest `release/X.Y.Z`.
 
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import fnmatch
 import importlib.util
 import io
 import json
@@ -31,8 +33,9 @@ import sys
 import tempfile
 import time
 import tokenize
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
@@ -198,7 +201,10 @@ class Look:
         (place / "gitconfig").touch()
 
     def tests(self, place: Path) -> None:
-        run, left = tests_for(self.changed, self.folder / "tests")
+        added = [name for name in git("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", f"{self.base_commit}...{self.commit}").split("\0") if name]
+        others = {function for name in self.changed if name.endswith(".py") and not name.startswith("tests/")
+                  for function in altered(git("show", f"{self.start}:{name}", may_fail=True), git("show", f"{self.commit}:{name}", may_fail=True))}
+        run, left = tests_for(self.changed, self.folder / "tests", added, others)
         logs, processes, begun = place / "logs", verify.Processes(), time.monotonic()
         logs.mkdir()
 
@@ -273,8 +279,158 @@ def history_in(source: str) -> list[tuple[int, str]]:
                   for number, line in part if (found := HISTORY.search(line)))
 
 
-def tests_for(changed: list[str], tests: Path) -> tuple[list[str], list[str]]:
-    """(those to run now, those left to the pull request): changed tests, the ones that read the whole source, then the ones
+def _parsed(source: str) -> ast.Module:
+    try:
+        return ast.parse(source)
+    except (SyntaxError, ValueError):
+        return ast.Module([], [])  # its tests say what is wrong with it
+
+
+def walks(source: str) -> set[tuple[str, str, str]]:
+    """(folder of the repository, how, pattern) for each place where a test lists files: `(ROOT / "kagkit").rglob("*.py")`
+    is ("kagkit", "rglob", "*.py"). Folders from a loop, `for top in ("kagkit", "scripts")`, count each. A folder that
+    is a parameter or an attribute of a class is not followed."""
+    tree = _parsed(source)
+    values: dict[str, list[ast.expr]] = {}
+    loops: dict[str, list[ast.expr]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in (target for target in node.targets if isinstance(target, ast.Name)):
+                values.setdefault(target.id, []).append(node.value)
+        elif isinstance(node, (ast.For, ast.comprehension)) and isinstance(node.target, ast.Name):
+            loops.setdefault(node.target.id, []).append(node.iter)
+
+    def paths(node: ast.expr, seen: frozenset[str]) -> set[str | PurePosixPath]:
+        """What it can be: a path from the top of the repository, or a word."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return {node.value}
+        if isinstance(node, ast.Name):
+            if node.id == "__file__":
+                return {PurePosixPath("tests/this.py")}
+            if node.id == "ROOT" and node.id not in values:  # from another test file
+                return {PurePosixPath(".")}
+            if node.id in seen:
+                return set()
+            seen |= {node.id}
+            return {one for value in values.get(node.id, []) for one in paths(value, seen)} | {one for value in loops.get(node.id, []) for one in items(value, seen)}
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            return {left / right for left in paths(node.left, seen) if isinstance(left, PurePosixPath) for right in paths(node.right, seen)}
+        if isinstance(node, ast.IfExp):
+            return paths(node.body, seen) | paths(node.orelse, seen)
+        if isinstance(node, ast.Attribute) and node.attr == "parent":
+            return {one.parent for one in paths(node.value, seen) if isinstance(one, PurePosixPath)}
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents" and isinstance(node.slice, ast.Constant):
+            above = [list(one.parents) for one in paths(node.value.value, seen) if isinstance(one, PurePosixPath)]
+            return {one[node.slice.value] for one in above if isinstance(node.slice.value, int) and 0 <= node.slice.value < len(one)}
+        if isinstance(node, ast.Call):
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if name in ("Path", "str") and len(node.args) == 1:
+                return paths(node.args[0], seen)
+            if name in ("resolve", "absolute") and isinstance(node.func, ast.Attribute):
+                return paths(node.func.value, seen)
+        return set()
+
+    def items(node: ast.expr, seen: frozenset[str]) -> set[str | PurePosixPath]:
+        """What a loop over it gives; for a listed folder the folder itself stands for all that is in it."""
+        if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+            return {one for part in node.elts for one in paths(part, seen)}
+        if isinstance(node, ast.Name) and node.id not in seen:
+            return {one for value in values.get(node.id, []) for one in items(value, seen | {node.id})}
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in ("sorted", "list", "set", "tuple") and node.args:
+                return items(node.args[0], seen)
+            return {folder for folder, _, _ in listed(node, seen)}
+        return set()
+
+    def listed(node: ast.Call, seen: frozenset[str]) -> set[tuple[PurePosixPath, str, str]]:
+        if not isinstance(node.func, ast.Attribute):
+            return set()
+        how = node.func.attr
+        if how in ("glob", "rglob", "iterdir"):
+            place = node.func.value
+            pattern = node.args[0].value if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) else "*"
+            how = how if how != "iterdir" and node.args and isinstance(node.args[0], ast.Constant) else "all"
+        elif how in ("walk", "scandir", "listdir") and isinstance(node.func.value, ast.Name) and node.func.value.id == "os" and node.args:
+            place, how, pattern = node.args[0], "all", "*"
+        else:
+            return set()
+        return {(folder, how, pattern) for folder in paths(place, seen) if isinstance(folder, PurePosixPath)}
+
+    return {(folder.as_posix(), how, pattern) for node in ast.walk(tree) if isinstance(node, ast.Call) for folder, how, pattern in listed(node, frozenset())}
+
+
+def lists(walk: tuple[str, str, str], name: str) -> bool:
+    """Whether such a walk comes to this file."""
+    folder, how, pattern = walk
+    path = PurePosixPath(name)
+    if folder != "." and PurePosixPath(folder) not in path.parents:
+        return False
+    if how == "all":
+        return True
+    if how == "rglob" or "**" in pattern:
+        return fnmatch.fnmatchcase(path.name, pattern.rpartition("/")[2])
+    inside, parts = path.relative_to(folder).parts, pattern.split("/")
+    return len(inside) == len(parts) and all(map(fnmatch.fnmatchcase, inside, parts))
+
+
+def altered(old: str, new: str) -> set[str]:
+    """The functions that take other arguments than before or are gone. A class stands for its `__init__`."""
+    def arguments(node: ast.AST, inside: str = "") -> dict[str, list[str]]:
+        found: dict[str, list[str]] = {}
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                found.setdefault(inside.rstrip(".") if child.name == "__init__" else inside + child.name, []).append(ast.dump(child.args))
+            elif isinstance(child, (ast.ClassDef, ast.If, ast.Try, ast.With)):
+                for name, had in arguments(child, f"{inside}{child.name}." if isinstance(child, ast.ClassDef) else inside).items():
+                    found.setdefault(name, []).extend(had)
+        return found
+
+    tree = _parsed(new)
+    if new.strip() and not tree.body:
+        return set()
+    now = arguments(tree)
+    return {name.rpartition(".")[2] for name, had in arguments(_parsed(old)).items() if now.get(name) != had}
+
+
+def stand_ins(source: str) -> set[str]:
+    """The names in whose place a test puts something, with `mock.patch` or `module.name = ...`. What it puts in the
+    place of a part of Python itself is left out; so is a class of the test that only looks like one of ours."""
+    tree, modules = _parsed(source), {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules |= {one.asname or one.name.partition(".")[0]: one.name for one in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            modules |= {one.asname or one.name: node.module or "" for one in node.names}
+
+    def foreign(name: str) -> bool:
+        return name.partition(".")[0] in sys.stdlib_module_names
+
+    def root(node: ast.expr) -> str:
+        while isinstance(node, ast.Attribute):
+            node = node.value
+        return node.id if isinstance(node, ast.Name) else ""
+
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in (target for target in node.targets if isinstance(target, ast.Attribute)):
+                if (module := modules.get(root(target))) and not foreign(module):
+                    found.add(target.attr)
+        elif isinstance(node, ast.Call) and node.args:
+            called, first = ast.unparse(node.func), node.args[0]
+            if re.search(r"(?:^|\.)patch$", called) and isinstance(first, ast.Constant) and isinstance(first.value, str) and not foreign(first.value):
+                found.add(first.value.rpartition(".")[2])
+            elif re.search(r"(?:^|\.)patch\.(?:object|multiple)$", called) and not foreign(modules.get(root(first), "")):
+                if called.endswith("multiple"):
+                    found |= {one.arg for one in node.keywords if one.arg}
+                elif len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
+                    found.add(node.args[1].value)
+    return found
+
+
+def tests_for(changed: list[str], tests: Path, added: Iterable[str] = (), altered: Iterable[str] = ()) -> tuple[list[str], list[str]]:
+    """(those to run now, those left to the pull request): changed tests, the ones that read the whole source, those that walk
+    over the folder of an `added` file or put something in the place of an `altered` function, then the ones
     that name a changed file, the most special first. Seconds were measured on Windows, the slowest system."""
     files = {path.stem: path.read_text(encoding="utf-8") for path in sorted(tests.glob("test_*.py"))}
     points = dict.fromkeys(files, 0)
@@ -291,6 +447,10 @@ def tests_for(changed: list[str], tests: Path) -> tuple[list[str], list[str]]:
             points[test] += 100 * any(word in text for word in exact) + any(word in text for word in near)
     for test in ALWAYS:
         if test in points:
+            points[test] += 500
+    added, altered = list(added), set(altered)
+    for test, text in files.items():
+        if altered and altered & stand_ins(text) or added and any(lists(walk, name) for walk in walks(text) for name in added):
             points[test] += 500
     seconds = verify.weights(tests, [f"{name}.py" for name in files])
     run, left, total = [], [], 0.0
