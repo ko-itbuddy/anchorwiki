@@ -6,10 +6,11 @@ need not know them, and one that has a type of this name keeps its own. Pure: th
 
 from __future__ import annotations
 
-import re
+import itertools
 import unicodedata
 import urllib.parse
-from collections.abc import Collection, Mapping
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -24,14 +25,9 @@ _CODE, _DATA, _WORK, _TEXT = "code", "data", "work", "text"
 NAMED_PARTS = (_CODE, _DATA)  # what a name in backticks may mean
 _ANY_TYPE = "*"
 
-_COMMENT = re.compile(r"<!--(.*?)-->", re.DOTALL)
-_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
-_LINK = re.compile(r"(?<!!)\[[^\[\]]*\]\(\s*(?:<([^<>\n]+)>|([^()\s<>]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
-_DEFINED = re.compile(r"^ {0,3}\[[^\[\]^][^\[\]]*\]:\s+(?:<([^<>\n]+)>|(\S+))")
-_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-# Korean puts its endings right behind a key, so only the letters of a key end it.
-_TICKET = re.compile(r"(?<![A-Za-z0-9_-])[A-Z][A-Z0-9_]*-[0-9]+(?![A-Za-z0-9_]|-[A-Za-z0-9])")
-_NAME = re.compile(r"[^\W\d][\w.$:/-]{2,}(?:\(\))?")
+_CAPITALS, _DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789"
+_KEY = frozenset(_CAPITALS + _DIGITS + "_")
+_KEY_CHARACTERS = _KEY | frozenset(_CAPITALS.lower() + "-")
 
 
 def with_documents(pack: Pack, shared: tuple[tuple[str, RelationMeaning], ...] = ()) -> Pack:
@@ -66,37 +62,30 @@ def is_mention(table: str, row: Mapping[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class Block:
-    """One passage: the id that it is stored under, its heading path, its text, and the text without examples and comments."""
+    """One passage: the id that it is stored under, its heading path, its text, and what the grammar finds in it."""
 
     chunk_id: str
     section: str
     text: str
-    said: str
-
-
-def _dotted(line: str) -> str:
-    """The line made unreadable. It stays empty or not, and where it begins: the cut stays the same."""
-    return line[: len(line) - len(line.lstrip())] + "." if line.strip() else line
-
-
-def _hidden(text: str) -> str:
-    """The text with what stands in a block of code or in a comment made unreadable; the marks around it stay."""
-    lines, fenced = text.split("\n"), outline_of(text).fenced
-    for number in fenced:
-        line = lines[number - 1]
-        bare = line.lstrip()
-        marks = len(bare) - len(bare.lstrip(bare[:1])) if bare[:1] in ("`", "~") else 0
-        lines[number - 1] = line[: len(line) - len(bare) + marks] if marks > 2 else _dotted(line)
-    return _COMMENT.sub(lambda found: "<!--" + "\n".join(map(_dotted, found[1].split("\n"))) + "-->", "\n".join(lines))
+    links: tuple[str, ...]  # where its links and link definitions lead, as they are written
+    spans: tuple[str, ...]  # what stands in backticks
+    said: str  # its lines without blocks of code and comments
 
 
 def blocks_of(source: str, path: str, text: str) -> list[Block]:
     """The passages of a document in its order, as `chunk_markdown_sections` cuts them."""
-    quiet = _hidden(text.replace("\r\n", "\n"))
-    whole, said = (chunk_markdown_sections(source, path, t) for t in (text, quiet))
-    if len(whole) != len(said):
-        return [Block(c.chunk_id, str(c.locator["section"]), c.text, "") for c in whole]
-    return [Block(c.chunk_id, str(c.locator["section"]), c.text, q.text) for c, q in zip(whole, said, strict=True)]
+    outline = outline_of(text, inline=True)
+    links: defaultdict[int, list[tuple[int, str]]] = defaultdict(list)
+    spans: defaultdict[int, list[str]] = defaultdict(list)
+    for order, (number, target) in enumerate(outline.links):
+        links[number].append((order, target))
+    for number, content in outline.spans:
+        spans[number].append(content)
+    return [Block(c.chunk_id, str(c.locator["section"]), c.text,
+                  tuple(target for _, target in sorted(found for n in c.lines for found in links.get(n, ()))),
+                  tuple(content for n in c.lines for content in spans.get(n, ())),
+                  "\n".join(outline.said[n - 1] for n in c.lines))
+            for c in chunk_markdown_sections(source, path, text, outline)]
 
 
 def title_of(text: str) -> str:
@@ -124,26 +113,47 @@ def path_below(folder: str, path: str) -> str:
     return plain_path(("/" if folder.startswith("/") else "") + "/".join(parts))
 
 
-def linked_paths(said: str, folder: str) -> list[str]:
-    """The files that the links of a passage lead to; `folder` is the full path of the folder that the document is in."""
-    plain = _SPAN.sub(lambda m: "." * len(m[0]), said)
-    given = [m[1] or m[2] for m in _LINK.finditer(plain)]
-    given += [m[1] or m[2] for line in plain.split("\n") if (m := _DEFINED.match(line))]
+def linked_paths(links: Iterable[str], folder: str) -> list[str]:
+    """The files that links lead to; `folder` is the full path of the folder that the document is in."""
     found = []
-    for target in given:
-        path = urllib.parse.unquote(re.split(r"[?#]", target, maxsplit=1)[0])
-        if path and not _SCHEME.match(target) and not path.startswith(("/", "\\")):  # what `/` starts from, only a web server knows
+    for target in links:
+        try:
+            address = urllib.parse.urlsplit(target)
+        except ValueError:  # an address with a host that is none
+            continue
+        path = urllib.parse.unquote(address.path)
+        if path and not (address.scheme or address.netloc or path.startswith(("/", "\\"))):  # what `/` starts from, only a web server knows
             found.append(path_below(folder, path))
     return found
 
 
 def ticket_keys(said: str) -> list[str]:
-    return _TICKET.findall(said)
+    """Each `KEY-12` that no letter, digit, `_` or `-` stands before. A key has no grammar: it is a form of characters.
+
+    Korean puts its endings right behind a key, so only the letters of a key end it.
+    """
+    found = []
+    for inside, characters in itertools.groupby(said, _KEY_CHARACTERS.__contains__):
+        if not inside:
+            continue
+        key, _, rest = "".join(characters).partition("-")
+        tail = rest.lstrip(_DIGITS)
+        number = rest[:len(rest) - len(tail)]
+        if (number and key and key[0] in _CAPITALS and _KEY.issuperset(key)
+                and (not tail or tail[0] == "-" and not tail[1:2].isalnum())):
+            found.append(f"{key}-{number}")
+    return found
 
 
-def quoted_names(said: str) -> list[str]:
+def quoted_names(spans: Iterable[str]) -> list[str]:
     """What stands in backticks and can be a name; `save()` means `save`."""
-    return [name.removesuffix("()") for m in _SPAN.finditer(said) if _NAME.fullmatch(name := m[2].strip())]
+    found = []
+    for span in spans:
+        name = span.strip().removesuffix("()")
+        if len(name) > 2 and (name[0].isalnum() or name[0] == "_") and not name[0].isdecimal() and all(
+                c.isalnum() or c in "_.$:/-" for c in name):
+            found.append(name)
+    return found
 
 
 def names_of(node: Mapping[str, Any], attrs: Mapping[str, Any]) -> Collection[str]:

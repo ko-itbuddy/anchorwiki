@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.design_unit import parse_unit_markdown
-from kagkit.domain.markdown import Heading, headings_by_line, outline_of
+from kagkit.domain.markdown import Heading, Outline, headings_by_line, outline_of
 
 
 @dataclass(frozen=True)
@@ -18,6 +18,7 @@ class RawChunk:
     locator: dict[str, Any]
     parent_id: str | None
     text: str
+    lines: range = range(0)  # where a passage of Markdown stands; a place is not recorded by it
 
 
 def stable_chunk_id(source: str, locator_hint: str, text: str) -> str:
@@ -35,9 +36,9 @@ def says_something(text: str) -> bool:
     return any(ch.isalnum() for ch in text)
 
 
-def chunk_markdown_sections(source: str, doc_id: str, text: str) -> list[RawChunk]:
+def chunk_markdown_sections(source: str, doc_id: str, text: str, outline: Outline | None = None) -> list[RawChunk]:
     """Split markdown into heading-scoped paragraph chunks. Each line that is no heading and not empty stands in one."""
-    return _sections(source, doc_id, text, outline_of(text).headings)
+    return _sections(source, doc_id, text, (outline or outline_of(text)).headings)
 
 
 def places_by_line(source: str, doc_id: str, text: str) -> dict[tuple[str, int, str], dict[str, Any]]:
@@ -67,11 +68,12 @@ def _sections(source: str, doc_id: str, text: str, headings_at: Mapping[int, Hea
     headings: list[str] = []
     chunks: list[RawChunk] = []
     para_lines: list[str] = []
-    para_idx = 0
+    para_idx = para_start = 0
 
     def flush() -> None:
         nonlocal para_lines, para_idx
         body = "\n".join(para_lines).strip()
+        here = range(para_start, para_start + len(para_lines))  # its lines follow each other
         para_lines = []
         if not body:
             return
@@ -79,7 +81,7 @@ def _sections(source: str, doc_id: str, text: str, headings_at: Mapping[int, Hea
         sec_path = " > ".join(headings) if headings else "root"
         loc = {"doc_id": doc_id, "section": sec_path, "paragraph": para_idx}
         cid = stable_chunk_id(source, f"{doc_id}#{sec_path}:{para_idx}", body)
-        chunks.append(RawChunk(chunk_id=cid, locator=loc, parent_id=None, text=body))
+        chunks.append(RawChunk(chunk_id=cid, locator=loc, parent_id=None, text=body, lines=here))
 
     for number, line in enumerate(lines, start=1):
         if heading := headings_at.get(number):
@@ -92,6 +94,7 @@ def _sections(source: str, doc_id: str, text: str, headings_at: Mapping[int, Hea
         elif not line.strip():
             flush()
         else:
+            para_start = para_start if para_lines else number
             para_lines.append(line)
     flush()
     return chunks

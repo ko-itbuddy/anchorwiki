@@ -19,7 +19,7 @@ from kagkit.application.removal_uc import delete_rows, restore_rows
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.documents import (
-    ADAPTER, DOCUMENT, FILE_HASH, NAMED_PARTS, NAMES, below, blocks_of, is_mention, linked_paths, names_of, path_below, quoted_names, ticket_keys, title_of,
+    ADAPTER, DOCUMENT, FILE_HASH, Block, NAMED_PARTS, NAMES, below, blocks_of, is_mention, linked_paths, names_of, path_below, quoted_names, ticket_keys, title_of,
 )
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import evidence_by_key, new_id, place_of
@@ -325,7 +325,7 @@ def draw_documents(fs: WorkspaceFS, pack: Pack, vcs: VersionControl, rows: Rows,
     for nid, folder, kind, blocks in texts:
         now: dict[str, tuple[Row, Row]] = {}
         for block, chunk in blocks:
-            for other in _named(block.said, folder, places, names):
+            for other in _named(block, folder, places, names):
                 row = {"src": nid, "rel": NAMES, "dst": other}
                 if other != nid and other in nodes and pack.rels[NAMES].allows(DOCUMENT, nodes[other]["type"]):
                     now.setdefault(row_key_for_row("edge", row), (row, chunk))
@@ -375,8 +375,9 @@ def _names(nodes: Iterable[Row], pack: Pack) -> dict[str, dict[str, set[str]]]:
     return {"name": named, "ticket": tickets}
 
 
-def _named(said: str, folder: str, places: Mapping[str, set[str]], names: Mapping[str, Mapping[str, set[str]]]) -> Iterable[str]:
-    for found, meant in ((linked_paths(said, folder), places), (ticket_keys(said), names["ticket"]), (quoted_names(said), names["name"])):
+def _named(block: Block, folder: str, places: Mapping[str, set[str]], names: Mapping[str, Mapping[str, set[str]]]) -> Iterable[str]:
+    for found, meant in (
+            (linked_paths(block.links, folder), places), (ticket_keys(block.said), names["ticket"]), (quoted_names(block.spans), names["name"])):
         for name in found:
             if len(ids := meant.get(name, set())) == 1 and "" not in ids:
                 yield next(iter(ids))
