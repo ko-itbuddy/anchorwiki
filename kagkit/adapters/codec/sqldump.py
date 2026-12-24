@@ -8,7 +8,7 @@ import re
 import shutil
 import time
 from collections.abc import Collection, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -19,6 +19,7 @@ from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
+from kagkit.domain import tsid
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
 from kagkit.domain.joined_lines import each_once
 from kagkit.domain.model import (
@@ -27,6 +28,7 @@ from kagkit.domain.model import (
     INT_COLUMNS,
     SIDE_SPECS,
     TABLE_SPECS,
+    UID_FORMATS,
     DumpState,
     Rows,
     row_pk_tuple,
@@ -35,6 +37,7 @@ from kagkit.domain.record_date import NO_TIMES, RecordDate, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions
 from kagkit.domain.row_hash import parse_row_key
+from kagkit.domain.row_uids import COLUMN as UID, key_of
 from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, lines_from_history, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_problem, noticed, notes_after
 from kagkit.domain.validator import check_referential_integrity
@@ -290,10 +293,26 @@ def _refuse_newer_rows(files: dict[str, bytes]) -> None:
                 _refuse_newer(table, parse_line(line, table))
 
 
+def _number(said: Any) -> int:
+    """The `uid` of a line. The text is not repeated: what stands there need not be a number."""
+    if said is None:
+        raise ValueError(f"the line has no number ({UID}): a merge or a hand put it there")
+    if isinstance(said, str):
+        with suppress(ValueError):
+            return tsid.from_text(said)
+    raise ValueError(f"{UID} is no number of 13 letters")
+
+
 def _parse_files(
-    files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False
+    files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False,
+    uids: dict[str, list[int]] | None = None, forget: bool = False,
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
-    """Rows per table and the format errors. `strict` raises on a line that is not a row."""
+    """Rows per table and the format errors. `strict` raises on a line that is not a row.
+
+    `uids`: the format gives each line a number, which is taken out of the row and put here: for each table of TABLE_SPECS a list
+    beside its rows. A line of `deleted_row` keeps its own, for it is carried on as it is. `apart` and `forget` are for the files
+    of another KB: a number is taken out where there is one, and dropped.
+    """
     tables: dict[str, list[dict[str, Any]]] = {}
     errors: list[str] = []
     for table, data in files.items():
@@ -311,6 +330,7 @@ def _parse_files(
         if text and not text.endswith("\n"):
             errors.append(f"{table}.sql: missing trailing newline")
         rows = tables[table] = []
+        numbers: dict[int, int] = {}  # id() of a row -> its number: a row keeps it when the lines are put in order
         previous: tuple[Any, ...] | None = None
         unsorted = False
         for lineno, line in enumerate(_lines(text), start=1):
@@ -318,9 +338,17 @@ def _parse_files(
                 if not line:
                     raise ValueError("blank line not allowed in dump")
                 row = _parse_time(line) if table == "row_time" else parse_line(line, table)
+                said, number = None, None
+                if table != "row_time" and (apart or forget or uids is not None):
+                    said = row.pop(UID, None)
+                    number = None if apart or forget else _number(said)
                 own = {"note": note_problem, deleted.TABLE: deleted.line_problem}.get(table, lambda _: "")
                 if table in SIDE_SPECS and (problem := line_problem(table, row) or own(row)):
                     raise ValueError(problem)
+                if number is not None and table == deleted.TABLE:
+                    row[UID] = said
+                elif number is not None and table in TABLE_SPECS:
+                    numbers[id(row)] = number
             except ValueError as exc:
                 if strict:
                     raise DumpFormatError(f"{table}.sql:{lineno}: {exc}") from exc
@@ -341,6 +369,8 @@ def _parse_files(
                 tables[table] = each_once(table, rows)
             except ValueError as exc:
                 raise DumpFormatError(str(exc)) from exc
+        if uids is not None and table in TABLE_SPECS:
+            uids[table] = [numbers[id(row)] for row in tables[table]]
     return tables, errors if any(rows for table, rows in tables.items() if table not in SIDE_SPECS) else ["empty input"]
 
 
@@ -411,8 +441,9 @@ def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
 
 
 def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
-    """The rows of these files, or ValueError for anything a write of this program would not have left."""
-    tables, errors = _parse_files(files, known, strict=True)
+    """The rows of another KB that these files hold, without their numbers, or ValueError for anything a write of this program
+    would not have left."""
+    tables, errors = _parse_files(files, known, strict=True, forget=True)  # the formats that `known` can be of differ in numbers
     if errors:
         raise ValueError(errors[0])
     return tables
@@ -425,6 +456,7 @@ class SqlDumpCodec:
         """`guard` names the rows that would tell of another KB what this one may not say; `clock` gives the
         times of the rows, which only a write sets."""
         self.tables = DUMP_FORMATS[dump_format]
+        self.with_uids = dump_format in UID_FORMATS
         self._clock = clock or SystemClock()
         self._guard = guard
 
@@ -481,10 +513,16 @@ class SqlDumpCodec:
             return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"], deletions=Deletions([]))
         with self._reading(dump_dir):
             files = _files(base)
-        tables, errors = _parse_files(files, self.tables, strict=True)
+        numbers = self._numbers()
+        tables, errors = _parse_files(files, self.tables, strict=True, uids=numbers)
+        uids = {key_of(table, row): uid for table, items in (numbers or {}).items() for row, uid in zip(tables[table], items, strict=True)}
         times, notes, lines = by_key(tables.pop("row_time", ())), noticed(tables.pop("note", ())), tables.pop(deleted.TABLE, ())
         rows, hidden = deleted.without_deleted(base, Rows(tables), lines)
-        return DumpState(rows, _fingerprint(files, self.tables), errors, times, notes, **hidden)
+        return DumpState(rows, _fingerprint(files, self.tables), errors, times, notes, uids=uids, **hidden)
+
+    def _numbers(self) -> dict[str, list[int]] | None:
+        """What `_parse_files` puts the numbers in; None = the format has none."""
+        return {} if self.with_uids else None
 
     def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
         path = Path(dump_dir) / f"{table}.sql"
@@ -494,7 +532,7 @@ class SqlDumpCodec:
             files = {table: _read_dump(path)} if path.is_file() else {}
             # Their content is not needed, but a table this program does not know must not go unnoticed.
             files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in self.tables}
-        return Rows(_parse_files(files, self.tables, strict=True)[0]).table(table)
+        return Rows(_parse_files(files, self.tables, strict=True, uids=self._numbers())[0]).table(table)
 
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
         """Row key -> since when the row exists and says what it says. Reads the lines of these rows alone."""
@@ -509,7 +547,7 @@ class SqlDumpCodec:
                 table: _lines_of(_read_dump(path), values)
                 for table, values in wanted.items() if (path := Path(dump_dir) / f"{table}.sql").is_file()
             }
-        tables = _parse_files(found, self.tables, strict=True)[0]
+        tables = _parse_files(found, self.tables, strict=True, uids=self._numbers())[0]
         times = by_key(tables.pop("row_time", ()))
         return record_dates(keys, Rows(tables), times, now)
 
@@ -519,11 +557,15 @@ class SqlDumpCodec:
         if "note" not in self.tables or not path.is_file():
             return {}
         with self._reading(dump_dir):
-            return noticed(_parse_files({"note": _read_dump(path)}, self.tables, strict=True)[0].get("note", ()))
+            return noticed(_parse_files({"note": _read_dump(path)}, self.tables, strict=True, uids=self._numbers())[0].get("note", ()))
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""
-        return [parse_line(line, table) for line in _lines(text) if line]
+        rows = [parse_line(line, table) for line in _lines(text) if line]
+        if table != deleted.TABLE:  # a line of a deletion is compared whole with what `load` gives, its number included
+            for row in rows:
+                row.pop(UID, None)
+        return rows
 
     def write(
         self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
@@ -629,7 +671,7 @@ class SqlDumpCodec:
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)
-        return _parse_files(_files(base), self.tables, strict=False)[1] if base.is_dir() else ["empty input"]
+        return _parse_files(_files(base), self.tables, strict=False, uids=self._numbers())[1] if base.is_dir() else ["empty input"]
 
     def fingerprint(self, dump_dir: str) -> str:
         base = Path(dump_dir)
