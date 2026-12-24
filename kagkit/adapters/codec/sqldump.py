@@ -38,7 +38,7 @@ from kagkit.domain.record_date import NO_TIMES, RecordDate, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions
 from kagkit.domain.row_hash import parse_row_key
-from kagkit.domain.row_uids import COLUMN as UID, assign, key_of
+from kagkit.domain.row_uids import COLUMN as UID, assign, key_of, one_row_each, settle_lines
 from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, lines_from_history, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_problem, noticed, notes_after
 from kagkit.domain.validator import check_referential_integrity
@@ -305,6 +305,15 @@ def _number(said: Any) -> int:
     raise ValueError(f"{UID} is no number of 13 letters")
 
 
+def _each_once_numbered(table: str, rows: list[dict[str, Any]], numbers: dict[int, int]) -> list[dict[str, Any]]:
+    """The lines of a file whose rows have numbers, after git has joined two branches: every row once.
+
+    `numbers`: id() of a row -> its number; the numbers of the rows that are returned are added to it."""
+    once, uids = settle_lines(table, rows, [numbers[id(row)] for row in rows])
+    numbers.update((id(row), uid) for row, uid in zip(once, uids, strict=True))
+    return once
+
+
 def _parse_files(
     files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False,
     uids: dict[str, list[int]] | None = None, forget: bool = False,
@@ -368,11 +377,13 @@ def _parse_files(
             previous = key
         if strict and unsorted and not apart:  # sorted lines cannot hold a row twice
             try:
-                tables[table] = each_once(table, rows)
+                tables[table] = each_once(table, rows) if uids is None else _each_once_numbered(table, rows, numbers)
             except ValueError as exc:
                 raise DumpFormatError(str(exc)) from exc
         if uids is not None and table in TABLE_SPECS:
             uids[table] = [numbers[id(row)] for row in tables[table]]
+    if strict and uids is not None and not apart:  # two rows can have one number also where every line is in its place
+        errors += one_row_each(tables, uids)
     return tables, errors if any(rows for table, rows in tables.items() if table not in SIDE_SPECS) else ["empty input"]
 
 
