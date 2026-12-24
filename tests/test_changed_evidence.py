@@ -26,6 +26,7 @@ from kagkit.domain.model import Anchor, Locator, Rows, Source  # noqa: E402
 from kagkit.domain.redaction import MASK  # noqa: E402
 from scripts import review  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
+from hosted import hosted_at  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
 THIRTY = "The refund window is thirty days."
@@ -35,12 +36,21 @@ RULES = f"# Refund rule\n\n{THIRTY}\n\n# Delivery\n\n{MONDAY}\n"
 RATES = "def rate(x):\n    base = x\n    return base\n"
 
 
+def _shop(tmp: Path) -> None:
+    """The first commit, then the files of the shop, pushed by the author and pulled by the user."""
+    GitKBCase.start(tmp)
+    with hosted_at(tmp):
+        commit_push(tmp / "author", {"code/rates.py": RATES, "docs/rules.md": RULES}, "change")
+        git(tmp / "user", "pull", "-q", "origin", "main")
+
+
 class WikiCase(GitKBCase):
     """A confirmed or new row on a document or a function of an invented shop, and the change of its original."""
 
+    start = staticmethod(_shop)
+
     def setUp(self) -> None:
         super().setUp()
-        self.publish({"code/rates.py": RATES, "docs/rules.md": RULES})
         self.register()
 
     def _write_kb_toml(self, pack: Path) -> None:  # the format of a new KB, which keeps deletions

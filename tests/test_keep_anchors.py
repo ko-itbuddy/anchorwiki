@@ -23,6 +23,7 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application.keep_anchors import keep_stored_anchors  # noqa: E402
 from kagkit.application.migrate_uc import set_codec  # noqa: E402
 from kagkit.domain.model import Rows, Source  # noqa: E402
+from built_once import copy_of  # noqa: E402
 from hosted import HOST, use_host  # noqa: E402
 from test_fresh_read import CODE_V1, GitKBCase, commit_push, git  # noqa: E402
 
@@ -72,17 +73,23 @@ class ExtractAndIngestTest(GitKBCase):
         self.assertIn(tip, "".join(self.again()))
 
 
+def _three_commits(repo: Path) -> list[str]:
+    """A repository in which `f.py` stays the same through three commits; their names, oldest first."""
+    git(repo, "init", "-q", "-b", "main")
+    commits = []
+    for n in range(3):
+        (repo / "f.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
+        (repo / f"n{n}").write_text("", encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", str(n))
+        commits.append(git(repo, "rev-parse", "HEAD"))
+    return commits
+
+
 class RuleTest(unittest.TestCase):
     def setUp(self) -> None:
         self.repo = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        git(self.repo, "init", "-q", "-b", "main")
-        self.commits = []
-        for n in range(3):
-            (self.repo / "f.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
-            (self.repo / f"n{n}").write_text("", encoding="utf-8")
-            git(self.repo, "add", "-A")
-            git(self.repo, "commit", "-qm", str(n))
-            self.commits.append(git(self.repo, "rev-parse", "HEAD"))
+        self.commits = list(copy_of(_three_commits, self.repo))
         self.vcs = GitVersionControl()
         self.src = Source("s", "code", str(self.repo), "main")
 
@@ -155,15 +162,24 @@ class RuleTest(unittest.TestCase):
         self.assertEqual(self.kept([self.row("node:a", before, blob, "a.py")], [self.row("node:a", now, blob, "a.py")]), [before])
 
 
+def _first_files(repo: Path) -> str:
+    """A repository with one commit of three files; its name."""
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "app").mkdir()
+    for name, text in {"a.py": "a\n", "b.py": "b\n", "app/c d.py": "c\n"}.items():
+        (repo / name).write_text(text, encoding="utf-8", newline="\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "first")
+    return git(repo, "rev-parse", "HEAD")
+
+
 class LastChangeTest(unittest.TestCase):
     """The commit that last changed a file must hold the content the file has now."""
 
     def setUp(self) -> None:
         self.repo = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "repo"
-        self.repo.mkdir()
-        git(self.repo, "init", "-q", "-b", "main")
         self.vcs, self.src = GitVersionControl(), Source("s", "code", str(self.repo), "main")
-        self.first = self.commit("first", **{"a.py": "a\n", "b.py": "b\n", "app/c d.py": "c\n"})
+        self.first = copy_of(_first_files, self.repo)
 
     def commit(self, message: str, **files: str) -> str:
         for name, text in files.items():
