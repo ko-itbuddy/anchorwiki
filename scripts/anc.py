@@ -1,7 +1,7 @@
 """CLI: anc <verb> ... — one short command for everything in scripts/.
 
   anc install NAME|all [--yes]   language servers (shows the download first)
-  anc install parsers [--yes]    the packages that `anc map`, `anc ddl` and `anc update` read code with
+  anc install parsers [--yes]    the packages that read documents, and code for `anc map`, `anc ddl` and `anc update`
   anc uninstall NAME|all
   anc list                       what is installed
   anc doctor [--json]            whether the versions on this computer fit together, and the language servers
@@ -180,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
             return 4
         if (uv := on_path("uv")) or parser_packages.environment(ROOT):
             command, env = parser_packages.start(ROOT, uv or "", script)
+    elif found := parser_packages.start_plain(ROOT, on_path("uv") or "", script):
+        command, env = found
     return subprocess.run([*command, *rest], env=env, check=False).returncode
 
 

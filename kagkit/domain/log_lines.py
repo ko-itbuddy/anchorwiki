@@ -16,8 +16,9 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
-from kagkit.domain.chunking import chunk_list_lines, headings_of
+from kagkit.domain.chunking import chunk_list_lines
 from kagkit.domain.decision import NOT_RECORDED, OPEN, VALID
+from kagkit.domain.markdown import outline_of
 from kagkit.domain.model import TOOL_CHECKED, canonical_json
 from kagkit.domain.redaction import find_values
 from kagkit.domain.row_hash import row_key_for_row
@@ -53,7 +54,6 @@ _ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+")
 _BELOW = re.compile(r"^\s+(?:[-*+]|\d{1,9}[.)])[ \t]+|^\s*(?:`{3}|~{3})")
 _LOOKS = re.compile(r"^\s*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[[^\]\s][^\]]*\](?![(\[:])[ \t]+\S")
 _TICKED = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])[ \t]+\[[xX]\]")  # a list to tick off, in notes of any kind
-_FENCE = re.compile(r"^\s*(?:`{3}|~{3})")
 _PROJECT = re.compile(r"^\[([^\]]*)\](?![(\[])\s*")
 _ID = re.compile(r"(?:^|\s)\^([a-z0-9]{2,12})$")
 _NO_ID = re.compile(r"(?:^|\s)\^[^\s()]+$")
@@ -250,11 +250,9 @@ class Day:
 
 def _strays(kind: str, block: str) -> Iterable[tuple[int, str]]:
     """Rows of a block that is no line of the log, but that look like one: somebody meant them. An example in a fence is none."""
-    fenced = False
+    fenced = outline_of(block).fenced
     for more, row in enumerate(block.split("\n")):
-        if _FENCE.match(row):
-            fenced = not fenced
-        elif not fenced and _LOOKS.match(row) and (more == 0 or _BELOW.match(row)):
+        if more + 1 not in fenced and _LOOKS.match(row) and (more == 0 or _BELOW.match(row)):
             if kind:
                 yield more, "a line of its own is not indented" if more else "a line starts with '- '"
             elif not _TICKED.match(row) or _id_of(row):
@@ -371,10 +369,10 @@ def placed(text: str, doc: str, kind: str, rows: Sequence[str]) -> str:
     end = "\r\n" if "\r\n" in text else "\n"
     text += "" if text.endswith("\n") else end
     lines = text.split("\n")
-    spot, inside = 0, False
-    for number, (line, heading) in enumerate(zip(lines, headings_of(lines), strict=True), start=1):
-        if heading:
-            inside = type_named(heading) == kind
+    headings, spot, inside = outline_of(text).headings, 0, False
+    for number, line in enumerate(lines, start=1):
+        if heading := headings.get(number):
+            inside = type_named(heading.title) == kind
         if inside and line.strip():
             spot = number
     if not spot:

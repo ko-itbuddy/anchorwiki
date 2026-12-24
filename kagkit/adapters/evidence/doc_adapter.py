@@ -23,7 +23,7 @@ from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_json, read_text, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
-from kagkit.domain.chunking import RawChunk, chunk_list_lines, chunk_markdown_sections
+from kagkit.domain.chunking import RawChunk, chunk_list_lines, chunk_markdown_sections, places_by_line
 from kagkit.domain.model import (
     Anchor,
     CachePolicy,
@@ -106,6 +106,10 @@ class DocEvidenceAdapter:
 
     def cut(self, source: str, doc_id: str, text: str) -> list[RawChunk]:
         return chunk_markdown_sections(source, doc_id, text)
+
+    def _place_by_line(self, source: str, doc_id: str, raw: str, section: str, number: int, words: str) -> dict[str, Any] | None:
+        places = once((f"{self.kind}_by_line", source, doc_id, raw), lambda: places_by_line(source, doc_id, raw))
+        return places.get((section, number, words))
 
     def _span(self, source: str, text: str, loc: Locator, sha: str) -> tuple[int, int] | None:
         return _committed_span(source, text, loc, sha)
@@ -276,7 +280,7 @@ class DocEvidenceAdapter:
             return Drift(status=DriftStatus.SAME, detail=f"revision unchanged ({cur_rev})")
 
         try:
-            _, blocks = self._load_chunks(src, doc_id, revision=cur_rev)
+            raw, blocks = self._load_chunks(src, doc_id, revision=cur_rev)
         except FileNotFoundError:
             return Drift(status=DriftStatus.GONE, detail=f"{doc_id} missing")
         except (OSError, ValueError) as exc:
@@ -307,6 +311,9 @@ class DocEvidenceAdapter:
         # Moved only inside the same section, and only when the block is unambiguous.
         if len(hits) == 1 and hits[0].get("section") == section:
             return moved(hits[0], f"moved to {self.number} {hits[0].get(self.number)}")
+        # Recorded below a line of code that looks like a heading: the same passage, if all else is as it was.
+        if hits and (here := self._place_by_line(src.name, doc_id, raw, section, para, blocks.by_sha[expected_sha][0][1])):
+            return moved(here, f"stands below {here['section']}, unchanged")
         return Drift(status=DriftStatus.CHANGED, detail=f"text changed in {doc_id}#{section}:{para}")
 
     @staticmethod
@@ -434,6 +441,9 @@ class DocLinesAdapter(DocEvidenceAdapter):
 
     def cut(self, source: str, doc_id: str, text: str) -> list[RawChunk]:
         return chunk_list_lines(source, doc_id, text)
+
+    def _place_by_line(self, *_: Any) -> None:
+        return None  # a block of a list was never named after a line of code
 
     def _span(self, source: str, text: str, loc: Locator, sha: str) -> tuple[int, int] | None:
         found = [c.locator for c in self.cut(source, "", text) if sha256_text(c.text) == sha]

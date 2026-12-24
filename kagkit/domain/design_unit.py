@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.domain.markdown import outline_of
 from kagkit.domain.source_date import moment_of
 from kagkit.domain.unit_links import UnitLink, header_line, of_header
 
@@ -374,17 +375,8 @@ def resolve_and_validate_origin_url(
 
 
 def _extract_h2_headings(md_text: str) -> set[str]:
-    """Extract `## Heading` titles strictly outside fenced code blocks."""
-    found: set[str] = set()
-    in_fence = False
-    for line in md_text.splitlines():
-        s = line.strip()
-        if s.startswith("```"):
-            in_fence = not in_fence
-            continue
-        if not in_fence and s.startswith("## "):
-            found.add(s[3:].strip())
-    return found
+    """The titles of the second level; what stands in code is none."""
+    return {h.title for h in outline_of(md_text).headings.values() if h.level == 2}
 
 
 def ensure_structured_unit_body(

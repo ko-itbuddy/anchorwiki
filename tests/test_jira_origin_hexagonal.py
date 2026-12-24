@@ -356,6 +356,16 @@ class TestJiraOriginHexagonal(unittest.TestCase):
         self.assertFalse(res.ok)
         self.assertIn("extra: .claude/skills/stale/SKILL.md", res.diffs)
 
+    def test_which_addresses_name_a_ticket(self) -> None:
+        for url, origin in (
+            ("https://jira.example.com:8443/team/browse/ab-1?x=/browse/ZZ-9#c", "https://jira.example.com:8443/team/browse/AB-1"),
+            ("HTTPS://jira.example.com/BROWSE/AB-1", "https://jira.example.com/browse/AB-1"),
+        ):
+            self.assertEqual(parse_jira_url(url)["origin_url"], origin)
+        for url in ("ftp://jira.example.com/browse/AB-1", "https:///browse/AB-1", "https://jira.example.com/x?u=/browse/AB-1", "/browse/AB-1"):
+            with self.subTest(url), self.assertRaises(ValueError):
+                parse_jira_url(url)
+
 
 if __name__ == "__main__":
     unittest.main()

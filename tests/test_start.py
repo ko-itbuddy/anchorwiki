@@ -140,6 +140,22 @@ class ParserPackagesTest(unittest.TestCase):
             self.assertEqual(command, ["uv", "run", "--project", str(root), "--extra", "map", "--extra", "ddl", "x.py"])
             self.assertEqual(env, dict(os.environ))
 
+    def test_a_python_without_the_reader_of_markdown_uses_the_fetched_one(self) -> None:
+        with tempfile.TemporaryDirectory() as name, mock.patch.dict(os.environ, KAG_CACHE_DIR=str(Path(name) / "cache")):
+            root = Path(name)
+            (root / "uv.lock").write_text("one", encoding="utf-8")
+            with mock.patch("importlib.util.find_spec", return_value=None):
+                self.assertIsNone(parser_packages.start_plain(root, "uv", "x.py"))  # nothing is fetched in passing
+                place = parser_packages.environment(root)
+                assert place is not None
+                place.mkdir(parents=True)
+                parser_packages.fetched(root)
+                command, _ = parser_packages.start_plain(root, "", "x.py") or ([""], {})
+                self.assertTrue(Path(command[0]).is_relative_to(place))
+                (root / ".git").mkdir()
+                self.assertEqual((parser_packages.start_plain(root, "uv", "x.py") or [()])[0], ["uv", "run", "--project", str(root), "x.py"])
+            self.assertIsNone(parser_packages.start_plain(root, "uv", "x.py"))
+
 
 if __name__ == "__main__":
     unittest.main()

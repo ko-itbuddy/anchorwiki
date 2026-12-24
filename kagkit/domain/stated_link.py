@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 
+from kagkit.domain.markdown import outline_of
 from kagkit.domain.redaction import find_values
 
 LABELS = ("원본", "출처", "링크", "source", "original", "link")
@@ -17,7 +18,6 @@ _START = re.compile(r"https?://", re.IGNORECASE)
 # What may stand in an address here. Everything that could end a link or a cell of a table is left out.
 _ADDRESS = re.compile(r"https?://(?P<host>[A-Za-z0-9.-]+(?::\d{1,5})?)(?:[/?#][^\s<>\[\]()|\"'`\\]*)?", re.IGNORECASE)
 _AFTER = re.compile(r"[\s>)\],;]|$")
-_FENCE = re.compile(r"\s*(?:```|~~~)")
 
 
 def _addresses(text: str) -> list[str]:
@@ -40,11 +40,11 @@ def link_of(paragraphs: Iterable[tuple[int, str]]) -> str:
     if len({number for number, _ in ordered}) < len(ordered):
         return ""
     found: set[str] = set()
-    in_code = False
-    for _, text in ordered:
-        for line in text.splitlines():
-            if _FENCE.match(line):
-                in_code = not in_code
-            elif not in_code and (said := _LINE.fullmatch(line)):
-                found.update(_addresses(said["rest"]))
+    text = "\n\n".join(text for _, text in ordered)  # code may hold an empty line, and is cut there
+    if not _START.search(text):
+        return ""
+    fenced = outline_of(text).fenced
+    for number, line in enumerate(text.split("\n"), start=1):
+        if number not in fenced and (said := _LINE.fullmatch(line)):
+            found.update(_addresses(said["rest"]))
     return found.pop() if len(found) == 1 else ""

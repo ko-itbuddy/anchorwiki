@@ -2,13 +2,15 @@
 
 `anchorwiki` 자체의 라이선스는 루트 [`LICENSE`](LICENSE)(**Elastic License 2.0**, Anthropic 관련 조항 포함)를 따릅니다.
 
-## 1. 런타임 코어 의존성 (내장/번들: 0개)
+## 1. 런타임 코어 의존성 (번들: 0개)
 
-`pyproject.toml`의 `dependencies = []`로, **제3자 파이썬 패키지를 단 하나도 번들하거나 요구하지 않습니다.**
+제3자 파이썬 패키지를 저장소에 넣어 배포하지 않습니다. 문서를 읽을 때 쓰는 아래 패키지는 `uv`가 PyPI에서 받습니다(`uv.lock`에 버전과 sha256 고정).
+훅과 `anc --version`은 이 패키지 없이 돌아갑니다.
 
 | 구성 요소 | 라이선스 | 비고 |
 |---|---|---|
 | Python Standard Library (>= 3.11) | **PSF-2.0** | 순수 도메인·CLI·HTTP·YAML 파서·이미지 헤더 검사 |
+| `markdown-it-py` 4.4.0, `mdurl` 0.1.2 | **MIT** | Markdown의 제목·목록·코드 블록·표를 읽음. 없으면 문서를 읽는 명령만 설치 방법을 알리고 종료코드 1 |
 | SQLite / FTS5 | **Public Domain** | 파이썬 표준 `sqlite3` 내장 전문 검색·그래프 저장소 |
 
 ## 2. 선택적 확장 의존성 (사용자 직접 설치)

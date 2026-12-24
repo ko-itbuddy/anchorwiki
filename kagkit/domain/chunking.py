@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.design_unit import parse_unit_markdown
+from kagkit.domain.markdown import Heading, headings_by_line, outline_of
 
 
 @dataclass(frozen=True)
@@ -68,8 +69,34 @@ def glob_matches(rel_path: str, pattern: str) -> bool:
 
 
 def chunk_markdown_sections(source: str, doc_id: str, text: str) -> list[RawChunk]:
-    """Split markdown into heading-scoped paragraph chunks."""
+    """Split markdown into heading-scoped paragraph chunks. Each line that is no heading and not empty stands in one."""
+    return _sections(source, doc_id, text, outline_of(text).headings)
+
+
+def places_by_line(source: str, doc_id: str, text: str) -> dict[tuple[str, int, str], dict[str, Any]]:
+    """(section, paragraph, text) of a passage, where each line with a # counts as a heading -> where that passage stands.
+
+    A place recorded below a comment in a block of code names that comment. It is the same passage only when the
+    document has its text as often both ways.
+    """
+    def by_text(chunks: list[RawChunk]) -> dict[str, list[dict[str, Any]]]:
+        found: dict[str, list[dict[str, Any]]] = {}
+        for chunk in chunks:
+            found.setdefault(chunk.text, []).append(chunk.locator)
+        return found
+
+    now = by_text(chunk_markdown_sections(source, doc_id, text))
+    return {
+        (before["section"], before["paragraph"], words): after
+        for words, places in by_text(_sections(source, doc_id, text, headings_by_line(text))).items()
+        if len(places) == len(now.get(words, ()))
+        for before, after in zip(places, now[words], strict=True)
+    }
+
+
+def _sections(source: str, doc_id: str, text: str, headings_at: Mapping[int, Heading]) -> list[RawChunk]:
     lines = text.replace("\r\n", "\n").split("\n")
+    heading_until = 0
     headings: list[str] = []
     chunks: list[RawChunk] = []
     para_lines: list[str] = []
@@ -87,44 +114,20 @@ def chunk_markdown_sections(source: str, doc_id: str, text: str) -> list[RawChun
         cid = stable_chunk_id(source, f"{doc_id}#{sec_path}:{para_idx}", body)
         chunks.append(RawChunk(chunk_id=cid, locator=loc, parent_id=None, text=body))
 
-    for line in lines:
-        m = re.match(r"^(#{1,6})\s+(.+?)\s*$", line)
-        if m:
+    for number, line in enumerate(lines, start=1):
+        if heading := headings_at.get(number):
             flush()
-            level = len(m.group(1))
-            title = m.group(2).strip()
-            headings = headings[: level - 1]
-            headings.append(title)
+            headings = [*headings[: heading.level - 1], heading.title]
             para_idx = 0
+            heading_until = heading.last
+        elif number <= heading_until:
+            continue
         elif not line.strip():
             flush()
         else:
             para_lines.append(line)
     flush()
     return chunks
-
-
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-_ITEM_RE = re.compile(r"^( {0,3})(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
-_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
-
-
-def headings_of(lines: Sequence[str]) -> Iterator[str]:
-    """For each line the heading it is, or "". What stands in a block of code is none."""
-    fence = ""
-    for number, line in enumerate(lines):
-        line = line.removeprefix("\ufeff") if number == 0 else line
-        mark = _FENCE_RE.match(line)
-        heading = None if fence or mark else _HEADING_RE.match(line)
-        yield heading[2].strip() if heading else ""
-        if mark and not fence:
-            fence = mark[1]
-        elif mark and _closes(line, mark[1], fence):
-            fence = ""
-
-
-def _closes(line: str, mark: str, fence: str) -> bool:
-    return mark.startswith(fence) and not line.strip().strip(fence[0])
 
 
 def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
@@ -136,8 +139,7 @@ def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
     headings: list[tuple[int, str]] = []
     chunks: list[RawChunk] = []
     block: list[str] = []
-    start = indent = 0
-    fence = ""
+    start = item_until = heading_until = 0
 
     def flush(before: int) -> None:
         nonlocal block
@@ -151,26 +153,23 @@ def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
             place["line_end"] = before - 1
         chunks.append(RawChunk(stable_chunk_id(source, f"{doc_id}#{section}", body), place, None, body))
 
+    outline = outline_of(text)
     lines = text.removeprefix("\ufeff").replace("\r\n", "\n").split("\n")
     for number, line in enumerate(lines, start=1):
-        mark = _FENCE_RE.match(line)
-        if fence or mark:
-            if not block:
-                start, indent = number, 0
-            block.append(line)
-            if not fence:
-                fence = mark[1] if mark else ""
-            elif mark and _closes(line, mark[1], fence):
-                fence = ""
-            continue
-        heading, item = _HEADING_RE.match(line), _ITEM_RE.match(line)
-        if heading or not line.strip() or item and not (block and len(item[1]) > indent):
+        if heading := outline.headings.get(number):
             flush(number)
-        if heading:
-            headings = [*(h for h in headings if h[0] < len(heading[1])), (len(heading[1]), heading[2].strip())]
-        elif line.strip():
+            headings = [*(h for h in headings if h[0] < heading.level), (heading.level, heading.title)]
+            heading_until = heading.last
+        if number <= heading_until:
+            continue
+        item = outline.items.get(number, 0)
+        # Below plain text an indented item belongs to it, below an item each one that is not inside of it stands alone.
+        alone = item > 0 and number > item_until and (item_until > 0 or not line[:1].isspace())
+        if alone or not line.strip() and number not in outline.fenced:
+            flush(number)
+        if block or line.strip():
             if not block:
-                start, indent = number, len(item[1]) if item else 0
+                start, item_until = number, item
             block.append(line)
     flush(len(lines) + 1)
     return chunks

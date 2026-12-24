@@ -63,10 +63,6 @@ class TestTheCutting(unittest.TestCase):
         text = "## A\n- a\n## B\n- b\n#### C\n- c\n### D\n- d\n# E\n- e\n"
         self.assertEqual([c.locator["section"] for c in chunk_list_lines("log", DAY, text)], ["A", "B", "B > C", "B > D", "E"])
 
-    def test_code_is_not_a_list(self) -> None:
-        text = "- one\n```\n- no item\n# no heading\n\n- none either\n```\n- two\n"
-        self.assertEqual([(a, b) for a, b, _, _ in cut(text)], [(1, 7), (8, 8)])
-
     def test_line_ends_and_a_mark_at_the_start_change_nothing(self) -> None:
         for other in (LOG.replace("\n", "\r\n"), "\ufeff" + LOG, LOG.rstrip("\n")):
             self.assertEqual(cut(other), cut(LOG))

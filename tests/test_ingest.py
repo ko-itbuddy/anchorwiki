@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+import kagkit.adapters  # noqa: E402, F401 - the reader of Markdown
 from kagkit.domain.chunking import (  # noqa: E402
     chunk_code_symbols,
     chunk_law_articles,
