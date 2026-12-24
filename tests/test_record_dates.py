@@ -25,6 +25,7 @@ from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
 from kagkit.application.record_dates_uc import dates_of_all  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.row_time import MERGE_ATTRIBUTES  # noqa: E402
 from kagkit.domain.source_date import IN_FUTURE, day_of  # noqa: E402
 from kagkit.domain.record_date import ELSEWHERE, NOT_STORED as NO_LINE, RecordDate, RowTimes, Seen, all_times, describe_record, describe_record_korean  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
@@ -53,6 +54,8 @@ class RecordDatesTest(unittest.TestCase):
         git(self.repo, "init", "-q", "-b", "main")
         self.kb = self.repo / "my kb"
         self.codec = SqlDumpCodec()
+        (self.kb / "dumps").mkdir(parents=True)
+        (self.kb / "dumps" / ".gitattributes").write_text(MERGE_ATTRIBUTES, encoding="utf-8", newline="\n")
         self.write([], [], "2020-01-01")  # an empty KB comes first
 
     def write(self, nodes: list[dict], evidence: list[dict], day: str = "") -> None:
@@ -179,7 +182,7 @@ class RecordDatesTest(unittest.TestCase):
         self.assertEqual(stopped.exception.returncode, 1)  # a conflict
         self.assertTrue((self.repo / ".git" / "MERGE_HEAD").is_file())
         for file in (self.kb / "dumps").glob("*.sql"):
-            file.unlink()
+            file.write_bytes(b"")
         self.write([node(summary="both"), node("b")], [proof(), proof("b")], "2024-01-01")
         self.assertEqual(len(git(self.repo, "log", "-1", "--format=%P").split()), 2)
         self.assertEqual(self.date(), "committed 2024-01-01, first committed 2021-01-01")  # written while solving it

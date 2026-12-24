@@ -29,6 +29,7 @@ from scripts import add_source, answer, promote, review  # noqa: E402
 from test_map_kb import KbCase, run  # noqa: E402
 from test_map_write import PACK, commit, git  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 HIDDEN = "not-to-be-stored"
 
@@ -207,7 +208,7 @@ class Stored(KbCase):
     def test_a_confirmed_function_stays_confirmed_and_keeps_its_times(self) -> None:
         self.map_without_the_field()
         key = f"node:{self.OF}"
-        for command, args in ((review.main, ("add", "--row", key, "--verdict", "pass", "--reason", "read")),
+        for command, args in ((review.main, ("add", "--row", key, *read_of(self.kb, key), "--verdict", "pass", "--reason", "read")),
                               (promote.main, (key,))):
             done = run(command, *args, "--kb", str(self.kb))
             self.assertEqual(done[0], 0, done)

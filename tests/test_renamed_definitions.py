@@ -254,7 +254,7 @@ class TestWholeUpdate(unittest.TestCase):
         with patch.object(sites, "wrapped", lambda *_: None), patch.object(TsFunctionCallReader, "version", "4"):
             done(update)
         old, new = (f"fn.shop/src/Card.tsx::{name}" for name in ("save", "Card.save"))
-        done(review, "add", "--row-key", f"node:{old}", *read_of(self.kb, f"node:{old}"), "--verdict", "pass", "--reason", "read it")
+        done(review, "add", "--row-key", f"node:{old}", *read_of(root / "kb", f"node:{old}"), "--verdict", "pass", "--reason", "read it")
         done(promote, f"node:{old}")
         self.assertIn(f"renamed {old} -> {new}", done(update))
         rows = make_codec(tomllib.loads(config.read_text(encoding="utf-8"))["codec"]).read(str(root / "kb" / "dumps"))

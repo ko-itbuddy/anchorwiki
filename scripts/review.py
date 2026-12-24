@@ -200,7 +200,7 @@ def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows, cut: frozenset[s
         "row_key": item.row_key,
         "table": item.table,
         "ways": {
-            "verdict": f"uv run scripts/review.py add --kb {folder} --row-key {key} --sha256 {item.row_sha256} --verdict '<pass|refuted|unresolved>' --reason '<reason>'",
+            "verdict": f"uv run scripts/review.py add --kb {folder} --row-key {key} --sha256 {quoted(item.row_sha256)} --verdict '<pass|refuted|unresolved>' --reason '<reason>'",
             "after_pass": f"uv run scripts/promote.py {key} --kb {folder}",
         },
         **_shell(),
