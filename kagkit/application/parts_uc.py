@@ -17,6 +17,7 @@ from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.decision import not_in_force
 from kagkit.domain.derived import is_searchable
 from kagkit.domain.filters import FilterError, Page, Where
+from kagkit.domain.not_seen import MissingTexts
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.reading_parts import PASSAGES, Item, Reading, split
@@ -47,6 +48,7 @@ class Collected:
     facts_total: int
     changed: int  # passages and facts that nobody may cite now, because their original is no longer as it was
     undated: int  # those left out because nobody knows their date
+    missing: MissingTexts = MissingTexts()  # passages that nobody can read here; they are in no count above
 
 
 def collect(

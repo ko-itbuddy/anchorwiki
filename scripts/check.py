@@ -28,6 +28,7 @@ from kagkit.adapters.vcs.inside import in_same_repository  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
 from kagkit.application.check_uc import CheckResult, copied_originals, run_checks, stored_personal  # noqa: E402
+from kagkit.application.missing_text_uc import missing_in  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
@@ -106,6 +107,8 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
         for file, key, reason in unit.refused():
             print(f"REFUSED {one_line(mask_values(f'{file} {key}: {reason}'))}")
+        if missing := missing_in(unit):
+            print(f"WARN {missing.sentence(str(ctx.kb_dir))}")
     for path, names in idle.items():
         print(f"WARN {one_line(path)} holds settings that change nothing: {one_line(', '.join(names))}. Take them out; the models of the agents "
               "stand in agent-src/models.toml")

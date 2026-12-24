@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -33,10 +34,15 @@ import subprocess  # noqa: E402
 import tomllib  # noqa: E402
 from collections.abc import Iterator  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
+from contextlib import nullcontext  # noqa: E402
 from importlib.util import find_spec  # noqa: E402
 
 from kagkit import __version__  # noqa: E402
 from kagkit.application.index_uc import INDEX, code_index_ids  # noqa: E402
+from kagkit.application.missing_text_uc import missing_in  # noqa: E402
+from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
+from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
+from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
@@ -47,7 +53,7 @@ from kagkit.adapters.vcs.questions import linked_folders  # noqa: E402
 from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
 from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
 from kagkit.domain.disclosure import own_sources  # noqa: E402
-from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
+from kagkit.domain.model import DUMP_FORMATS, local_columns  # noqa: E402
 from kagkit.domain.pack_steps import numbered  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.versions_fit import (  # noqa: E402
@@ -65,6 +71,7 @@ from kagkit.domain.versions_fit import (  # noqa: E402
 )
 from scripts import lsp  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
+from kagkit.adapters.store.apart import look_apart  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from scripts._wiring import _open, make_codec, open_packs, resolve_packs  # noqa: E402
 
@@ -168,6 +175,7 @@ class Doctor:
         yield fits
         if fits.state != WRONG:
             yield from _content(folder, label, name, self.anc)
+            yield from _texts(folder, label, name, self.anc)
             yield from _push_check(folder, label)
 
     def _fit(self, folder: Path, label: str, name: str) -> Finding:
@@ -221,6 +229,23 @@ class Doctor:
         with ThreadPoolExecutor(max_workers=3) as pool:
             for ok, line in pool.map(lambda name: lsp._examine(catalog[name], installer), [name for name in catalog if name in there]):
                 yield Finding("language server", FITS if ok else WRONG, line.partition(" ")[2], "" if ok else install)
+
+
+def _texts(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]:
+    """Passages without a text here, where the files hold none. Nothing is made or brought up to date for it."""
+    cfg = LocalFS(ROOT).read_kb_config(str(folder))
+    if not local_columns(cfg.codec, "chunk") or cfg.cache == "null":  # that one keeps nothing: each command reads them for itself
+        return
+    place = FolderViewCache(default_cache_dir() / "views", folder, folder).rows_there()
+    try:
+        with look_apart(folder, place, SystemClock(), cfg.codec) if place else nullcontext() as unit:
+            missing = missing_in(unit) if unit else None
+    except (OSError, sqlite3.Error):
+        missing = None
+    if missing is None:
+        yield Finding(f"text {label}", NOTE, "which passages have no text on this computer is not known: no command has read this state of the wiki here", f"{anc} check --kb {name} says it")
+    elif missing:
+        yield Finding(f"text {label}", NOTE, missing.what(), f"{anc} ingest --kb {name}")
 
 
 def _content(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]:
