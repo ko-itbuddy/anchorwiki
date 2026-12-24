@@ -57,8 +57,8 @@ FORBIDDEN_IO_MODULES: frozenset[str] = frozenset(
     }
 )
 
-# The one module of a forbidden package that the domain may import: it cuts text and reaches nothing.
-DOMAIN_TEXT_ONLY: frozenset[str] = frozenset({"urllib.parse"})
+# Modules beside the pure ones that the domain may import, by their whole name: they cut or quote text.
+DOMAIN_TEXT_ONLY: frozenset[str] = frozenset({"shlex", "urllib.parse"})
 
 REQUIRED_LAYERS: tuple[str, ...] = (
     "domain",

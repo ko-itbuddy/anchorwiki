@@ -36,7 +36,7 @@ from kagkit.adapters.connectors.figma import FigmaConnector  # noqa: E402
 from kagkit.adapters.connectors.jira import JiraConnector  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.connect_uc import check_remote_unit_status  # noqa: E402
-from kagkit.domain.confluence_md import confluence_storage_to_markdown  # noqa: E402
+from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url  # noqa: E402
 from kagkit.domain.given_and_stored import adf_texts, compare, figma_texts, storage_texts  # noqa: E402
 from kagkit.domain.jira_md import jira_adf_to_markdown  # noqa: E402
 from scripts import connect  # noqa: E402
@@ -260,12 +260,46 @@ class TestConfluence(Case):
         self.assertNotIn("Green", stored)
         self.assertEqual(told, ["다른 곳의 내용을 보여 주는 매크로 1개(children)", "언급한 사람 이름 1개", "틀의 안내 글 1개"])
 
-    def test_text_that_is_not_well_formed_is_kept(self) -> None:
-        for text, kept in (
-            ("<p>가 < 나</p>", "가 < 나"), ("<b>가<i>나</b>다", "가나다"), ("a &unknown; b", "a &unknown; b"),
-            ('<p class="x>가</p>', "가"), ("<div>" * 3000 + "속" + "</div>" * 3000, "속"),
+    def test_what_is_decided_from_a_page(self) -> None:
+        for text, stored in (
+            ("<p>&Zcaron; x&sup2; &#8364; a&nbsp;b</p>", "\u017d x\u00b2 \u20ac a b"),
+            ("<p>a&#128;b &#0; &#xD800;</p>", "a\x80b &#0; &#xD800;"),  # a number is that character, as in XML
+            ("<p>?a=1&copy=2 &notit; &amp;lt;</p>", "?a=1&copy=2 &notit; &lt;"),  # whole known names, each once
+            ("<?xml version='1.0'?><!-- <p>x</p> <![CDATA[y]]> --><title>a <b>b</b></title>", "a b"),
+            (macro("code", source("a[b[0] ] > c; <p>&amp;</p>")), "```\na[b[0] ] > c; <p>&amp;</p>\n```"),
         ):
-            self.assertIn(kept, confluence_storage_to_markdown(text)[0])
+            told: list[str] = []
+            self.assertEqual((confluence_storage_to_markdown(text, told)[0], told), (stored, []))
+        pictures = '<img src="https://example.org/a/b.png?x=1&amp;y=2" /><ri:attachment ri:filename="가 &amp; 나.JPG" />'
+        code = macro("code", source('<ri:attachment ri:filename="no.png" />'))
+        self.assertEqual(confluence_storage_to_markdown(pictures + code)[1], ("가 & 나.JPG", "b.png"))
+
+    def test_the_text_of_a_broken_or_hostile_page_is_kept_and_that_is_told(self) -> None:
+        for text, kept in (
+            ("<p>가 < 나</p>", "가 < 나"), ("<b>가<i>나</b>다", "가나다"), ("<p>가", "가"),
+            ('<p class="x>가</p><p class="y">나</p>', '<p class="x>가\n나'), ("<p>글 <who@example.org></p>", "글 <who@example.org>"),
+            ("<!-- 가<p>나</p>", "<!-- 가\n나"), ("<![CDATA[ 가<p>나</p>", "<![CDATA[ 가\n나"), ("<![CDA[가]]>", "<![CDA[가]]>"),
+            (macro("info", rich("가")).replace("</ac:structured-macro>", "<p>나</p>"), "가\n\n나"),
+            ("<div>" * 3000 + "속" + "</div>" * 3000, "속"),
+            ('<!DOCTYPE p [<!ENTITY a "가가"><!ENTITY b SYSTEM "file:///etc/hosts">]><p>&a;&b;</p>', "&a;&b;"),
+        ):
+            told: list[str] = []
+            self.assertIn(kept, confluence_storage_to_markdown(text, told)[0])
+            self.assertRegex(" ".join(told), "형식이 깨져 글자만 남긴 곳 [0-9]+개")
+
+    def test_the_address_of_a_page(self) -> None:
+        site = "https://d.example.com"
+        for address, found in (
+            ("HTTPS://d.example.com/WIKI/Spaces/S/Pages/5?a#b", ("5", "S")), (f"{site}/spaces/S/overview/?a=1", ("", "S")),
+            (f"{site}/x?a=1&PAGEID=7&b", ("7", "")),
+            (f"{site}/x#?pageId=7", None), (f"{site}/x?pageId=7x", None), (f"{site}/wiki/spaces/S/pages/5abc", None), ("https://[bad/spaces/S", None),
+        ):
+            if found:
+                page = parse_confluence_url(address)
+                self.assertEqual((page["page_id"], page["space_key"], page["host"]), (*found, "d.example.com"))
+            else:
+                with self.assertRaises(ValueError):
+                    parse_confluence_url(address)
 
     def test_a_list_is_followed_to_its_end(self) -> None:
         def part(first: int, count: int, further: str) -> dict:
