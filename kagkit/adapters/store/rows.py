@@ -45,6 +45,13 @@ class Writing(pw.SqliteDatabase):
             self.execute_sql("ROLLBACK")
 
 
+def make_tables(db: Writing, models: Iterable[type[pw.Model]]) -> None:
+    """The tables and their indexes in a database that has none of them."""
+    for model in models:
+        schema: Any = model._schema
+        type(schema)(model, db).create_all(safe=False)
+
+
 def batch(db: Writing, model: type[pw.Model]) -> int:
     """An SQLite that was built for few values in one statement takes fewer rows at once."""
     return max(1, min(BATCH, db._given.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) // len(model._meta.sorted_fields)))

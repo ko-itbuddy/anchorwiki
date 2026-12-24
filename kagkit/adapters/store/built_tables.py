@@ -96,6 +96,8 @@ SAID_FTS = _words("said_fts", "words")  # everyday words that nobody has reviewe
 CHUNK_FTS = _words("chunk_fts", "title", "body")
 # Holds a line only inside the transaction that brings the database up to the files: the files may take a review back, nobody else.
 SYNCING = _built("syncing", ("n",), n=_number(primary_key=True, null=True))
+# What checking a view has found, in a file of its own (findings_store.py).
+FINDING = _built("finding", ("kind", "key"), kind=_text(), key=_text(), said=_text(constraints=[pw.Check("json_valid(said)", "said_json")]))
 
 BUILT = (
     BUILD_INFO, TERM_RULE, NODE_ATTR, NODE_SOURCE, NODE_REVIEW, *GROUPS, CHUNK_NODE_RULE, NODE_NAME, CONCEPT_NAME, KNOWN_WORD, WORD_PAIR,

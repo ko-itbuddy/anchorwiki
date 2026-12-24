@@ -12,13 +12,6 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-_TABLE = """CREATE TABLE finding (
-    kind TEXT NOT NULL,
-    key TEXT NOT NULL,
-    said TEXT NOT NULL CONSTRAINT said_json CHECK (json_valid(said)),
-    PRIMARY KEY (kind, key)
-) WITHOUT ROWID, STRICT"""
-
 
 class FindingsStore:
     def __init__(self, path: str) -> None:
@@ -27,15 +20,18 @@ class FindingsStore:
 
     def write_findings(self, found: Iterable[tuple[str, str, Any]]) -> None:
         """Puts a new file in place of the old one; one key of a kind is given once."""
+        from kagkit.adapters.store.built_tables import FINDING
+        from kagkit.adapters.store.rows import Writing, add, make_tables
+
         self.path.parent.mkdir(parents=True, exist_ok=True)
         new = self.path.with_suffix(".tmp")
         new.unlink(missing_ok=True)
         try:
-            with closing(sqlite3.connect(new)) as conn:
-                conn.execute(_TABLE)
-                conn.executemany("INSERT INTO finding (kind, key, said) VALUES (?, ?, ?)", (
-                    (kind, key, json.dumps(said, ensure_ascii=False)) for kind, key, said in found))
-                conn.commit()
+            with closing(sqlite3.connect(new, isolation_level=None)) as conn:
+                db = Writing(conn)
+                with db.atomic():
+                    make_tables(db, [FINDING])
+                    add(db, FINDING, ((kind, key, json.dumps(said, ensure_ascii=False)) for kind, key, said in found))
             os.replace(new, self.path)
         finally:
             new.unlink(missing_ok=True)

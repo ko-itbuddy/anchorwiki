@@ -155,10 +155,10 @@ class SyncOfRows(unittest.TestCase):
     def sync(self, place: Path, dates: RowTimes) -> int:
         with closing(sqlite3.connect(place, isolation_level=None)) as conn:
             conn.execute("PRAGMA foreign_keys = ON")
-            conn.execute("BEGIN IMMEDIATE")
-            change = compare(conn, self.rows, self.uids, dates)
-            apply(Writing(conn), PACK, change)
-            conn.execute("COMMIT")
+            db = Writing(conn)
+            with db.atomic():
+                change = compare(conn, self.rows, self.uids, dates)
+                apply(db, PACK, change)
             return len(change)
 
     def test_random_changes_give_the_same_as_a_full_build(self) -> None:
