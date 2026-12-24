@@ -429,6 +429,7 @@ def extract_sources(
                 )
         dropped = drop_misread(working, vcs, all_code_sources, code.made, pack)
         matches += code.parsed
+        unread += code.unread
         nodes_added += code.nodes
         edges_added += code.edges
 

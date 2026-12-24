@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -183,6 +184,46 @@ class TestSql(unittest.TestCase):
             self.assertTrue(looks_like_sql(text), text)
         for text in ("", "select one", "Update the record", "a select from b", "delete it from there", "'select a from b'"):
             self.assertFalse(looks_like_sql(text), text)
+
+
+@needs_parsers
+class TestSqlAfterAComment(unittest.TestCase):
+    def test_each_language_finds_the_table(self) -> None:
+        from kagkit.adapters.table_access.java import JavaTableReader
+        from kagkit.adapters.table_access.php import PhpTableReader
+        from kagkit.adapters.table_access.python import PythonTableReader
+        from kagkit.adapters.table_access.typescript import TypeScriptTableReader
+
+        programs = {
+            "a.py": (PythonTableReader, "def f(db):\n    db.execute(%s)\n"),
+            "A.java": (JavaTableReader, "import org.springframework.jdbc.core.JdbcTemplate;\nclass A { JdbcTemplate jdbc; void f() { jdbc.update(%s); } }\n"),
+            "a.php": (PhpTableReader, "<?php\nuse Illuminate\\Support\\Facades\\DB;\nfunction f() { DB::delete(%s); }\n"),
+            "a.ts": (TypeScriptTableReader, 'import mysql from "mysql2/promise";\nconst db = mysql.createPool({});\nexport async function f() { await db.query(%s); }\n'),
+        }
+        written = [(name, sql) for name in programs for sql in (r'"/* clean-up */ DELETE FROM item"', r'"-- clean-up\nDELETE FROM item"', r'"DELETE\nFROM item"')]
+        written += [("a.php", "<<<SQL\n-- clean-up\nDELETE FROM item\nSQL\n"), ("a.php", "<<<'SQL'\n-- clean-up\nDELETE FROM item\nSQL\n"),
+                    ("a.php", "<<<SQL\n    /* clean-up */\n    DELETE\n    FROM item\n    SQL\n"), ("a.ts", "`-- clean-up\\nDELETE FROM item`")]
+        for name, sql in written:
+            with self.subTest(f"{name} {sql}"):
+                reader, program = programs[name]
+                found = reader().read({name: program % sql})
+                self.assertEqual([(a.rel, a.table.name) for a in found.accesses], [(DELETE, "item")])
+
+    def test_a_statement_that_no_known_call_runs_is_told_although_a_comment_leads_it(self) -> None:
+        from kagkit.adapters.table_access.php import PhpTableReader
+
+        for sql in (r'"-- clean-up\nDELETE FROM item"', "<<<SQL\n-- clean-up\nDELETE FROM item\nSQL\n"):
+            with self.subTest(sql):
+                found = PhpTableReader().read({"a.php": f"<?php\nfunction f($pool) {{ $pool->send({sql}); }}\n"})
+                self.assertEqual([u.raw for u in found.unsure], ["SQL text that no known call runs"])
+
+    def test_a_long_run_of_comment_signs_ends_at_once(self) -> None:
+        from kagkit.adapters.table_access.sql import looks_like_sql
+
+        for text in ("/*" * 500_000, "--" * 500_000, "-- x\n" * 200_000, "/**/" * 250_000 + "delete from item"):
+            began = time.perf_counter()
+            looks_like_sql(text)
+            self.assertLess(time.perf_counter() - began, 10, text[:8])
 
 
 @needs_parsers

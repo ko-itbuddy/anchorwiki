@@ -83,10 +83,11 @@ class ReadAtOnceTest(unittest.TestCase):
         gone.unlink()
         chunks, unread = self.both()
         text = "\n".join(c["text"] for c in chunks)
-        for name in ("plain", "crlf", "bom", "old", "zero", "rule", "apart", "deep"):
+        for name in ("plain", "crlf", "bom", "zero", "rule", "apart", "deep"):
             self.assertIn(f"def {name}()", text)
         self.assertNotIn("\r", text)
-        self.assertEqual({path for _, path in unread}, {"lost.py", "module.py"})
+        self.assertNotIn("def old()", text)  # saved as CP949: no text of it is made up
+        self.assertEqual({path for _, path in unread}, {"korean.py", "lost.py", "module.py"})
 
     def test_a_folder_of_a_repository_and_only_what_is_committed(self) -> None:
         commit(self.repo, {"part/app.py": "def app():\n    return 1\n", "part/part/app.py": "def inner():\n    return 1\n"})

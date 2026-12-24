@@ -96,6 +96,14 @@ _RELATIONS = frozenset("OneToMany ManyToOne OneToOne ManyToMany".split())
 Link = tuple[str, "Node | None"]
 
 
+_WRITTEN = {"\\n": "\n", "\\t": "\t", "\\r": "\r"}  # what a string makes of these; others stay as written
+
+
+def _written(part: Node) -> str:
+    """One part of a string; a written line end or tab is that sign."""
+    return _WRITTEN.get(text(part), text(part)) if part.type == "escape_sequence" else text(part)
+
+
 @dataclass
 class Entity:
     cls: Ref
@@ -188,7 +196,7 @@ def unroll(node: Node) -> tuple[Node, list[Link]]:
 
 class TypeScriptTableReader:
     name = "ts-tables"
-    version = f"4+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}"
+    version = f"5+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".prisma"):
@@ -317,11 +325,11 @@ class _Reader:
             return hole(0)
         if node.type == "string":
             seen.add((at.file, node.start_byte))
-            return _string(node)
+            return "".join(_written(c) for c in node.named_children if c.type in ("string_fragment", "escape_sequence"))
         if node.type == "template_string":
             seen.add((at.file, node.start_byte))
             return "".join(
-                self._text(at.at(named(c)[0]), seen, depth + 1) if c.type == "template_substitution" and named(c) else text(c)
+                self._text(at.at(named(c)[0]), seen, depth + 1) if c.type == "template_substitution" and named(c) else _written(c)
                 for c in node.named_children)
         if node.type == "number":
             return text(node)

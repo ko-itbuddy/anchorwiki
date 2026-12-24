@@ -176,7 +176,9 @@ class GitVersionControl:
         return git_facts.once(("answer", str(cwd), *args), lambda: self._spawn(cwd, args))
 
     def _spawn(self, cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
-        return run_git(cwd, args, text=True, encoding="utf-8", errors="replace")
+        # The bytes of a file are kept as they are, so that `show` can tell that they are not UTF-8.
+        errors = "surrogateescape" if args[:2] == ["cat-file", "blob"] else "replace"
+        return run_git(cwd, args, text=True, encoding="utf-8", errors=errors)
 
     def _repo_and_prefix(self, src: Source) -> tuple[Path, str]:
         return git_facts.once(("repo", src.location), lambda: self._locate(src))
@@ -452,6 +454,8 @@ class GitVersionControl:
                     yield from_printed(at), self.show(src, commit, rel_path)
                 except FileNotFoundError:
                     yield from_printed(at), None
+                except UnicodeDecodeError:
+                    continue  # nobody can say what this version held
 
     def went(self, src: Source, paths: Collection[str]) -> dict[str, str | None]:
         """Path -> its new path in the source, or None when a commit deleted it or took it out of the source.
@@ -536,12 +540,14 @@ class GitVersionControl:
         return bool(cp.stdout.strip())
 
     def show(self, src: Source, sha: str, rel_path: str) -> str:
+        """The text of a file at a commit. UnicodeDecodeError when it is not UTF-8."""
         repo_root, _ = self._repo_and_prefix(src)
         full_rel = self._path_at(src, sha, rel_path)
         cp = self._run(repo_root, ["cat-file", "blob", f"{self._at(src, sha)}:{full_rel}"])
         if cp.returncode != 0:
             raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {cp.stderr.strip()}")
-        return cp.stdout
+        text = cp.stdout
+        return text if text.isascii() else text.encode("utf-8", "surrogateescape").decode("utf-8")
 
     def blob_sha(self, src: Source, sha: str, rel_path: str) -> str:
         repo_root, _ = self._repo_and_prefix(src)
@@ -595,7 +601,17 @@ class GitVersionControl:
                 cp = self._run(repo_root, ["rev-parse", "--quiet", f"{commit}:{full_rel}"])
                 if cp.returncode == 0:
                     by_content.setdefault(cp.stdout.strip(), commit)
-        return list(by_content.values())
+        return [commit for commit in by_content.values() if self._is_text(src, commit, rel_path)]
+
+    def _is_text(self, src: Source, sha: str, rel_path: str) -> bool:
+        """False for a version that is not UTF-8: nobody can say what it held."""
+        try:
+            self.show(src, sha, rel_path)
+        except UnicodeDecodeError:
+            return False
+        except FileNotFoundError:
+            pass  # who reads it says so
+        return True
 
     def blob_at(self, src: Source, sha: str, rel_path: str) -> str | None:
         repo_root, _ = self._repo_and_prefix(src)
@@ -687,7 +703,7 @@ class GitVersionControl:
         except (RuntimeError, ValueError, OSError):
             return
         # As `_spawn` decodes it: UTF-8, every line end as "\n".
-        texts = {b: io.TextIOWrapper(io.BytesIO(c), encoding="utf-8", errors="replace").read() for b, c in contents.items()}
+        texts = {b: io.TextIOWrapper(io.BytesIO(c), encoding="utf-8", errors="surrogateescape").read() for b, c in contents.items()}
         for (sha, full), blob in blobs.items():
             for args, out in zip(_asked_of(sha, full), (texts[blob], f"{blob.decode('ascii')}\n", f"{full}\n"), strict=True):
                 git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))

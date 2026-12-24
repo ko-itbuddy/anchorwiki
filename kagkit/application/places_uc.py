@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from kagkit.domain.model import Source
+from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.redaction import find_values
 from kagkit.domain.short_answer import PLACE_LINES
 from kagkit.ports.protocols import VersionControl
@@ -76,7 +77,10 @@ def _one(
     head, there = files[name]
     if path not in there:  # also a path that leads out of the source
         return Dropped(place, "the original has no such file; it may stand only in the folder on this computer")
-    lines = vcs.show(src, head, path).splitlines()
+    try:
+        lines = vcs.show(src, head, path).splitlines()
+    except UnicodeDecodeError as exc:
+        return Dropped(place, why_unreadable(exc))
     seen, moved = in_folder(name, path), False
     if seen is not None and (wanted := seen.splitlines()[line - 1:end]) != lines[line - 1:end]:
         size = len(wanted)

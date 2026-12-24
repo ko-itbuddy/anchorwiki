@@ -14,6 +14,7 @@ from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.call_graph.definitions import defined_in, definitions_in, has_definitions
 from kagkit.adapters.lsp.definitions import ServerDefinitions
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.qualified_name import parts, without_types
 from kagkit.domain.chunking import Defined
 from kagkit.domain.cache_policy import (
@@ -206,10 +207,12 @@ class CodeEvidenceAdapter:
         requested = str(loc.data.get("commit") or "").strip()
         commit = self.vcs.head(src, requested) if requested else self.vcs.head(src)
         rel_path = _require_path(loc)
-        full = self.vcs.show(src, commit, rel_path)
         line = int(loc.data.get("line", 1))
         line_end = int(loc.data.get("line_end", line))
-        snippet = _slice_lines(full, line, line_end)
+        try:
+            snippet = _slice_lines(self.vcs.show(src, commit, rel_path), line, line_end)
+        except UnicodeDecodeError:
+            snippet = ""  # no text: a gap cites such a file as a whole, by its content id
         blob = self.vcs.blob_sha(src, commit, rel_path)
         data = {"commit": commit, "blob_sha": blob, "sha256": _sha256_text(snippet)}
         # Of an older commit that somebody names, only the commit is known.
@@ -229,10 +232,14 @@ class CodeEvidenceAdapter:
             tip = self.vcs.head(src)
             if not self.vcs.exists(src, tip, rel_path):
                 return Drift(status=DriftStatus.GONE, detail=f"{rel_path} not found at {src.main_branch or 'HEAD'}")
-            full_tip = self.vcs.show(src, tip, rel_path).replace("\r\n", "\n")
+            try:
+                full_tip = self.vcs.show(src, tip, rel_path).replace("\r\n", "\n")
+            except UnicodeDecodeError as exc:
+                same = str(anc.data.get("blob_sha", "")) == self.vcs.blob_sha(src, tip, rel_path)
+                return Drift(status=DriftStatus.SAME if same else DriftStatus.UNCHECKED, detail="unchanged" if same else why_unreadable(exc))
             try:
                 old = self.vcs.show(src, commit, rel_path).replace("\r\n", "\n") if commit else None
-            except FileNotFoundError:
+            except (FileNotFoundError, UnicodeDecodeError):
                 old = None
             blob = str(anc.data.get("blob_sha", ""))
             if commit and (old is not None or blob != self.vcs.blob_sha(src, tip, rel_path)):

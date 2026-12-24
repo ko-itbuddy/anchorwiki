@@ -12,6 +12,7 @@ from kagkit.application.ingest_uc import IngestOutcome, ingest_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.model import Anchor, Locator, Rows
+from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.proof import plain_path
 from kagkit.domain.read_from import read_from, repository_names
@@ -211,7 +212,7 @@ def _anchored(
         if name == "code" and "line" in where and not adapters[name].read(src, place, adapters[name].anchor(src, place)):
             raise ValueError("there is nothing in these lines")
     except (OSError, RuntimeError, KeyError, ValueError) as exc:
-        said = f"cannot cite {raw['name']}:{where.get('path') or where.get('doc_id') or where}: {exc}"
+        said = f"cannot cite {raw['name']}:{where.get('path') or where.get('doc_id') or where}: {why_unreadable(exc)}"
         if name == "doc" and isinstance(exc, FileNotFoundError):
             raise NotInDocument(str(raw["name"]), said) from exc
         raise ValueError(said) from exc
