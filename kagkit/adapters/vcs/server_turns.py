@@ -162,7 +162,7 @@ def _start(folder: Path | None, server: str, address: str, args: list[str], git:
     except subprocess.TimeoutExpired as exc:
         said = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else exc.stderr or ""
         exc.stdout = exc.stderr = None
-        exc.cmd = ["git", *(_nameless(str(part)) for part in args)]  # the words of the error name the command
+        exc.cmd = [_nameless(part) for part in args]  # the words of the error show it
         if folder and (not web or _SENT in said):
             _leave_alone(folder, server, "gave no answer", None, _FIRST)
         raise
