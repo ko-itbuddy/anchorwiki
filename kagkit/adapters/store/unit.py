@@ -214,7 +214,8 @@ class LivingChange(Ending, LivingUnit):
         moves = any((row is None) == ((table, key) in state.uids) for table, new in self._new.items() for key, row in new.items())
         read = moves or why.moved or why.restored or why.deletions is not None or not self._tidy
         held = self._in_files() if read else DumpState(state.rows, "", [], deletions=deletions_in(self._conn))
-        return DumpState(state.rows, "", [], state.times, state.notes, held.deletions, held.beside, state.uids)
+        uids = {**held.uids, **state.uids} if held.beside else state.uids  # a row that a deletion hides keeps the number of its line
+        return DumpState(state.rows, "", [], state.times, state.notes, held.deletions, held.beside, uids)
 
     # SQLite, then the files
 
