@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from kagkit.domain.table_access import READ, WRITES
 
-_FORWARD = frozenset({"requests", "routes", "calls"})
+_FORWARD = frozenset({"requests", "routes", "calls", "uses_component"})
 Edge = tuple[str, str, str]  # src, relation, dst
 
 
