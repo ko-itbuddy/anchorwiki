@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import TypedDict
 from datetime import datetime
 
 from kagkit.application.build_uc import build_kb
@@ -59,6 +60,16 @@ def needs_fetch(
     ).ok
 
 
+class SyncPlan(TypedDict):
+    kb_dir: str
+    mode: str
+    ttl_seconds: int
+    store_fingerprint: str
+    expected_fingerprint: str
+    needs_rebuild: bool
+    sources: list[dict[str, object]]
+
+
 def plan_sync_kb(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -71,7 +82,7 @@ def plan_sync_kb(
     mode: str = "auto_before_io",
     ttl_seconds: int = 1800,
     refused: Mapping[str, str] | None = None,
-) -> dict[str, object]:
+) -> SyncPlan:
     """Read-only sync planner: report per-source freshness and needed actions (0 writes, 0 AI calls).
 
     It knows only what the last fetch left behind and says so: no source is compared with its

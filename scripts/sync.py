@@ -23,6 +23,7 @@ stop_if_too_old("sync", packages=True)  # before an import that such a Python ca
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
+from kagkit.adapters.vcs.trust import Question  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain.redaction import holds_value  # noqa: E402
@@ -54,7 +55,9 @@ def load_effective_yaml(kb_dir: Path) -> dict:
 def _refused_sources(ctx: KBContext) -> tuple[dict[str, str], str]:
     """Sources that no command would open, with the reason, and one message for all that wait for the user.
     Nothing is fetched to find out."""
-    vcs, refused, waiting = make_vcs_by_kind()["code"], {}, {}
+    vcs = make_vcs_by_kind()["code"]
+    refused: dict[str, str] = {}
+    waiting: dict[str, Question] = {}
     vcs.tracked(str(ctx.kb_dir))  # the KB's own repository: refused, it ends the command
     with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
         stored = unit.find("source")
