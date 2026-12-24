@@ -234,6 +234,7 @@ class Filtered:
     order: str = ""
     next: str = ""  # give it to --after for the next page
     passages: int = 0  # passages that match the question and that the filter could not judge: left out
+    undated: bool = False  # it asks a passage for its source and date only: those left out have no such date, and show when asked
     texts: bool = False  # of a list without a question and without rows: there are passages, which nobody judged
     short: tuple[str, ...] = ()  # why the list may lack rows: a library that is used and not read, and one place
 

@@ -79,7 +79,8 @@ def _filter_lines(done: Filtered, listing: bool, passages: int) -> list[str]:
     if done.texts:
         lines.append("조건에 맞는 행은 없음. 원문 문단은 이 목록에 없음: 찾을 말을 함께 적거나, 같은 조건에 `--in-parts --every-passage` 를 붙이면 보임")
     if done.passages:
-        lines.append(f"원문 문단 {done.passages}개는 바뀐 날짜를 몰라 가리지 못함" if listing else f"질문에 맞는 원문 문단 {done.passages}개는 이 조건으로 가릴 수 없어 뺌 (조건 없이 물으면 보임)")
+        left = "날짜를 몰라 뺌 (--include-unknown 을 붙이거나 조건 없이 물으면 보임)" if done.undated else "이 조건으로 가릴 수 없어 뺌 (조건 없이 물으면 보임)"
+        lines.append(f"원문 문단 {done.passages}개는 바뀐 날짜를 몰라 가리지 못함" if listing else f"질문에 맞는 원문 문단 {done.passages}개는 {left}")
     return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
 
 

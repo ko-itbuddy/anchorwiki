@@ -30,7 +30,7 @@ def lines_of_filter(one: Filtered, listing: bool) -> list[str]:
     lines = [f"filter: {in_text(one.said)} (rows matched: {one.matched})"]
     lines += [f"  {n} row(s) have no {name}: {'listed too, marked' if one.unknown_shown else 'left out, --include-unknown lists them'}" for name, n in one.unknown.items() if n]
     if one.passages:
-        lines.append(f"  {one.passages} passage(s) of the originals {'have no date that is known' if listing else 'match the question and cannot be judged by this filter: left out, ask without it to see them'}")
+        lines.append(f"  {one.passages} passage(s) of the originals {'have no date that is known' if listing else 'match the question and have no date that this filter asks for: left out, add --include-unknown or ask without it to see them' if one.undated else 'match the question and cannot be judged by this filter: left out, ask without it to see them'}")
     if one.texts:
         lines.append("  the originals have passages too, which are judged by the filter only with words: ask with words to see them")
     if one.short:

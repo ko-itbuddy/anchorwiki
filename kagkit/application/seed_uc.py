@@ -154,7 +154,7 @@ def _search(wiki: Wiki, question: Question, out: str, types: list[str] | None, l
         rest = wiki.nodes.of(store.matching(for_store(replace(only, conditions=tuple(c for c in only.conditions if c.field != "state")))))
         missing["state"] = sum(n["type"] in by_state[0].types and wiki.recorded(n, "state") is None for n in rest.values())
     order = page.by.removeprefix("@") + " desc" * page.desc if page and page.by else "id" if question.listing else "rank"
-    did = Filtered(asked.said(), len(allowed), missing, only.include_unknown, order, short=unread_libraries(store, (*(types or ()), *asked.types), asked.sources))
+    did = Filtered(asked.said(), len(allowed), missing, only.include_unknown, order, short=unread_libraries(store, (*(types or ()), *asked.types), asked.sources), undated=asked.fits_passages)
     return Search(wiki, asked, types, limit, allowed, {"where": leaves}, did)
 
 
