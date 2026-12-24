@@ -23,6 +23,7 @@ _TABLE = """CREATE TABLE finding (
 class FindingsStore:
     def __init__(self, path: str) -> None:
         self.path = Path(path)
+        self._read: tuple[tuple[int, ...], sqlite3.Connection] | None = None  # which file, and its copy in memory
 
     def write_findings(self, found: Iterable[tuple[str, str, Any]]) -> None:
         """Puts a new file in place of the old one; one key of a kind is given once."""
@@ -45,5 +46,17 @@ class FindingsStore:
         if keys is not None:
             sql += " AND key IN (SELECT value FROM json_each(?))"
             given.append(json.dumps(sorted(set(keys)), ensure_ascii=False))
-        with closing(sqlite3.connect(self.path)) as conn:
-            return {key: json.loads(said) for key, said in conn.execute(sql + " ORDER BY key", given)}
+        return {key: json.loads(said) for key, said in self._in_memory().execute(sql + " ORDER BY key", given)}
+
+    def _in_memory(self) -> sqlite3.Connection:
+        """The file is read once and not kept open: a question asks key by key, and Windows deletes no folder with an open file."""
+        now = self.path.stat()
+        which = (now.st_ino, now.st_size, now.st_mtime_ns)
+        if self._read is None or self._read[0] != which:
+            copy = sqlite3.connect(":memory:")
+            with closing(sqlite3.connect(self.path)) as conn:
+                conn.backup(copy)
+            if self._read is not None:
+                self._read[1].close()
+            self._read = which, copy
+        return self._read[1]

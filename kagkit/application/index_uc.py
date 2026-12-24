@@ -10,6 +10,7 @@ from typing import Any
 
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import without_reader
+from kagkit.domain.index_type import INDEX
 from kagkit.domain.model import TOOL_CHECKED, Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
@@ -18,7 +19,6 @@ from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, writer_of
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
 
-INDEX = "source_index"
 _DRAWN_BY = {"extract": "tool", "agent": "model", "owner": "person"}
 SERVER = "lsp."  # before the name of a language server among the analyzers
 MAP_KINDS = ("requests", "routes", "calls")  # what the map reads; other commands list their own kinds

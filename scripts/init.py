@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-import tomllib
 import uuid
 from dataclasses import replace
 from pathlib import Path
@@ -16,6 +15,8 @@ if str(ROOT) not in sys.path:
 from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("init")  # before an import that such a Python cannot do
+
+import tomllib  # noqa: E402
 
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402

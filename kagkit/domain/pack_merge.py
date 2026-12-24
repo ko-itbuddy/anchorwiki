@@ -13,6 +13,7 @@ from dataclasses import replace
 from typing import Any
 
 from kagkit.domain.disclosure import RESERVED
+from kagkit.domain.index_type import with_index
 from kagkit.domain.links import with_links
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import ANY, DECISION, ROLES, ChunkerRule, EvidenceKindSpec, NodeTypeSpec, Pack, RelSpec
@@ -168,4 +169,4 @@ def merge_packs(packs: Sequence[Pack], catalogue: Catalogue) -> Pack:
     )
     if clash:
         raise ValueError("these packs do not go together: " + "; ".join(dict.fromkeys(clash)))
-    return with_links(made)
+    return with_links(with_index(made))

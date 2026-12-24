@@ -124,7 +124,7 @@ def missing_inputs(rows: Rows, pack: Pack | None, term_rules: int, unreached: Co
         if adapter[s["name"]] != "code" and {s["kind"], adapter[s["name"]]} & split and s["name"] not in chunked and s["name"] not in unreached]
     missing = [f"chunks=0 from {', '.join(silent)}"] if silent else []
     code = [name for name, kind in adapter.items() if kind == "code"]
-    if rows.table("node"):
+    if any(node["type"] != INDEX for node in rows.table("node")):  # that a source was read is no fact from it
         missing += ["evidence=0"] if not rows.table("evidence") else []
         missing += ["term_rules=0"] if not term_rules else []
     elif code:
@@ -306,7 +306,7 @@ def run_checks(
                 CheckResult("C6_referential_integrity", False, "; ".join(fk_errs[:5]))
             )
         else:
-            looked_at = n_ev + n_chunks + n_nodes
+            looked_at = n_ev + n_chunks + sum(node["type"] != INDEX for node in rows.table("node"))
             results.append(
                 CheckResult(C6, True, str(n_ev) if n_ev else f"0 (no evidence yet; chunks={n_chunks}, nodes={n_nodes})")
                 if looked_at else CheckResult(C6, False, "empty input (no row refers to another one yet)", empty=True))

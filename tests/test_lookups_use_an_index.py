@@ -24,6 +24,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
+from kagkit.adapters.store import findings_store  # noqa: E402
 from kagkit.application.query_uc import _path_between, _shortest_path  # noqa: E402
 from scripts import answer, build, fetch, query  # noqa: E402
 from scripts._filters import NodesByKey  # noqa: E402
@@ -111,6 +112,8 @@ class Watch:
         try:
             conn = real(path, uri=uri)  # a file that is opened by its address is explained by its address
             try:
+                if path == ":memory:":  # the copy of the findings: another connection does not see it
+                    conn.execute(findings_store._TABLE)
                 tables = whole_reads(conn, sql)
             finally:
                 conn.close()
@@ -200,6 +203,7 @@ class LookupsTest(unittest.TestCase):
     def test_questions(self) -> None:
         plan = self.kb.parent / "plan.json"
         plan.write_text(json.dumps(RELATION), encoding="utf-8")
+        self.assertEqual(self.run_command(query, "대출 기간")[0], 0)  # makes the view from all rows; every later question is looked at here
         watch = Watch()
         for command in (query, answer):
             for name, asked in {**ASKED, "relation": ("--plan", str(plan))}.items():

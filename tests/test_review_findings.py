@@ -332,7 +332,7 @@ class DumpSafetyTest(unittest.TestCase):
         self.execute_on_store("DELETE FROM build_info WHERE key = 'content_hash'")
         result = self.build()
         self.assertTrue(result.ok)
-        self.assertIn("no content hash", result.warning)
+        self.assertRegex(result.warning, r"copied to .*kb\.db-legacy-.*delete that copy")
         self.assertEqual(len(list(self.kb.glob("kb.db-legacy-*"))), 1)
 
 

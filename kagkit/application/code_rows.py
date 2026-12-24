@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.domain.chunking import glob_matches
+from kagkit.domain.code_files import holds_code
 from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.extraction import Candidate, code_candidates
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
@@ -43,6 +44,8 @@ class CodeRows:
     downgraded: list[str] = field(default_factory=list)
     stranded: list[str] = field(default_factory=list)
     read: list[SourceRead] = field(default_factory=list)
+    without_code: list[str] = field(default_factory=list)  # sources that were read whole and hold no program code
+    tables_only: list[str] = field(default_factory=list)  # the same, and their table definitions are for the map to read
 
 
 def analyze_source(src: Source, sha: str, files: list[str], analyzers: dict[str, CodeAnalyzer]) -> list[FileFacts]:
@@ -125,8 +128,6 @@ def extract_code_rows(
     """
     result = CodeRows()
     globs = [g for r in pack.extractors if r.source_kind == "code" for g in r.globs]
-    if not globs:
-        return result
     writer = _Writer(working, pack, adapter, result, keep)
     chunks: dict[tuple[str, str, str], str] = {}
     for chunk in working.table("chunk"):
@@ -158,6 +159,13 @@ def extract_code_rows(
                     {} if src.name in mapped else {"calls": "full" if whole else "partial" if "python" in used else "none"},
                 )
             )
+
+        elif files and not holds_code(files):  # without a file, the folder may be a wrong one
+            if src.settings.get("ddl") is not None:
+                result.tables_only.append(src.name)
+            else:
+                result.without_code.append(src.name)
+                result.read.append(SourceRead(src, sha, {}, {} if src.name in mapped else {"calls": "none"}))
 
         def evidence_row(key: str, candidate: Candidate) -> dict[str, Any]:
             locator = Locator(kind="code", data=candidate.locator)

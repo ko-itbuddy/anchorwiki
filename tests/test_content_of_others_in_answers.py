@@ -40,12 +40,13 @@ class TestContentOfOthers(NamingCase):
         self.assertEqual(self.write(self.home, rows)[1], "")  # the list is empty: nothing to compare with
 
     def rule(self, node_id: str, label: str) -> dict:
-        return a_node(node_id, label=label, attrs_json=json.dumps({"doc_id": "d"}))
+        return a_node(node_id, label=label)
 
     def tell(self, kb: Path, name: str) -> None:
         rows = Rows.empty()
         rows.upsert("source", {"name": "store-api", "kind": "code", "location": "../api", "main_branch": "main", "settings_json": "{}"})
-        rows.upsert("node", a_node(f"fn.store-api/app/refunds.py::{name}", type="function", label=name, origin="extract"))
+        code = json.dumps({"path": "app/refunds.py", "symbol": name})
+        rows.upsert("node", a_node(f"fn.store-api/app/refunds.py::{name}", type="function", label=name, origin="extract", attrs_json=code))
         self.assertEqual(self.write(kb, rows)[1], "")
 
     def said(self, script=answer, *more: str) -> str:

@@ -231,8 +231,18 @@ class TestList(PeersCase):
 
 
 def a_node(node_id: str, **more: str) -> dict[str, str]:
-    row = {"id": node_id, "type": "policy_rule", "label": "a rule", "summary": "", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}
-    return {**row, **more}
+    row = {"id": node_id, "type": "policy_rule", "label": "a rule", "summary": "", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic", **more}
+    if row["type"] == "policy_rule":  # a row is stored only with the fields its type requires
+        row["attrs_json"] = json.dumps({"doc_id": "d", **json.loads(row["attrs_json"])}, ensure_ascii=False)
+    return row
+
+
+# the type and fields of a row that evidence of code can support
+FUNCTION = {"type": "function", "attrs_json": '{"path":"app/refunds.py","symbol":"approve_refund_now"}'}
+
+
+def a_module(path: str) -> dict[str, str]:
+    return {"type": "module", "attrs_json": json.dumps({"path": path})}
 
 
 def an_edge(src: str, dst: str) -> dict[str, str]:
@@ -355,8 +365,8 @@ class TestTellingOfAPrivateKB(NamingCase):
         rows = Rows.empty()
         rows.upsert("source", {"name": "store-api", "kind": "code", "location": "../api", "main_branch": "main", "settings_json": "{}"})
         rows.upsert("node", a_node("fn.store-api/app/refunds.py::approve_refund_now", label="approve_refund_now", origin="extract"))
-        rows.upsert("node", a_node("rule.x", label="환불 승인은 팀장이 한다"))
-        rows.upsert("node", a_node("order", label="Order"))
+        rows.upsert("node", a_node("rule.x", label="환불 승인은 팀장이 한다", **a_module("app/refunds.py")))
+        rows.upsert("node", a_node("order", label="Order", **a_module("main.py")))
         rows.upsert("evidence", {
             "row_key": "node:rule.x", "seq": 1, "kind": "code", "source": "store-api",
             "locator_json": '{"line":3,"line_end":3,"path":"app/refunds.py","symbol":"approve_refund_now"}',
@@ -427,7 +437,7 @@ class TestTellingOfAPrivateKB(NamingCase):
         own = Rows.empty()
         own.upsert("source", {"name": "api", "kind": "code", "location": "../api", "main_branch": "main", "settings_json": "{}"})
         own.upsert("node", a_node(
-            "fn.api/app/refunds.py::approve_refund_now", label="approve_refund_now", origin="extract", confidence="tool-checked"))
+            "fn.api/app/refunds.py::approve_refund_now", label="approve_refund_now", origin="extract", confidence="tool-checked", **FUNCTION))
         own.upsert("evidence", {
             "row_key": "node:fn.api/app/refunds.py::approve_refund_now", "seq": 1, "kind": "code", "source": "api",
             "locator_json": '{"line":3,"line_end":3,"path":"app/refunds.py"}', "anchor_json": json.dumps({"commit": PRIVATE_COMMIT}),
@@ -487,7 +497,7 @@ class TestTellingOfAPrivateKB(NamingCase):
         journal = self.shop / ".state" / "dumps-journal"
         journal.mkdir(parents=True)
         node = 'INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence", "uid") VALUES '
-        (journal / "node.sql").write_text(node + "('rule.new/one', 'policy_rule', 'x', '', '{}', 'agent', 'heuristic', '0000000000001');\n", encoding="utf-8")
+        (journal / "node.sql").write_text(node + "('rule.new/one', 'policy_rule', 'x', '', '{\"doc_id\":\"d\"}', 'agent', 'heuristic', '0000000000001');\n", encoding="utf-8")
         (journal / "COMMIT").write_text("node.sql", encoding="utf-8")
         self.before = {p: p.read_bytes() for p in self.shop.rglob("*") if p.is_file()}
         home = self.new_kb("home")
@@ -630,7 +640,7 @@ class TestTellingOfAPrivateKB(NamingCase):
         node_id = "fn.store-api/app/refunds.py::approve_refund_now"
         rows = Rows.empty()
         rows.upsert("source", {"name": "store-api", "kind": "code", "location": "../api", "main_branch": "main", "settings_json": "{}"})
-        rows.upsert("node", a_node(node_id, label="approve_refund_now", origin="extract"))
+        rows.upsert("node", a_node(node_id, label="approve_refund_now", origin="extract", **FUNCTION))
         rows.upsert("evidence", {
             "row_key": f"node:{node_id}", "seq": 1, "kind": "code", "source": "store-api",
             "locator_json": '{"line":1,"line_end":1,"path":"app/refunds.py","symbol":"approve_refund_now"}', "anchor_json": "{}",

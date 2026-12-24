@@ -19,6 +19,8 @@ _NO_READER = {
     "erl": "Erlang", "pl": "Perl", "pm": "Perl", "lua": "Lua", "jl": "Julia", "r": "R", "jsp": "JSP", "svelte": "Svelte",
 }
 
+_READ = frozenset("py java php vue ts tsx mts cts js jsx mjs cjs".split())
+
 
 def is_test(path: str) -> bool:
     return bool(_TEST.search(path))
@@ -35,6 +37,11 @@ def language_without_reader(path: str) -> str:
 def without_reader(paths: Iterable[str]) -> dict[str, str]:
     """path -> language, of the code files that the map cannot read."""
     return {path: language for path in sorted(paths) if (language := language_without_reader(path))}
+
+
+def holds_code(paths: Iterable[str]) -> bool:
+    """Whether one of the files is program code, in whatever folder and whether or not a reader understands it."""
+    return any(path.rsplit("/", 1)[-1].rpartition(".")[2].lower() in _READ | _NO_READER.keys() for path in paths)
 
 
 def counted(languages: Iterable[str]) -> str:

@@ -26,12 +26,14 @@ from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.personal_data import find_personal  # noqa: E402
 from kagkit.adapters.codec.old_dumps import OldWiki  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.row_ids import RowIds  # noqa: E402
 from kagkit.adapters.vcs.state_folder import tracked_store  # noqa: E402
 from kagkit.application.gateway import keep_out_of_git  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
 from kagkit.application.move_format_uc import move_format  # noqa: E402
 from kagkit.application.move_rest_uc import ANSWERS, NEED_LOOK, LinesLeft  # noqa: E402
+from kagkit.domain.pack_lines import lines_to_take_over  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -88,9 +90,11 @@ def _move_format(kb: str, answers_file: str | None = None) -> int:
     try:
         ctx = load_kb_context(kb, sources="skip", moving=True)
         wiki = OldWiki(ctx.kb_dir, ctx.codec)
-        for line in move_format(wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec,
-                                answers=json.loads(Path(answers_file).read_text(encoding="utf-8-sig")) if answers_file else None,
-                                may_stand=lambda rows, texts: _may_stand(ctx, rows, texts)):
+        lacking = lines_to_take_over(ctx.pack, TomlPackLoader().load(str(ROOT / "packs" / "code-repo")))
+        said = move_format(wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec,
+                           answers=json.loads(Path(answers_file).read_text(encoding="utf-8-sig")) if answers_file else None,
+                           may_stand=lambda rows, texts: _may_stand(ctx, rows, texts))
+        for line in (*said[:-1], *lacking, said[-1]):
             print(one_line(line))
     except LinesLeft as left:
         print("FAIL migrate format: nothing was changed. These lines cannot be moved as they stand:", file=sys.stderr)

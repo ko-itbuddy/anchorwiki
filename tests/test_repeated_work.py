@@ -3,6 +3,7 @@
 import unittest
 from unittest import mock
 
+import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.codec import sqldump
 from kagkit.application import view_uc
 

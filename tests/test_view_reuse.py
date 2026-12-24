@@ -252,6 +252,7 @@ class StateTest(unittest.TestCase):
         with mock.patch.object(view_cache, "__file__", str(module)):
             before = view_cache.program_id()
             script.write_text("one = 2\n", encoding="utf-8")
+            view_cache._hash_of.cache_clear()  # as in the next process
             self.assertNotEqual(view_cache.program_id(), before)
 
     def test_replaced_objects_and_grafts_do_not_change_what_a_commit_means(self) -> None:

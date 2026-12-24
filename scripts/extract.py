@@ -67,6 +67,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for name, file, why in res.unread:
         print(one_line(f"FAIL extract source {name!r}: {file} cannot be read: {why}. What was read from it before stays"), file=sys.stderr)
+    for name in res.without_code:
+        print(one_line(f"source {name!r}: read whole, it holds no program code, so there is nothing to extract"))
+    for name in res.tables_only:
+        print(one_line(f"source {name!r}: read whole, it holds no program code; map.py reads its table definitions"))
+    if res.ok and res.nothing_matched and res.tables_only:
+        return 0
     if res.ok and res.nothing_matched:
         print("ok extract nothing to do: rows come from code, laws and designs, and these sources hold documents. ingest.py stores their passages, and record.py records facts")
         return 0
