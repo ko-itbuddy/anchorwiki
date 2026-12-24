@@ -524,6 +524,7 @@ The answer packet (`schema_version` 3) has these fields and `answered_at`; `lead
 | Role | Can | Cannot |
 |---|---|---|
 | `kb-reader` | `query.py`, `check.py`, read files | Write anything |
+| `kb-part-reader` | Read the one file it was given | Run a command (Codex has no other way to read a file), write anything |
 | `kb-writer` | Gateway scripts | Edit dumps directly; review its own rows |
 | `kb-reviewer` | Read the cited thing through `query.py --plan` with `Source`/`Drift`; read the pack's `reviewer.md` | Write; see the writer's explanation. It gets only the row and its evidence and tries to **refute** it. Verdict per row: `pass` / `refuted` / `unresolved` with a reason |
 

@@ -67,7 +67,7 @@ class TestProjection(unittest.TestCase):
                 self.assertNotRegex(body, r"uv run|scripts/|examples/(?:shop|town)")
                 self.assertFalse(set(re.findall(r"(?m)(?:`|^\s*)anc ([a-z_]+)", body)) - known)
                 self.assertEqual(text.count(SKILL_START), int(path.startswith("skills/")))
-                self.assertEqual(text.count(AGENT_START), int(path.startswith(("agents/", "claude-agents/"))))
+                self.assertEqual(text.count(AGENT_START), int(path.startswith(("agents/", "claude-agents/")) and "kb-part-reader" not in path))  # that one runs nothing
         self.assertTrue((ROOT / "scripts" / "anc").is_file() and (ROOT / "scripts" / "anc.cmd").is_file())
 
     def test_which_model_each_agent_has_in_a_clone_and_in_the_plugin(self) -> None:
@@ -85,17 +85,28 @@ class TestProjection(unittest.TestCase):
                 head = dict(line.split(": ", 1) for line in text.split("\n---\n")[0].splitlines()[1:])
                 return tuple(head.get(name) for name in ("name", "model", "tools", "omitClaudeMd"))
             self.assertEqual([fields(plugin[p]) for p in listed], [
-                ("kb-reader", light, read_only, "true"), ("kb-reviewer", None, read_only, None), ("kb-writer", None, read_only, None)])
+                ("kb-part-reader", light, "Read", "true"), ("kb-reader", light, read_only, "true"), ("kb-reviewer", None, read_only, None), ("kb-writer", None, read_only, None)])
             self.assertEqual([fields(clone[f".claude/{p.removeprefix('claude-')}"]) for p in listed], [
-                ("kb-reader", light, read_only, "true"), ("kb-reviewer", "sonnet", read_only, "true"), ("kb-writer", "haiku", read_only, None)])
+                ("kb-part-reader", light, "Read", "true"), ("kb-reader", light, read_only, "true"), ("kb-reviewer", "sonnet", read_only, "true"), ("kb-writer", "haiku", read_only, None)])
 
     def test_the_agents_that_other_programs_read_name_no_model_of_claude(self) -> None:
         """Gemini CLI takes `agents/` of the same folder and knows neither the models nor the fields of Claude Code."""
         rendered = PluginProjection().render(LocalFS(ROOT).load_agent_src())
-        shared = [t.split("\n---\n")[0] for p, t in rendered.items() if p.startswith("agents/")]
-        self.assertEqual(len(shared), 3)
-        for head in shared:
-            self.assertEqual([line.split(":")[0] for line in head.splitlines()], ["---", "name", "description"])
+        shared = {p: t.split("\n---\n")[0] for p, t in rendered.items() if p.startswith("agents/")}
+        self.assertEqual(len(shared), 4)
+        for path, head in shared.items():
+            only = ["tools", "  - read_file"] if path == "agents/kb-part-reader.md" else []
+            self.assertEqual([line.split(":")[0] for line in head.splitlines()], ["---", "name", "description", *only])
+
+    def test_whoever_reads_the_text_of_strangers_can_run_nothing(self) -> None:
+        agent_src = LocalFS(ROOT).load_agent_src()
+        rendered = {p: t for proj in make_projections() for p, t in proj.render(agent_src).items() if "kb-part-reader" in p}
+        tools = {p: t.split("\n---\n")[0].partition("tools:")[2].split("\nmodel")[0].split() for p, t in rendered.items() if p.endswith(".md")}
+        self.assertEqual(tools, {
+            ".claude/agents/kb-part-reader.md": ["Read"], "claude-agents/kb-part-reader.md": ["Read"], ".agents/agents/kb-part-reader.md": ["read_file"],
+            ".gemini/agents/kb-part-reader.md": ["-", "read_file"], "agents/kb-part-reader.md": ["-", "read_file"]})
+        for path, text in rendered.items():
+            self.assertNotRegex(text, r"uv run|scripts/|\banc\b", path)
 
     def test_only_the_plugin_speaks_of_anc_instead_of_the_scripts(self) -> None:
         agent_src = LocalFS(ROOT).load_agent_src()

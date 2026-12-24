@@ -307,6 +307,8 @@ uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason "
 uv run scripts/answer.py --in-parts "질문"
 # 조각 하나를 보기. ID는 위의 명령이 알려 줍니다
 uv run scripts/answer.py --in-parts --of ID --part 1 "질문"
+# 조각마다 파일 하나로 받기. 명령을 실행하지 못하는 AI에게 읽힐 때 씁니다
+uv run scripts/answer.py --in-parts --as-files "질문"
 # 읽은 표시를 모아 확인하고, 고른 것을 근거와 함께 보기
 uv run scripts/answer.py --in-parts --of ID --read "1: k2f p9a+" --read "2: m4c" "질문"
 ```
@@ -315,7 +317,9 @@ uv run scripts/answer.py --in-parts --of ID --read "1: k2f p9a+" --read "2: m4c"
 - 표시는 글이 읽는 쪽에 전해졌다는 것만 보여 줍니다. 잘 판단했는지는 보여 주지 않으므로, 고른 것은 다시 읽고 인용하세요.
 - 질문의 낱말이 하나도 없는 문단과 사실은 읽지 않습니다. 한 소스나 기간의 것을 모두 읽으려면 `--every-passage`에 `--source`나 `--updated-since`를 함께 붙입니다.
 - 원본이 바뀐 것은 넣지 않고 몇 개인지 알려 줍니다. 반박된 사실과 지운 사실도 넣지 않습니다. 읽는 동안 지식 베이스가 바뀌면 처음부터 다시 합니다.
-- 조각은 저장하지 않고 부를 때마다 다시 만듭니다. AnchorWiki는 AI 서비스를 부르지 않습니다.
+- 조각은 저장하지 않고 부를 때마다 다시 만듭니다. `--as-files`를 붙였을 때만 지식 베이스의 `.state/reading/`에 파일로 씁니다. 이 컴퓨터의 사용자만 읽을 수 있고 git에 올라가지 않습니다. `--read`로 표시를 돌려주면 지웁니다. 끝내지 않은 것은 여섯 시간이 지난 뒤 다음 질문을 할 때 지웁니다.
+- `ask` 스킬은 조각 파일을 `kb-part-reader`에 맡깁니다. 남이 쓴 글을 읽는 도우미라서 파일을 읽는 도구만 있고 명령을 실행하지 못합니다. Codex에는 파일만 읽는 도구가 따로 없어서, 거기서는 명령을 실행하는 도구가 남아 있습니다.
+- AnchorWiki는 AI 서비스를 부르지 않습니다.
 
 ## 날짜로 찾기
 
@@ -608,7 +612,7 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 
 설정 파일은 [`agent-src/models.toml`](../agent-src/models.toml)입니다.
 
-아래 표는 저장소를 clone 해서 쓸 때의 모델입니다. Claude Code에 플러그인으로 설치하면 `kb-reader`만 표와 같은 가벼운 모델을 쓰고, `kb-writer`와 `kb-reviewer`는 메인 대화의 모델을 씁니다. `kb-reader`의 모델은 이렇게 바꿉니다.
+아래 표는 저장소를 clone 해서 쓸 때의 모델입니다. Claude Code에 플러그인으로 설치하면 `kb-reader`와 `kb-part-reader`만 표와 같은 가벼운 모델을 쓰고, `kb-writer`와 `kb-reviewer`는 메인 대화의 모델을 씁니다. `kb-reader`의 모델은 이렇게 바꿉니다.
 
 - **clone:** `agent-src/models.toml`의 `[claude]`에서 `reader_model`을 고치고 `uv run scripts/project.py`를 실행합니다.
 - **플러그인:** 환경 변수 `CLAUDE_CODE_SUBAGENT_MODEL`에 모델 이름을, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`에 `1`을 넣고 Claude Code를 다시 켭니다. 그러면 다른 플러그인의 것까지 모든 보조 에이전트가 그 모델을 씁니다. Claude Code 2.1.257 이상에서 됩니다.
@@ -616,7 +620,7 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 | 역할 | Claude Code | Codex CLI | Antigravity (`agy`) | Gemini CLI | 로컬 무료 |
 |---|---|---|---|---|---|
 | 기본(리드) | `sonnet` | `gpt-5.4` | `Orchestrator (Neon)` / `flash` | `gemini-2.5-pro` | - |
-| 읽기 (`kb-reader`) | **`haiku`** | `gpt-5.1-codex-mini` | `flash_lite` | `gemini-2.5-flash-lite` | **`ollama`** (`qwen2.5:3b`) |
+| 읽기 (`kb-reader`, `kb-part-reader`) | **`haiku`** | `gpt-5.1-codex-mini` | `flash_lite` | `gemini-2.5-flash-lite` | **`ollama`** (`qwen2.5:3b`) |
 | 쓰기 (`kb-writer`) | `haiku` | `gpt-5.1-codex-mini` | `flash` | `gemini-2.5-flash` | `ollama` |
 | 독립 검토 (`kb-reviewer`) | `sonnet` | `gpt-5.4` | `pro` | `gemini-2.5-pro` | - |
 

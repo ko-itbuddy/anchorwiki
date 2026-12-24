@@ -18,13 +18,13 @@ from kagkit.adapters.projection._hook_command import guard_command, hint_command
 def agent_head(rel: str, meta: dict[str, str], models: dict[str, str]) -> str:
     """The first lines of an agent for Claude Code, in a clone and in the plugin. An agent on the model "main" names none and reads CLAUDE.md, as the main one does."""
     name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
-    tools = "Read, Grep, Glob, Bash" if meta.get("may_write", "false") in ("false", "gateway") else "Read, Grep, Glob, Bash, Edit, Write"
-    if name == "kb-reader":
+    tools = "Read" if meta.get("may_run") == "false" else "Read, Grep, Glob, Bash" if meta.get("may_write", "false") in ("false", "gateway") else "Read, Grep, Glob, Bash, Edit, Write"
+    if name in ("kb-reader", "kb-part-reader"):
         model = models["reader_model"]
     else:
         model = models["strong_model" if meta.get("model_tier", "fast") == "strong" else "fast_model"]
     model_line = "" if model == "main" else f"model: {model}\n"
-    omit_line = "omitClaudeMd: true\n" if model_line and name in ("kb-reader", "kb-reviewer") else ""
+    omit_line = "omitClaudeMd: true\n" if model_line and name in ("kb-reader", "kb-part-reader", "kb-reviewer") else ""
     return f"---\nname: {name}\ndescription: {meta.get('description', '')}\ntools: {tools}\n{model_line}{omit_line}---\n\n"
 
 

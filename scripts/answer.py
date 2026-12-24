@@ -24,6 +24,7 @@ from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
 from kagkit.application.answer_uc import produce_answer  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
+from kagkit.application.part_files_uc import remove_old_parts  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
     render_answer_markdown,
@@ -155,6 +156,11 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         print(f"FAIL answer {exc}", file=sys.stderr)
         return 2
     include_refuted = args.include_refuted or "refuted" in where.reviewed  # otherwise no refuted row is in the view
+
+    try:
+        remove_old_parts(ctx.fs, ctx.clock, str(ctx.kb_dir))
+    except OSError as exc:
+        print(f"WARN answer files of an earlier reading in parts could not be deleted: {one_line(exc)}", file=sys.stderr)
 
     plan = None
     if args.plan:
