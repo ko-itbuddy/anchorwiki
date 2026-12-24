@@ -25,8 +25,9 @@ from kagkit.domain.common_words import only_common
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import Identity
 from kagkit.domain.row_time import MERGE_ATTRIBUTES
-from scripts import add_source, check, delete, design_unit, ingest, init, peers, query, record
+from scripts import add_source, check, delete, design_unit, ingest, init, link, peers, query, record
 from scripts._wiring import load_kb_context
+from tests.sourced import a_line
 
 ROOT = Path(__file__).resolve().parents[1]
 ID = "0123456789abcdef" * 2
@@ -696,6 +697,37 @@ class TestTellingOfAPrivateKB(NamingCase):
         (bundle / "doc.md").write_text("see app/refunds.py", encoding="utf-8")
         out = self.refused(design_unit, "import-dir", str(bundle.parent), "--kb", str(home), "--source", "units")
         self.assertIn("of the knowledge base shop", out)
+
+
+class TestLinkedByAPrivateKB(NamingCase):
+    """A link stores the name of the item it names; that name comes from the KB of the item."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.shop = self.new_kb("shop", "--name", "shop", "--visibility", "private")
+        self.bakery = self.new_kb("bakery", "--name", "bakery")
+        for kb, row in ((self.bakery, a_node("rule.refunds", label="refund policy of the bakery")),
+                        (self.shop, a_node("rule.counter", label="refunds at the shop counter"))):
+            rows = Rows.empty()
+            rows.upsert("node", row)
+            self.assertEqual(self.write(kb, rows)[1], "")
+            self.ok(peers, "add", str(kb))
+        self.ok(link, "add", "rule.counter", "bakery", "rule.refunds", "--kb", str(self.shop))
+
+    def change(self, summary: str, node_id: str = "rule.refunds") -> tuple[int, str]:
+        row = a_node(node_id, label="refund policy of the bakery", summary=summary)
+        return run(record, "node", "--json", json.dumps(row), *a_line(self.bakery), "--kb", str(self.bakery))
+
+    def test_its_own_item_can_still_be_changed_and_checked(self) -> None:
+        code, out = self.change("money back within a week")
+        self.assertEqual(code, 0, out)
+        out = run(check, "--kb", str(self.bakery))[1]  # the other rules want a build
+        self.assertIn("ok C18_other_kbs", out)
+
+    def test_what_the_private_one_named_itself_is_still_refused(self) -> None:
+        code, out = self.change("as with refunds at the shop counter")
+        self.assertEqual(code, 1, out)
+        self.assertIn("'refunds at the shop counter' of the knowledge base shop", out)
 
 
 class TestCommonWords(unittest.TestCase):

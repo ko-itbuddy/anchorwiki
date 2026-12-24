@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.domain.common_words import only_common
-from kagkit.domain.disclosure import RowKey, peer_sources
+from kagkit.domain.disclosure import PEER_ITEM, STAND_IN, RowKey, claims, peer_sources
 from kagkit.domain.model import JSON_COLUMNS, TABLE_ORDER, TABLE_SPECS, TOOL_CHECKED, Rows, row_pk_tuple
 from kagkit.domain.row_hash import parse_row_key
 
@@ -119,7 +119,11 @@ def addresses_as_written(address: str) -> tuple[str, ...]:
     return whole if "/" not in short or only_common(short) else (*whole, short)
 
 
-def facts_of(tables: Mapping[str, Iterable[Mapping[str, Any]]], kb_id: str, addresses: Iterable[str] = ()) -> Facts:
+def facts_of(
+    tables: Mapping[str, Iterable[Mapping[str, Any]]], kb_id: str, addresses: Iterable[str] = (), written: str = "",
+) -> Facts:
+    """`written` is the id of the KB that the facts are compared with: what a link here stores of its items is its own."""
+    linked = tuple(f"{STAND_IN}{name}/" for name, (who, _) in claims(tables.get("source", ())).items() if written and who == written)
     phrases: dict[str, str] = {}
     commits: set[str] = set()
 
@@ -138,6 +142,8 @@ def facts_of(tables: Mapping[str, Iterable[Mapping[str, Any]]], kb_id: str, addr
             add(form, always=True)
     for node in tables.get("node", ()):
         node_id = str(node["id"])
+        if node.get("type") == PEER_ITEM and node_id.startswith(linked):
+            continue
         add(node_id, always=bool(_IS_AN_ID.search(_core(node_id))))
         add_name(node["label"])
     for table in ("evidence", "chunk"):
