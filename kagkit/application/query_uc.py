@@ -247,7 +247,8 @@ def _how_good(wiki: Wiki, so_far: SoFar, seeds: list[Row], listing: bool) -> lis
         out.result = WEAK
         return ["RESULT weak: no row matches the filter, but there are passages of the originals, see above"]
     if seeds and not found:
-        out.result, out.near = NOTHING, mask_tree(nearest(" ".join(so_far.searched), wiki.store.sharing))
+        alike = nearest(" ".join(so_far.searched), wiki.store.sharing, limit=20)  # more than are said, for some may be left out
+        out.result, out.near = NOTHING, mask_tree([w for w in alike if not another_number(so_far.numbers.values(), w)][:5])
         if listing:
             return ["RESULT nothing: no row matches the filter"]
         return [f"RESULT nothing: {'no row that the filter leaves' if out.filtered else 'no recorded row or passage'} holds enough of this question",

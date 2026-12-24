@@ -55,7 +55,7 @@ def about_the_search(found: QueryOutcome, passages: int) -> tuple[str, ...]:
 def result_warnings(found: QueryOutcome) -> list[str]:
     """What is said when the search did not simply find an answer."""
     if found.result == NOTHING:
-        hint = f"비슷한 기록어: {', '.join(found.near)}. 이 말로 다시 물어보세요." if found.near else "비슷한 기록어도 없습니다."
+        hint = f"비슷한 기록어: {', '.join(found.near).rstrip('.')}. 이 말로 다시 물어보세요." if found.near else "비슷한 기록어도 없습니다."
         return ["조건에 맞는 기록이 없습니다." if found.filtered else f"맞는 기록이 없습니다. {hint}"]
     if found.result == WEAK:
         shown = any(d.get("items") or d.get("chunk_hits") for d in found.bundle.values())
