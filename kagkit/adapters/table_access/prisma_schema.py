@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from itertools import islice
 
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.table_access import NamedAt
@@ -57,7 +58,7 @@ def _blocks(tokens: list[Token]) -> Iterator[tuple[str, str, int, list[Token]]]:
     for at, (kind, value, line) in enumerate(tokens):
         if at < after or kind != "word" or value not in _BLOCKS or (at and tokens[at - 1][0] != "end"):
             continue
-        head = [i for i in range(at + 1, len(tokens)) if tokens[i][0] != "end"][:2]
+        head = list(islice((i for i in range(at + 1, len(tokens)) if tokens[i][0] != "end"), 2))
         if len(head) != 2 or tokens[head[0]][0] != "word" or tokens[head[1]][:2] != ("sign", "{"):
             continue
         close = _closing(tokens, head[1])
