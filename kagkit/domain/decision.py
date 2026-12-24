@@ -7,7 +7,6 @@ names its successor, so the two can never disagree. The pack marks its types and
 
 from __future__ import annotations
 
-import json
 import re
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping

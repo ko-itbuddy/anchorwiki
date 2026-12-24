@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.adapters.table_access.java_types import JavaType, annotations, argument, split_generic
+from kagkit.adapters.table_access.java_types import JavaType, argument, split_generic
 from kagkit.domain.table_access import CALL, UPDATE, WRITE, Unsure, mark
 
 if TYPE_CHECKING:

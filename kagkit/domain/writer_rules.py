@@ -7,7 +7,6 @@ one when a paragraph of a registered document says so. Everything else is refuse
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 
 from kagkit.domain.model import Rows

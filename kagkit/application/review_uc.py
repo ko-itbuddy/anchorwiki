@@ -16,7 +16,7 @@ from kagkit.domain.pack_merge import pack_of
 from kagkit.domain.pack_schema import CHECKLIST_OF_A_PERSON, Pack
 from kagkit.domain.row_hash import FACT_TABLES, checked_by_person, compute_row_sha256, parse_row_key, refuted_by_person, refused_as_is, row_key_for_row
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
-from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore, RowChecker
+from kagkit.ports.protocols import Clock, DumpCodec, RowChecker
 
 
 # The limit counts verdicts on the same row_sha256; `round` keeps growing per row.

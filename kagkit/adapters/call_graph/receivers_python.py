@@ -7,7 +7,7 @@ import builtins
 from collections.abc import Callable, Iterable, Iterator, Mapping
 
 from kagkit.adapters.call_graph.receivers import (
-    DEPTH, EXTERNAL, LOOSE, OUT, Classes, ClassInfo, Origin, Receivers, Verdict, inside, outside,
+    DEPTH, LOOSE, OUT, Classes, ClassInfo, Origin, Receivers, Verdict, inside, outside,
 )
 from kagkit.adapters.call_graph.sites import FileCode, Site
 

@@ -6,7 +6,6 @@ import re
 from datetime import date
 from os.path import isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
-from typing import Any
 
 from kagkit.adapters.vcs.inside import inside, is_inside
 from kagkit.adapters.vcs.source_files import content_state, read_text, text_sha256

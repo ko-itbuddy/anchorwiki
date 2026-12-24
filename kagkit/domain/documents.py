@@ -13,7 +13,8 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from kagkit.domain.chunking import chunk_markdown_sections, headings_of
+from kagkit.domain.chunking import chunk_markdown_sections
+from kagkit.domain.markdown import outline_of
 from kagkit.domain.pack_schema import FOLLOW, NodeTypeSpec, Pack, RelationMeaning, RelSpec, TermRuleSpec
 
 DOCUMENT, NAMES = "document", "references"
@@ -102,7 +103,7 @@ def blocks_of(source: str, path: str, text: str) -> list[Block]:
 
 def title_of(text: str) -> str:
     """The first heading, "" without one."""
-    return next((heading for heading in headings_of(text.replace("\r\n", "\n").split("\n")) if heading), "")
+    return next((heading.title for _, heading in sorted(outline_of(text.replace("\r\n", "\n").removeprefix("\ufeff")).headings.items())), "")
 
 
 def below(section: str, title: str) -> bool:

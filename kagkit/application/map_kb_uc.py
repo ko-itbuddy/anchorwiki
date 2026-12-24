@@ -8,7 +8,6 @@ server is missing, failed or was not asked), keeps its stored rows and gets no n
 from __future__ import annotations
 
 import hashlib
-from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 

@@ -10,9 +10,7 @@ from kagkit.domain.design_unit import DesignUnitSpec
 from kagkit.domain.disclosure import Readable
 from kagkit.domain.model import (
     Anchor,
-    ApplyResult,
     CachePolicy,
-    Change,
     Drift,
     DumpState,
     KBConfig,
