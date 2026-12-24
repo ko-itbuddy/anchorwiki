@@ -4,8 +4,8 @@ version = "0.8.0.dev0"
 description = "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and multi-agent plugins."
 readme = "README.md"
 requires-python = ">=3.11"
-# markdown-it-py is read by every command that cuts Markdown, peewee by the models of the stored tables; hooks and `anc --version` start without them.
-dependencies = ["markdown-it-py==4.4.0", "peewee==4.5.4"]
+# markdown-it-py is read by every command that cuts Markdown, peewee by the models of the stored tables, pydantic by the checks of rows that come in; hooks and `anc --version` start without them.
+dependencies = ["markdown-it-py==4.4.0", "peewee==4.5.4", "pydantic==2.14.4"]
 
 [project.optional-dependencies]
 # Parsers of scripts/map.py, pinned; uv.lock records their sha256.
