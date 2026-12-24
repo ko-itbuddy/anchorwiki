@@ -10,11 +10,12 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 
-from kagkit.adapters.codec.journal import _replace
+from kagkit.adapters.codec.journal import _replace, with_ids
 from kagkit.adapters.codec.sqldump import Beside, refuse_newer, side_files
 from kagkit.adapters.codec.units import Ending, FileChange, changing, checked, refuse_other
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
@@ -111,7 +112,8 @@ class LivingChange(Ending, LivingUnit):
     def keep(self, why: Why = Why()) -> tuple[Refusal, ...]:
         self._going_on()
         try:
-            return self._keep(why)
+            with with_ids(self._files, why.ids):
+                return self._keep(replace(why, ids=None))
         finally:
             self.end()
 
@@ -119,7 +121,7 @@ class LivingChange(Ending, LivingUnit):
         self._known, self._tidy = kept(self._conn), self._told(SAME) == WRITTEN
         around, new = self._around()
         self._codec.look_at_new(around.rows, new)
-        if not self._moves_are(self._known):  # who moves ids writes that file before this, and the deletions follow it
+        if not self._moves_are(self._known):  # a table of moved ids has come: the deletions follow it
             return self._anew([self._way, *self._others], why)
         alone, files = self._is_enough(around, why), dict[str, bytes]()
         while True:

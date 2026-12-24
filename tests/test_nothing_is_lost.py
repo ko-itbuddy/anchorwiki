@@ -6,7 +6,7 @@ import shutil
 import sqlite3
 import sys
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from unittest import mock
 
@@ -25,7 +25,8 @@ from kagkit.application.read_from_uc import Filled, fill_read_from  # noqa: E402
 from kagkit.domain.faults import ChangedMeanwhile  # noqa: E402
 from kagkit.domain.peers import Identity  # noqa: E402
 from kagkit.domain.removal import DELETED  # noqa: E402
-from tests.rows_contract import A, CLOCK, D, PACK, node  # noqa: E402
+from kagkit.domain.renamed import Renames, take_along  # noqa: E402
+from tests.rows_contract import A, B, CLOCK, D, PACK, node  # noqa: E402
 from tests.test_ended_in_the_middle import Ended, moves_in, nth, stopped_at  # noqa: E402
 from tests.test_living_codec import _Wiki  # noqa: E402
 
@@ -139,6 +140,59 @@ class TestAFolderOfAStoppedWriteIsDeleted(_WithABranch):
     def test_a_restore(self) -> None:
         self.assertTrue(self.delete())
         self.stopped(self.restore)
+
+
+class TestARenameThatIsStopped(_WithABranch):
+    """The table of moved ids tells what the deletions mean now. It is there only if the rows have their new ids."""
+
+    NEW = "fn.app/a.py::moved"
+
+    def rename(self) -> None:
+        with self.codec(self.cache).look(self.dir) as unit:
+            rows, moved = take_along(unit.everything(), Renames(nodes={A: self.NEW}))
+            mark = unit.mark()
+        write_renamed(LocalFS(ROOT), self.codec(self.cache), str(self.kb), self.dir, rows, {A: self.NEW}, moved, mark)
+
+    def stop(self, owner: object, name: str, when: Callable[..., bool]) -> bool:
+        """Whether the rename came so far. The command after it finds both of them or neither."""
+        cut_off = mock.patch.object(journal, "_throw_away")  # the process has ended: it takes nothing back
+        try:
+            with cut_off, stopped_at(owner, name, when):
+                self.rename()
+            return False
+        except Ended:
+            pass
+        with mock.patch.object(journal, "refuse_unknown_journal"), self.codec(self.cache).change(self.dir):
+            pass
+        with self.codec(self.cache).look(self.dir) as unit:
+            new, deleted = unit.get("node", (self.NEW,)) is not None, unit.deletions().keys()
+        self.assertEqual([len(list(self.kb.glob("id-migration-*.json"))), unit_has(deleted, self.NEW)], [new, new])
+        self.assertFalse((self.kb / ".state" / "dumps-journal").exists())
+        return True
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertTrue(delete_rows(
+            self.codec(self.cache), self.dir, PACK, CLOCK, [f"edge:{A}|calls|{B}"], reason="it does not", apply=True).ok)
+
+    def test_while_it_is_staged(self) -> None:
+        for step in range(1, 5):
+            self.assertTrue(self.stop(journal, "_fsync_write", nth(step, lambda path, data: True)), step)
+
+    def test_before_the_mark_and_between_the_files(self) -> None:
+        self.assertTrue(self.stop(journal.os, "replace", nth(1, lambda source, target: str(source).endswith(".json.tmp"))))
+        self.assertTrue(self.stop(journal.os, "replace", lambda source, target: str(source).endswith("COMMIT.tmp")))
+        self.assertTrue(self.stop(journal.os, "replace", nth(2, moves_in)))
+
+    def test_a_full_disk(self) -> None:
+        before = self.files()
+        with mock.patch.object(journal, "_fsync_write", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+            self.rename()
+        self.assertEqual((self.files(), list(self.kb.glob("id-migration-*.json"))), (before, []))
+
+
+def unit_has(deleted: Collection[str], node_id: str) -> bool:
+    return any(node_id in key for key in deleted)
 
 
 if __name__ == "__main__":

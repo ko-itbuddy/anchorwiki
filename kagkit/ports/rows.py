@@ -24,7 +24,9 @@ FINDABLE: Mapping[str, tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class Why:
-    """What rows cannot say themselves; the arguments of `DumpCodec.write`, with the same meaning."""
+    """What rows cannot say themselves; the arguments of `DumpCodec.write`, with the same meaning.
+
+    `ids`: the name and the text of a table of moved ids. It stands beside the dumps if these rows arrive, and only then."""
 
     by_hand: Collection[tuple[str, Key]] = ()
     moved: Mapping[str, Collection[str]] | None = None
@@ -32,6 +34,7 @@ class Why:
     deletions: Deletions | None = None
     seen: Seen = field(default_factory=Seen)
     whole: bool = False
+    ids: tuple[str, str] | None = None
 
 
 class Look(Protocol):

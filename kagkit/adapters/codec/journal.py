@@ -6,7 +6,8 @@ from __future__ import annotations
 import os
 import shutil
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
@@ -32,12 +33,55 @@ def split(journal: Path, names: Iterable[str]) -> tuple[list[str], list[str]]:
     return arrived, waiting
 
 
+@contextmanager
+def with_ids(base: Path, table: tuple[str, str] | None) -> Iterator[None]:
+    """A write that moves ids: the table of them, by name and text, stands beside the dumps in the block, and stays if a write is committed
+    there or none was needed. The deletions are read by it, so it is there before the write. Until then the journal names it: whoever finds a journal without
+    COMMIT takes the table away with it."""
+    if table is None:
+        yield
+        return
+    name, data = table[0], table[1].encode("utf-8")
+    journal = _journal_dir(base.resolve())
+    if not _is_ids(name) or (base.parent / name).is_symlink():
+        raise ValueError(f"{name} is no file of moved ids")
+    journal.mkdir(parents=True)
+    try:
+        _fsync_write(journal / _IDS, f"{name} {_blob(data)}".encode())
+        _fsync_write(journal / f"{name}.tmp", data)
+        os.replace(journal / f"{name}.tmp", base.parent / name)
+        yield
+    except BaseException:
+        if journal.is_dir() and not (journal / "COMMIT").exists():
+            _throw_away(base, journal)
+        raise
+    if journal.is_dir():  # no file says anything else under the new ids
+        shutil.rmtree(journal)
+
+
+def _throw_away(base: Path, journal: Path) -> None:
+    """A write that was never committed, with the table of ids that it brought."""
+    if _is_plain(journal / _IDS):
+        name, _, blob = (journal / _IDS).read_text(encoding="utf-8", errors="replace").partition(" ")
+        table = base.parent / name
+        if _is_ids(name) and _is_plain(table) and _content_id(table) == blob:
+            table.unlink()
+    shutil.rmtree(journal)
+
+
+def _is_ids(name: str) -> bool:
+    """Whether a table of moved ids can have this name, which names no other folder."""
+    said = name.removeprefix("id-migration-").removesuffix(".json").replace("-", "")
+    return name.startswith("id-migration-") and name.endswith(".json") and said.isascii() and said.isalnum()
+
+
 def _is_plain(path: Path) -> bool:
     return path.is_file() and not path.is_symlink()
 
 
 _TRIES = 40
 _DELETED = "deleted_row.sql"
+_IDS = "IDS"  # beside COMMIT: the table of moved ids that belongs to this write
 _NONE = "-"  # in COMMIT: there was no file
 
 
@@ -106,7 +150,7 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
     found = list(journal.iterdir())
     if not (
         all(_is_plain(path) for path in found)
-        and {path.name for path in found} <= dump_files | {"COMMIT", "COMMIT.tmp"}
+        and all(path.name in dump_files | {"COMMIT", "COMMIT.tmp", _IDS} or _is_ids(path.name.removesuffix(".tmp")) for path in found)
         and dump_files.issuperset(names)
         and all(len(entry) in (1, 3) for entry in entries)
     ):
@@ -121,7 +165,11 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
     for name in names:  # in the order of COMMIT
         if (journal / name).is_file():
             _move(journal / name, base / name)
-    shutil.rmtree(journal)
+    if names:
+        (journal / _IDS).unlink(missing_ok=True)  # the table has arrived with the rows
+        shutil.rmtree(journal)
+    else:
+        _throw_away(base, journal)
 
 
 def _replace(
@@ -137,14 +185,14 @@ def _replace(
     refuse_while_git_writes(base)
     changed = {name: changed[name] for name in sorted(changed, key=lambda name: (name == _DELETED) == restores)}
     journal = _journal_dir(base.resolve())
-    journal.mkdir(parents=True)
+    journal.mkdir(parents=True, exist_ok=(journal / _IDS).is_file())
     for name, data in changed.items():
         _fsync_write(journal / name, data)
     if check:  # sees the staged files; when it raises, none of them is taken
         try:
             check(journal)
         except BaseException:
-            shutil.rmtree(journal)
+            _throw_away(base, journal)
             raise
     held = [f"{name} {_content_id(base / name) if known is None else known.get(name, _NONE)} {_blob(data)}" for name, data in changed.items()]
     _fsync_write(journal / "COMMIT.tmp", "\n".join(held).encode("utf-8"))

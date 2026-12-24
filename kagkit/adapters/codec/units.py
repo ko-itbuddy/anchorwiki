@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.codec.journal import with_ids
 from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.model import INT_COLUMNS, JSON_COLUMNS, TABLE_ORDER, TABLE_SPECS, Rows, normalize_row, row_pk_tuple
 from kagkit.domain.redaction import Refusal
@@ -168,9 +169,10 @@ class FileChange(Ending, FileUnit):
         self._going_on()
         self.end()
         self._codec.look_at_new(self._state.rows, self._rows)
-        return tuple(self._codec.write(
-            self._dir, self._rows, by_hand=why.by_hand, moved=why.moved, restored=why.restored, deletions=why.deletions,
-            seen=why.seen, whole=why.whole))
+        with with_ids(Path(self._dir), why.ids):
+            return tuple(self._codec.write(
+                self._dir, self._rows, by_hand=why.by_hand, moved=why.moved, restored=why.restored, deletions=why.deletions,
+                seen=why.seen, whole=why.whole))
 
 
 @contextmanager
