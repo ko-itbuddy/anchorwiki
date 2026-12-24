@@ -986,14 +986,12 @@ def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
     """Why this call is refused; None lets it go on."""
     cwd = _local(cwd) if _WINDOWS else cwd
     if tool in _SHELL_TOOLS:
-        text = given.get("command") or given.get("CommandLine") or given.get("cmd") or given.get("Input") or ""  # Input: typed into a command that already runs
-        if isinstance(text, list):  # ["bash", "-lc", "..."]
-            text = str(text[-1]) if text else ""
-        where = str(given.get("cwd") or given.get("Cwd") or given.get("workdir") or given.get("dir_path") or "")
-        folder = os.path.join(cwd, _local(where) if _WINDOWS else where)
+        named = [str(given[key]) for key in ("cwd", "Cwd", "workdir", "dir_path") if given.get(key)]
+        folders = dict.fromkeys(os.path.join(cwd, _local(where) if _WINDOWS else where) for where in named or [""])
         # Which shell runs the text is not told on Windows, only that `PowerShell` is no sh. What one of them would do counts.
         readings = (True,) if tool == "PowerShell" else (False, True) if _WINDOWS else (False,)
-        return next((why for windows in readings if (why := _Shell(folder, windows).judge(str(text)))), None)
+        ways = product(bounds.commands(given), folders, readings)
+        return next((why for text, folder, windows in ways if (why := _Shell(folder, windows).judge(text))), None)
     if tool == "apply_patch":
         return _patched(_new_text(given), cwd)
     if tool in _WRITE_TOOLS:

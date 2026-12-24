@@ -205,58 +205,54 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         return None
 
     if tool_name in _SHELL_TOOLS:
-        cmd = str(
-            tool_input.get("command")
-            or tool_input.get("CommandLine")
-            or tool_input.get("cmd")
-            or tool_input.get("Input")  # typed into a command that already runs
-            or ""
+        return next((why for cmd in bounds.commands(tool_input) if (why := _run(tool_name, cmd))), None)
+
+    return None
+
+
+def _run(tool_name: str, cmd: str) -> str | None:
+    """Why this command is refused."""
+    if _PERSON_VERDICT_RE.search(cmd.replace("\\\n", " ")):
+        return "--by-person records a person's verdict; ask the user to run it in their own terminal"
+    if _answers_for_the_user(cmd):
+        return (
+            "scripts/trust.py asks the user what a knowledge base may read on their machine; "
+            "ask them to run it themselves in a terminal window: uv run scripts/trust.py --kb <dir>"
         )
-        if not cmd:
-            return None
-        if _PERSON_VERDICT_RE.search(cmd.replace("\\\n", " ")):
-            return "--by-person records a person's verdict; ask the user to run it in their own terminal"
-        if _answers_for_the_user(cmd):
-            return (
-                "scripts/trust.py asks the user what a knowledge base may read on their machine; "
-                "ask them to run it themselves in a terminal window: uv run scripts/trust.py --kb <dir>"
-            )
-        if why := _said_by_a_person(cmd):
-            return why
-        # A gateway script in the command changes nothing here: whatever else the line does is checked as always.
-        write_op = _SHELL_WRITE_OP_RE.search(cmd) or _POWERSHELL_WRITE_RE.search(cmd)
-        has_write_op = bool(write_op)
-        has_read_op = bool(_SHELL_READ_OP_RE.search(cmd) or _POWERSHELL_READ_RE.search(cmd))
+    if why := _said_by_a_person(cmd):
+        return why
+    # A gateway script in the command changes nothing here: whatever else the line does is checked as always.
+    write_op = _SHELL_WRITE_OP_RE.search(cmd) or _POWERSHELL_WRITE_RE.search(cmd)
+    has_write_op = bool(write_op)
+    has_read_op = bool(_SHELL_READ_OP_RE.search(cmd) or _POWERSHELL_READ_RE.search(cmd))
 
-        if has_read_op:
-            for tok in _named_tokens(cmd):
-                sec = _is_secret_path(tok)
-                if sec:
-                    return sec
-        # Also block obvious secret file targets even without classic reader verb.
-        if has_read_op or has_write_op:
-            for tok in _extract_tokens(cmd):
-                if tok.startswith("-"):
-                    continue
-                if re.search(r"(?:^|/)\.env(?!\.example$)", tok, re.IGNORECASE):
-                    return f"accessing .env file is blocked: {tok}"
-            # `>.env`, `2>'.env'`, `.env;` and `(.env)` name the same file as `.env`.
-            for tok in _named_tokens(cmd):
-                for word in re.split(r"[<>;&|()]+", tok):
-                    base = _basename(word.strip("'\""))
-                    if base.lower() != ".env.example" and any(pat.search(base) for pat in _SECRET_FILE_PATTERNS):
-                        return f"accessing secret file is blocked: {base}"
+    if has_read_op:
+        for tok in _named_tokens(cmd):
+            sec = _is_secret_path(tok)
+            if sec:
+                return sec
+    # Also block obvious secret file targets even without classic reader verb.
+    if has_read_op or has_write_op:
+        for tok in _extract_tokens(cmd):
+            if tok.startswith("-"):
+                continue
+            if re.search(r"(?:^|/)\.env(?!\.example$)", tok, re.IGNORECASE):
+                return f"accessing .env file is blocked: {tok}"
+        # `>.env`, `2>'.env'`, `.env;` and `(.env)` name the same file as `.env`.
+        for tok in _named_tokens(cmd):
+            for word in re.split(r"[<>;&|()]+", tok):
+                base = _basename(word.strip("'\""))
+                if base.lower() != ".env.example" and any(pat.search(base) for pat in _SECRET_FILE_PATTERNS):
+                    return f"accessing secret file is blocked: {base}"
 
-        backslashes = _WINDOWS or tool_name == "PowerShell" or _POWERSHELL_WRITE_RE.search(cmd)
-        if write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd) or backslashes and _PROTECTED_WRITE_IN_CMD_RE.search(cmd.replace("\\", "/"))):
-            return (
-                "shell write to KB dumps, store file, or applied migrations is blocked: "
-                f"`{_word_at(cmd, write_op)}` counts as a write and `{_word_at(cmd, place)}` stands in the same command. "
-                "Nothing of this command ran, its other parts neither: send those again by themselves. "
-                "A read alone, without that write, is allowed; to change the KB use the gateway scripts"
-            )
-        return None
-
+    backslashes = _WINDOWS or tool_name == "PowerShell" or _POWERSHELL_WRITE_RE.search(cmd)
+    if write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd) or backslashes and _PROTECTED_WRITE_IN_CMD_RE.search(cmd.replace("\\", "/"))):
+        return (
+            "shell write to KB dumps, store file, or applied migrations is blocked: "
+            f"`{_word_at(cmd, write_op)}` counts as a write and `{_word_at(cmd, place)}` stands in the same command. "
+            "Nothing of this command ran, its other parts neither: send those again by themselves. "
+            "A read alone, without that write, is allowed; to change the KB use the gateway scripts"
+        )
     return None
 
 
@@ -664,9 +660,9 @@ def reads_code(text: str) -> bool:
 def _agent_starts(tool_name: str, tool_input: dict[str, Any]) -> Iterator[tuple[str, str]]:
     """(role, prompt) of every agent a tool call starts."""
     if tool_name in _SHELL_TOOLS:
-        cmd = str(tool_input.get("command") or tool_input.get("CommandLine") or tool_input.get("cmd") or "")
-        if _OPEN_SPACE_RE.search(cmd):
-            yield cmd, cmd
+        for cmd in bounds.commands(tool_input):
+            if _OPEN_SPACE_RE.search(cmd):
+                yield cmd, cmd
     elif tool_name in _AGENT_TOOLS:
         listed = tool_input.get("Subagents")
         for spec in listed if isinstance(listed, list) else [tool_input]:
