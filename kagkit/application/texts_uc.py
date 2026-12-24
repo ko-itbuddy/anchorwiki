@@ -33,7 +33,7 @@ from kagkit.domain.pieces import rule_of, without_sensitive
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, SourceContents, VersionControl, WorkspaceFS
 from kagkit.ports.rows import Look, Row, TextKeeper, Tried
 
-FILE_IN = {"doc": "doc_id"}  # kind of a source -> the part of a place that names its file
+FILE_IN = {"doc": "doc_id", "law": "file"}  # kind of a source -> the part of a place that names its file
 VERSIONS, AT_ONCE = 100, 10  # how many versions of a document are looked through, and how many of each in one question to git
 
 
