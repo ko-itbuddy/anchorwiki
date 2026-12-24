@@ -55,11 +55,6 @@ def _sample_wiki() -> tuple[dict[str, int], str]:
         (place / "notes" / "returns.md").write_text(_SAMPLE, encoding="utf-8", newline="\n")
         env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_") and name != "CLAUDE_PROJECT_DIR"}
         env |= {"KAG_CONFIG_DIR": str(place / "settings"), "KAG_CACHE_DIR": str(place / "cache"), "PYTHONUTF8": "1"}
-        own = ["-c", "user.name=verify", "-c", "user.email=verify@localhost", "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={os.devnull}"]
-        for command in (["init", "--quiet"], ["add", "notes"], ["commit", "--quiet", "-m", "sample"]):
-            done = subprocess.run(["git", "-C", str(place), *own, *command], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
-            if done.returncode:
-                return {"sample_wiki_git": done.returncode}, done.stderr.strip()
         kb = str(place / "kb")
         codes: dict[str, int] = {}
         for step, script, args in (

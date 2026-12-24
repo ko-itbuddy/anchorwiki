@@ -74,8 +74,9 @@ def _public(kb: Path) -> bool:
     return read_identity(kb).visibility == "public"
 
 
-def _how_to_declare(kb: Path) -> str:
-    return f"uv run scripts/peers.py name --visibility public --kb {quoted(str(kb))}"
+def _how_to_declare(folder: Path) -> str:
+    """This program asks and commits the answer; a kb.toml changed by hand would stop its next run."""
+    return f"a person runs this in a terminal and says yes: uv run python tests/publish_examples.py {quoted(str(folder))}"
 
 
 def _manifest(folder: Path) -> dict[str, dict[str, str]]:
@@ -134,7 +135,7 @@ def publish(folder: Path, source: Path = ROOT) -> None:
             _make_wiki(folder, wiki, source, made)
         if not _public(kb):
             if _program("peers.py", "name", "--visibility", "public", "--kb", str(kb)):
-                print(f"TODO {wiki} is not declared public; a person says so in a terminal: {_how_to_declare(kb)}")
+                print(f"TODO {wiki} is not declared public; {_how_to_declare(folder)}")
         _commit(folder, [wiki], f"docs: the wiki of {example.rstrip('/')}")
         outputs = {path: blob for path, blob in outputs.items() if not path.startswith(f"{wiki}/")}
         outputs |= {path: blob for path, blob in _tree(folder, "HEAD").items() if path.startswith(f"{wiki}/") and path != f"{wiki}/kb.toml"}
@@ -195,7 +196,7 @@ def _settings(there: dict[str, str], folder: Path, wiki: str, source: Path, made
     ours.pop("kb", None)
     found = [] if said == ours else [f"{path}: other settings"]
     if not isinstance(who, dict) or who.get("visibility") != "public":
-        found.append(f'{path}: not declared public, a person runs there: {_how_to_declare(Path(wiki))}')
+        found.append(f"{path}: not declared public; {_how_to_declare(folder)}")
     return found
 
 

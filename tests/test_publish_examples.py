@@ -104,7 +104,7 @@ class TestPublishExamples(unittest.TestCase):
         self.assertTrue([commit for commit in git(self.clone, "log", "--format=%H").splitlines() if commit in evidence])
 
     def test_a_wiki_nobody_declared_public_is_named_with_the_command(self) -> None:
-        self.assertIn("peers.py name --visibility public", self.said)
+        self.assertIn("publish_examples.py", self.said.partition("not declared public")[2])
         self.assertEqual([one for one in publisher.differences(self.clone, "HEAD", self.source) if "public" not in one], [])
         self.assertIn("public", " ".join(publisher.differences(self.clone, "HEAD", self.source)))
 
