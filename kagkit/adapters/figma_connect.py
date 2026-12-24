@@ -6,13 +6,11 @@ The component is followed to its definition as the map follows a call, by the la
 
 from __future__ import annotations
 
-import posixpath
 from dataclasses import dataclass
 
 from kagkit.adapters.call_graph.reader import SEVERAL, TsFunctionCallReader, _Read
 from kagkit.adapters.call_graph.sites import FileCode, Site
-from kagkit.adapters.lsp.workspace import _compiler_options, is_ts_config
-from kagkit.adapters.route_map import ts_calls
+from kagkit.adapters.route_map import ts_calls, ts_packages
 from kagkit.adapters.route_map.syntax import Node, grammar_version, named, parse, text
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_map import CodePlace
@@ -51,52 +49,16 @@ def _imported(root: Node) -> set[str]:
     return found
 
 
-class _Aliased(ts_calls.Project):
-    """Follows an import by the `paths` and the `baseUrl` of the nearest tsconfig, where that names it."""
-
-    def __init__(self, files: dict[str, str]) -> None:
-        super().__init__()
-        self._options = {posixpath.dirname(n): _compiler_options(files, n) for n in sorted(files) if is_ts_config(n)}  # tsconfig wins
-
-    def module_of(self, importer: str, specifier: str) -> str | None:
-        if not specifier.startswith("."):
-            folder = posixpath.dirname(importer)
-            while folder and folder not in self._options:
-                folder = posixpath.dirname(folder)
-            options = self._options.get(folder, {})
-            fitting = [a for a in options.get("paths", {}) if _stands_for(a, specifier) is not None]
-            if fitting:
-                alias = max(fitting, key=lambda a: ("*" not in a, len(a.partition("*")[0])))
-                targets, inner = options["paths"][alias], _stands_for(alias, specifier) or ""
-                tried = [posixpath.join(options["pathsFrom"], t.replace("*", inner, 1)) for t in targets if isinstance(t, str)]
-                return next((found for t in tried if (found := self._file(t))), None)
-            if "baseUrl" in options and (found := self._file(posixpath.join(options["baseUrl"], specifier))):
-                return found
-        return super().module_of(importer, specifier)
-
-    def _file(self, path: str) -> str | None:
-        return super().module_of("", "./" + posixpath.normpath(path))
-
-
-def _stands_for(alias: str, specifier: str) -> str | None:
-    """What the `*` of an alias stands for in this import; None when the alias does not fit."""
-    head, star, tail = alias.partition("*")
-    if not star:
-        return "" if alias == specifier else None
-    fits = len(specifier) >= len(head) + len(tail) and specifier.startswith(head) and specifier.endswith(tail)
-    return specifier[len(head):len(specifier) - len(tail)] if fits else None
-
-
 class FigmaConnectReader(TsFunctionCallReader):
     name = "figma-code-connect"
-    version = f"1+{grammar_version('tree-sitter-typescript')}"
+    version = f"2+{grammar_version('tree-sitter-typescript')}"
     asks_implementations = False
 
     def language(self, rel_path: str) -> str | None:
         return "typescript-config" if ts_calls._CONFIG.search(rel_path) else super().language(rel_path)
 
     def _project(self, read: _Read, files: dict[str, str]) -> ts_calls.Project:
-        project = _Aliased(files)
+        project = ts_packages.Linked(files)
         for name, module in super()._project(read, files).modules.items():
             project.modules[name] = module
         return project
