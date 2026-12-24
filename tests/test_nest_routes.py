@@ -205,7 +205,7 @@ class TestNestInTheKb(KbCase):
             "src/orders.module.ts": MODULE, "src/app.module.ts": APP, "src/main.ts": MAIN % "",
         })
         self.map()
-        self.bind()
+        self.bind(at="src/main.ts:1")
         self.map()
         handlers = {(src, dst.rpartition("::")[2]) for src, dst in self.edges("routes")}
         self.assertLessEqual({("route.api/GET /v1/orders", "OrdersController.findAll"),

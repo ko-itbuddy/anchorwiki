@@ -164,7 +164,7 @@ class TestExpressInTheKb(KbCase):
                              "router.get('/', findAll);\nrouter.get('/:id', findOne);\nrouter.get(made(), findOne);\nmodule.exports = router;\n",
         })
         self.map()
-        self.bind()
+        self.bind(at="src/app.js:1")
         self.map()
         handlers = {(src, dst.rpartition("::")[2]) for src, dst in self.edges("routes")}
         self.assertLessEqual({("route.api/GET /v1/orders", "findAll"), ("route.api/GET /v1/orders/{}", "findOne")}, handlers)

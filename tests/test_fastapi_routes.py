@@ -182,7 +182,7 @@ class TestFastApiInTheKb(KbCase):
                             'app.include_router(router, prefix="/orders")\n',
         })
         self.map()
-        self.bind()
+        self.bind(at="shop/main.py:1")
         self.map()
         handlers = {(src, dst.rpartition("::")[2]) for src, dst in self.edges("routes")}
         self.assertLessEqual({("route.api/GET /v1/orders", "find_all"), ("route.api/GET /v1/orders/{}", "find_one")}, handlers)
