@@ -8,10 +8,12 @@ import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from kagkit.adapters.call_graph.comments import comment_of
 from kagkit.adapters.route_map.react import ReactNames, react_names, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import SymbolFact
+from kagkit.domain.definition_text import described, joined
 
 ANONYMOUS = "<anonymous>"
 
@@ -110,7 +112,7 @@ def _definition(node: Node, around: _Around) -> tuple[Definition, _Around] | Non
     first, last = lines(node)
     body = child(node, "body")
     header = max(first, body.start_point.row + 1) if body is not None else first
-    symbol = SymbolFact("class" if kind in _TYPES else "function", inner.caller, first, last, signature_end=header)
+    symbol = SymbolFact("class" if kind in _TYPES else "function", inner.caller, first, last, comment_of(node), header)
     return Definition(symbol, *name.start_point, abstract), inner
 
 
@@ -130,7 +132,7 @@ def _wrapped(node: Node, around: _Around, react: ReactNames) -> tuple[Definition
         return None
     inner = around.inside(text(name))
     first, last = lines(inside if is_default else node)
-    symbol = SymbolFact("function", inner.caller, first, last,
+    symbol = SymbolFact("function", inner.caller, first, last, comment_of(node),
                         signature_end=max(first, child(inside, "body").start_point.row + 1))
     # A server ends at the statement of a default export, and at the name inside for a call from within.
     places = [("", inside), *([("", node)] if is_default else [])]
@@ -161,7 +163,7 @@ def _assigned(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
     first, last = lines(node)
     inside = child(value, "body")
     header = max(first, inside.start_point.row + 1) if inside is not None else first
-    return Definition(SymbolFact("function", inner.caller, first, last, signature_end=header), *name.start_point), inner
+    return Definition(SymbolFact("function", inner.caller, first, last, comment_of(node), header), *name.start_point), inner
 
 
 def _called(node: Node) -> tuple[Node, str] | None:
@@ -297,7 +299,7 @@ def python_code(source: str) -> FileCode:
             head = rows[node.lineno - 1].encode("utf-8")
             column = head.index(node.name.encode("utf-8"), head.index(word.encode(), node.col_offset) + len(word))
             symbol = SymbolFact("class" if is_class else "function", around.caller, node.lineno,
-                                node.end_lineno or node.lineno,
+                                node.end_lineno or node.lineno, joined([described(ast.get_docstring(node) or "")]),
                                 signature_end=max(node.lineno, node.body[0].lineno - 1))
             code.definitions.append(Definition(symbol, node.lineno - 1, column))
             parts = node.body

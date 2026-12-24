@@ -273,7 +273,8 @@ class _Translator:
         places: dict[tuple[str, str], CodePlace] = {}
         for item in facts:
             for s in item.symbols:  # a name defined twice (overloads) is one place: the first
-                places.setdefault((item.path, s.qualname), CodePlace(name, item.path, s.qualname, s.line, s.line_end, s.kind))
+                places.setdefault((item.path, s.qualname), CodePlace(
+                    name, item.path, s.qualname, s.line, s.line_end, s.kind, s.doc))
 
         named: dict[str, list[CodePlace]] = {}
         for (_, qualname), place in sorted(places.items()):

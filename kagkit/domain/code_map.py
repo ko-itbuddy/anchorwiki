@@ -23,6 +23,7 @@ class CodePlace:
     line: int
     line_end: int
     kind: str = "function"  # function | class; a place without a name is a module
+    comment: str = field(default="", compare=False)  # what the comment above it says
 
     @property
     def node_id(self) -> str:

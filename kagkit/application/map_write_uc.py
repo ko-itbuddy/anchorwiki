@@ -15,13 +15,14 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import new_table
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex
+from kagkit.domain.definition_text import MOST_ALIKE, comment_behind, plain_summary, with_comment
 from kagkit.domain.grouping import is_calculated, stored_rows
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
-from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
+from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.renamed import find_renames, take_along
-from kagkit.domain.row_hash import confirmed_problems, format_row_key, parse_row_key, row_key_for_row
+from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -48,6 +49,8 @@ class MapOutcome:
     lowered: tuple[str, ...] = ()  # kept because reviewed or used by other rows, now `heuristic`
     contradicted: tuple[str, ...] = ()  # hand-written relations the tools now disagree with
     renamed: Mapping[str, str] = field(default_factory=dict)  # id of a definition -> the longer name it now has
+    without_comment: tuple[str, ...] = ()  # reviewed as they stand: the comment in the code is not added to them
+    reworded: tuple[str, ...] = ()  # reviewed with a comment that says something else by now: they need a new review
     refused: tuple[Refusal, ...] = ()
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
 
@@ -65,9 +68,20 @@ class _Drawn:
     calls: dict[tuple[str, str, str, str], set[str]] = field(default_factory=dict)
 
 
+def _comments(found: CodeMap) -> dict[str, str]:
+    """Id of a definition -> its comment, unless many definitions of the source have the same one."""
+    alike = Counter((p.source, p.comment) for places in found.defined.values() for p in places)
+    return {
+        p.node_id: p.comment for places in found.defined.values() for p in places
+        if p.comment and alike[p.source, p.comment] <= MOST_ALIKE
+    }
+
+
 class _Drawer:
-    def __init__(self, sources: dict[str, Source], commits: dict[str, str], adapter: EvidenceAdapter, pack: Pack) -> None:
+    def __init__(self, sources: dict[str, Source], commits: dict[str, str], adapter: EvidenceAdapter, pack: Pack,
+                 comments: Mapping[str, str]) -> None:
         self.sources, self.commits, self.adapter, self.pack = sources, commits, adapter, pack
+        self.comments = comments  # id of a definition -> what the comment above it says
         self.drawn = _Drawn()
 
     def _evidence(self, source: str, path: str, line: int, line_end: int, symbol: str) -> dict[str, Any]:
@@ -103,7 +117,10 @@ class _Drawer:
         evidence = self._evidence(at.source, at.path, at.line, at.line_end, at.qualname)
         attrs = {"path": at.path, **({"symbol": at.qualname} if at.qualname else {})}
         label = at.qualname or at.path.rsplit("/", 1)[-1]
-        summary = f"{kind} {at.qualname} in {at.path}" if at.qualname else f"Module {at.path}"
+        if at.qualname:
+            summary = with_comment(plain_summary(kind, at.qualname, at.path), self.comments.get(at.node_id, ""))
+        else:
+            summary = f"Module {at.path}"
         return self._node(new_id(kind, at.source, at.path, at.qualname), kind, label, summary, attrs, evidence, exact)
 
     def route(self, route: MapRoute) -> None:
@@ -218,9 +235,10 @@ class _Merge:
 
     def __init__(
         self, rows: Rows, drawn: _Drawn, sources: dict[str, Source], indexes: tuple[SourceIndex, ...], adapter: EvidenceAdapter,
-        choices: Mapping[str, set[str]], pack: Pack,
+        choices: Mapping[str, set[str]], pack: Pack, defined: Collection[tuple[str, str]],
     ) -> None:
         self.pack = pack
+        self.defined = defined  # the files whose definitions, and so their comments, were read this time
         self.choices = choices  # gap id of an uncertain call -> its candidates
         self.unread = {i.source: i.unread for i in indexes}
         self.called = {i.source: i.called for i in indexes}
@@ -234,6 +252,11 @@ class _Merge:
         self.deleted: list[str] = []
         self.lowered: list[str] = []
         self.contradicted: list[str] = []
+        self.without_comment: list[str] = []
+        self.reworded: list[str] = []
+        self.judged: dict[str, set[str]] = {}
+        for review in rows.table("review"):
+            self.judged.setdefault(str(review["row_key"]), set()).add(str(review["row_sha256"]))
 
     def _current(self, key: str) -> bool:
         for item in self.evidence.get(key, []):
@@ -267,12 +290,50 @@ class _Merge:
             self.changes.append(Change("upsert", table, {**row, "confidence": "heuristic"}))
             self.lowered.append(key)
 
+    def _judged_as_it_stands(self, key: str) -> bool:
+        return compute_row_sha256(*self.stored[key], self.evidence.get(key, [])) in self.judged.get(key, ())
+
+    def _summary(self, key: str, row: dict[str, Any]) -> str:
+        """The summary that a definition gets: a review of the row holds for its words, so they change only with the code."""
+        old, attrs = self.stored[key][1], attrs_of(row)
+        plain = plain_summary(row["type"], attrs["symbol"], attrs["path"])
+        was, now = comment_behind(plain, str(old["summary"] or "")), comment_behind(plain, row["summary"])
+        if was is None or was == now:
+            return row["summary"]
+        if (source_of(str(old["id"])), attrs["path"]) not in self.defined:
+            return str(old["summary"])
+        if self._judged_as_it_stands(key) and self._current(key):
+            if not was:
+                self.without_comment.append(key)
+                return plain
+            self.reworded.append(key)
+        return row["summary"]
+
+    def _by_others(self, key: str) -> bool:
+        """A definition with a summary in the words of a person or an AI."""
+        table, old = self.stored[key]
+        if table != "node" or old["origin"] == "extract" or not old["summary"]:
+            return False
+        attrs = attrs_of(old)
+        if not {"symbol", "path"} <= attrs.keys():
+            return False
+        return comment_behind(plain_summary(old["type"], attrs["symbol"], attrs["path"]), str(old["summary"])) is None
+
     def draw(self) -> set[str]:
         """Write everything drawn except gaps; return the keys of hand rows a tool now writes."""
         taken: set[str] = set()
         for key, (table, row, evidence) in self.drawn.rows.items():
-            if row.get("type") == GAP or (key in self.stored and self._keeps(key)):
+            if row.get("type") == GAP:
                 continue
+            if key in self.stored:
+                if table == "node" and "symbol" in attrs_of(row):
+                    row = {**row, "summary": self._summary(key, row)}
+                if key not in self.reworded and self._keeps(key):
+                    continue
+                if self._by_others(key):  # their words stay, and need a review again
+                    self._write(key, table, {**self.stored[key][1], "confidence": "heuristic"}, evidence)
+                    self.lowered.append(key)
+                    continue
             if key in self.stored and self.stored[key][1]["origin"] != "extract":
                 taken.add(key)
             self._write(key, table, row, evidence)
@@ -506,7 +567,7 @@ def write_map(
         cited.setdefault(source, set()).add(path)
     for source in commits:
         vcs.prefetch(sources[source], commits[source], sorted(cited.get(source, ())))
-    drawer = _Drawer(sources, commits, adapter, pack)
+    drawer = _Drawer(sources, commits, adapter, pack, _comments(found))
     try:
         for route in found.routes:
             drawer.route(route)
@@ -544,7 +605,7 @@ def write_map(
     except (_MapError, RuntimeError, OSError) as exc:
         return MapOutcome(ok=False, errors=(str(exc),))
 
-    merge = _Merge(rows, drawer.drawn, sources, found.indexes, adapter, choices, pack)
+    merge = _Merge(rows, drawer.drawn, sources, found.indexes, adapter, choices, pack, found.defined.keys())
     merge.clear(merge.settle_gaps(merge.draw()))
     merge.changes += [Change("upsert", "node", row) for row in indexes]
     updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)
@@ -560,6 +621,8 @@ def write_map(
         deleted=tuple(merge.deleted),
         lowered=tuple(merge.lowered),
         contradicted=tuple(merge.contradicted),
+        without_comment=tuple(merge.without_comment),
+        reworded=tuple(merge.reworded),
         renamed={old: new for old, new in renames.nodes.items() if not old.startswith(f"{GAP}.")},
         refused=refused,
         open_calls=open_calls,

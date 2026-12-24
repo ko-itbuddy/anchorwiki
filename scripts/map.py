@@ -380,6 +380,11 @@ def draw_into_kb(
         f" refused={len(written.refused)}"
         f"{f' renamed={len(written.renamed)}' if written.renamed else ''}"
     )
+    if written.without_comment:
+        print(f"  {len(written.without_comment)} reviewed definitions keep the words that were reviewed; the comment in the code is added"
+              " when their code changes")
+    for key in written.reworded:
+        print(one_line(f"  the comment in the code has changed, review it again: {key}"))
     for old, new in sorted(written.renamed.items()):
         print(one_line(f"  renamed {old} -> {new}"))
     if other and dry_run:

@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from kagkit.domain.code_map import CodePlace
+from kagkit.domain.definition_text import comment_behind, plain_summary, with_comment
 from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import evidence_by_key, new_id, place_of
 from kagkit.domain.removal import Row, moved_row
@@ -155,5 +156,6 @@ def _with_new_words(old: Row, row: Row) -> Row:
     attrs = attrs_of(row)
     if attrs.get("symbol") == was:
         attrs["symbol"] = now[3]
-    summary = f"{row['type']} {now[3]} in {now[2]}" if row["summary"] == f"{row['type']} {was} in {now[2]}" else row["summary"]
+    comment = comment_behind(plain_summary(row["type"], was, now[2]), str(row["summary"]))
+    summary = row["summary"] if comment is None else with_comment(plain_summary(row["type"], now[3], now[2]), comment)
     return dict(row, label=now[3] if row["label"] == was else row["label"], summary=summary, attrs_json=canonical_json(attrs))

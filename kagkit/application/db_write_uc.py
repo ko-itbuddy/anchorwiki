@@ -311,8 +311,10 @@ class _Merge:
             key = f"node:{node_id}"
             old = self.stored.get(key)
             tool_row = old is not None and old[1]["origin"] == "extract" and old[1]["confidence"] == TOOL_CHECKED
-            if old is None or (tool_row and not self._current(key)):
+            if old is None:
                 self._write(key, table, row, evidence)
+            elif tool_row and not self._current(key):  # only the map reads the comment above a function
+                self._write(key, table, {**row, "summary": old[1]["summary"]}, evidence)
 
     def _in_scope(self, key: str, uses: bool) -> bool:
         """All of its files were read this time; for the use of a table, also the file of the function
