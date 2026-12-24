@@ -116,15 +116,17 @@ def hand_write_problem(
 ) -> str:
     """Why this hand-written row is refused; "" when it may be written."""
     writer = writer_of(pack, table, row)
+    name = row["rel"] if table == "edge" else row["type"]
+    current = rows.get(table, (row["src"], row["rel"], row["dst"]) if table == "edge" else (row["id"],))
+    by_tool = current is not None and current["origin"] == "extract"
+    if row["origin"] == "extract" and writer != "tool-only":
+        return f"origin 'extract' on {name!r} is for tools; use 'agent' or 'owner'" + (
+            ". The row is then no longer the tool's: a later map run neither changes nor deletes it" if by_tool and not writer else "")
     if not writer:
         return "--gap is only for relations and node types that tools write" if gap_id else ""
-    name = row["rel"] if table == "edge" else row["type"]
     if writer == "tool-only":
         return f"{name!r} rows are written by tools only"
-    if row["origin"] == "extract":
-        return f"origin 'extract' on {name!r} is for tools; use 'agent' or 'owner'"
-    current = rows.get(table, (row["src"], row["rel"], row["dst"]) if table == "edge" else (row["id"],))
-    if current is not None and current["origin"] == "extract":
+    if by_tool:
         return f"{row_key_for_row(table, row)} is already written by a tool"
     if table == "node" and row["type"] == "binding" and (problem := _binding_problem(rows, row)):
         return problem
