@@ -8,9 +8,9 @@ around such a value; tests/test_printed_commands.py looks for it.
 from __future__ import annotations
 
 import re
+from shlex import quote
 
 _BARE = re.compile(r"[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*")
-_BARE_POSIX = re.compile(r"[\w@%+=:,./-]+", re.ASCII)
 WITHHELD = "<holds a key, not shown>"  # in quotes no shell takes it for a file, and no row, source or KB has this name
 on_windows = False  # this layer does not ask the system: kagkit/adapters/vcs/ sets it when it is loaded
 
@@ -23,8 +23,7 @@ def quoted(text: str, windows: bool | None = None) -> str:
     if holds_value(text):
         text = WITHHELD
     if not (on_windows if windows is None else windows):
-        # as shlex.quote does it, which this layer does not import; the test compares the two
-        return text if _BARE_POSIX.fullmatch(text) else "'" + text.replace("'", "'\"'\"'") + "'"
+        return quote(text)
     if _BARE.fullmatch(text):
         return text
     # PowerShell runs `$(...)` inside double quotes, and takes curly quotes for straight ones.
