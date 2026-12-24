@@ -13,6 +13,7 @@
 - **내 계정으로 확인하는 명령:** `connect.py figma|confluence|jira check`가 원본과 저장한 글을 비교해 빠진 개수만 알려 줍니다([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
 - **업데이트한 뒤에:** 이미 가져온 Figma 화면, Confluence 페이지, Jira 티켓은 `connect.py … sync`를 다시 해야 빠진 글이 채워집니다. 다시 가져올 것은 `connect.py … status`가 `stale`로 알려 줍니다. 글이 달라져서 그 글을 근거로 적은 사실이 「바뀜」으로 나올 수 있습니다.
 - **Confluence Cloud의 새 호출:** Atlassian이 없애겠다고 알린 옛 호출 대신 새 호출(`/wiki/api/v2`)로 읽습니다. Data Center는 전과 같이 읽습니다([#153](https://github.com/ko-itbuddy/anchorwiki/issues/153)).
+- **읽기 전용 토큰:** Jira와 Confluence Cloud를 범위(scope)를 정한 토큰으로도 읽습니다. 읽기 권한만 넣은 토큰을 쓰세요. 필요한 권한은 [작성 규격](docs/conventions.md)에 있습니다([#158](https://github.com/ko-itbuddy/anchorwiki/issues/158)).
 
 ### 0.4.3 in English
 
@@ -25,6 +26,7 @@
 - **A command to check with your own account:** `connect.py figma|confluence|jira check` compares the original with what is stored and shows only how much is missing ([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
 - **After the update:** run `connect.py … sync` again for screens, pages and tickets you already have: only then the missing text is filled in. `connect.py … status` calls them `stale`. Facts that quote a changed text may be shown as changed.
 - **New calls for Confluence Cloud:** pages are read with `/wiki/api/v2` instead of the calls Atlassian is going to remove. Data Center is read as before ([#153](https://github.com/ko-itbuddy/anchorwiki/issues/153)).
+- **Read-only tokens:** Jira and Confluence Cloud can be read with a token that has scopes. Use one that may only read; [the conventions page](docs/conventions.md) names the scopes ([#158](https://github.com/ko-itbuddy/anchorwiki/issues/158)).
 
 ## 0.4.2
 
