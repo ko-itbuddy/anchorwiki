@@ -30,7 +30,7 @@ A new issue never goes into a task that somebody has begun. It waits for the nex
 
 ## Take a task
 
-1. Has its version begun: is there a `release/X.Y.Z` on GitHub and a pinned issue that names who leads? If not, only the owner can start it. Is nobody assigned, to the task or to one of its sub-issues? Does no task in 하는 중 or 확인 중 change the same files? Read its "겹치는 작업" and those tasks as they are today. Otherwise stop and talk there first: the one that began first merges first, unless both write something else.
+1. Has its version begun: is there a `release/X.Y.Z` on GitHub and a pinned issue that names who leads? If not, only the owner can start it. Is nobody assigned, to the task or to one of its sub-issues? An assignee in 할 일 has it planned: ask there in a comment, do not begin. Does no task in 하는 중 or 확인 중 change the same files? Read its "겹치는 작업" and those tasks as they are today. Otherwise stop and talk there first: the one that began first merges first, unless both write something else.
 2. After the user's yes do all three at once, before the first change:
    - `gh issue edit NUMBER --add-assignee @me`
    - `gh project item-edit 7 --owner ko-itbuddy --url ISSUE-URL --field Status --value "하는 중"`
