@@ -68,6 +68,7 @@ from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa:
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.base_uc import offered_prefixes  # noqa: E402
@@ -94,6 +95,8 @@ from scripts._wiring import (  # noqa: E402
     report_refused,
 )
 from scripts.ddl import draw_tables_into_kb  # noqa: E402
+
+_NAMED = 10  # files that could not be parsed, in one run
 
 
 def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
@@ -358,15 +361,19 @@ def draw_into_kb(
         print(one_line(f"FAIL map {error}"), file=sys.stderr)
     if not written.ok:
         return 1
-    not_read = sum(u.reason.startswith("parse_error") for u in done.found.unread)
+    not_read = [u for u in done.found.unread if u.reason.startswith("parse_error")]
     print(
         f"{'ok' if not done.failed else 'FAIL'} map{' (dry run, nothing written)' if dry_run else ''}"
         f" calls={done.calls} routes={written.routes} links={written.links} open_gaps={written.gaps}"
         f" function_calls={written.calls} overrides={written.overrides}"
-        f" uncalled_routes={len(done.found.uncalled)} files_failed_to_parse={not_read}"
+        f" uncalled_routes={len(done.found.uncalled)} files_failed_to_parse={len(not_read)}"
         f" deleted={len(written.deleted)} lowered={len(written.lowered)} contradicted={len(written.contradicted)}"
         f" refused={len(written.refused)}"
     )
+    for item in not_read[:_NAMED]:
+        print(one_line(f"  not read {item.repo}:{item.file}: {item.reason.removeprefix('parse_error: ')}"))
+    if len(not_read) > _NAMED:
+        print(f"  not read: {len(not_read) - _NAMED} more")
     for label, items in (("lowered", written.lowered), ("contradicted", written.contradicted)):
         for item in items:
             print(one_line(f"  {label} {item}"))
@@ -383,6 +390,7 @@ def draw_into_kb(
 
 
 @closes_snapshots("map")
+@telling_slow_files("map")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Map client HTTP calls to server routes.")
     add_kb_option(parser, preview=True, what="KB folder, or a name on your list; without it the map is only printed")

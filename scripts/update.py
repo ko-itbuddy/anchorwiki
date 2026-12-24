@@ -54,6 +54,7 @@ stop_if_too_old("update")  # before an import that such a Python cannot do
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
@@ -468,6 +469,7 @@ def _with_parsers(argv: list[str]) -> int:
 
 
 @closes_snapshots("update")
+@telling_slow_files("update")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_kb_option(parser)

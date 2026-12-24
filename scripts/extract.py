@@ -14,6 +14,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("extract")  # before an import that such a Python cannot do
 
+from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
@@ -30,6 +31,7 @@ from scripts._wiring import (  # noqa: E402
 
 
 @closes_snapshots("extract")
+@telling_slow_files("extract")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Extract heuristic nodes/edges/evidence using pack rules.")
     parser.add_argument("--source", default=None, help="Limit extraction to one source name")

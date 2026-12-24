@@ -17,6 +17,7 @@ from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import typeorm_table
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
 
 _CODE = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
@@ -112,7 +113,7 @@ class _Reader:
         self.project = Project()
         self.schema = PrismaSchema()
         databases = 0
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             if name.endswith(".prisma"):
                 databases += self.schema.add(name, source)
                 use.files += 1

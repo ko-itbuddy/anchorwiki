@@ -26,6 +26,7 @@ from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.syntax import ParseFailed, grammar_version, parse
 from kagkit.domain.code_facts import FileFacts, RefFact
+from kagkit.domain.now_reading import one_by_one
 from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
 
 # A bundle or a minified library: its calls are not the source's own.
@@ -187,7 +188,7 @@ class _Reader:
 
     def _parse(self, files: dict[str, str]) -> _Read:
         read = _Read()
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             if self.language(name) in (None, "typescript-config"):
                 continue
             if _GENERATED.search(source):
@@ -367,6 +368,7 @@ class _Given:
 
 
 class _Named:
+    name = ""
     settings: dict[str, object] = {}
 
 
@@ -402,7 +404,7 @@ class AngularTemplateReader(_Reader):
         """Definitions of the scripts, but the calls of the templates only."""
         read = _Read()
         self._of: dict[str, list[Component]] = {}
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             if self.language(name) != "typescript" or _GENERATED.search(source):
                 continue
             try:
@@ -418,7 +420,7 @@ class AngularTemplateReader(_Reader):
                     self._of.setdefault(name, []).append(item)
                     code.sites += template_sites(item.template, source, item.start, item.name)
             read.add(name, code)
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             if name in self._of and name.endswith(".html") and not _GENERATED.search(source):
                 read.add(name, FileCode(sites=template_sites(source, source, 0, "")))
         return read

@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -16,6 +17,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.folders import keep_dumps_in_git  # noqa: E402
+from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.domain import model, redaction  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows  # noqa: E402
@@ -23,7 +25,8 @@ from scripts._wiring import make_codec  # noqa: E402
 
 
 def _make_codecs() -> list[object]:
-    return [make_codec(name) for name in DUMP_FORMATS]
+    clock = FixedClock(datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc))  # two writes may fall into two seconds
+    return [make_codec(name, clock=clock) for name in DUMP_FORMATS]
 
 
 class TestCodecContract(unittest.TestCase):
