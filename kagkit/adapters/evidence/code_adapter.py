@@ -13,6 +13,7 @@ from kagkit.adapters.call_graph.plain_code import without_comments
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.call_graph.definitions import definitions_in, has_definitions
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.domain.qualified_name import without_types
 from kagkit.domain.chunking import chunk_code_symbols
 from kagkit.domain.cache_policy import (
     DEFAULT_CODE_ALLOW_EXTENSIONS,
@@ -207,7 +208,7 @@ class CodeEvidenceAdapter:
         line_end = int(loc.data.get("line_end", line))
         expected_sha = str(anc.data.get("sha256", ""))
         commit = str(anc.data.get("commit", ""))
-        symbol = loc.data.get("symbol")
+        symbol = without_types(str(loc.data.get("symbol") or ""))  # the text of a file is searched for names
         try:
             tip = self.vcs.head(src)
             if not self.vcs.exists(src, tip, rel_path):

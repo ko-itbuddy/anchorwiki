@@ -25,6 +25,7 @@ from kagkit.domain.proof import (
     plain_path,
     times_named,
 )
+from kagkit.domain.qualified_name import inside_file
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import checked_by_person, format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of, fills_no_gap, gap_of_call
@@ -134,7 +135,7 @@ def kept_call_problem(
     """
     caller, target = str(row["src"]), str(row["dst"])
     source, _, path = caller.partition(".")[2].partition("/")
-    path, _, inside = path.partition("::")
+    path, inside = inside_file(path)
     own = code.read(proofs.get(f"node:{caller}", []), "code") if inside else []
     words, itself = called_as(target), called_as(caller)
     heads = [(lines.source, lines.path, lines.first + n) for lines, text in code.read(proofs.get(f"node:{target}", []), "code")
@@ -177,4 +178,4 @@ def call_problem(
     statement, defined = code.read([at]), code.read([target])
     if not statement or not defined:
         return ""  # stale: reported as such
-    return missing_receiver(name, statement[0][1], statement[0][0], defined[0][0], dst.partition("::")[2], code.read(evidence, "code"))
+    return missing_receiver(name, statement[0][1], statement[0][0], defined[0][0], inside_file(dst)[1], code.read(evidence, "code"))

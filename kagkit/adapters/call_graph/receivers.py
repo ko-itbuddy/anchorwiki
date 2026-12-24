@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from kagkit.adapters.call_graph.sites import FileCode, Site
 from kagkit.adapters.route_map.syntax import Node, text, walk
 from kagkit.adapters.route_map.syntax import field as child
+from kagkit.domain.qualified_name import last, without_types
 
 Target = tuple[str, str]  # file, qualified name
 DEPTH = 12
@@ -63,7 +64,7 @@ class Classes:
     by_name: dict[str, list[ClassInfo]] = field(default_factory=dict)
 
     def add(self, info: ClassInfo) -> None:
-        self.by_name.setdefault(info.qualname.rpartition(".")[2], []).append(info)
+        self.by_name.setdefault(last(info.qualname), []).append(info)
 
     def family(self, names: Iterable[str]) -> list[ClassInfo]:
         """The classes of these names and everything above them that the source has."""
@@ -88,7 +89,7 @@ class Classes:
                 for info in infos:
                     if info not in found and wanted & set(info.supers):
                         found.append(info)
-                        wanted.add(info.qualname.rpartition(".")[2])
+                        wanted.add(last(info.qualname))
                         more = True
         return found
 
@@ -101,7 +102,7 @@ class Receivers:
         self._trees: dict[str, object] = {}
         self._classes: Classes | None = None
         self.members: dict[Target, bool] = {
-            (file, d.symbol.qualname): True for file, code in codes.items() for d in code.definitions
+            (file, without_types(d.symbol.qualname)): True for file, code in codes.items() for d in code.definitions
         }
 
     def tree(self, file: str) -> object:
@@ -125,7 +126,7 @@ class Receivers:
         if found.names:
             return self._members(found.names, site.name)
         # A value of a library's type can be an object of a class here that extends it.
-        heirs = [c.qualname.rpartition(".")[2] for c in self.classes.below([found.outer])] if found.outer else []
+        heirs = [last(c.qualname) for c in self.classes.below([found.outer])] if found.outer else []
         among = self._members(heirs, site.name)
         return among if among.among else EXTERNAL
 

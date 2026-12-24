@@ -29,6 +29,7 @@ from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version,
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
 from kagkit.domain.now_reading import one_by_one
+from kagkit.domain.qualified_name import around, last, without_types
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 
 # A bundle or a minified library: its calls are not the source's own.
@@ -66,14 +67,14 @@ class _Read:
         self.places: dict[tuple[str, int, int], Definition] = {}
         self.names: set[str] = set()
         self.others: dict[tuple[str, int, int], tuple[str, int, int]] = {}  # place -> the place that is meant
-        self.members: dict[Target, Definition] = {}
+        self.members: dict[Target, list[Definition]] = {}  # (file, name without types) -> the definitions
 
     def add(self, file: str, code: FileCode) -> None:
         self.codes[file] = code
         for item in code.definitions:
             self.places[(file, item.row, item.column)] = item
-            self.names.add(item.symbol.qualname.rpartition(".")[2])
-            self.members.setdefault((file, item.symbol.qualname), item)
+            self.names.add(last(item.symbol.qualname))
+            self.members.setdefault((file, without_types(item.symbol.qualname)), []).append(item)
         for other in code.others:
             self.others[(file, other.row, other.column)] = (file, other.real_row, other.real_column)
             if other.name:
@@ -81,8 +82,22 @@ class _Read:
 
     def own_member(self, file: str, site: Site) -> Target | None:
         """`site` as a member that the class around it defines itself."""
-        found = self.members.get((file, f"{site.owner}.{site.name}")) if site.owner else None
-        return (file, found.symbol.qualname) if found is not None and found.symbol.kind == "function" else None
+        if not site.owner:
+            return None
+        name = without_types(f"{site.owner}.{site.name}")
+        found = self.members.get((file, name), [])
+        here = {d.symbol.qualname for d in found if around(d.symbol.qualname) == site.owner}
+        if not found or found[0].symbol.kind != "function":
+            return None
+        return file, here.pop() if len(here) == 1 else name
+
+    def meant(self, target: Target) -> list[Target]:
+        """The definitions of a name: itself when it is one, else all that are the same without types."""
+        file, name = target
+        found = {d.symbol.qualname for d in self.members.get((file, without_types(name)), ())}
+        if name in found or not found:
+            return [target]
+        return sorted((file, one) for one in found if without_types(one) == name) or [target]
 
 
 def _declared(
@@ -127,6 +142,14 @@ def _call(site: Site, target: Target | None, reason: str = "", among: Iterable[T
         () if target else tuple(sorted(among)))
 
 
+def _by_definitions(read: _Read, site: Site, found: RefFact) -> RefFact:
+    """A text reader says `Class.of`: the one definition of that name, or all of them to choose from."""
+    if found.target is None:
+        return _call(site, None, found.reason, {one for t in found.among for one in read.meant(t)})
+    ends = read.meant(found.target)
+    return _call(site, ends[0]) if len(ends) == 1 else _call(site, None, SEVERAL, ends)
+
+
 def _resolve(
     read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
     real: dict[str, str], fallback: Fallback, receivers: Receivers | None, components: Components | None,
@@ -139,6 +162,8 @@ def _resolve(
     if judge is not None and not isinstance(found, Outside) and found.target is None and found.reason == NOT_HERE:
         reason = judge(file, site, NOT_HERE)  # no such name is defined here, yet the tag may hold a value of ours
         found = found if reason == NOT_HERE else replace(found, reason=reason)
+    if not isinstance(found, Outside):
+        found = _by_definitions(read, site, found)
     if isinstance(found, Outside) or not site.unsure:
         return found
     return _call(site, None, site.unsure, (found.target,) if found.target else found.among)
@@ -167,7 +192,7 @@ def _look_up(
                 else:
                     return _call(site, None, NOT_A_FUNCTION if len(places) == 1 else SEVERAL)
             if site.form == "new" and len(found) == 2:  # the class and its own constructor
-                found = {t for t in found if (t[0], t[1].rpartition(".")[0]) in found} or found
+                found = {t for t in found if (t[0], around(t[1])) in found} or found
             if not unknown:
                 return _call(site, next(iter(found)) if len(found) == 1 else None, SEVERAL, found)
     target = fallback(file, site)
@@ -293,7 +318,7 @@ class _Reader:
 
 class JavaCallReader(_Reader):
     name = "java-calls"
-    version = f"3+{grammar_version('tree-sitter-java')}"
+    version = f"4+{grammar_version('tree-sitter-java')}"
     server = "java"
     asks_implementations = True
 
@@ -455,7 +480,7 @@ class PythonCallReader(_Reader):
             key = file, site.caller, site.line, site.line_end
             found, names = certain.get(key, set()), beside[key]
             if len(names) > 1:
-                found = {t for t in found if t[1].rpartition(".")[2] == site.name}
+                found = {t for t in found if last(t[1]) == site.name}
             return next(iter(found)) if len(found) == 1 and names.count(site.name) == 1 else None
 
         return answer
@@ -544,7 +569,7 @@ class AngularTemplateReader(_Reader):
                 return None
             target = owners[0].file, f"{owners[0].name}.{site.name}"
             found = read.members.get(target)
-            return target if found is not None and found.symbol.kind == "function" else None
+            return target if found and found[0].symbol.kind == "function" else None
 
         return answer
 

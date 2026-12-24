@@ -146,7 +146,7 @@ class Failing:
 class TestParsingOnly(unittest.TestCase):
     def test_only_what_the_text_itself_makes_certain(self) -> None:
         self.assertEqual(calls(JavaCallReader().read("s", JAVA)), {
-            ("src/p/Service.java", 7): ("src/p/Service.java", "Service.check")})
+            ("src/p/Service.java", 7): ("src/p/Service.java", "Service.check()")})
         self.assertEqual(calls(PhpCallReader().read("s", PHP)), {
             ("app/Http/Controllers/Kites.php", 6): ("app/Http/Controllers/Kites.php", "Kites.own")})
         self.assertEqual(calls(TsFunctionCallReader().read("s", TS)), {("app.ts", 12): ("app.ts", "App.stop")})
@@ -230,12 +230,12 @@ class TestJavaCalls(RealServers):
         facts = JavaCallReader(self.servers).read("s", JAVA)
         found = calls(facts)
         self.used()
-        self.assertEqual(found[("src/p/Service.java", 7)], ("src/p/Service.java", "Service.check"))
-        self.assertIn(("src/p/Repo.java", "Repo.save"), {
+        self.assertEqual(found[("src/p/Service.java", 7)], ("src/p/Service.java", "Service.check()"))
+        self.assertIn(("src/p/Repo.java", "Repo.save(Item)"), {
             r.target for f in facts for r in f.refs if r.line == 8})
         self.assertNotIn(("src/p/Service.java", 9), found)
         self.assertNotIn(("src/p/Service.java", 10), found)
-        self.assertEqual(calls(facts, "implements"), {("src/p/SqlRepo.java", 2): ("src/p/Repo.java", "Repo.save")})
+        self.assertEqual(calls(facts, "implements"), {("src/p/SqlRepo.java", 2): ("src/p/Repo.java", "Repo.save(Item)")})
 
 
 @NEEDS_TS

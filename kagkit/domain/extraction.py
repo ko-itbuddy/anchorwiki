@@ -11,6 +11,7 @@ from kagkit.domain.code_facts import FileFacts, SymbolFact
 from kagkit.domain.model import canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.qualified_name import around
 
 _PY_KEYWORDS = frozenset(
     {
@@ -190,7 +191,7 @@ def code_candidates(source: str, files: list[FileFacts], pack: Pack) -> CodeCand
             )
         contains = pack.rels.get("contains")
         for symbol in symbols:
-            parent = symbol.qualname.rpartition(".")[0]
+            parent = around(symbol.qualname)
             owner = module_id
             if parent and contains and kinds.get((path, parent)) in contains.src:
                 owner = ids[(path, parent)]

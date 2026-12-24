@@ -10,6 +10,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
+from kagkit.domain.qualified_name import without_types
+
 _URL = re.compile(r"[A-Za-z][\w+.-]*://(?:[^/@\s]*@)?(\[[^\]]*\]|[^:/?#\s]*)(?::(\d+))?")
 _THIS_MACHINE = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1", "host.docker.internal"})
 _USUAL_PORT = {"http": "80", "https": "443"}
@@ -128,7 +130,7 @@ def missing_receiver(
     receivers = receivers_of(name, statement)
     if receivers == [] and (at.source, at.path) == (target.source, target.path):
         return ""
-    words = {w for w in receivers or () if w and w not in _OWN} | set(target_name.split(".")[:-1])
+    words = {w for w in receivers or () if w and w not in _OWN} | set(without_types(target_name).split(".")[:-1])
     words.add(target.path.rpartition("/")[2].partition(".")[0])
     if not receivers:
         words.add(name)
@@ -180,7 +182,7 @@ def plain_path(path: str) -> str:
 
 def called_as(target: str) -> list[str]:
     """What a call of this node says; a constructor is called by the name of its class."""
-    names = target.rpartition("::")[2].rpartition("/")[2].split(".")
+    names = without_types(target.rpartition("::")[2]).rpartition("/")[2].split(".")
     return [*names[-2:-1], names[-1]] if names[-1] in _CONSTRUCTORS else names[-1:]
 
 
@@ -190,7 +192,7 @@ def times_named(words: Iterable[str], text: str) -> int:
 
 def calls_constructor(target: str, text: str) -> bool:
     """`super(x)`, `new self`: a constructor that is called without its name."""
-    names = target.rpartition("::")[2].split(".")
+    names = without_types(target.rpartition("::")[2]).split(".")
     built = names[-1] in _CONSTRUCTORS or len(names) > 1 and names[-1] == names[-2]
     return built and re.search(r"(?<![\w$.])(?:super\s*\(|new\s+(?:self|static)(?![\w$]))", text) is not None
 
