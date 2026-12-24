@@ -43,7 +43,7 @@ public class Orders {
     /** @return the name */
     public String getName() { return name; }
 
-    @io.swagger.v3.oas.annotations.Operation(summary = "All orders")
+    @io.swagger.v3.oas.annotations.Operation(summary = "All \\"open\\" \\uC8FC\\uBB38")
     public List<Order> all() { return null; }
 }
 '''
@@ -112,7 +112,7 @@ class TestReaders(unittest.TestCase):
     def test_java(self) -> None:
         self.assertEqual(self.comments("Orders.java", JAVA, "java"), {
             "Orders": "Orders of a shop.", "Orders.one": "One order. Shows one Order.", "Orders.plain": "", "Orders.apart": "",
-            "Orders.getName": "", "Orders.all": "All orders"})
+            "Orders.getName": "", "Orders.all": 'All "open" 주문'})
 
     def test_typescript(self) -> None:
         found = self.comments("a.tsx", TSX, "tsx")
@@ -137,14 +137,17 @@ class TestWords(unittest.TestCase):
             with self.subTest(raw):
                 self.assertEqual(described(raw), "")
 
+    def test_markup_and_its_signs(self) -> None:
+        self.assertEqual(described("/** Sorts<br>a &lt; b,<p>when a < c or b > 2 */"), "Sorts a < b, when a < c or b > 2")
+
     def test_a_value_like_a_key_leaves_the_comment_out(self) -> None:
         self.assertEqual(joined([described('/** Calls it with password = "' + "hJ7kPq2" + 'Lw9ZxT4" */')]), "")
 
     def test_a_long_comment_ends_with_a_sign(self) -> None:
         said = joined(["word " * 200])
         self.assertTrue(said.endswith(MORE))
-        self.assertLessEqual(len(said), MOST_LETTERS + len(MORE))
-        self.assertTrue(joined(["x" * 1000]).endswith(MORE))
+        self.assertLessEqual(len(said), MOST_LETTERS)
+        self.assertEqual(joined(["x" * 1000]), MORE.strip())
         self.assertEqual(joined(["short"]), "short")
 
     def test_the_same_thing_is_said_once(self) -> None:

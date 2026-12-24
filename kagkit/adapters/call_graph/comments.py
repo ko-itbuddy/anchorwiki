@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from kagkit.adapters.route_map.syntax import Node, named, text
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.definition_text import described, joined
@@ -37,5 +39,13 @@ def _operation(node: Node) -> str:
             for pair in named(child(mark, "arguments")):
                 value = child(pair, "value") if pair.type == "element_value_pair" else None
                 if value is not None and value.type == "string_literal" and text(child(pair, "key")) == "summary":
-                    return described(text(value).strip('"'))
+                    return described(_string(text(value)))
     return ""
+
+
+def _string(literal: str) -> str:
+    """What a Java string says; its escapes are those of JSON, and one with others is not read."""
+    try:
+        return str(json.loads(literal, strict=False))
+    except ValueError:
+        return ""
