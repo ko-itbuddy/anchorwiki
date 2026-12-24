@@ -18,6 +18,7 @@ from kagkit.domain.row_time import as_text, times_of
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.ports.protocols import Clock, DumpCodec, RowChecker
 from kagkit.ports.record_history import RecordHistory
+from kagkit.ports.rows import Why
 
 NO_ID = "none"
 _PROBE = "reason"
@@ -119,50 +120,53 @@ def delete_rows(
     return Removal(True, "", named, tuple(hung), beside, decisions=_decisions(state.rows, left, pack), notes=_notes(state.deletions, named, state.rows), refused=blocked, applied=apply)
 
 
-@locks_dumps
 def restore_rows(
     codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, keys: Collection[str], check_rows: RowChecker, *, apply: bool = False
 ) -> Removal:
     """All of `keys` or none. What no longer fits stays in the deletion and is named."""
-    state = codec.load(dump_dir)
-    try:
-        named = _known(keys)
-        done = codec.settled(state).restore(
-            state.rows, named, as_text(clock.now()), pack, lambda rows, applied: upgraded_rows(rows, pack, applied, state.rows.table("schema_migration")),
-            lambda rows: check_rows(rows, pack))
-        refused = codec.screen(done.rows, state.rows)[1]  # the guard may have learned of a KB since
-        if not refused and apply:
-            refused = codec.write(dump_dir, done.rows, deletions=done.deletions, restored=done.times)
-        if refused:
-            return Removal(False, _refusal(refused), named)
-    except ValueError as exc:
-        return Removal(False, str(exc))
-    return Removal(True, "", named, tuple(k for k in done.came if k not in named), behind=done.behind, decisions=_decisions(state.rows, done.rows, pack),
-                   notes=_notes(codec.settled(state), named), applied=apply)
+    with codec.change(dump_dir) as unit:
+        rows = unit.everything()
+        try:
+            named = _known(keys)
+            done = unit.deletions().restore(
+                rows, named, as_text(clock.now()), pack, lambda back, applied: upgraded_rows(back, pack, applied, rows.table("schema_migration")),
+                lambda back: check_rows(back, pack))
+            refused = codec.screen(done.rows, rows)[1]  # the guard may have learned of a KB since
+            if not refused and apply:
+                unit.become(done.rows)
+                refused = unit.keep(Why(deletions=done.deletions, restored=done.times))
+            if refused:
+                return Removal(False, _refusal(refused), named)
+        except ValueError as exc:
+            return Removal(False, str(exc))
+        return Removal(True, "", named, tuple(k for k in done.came if k not in named), behind=done.behind, decisions=_decisions(rows, done.rows, pack),
+                       notes=_notes(unit.deletions(), named), applied=apply)
 
 
-@locks_dumps
 def purge_rows(codec: DumpCodec, dump_dir: str, clock: Clock, keys: Collection[str], *, apply: bool = False) -> Removal:
     """The text of these deletions leaves the dumps; it stays in the history of git. A row that lives again stays."""
-    state = codec.load(dump_dir)
-    try:
-        named = _known(keys)
-        known: Deletions = codec.settled(state)
-        if lost := set(known.lost(state.rows)) & set(named):
-            raise ValueError(f"only a deletion still holds {min(lost)}: settle it first with restore.py or delete.py")
-        with_it = known.relations_of(key for key in named if known.status(key) == DELETED)
-        taken = [e for key in {*named, *with_it} if known.status(key) != PURGED for e in known.entries.get(key, ())]
-        held = {*with_it, *(k for e in taken for k in e.content.keys())}
-        notes = tuple(f"{key}: the row itself stays, only the text of its earlier deletions goes" for key in named if known.status(key) == LIVE)
-        deletions = known.purge(named, as_text(clock.now()), known.revived(state.rows))
-        ends = {str(row[c]) for key in {*named, *with_it} for e in known.entries.get(key, ()) for t, cs in _ENDS.items() for row in e.content.rows.get(t, ()) for c in cs}
-        left, unused = without_unused(state.rows, [tables for _, tables in deletions.held()], ends)
-        notes += tuple(f"{key} goes for good too: no link and no deletion needs it any more" for key in unused)
-        if apply and (refused := codec.write(dump_dir, left, deletions=deletions)):
-            return Removal(False, _refusal(refused), named)
-    except ValueError as exc:
-        return Removal(False, str(exc))
-    return Removal(True, "", named, tuple(sorted(held - set(named))), notes=notes, applied=apply)
+    with codec.change(dump_dir) as unit:
+        rows = unit.everything()
+        try:
+            named = _known(keys)
+            known: Deletions = unit.deletions()
+            if lost := set(known.lost(rows)) & set(named):
+                raise ValueError(f"only a deletion still holds {min(lost)}: settle it first with restore.py or delete.py")
+            with_it = known.relations_of(key for key in named if known.status(key) == DELETED)
+            taken = [e for key in {*named, *with_it} if known.status(key) != PURGED for e in known.entries.get(key, ())]
+            held = {*with_it, *(k for e in taken for k in e.content.keys())}
+            notes = tuple(f"{key}: the row itself stays, only the text of its earlier deletions goes" for key in named if known.status(key) == LIVE)
+            deletions = known.purge(named, as_text(clock.now()), known.revived(rows))
+            ends = {str(row[c]) for key in {*named, *with_it} for e in known.entries.get(key, ()) for t, cs in _ENDS.items() for row in e.content.rows.get(t, ()) for c in cs}
+            left, unused = without_unused(rows, [tables for _, tables in deletions.held()], ends)
+            notes += tuple(f"{key} goes for good too: no link and no deletion needs it any more" for key in unused)
+            if apply:
+                unit.become(left)
+                if refused := unit.keep(Why(deletions=deletions)):
+                    return Removal(False, _refusal(refused), named)
+        except ValueError as exc:
+            return Removal(False, str(exc))
+        return Removal(True, "", named, tuple(sorted(held - set(named))), notes=notes, applied=apply)
 
 
 @dataclass(frozen=True)
