@@ -127,13 +127,14 @@ def _misnumbered(new: list[DumpLine]) -> list[str]:
     for line in new:
         if line.table == _TIMES or line.row is None:
             continue
+        uid = line.uid or ""
         try:
-            tsid.from_text(line.uid or "")
+            tsid.from_text(uid)
         except ValueError:
             said.append(f"dumps/{line.table}.sql line {line.number} of the new file has no number")
             continue
         key = _key(line)
-        if number.setdefault(key, line.uid) != line.uid or owner.setdefault(str(line.uid), key) != key:
+        if number.setdefault(key, uid) != uid or owner.setdefault(uid, key) != key:
             said.append(f"dumps/{line.table}.sql line {line.number} of the new file: two rows share a number, or one row has two")
     return said
 
