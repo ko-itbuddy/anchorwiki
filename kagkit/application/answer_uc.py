@@ -69,7 +69,7 @@ def _filter_lines(done: Filtered, listing: bool) -> list[str]:
     how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
     lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
     if done.texts:
-        lines.append(f"조건에 맞는 행은 없지만 조건에 맞는 원문 문단이 {done.texts}개 있음 (찾을 말을 함께 적으면 보임)")
+        lines.append("조건에 맞는 행은 없음. 원문 문단은 찾을 말이 있을 때만 조건에 맞는지 봄 (찾을 말을 함께 적으면 보임)")
     if done.passages:
         lines.append(f"원문 문단 {done.passages}개는 바뀐 날짜를 몰라 가리지 못함" if listing else f"질문에 맞는 원문 문단 {done.passages}개는 이 조건으로 가릴 수 없어 뺌 (조건 없이 물으면 보임)")
     return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])

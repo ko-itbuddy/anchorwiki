@@ -37,31 +37,20 @@ RELATION = {"question": "이용규칙", "steps": [
 ASKED = {
     "words": ("대출 기간",),
     "words of a passage": ("연체하면 어떻게 되나요",),
+    "a word that is written wrong": ("이용규직 연채료",),
+    "a name in one piece": ("이용규칙.md 연체료",),
     "date": ("이용규칙", "--updated-since", "2020-01-01"),
     "date without words": ("--created-since", "2020-01-01", "--sort", "created"),
     "attribute": ("이용규칙", "--where", "effective_from >= 2025-01-01"),
     "attribute without words": ("--where", "effective_from >= 2025-01-01", "--sort", "effective_from"),
     "type": ("이용규칙", "--type", "regulation"),
 }
-EVERYTHING = {"chunk", "chunk_node", "concept", "concept_rel", "edge", "node", "node_concept", "review", "term"}
 # Who asks > method of the store: the tables read whole on purpose, because the answer is about all of them.
 ON_PURPOSE = {
     "parts_uc.py collect > load_all": {"chunk", "node"},  # a reading in parts says how many there are of all, and how many changed
 }
 # The same for faults. This may only get shorter: what is gone has to leave it.
-KNOWN = {
-    "query_uc.py execute_query > holders": {"chunk_fts_key", "node_fts_key"},
-    "query_uc.py execute_query > holding": {"chunk_fts_key", "node_fts_key", "term"},
-    "query_uc.py execute_query > matching": {"node"},
-    "query_uc.py execute_query > passages": {"chunk"},  # without words and without a row: how many passages have such a date
-    "query_uc.py execute_query > unknown": {"node"},
-    "query_uc.py weigh > holders": {"chunk_fts_key", "node_fts_key"},
-}
-# Faults too, but which of the tables is read whole depends on the version of SQLite, so one of them is enough.
-ONE_OF = {
-    "query_uc.py execute_query > search_chunks": {"chunk_node", "chunk_node_rule", "node"},
-    "query_uc.py word_scores > search_chunks": {"chunk_node", "chunk_node_rule", "node"},
-}
+KNOWN: dict[str, set[str]] = {}
 
 _NAMED = re.compile(r'\b(?:FROM|JOIN)\s+"?(\w+)"?(?:\s+(?:AS\s+)?(?!(?:WHERE|JOIN|ON|LEFT|ORDER|GROUP|LIMIT|UNION|INNER)\b)(\w+))?', re.I)
 
@@ -193,11 +182,9 @@ class LookupsTest(unittest.TestCase):
             self.assertEqual(self.run_command(query, "--group-of", "reg.이용규칙")[0], 2)  # nothing is grouped here
             self.read_in_parts("대출 기간")
         known = {(table, who) for listed in (KNOWN, ON_PURPOSE) for who, tables in listed.items() for table in tables}
-        depends = {(table, who) for who, tables in ONE_OF.items() for table in tables}
-        new = {k: sql for k, sql in watch.found.items() if k not in known | depends}
+        new = {k: sql for k, sql in watch.found.items() if k not in known}
         self.assertFalse(new, f"read whole by SQLite {sqlite3.sqlite_version}, another version may choose another table:\n" + "\n".join(f"  {t} by {who}\n    {sql}" for (t, who), sql in sorted(new.items())))
         self.assertFalse(known - watch.found.keys(), f"no longer read whole by SQLite {sqlite3.sqlite_version}: take them out of the lists")
-        self.assertFalse(ONE_OF.keys() - {who for _, who in watch.found}, f"no longer read whole by SQLite {sqlite3.sqlite_version}: take them out of ONE_OF")
 
 
 if __name__ == "__main__":

@@ -214,10 +214,6 @@ class WordHolders(Protocol):
         """All passages of these documents: (source, document)."""
         ...
 
-    def passages(self, sources: Collection[str] = ()) -> list[dict[str, Any]]:
-        """Every passage, or every one of these sources."""
-        ...
-
     def sources_read(self) -> list[dict[str, Any]]:
         """The sources that have a passage, each as {"source": name}."""
         ...

@@ -598,6 +598,7 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         ) WITHOUT ROWID, STRICT""",
         # The primary key serves lookups by `src`; this one serves lookups by `dst`.
         "CREATE INDEX edge_by_dst ON edge (dst, rel)",
+        "CREATE INDEX node_by_type ON node (type, confidence)",
         "CREATE INDEX chunk_by_doc ON chunk (source, json_extract(locator_json, '$.doc_id'))",
         # The primary keys serve lookups by passage; these serve lookups by row.
         "CREATE INDEX chunk_node_by_node ON chunk_node (node_id, chunk_id)",
@@ -633,10 +634,24 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             docid INTEGER PRIMARY KEY,
             id TEXT NOT NULL
         ) STRICT""",
+        "CREATE INDEX node_fts_key_by_id ON node_fts_key (id)",
         """CREATE TABLE chunk_fts_key (
             docid INTEGER PRIMARY KEY,
-            chunk_id TEXT NOT NULL
+            chunk_id TEXT NOT NULL,
+            document INTEGER NOT NULL
         ) STRICT""",
+        "CREATE INDEX chunk_fts_key_by_id ON chunk_fts_key (chunk_id)",
+        "CREATE INDEX chunk_fts_key_by_document ON chunk_fts_key (document)",
+        # The paths of documents, and every letter and pair of letters in them (small): a name is looked for inside a path too.
+        """CREATE TABLE document (
+            no INTEGER PRIMARY KEY,
+            path TEXT NOT NULL
+        ) STRICT""",
+        """CREATE TABLE document_letters (
+            letters TEXT NOT NULL,
+            document INTEGER NOT NULL,
+            PRIMARY KEY (letters, document)
+        ) WITHOUT ROWID, STRICT""",
         """CREATE VIRTUAL TABLE node_fts USING fts5(
             id_tokens,
             label,

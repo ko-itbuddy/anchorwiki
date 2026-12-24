@@ -640,7 +640,7 @@ def execute_query(
                     errors=[err],
                 )
 
-    def by_themselves(linked: list[dict[str, Any]], own: list[dict[str, Any]], asked: Where, all_of_them: bool = False) -> tuple[list[dict[str, Any]], set[str]]:
+    def by_themselves(linked: list[dict[str, Any]], own: list[dict[str, Any]], asked: Where) -> tuple[list[dict[str, Any]], set[str]]:
         """(the passages that the filter leaves, best first, those whose date nobody knows).
 
         `linked` came with a row that matches; `own` are all of the sources asked for, judged by the date of their text.
@@ -650,13 +650,12 @@ def execute_query(
         others = [c for c in own if c["chunk_id"] not in known]
         blank: set[str] = set()
         when: dict[Cited, SourceDate] = {}
-        first = len(others) if all_of_them else AT_FIRST
         for n, c in enumerate(others):
-            if n in (0, first):  # two steps and no more: each asks git again for every file that it touches
-                if len(brought) >= row_budget and not all_of_them:
+            if n in (0, AT_FIRST):  # two steps and no more: each asks git again for every file that it touches
+                if len(brought) >= row_budget:
                     break
                 if asked.times:
-                    step_of = (chunk_as_cited(one, src_map) for one in (others[:first] if n == 0 else others[first:]))
+                    step_of = (chunk_as_cited(one, src_map) for one in (others[:AT_FIRST] if n == 0 else others[AT_FIRST:]))
                     when = date_citations(step_of, pack, src_map, evidence_adapters, clock.now(), drift or {})
             found = when.get((c["chunk_id"], 0))
             yes, unknown = asked.by_date(as_text(datetime.fromisoformat(found.at)) if found and found.at and found.meaning != IN_FORCE else None)
@@ -664,7 +663,7 @@ def execute_query(
                 brought.append({**c, "unknown": [name.removeprefix("@") for name in unknown]} if unknown else c)
             elif unknown:
                 blank.add(c["chunk_id"])
-        return sorted(brought, key=lambda c: (-c["score"], c["chunk_id"]))[: None if all_of_them else row_budget], blank
+        return sorted(brought, key=lambda c: (-c["score"], c["chunk_id"]))[:row_budget], blank
 
     for step in active_plan.steps:
         op = step.op
@@ -694,12 +693,17 @@ def execute_query(
                 if not only.types:  # what the tools note for themselves is found only by its type
                     only = replace(only, types=tuple(k for k, spec in pack.node_types.items() if spec.writer != "tool-only"))
                 states = {i: str(item["state"]) for i, item in known.items()}
-                filters = {"where": settled(only, node_by_id, states, holds, recorded)}
+                with_state: dict[str, dict[str, Any]] = {}
+                if by_state := [c for c in only.conditions if c.field == "state"]:  # the rows that have a state, and those that could have one
+                    may_have = {*known, *store.values("state"), *(store.matching(Where(types=by_state[0].types)) if only.include_unknown else ())}
+                    node_by_id.read(may_have)
+                    with_state = {i: node_by_id[i] for i in may_have if i in node_by_id}
+                filters = {"where": settled(only, with_state, states, holds, recorded)}
                 allowed = store.matching(filters["where"])
                 missing = {k.removeprefix("@"): n for k, n in store.unknown(filters["where"]).items()}
-                if by_state := [c for c in only.conditions if c.field == "state"]:
+                if by_state:
                     rest = replace(only, conditions=tuple(c for c in only.conditions if c.field != "state"))
-                    left = store.matching(settled(rest, node_by_id, states, holds, recorded))
+                    left = store.matching(settled(rest, with_state, states, holds, recorded))
                     node_by_id.read(left)
                     missing["state"] = sum(node_by_id[i]["type"] in by_state[0].types and recorded(node_by_id[i], "state") is None for i in left)
                 order_said = page.by.removeprefix("@") + " desc" * page.desc if page and page.by else "id" if listing else "rank"
@@ -710,9 +714,7 @@ def execute_query(
                 listed = listed[: page.limit]
                 done[-1] = replace(done[-1], next=listed[-1] if more else "")
                 if free and not listed:  # no rows, and perhaps text: that is not "nothing"
-                    texts = [dict(c, score=0.0) for c in store.passages(only.sources)]
-                    fit_too, blank = by_themselves([], texts, dated_by, all_of_them=True)
-                    done[-1] = replace(done[-1], texts=len(fit_too), passages=len(blank))
+                    done[-1] = replace(done[-1], texts=any(not only.sources or s["source"] in only.sources for s in store.sources_read()))
                 answers.update(listed)
                 node_by_id.read(listed)
                 env[step.out] = {"kind": "nodes", "items": [dict(node_by_id[nid], score=0.0) for nid in listed], "chunk_hits": []}
@@ -1298,7 +1300,7 @@ def execute_query(
         if one.passages:
             lines.append(f"  {one.passages} passage(s) of the originals {'have no date that is known' if listing else 'match the question and cannot be judged by this filter: left out, ask without it to see them'}")
         if one.texts:
-            lines.append(f"  {one.texts} passage(s) of the originals fit the filter: ask with words to see them")
+            lines.append("  the originals have passages too, which are judged by the filter only with words: ask with words to see them")
         if one.next:
             lines.append(f"  next: {option_in_text('--after', one.next, NEXT_IN_JSON)}")
     seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]

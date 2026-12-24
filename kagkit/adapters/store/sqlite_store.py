@@ -106,6 +106,11 @@ def _where_sql(where: Where) -> tuple[str, list[Any]]:
     return "".join(parts), given
 
 
+def _letters(text: str) -> set[str]:
+    """What finds a piece of text inside a longer one: its pairs of letters, or the only letter that it has."""
+    return {text[at:at + 2] for at in range(len(text) - 1)} or {*text}
+
+
 FIRST_PARTS = 20  # of a joined name go into a search; more make its expression too deep
 
 
@@ -300,12 +305,17 @@ class SqliteStore:
                 if words := said.get(node["id"]):
                     conn.execute("INSERT INTO said_fts (rowid, words) VALUES (?, ?)", (docid, index_text(words)))
             # A KB that was ingested by an older version still holds rules (`---`) as pieces.
+            documents: dict[str, int] = {}
             for docid, chunk in enumerate((c for c in rows.table("chunk") if says_something(c["text"])), start=1):
-                conn.execute("INSERT INTO chunk_fts_key (docid, chunk_id) VALUES (?, ?)", (docid, chunk["chunk_id"]))
+                document = documents.setdefault(document_of(chunk["locator_json"]), len(documents) + 1)
+                conn.execute("INSERT INTO chunk_fts_key (docid, chunk_id, document) VALUES (?, ?, ?)", (docid, chunk["chunk_id"], document))
                 conn.execute(
                     "INSERT INTO chunk_fts (rowid, title, body) VALUES (?, ?, ?)",
                     (docid, index_text(chunk_title(chunk)), index_text(chunk["text"])),
                 )
+            conn.executemany("INSERT INTO document (no, path) VALUES (?, ?)", ((no, path) for path, no in documents.items()))
+            conn.executemany("INSERT INTO document_letters (letters, document) VALUES (?, ?)", sorted(
+                (piece, no) for path, no in documents.items() for piece in {*path.lower()} | _letters(path.lower())))
             for tr in derive_term_rules(rows, pack):
                 conn.execute(
                     "INSERT INTO term_rule (term, node_id, rule_kind) VALUES (?, ?, ?)",
@@ -527,7 +537,7 @@ class SqliteStore:
         with self._read() as conn:
             total = 0
             for name, key, also in (("node_fts", "id", " UNION SELECT rowid FROM said_fts WHERE said_fts MATCH ?" if said else ""), ("chunk_fts", "chunk_id", "")):
-                total += conn.execute(f"SELECT count(*) FROM {name}_key").fetchone()[0]
+                total += conn.execute(f"SELECT max(docid) FROM {name}_key").fetchone()[0] or 0  # they are numbered from 1 on
                 docs = {
                     r[0]: r[1] for r in conn.execute(
                         f"SELECT docid, {key} FROM {name}_key WHERE {key} IN (SELECT value FROM json_each(?))", (wanted,))
@@ -557,21 +567,29 @@ class SqliteStore:
                     for doc, text in self._texts(conn, name, list(found), False).items():
                         if said := written(f"{found[doc]}\n{text}" if key == "id" else text):
                             mine[found[doc]] = said
-            # The path of a document is in no index, so all of them are read, once for all names.
-            for chunk_id, place in conn.execute("SELECT c.chunk_id, c.locator_json FROM chunk_fts_key k JOIN chunk c ON c.chunk_id = k.chunk_id"):
-                low = place.lower()
-                for (ways, written), mine in zip(asked, out):
-                    if chunk_id not in mine and any(all(p in low for p in parts) for parts in ways) and (said := written(document_of(place))):
-                        mine[chunk_id] = said
+            for (ways, written), mine in zip(asked, out):
+                paths: dict[int, str] = {}
+                for parts in ways:
+                    letters = set().union(*map(_letters, parts))
+                    paths |= {r[0]: r[1] for r in conn.execute(
+                        "SELECT no, path FROM document WHERE no IN (SELECT document FROM document_letters WHERE letters IN (SELECT value FROM json_each(?))"
+                        " GROUP BY document HAVING count(*) = ?)", (json.dumps(sorted(letters)), len(letters)))
+                        if all(p in r[1].lower() for p in parts)}
+                there = {no: said for no, path in paths.items() if (said := written(path))}
+                for chunk_id, no in conn.execute(
+                    "SELECT chunk_id, document FROM chunk_fts_key WHERE document IN (SELECT value FROM json_each(?)) ORDER BY docid", (json.dumps(list(there)),)):
+                    mine.setdefault(chunk_id, there[no])
         return out
 
     def sharing(self, pairs: Collection[str], least: int) -> list[tuple[str, int, int]]:
         if not self.db_path.is_file():
             return []
         with self._read() as conn:
-            return [tuple(r) for r in conn.execute(
-                "SELECT w.word, w.pairs, x.both FROM (SELECT no, count(*) AS both FROM word_pair WHERE pair IN (SELECT value FROM json_each(?))"
-                " GROUP BY no HAVING count(*) >= ?) x CROSS JOIN known_word w ON w.no = x.no", (json.dumps(sorted(pairs)), least))]
+            both = {r[0]: r[1] for r in conn.execute(
+                "SELECT no, count(*) FROM word_pair WHERE pair IN (SELECT value FROM json_each(?)) GROUP BY no HAVING count(*) >= ?",
+                (json.dumps(sorted(pairs)), least))}
+            return [(r["word"], r["pairs"], both[r["no"]]) for r in conn.execute(
+                "SELECT no, word, pairs FROM known_word WHERE no IN (SELECT value FROM json_each(?))", (json.dumps(list(both)),))]
 
     def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:
         with self._read() as conn:
@@ -609,13 +627,12 @@ class SqliteStore:
             return {r["docid"]: f"{chunk_title(dict(r))}\n{r['text']}" for r in chunks}
         nodes = conn.execute(f"SELECT k.docid, n.id, n.label, n.summary FROM node_fts_key k JOIN node n ON n.id = k.id WHERE k.docid{these}", (docs,))
         texts = {r["docid"]: f"{node_id_tokens(r['id'])}\n{r['label']}\n{r['summary']}" for r in nodes}
-        own: dict[str, list[str]] = {}  # read once: no index leads from a concept to its terms
-        for r in conn.execute("SELECT term, concept FROM term WHERE substr(concept, 1, ?) = ? AND (? OR confidence = 'confirmed')", (len(OWN_WORDS), OWN_WORDS, said)):
-            own.setdefault(r["concept"], []).append(r["term"])
-        if own:
-            for r in conn.execute("SELECT k.docid, c.concept FROM node_concept c JOIN node_fts_key k ON k.id = c.node_id WHERE substr(c.concept, 1, ?) = ?", (len(OWN_WORDS), OWN_WORDS)):
-                if r["docid"] in texts:
-                    texts[r["docid"]] = "\n".join([texts[r["docid"]], *own.get(r["concept"], ())])
+        docs_of = {r["id"]: r["docid"] for r in conn.execute(f"SELECT docid, id FROM node_fts_key WHERE docid{these}", (docs,))}
+        said_of = {r["concept"]: docs_of[r["node_id"]] for r in conn.execute(
+            f"SELECT node_id, concept FROM node_concept WHERE node_id{these}", (json.dumps(list(docs_of)),)) if r["concept"].startswith(OWN_WORDS)}
+        for r in conn.execute(f"SELECT term, concept, confidence FROM term WHERE concept{these} ORDER BY concept, term", (json.dumps(list(said_of)),)):
+            if said or r["confidence"] == "confirmed":
+                texts[said_of[r["concept"]]] += f"\n{r['term']}"
         return texts
 
     def neighbours(
@@ -698,10 +715,6 @@ class SqliteStore:
         return [row for source, names in of_source.items() for row in self._rows(
             "chunk", "WHERE source = ? AND json_extract(locator_json, '$.doc_id') IN (SELECT value FROM json_each(?)) ORDER BY chunk_id",
             (source, json.dumps(names)))]
-
-    def passages(self, sources: Collection[str] = ()) -> list[dict[str, Any]]:
-        return self._rows("chunk", ("WHERE source IN (SELECT value FROM json_each(?)) " if sources else "") + "ORDER BY chunk_id",
-                          (json.dumps(sorted(sources)),) if sources else ())
 
     def sources_read(self) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
