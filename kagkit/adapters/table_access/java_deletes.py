@@ -6,12 +6,12 @@ has the mark. `@SoftDelete` makes every delete an UPDATE, for a whole hierarchy 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
 from tree_sitter import Node
 
 from kagkit.adapters.route_map.syntax import text
-from kagkit.adapters.table_access.java_types import JavaType, JavaTypes, annotations, argument
+from kagkit.adapters.table_access.java_types import JavaType, JavaTypes, annotations_of, argument
 from kagkit.adapters.table_access.sql import read_sql
 from kagkit.domain.table_access import DELETE, SOFT_DELETE, UPDATE, WRITE
 
@@ -35,8 +35,8 @@ class JavaDeletes:
         self.own_base = any(
             argument(mark, "repositoryBaseClass") is not None for kind in types.all() for mark in self._marks(kind, _CONNECTIONS))
 
-    def _marks(self, kind: JavaType, names: frozenset[str]) -> Iterable[Node]:
-        return [a for a in annotations(kind.node) if self.types.could_be(kind.file, a.child_by_field_name("name"), names)]
+    def _marks(self, kind: JavaType, names: frozenset[str]) -> list[Node]:
+        return [a for a in annotations_of(kind.node) if self.types.could_be(kind.file, a.child_by_field_name("name"), names)]
 
     def _parent(self, kind: JavaType) -> tuple[bool, JavaType | None]:
         """(it has a parent class, that class when it was read)"""
