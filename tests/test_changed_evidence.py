@@ -5,8 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -31,19 +29,13 @@ from scripts._wiring import load_kb_context  # noqa: E402
 from hosted import hosted_at  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 from tests.hashes import read_of  # noqa: E402
+from tests.shell_lines import words_of  # noqa: E402
 
 THIRTY = "The refund window is thirty days."
 FOURTEEN = "The refund window is fourteen days."
 MONDAY = "Parcels leave on Monday."
 RULES = f"# Refund rule\n\n{THIRTY}\n\n# Delivery\n\n{MONDAY}\n"
 RATES = "def rate(x):\n    base = x\n    return base\n"
-
-
-def _words(command: str) -> list[str]:
-    """As the shell reads it that the command is written for: on Windows PowerShell, where a backslash is a letter."""
-    if os.name != "nt":
-        return shlex.split(command)
-    return [quoted.replace("''", "'") if quoted else bare for quoted, bare in re.findall(r"'((?:[^']|'')+)'|([^\s']+)", command)]
 
 
 def _shop(tmp: Path) -> None:
@@ -102,7 +94,7 @@ class WikiCase(GitKBCase):
 
     def run_printed(self, command: str, **values: str) -> subprocess.CompletedProcess[str]:
         """The command of a way, as a person pastes it; a part in angle brackets is what they fill in."""
-        words = _words(command)
+        words = words_of(command)
         self.assertEqual(words[:2], ["uv", "run"])
         words = [values.get(word, word) for word in words[2:]]
         self.assertFalse([word for word in words if word.startswith("<")], command)

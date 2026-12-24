@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shlex
 import sys
 import tempfile
 import unittest
@@ -24,6 +23,7 @@ from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.gateway import init_kb, record_row  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, next_review_item, promote_row  # noqa: E402
 from scripts import promote, review  # noqa: E402
+from tests.shell_lines import words_of  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
 from tests.test_removal import node, proof, rows_of  # noqa: E402
 
@@ -102,7 +102,7 @@ class TestWhatWasRead(unittest.TestCase):
 
     def test_the_commands_that_next_prints_work_as_they_stand(self) -> None:
         def printed(command: str, script: Any) -> tuple[int, str, str]:
-            words = shlex.split(command.replace("<pass|refuted|unresolved>", "pass").replace("<reason>", "read it"))
+            words = words_of(command.replace("<pass|refuted|unresolved>", "pass").replace("<reason>", "read it"))
             self.assertEqual(words[:2], ["uv", "run"])
             with mock.patch.object(script, "stale_evidence", return_value=[]):  # the document of this row is invented
                 return run(script.main, *words[3:])
