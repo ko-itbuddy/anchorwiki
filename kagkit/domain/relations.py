@@ -80,6 +80,18 @@ LEFT_OUT = (  # why a relation is in no list, in the order in which it is said
     ("refuted", "{}개는 검토에서 틀렸다고 함", "{} refuted"),
 )
 
+_UNTIED = {  # what is open, by what the thing that was asked about is to it: Korean, English
+    "table": ("스키마에 묶지 않은 데이터베이스 연결이 {}개 있고 이 테이블의 스키마가 후보입니다",
+              "{} open gap(s) have this table's schema as a candidate (a database connection that is not tied to a schema)"),
+    "route": ("서버에 묶지 않은 요청 주소가 {}개 있고 이 주소가 후보입니다",
+              "{} open gap(s) have this route as a candidate (an address that is not tied to a server)"),
+    "database of source": ("이 코드가 있는 소스에 스키마에 묶지 않은 데이터베이스 연결이 {}개 있습니다",
+                           "{} open gap(s) in its source: a database connection that is not tied to a schema"),
+    "address of source": ("이 코드가 있는 소스에 서버에 묶지 않은 요청 주소가 {}개 있습니다",
+                          "{} open gap(s) in its source: an address that is not tied to a server"),
+}
+_TIE = "uv run scripts/map.py --kb <dir> --gaps --fillable --reason base-unbound"
+
 _NOT_CURRENT = {
     "changed": ("원본이 바뀌었습니다", "its original has changed"), "gone": ("원본이 없어졌습니다", "its original is gone"),
     "unchecked": ("원본을 확인하지 못했습니다", "its original could not be checked"),
@@ -214,6 +226,12 @@ def _number(group: Mapping[str, Any], korean: bool) -> str:
 
 def _what_may_be_missing(group: Mapping[str, Any], korean: bool) -> list[str]:
     lines = []
+    if short := group.get("untied"):
+        more = short["total"] - len(short["places"])
+        named = ", ".join(f"`{_cell(p)}`" if korean else in_text(p) for p in short["places"])
+        what = _UNTIED[short["of"]][0 if korean else 1].format(short["total"])
+        lines.append(f"    - {what}. 개수가 실제보다 적을 수 있습니다: {named}{f' 외 {more}곳' if more else ''}. 묶을 행 보기: `{_TIE}`" if korean
+                     else f"      {what}, the number may be too small: {named}{f' and {more} more' if more else ''}; to tie it: {_TIE}")
     for key in ("open", "not_read"):
         if not (short := group.get(key)):
             continue
