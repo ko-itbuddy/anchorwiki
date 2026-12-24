@@ -35,39 +35,6 @@ def says_something(text: str) -> bool:
     return any(ch.isalnum() for ch in text)
 
 
-def glob_matches(rel_path: str, pattern: str) -> bool:
-    """Pure-Python simple glob matcher (`*`, `?`, `**`)."""
-    norm_path = rel_path.replace("\\", "/")
-    norm_pat = pattern.replace("\\", "/")
-    # Convert glob to regex.
-    if "/" not in norm_pat:
-        target = norm_path.rsplit("/", 1)[-1]
-    else:
-        target = norm_path
-    i = 0
-    out = ["^"]
-    n = len(norm_pat)
-    while i < n:
-        ch = norm_pat[i]
-        if ch == "*":
-            if i + 1 < n and norm_pat[i + 1] == "*":
-                out.append(".*")
-                i += 2
-                if i < n and norm_pat[i] == "/":
-                    i += 1
-            else:
-                out.append("[^/]*")
-                i += 1
-        elif ch == "?":
-            out.append("[^/]")
-            i += 1
-        else:
-            out.append(re.escape(ch))
-            i += 1
-    out.append("$")
-    return re.match("".join(out), target) is not None
-
-
 def chunk_markdown_sections(source: str, doc_id: str, text: str) -> list[RawChunk]:
     """Split markdown into heading-scoped paragraph chunks. Each line that is no heading and not empty stands in one."""
     return _sections(source, doc_id, text, outline_of(text).headings)

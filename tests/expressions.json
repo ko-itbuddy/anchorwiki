@@ -93,7 +93,7 @@
  "kagkit/domain/answer_set.py": 1,
  "kagkit/domain/asked_dates.py": 3,
  "kagkit/domain/blocking.py": 1,
- "kagkit/domain/chunking.py": 7,
+ "kagkit/domain/chunking.py": 6,
  "kagkit/domain/code_files.py": 1,
  "kagkit/domain/code_map.py": 1,
  "kagkit/domain/common_words.py": 1,
