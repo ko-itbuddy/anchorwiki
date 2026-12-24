@@ -27,9 +27,12 @@ class TestPackLint(unittest.TestCase):
     def setUp(self) -> None:
         self.loader = TomlPackLoader()
 
-    def test_code_repo_pack_is_valid(self) -> None:
-        pack = self.loader.load(str(ROOT / "packs" / "code-repo"))
-        self.assertEqual(lint_pack(pack), [])
+    def test_every_pack_is_valid_alone(self) -> None:
+        folders = [p.parent for p in sorted((ROOT / "packs").glob("*/pack.toml"))]
+        self.assertGreaterEqual(len(folders), 6)
+        for folder in folders:
+            with self.subTest(folder.name):
+                self.assertEqual(lint_pack(self.loader.load(str(folder))), [])
 
     def test_scaffold_pack_passes_lint(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

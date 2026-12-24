@@ -25,6 +25,7 @@ class HandRows(unittest.TestCase):
         self.kb, self.code = str(self.tmp / "kb"), self.tmp / "code"
         self.code.mkdir()
         subprocess.run(("git", "init", "-q", "-b", "main"), cwd=self.code, check=True)
+        (self.code / "a.rb").write_text("class Idea\nend\n", encoding="utf-8")
         self.commit(CODE)
         self.ok(init, "--pack", "packs/code-repo")
         self.ok(add_source, "code", str(self.code), "--kind", "code")
@@ -49,10 +50,9 @@ class HandRows(unittest.TestCase):
         return ctx.codec.read(str(ctx.dump_dir)).get(table, key)
 
     def test_a_new_row_is_never_stored_as_a_tools(self) -> None:
-        place = ("--evidence", "code:a.py:1")
-        till = self.stored("node", (CLASS,))
-        node = {**till, "id": "cla.code/a.py::Idea", "label": "Idea", "attrs_json": json.loads(till["attrs_json"])}
-        edge = {"src": "mod.code/a.py", "rel": "contains", "dst": node["id"]}
+        place = ("--evidence", "code:a.rb:1")  # no tool reads this file: what one reads is the tool's to add
+        node = {**self.stored("node", (CLASS,)), "id": "cla.code/a.rb::Idea", "label": "Idea", "attrs_json": {"path": "a.rb", "symbol": "Idea"}}
+        edge = {"src": CLASS, "rel": "contains", "dst": node["id"]}
         for table, row, key in (("node", node, (node["id"],)), ("edge", edge, tuple(edge.values()))):
             with self.subTest(table):
                 code, said = self.write(table, {**row, "origin": "extract"}, *place)

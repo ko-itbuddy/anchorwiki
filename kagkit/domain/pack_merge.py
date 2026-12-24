@@ -15,11 +15,13 @@ from typing import Any
 from kagkit.domain.asked_words import merged
 from kagkit.domain.disclosure import RESERVED
 from kagkit.domain.documents import NAMES, with_documents
+from kagkit.domain.drawn_screens import VIEW
 from kagkit.domain.index_type import with_index
 from kagkit.domain.links import with_links
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import ANY, DECISION, KEEP, ROLES, ChunkerRule, EvidenceKindSpec, NodeTypeSpec, Pack, RelSpec
 from kagkit.domain.relation_catalogue import Catalogue
+from kagkit.domain.writer_rules import GAP
 
 _EVERY = "*"
 
@@ -60,7 +62,7 @@ def _types(packs: Sequence[Pack], clash: _Clashes) -> dict[str, NodeTypeSpec]:
     return made
 
 
-def _kinds(packs: Sequence[Pack], clash: _Clashes) -> dict[str, EvidenceKindSpec]:
+def _kinds(packs: Sequence[Pack], every: dict[str, NodeTypeSpec], clash: _Clashes) -> dict[str, EvidenceKindSpec]:
     made = {}
     for name, said in _named(packs, "evidence_kinds").items():
         def joined(part: str) -> dict[str, Any]:
@@ -68,6 +70,8 @@ def _kinds(packs: Sequence[Pack], clash: _Clashes) -> dict[str, EvidenceKindSpec
             return {k: clash.one_of(f"evidence kind {name!r}, {part} {k!r}", [(p, getattr(s, part).get(k)) for p, s in said], None) for k in keys}
 
         types = tuple(dict.fromkeys(t for _, spec in said for t in spec.node_types))
+        if GAP in every and any(t in every and every[t].part == VIEW for t in types):
+            types = tuple(dict.fromkeys((*types, GAP)))  # which code draws this screen, a question that no pack can ask alone
         made[name] = EvidenceKindSpec(
             name, clash.one_of(f"evidence kind {name!r}, adapter", [(p, s.adapter) for p, s in said], None),
             (_EVERY,) if _EVERY in types else types, joined("locator_schema"), joined("settings"),
@@ -164,7 +168,7 @@ def merge_packs(packs: Sequence[Pack], catalogue: Catalogue) -> Pack:
         max_steps=max(p.max_steps for p in packs), max_rows=max(p.max_rows for p in packs),
         node_types=types, rels=_relations(packs, types, catalogue, clash),
         concept_rels=tuple(dict.fromkeys(r for p in packs for r in p.concept_rels)),
-        evidence_kinds=_kinds(packs, clash), chunkers=_chunkers(packs, clash),
+        evidence_kinds=_kinds(packs, types, clash), chunkers=_chunkers(packs, clash),
         extractors=tuple({(replace(r, name="").__repr__()): r for p in reversed(packs) for r in reversed(p.extractors)}.values())[::-1],
         term_rules=tuple(dict.fromkeys(
             replace(r, node_types=tuple(t for t in p.node_types if not t.startswith(RESERVED))) if _EVERY in r.node_types or not r.node_types else r
