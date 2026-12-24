@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 import sys
@@ -15,8 +16,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
+from kagkit.adapters import state_lock as state_lock_  # noqa: E402
 from kagkit.adapters.codec import journal  # noqa: E402
+from kagkit.adapters.file_lock import try_lock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.vcs.state_folder import journal_question  # noqa: E402
 from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E402
@@ -189,6 +193,55 @@ class TestARenameThatIsStopped(_WithABranch):
         with mock.patch.object(journal, "_fsync_write", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
             self.rename()
         self.assertEqual((self.files(), list(self.kb.glob("id-migration-*.json"))), (before, []))
+
+
+@unittest.skipIf(os.name == "nt", "Windows deletes no folder with an open file in it")
+class TestTheFolderOfTheLockIsDeleted(_WithABranch):
+    """`git clean -fdx` while commands run: no two of them write at once, and each says whether its rows have arrived."""
+
+    def clean(self) -> None:
+        shutil.rmtree(self.kb / ".state")
+
+    def test_who_waited_for_a_deleted_file_locks_the_new_one(self) -> None:
+        taken = state_lock_.take_lock
+        waits = [self.clean]
+
+        def deleted_meanwhile(handle: object, shared: bool = False) -> None:
+            taken(handle, shared)
+            if waits:
+                waits.pop()()
+
+        with mock.patch.object(state_lock_, "take_lock", deleted_meanwhile), state_lock(self.kb):
+            with (self.kb / ".state" / "dumps.lock").open("a+b") as other:
+                self.assertFalse(try_lock(other), "two would hold it")
+
+    def test_a_change_that_lost_its_lock_writes_nothing(self) -> None:
+        before = self.files()
+        with self.codec(self.cache).change(self.dir) as unit:
+            unit.put("node", [node(MATE)])
+            self.clean()
+            with self.assertRaisesRegex(ChangedMeanwhile, "nothing was written"):
+                unit.keep()
+        self.assertEqual(self.files(), before)
+
+    def test_deleted_under_the_write(self) -> None:
+        """At each move of a file: nothing arrived, a part of it, all of it. The command says which."""
+        before = self.files()
+        for at, said in ((1, "nothing was written"), (2, "have the new rows")):
+            real, moved = os.replace, [0]
+
+            def replace(source: object, target: object) -> None:
+                if moves_in(source, target):
+                    moved[0] += 1
+                    if moved[0] == at:
+                        self.clean()
+                real(source, target)  # type: ignore[call-overload]
+
+            with self.subTest(at), mock.patch.object(journal.os, "replace", replace), self.codec(self.cache).change(self.dir) as unit:
+                unit.put("node", [node(MATE)])
+                with self.assertRaisesRegex(ValueError, said):
+                    unit.keep()
+            self.assertEqual(self.files() == before, at == 1)
 
 
 def unit_has(deleted: Collection[str], node_id: str) -> bool:

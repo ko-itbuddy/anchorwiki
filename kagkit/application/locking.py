@@ -21,12 +21,12 @@ def locks_dumps(use_case: F) -> F:
     @functools.wraps(use_case)
     def run(*args: Any, **kwargs: Any) -> Any:
         bound = {**dict(zip(positional, args)), **kwargs}
-        with bound["codec"].locked(bound["dump_dir"]) as outermost:
-            try:
-                return use_case(*args, **kwargs)
-            except ChangedMeanwhile:
-                if not outermost:  # who called this has read the rows too
-                    raise
-            return use_case(*args, **kwargs)
+        for last in (False, True):
+            with bound["codec"].locked(bound["dump_dir"]) as outermost:
+                try:
+                    return use_case(*args, **kwargs)
+                except ChangedMeanwhile:
+                    if last or not outermost:  # who holds the lock around this has read the rows too
+                        raise
 
     return run  # type: ignore[return-value]

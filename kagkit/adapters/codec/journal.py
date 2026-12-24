@@ -10,8 +10,10 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
+from kagkit.adapters.state_lock import refuse_lost_lock
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
 from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
+from kagkit.domain.faults import ChangedMeanwhile
 
 
 def _fsync_write(path: Path, data: bytes) -> None:
@@ -51,9 +53,11 @@ def with_ids(base: Path, table: tuple[str, str] | None) -> Iterator[None]:
         _fsync_write(journal / f"{name}.tmp", data)
         os.replace(journal / f"{name}.tmp", base.parent / name)
         yield
-    except BaseException:
+    except BaseException as exc:
         if journal.is_dir() and not (journal / "COMMIT").exists():
             _throw_away(base, journal)
+        elif isinstance(exc, ChangedMeanwhile):  # the journal went with the folder that somebody deleted
+            _take_back(base, name, _blob(data))
         raise
     if journal.is_dir():  # no file says anything else under the new ids
         shutil.rmtree(journal)
@@ -63,10 +67,14 @@ def _throw_away(base: Path, journal: Path) -> None:
     """A write that was never committed, with the table of ids that it brought."""
     if _is_plain(journal / _IDS):
         name, _, blob = (journal / _IDS).read_text(encoding="utf-8", errors="replace").partition(" ")
-        table = base.parent / name
-        if _is_ids(name) and _is_plain(table) and _content_id(table) == blob:
-            table.unlink()
+        _take_back(base, name, blob)
     shutil.rmtree(journal)
+
+
+def _take_back(base: Path, name: str, blob: str) -> None:
+    table = base.parent / name
+    if _is_ids(name) and _is_plain(table) and _content_id(table) == blob:
+        table.unlink()
 
 
 def _is_ids(name: str) -> bool:
@@ -142,6 +150,8 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
     dump_files = {f"{table}.sql" for table in tables}
     journal = _journal_dir(base)
     if not journal.is_dir():
+        if own:
+            raise FileNotFoundError(journal)
         return
     commit = journal / "COMMIT"
     entries = [line.split() for line in commit.read_text(encoding="utf-8").splitlines() if line.strip()] if _is_plain(commit) else []
@@ -165,6 +175,8 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
     for name in names:  # in the order of COMMIT
         if (journal / name).is_file():
             _move(journal / name, base / name)
+        elif own:
+            raise FileNotFoundError(journal / name)
     if names:
         (journal / _IDS).unlink(missing_ok=True)  # the table has arrived with the rows
         shutil.rmtree(journal)
@@ -183,18 +195,35 @@ def _replace(
     # All-or-nothing: stage every file, commit with one rename, then move them into place.
     # A crash before COMMIT keeps the old set; after it, the next lock finishes the new set.
     refuse_while_git_writes(base)
+    refuse_lost_lock(base.resolve().parent)
     changed = {name: changed[name] for name in sorted(changed, key=lambda name: (name == _DELETED) == restores)}
     journal = _journal_dir(base.resolve())
     journal.mkdir(parents=True, exist_ok=(journal / _IDS).is_file())
-    for name, data in changed.items():
-        _fsync_write(journal / name, data)
-    if check:  # sees the staged files; when it raises, none of them is taken
-        try:
-            check(journal)
-        except BaseException:
-            _throw_away(base, journal)
-            raise
-    held = [f"{name} {_content_id(base / name) if known is None else known.get(name, _NONE)} {_blob(data)}" for name, data in changed.items()]
-    _fsync_write(journal / "COMMIT.tmp", "\n".join(held).encode("utf-8"))
-    os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
-    _recover(base.resolve(), tables, own=True)
+    try:
+        for name, data in changed.items():
+            _fsync_write(journal / name, data)
+        if check:  # sees the staged files; when it raises, none of them is taken
+            try:
+                check(journal)
+            except BaseException:
+                if journal.is_dir():
+                    _throw_away(base, journal)
+                raise
+        held = [f"{name} {_content_id(base / name) if known is None else known.get(name, _NONE)} {_blob(data)}" for name, data in changed.items()]
+        _fsync_write(journal / "COMMIT.tmp", "\n".join(held).encode("utf-8"))
+        refuse_lost_lock(base.resolve().parent)
+        os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
+        _recover(base.resolve(), tables, own=True)
+    except FileNotFoundError:
+        _refuse_unwritten(base, {name: _blob(data) for name, data in changed.items()})
+
+
+def _refuse_unwritten(base: Path, wanted: Mapping[str, str]) -> None:
+    """The journal vanished under a write: the files themselves say whether it has arrived."""
+    arrived = [name for name, blob in wanted.items() if _content_id(base / name) == blob]
+    gone = f"the folder {base.parent / '.state'} or a file in it was deleted while this was written, as git clean does"
+    if not arrived:
+        raise ChangedMeanwhile(f"{gone}; nothing was written, run this again")
+    if left := sorted(wanted.keys() - arrived):
+        raise ValueError(f"{gone}: {', '.join(arrived)} in {base} have the new rows, {', '.join(left)} have not. Put these files back from git or "
+                         "a copy, all of them, then run this again")
