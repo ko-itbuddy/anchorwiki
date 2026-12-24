@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from kagkit.domain.addresses import address_note
+from kagkit.domain.blocking import lines as blocking_lines
 from kagkit.domain.alignment import strip_korean_particle
 from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.model import PERSON
@@ -324,6 +325,8 @@ def lines_of_relations(relations: Sequence[Mapping[str, Any]], badge: Callable[[
             lines.append(f"- `{badge(one)}` **`{_code(one['id'])}`** {about}: 관계 {many}개" if korean else f"  {badge(one)} {in_text(one['id'])} {about}: {many} relation(s)")
         if at >= OPENED:
             continue
+        if blocking := one.get("blocking"):
+            lines += blocking_lines(blocking, code, korean)
         opened, others = _parted(one)
         for group in opened:
             written = [(describe_record_korean if korean else describe_record)(RecordDate.from_dict(item)) for item in group["items"]]

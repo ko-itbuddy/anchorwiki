@@ -25,6 +25,7 @@ from kagkit.domain.design_unit import (
     sanitize_unit_slug,
 )
 from kagkit.domain.jira_md import jira_adf_to_markdown, parse_jira_url
+from kagkit.domain.ticket_links import TicketLink, link_of, part_of
 from kagkit.ports.protocols import BinaryAssetCachePort
 
 JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
@@ -50,9 +51,20 @@ def _relation(link: dict[str, Any]) -> str:
     return f"{words}({korean})" if korean else words
 
 
+def _links(fields: dict[str, Any]) -> tuple[TicketLink, ...]:
+    """What the service itself links the ticket with: its links, its parent and its subtasks."""
+    found = [
+        link_of(lk.get("type") or {}, bool(lk.get("outwardIssue")), str((lk.get("outwardIssue") or lk.get("inwardIssue") or {}).get("key") or ""))
+        for lk in fields.get("issuelinks") or [] if isinstance(lk, dict)
+    ]
+    found.append(part_of(str((fields.get("parent") or {}).get("key") or ""), parent=True))
+    found += [part_of(str((sub or {}).get("key") or ""), parent=False) for sub in fields.get("subtasks") or []]
+    return tuple(link for link in found if link)
+
+
 class JiraConnector:
     kind = "jira"
-    reader = "2"  # raise it when the same answer is stored as another text
+    reader = "3"  # raise it when the same answer is stored as another text
 
     def __init__(
         self,
@@ -150,7 +162,7 @@ class JiraConnector:
             headers,
         )
         fields = data.get("fields") or {}
-        summary = str(fields.get("summary") or key).strip()
+        summary = " ".join(str(fields.get("summary") or key).split())  # one line: what is below the title is the header
         status_name = str((fields.get("status") or {}).get("name") or "").strip()
         updated = str(fields.get("updated") or "v1").strip()
         uid = unit_id.strip() or sanitize_unit_slug(f"jira-{key.lower()}")
@@ -236,6 +248,8 @@ class JiraConnector:
             origin_url=origin_url,
             ticket_key=key,
             ticket_status=status_name,
+            ticket_state=str(((fields.get("status") or {}).get("statusCategory") or {}).get("key") or ""),
+            links=_links(fields),
             image_sha256=img_sha,
             image_width=width,
             image_height=height,

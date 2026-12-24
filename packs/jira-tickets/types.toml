@@ -2,7 +2,7 @@ concept_rels = []
 
 [types.ticket]
 label_ko = "Jira 티켓"
-fields = { unit_id = "text", ticket_key = "text", origin_url = "text", status = "text?", width = "int?", height = "int?" }
+fields = { unit_id = "text", ticket_key = "text", origin_url = "text", status = "text?", state = "text?", width = "int?", height = "int?" }
 
 [types.requirement]
 label_ko = "요구사항"
@@ -22,7 +22,7 @@ fields = { rejected_because = "text?" }
 [rels.contains]
 label_ko = "포함"
 src = ["ticket"]
-dst = ["requirement", "decision"]
+dst = ["ticket", "requirement", "decision"]
 
 [rels.relates_to]
 label_ko = "관련"
@@ -31,6 +31,22 @@ dst = ["ticket"]
 
 [rels.blocks]
 label_ko = "차단"
+src = ["ticket"]
+dst = ["ticket"]
+
+[rels.duplicates]
+label_ko = "중복"
+src = ["ticket"]
+dst = ["ticket"]
+
+[rels.causes]
+label_ko = "원인"
+src = ["ticket"]
+dst = ["ticket"]
+
+# A link word of the service that no other relation covers: an answer shows the word.
+[rels.links_to]
+label_ko = "연결"
 src = ["ticket"]
 dst = ["ticket"]
 

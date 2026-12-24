@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.source_date import moment_of
+from kagkit.domain.ticket_links import TicketLink, header_line, of_header
 
 MAX_UNIT_DIMENSION_PX = 4096
 MAX_UNIT_IMAGE_BYTES = 10 * 1024 * 1024
@@ -295,6 +296,8 @@ class DesignUnitSpec:
     page_id: str = ""
     ticket_key: str = ""
     ticket_status: str = ""
+    ticket_state: str = ""  # the category of the status: new, indeterminate or done
+    links: tuple[TicketLink, ...] = ()
     parent_unit_id: str = ""
     image_sha256: str = ""
     image_width: int = 0
@@ -524,6 +527,9 @@ def render_unit_markdown(spec: DesignUnitSpec) -> str:
         lines.append(f"ticket_key: {spec.ticket_key.strip()}")
     if spec.ticket_status.strip():
         lines.append(f"ticket_status: {spec.ticket_status.strip()}")
+    if spec.ticket_state.strip():
+        lines.append(f"ticket_state: {spec.ticket_state.strip()}")
+    lines += [header_line(n, link) for n, link in enumerate(spec.links, 1)]
     if spec.parent_unit_id.strip():
         lines.append(f"parent_unit_id: {spec.parent_unit_id.strip()}")
     if spec.parts:
@@ -609,6 +615,8 @@ def parse_unit_markdown(text: str, fallback_unit_id: str = "") -> DesignUnitSpec
         page_id=meta.get("page_id", ""),
         ticket_key=meta.get("ticket_key", ""),
         ticket_status=meta.get("ticket_status", ""),
+        ticket_state=meta.get("ticket_state", ""),
+        links=tuple(link for name, value in meta.items() if name.startswith("link_") and (link := of_header(value))),
         parent_unit_id=meta.get("parent_unit_id", ""),
         image_sha256=meta.get("image_sha256", ""),
         image_width=width,
