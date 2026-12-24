@@ -1,0 +1,77 @@
+"""What git knows about the dump files: one that is gone although it holds it, and whether git is writing just now."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from pathlib import Path
+
+from kagkit.adapters.vcs.state_folder import _tracked
+from kagkit.domain.model import SIDE_SPECS, SourceUnreachableError
+from kagkit.domain.stored_tables import REFERENCES
+
+# Table -> the tables that each of its rows names, by a column that is never empty.
+_NAMES = {table: {kind for kind, _ in columns.values() if kind not in ("item", table)} for table, columns in REFERENCES.items()}
+_NAMES["chunk"] = {"source"}  # its parent is a chunk too
+# The files whose lines begin with the key of a row, as "table:..."
+_BY_KEY = ("row_time", "evidence", "review")
+
+
+def _git_dir(base: Path) -> Path | None:
+    """The folder where git keeps the repository that `base` lies in; found without starting git."""
+    for folder in (base, *base.parents):
+        mark = folder / ".git"
+        if mark.is_dir():
+            return mark
+        if mark.is_file():
+            said = mark.read_text(encoding="utf-8", errors="replace").strip()
+            return (folder / said.removeprefix("gitdir: ")).resolve()
+    return None
+
+
+def refuse_while_git_writes(base: Path) -> None:
+    git = _git_dir(base.resolve())
+    if git is not None and (git / "index.lock").exists():
+        raise ValueError(f"git is writing in this repository, so nothing was written: run this again when git has ended "
+                         f"(if no git is running, delete {git / 'index.lock'})")
+
+
+def _held_by_git(base: Path) -> set[str]:
+    """The names of the dump files that git's index holds. None of them outside a repository that git may be asked about."""
+    at = base if base.is_dir() else base.parent
+    if not at.is_dir():
+        return set()
+    try:
+        names = _tracked(at) or []
+    except SourceUnreachableError:  # a repository that the user has not accepted: no git is started there
+        return set()
+    prefix = "" if at == base else f"{base.name}/"
+    found = (name.removeprefix(prefix) for name in names if name.startswith(prefix))
+    return {name for name in found if "/" not in name and name.endswith(".sql")}
+
+
+def refuse_gone(base: Path, tables: Collection[str]) -> None:
+    """ValueError for a file of a table that is not there and should be: an empty table is an empty file, or none from the start.
+
+    Git is asked only when a file is missing. Where git holds no dump file, the other files have to tell."""
+    there = {table: base / f"{table}.sql" for table in tables if (base / f"{table}.sql").is_file()}
+    missing = [table for table in tables if table not in there]
+    if not missing:
+        return
+    if held := _held_by_git(base):
+        for table in missing:
+            if f"{table}.sql" in held:
+                refuse_while_git_writes(base)  # git takes a file away for a moment while it writes it anew
+                raise ValueError(f"{base / f'{table}.sql'} is not there although git holds it, so nothing was read or written: "
+                                 "bring it back with git restore, or take it out with git rm if that was meant")
+        return
+    read: dict[str, bytes] = {}
+    for table in (t for t in missing if t not in SIDE_SPECS):
+        key = f"VALUES ('{table}:".encode()
+        for other, path in there.items():
+            names_it = table in _NAMES.get(other, ()) and path.stat().st_size > 0
+            if not names_it and other in _BY_KEY:
+                names_it = key in (read.get(other) or read.setdefault(other, path.read_bytes()))
+            if names_it:
+                refuse_while_git_writes(base)
+                raise ValueError(f"{base / f'{table}.sql'} is not there although {path.name} names rows of it, "
+                                 "so nothing was read or written: put the file back")

@@ -17,6 +17,7 @@ from typing import Any
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted, units
 from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover, _replace
+from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.inside import refuse_kb_link
@@ -522,8 +523,10 @@ class SqlDumpCodec:
         Then the lines of the rows are not parsed, and of the deletions, the format errors and `times` nothing is said."""
         base = Path(dump_dir)
         if not base.is_dir():
+            refuse_gone(base, self.tables)
             return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"], deletions=Deletions([]))
         with self._reading(dump_dir):
+            refuse_gone(base, self.tables)
             files = _files(base)
         if known is not None and _tells_all(base, files) and (held := known(_fingerprint(files, self.tables))) is not None:
             side = {table: data if table == "note" else b"" for table, data in files.items()}
@@ -541,6 +544,7 @@ class SqlDumpCodec:
         if not Path(dump_dir).is_dir():
             return []
         with self._reading(dump_dir):
+            refuse_gone(Path(dump_dir), self.tables)
             files = {table: _read_dump(path)} if path.is_file() else {}
             # Their content is not needed, but a table this program does not know must not go unnoticed.
             files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in self.tables}
@@ -555,6 +559,7 @@ class SqlDumpCodec:
         if not base.is_dir():
             return self.load(dump_dir)
         with self._reading(dump_dir):
+            refuse_gone(base, self.tables)
             files = _files(base)
             if files.get(deleted.TABLE):
                 return self.load(dump_dir)
@@ -707,6 +712,8 @@ class SqlDumpCodec:
     def fingerprint(self, dump_dir: str) -> str:
         base = Path(dump_dir)
         if not base.is_dir():
+            refuse_gone(base, self.tables)
             return _fingerprint({}, self.tables)
         with self._reading(dump_dir):
+            refuse_gone(base, self.tables)
             return _fingerprint(_files(base), self.tables)
