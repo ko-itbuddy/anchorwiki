@@ -1,4 +1,5 @@
-"""How Mongoose names the collection of a model whose code names none.
+"""What a text search and the names of Mongoose say: which files load it, and how it names the
+collection of a model whose code names none.
 
 The endings and the words without a plural follow Mongoose 9.13.6, lib/helpers/pluralize.js and
 toCollectionName of lib/utils.js (MIT License, Copyright (c) 2010-2013 LearnBoost,
@@ -8,7 +9,10 @@ Copyright (c) 2013-2021 Automattic).
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 
+IMPORTS = re.compile(r"""\b(?:from|import\()\s*["']mongoose["']""")
+REQUIRES = re.compile(r"""\brequire\(\s*["']mongoose["']\s*\)""")
 _AS_THEY_ARE = frozenset({"system.profile", "system.indexes"})
 _NO_PLURAL = frozenset("""advice energy excretion digestion cooperation health justice labour machinery equipment
     information pollution sewage paper money species series rain rice fish sheep moose deer news expertise status
@@ -51,3 +55,8 @@ def collection_of(model: str) -> str:
         return word
     pattern, plural = next((p, r) for p, r in _ENDINGS if p.search(word))
     return pattern.sub(plural, word)
+
+
+def loads_mongoose(files: Mapping[str, str]) -> bool:
+    """A file loads Mongoose. With `require` it is not read, and that is said only when the reading runs."""
+    return any(IMPORTS.search(source) or REQUIRES.search(source) for source in files.values())
