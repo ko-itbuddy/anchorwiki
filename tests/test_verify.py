@@ -267,6 +267,30 @@ class TestVerify(unittest.TestCase):
                 verify.main(wrong)
 
     @unittest.skipIf(os.name == "nt", "verify.py refuses to run on Windows")
+    def test_the_run_in_the_checkout_itself_is_for_that_commit_alone_and_records_a_green_one(self) -> None:
+        top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        root, records = top / "root", top / "records"
+        for name, text in ((".github/actions/verify/action.yml", "      uv run scripts/look.py --all\n"), ("scripts/look.py", "import sys\n\nsys.exit(0)\n")):
+            (root / name).parent.mkdir(parents=True)
+            (root / name).write_text(text, encoding="utf-8")
+        git = ["git", "-C", str(root), "-c", "user.name=n", "-c", "user.email=n@example.com", "-c", "commit.gpgsign=false"]
+        for step in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "x")):
+            subprocess.run([*git, *step], check=True)
+        sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        record = records / sha / f"{verify.SYSTEMS[verify.platform.system()]}.json"
+
+        def whole(tests: int = 0) -> int:
+            with mock.patch.object(verify, "ROOT", root), mock.patch.object(verify, "run_part", return_value=tests), contextlib.redirect_stdout(io.StringIO()):
+                return verify.run_checkout("HEAD", 1, top / "work", records)
+
+        self.assertEqual((whole(), record.exists()), (0, True))
+        self.assertEqual((whole(tests=1), record.exists()), (1, False))
+        (root / "scripts/look.py").write_text("import sys\n\nsys.exit(3)\n", encoding="utf-8")
+        with self.assertRaisesRegex(verify.CannotRun, "without a change"):
+            whole()
+        subprocess.run([*git, "commit", "-qam", "a check that fails"], check=True)
+        self.assertEqual((whole(), list(records.rglob("*.json"))), (1, []))
+
     def test_two_failed_runs_leave_no_more_than_one(self) -> None:
         """Whole runs of a small repository: nothing but the logs of the last failure stays."""
         _, cache, commit, run = self.small_repository()

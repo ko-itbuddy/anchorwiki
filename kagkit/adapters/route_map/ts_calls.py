@@ -16,7 +16,6 @@ import posixpath
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
-from html.parser import HTMLParser
 
 from kagkit.adapters.route_map.react import names_around, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, required, text, walk
@@ -37,6 +36,7 @@ from kagkit.adapters.route_map.ts_values import (
 )
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import Call, Gap, Lines, MapConfig, Unread
+from kagkit.domain.whole_html import WholeHtml
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -69,7 +69,7 @@ _SITE = re.compile(
 )
 
 
-class _Scripts(HTMLParser):
+class _Scripts(WholeHtml):
     """Where the script blocks of a .vue file begin and end, and the language each one names."""
 
     def __init__(self, source: str) -> None:

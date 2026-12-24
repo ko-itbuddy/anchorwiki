@@ -6,11 +6,11 @@ import json
 import re
 import textwrap
 from collections.abc import Iterable
-from html.parser import HTMLParser
 
 from kagkit.adapters.route_map.syntax import Node, named, text
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.redaction import holds_value
+from kagkit.domain.whole_html import WholeHtml
 
 MOST_LETTERS = 300
 MOST_READ = 2_000  # letters of a comment; its first sentences stand far before that
@@ -97,7 +97,7 @@ def _string(literal: str) -> str:
         return ""
 
 
-class _Words(HTMLParser):
+class _Words(WholeHtml):
     """The text of a comment without its markup."""
 
     def __init__(self) -> None:

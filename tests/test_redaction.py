@@ -162,7 +162,7 @@ class TestWritePaths(unittest.TestCase):
              "main_branch": None, "settings_json": "{}"},
         )
         pack = SimpleNamespace(
-            evidence_kinds={}, chunkers=[SimpleNamespace(source_kind="web")]
+            evidence_kinds={}, adapter_of=str, chunkers=[SimpleNamespace(source_kind="web")]
         )
         out, res = chunk_rows(
             LocalFS(ROOT), pack, {"none": object()}, {}, rows, kb_dir=str(self.kb)

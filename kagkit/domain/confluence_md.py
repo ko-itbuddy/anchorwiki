@@ -11,7 +11,6 @@ import html.entities
 from collections import Counter, deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
@@ -20,6 +19,7 @@ from kagkit.domain.jira_md import parse_jira_url
 from kagkit.domain.kinds import note
 from kagkit.domain.struck import strike
 from kagkit.domain.unit_links import UnitLink, host_of, page_at, ticket_at
+from kagkit.domain.whole_html import WholeHtml
 
 _IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".svg")
 
@@ -131,7 +131,7 @@ _EMPTY = frozenset({"br", "hr", "img", "col"})
 _DEEPEST = 200  # elements inside each other; what stands deeper keeps its text and loses its form
 
 
-class _Page(HTMLParser):
+class _Page(WholeHtml):
     """The elements of a page. `faults` counts the places that are not well formed: their text is kept."""
 
     CDATA_CONTENT_ELEMENTS = RCDATA_CONTENT_ELEMENTS = ()  # XML knows no element whose content is read in another way

@@ -70,7 +70,7 @@ class NothingIsKeptTest(unittest.TestCase):
     def test_all_that_a_program_keeps_is_emptied_for_each_command(self) -> None:
         kept = {f"{module}.{name}" for module, source in _modules() for name in kept_by(source)}
         named = {*in_program.CONTAINERS, *in_program.VALUES, *in_program.THREAD_LOCALS, *in_program.CONTEXT_VARS}
-        self.assertEqual(sorted(kept - named), [], "add it to tests/in_program.py")
+        self.assertEqual(sorted(kept - named - in_program.GIVEN_ONCE), [], "add it to tests/in_program.py")
         self.assertEqual(sorted(named - kept), [], "no longer kept: take it out of tests/in_program.py")
 
     def test_a_new_cache_is_found(self) -> None:

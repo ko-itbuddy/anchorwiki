@@ -212,11 +212,11 @@ class KbCase(unittest.TestCase):
         named = ["--gap", gap] if gap else []
         return run(record.main, table, "--kb", str(self.kb), "--json", json.dumps(row), *named, *more)
 
-    def bind(self, prefix: str = "/v1", server: str = "api", cited: bool = False) -> str:
-        """`cited`: with the line that uses the address, as a model's review needs one."""
+    def bind(self, prefix: str = "/v1", server: str = "api", cited: bool = False, at: str = "src/main/java/Orders.java:1") -> str:
+        """`cited`: with the line that uses the address, as a model's review needs one; else with the place `at` in the server."""
         attrs = {"client": "web", "base": "API_URL", "server": server, "prefix": prefix}
         row = {"id": BIND, "type": "binding", "label": "API_URL", "summary": "", "attrs_json": json.dumps(attrs)}
-        line = "web:src/orders.ts:2" if cited else "api:src/main/java/Orders.java:1"  # no row without a source
+        line = "web:src/orders.ts:2" if cited else f"api:{at}"  # no row without a source
         done = self.record("node", row, self.gaps("base-unbound")[0]["id"], "--evidence", line)
         self.assertEqual(done[0], 0, done)
         return done[1]

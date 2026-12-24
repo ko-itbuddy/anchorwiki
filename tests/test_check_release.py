@@ -134,6 +134,21 @@ class TestCheckRelease(unittest.TestCase):
                 self.said["gh run"] = answer
                 self.refused("MISSING Windows")
 
+    def test_a_whole_run_on_a_windows_computer_of_ours_counts_too(self) -> None:
+        self.runs = []
+        self.refused("MISSING Windows")
+        script.write_record(self.records, COMMIT, "windows", "ok")
+        self.assertEqual(self.call()[0], 0)
+
+    def test_0_8_0_needs_all_three_systems(self) -> None:
+        script.record_file(self.records, COMMIT, "linux").unlink()
+        self.runs = []
+        self.said["git show"] = (0, '__version__ = "0.8.0"\n')
+        self.branch = (0, f"{COMMIT}\trefs/heads/release/0.8.0\n")
+        self.public = (0, self.seen(["v0.8.0"], ["What goes into 0.8.0"]))
+        code, out = self.call(version="0.8.0")
+        self.assertEqual((code, "MISSING Linux" in out, "MISSING Windows" in out, "NOTE" in out), (1, True, True, False), out)
+
     def test_before_1_0_0_the_run_on_macos_is_enough(self) -> None:
         script.record_file(self.records, COMMIT, "linux").unlink()
         self.runs = []

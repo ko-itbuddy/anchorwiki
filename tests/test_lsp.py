@@ -13,6 +13,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -357,6 +358,8 @@ class TestWorkspace(unittest.TestCase):
         self.assertEqual(there, {"line": 0, "character": 17})
         self.assertEqual(space.from_server("a.ts", there), (0, column))
         self.assertEqual(space.name_of(space.uri("a b/x.ts")), "a b/x.ts")
+        as_servers_write_it = re.sub(r"(?<=///)([A-Za-z]):", lambda drive: f"{drive[1].lower()}%3A", space.uri("a b/x.ts"))
+        self.assertEqual(space.name_of(as_servers_write_it), "a b/x.ts")
         self.assertIsNone(space.name_of((self.root.parent / "elsewhere" / "a.ts").as_uri()))
         self.assertIsNone(space.name_of("jdt://contents/x"))
 

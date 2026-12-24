@@ -50,7 +50,7 @@ def by_hand(text: str) -> str:
             end += 1
             out.append(text[at:end])
         elif text.startswith("//", at):
-            end = text.find("\n", at) if "\n" in text[at:] else len(text)
+            end = min((place for sign in "\r\n" if (place := text.find(sign, at)) >= 0), default=len(text))
             out.append(" ")
         elif text.startswith("/*", at) and "*/" in text[at + 2 :]:
             end = text.index("*/", at + 2) + 2
