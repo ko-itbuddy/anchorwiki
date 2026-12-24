@@ -73,6 +73,9 @@ _OURS = {
     ("kagkit/domain/versions_fit.py", "name"), ("scripts/doctor.py", "name"),  # such a name, or a folder that doctor.py has quoted
     ("kagkit/domain/versions_fit.py", "_STEP[codec]"), ("kagkit/domain/versions_fit.py", "same"), ("kagkit/domain/versions_fit.py", "shim.version"),
     ("kagkit/domain/shown_groups.py", "asked"), ("kagkit/domain/shown_groups.py", "after"),  # what the user has just typed, in a message
+    ("kagkit/adapters/vcs/state_folder.py", "*map(quoted, names)"), ("kagkit/adapters/vcs/state_folder.py", "*map(quoted, tops)"),  # each one quoted
+    ("scripts/sync.py", "text"),  # what quotes a value itself, for systemd
+    ("kagkit/application/check_uc.py", "'' if named == NO_GROUPER else ', and without --clear it calculates them anew'"),  # one of two fixed texts
     ("scripts/_filters.py", "ctx.pack.max_rows"), ("scripts/trust.py", "'-missing' if args.remove_missing else ''"),
 }
 _SAFE_CALLS = {"quoted", "in_powershell", "len", "_for_systemd"}

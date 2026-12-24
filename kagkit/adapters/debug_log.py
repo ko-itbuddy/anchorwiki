@@ -23,7 +23,7 @@ from typing import Any
 
 from kagkit import __version__
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.fs import lock_file
+from kagkit.adapters.file_lock import take_lock
 from kagkit.domain import steps
 
 VARIABLE = "ANCHORWIKI_DEBUG"
@@ -166,7 +166,7 @@ def _append(line: dict[str, Any], where: str) -> None:
         return
     older, now = files()
     with _private(place / ".lock") as lock:  # closing it unlocks
-        lock_file(lock)
+        take_lock(lock)
         if where:
             line["kb"] = _number(place / "kbs.json", where)
         with contextlib.suppress(FileNotFoundError):
