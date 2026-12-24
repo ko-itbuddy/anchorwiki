@@ -13,7 +13,7 @@ from os.path import exists, isdir, isfile  # those of Path stop with an error be
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.codec.sqldump import _lock_file as lock_file
+from kagkit.adapters.file_lock import take_lock
 from kagkit.adapters.peers import identity_lines
 from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
@@ -200,7 +200,7 @@ class LocalFS:
             raise OSError(f"{target.parent} is a link; not writing to what it points at")
         target.parent.chmod(0o700)
         with os.fdopen(os.open(target.parent / ".lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600), "r+b") as lock:  # closing it unlocks
-            lock_file(lock)
+            take_lock(lock)
             try:
                 before = target.read_text(encoding="utf-8")
             except (FileNotFoundError, UnicodeDecodeError):

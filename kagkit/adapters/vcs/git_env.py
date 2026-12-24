@@ -28,6 +28,7 @@ from typing import IO, Any
 from kagkit.adapters.on_path import on_path
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
+from kagkit.adapters.vcs.server_turns import ask_server
 from kagkit.adapters.vcs.trust import Question, add_to_own, how_to_trust, is_trusted, settings_dir, shown, spelled
 from kagkit.domain.model import UntrustedRepositoryError
 
@@ -253,7 +254,24 @@ def _checked(args: list[str]) -> list[str]:
 def run_git(cwd: Path | str, args: list[str], env: dict[str, str] | None = None, **how: Any) -> subprocess.CompletedProcess[Any]:
     """Run git in `cwd`, unless that repository holds something the user has not accepted."""
     command, given = _prepared(cwd, args)
-    return subprocess.run(command, cwd=str(cwd), env={**given, **(env or {})}, capture_output=True, check=False, **how)
+
+    def start(more: dict[str, str]) -> subprocess.CompletedProcess[Any]:
+        return subprocess.run(
+            command, cwd=str(cwd), env={**given, **(env or {}), **more}, capture_output=True, check=False, **how
+        )
+
+    if args[0] not in ("fetch", "ls-remote"):
+        return start({})
+    return ask_server(*_asked(Path(cwd), args), args, start)
+
+
+def _asked(cwd: Path, args: list[str]) -> tuple[str, str]:
+    """(the address git will ask, all settings that could decide what the server shows)."""
+    remote = next(arg for arg in args[1:] if not arg.startswith("-"))
+    address = _ask(cwd, "ls-remote", "--get-url", remote).stdout.strip()
+    repo = repository_at(cwd)
+    kept = [f"{k}={v}" for k, v in sorted(repo.settings.items() if repo else ()) if not k.startswith(("branch.", "remote."))]
+    return address, "\0".join([*kept, *(f"{k}={v}" for k, v in sorted(os.environ.items()) if k.startswith(("GIT_", "SSH_")) or k == "HOME")])
 
 
 @dataclass(frozen=True)

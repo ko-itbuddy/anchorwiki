@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
+from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 
 MASK = "[masked]"
@@ -216,17 +216,23 @@ def _headers(lines: list[str], at: int, front: str) -> int:
     return at
 
 
-def _of_key(lines: list[str], at: int, inside: bool) -> int:
-    """How many lines from here on belong to the key. It looks three lines ahead at most. `inside`: one was found above."""
+def _of_key(lines: list[str], at: int, inside: bool, front: str) -> int:
+    """How many lines from here on belong to the key. It looks three lines ahead at most. `inside`: one was found above.
+
+    `front` stands before the first line of the key: signs of a comment such as // could be signs of a key as well."""
+    def ways(n: int) -> tuple[str, ...]:
+        return (lines[at + n], lines[at + n].removeprefix(front)) if at + n < len(lines) else ()
+
     def there(n: int, what: re.Pattern[str]) -> bool:
         return at + n < len(lines) and bool(what.search(lines[at + n]))
 
     def alone(n: int, what: re.Pattern[str]) -> bool:
-        return at + n < len(lines) and bool(what.fullmatch(lines[at + n]))
+        return any(what.fullmatch(line) for line in ways(n))
 
     def closes(n: int) -> bool:
-        end = _KEY_END.search(lines[at + n]) if at + n < len(lines) else None
-        return bool(end and _KEY_FRONT.fullmatch(lines[at + n], 0, end.start()) and _KEY_BEHIND.fullmatch(lines[at + n], end.end()))
+        return any(
+            (end := _KEY_END.search(line)) and _KEY_FRONT.fullmatch(line, 0, end.start()) and _KEY_BEHIND.fullmatch(line, end.end()) for line in ways(n)
+        )
 
     if closes(0) or inside and there(0, _KEY_END):
         return 1
@@ -264,7 +270,7 @@ def _mask_key_blocks(text: str) -> str:
         at = _headers(lines, top, front)
         while True:
             key = _behind_empty(lines, at, front)  # these belong to the key only when a line of it follows
-            many = _of_key(lines, key, at > top) if key < len(lines) else 0
+            many = _of_key(lines, key, at > top, front) if key < len(lines) else 0
             if not many:
                 break
             at = key + many
@@ -449,17 +455,20 @@ def refuse_rows(
         else:
             after[table].pop(pk, None)
 
-    for table, pk in bad:
-        row = after[table].get(pk)
+    # A row and its evidence stay as they were together: a review judged both.
+    targets: set[str] = set()
+    for table, pk, row in [(t, k, after[t][k]) for t, k in bad]:
         revert(table, pk)
-        if table == "evidence" and row is not None:
-            # A fact must not stay without the evidence it arrived with.
+        if table == "evidence":
             target_table, target_pk = parse_row_key(str(row["row_key"]))
             revert(target_table, target_pk)
-            target = format_row_key(target_table, target_pk)
-            for ev_pk, ev in list(after["evidence"].items()):
-                if ev["row_key"] == target:
-                    revert("evidence", ev_pk)
+            targets.add(format_row_key(target_table, target_pk))
+        elif table in REVIEWABLE_TABLES:
+            targets.add(row_key_for_row(table, row))
+    if targets:
+        for rows_of in (before, after):
+            for ev_pk in [k for k, ev in rows_of["evidence"].items() if ev["row_key"] in targets]:
+                revert("evidence", ev_pk)
 
     changed = True
     while changed:

@@ -45,6 +45,7 @@ try:
     import json
     import os
     import re
+    import shlex
     import time
     from collections.abc import Iterator
     from pathlib import Path
@@ -206,58 +207,83 @@ def _evaluate(tool_name: str, tool_input: dict[str, Any]) -> str | None:
         return None
 
     if tool_name in _SHELL_TOOLS:
-        cmd = str(
-            tool_input.get("command")
-            or tool_input.get("CommandLine")
-            or tool_input.get("cmd")
-            or tool_input.get("Input")  # typed into a command that already runs
-            or ""
+        return next((why for cmd in bounds.commands(tool_input) if (why := _run(tool_name, cmd))), None)
+
+    return None
+
+
+def _run(tool_name: str, cmd: str, depth: int = 0) -> str | None:
+    """Why this command is refused: for itself, or for a command that runs inside of it."""
+    if why := _judged(tool_name, cmd):
+        return why
+    try:
+        if depth > _DEEPEST:
+            raise _TooDeep
+        for words in _shell_commands(cmd):
+            plain = " ".join({_REDIRECT: ">", _GIVEN: "<<"}.get(word) or shlex.quote(word) for word in words)
+            if why := _judged(tool_name, plain):
+                return why
+            for text in _inner_texts(words):
+                if why := _run(tool_name, text, depth + 1):
+                    return why
+    except _TooDeep:
+        return _TOO_DEEP
+    return None
+
+
+def _inner_texts(words: list[str]) -> list[str]:
+    """What a shell or `eval` in this command runs as a text of its own: behind `-c`, or handed over with `<<<`."""
+    if words[0] in _TALKERS:
+        return []
+    found = [" ".join(words[i + 1:]) for i, word in enumerate(words) if word == "eval"][:1]
+    shell = next((i for i, word in enumerate(words) if _basename(word) in _SHELLS), len(words))
+    found += [word for word in words[shell + 1:] if not re.fullmatch(r"[\w./=+-]*", word) and word not in (_REDIRECT, _GIVEN)]
+    return list(dict.fromkeys(found))
+
+
+def _judged(tool_name: str, cmd: str) -> str | None:
+    """Why this command is refused, as it stands."""
+    if _PERSON_VERDICT_RE.search(cmd.replace("\\\n", " ")):
+        return "--by-person records a person's verdict; ask the user to run it in their own terminal"
+    if _answers_for_the_user(cmd):
+        return (
+            "scripts/trust.py asks the user what a knowledge base may read on their machine; "
+            "ask them to run it themselves in a terminal window: uv run scripts/trust.py --kb <dir>"
         )
-        if not cmd:
-            return None
-        if _PERSON_VERDICT_RE.search(cmd.replace("\\\n", " ")):
-            return "--by-person records a person's verdict; ask the user to run it in their own terminal"
-        if _answers_for_the_user(cmd):
-            return (
-                "scripts/trust.py asks the user what a knowledge base may read on their machine; "
-                "ask them to run it themselves in a terminal window: uv run scripts/trust.py --kb <dir>"
-            )
-        if why := _said_by_a_person(cmd):
-            return why
-        # A gateway script in the command changes nothing here: whatever else the line does is checked as always.
-        write_op = _SHELL_WRITE_OP_RE.search(cmd) or _POWERSHELL_WRITE_RE.search(cmd)
-        has_write_op = bool(write_op)
-        has_read_op = bool(_SHELL_READ_OP_RE.search(cmd) or _POWERSHELL_READ_RE.search(cmd))
+    if why := _said_by_a_person(cmd):
+        return why
+    # A gateway script in the command changes nothing here: whatever else the line does is checked as always.
+    write_op = _SHELL_WRITE_OP_RE.search(cmd) or _POWERSHELL_WRITE_RE.search(cmd)
+    has_write_op = bool(write_op)
+    has_read_op = bool(_SHELL_READ_OP_RE.search(cmd) or _POWERSHELL_READ_RE.search(cmd))
 
-        if has_read_op:
-            for tok in _named_tokens(cmd):
-                sec = _is_secret_path(tok)
-                if sec:
-                    return sec
-        # Also block obvious secret file targets even without classic reader verb.
-        if has_read_op or has_write_op:
-            for tok in _extract_tokens(cmd):
-                if tok.startswith("-"):
-                    continue
-                if re.search(r"(?:^|/)\.env(?!\.example$)", tok, re.IGNORECASE):
-                    return f"accessing .env file is blocked: {tok}"
-            # `>.env`, `2>'.env'`, `.env;` and `(.env)` name the same file as `.env`.
-            for tok in _named_tokens(cmd):
-                for word in re.split(r"[<>;&|()]+", tok):
-                    base = _basename(word.strip("'\""))
-                    if base.lower() != ".env.example" and any(pat.search(base) for pat in _SECRET_FILE_PATTERNS):
-                        return f"accessing secret file is blocked: {base}"
+    if has_read_op:
+        for tok in _named_tokens(cmd):
+            sec = _is_secret_path(tok)
+            if sec:
+                return sec
+    # Also block obvious secret file targets even without classic reader verb.
+    if has_read_op or has_write_op:
+        for tok in _extract_tokens(cmd):
+            if tok.startswith("-"):
+                continue
+            if re.search(r"(?:^|/)\.env(?!\.example$)", tok, re.IGNORECASE):
+                return f"accessing .env file is blocked: {tok}"
+        # `>.env`, `2>'.env'`, `.env;` and `(.env)` name the same file as `.env`.
+        for tok in _named_tokens(cmd):
+            for word in re.split(r"[<>;&|()]+", tok):
+                base = _basename(word.strip("'\""))
+                if base.lower() != ".env.example" and any(pat.search(base) for pat in _SECRET_FILE_PATTERNS):
+                    return f"accessing secret file is blocked: {base}"
 
-        backslashes = _WINDOWS or tool_name == "PowerShell" or _POWERSHELL_WRITE_RE.search(cmd)
-        if write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd) or backslashes and _PROTECTED_WRITE_IN_CMD_RE.search(cmd.replace("\\", "/"))):
-            return (
-                "shell write to KB dumps, store file, or applied migrations is blocked: "
-                f"`{_word_at(cmd, write_op)}` counts as a write and `{_word_at(cmd, place)}` stands in the same command. "
-                "Nothing of this command ran, its other parts neither: send those again by themselves. "
-                "A read alone, without that write, is allowed; to change the KB use the gateway scripts"
-            )
-        return None
-
+    backslashes = _WINDOWS or tool_name == "PowerShell" or _POWERSHELL_WRITE_RE.search(cmd)
+    if write_op and (place := _PROTECTED_WRITE_IN_CMD_RE.search(cmd) or backslashes and _PROTECTED_WRITE_IN_CMD_RE.search(cmd.replace("\\", "/"))):
+        return (
+            "shell write to KB dumps, store file, or applied migrations is blocked: "
+            f"`{_word_at(cmd, write_op)}` counts as a write and `{_word_at(cmd, place)}` stands in the same command. "
+            "Nothing of this command ran, its other parts neither: send those again by themselves. "
+            "A read alone, without that write, is allowed; to change the KB use the gateway scripts"
+        )
     return None
 
 
@@ -329,6 +355,9 @@ def _closing(text: str, start: int) -> int:
 
 class _TooDeep(Exception):
     pass
+
+
+_TOO_DEEP = "this command holds commands inside of commands too deep to be checked; write it as a plain one"
 
 
 def _shell_commands(text: str, depth: int = 0) -> Iterator[list[str]]:
@@ -487,7 +516,7 @@ def _said_by_a_person(command: str, depth: int = 0) -> str | None:
     try:
         return _answered(command, depth)
     except _TooDeep:
-        return "this command holds commands inside of commands too deep to be checked; write it as a plain one"
+        return _TOO_DEEP
 
 
 def _answered(command: str, depth: int) -> str | None:
@@ -675,9 +704,9 @@ def reads_code(text: str) -> bool:
 def _agent_starts(tool_name: str, tool_input: dict[str, Any]) -> Iterator[tuple[str, str]]:
     """(role, prompt) of every agent a tool call starts."""
     if tool_name in _SHELL_TOOLS:
-        cmd = str(tool_input.get("command") or tool_input.get("CommandLine") or tool_input.get("cmd") or "")
-        if _OPEN_SPACE_RE.search(cmd):
-            yield cmd, cmd
+        for cmd in bounds.commands(tool_input):
+            if _OPEN_SPACE_RE.search(cmd):
+                yield cmd, cmd
     elif tool_name in _AGENT_TOOLS:
         listed = tool_input.get("Subagents")
         for spec in listed if isinstance(listed, list) else [tool_input]:

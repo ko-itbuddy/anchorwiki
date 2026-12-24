@@ -166,7 +166,7 @@ class TestDefault(_Settings):
         self.assertEqual(choose(None, True), str(near))
         self.go(self.top / "repo")
         found = choose(None, True)
-        self.assertEqual((found, found.why), ("kb", ""))  # as in 0.2.0, and nothing is said about it
+        self.assertEqual((found, found.why), ("kb", ""))  # the folder that lies here, and nothing is said about it
 
     def test_never_above_the_home_folder(self) -> None:
         self.kb("kb")
@@ -184,7 +184,7 @@ class TestDefault(_Settings):
         said = self.ok(default)
         self.assertIn(f"* shop {shop}", said)
         self.assertIn(f"in {self.top / 'empty'}: shop", said)
-        self.assertEqual(list_file().read_bytes(), before)  # 0.2.0 refuses that file when anything else stands in it
+        self.assertEqual(list_file().read_bytes(), before)  # a program that knows only the list refuses that file when anything else stands in it
         self.ok(default, "--none")
         self.assertEqual(read_defaults().everywhere, "")
         self.assertEqual(choose(None, True).why, "set for this folder")
@@ -277,7 +277,7 @@ class TestCommands(_Settings):
             self.assertEqual((code, out), (2, ""), err)
             self.assertIn("say which KB: --kb <folder or name>", err)
         self.assertEqual({p: p.read_bytes() for p in shop.rglob("*") if p.is_file()}, before)
-        self.go(shop)  # inside a KB it has to be named too, as in 0.2.0
+        self.go(shop)  # inside a KB it has to be named too
         self.assertEqual(run(build)[0], 2)
         self.go(shop.parent)
         self.ok(build)

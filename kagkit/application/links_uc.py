@@ -212,7 +212,7 @@ def add_link(
         return result
     by_hand = {(table, row_pk_tuple(table, row)) for table, found in made.items() for row in found}
     try:
-        refused = codec.write(dump_dir, updated, by_hand)
+        refused = codec.write(dump_dir, updated, by_hand, whole=True)
     except ValueError as exc:  # such as a link that was deleted: the message names restore.py
         return ApplyResult(ok=False, error=str(exc))
     return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result

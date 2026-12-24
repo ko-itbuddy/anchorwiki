@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("query")  # before an import that such a Python cannot do
 
+from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.application.links_uc import ONLY_THERE, links_for  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
@@ -37,6 +37,7 @@ from scripts._wiring import (  # noqa: E402
     make_vcs_by_kind,
     make_view,
     originals_of,
+    with_fetch_line,
 )
 
 
@@ -109,8 +110,8 @@ def main(argv: list[str] | None = None) -> int:
         for err in errors:
             print(f"FAIL query sync {err}", file=sys.stderr)
         return 1
-    with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
-        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
+    with passing_folder("kag-view-") as view_dir:
+        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, view_dir)
         view, errors = open_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=view_cache,
@@ -134,9 +135,13 @@ def main(argv: list[str] | None = None) -> int:
         ).outcome
     if not res.ok:
         for err in res.errors:
-            print(f"FAIL query {err}", file=sys.stderr)
+            print(f"FAIL query {with_fetch_line(err, ctx.kb_dir)}", file=sys.stderr)
         return res.exit_code
     print(res.rendered_text)
+    if view.left_out:
+        print(f"left out: {view.left_out} row(s) that name another knowledge base or hold its content; check.py says which")
+    if view.not_compared:
+        print(f"not compared: {view.not_compared} knowledge base(s) of your list cannot be read, so a row may hold their content")
     listed = [str(n.get("id")) for v in res.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     links, more = links_for(content_words(res.question), view.links, listed, ctx.folders, originals_of(ctx.folders), view.by_person)
     if links:

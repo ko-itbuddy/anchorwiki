@@ -6,9 +6,10 @@ import json
 from dataclasses import dataclass
 
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.addresses import addresses, rests_on
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.node_id import evidence_by_key
-from kagkit.domain.row_hash import format_row_key
+from kagkit.domain.row_hash import checked_by_person, format_row_key
 from kagkit.domain.table_access import READ, WRITE
 from kagkit.domain.table_paths import Hop, reach
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
@@ -27,6 +28,7 @@ class Step:
     current: bool  # the cited lines are still what they were
     named_at: str = ""  # for a table that a class stands for: where the code says so
     default_name_of: str = ""  # the class, when the framework's rule gives the table its name
+    rests_on: tuple[dict[str, str], ...] = ()  # addresses that joined it and that no person confirmed
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ def touched_by(rows: Rows, name: str, fs: WorkspaceFS, adapter: EvidenceAdapter,
     evidence = evidence_by_key(rows)
     edges = {(str(e["src"]), str(e["rel"]), str(e["dst"])): e for e in rows.table("edge")}
     found, visited = reach(start, edges)
+    known = addresses(rows, checked_by_person(rows))
 
     def step(hop: Hop) -> Step:
         proof = evidence.get(format_row_key("edge", hop.edge), [])
@@ -72,7 +75,8 @@ def touched_by(rows: Rows, name: str, fs: WorkspaceFS, adapter: EvidenceAdapter,
         return Step(
             hop.src, hop.rel, hop.dst, _place(proof[0]) if proof else "no evidence", str(edges[hop.edge]["confidence"]),
             bool(proof) and all(_is_current(e, sources, adapter) for e in proof),
-            _place(proof[1]) if named else "", str(named.get("symbol", "")) if named else "")
+            _place(proof[1]) if named else "", str(named.get("symbol", "")) if named else "",
+            tuple(rests_on(edges[hop.edge], known)))
 
     touches = tuple(Touch(rel, table, tuple(map(step, hops))) for (rel, table), hops in sorted(found.items()))
     # The gap of a missing binding has no function of its own: it stands for all uses of its source.

@@ -32,7 +32,7 @@ ROWS = {
 
 
 def files(folder: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file() and p.name != "dumps.lock"}
+    return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file() and p.name not in ("dumps.lock", "dumps.turn")}
 
 
 class TestReserved(PeersCase):
