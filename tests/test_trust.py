@@ -324,7 +324,10 @@ class TestTrust(Case):
         old.rename(new)
         for kb in kbs:
             for file in kb.rglob("*.sql"):
-                file.write_text(file.read_text(encoding="utf-8").replace(str(old), str(new)), encoding="utf-8")
+                text = file.read_text(encoding="utf-8")
+                for was, now in ((str(old), str(new)), (old.as_posix(), new.as_posix())):  # a dump writes it with "/" on Windows too
+                    text = text.replace(was, now)
+                file.write_text(text, encoding="utf-8", newline="\n")
         self.kb = kbs[0]
         return kbs
 
