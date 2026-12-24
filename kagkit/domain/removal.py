@@ -51,6 +51,8 @@ class Content:
     filled: dict[str, str] = field(default_factory=dict)  # gap that stayed and is open since -> the taken row that had filled it
     times: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)  # of the rows that hung on the key
     applied: list[str] = field(default_factory=list)  # migrations of the pack that the rows have seen
+    # Row key -> the numbers of its row ("row") and of its evidence and reviews (table -> count -> number), as text.
+    uids: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def __bool__(self) -> bool:
         return bool(self.rows or self.filled)
@@ -76,6 +78,7 @@ class Content:
         said = {
             "rows": {t: self.rows[t] for t in TABLE_ORDER if self.rows.get(t)}, "filled": self.filled,
             "times": {k: list(v) for k, v in self.times.items()}, "applied": self.applied,
+            "uids": self.uids,
         }
         return canonical_json({name: value for name, value in said.items() if value})
 
@@ -84,7 +87,18 @@ class Content:
         said = json.loads(text or "{}")
         return cls(
             {t: [dict(r) for r in rows] for t, rows in said.get("rows", {}).items()}, dict(said.get("filled", {})),
-            {k: (v[0], v[1]) for k, v in said.get("times", {}).items()}, list(said.get("applied", ())))
+            {k: (v[0], v[1]) for k, v in said.get("times", {}).items()}, list(said.get("applied", ())),
+            dict(said.get("uids", {})))
+
+    def numbered(self) -> Iterator[tuple[str, Row, str | None]]:
+        """Table, row and number (None = the deletion was written before rows had one)."""
+        for table, rows in self.rows.items():
+            for row in rows:
+                if table in ("evidence", "review"):
+                    count = str(row["seq" if table == "evidence" else "round"])
+                    yield table, row, self.uids.get(str(row["row_key"]), {}).get(table, {}).get(count)
+                else:
+                    yield table, row, self.uids.get(row_key_for_row(table, row), {}).get("row")
 
 
 # ---- what hangs on a key --------------------------------------------------------------------------
@@ -247,7 +261,8 @@ def _moved_content(content: Content, new: NewId) -> Content:
     return Content(
         {t: [_moved_row(t, r, new) for r in rows] for t, rows in content.rows.items()},
         {new(gap): _moved_key(by, new) for gap, by in content.filled.items()},
-        {_moved_key(k, new): v for k, v in content.times.items()}, content.applied)
+        {_moved_key(k, new): v for k, v in content.times.items()}, content.applied,
+        {_moved_key(k, new): v for k, v in content.uids.items()})
 
 
 # ---- the lines ------------------------------------------------------------------------------------
@@ -338,6 +353,7 @@ class Deletions:
         there = set(clean.keys())
         clean.times = {k: v for k, v in held.times.items() if k in there}
         clean.filled = {gap: by for gap, by in held.filled.items() if by in there}
+        clean.uids = {k: v for k, v in held.uids.items() if k in clean.names()}
         return replace(entry, content=clean, left=True)
 
     def lines(self) -> list[Line]:
@@ -548,6 +564,31 @@ class Deletions:
             lines += [self._line_of(e if not older or name in older or e in in_force else self._without(e, older)) for e in entries]
         purged = Deletions(lines, self.moves)._emptied(keys, now)
         return purged._emptied(purged.unclean())
+
+    def numbered(self) -> Iterator[tuple[str, Row, str | None]]:
+        """Every row that a line holds, with its number; of two versions the later one comes last."""
+        for key in sorted(self.entries):
+            for entry in self.entries[key]:
+                yield from entry.content.numbered()
+
+    def with_uids(self, known: Callable[[str, Row], str | None]) -> Deletions:
+        """The same, and in each line the numbers of the rows it took. `known`: the number of a row that was there until now."""
+        lines = []
+        for key in sorted(self.entries):
+            for entry in self.entries[key]:
+                uids = {k: {**v} for k, v in entry.content.uids.items()}
+                for table, row, uid in entry.content.numbered():
+                    if uid is not None or (uid := known(table, row)) is None:
+                        continue
+                    if table in ("evidence", "review"):
+                        count = str(row["seq" if table == "evidence" else "round"])
+                        owner = uids.setdefault(str(row["row_key"]), {})
+                        owner[table] = {**owner.get(table, {}), count: uid}
+                    else:
+                        uids.setdefault(row_key_for_row(table, row), {})["row"] = uid
+                same = uids == entry.content.uids
+                lines.append(entry.line if same else {**entry.line, "content": replace(entry.content, uids=uids).to_json()})
+        return Deletions(lines, self.moves)
 
     def gone_with(self, stored: Rows, rows: Rows, now: str) -> Deletions:
         """A restored row that this write takes away without a deletion of its own gets a line that says so.
