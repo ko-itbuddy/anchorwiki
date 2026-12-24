@@ -329,7 +329,7 @@ def extract_origin_url(
 
 
 def _infer_chunk_kind(
-    ch: dict[str, Any],
+    ch: Mapping[str, Any],
     loc_obj: dict[str, Any],
     adapter_by_kind: dict[str, str],
     source_kind_by_name: dict[str, str],
@@ -349,6 +349,199 @@ def _infer_chunk_kind(
     if "url" in loc_obj:
         return "web"
     return "doc"
+
+
+@dataclass
+class _Packing:
+    """What the facts and relations of one packet are made from; `origins` collects where its code evidence is read from."""
+
+    ev_by_key: Mapping[str, list[dict[str, Any]]]
+    adapter_by_kind: dict[str, str]
+    source_kinds: dict[str, str]
+    edge_by_key: Mapping[tuple[str, str, str], dict[str, Any]]
+    excerpts: Mapping[tuple[str, int], str]
+    errors: Mapping[tuple[str, int], str]
+    drifts: Mapping[tuple[str, int], tuple[str, str]]
+    dates: Mapping[tuple[str, int], SourceDate]
+    records: Mapping[str, RecordDate]
+    stated: Mapping[tuple[str, int], str]
+    decisions: Mapping[str, Any]
+    repositories: Mapping[str, str]
+    home: str
+    origins: set[str] = field(default_factory=set)
+
+    def origin_of(self, source: object, kind: str, anchor: Mapping[str, Any]) -> str:
+        if kind != "code":
+            return ""
+        found = mask_values(read_from(str(source), anchor, self.repositories))
+        self.origins.add(found)
+        return found
+
+    def placed(self, ev: Mapping[str, Any]) -> tuple[str, dict[str, Any], dict[str, Any]]:
+        """(the adapter of this evidence, its locator, its anchor)."""
+        return self.adapter_by_kind.get(str(ev["kind"]), str(ev["kind"])), json.loads(str(ev["locator_json"])), json.loads(str(ev["anchor_json"]))
+
+    def edge(self, e: Mapping[str, Any]) -> dict[str, Any]:
+        src, rel, dst = str(e.get("src")), str(e.get("rel")), str(e.get("dst"))
+        erow = self.edge_by_key.get((src, rel, dst)) or {}
+        rk = f"edge:{src}|{rel}|{dst}"
+        info: dict[str, Any] = {
+            "kb": self.home, "src": src, "rel": rel, "dst": dst,
+            "confidence": str(erow.get("confidence") or "heuristic"), "origin": str(erow.get("origin") or ""),
+        }
+        evs = self.ev_by_key.get(rk, [])
+        if info["confidence"] == "confirmed":
+            info["confirmed_by"] = str(erow.get("confirmed_by") or MODEL)
+            if not evs:
+                info["no_source"] = True
+        if erow.get("rests_on"):
+            info["rests_on"] = list(erow["rests_on"])
+        info |= self.records.get(rk, RecordDate()).to_dict()
+        if beside := stands_beside(info, self.decisions):
+            info["decisions"] = beside.strip()
+        if e.get("undecided"):
+            info["undecided"] = list(e["undecided"])
+        if e.get("several_definitions"):
+            info["several_definitions"] = str(e["several_definitions"])
+        if evs:
+            first, number = evs[0], (rk, int(evs[0].get("seq") or 0))
+            kind, locator, anchor = self.placed(first)
+            said, version = extract_version_and_locator(kind, locator, anchor)
+            info |= {"source": mask_values(str(first["source"])), "locator": mask_values(said), "version": version}
+            if origin := self.origin_of(first["source"], kind, anchor):
+                info["read_from"] = origin
+            info |= self.dates.get(number, SourceDate()).to_dict()
+            if (status := self.drifts.get(number, ("same", ""))[0]) in NOT_CURRENT:
+                info["drift_status"] = status
+        return info
+
+    def pin(self, source: object, kind: str, locator: dict[str, Any], anchor: dict[str, Any], number: tuple[str, int], excerpt: str) -> EvidencePin:
+        said, version = extract_version_and_locator(kind, locator, anchor)
+        origin = web_address(extract_origin_url(kind, locator, anchor))
+        status, newer = self.drifts.get(number, ("same", ""))
+        return EvidencePin(
+            source=str(source or ""), kind=kind, locator=said, version=version, origin_url=origin,
+            stated_url="" if origin else self.stated.get(number, ""), excerpt="" if status in NOT_CURRENT else excerpt,
+            drift_status=status, superseded_by=newer if status == "superseded" else "", read_error=self.errors.get(number, ""),
+            when=self.dates.get(number, SourceDate()), kb=self.home, read_from=self.origin_of(source, kind, anchor),
+        )
+
+    def fact(self, n: Mapping[str, Any]) -> CitedFact:
+        nid = str(n["id"])
+        rk = f"node:{nid}"
+        pins = []
+        for ev in self.ev_by_key.get(rk, []):
+            number = (rk, int(ev.get("seq") or 0))
+            pins.append(self.pin(ev["source"], *self.placed(ev), number, self.excerpts.get(number, "")))
+        return CitedFact(
+            id=nid,
+            node_type=str(n.get("type") or ""),
+            label=str(n.get("label") or ""),
+            summary=str(n.get("summary") or ""),
+            confidence=str(n.get("confidence") or "heuristic"),
+            evidence=tuple(pins),
+            confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
+            no_source=n.get("confidence") == "confirmed" and not pins,
+            found_by=tuple(n.get("found_by") or ()),
+            weak=bool(n.get("weak")),
+            unknown=tuple(n.get("unknown") or ()),
+            holds=tuple(n.get("holds") or ()),
+            lacks=tuple(n.get("lacks") or ()),
+            decision=self.decisions.get(nid) or n.get("decision"),
+            written=self.records.get(rk, RecordDate()),
+            in_answer=bool(n.get("in_answer")),
+            several_definitions=str(n.get("several_definitions") or ""),
+            signature=signature_of(n),
+            kb=self.home,
+        )
+
+    def passage(self, ch: Mapping[str, Any], cid: str, rows: Sequence[CitedFact]) -> CitedFact | None:
+        """The passage as a fact of its own; None when one of `rows` that is not weak brings its text."""
+        locator = json.loads(str(ch.get("locator_json") or "{}"))
+        anchor = json.loads(str(ch.get("anchor_json") or "{}"))
+        kind = _infer_chunk_kind(ch, locator, self.adapter_by_kind, self.source_kinds)
+        said = extract_version_and_locator(kind, locator, anchor)[0]
+        if any(ev.source == ch.get("source") and ev.locator == said and ev.excerpt for f in rows if not f.weak for ev in f.evidence):
+            return None
+        text = str(ch.get("text") or "")
+        return CitedFact(
+            id=cid,
+            node_type="chunk",
+            kb=self.home,
+            weak=bool(ch.get("weak")),
+            holds=tuple(ch.get("holds") or ()),
+            lacks=tuple(ch.get("lacks") or ()),
+            same_heading=int(ch.get("same_heading") or 0),
+            same_file=int(ch.get("same_file") or 0),
+            unknown=tuple(ch.get("unknown") or ()),
+            undecided=tuple(ch.get("undecided") or ()),
+            label=str(ch.get("source") or ""),
+            summary=text.splitlines()[0][:120] if text else "",
+            confidence="heuristic",
+            evidence=(replace(self.pin(ch.get("source"), kind, locator, anchor, (cid, 0), text[:400]), superseded_by=""),),
+        )
+
+
+def _among_the_rows(rows: list[CitedFact], passages: list[CitedFact], asked_for: set[str], question: str, adapter_by_kind: Mapping[str, str]) -> list[CitedFact]:
+    """The passages behind the rows that the question itself found, before those that are only beside them."""
+    first = sum(1 for f in rows if f.id in asked_for)
+    line, code = rows[:first], asks_for_code(question)
+
+    def gives_way(row: CitedFact, passage: CitedFact) -> bool:
+        """Code that nobody confirmed and that holds no word more than the passage; without `holds` it is all of them."""
+        if code or passage.weak or row.confidence == "confirmed" or not row.evidence:
+            return False
+        if any(adapter_by_kind.get(ev.kind, ev.kind) != "code" for ev in row.evidence):
+            return False
+        return row.weak or not passage.holds or bool(row.holds) and set(row.holds) <= set(passage.holds)
+
+    for passage in reversed(passages):
+        at = next((i for i in range(len(line), 0, -1) if line[i - 1].node_type != "chunk" and not gives_way(line[i - 1], passage)), 0)
+        line.insert(at, passage)
+    return [*line, *rows[first:]]
+
+
+@dataclass
+class _Parts:
+    """What the steps of a bundle come to, each thing once."""
+
+    facts: list[CitedFact] = field(default_factory=list)
+    edges: dict[tuple[str, str, str], dict[str, Any]] = field(default_factory=dict)
+    counts: list[dict[str, Any]] = field(default_factory=list)
+    drifts: list[dict[str, Any]] = field(default_factory=list)
+    asked_for: set[str] = field(default_factory=set)  # rows that a search found, not only as a neighbour
+
+
+def _parts_of(bundle: Mapping[str, Any], packing: _Packing, question: str) -> _Parts:
+    out, seen = _Parts(), set[str]()
+    for data in bundle.values():
+        kind, items = data.get("kind"), data.get("items", [])
+        if kind in ("nodes", "graph"):
+            for n in items:
+                if (nid := str(n.get("id") or "")) and nid not in seen:
+                    seen.add(nid)
+                    out.facts.append(packing.fact(n))
+                    if kind == "nodes":
+                        out.asked_for.add(nid)
+        for e in items if kind == "edges" else data.get("edges", []) if kind in ("nodes", "graph") else ():
+            key = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
+            if key not in out.edges:
+                out.edges[key] = packing.edge(e)
+        if kind == "counts":
+            out.counts.extend(dict(c) for c in items)
+        elif kind == "drifts":
+            out.drifts.extend(dict(d) for d in items)
+        elif kind == "chunks":
+            rows, passages = out.facts, list[CitedFact]()
+            for ch in items:
+                cid = str(ch.get("chunk_id") or "")
+                if not cid or cid in seen or rows and not ch.get("beside"):
+                    continue
+                seen.add(cid)
+                if passage := packing.passage(ch, cid, rows):
+                    passages.append(passage)
+            out.facts = _among_the_rows(rows, passages, out.asked_for, question, packing.adapter_by_kind)
+    return out
 
 
 def build_answer_packet(
@@ -381,224 +574,16 @@ def build_answer_packet(
     stated_by_ev: Mapping[tuple[str, int], str] | None = None,
     repositories: Mapping[str, str] | None = None,
 ) -> AnswerPacket:
-    names = repositories or {}
-    origins: set[str] = set()  # of all code evidence in the packet
-
-    def origin_of(source: object, kind: str, anchor: Mapping[str, Any]) -> str:
-        if kind != "code":
-            return ""
-        found = mask_values(read_from(str(source), anchor, names))
-        origins.add(found)
-        return found
-
-    sk_map = source_kind_by_name or {}
-    edges_lookup = edge_by_key or {}
-    excerpts = excerpt_by_ev or {}
-    errors = error_by_ev or {}
-    drifts_map = {} if drift_by_ev is None else drift_by_ev
-    dates = date_by_ev or {}
-    stated = stated_by_ev or {}
-    records = record_by_key or {}
     home = str(kbs[0].get("name") or "") if kbs else ""
-
-    seen_ids: set[str] = set()
-    facts: list[CitedFact] = []
-    edges: list[dict[str, str]] = []
-    seen_edges: set[tuple[str, str, str]] = set()
-    counts: list[dict[str, Any]] = []
-    drifts_out: list[dict[str, Any]] = []
-
-    def _enrich_edge(src: str, rel: str, dst: str, undecided: Sequence[str] = (), several: str = "") -> dict[str, Any]:
-        ekey = (src, rel, dst)
-        erow = edges_lookup.get(ekey) or {}
-        rk = f"edge:{src}|{rel}|{dst}"
-        info: dict[str, Any] = {
-            "kb": home,
-            "src": src,
-            "rel": rel,
-            "dst": dst,
-            "confidence": str(erow.get("confidence") or "heuristic"),
-            "origin": str(erow.get("origin") or ""),
-        }
-        evs = ev_by_key.get(rk, [])
-        if info["confidence"] == "confirmed":
-            info["confirmed_by"] = str(erow.get("confirmed_by") or MODEL)
-            if not evs:
-                info["no_source"] = True
-        if erow.get("rests_on"):
-            info["rests_on"] = list(erow["rests_on"])
-        info |= records.get(rk, RecordDate()).to_dict()
-        if beside := stands_beside(info, {} if decisions is None else decisions):
-            info["decisions"] = beside.strip()
-        if undecided:
-            info["undecided"] = list(undecided)
-        if several:
-            info["several_definitions"] = several
-        if evs:
-            ev0 = evs[0]
-            ad_kind = adapter_by_kind.get(str(ev0["kind"]), str(ev0["kind"]))
-            loc_obj = json.loads(str(ev0["locator_json"]))
-            anc_obj = json.loads(str(ev0["anchor_json"]))
-            loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
-            info["source"] = mask_values(str(ev0["source"]))
-            info["locator"] = mask_values(loc_s)
-            info["version"] = ver_s
-            if origin := origin_of(ev0["source"], ad_kind, anc_obj):
-                info["read_from"] = origin
-            info |= dates.get((rk, int(ev0.get("seq") or 0)), SourceDate()).to_dict()
-            status = drifts_map.get((rk, int(ev0.get("seq") or 0)), ("same", ""))[0]
-            if status in NOT_CURRENT:
-                info["drift_status"] = status
-        return info
-
-    def _fact(n: dict[str, Any]) -> CitedFact:
-        nid = str(n["id"])
-        rk = f"node:{nid}"
-        pins: list[EvidencePin] = []
-        for ev in ev_by_key.get(rk, []):
-            seq = int(ev.get("seq") or 0)
-            ev_id = (rk, seq)
-            ad_kind = adapter_by_kind.get(str(ev["kind"]), str(ev["kind"]))
-            loc_obj = json.loads(str(ev["locator_json"]))
-            anc_obj = json.loads(str(ev["anchor_json"]))
-            loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
-            origin_u = web_address(extract_origin_url(ad_kind, loc_obj, anc_obj))
-            d_status, sup_by = drifts_map.get(ev_id, ("same", ""))
-            pins.append(
-                EvidencePin(
-                    source=str(ev["source"]),
-                    kind=ad_kind,
-                    locator=loc_s,
-                    version=ver_s,
-                    origin_url=origin_u,
-                    stated_url="" if origin_u else stated.get(ev_id, ""),
-                    excerpt="" if d_status in NOT_CURRENT else excerpts.get(ev_id, ""),
-                    drift_status=d_status,
-                    superseded_by=sup_by if d_status == "superseded" else "",
-                    read_error=errors.get(ev_id, ""),
-                    when=dates.get(ev_id, SourceDate()),
-                    kb=home,
-                    read_from=origin_of(ev["source"], ad_kind, anc_obj),
-                )
-            )
-        return CitedFact(
-            id=nid,
-            node_type=str(n.get("type") or ""),
-            label=str(n.get("label") or ""),
-            summary=str(n.get("summary") or ""),
-            confidence=str(n.get("confidence") or "heuristic"),
-            evidence=tuple(pins),
-            confirmed_by=str(n.get("confirmed_by") or MODEL) if n.get("confidence") == "confirmed" else "",
-            no_source=n.get("confidence") == "confirmed" and not pins,
-            found_by=tuple(n.get("found_by") or ()),
-            weak=bool(n.get("weak")),
-            unknown=tuple(n.get("unknown") or ()),
-            holds=tuple(n.get("holds") or ()),
-            lacks=tuple(n.get("lacks") or ()),
-            decision=({} if decisions is None else decisions).get(nid) or n.get("decision"),
-            written=records.get(rk, RecordDate()),
-            in_answer=bool(n.get("in_answer")),
-            several_definitions=str(n.get("several_definitions") or ""),
-            signature=signature_of(n),
-            kb=home,
-        )
-
-    asked_for: set[str] = set()
-    for vdata in bundle.values():
-        vkind = vdata.get("kind")
-        if vkind in ("nodes", "graph"):
-            for n in vdata.get("items", []):
-                nid = str(n.get("id") or "")
-                if not nid or nid in seen_ids:
-                    continue
-                seen_ids.add(nid)
-                facts.append(_fact(n))
-                if vkind == "nodes":
-                    asked_for.add(nid)
-            for e in vdata.get("edges", []):
-                key = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
-                if key not in seen_edges:
-                    seen_edges.add(key)
-                    edges.append(_enrich_edge(*key, e.get("undecided") or (), str(e.get("several_definitions") or "")))
-        elif vkind == "edges":
-            for e in vdata.get("items", []):
-                key = (str(e.get("src")), str(e.get("rel")), str(e.get("dst")))
-                if key not in seen_edges:
-                    seen_edges.add(key)
-                    edges.append(_enrich_edge(*key, e.get("undecided") or (), str(e.get("several_definitions") or "")))
-        elif vkind == "counts":
-            counts.extend(dict(c) for c in vdata.get("items", []))
-        elif vkind == "drifts":
-            drifts_out.extend(dict(d) for d in vdata.get("items", []))
-        elif vkind == "chunks":
-            found, facts = facts, []  # the rows
-            for ch in vdata.get("items", []):
-                cid = str(ch.get("chunk_id") or "")
-                if not cid or cid in seen_ids or found and not ch.get("beside"):
-                    continue
-                seen_ids.add(cid)
-                loc_obj = json.loads(str(ch.get("locator_json") or "{}"))
-                anc_obj = json.loads(str(ch.get("anchor_json") or "{}"))
-                ad_kind = _infer_chunk_kind(ch, loc_obj, adapter_by_kind, sk_map)
-                loc_s, ver_s = extract_version_and_locator(ad_kind, loc_obj, anc_obj)
-                if any(ev.source == ch.get("source") and ev.locator == loc_s and ev.excerpt for f in found if not f.weak for ev in f.evidence):
-                    continue  # that row brings its text
-                origin_u = web_address(extract_origin_url(ad_kind, loc_obj, anc_obj))
-                txt = str(ch.get("text") or "")
-                ch_status = drifts_map.get((cid, 0), ("same", ""))[0]
-                facts.append(
-                    CitedFact(
-                        id=cid,
-                        node_type="chunk",
-                        kb=home,
-                        weak=bool(ch.get("weak")),
-                        holds=tuple(ch.get("holds") or ()),
-                        lacks=tuple(ch.get("lacks") or ()),
-                        same_heading=int(ch.get("same_heading") or 0),
-                        same_file=int(ch.get("same_file") or 0),
-                        unknown=tuple(ch.get("unknown") or ()),
-                        undecided=tuple(ch.get("undecided") or ()),
-                        label=str(ch.get("source") or ""),
-                        summary=txt.splitlines()[0][:120] if txt else "",
-                        confidence="heuristic",
-                        evidence=(
-                            EvidencePin(
-                                source=str(ch.get("source") or ""),
-                                kind=ad_kind,
-                                locator=loc_s,
-                                version=ver_s,
-                                origin_url=origin_u,
-                                stated_url="" if origin_u else stated.get((cid, 0), ""),
-                                excerpt="" if ch_status in NOT_CURRENT else txt[:400],
-                                drift_status=ch_status,
-                                when=dates.get((cid, 0), SourceDate()),
-                                kb=home,
-                                read_from=origin_of(ch.get("source"), ad_kind, anc_obj),
-                            ),
-                        ),
-                    )
-                )
-
-            # Behind the rows that the question itself found, before those that are only beside them.
-            first = sum(1 for f in found if f.id in asked_for)
-            line, code = found[:first], asks_for_code(question)
-
-            def gives_way(row: CitedFact, passage: CitedFact) -> bool:
-                """Code that nobody confirmed and that holds no word more than the passage; without `holds` it is all of them."""
-                if code or passage.weak or row.confidence == "confirmed" or not row.evidence:
-                    return False
-                if any(adapter_by_kind.get(ev.kind, ev.kind) != "code" for ev in row.evidence):
-                    return False
-                return row.weak or not passage.holds or bool(row.holds) and set(row.holds) <= set(passage.holds)
-
-            for passage in reversed(facts):
-                at = next((i for i in range(len(line), 0, -1) if line[i - 1].node_type != "chunk" and not gives_way(line[i - 1], passage)), 0)
-                line.insert(at, passage)
-            facts = [*line, *found[first:]]
-
-    facts.sort(key=lambda f: (f.weak, place(f.decision)))
-    led = [_fact(n) for n in leads]
-    everywhere = origins.pop() if len(origins) == 1 else ""
+    packing = _Packing(
+        ev_by_key, adapter_by_kind, source_kind_by_name or {}, edge_by_key or {}, excerpt_by_ev or {}, error_by_ev or {},
+        {} if drift_by_ev is None else drift_by_ev, date_by_ev or {}, record_by_key or {}, stated_by_ev or {},
+        {} if decisions is None else decisions, repositories or {}, home,
+    )
+    parts = _parts_of(bundle, packing, question)
+    facts, edges = sorted(parts.facts, key=lambda f: (f.weak, place(f.decision))), list(parts.edges.values())
+    led = [packing.fact(n) for n in leads]
+    everywhere = packing.origins.pop() if len(packing.origins) == 1 else ""
     if everywhere:  # said once, at the top
         facts, led = ([replace(f, evidence=tuple(replace(ev, read_from="") for ev in f.evidence)) for f in some] for some in (facts, led))
         for edge in edges:
@@ -615,15 +600,15 @@ def build_answer_packet(
         edges=tuple(edges),
         warnings=tuple(warnings or []),
         unverified_badge=unverified_badge,
-        counts=tuple({"kb": home, **c} for c in counts),
-        drifts=tuple({"kb": home, **d} for d in drifts_out),
+        counts=tuple({"kb": home, **c} for c in parts.counts),
+        drifts=tuple({"kb": home, **d} for d in parts.drifts),
         stale=tuple({"kb": home, **s} for s in stale or []),
         unchecked=tuple({"kb": home, **s} for s in unchecked or []),
         gone=gone,
         answered_at=answered_at,
         leads=tuple(led),
         kbs=tuple(kbs),
-        found=frozenset(asked_for),
+        found=frozenset(parts.asked_for),
     )
 
 
@@ -739,262 +724,269 @@ def shown_in_text(packet: AnswerPacket) -> set[str]:
     return {f"{'chunk' if f.node_type == 'chunk' else 'node'}:{f.id}" for f in facts} | {f"node:{i}" for i in ids_on_lines(packet.relations)}
 
 
-def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
-    now = datetime.fromisoformat(packet.answered_at) if packet.answered_at else None
+class _Page:
+    """One answer as it is written out: what several of its parts need."""
 
-    def dated(when: SourceDate) -> str:
-        return f" · {describe_korean(when, now)}" if now else ""
+    def __init__(self, packet: AnswerPacket, all_rows: bool) -> None:
+        self.packet, self.all_rows = packet, all_rows
+        self.now = datetime.fromisoformat(packet.answered_at) if packet.answered_at else None
+        self.has_any = bool(packet.facts or packet.edges or packet.relations or packet.counts or packet.drifts)
+        self.ended = {name: f" ({_cell(mark)})" for name, mark in packet.ended}
+        self.same_date, self.same_record = self._said_once()
+        self.later: list[CitedFact] = []  # rows of the table that stand in 5a
+        self.room = ALL_EXCERPTS  # lines of excerpts that may still be written
 
+    def dated(self, when: SourceDate) -> str:
+        return f" · {describe_korean(when, self.now)}" if self.now else ""
+
+    def recorded(self, fact: CitedFact) -> str:
+        return f" · {describe_record_korean(fact.written)}" if self.now and fact.node_type != "chunk" else ""
+
+    def _said_once(self) -> tuple[str, str]:
+        """The date of the originals and that of the record, each when it is the same in every row of a longer table."""
+        rows = [f for f in self.packet.facts if not f.is_open]
+        if len(rows) < 3:
+            return "", ""
+        dates, records = {self.dated(ev.when) for f in rows for ev in f.evidence}, {self.recorded(f) for f in rows}
+        return dates.pop() if len(dates) == 1 else "", records.pop() if len(records) == 1 else ""
+
+    @staticmethod
+    def where(ev: EvidencePin) -> str:
+        return _code(f"{ev.read_from} {ev.locator}" if ev.read_from else ev.locator)
+
+    @staticmethod
     def version_of(ev: EvidencePin) -> str:
         if ev.drift_status == "superseded":
             return f"{_code(ev.version)} [superseded -> {_code(ev.superseded_by)}]"
         return f"{_code(ev.version)} [{ev.drift_status}]" if ev.drift_status in NOT_CURRENT else _code(ev.version)
 
-    pages = iter([str(f["next"]) for f in packet.filter if f.get("next")])
-
-    def about(line: str) -> str:
-        """The id in a command to copy stays as it is."""
-        if not line.startswith(NEXT_PAGE) or not (after := next(pages, "")):
-            return plain(line)
-        return f"{NEXT_PAGE} {to_copy('--after', after, 'JSON 답의 filter 에 있는 next 값 다음부터')}"
-
-    def recorded(fact: CitedFact) -> str:
-        return f" · {describe_record_korean(fact.written)}" if now and fact.node_type != "chunk" else ""
-
-    def where(ev: EvidencePin) -> str:
-        return _code(f"{ev.read_from} {ev.locator}" if ev.read_from else ev.locator)
-
-    def pinned(fact: CitedFact) -> str:
+    def pinned(self, fact: CitedFact) -> str:
         """The evidence of a row outside the table, with its dates."""
-        pins = ", ".join(f"`{where(ev)}` (`{version_of(ev)}`{dated(ev.when)})" for ev in fact.evidence)
-        return f"{pins or packet.unverified_badge}{recorded(fact)}"
+        pins = ", ".join(f"`{self.where(ev)}` (`{self.version_of(ev)}`{self.dated(ev.when)})" for ev in fact.evidence)
+        return f"{pins or self.packet.unverified_badge}{self.recorded(fact)}"
 
-    def said_once() -> tuple[str, str]:
-        """The date of the originals and that of the record, each when it is the same in every row of a longer table."""
-        rows = [f for f in packet.facts if not f.is_open]
-        if len(rows) < 3:
-            return "", ""
-        dates, records = {dated(ev.when) for f in rows for ev in f.evidence}, {recorded(f) for f in rows}
-        return dates.pop() if len(dates) == 1 else "", records.pop() if len(records) == 1 else ""
+    def badge(self, item: Mapping[str, Any]) -> str:
+        return grade_badge(item, self.packet.unverified_badge)
 
-    same_date, same_record = said_once()
-    has_any = bool(packet.facts or packet.edges or packet.relations or packet.counts or packet.drifts)
-    ended = {name: f" ({_cell(mark)})" for name, mark in packet.ended}
-
-    def table_lines(f: CitedFact) -> list[str]:
-        out: list[str] = []
-        badge = grade_badge(f.to_dict(), packet.unverified_badge)
-        written = "" if same_record else recorded(f)
-        if f.evidence:
-            for ev in f.evidence:
-                origin_cell = f"[원본]({link})" if (link := address(ev.origin_url)) else f"[문서에 적힌 링크]({link}) (확인 안 함)" if (link := address(ev.stated_url)) else "-"
-                out.append(
-                    f"| `{badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | `{_code(ev.source)}`{ended.get(ev.source, '')} | "
-                    f"`{where(ev)}` | {origin_cell} | `{version_of(ev)}`{'' if same_date else dated(ev.when)} | {_cell(f.summary or f.label)}{_signature(f)}{_cell_mark(f)}{_notes(f)}{written} |"
-                )
-        else:
+    def table_lines(self, f: CitedFact) -> list[str]:
+        badge = self.badge(f.to_dict())
+        written = "" if self.same_record else self.recorded(f)
+        said = f"{_cell(f.summary or f.label)}{_signature(f)}{_cell_mark(f)}{_notes(f)}{written} |"
+        if not f.evidence:
+            shown = badge if f.no_source and f.confirmed_by == PERSON else self.packet.unverified_badge
+            return [f"| `{shown}` | `{_code(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | {said}"]
+        out = []
+        for ev in f.evidence:
+            origin_cell = f"[원본]({link})" if (link := address(ev.origin_url)) else f"[문서에 적힌 링크]({link}) (확인 안 함)" if (link := address(ev.stated_url)) else "-"
             out.append(
-                f"| `{badge if f.no_source and f.confirmed_by == PERSON else packet.unverified_badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | "
-                f"{_cell(f.summary or f.label)}{_signature(f)}{_cell_mark(f)}{_notes(f)}{written} |"
+                f"| `{badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | `{_code(ev.source)}`{self.ended.get(ev.source, '')} | "
+                f"`{self.where(ev)}` | {origin_cell} | `{self.version_of(ev)}`{'' if self.same_date else self.dated(ev.when)} | {said}"
             )
         return out
 
-    lines: list[str] = [
-        f"# AnchorWiki 응답: {packet.question}",
-        "",
-        *(
-            [f"> **원본이 바뀌었습니다 (the original has changed): {len(packet.stale) + packet.gone}건.** 바뀐 항목은 4b 를 확인하세요.", ""]
-            if packet.stale or packet.gone
-            else []
-        ),
-        *(
-            [f"> **원본을 확인하지 못했습니다 (could not be checked): {len(packet.unchecked)}건.** 이유: {why_unchecked(packet.unchecked, korean=True)}. 그동안 바뀌었는지는 모릅니다. 4d 를 확인하세요.", ""]
-            if packet.unchecked
-            else []
-        ),
-        "## 1. 핵심 결과 (DB Query Summary)",
-        f"- KB: `{_code(packet.kb)}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
-        f"- 동기화: `mode={_code(packet.sync_mode)}` | 시각: `{_code(packet.synced_at) or 'n/a'}` | 갱신 소스: `{_code(', '.join(packet.sync_fetched)) or 'none(fresh)'}`",
-        f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{len(packet.stale) + packet.gone or sum(1 for d in packet.drifts if d.get('status') not in ('same', 'unchecked'))}건**",
-        *([f"- 코드 근거의 저장소@브랜치: `{_code(packet.read_from)}`"] if packet.read_from else []),
-        *(f"- {about(line)}" for line in packet.about),
-        *(["", "## 1a. 물은 이름의 관계 (Direct relations of the name asked for: all of them)",
-           *lines_of_relations(packet.relations, lambda item: grade_badge(item, packet.unverified_badge), korean=True)] if packet.relations else []),
-        "",
-        "## 2. 근거 명세표 (Provenance Table)",
-        *([f"모든 행{same_date}{same_record}", ""] if same_date or same_record else []),
-        *TABLE_HEAD,
-    ]
-    # Beside a name with a complete list: what the question found, and apart from it what only shares words. The list has the rows beside the name.
-    shown = facts_in_tables(packet)
-    later: list[CitedFact] = []
-    word_matches = [f for f in shown if f.weak and not f.is_open] if packet.relations else []
-    if not packet.facts:
-        if has_any:
-            lines.append(
-                f"| `{packet.unverified_badge}` | - | - | - | - | - | 노드 행은 없으며 아래 관계 경로/집계/드리프트 결과를 확인하세요. |"
-            )
-        else:
-            lines.append(
-                f"| `{packet.unverified_badge}` | - | - | - | - | - | 일치하는 근거를 찾지 못했습니다 ({packet.unverified_badge}). |"
-            )
-    else:
-        if all(f.is_open for f in packet.facts):
-            lines.append("| - | - | - | - | - | - | 정해진 내용은 없습니다. 아직 정해지지 않은 것은 2b 를 확인하세요. |")
-        rows = [f for f in shown if not f.is_open and f not in word_matches]
-        kept = rows if all_rows else rows[:ROWS]
-        later = kept[FRONT_ROWS:]
-        lines += [line for f in kept[:FRONT_ROWS] for line in table_lines(f)]
-        if later:
-            lines += ["", f"다음 {len(later)}행은 5a 에 있습니다 (the next {len(later)} row(s) stand in 5a)"]
-        if len(kept) < len(rows):
-            lines += ["", f"가장 잘 맞는 {len(kept)}행입니다. 덜 맞는 {len(rows) - len(kept)}행은 같은 명령에 `{ALL_ROWS}` 를 붙이면 나옵니다 (left out: {len(rows) - len(kept)} row(s), {ALL_ROWS} shows them)"]
-    if beside := len(packet.facts) - len(shown):
-        lines.append("")
-        lines.append(f"행 {beside}건은 이 표에 없습니다: 물은 이름과 바로 이어진 것은 1a 에 모두 있고, 전체는 `--format json` 의 facts 에 있습니다.")
-    if word_matches:
-        lines += ["", "## 2a. 낱말만 겹치는 것 (Only shares words with the question, may be about something else)", *TABLE_HEAD]
-        lines += [line for f in word_matches for line in table_lines(f)]
-
-    if waiting := [f for f in packet.facts if f.is_open and f.decision]:
-        lines.extend(["", "## 2b. 아직 정해지지 않은 것 (Not Decided Yet, no basis for a statement of fact)"])
-        for f in waiting:
-            until = f"그때까지 쓰는 것: {_cell(f.decision['default'])}" if f.decision["default"] else "그때까지 쓰는 것 없음 (nothing is in use)"
-            lines.append(
-                f"- `[open]` `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_code(f.id)}`: {_cell(f.decision['question'] or f.label)}"
-                f" — 정할 사람: {_cell(f.decision['owner'])}. {until}. 근거: {pinned(f)}{doubt_about(f.decision)}{_notes(f)}")
-
-    lines.extend(["", "## 3. 관계 경로 (Cross-Repo / Graph Edges)"])
-    unsure = not all_rows and not_covered(packet) is not None
-    # The list above has those of the name. Of the others only what is related to these is shown, and nothing when one kind was asked for.
-    listed, one_kind = edges_in(packet.relations), kind_was_found(packet.relations)
-    edges = [e for e in packet.edges if (e["src"], e["rel"], e["dst"]) not in listed]
-    beyond = packet.edges_left_out - max(0, len(listed) - (len(packet.edges) - len(edges)))
-    if packet.relations:
-        near = ids_in(packet.relations)
-        shown_edges = [] if one_kind else [e for e in edges if near & {e["src"], e["dst"]}]
-        lines.append("- 물은 이름의 관계는 1a 에 모두 있습니다" + (". 아래는 거기 있는 것들의 다른 관계입니다" if shown_edges else ""))
-    else:
-        shown_edges = edges
-    if not all_rows:
-        shown_edges = [] if unsure else shown_edges[:OTHER_RELATIONS]  # relations of rows that may not belong to the question
-    if not packet.edges and not packet.relations:
-        lines.append("- 연결된 관계 경로 없음")
-    else:
-        for e in shown_edges:
-            ebadge = grade_badge(e, packet.unverified_badge)
-            when = SourceDate(*(e.get(k, "") for k in ("source_date", "date_precision", "date_unknown_reason", "date_meaning")))
-            extra = f" ({_cell(' '.join(filter(None, (e.get('read_from'), e['locator']))))} @ {_cell(e['version'])}{dated(when)})" if e.get("locator") else ""
-            mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
-            written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if now else ""
-            undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
-            several = f" **[{_cell(e['several_definitions'])}]**" if e.get("several_definitions") else ""
-            lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}")
-        if more_edges := len(edges) - len(shown_edges) + beyond:
-            lines.append(f"- 다른 행들의 관계 {more_edges}건은 적지 않음 (left out: {more_edges} relation(s) of other rows)" if packet.relations
-                         else f"- 관계 {more_edges}건 더 있음 (left out: {more_edges} more relation(s))" + ("" if len(edges) == len(shown_edges) else f". 같은 명령에 `{ALL_ROWS}`"))
-
-    if packet.links:
-        lines.extend(["", "## 3a. 다른 지식 베이스로 이어진 항목 (Linked in other knowledge bases, in no count above)"])
-        lines.extend(render_links(packet.links, packet.links_left_out))
-
-    if packet.counts:
-        lines.extend(["", "## 3b. 집계 결과 (Counts)"])
-        for c in packet.counts:
-            if "group" in c:
-                lines.append(f"- `{_code(str(c['group']))}`: **{c['count']}**")
-            else:
-                lines.append(f"- total: **{c.get('count', 0)}**")
-
-    if packet.drifts:
-        lines.extend(["", "## 3c. 드리프트 점검 (Drift)"])
-        for d in packet.drifts:
-            lines.append(f"- `{d.get('status')}` `{_code(str(d.get('citation')))}` ({_cell(str(d.get('detail')))})")
-
-    lines.extend(["", "## 4. 원문 발췌 (Verified Excerpts)"])
-    room = UNSURE_EXCERPTS if unsure else ALL_EXCERPTS
-
-    def excerpts(facts: Sequence[CitedFact]) -> list[str]:
-        nonlocal room
+    def excerpts(self, facts: Sequence[CitedFact]) -> list[str]:
         out: list[str] = []
         for f in facts:
             for ev in f.evidence:
                 if ev.excerpt and ev.drift_status not in NOT_CURRENT:
-                    out.append(f"- **`{where(ev)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
-                    most = max(6, min(EXCERPT_LINES, room))
+                    out.append(f"- **`{self.where(ev)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
+                    most = max(6, min(EXCERPT_LINES, self.room))
                     out.extend(quotation(ev.excerpt, most, "  "))
                     if (long := len(ev.excerpt.splitlines())) > most:
                         out.append(f"  {long}줄 중 {most}줄입니다 (cut: {most} of {long} lines)")
-                    room -= min(long, most)
+                    self.room -= min(long, most)
                 elif ev.read_error and ev.drift_status not in NOT_CURRENT:
-                    out.append(f"- **`{where(ev)}`**: 읽기 오류 (`{_code(ev.read_error)}`)")
+                    out.append(f"- **`{self.where(ev)}`**: 읽기 오류 (`{_code(ev.read_error)}`)")
         return out
 
-    behind = {id(f) for f in later}
-    front = excerpts([f for f in packet.facts if id(f) not in behind])
-    lines += front
-    if not front:
-        lines.append("- 발췌 본문 없음 (`query.py --plan` 또는 원문 파일 직접 확인)")
+    def head(self) -> list[str]:
+        packet = self.packet
+        pages = iter([str(f["next"]) for f in packet.filter if f.get("next")])
 
-    if packet.stale or packet.gone:
-        lines.extend(["", "## 4b. 바뀐 원본 (Changed Originals, not verified)"])
-        lines.extend(render_stale(packet.stale))
-        if packet.gone:
-            lines.append(f"- gone: 원본이 사라진 항목 {packet.gone}건 (`--include-stale` 로 표시)")
+        def about(line: str) -> str:
+            """The id in a command to copy stays as it is."""
+            if not line.startswith(NEXT_PAGE) or not (after := next(pages, "")):
+                return plain(line)
+            return f"{NEXT_PAGE} {to_copy('--after', after, 'JSON 답의 filter 에 있는 next 값 다음부터')}"
 
-    if groups := lines_beside(packet.beside, korean=True):
-        lines.extend(["", "## 4c. 계산된 묶음 (근거 아님, calculated groups, not evidence)", *(f"- {line}" for line in groups)])
+        out = [f"# AnchorWiki 응답: {packet.question}", ""]
+        if packet.stale or packet.gone:
+            out += [f"> **원본이 바뀌었습니다 (the original has changed): {len(packet.stale) + packet.gone}건.** 바뀐 항목은 4b 를 확인하세요.", ""]
+        if packet.unchecked:
+            out += [f"> **원본을 확인하지 못했습니다 (could not be checked): {len(packet.unchecked)}건.** 이유: {why_unchecked(packet.unchecked, korean=True)}. 그동안 바뀌었는지는 모릅니다. 4d 를 확인하세요.", ""]
+        drifted = len(packet.stale) + packet.gone or sum(1 for d in packet.drifts if d.get('status') not in ('same', 'unchecked'))
+        out += [
+            "## 1. 핵심 결과 (DB Query Summary)",
+            f"- KB: `{_code(packet.kb)}` | 지문: `{packet.store_fingerprint or 'unknown'}`",
+            f"- 동기화: `mode={_code(packet.sync_mode)}` | 시각: `{_code(packet.synced_at) or 'n/a'}` | 갱신 소스: `{_code(', '.join(packet.sync_fetched)) or 'none(fresh)'}`",
+            f"- 조회 건수: 근거 사실 **{len(packet.facts)}건**, 관계 경로 **{len(packet.edges)}건**, 집계 **{len(packet.counts)}건**, 드리프트 **{drifted}건**",
+            *([f"- 코드 근거의 저장소@브랜치: `{_code(packet.read_from)}`"] if packet.read_from else []),
+            *(f"- {about(line)}" for line in packet.about),
+        ]
+        if packet.relations:
+            out += ["", "## 1a. 물은 이름의 관계 (Direct relations of the name asked for: all of them)", *lines_of_relations(packet.relations, self.badge, korean=True)]
+        return out
 
-    if packet.unchecked:
-        lines.extend(["", "## 4d. 확인하지 못한 원본 (Could Not Be Checked, not verified)", *render_stale(packet.unchecked)])
+    def table(self) -> list[str]:
+        """Section 2 and 2a. The rows that are left for 5a are noted."""
+        packet, badge = self.packet, self.packet.unverified_badge
+        out = ["", "## 2. 근거 명세표 (Provenance Table)"]
+        if self.same_date or self.same_record:
+            out += [f"모든 행{self.same_date}{self.same_record}", ""]
+        out += TABLE_HEAD
+        # Beside a name with a complete list: what the question found, and apart from it what only shares words. The list has the rows beside the name.
+        shown = facts_in_tables(packet)
+        word_matches = [f for f in shown if f.weak and not f.is_open] if packet.relations else []
+        if not packet.facts:
+            said = "노드 행은 없으며 아래 관계 경로/집계/드리프트 결과를 확인하세요." if self.has_any else f"일치하는 근거를 찾지 못했습니다 ({badge})."
+            out.append(f"| `{badge}` | - | - | - | - | - | {said} |")
+        else:
+            if all(f.is_open for f in packet.facts):
+                out.append("| - | - | - | - | - | - | 정해진 내용은 없습니다. 아직 정해지지 않은 것은 2b 를 확인하세요. |")
+            rows = [f for f in shown if not f.is_open and f not in word_matches]
+            kept = rows if self.all_rows else rows[:ROWS]
+            self.later = kept[FRONT_ROWS:]
+            out += [line for f in kept[:FRONT_ROWS] for line in self.table_lines(f)]
+            if self.later:
+                out += ["", f"다음 {len(self.later)}행은 5a 에 있습니다 (the next {len(self.later)} row(s) stand in 5a)"]
+            if left := len(rows) - len(kept):
+                out += ["", f"가장 잘 맞는 {len(kept)}행입니다. 덜 맞는 {left}행은 같은 명령에 `{ALL_ROWS}` 를 붙이면 나옵니다 (left out: {left} row(s), {ALL_ROWS} shows them)"]
+        if beside := len(packet.facts) - len(shown):
+            out += ["", f"행 {beside}건은 이 표에 없습니다: 물은 이름과 바로 이어진 것은 1a 에 모두 있고, 전체는 `--format json` 의 facts 에 있습니다."]
+        if word_matches:
+            out += ["", "## 2a. 낱말만 겹치는 것 (Only shares words with the question, may be about something else)", *TABLE_HEAD]
+            out += [line for f in word_matches for line in self.table_lines(f)]
+        return out
 
-    dates = [ev.when for f in (*packet.facts, *packet.leads) for ev in f.evidence]
-    if any(d.at and d.meaning == CHANGED for d in dates) or any(e.get("source_date") for e in packet.edges):
-        lines.extend(["", "날짜는 인용한 줄을 이 저장소에서 마지막으로 바꾼 커밋의 날짜입니다. 다른 곳에서 복사해 온 내용은 더 오래됐을 수 있습니다."])
+    def undecided(self) -> list[str]:
+        waiting = [(f, f.decision) for f in self.packet.facts if f.is_open and f.decision]
+        out = ["", "## 2b. 아직 정해지지 않은 것 (Not Decided Yet, no basis for a statement of fact)"] if waiting else []
+        for f, decision in waiting:
+            until = f"그때까지 쓰는 것: {_cell(decision['default'])}" if decision["default"] else "그때까지 쓰는 것 없음 (nothing is in use)"
+            out.append(
+                f"- `[open]` `{self.badge(f.to_dict())}` `{_code(f.id)}`: {_cell(decision['question'] or f.label)}"
+                f" — 정할 사람: {_cell(decision['owner'])}. {until}. 근거: {self.pinned(f)}{doubt_about(decision)}{_notes(f)}")
+        return out
 
-    lines.extend(["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)"])
-    lines += [f"- {starts_line(w)}" for w in packet.warnings]
-    if not has_any and not packet.warnings:
-        lines.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
-    if has_any:
+    def edge_line(self, e: Mapping[str, Any]) -> str:
+        when = SourceDate(*(e.get(k, "") for k in ("source_date", "date_precision", "date_unknown_reason", "date_meaning")))
+        extra = f" ({_cell(' '.join(filter(None, (e.get('read_from'), e['locator']))))} @ {_cell(e['version'])}{self.dated(when)})" if e.get("locator") else ""
+        mark = f" [{e['drift_status']}]" if e.get("drift_status") else ""
+        written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if self.now else ""
+        undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
+        several = f" **[{_cell(e['several_definitions'])}]**" if e.get("several_definitions") else ""
+        return f"- `{self.badge(e)}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}"
+
+    def relations(self, unsure: bool) -> list[str]:
+        packet = self.packet
+        out = ["", "## 3. 관계 경로 (Cross-Repo / Graph Edges)"]
+        # The list above has those of the name. Of the others only what is related to these is shown, and nothing when one kind was asked for.
+        listed, one_kind = edges_in(packet.relations), kind_was_found(packet.relations)
+        edges = [e for e in packet.edges if (e["src"], e["rel"], e["dst"]) not in listed]
+        beyond = packet.edges_left_out - max(0, len(listed) - (len(packet.edges) - len(edges)))
+        shown = edges
+        if packet.relations:
+            near = ids_in(packet.relations)
+            shown = [] if one_kind else [e for e in edges if near & {e["src"], e["dst"]}]
+            out.append("- 물은 이름의 관계는 1a 에 모두 있습니다" + (". 아래는 거기 있는 것들의 다른 관계입니다" if shown else ""))
+        if not self.all_rows:
+            shown = [] if unsure else shown[:OTHER_RELATIONS]  # relations of rows that may not belong to the question
+        if not packet.edges and not packet.relations:
+            return [*out, "- 연결된 관계 경로 없음"]
+        out += [self.edge_line(e) for e in shown]
+        if more := len(edges) - len(shown) + beyond:
+            out.append(f"- 다른 행들의 관계 {more}건은 적지 않음 (left out: {more} relation(s) of other rows)" if packet.relations
+                       else f"- 관계 {more}건 더 있음 (left out: {more} more relation(s))" + ("" if len(edges) == len(shown) else f". 같은 명령에 `{ALL_ROWS}`"))
+        return out
+
+    def beside_the_answer(self) -> list[str]:
+        """Sections 3a to 3c: links to other knowledge bases, counts, drift."""
+        packet, out = self.packet, list[str]()
+        if packet.links:
+            out += ["", "## 3a. 다른 지식 베이스로 이어진 항목 (Linked in other knowledge bases, in no count above)", *render_links(packet.links, packet.links_left_out)]
+        if packet.counts:
+            out += ["", "## 3b. 집계 결과 (Counts)"]
+            out += [f"- `{_code(str(c['group']))}`: **{c['count']}**" if "group" in c else f"- total: **{c.get('count', 0)}**" for c in packet.counts]
+        if packet.drifts:
+            out += ["", "## 3c. 드리프트 점검 (Drift)"]
+            out += [f"- `{d.get('status')}` `{_code(str(d.get('citation')))}` ({_cell(str(d.get('detail')))})" for d in packet.drifts]
+        return out
+
+    def originals(self) -> list[str]:
+        """Sections 4 to 4d, and what the dates mean."""
+        packet = self.packet
+        behind = {id(f) for f in self.later}
+        front = self.excerpts([f for f in packet.facts if id(f) not in behind])
+        out = ["", "## 4. 원문 발췌 (Verified Excerpts)", *(front or ["- 발췌 본문 없음 (`query.py --plan` 또는 원문 파일 직접 확인)"])]
+        if packet.stale or packet.gone:
+            out += ["", "## 4b. 바뀐 원본 (Changed Originals, not verified)", *render_stale(packet.stale)]
+            if packet.gone:
+                out.append(f"- gone: 원본이 사라진 항목 {packet.gone}건 (`--include-stale` 로 표시)")
+        if groups := lines_beside(packet.beside, korean=True):
+            out += ["", "## 4c. 계산된 묶음 (근거 아님, calculated groups, not evidence)", *(f"- {line}" for line in groups)]
+        if packet.unchecked:
+            out += ["", "## 4d. 확인하지 못한 원본 (Could Not Be Checked, not verified)", *render_stale(packet.unchecked)]
+        dates = [ev.when for f in (*packet.facts, *packet.leads) for ev in f.evidence]
+        if any(d.at and d.meaning == CHANGED for d in dates) or any(e.get("source_date") for e in packet.edges):
+            out += ["", "날짜는 인용한 줄을 이 저장소에서 마지막으로 바꾼 커밋의 날짜입니다. 다른 곳에서 복사해 온 내용은 더 오래됐을 수 있습니다."]
+        return out
+
+    def notes(self) -> list[str]:
+        """Section 5: the warnings, and what the grades of the answer mean."""
+        packet = self.packet
+        out = ["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)", *(f"- {starts_line(w)}" for w in packet.warnings)]
+        if not self.has_any:
+            if not packet.warnings:
+                out.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
+            return out
         relations = [*packet.edges, *items_in(packet.relations)]
         grades = {f.confidence for f in packet.facts} | {e.get("confidence", "heuristic") for e in relations}
         if TOOL_CHECKED in grades:
-            lines.append(
-                f"- `[{TOOL_CHECKED}]` 행은 분석 도구가 코드에서 찾은 것입니다. 같은 커밋에서 다시 돌리면 같은 결과가 나오지만, 독립 검토를 거친 것은 아닙니다."
-            )
+            out.append(f"- `[{TOOL_CHECKED}]` 행은 분석 도구가 코드에서 찾은 것입니다. 같은 커밋에서 다시 돌리면 같은 결과가 나오지만, 독립 검토를 거친 것은 아닙니다.")
         confirmed = [x for x in (*(f.to_dict() for f in packet.facts), *relations) if x.get("confidence") == "confirmed"]
         bare = [x for x in confirmed if x.get("no_source")]
         if any(x.get("confirmed_by") != PERSON and not x.get("no_source") for x in confirmed):
-            lines.append("- `[confirmed:model]` 행은 다른 모델이 근거와 대조해 통과시킨 것이고, 사람이 확인한 것은 아닙니다.")
+            out.append("- `[confirmed:model]` 행은 다른 모델이 근거와 대조해 통과시킨 것이고, 사람이 확인한 것은 아닙니다.")
         if len({f.node_type == "chunk" for f in packet.facts}) > 1:
-            lines.append("- `(chunk)` 행은 원본 문서의 구절을 그대로 옮긴 것이고, 검토한 사실이 아닙니다.")
+            out.append("- `(chunk)` 행은 원본 문서의 구절을 그대로 옮긴 것이고, 검토한 사실이 아닙니다.")
         if any(e.get("rests_on") for e in relations):
-            lines.append("- `[address ...]` 가 붙은 관계는 도구가 이었지만, 그 주소가 어느 서버인지는 사람이 확인하지 않았습니다.")
+            out.append("- `[address ...]` 가 붙은 관계는 도구가 이었지만, 그 주소가 어느 서버인지는 사람이 확인하지 않았습니다.")
         if any(x.get("confirmed_by") == PERSON for x in confirmed):
-            lines.append("- `[confirmed:person]` 행은 사람이 직접 확인한 것입니다.")
+            out.append("- `[confirmed:person]` 행은 사람이 직접 확인한 것입니다.")
         if any(x.get("confirmed_by") == PERSON for x in bare):
-            lines.append("- `[confirmed:person]` 가운데 \"근거 없음\"이 붙은 행은 사람이 맞다고 했지만 출처가 적혀 있지 않습니다. 인용할 때 그렇게 밝히세요.")
+            out.append("- `[confirmed:person]` 가운데 \"근거 없음\"이 붙은 행은 사람이 맞다고 했지만 출처가 적혀 있지 않습니다. 인용할 때 그렇게 밝히세요.")
         if grades - {"confirmed", TOOL_CHECKED} or any(x.get("confirmed_by") != PERSON for x in bare):
-            lines.append(
-                f"- `[heuristic:{packet.unverified_badge}]` 행은 아직 `kb-reviewer`의 독립 검토·승격 전이므로 확정 근거로 단정하지 마세요."
-            )
+            out.append(f"- `[heuristic:{packet.unverified_badge}]` 행은 아직 `kb-reviewer`의 독립 검토·승격 전이므로 확정 근거로 단정하지 마세요.")
         elif TOOL_CHECKED not in grades and not bare and not packet.warnings:
-            lines.append("- 조회된 모든 근거 행이 `confirmed` 상태이며 최신 커밋/버전 해시와 연결되어 있습니다.")
-    if later:
-        lines.extend(["", "## 5a. 그다음 행 (Further rows, a less good match than those of 2)", *TABLE_HEAD, *(line for f in later for line in table_lines(f)), "", *excerpts(later)])
+            out.append("- 조회된 모든 근거 행이 `confirmed` 상태이며 최신 커밋/버전 해시와 연결되어 있습니다.")
+        return out
 
-    if packet.leads:
-        total = len(packet.leads) + packet.leads_left_out
-        lines.extend(["", f"## 6. 답이 아닌 단서: 검토 안 된 일상어로만 찾은 행 (Leads, {len(packet.leads)} of {total})",
-                      "- 따로 표시한 행이 아니면 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."])
-        for f in packet.leads:
-            lines.append(f"- `{grade_badge(f.to_dict(), packet.unverified_badge)}` `{_code(f.id)}` {_cell(f.summary or f.label)} — {pinned(f)}{' **[undecided: 아직 정해지지 않음]**' if f.is_open else ''}{_cell_mark(f)}{_notes(f)}")
-    if packet.parts:
-        cut, every = packet.parts["not_shown"], packet.parts["not_shown_with_every_word"]
-        lines.extend(["", f"- 질문의 낱말이 든 문단과 적어 둔 사실은 모두 {packet.parts['hold_a_word']}개이고, 그 가운데 {cut}개는 여기 없습니다. " + (
-            f"없는 것 가운데 {every}개는 질문의 낱말을 모두 담고 있습니다. 같은 명령에 `--in-parts`를 붙여 나눠 읽으세요 (read in parts: {every} that hold every word of the question are left out)."
-            if every else "모두 읽으려면 같은 명령에 `--in-parts`를 붙이세요.")])
+    def behind_the_answer(self) -> list[str]:
+        """Sections 5a and 6, and how much more holds a word of the question."""
+        packet, out = self.packet, list[str]()
+        if self.later:
+            out += ["", "## 5a. 그다음 행 (Further rows, a less good match than those of 2)", *TABLE_HEAD,
+                    *(line for f in self.later for line in self.table_lines(f)), "", *self.excerpts(self.later)]
+        if packet.leads:
+            total = len(packet.leads) + packet.leads_left_out
+            out += ["", f"## 6. 답이 아닌 단서: 검토 안 된 일상어로만 찾은 행 (Leads, {len(packet.leads)} of {total})",
+                    "- 따로 표시한 행이 아니면 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."]
+            out += [f"- `{self.badge(f.to_dict())}` `{_code(f.id)}` {_cell(f.summary or f.label)} — {self.pinned(f)}{' **[undecided: 아직 정해지지 않음]**' if f.is_open else ''}{_cell_mark(f)}{_notes(f)}" for f in packet.leads]
+        if packet.parts:
+            cut, every = packet.parts["not_shown"], packet.parts["not_shown_with_every_word"]
+            out += ["", f"- 질문의 낱말이 든 문단과 적어 둔 사실은 모두 {packet.parts['hold_a_word']}개이고, 그 가운데 {cut}개는 여기 없습니다. " + (
+                f"없는 것 가운데 {every}개는 질문의 낱말을 모두 담고 있습니다. 같은 명령에 `--in-parts`를 붙여 나눠 읽으세요 (read in parts: {every} that hold every word of the question are left out)."
+                if every else "모두 읽으려면 같은 명령에 `--in-parts`를 붙이세요.")]
+        return out
+
+
+def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
+    page = _Page(packet, all_rows)
+    unsure = not all_rows and not_covered(packet) is not None
+    head, table = page.head(), page.table()  # the table notes the rows that the parts below leave for 5a
+    if unsure:
+        page.room = UNSURE_EXCERPTS
+    lines = [*head, *table, *page.undecided(), *page.relations(unsure), *page.beside_the_answer(), *page.originals(), *page.notes(), *page.behind_the_answer()]
     # A name or a label with a line end must not look like a line of this answer.
     return "\n".join(" ".join(line.splitlines()) for line in lines) + "\n"
 
