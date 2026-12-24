@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,16 +30,51 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
+_SAMPLE = "# 반품\n\n## 기한\n\n산 물건은 받은 날부터 14일 안에 돌려보낼 수 있다.\n"
 
-def _run_py(script: str, args: list[str]) -> tuple[int, str]:
+
+def _run_py(script: str, args: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
     cp = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / script), *args],
         cwd=str(ROOT),
+        env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
     )
     return cp.returncode, (cp.stdout + cp.stderr).strip()
+
+
+def _sample_wiki() -> tuple[dict[str, int], str]:
+    """A tiny wiki in a temporary folder is made and asked, and the answer has to cite its one file. Settings and
+    cache lie in that folder too: nothing of the user is read or written. Gives the exit codes and, after a
+    failure, what the step said."""
+    with tempfile.TemporaryDirectory(prefix="anchorwiki-verify-", ignore_cleanup_errors=True) as made:
+        place = Path(made).resolve()
+        (place / "notes").mkdir()
+        (place / "notes" / "returns.md").write_text(_SAMPLE, encoding="utf-8", newline="\n")
+        env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_") and name != "CLAUDE_PROJECT_DIR"}
+        env |= {"KAG_CONFIG_DIR": str(place / "settings"), "KAG_CACHE_DIR": str(place / "cache"), "PYTHONUTF8": "1"}
+        own = ["-c", "user.name=verify", "-c", "user.email=verify@localhost", "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={os.devnull}"]
+        for command in (["init", "--quiet"], ["add", "notes"], ["commit", "--quiet", "-m", "sample"]):
+            done = subprocess.run(["git", "-C", str(place), *own, *command], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if done.returncode:
+                return {"sample_wiki_git": done.returncode}, done.stderr.strip()
+        kb = str(place / "kb")
+        codes: dict[str, int] = {}
+        for step, script, args in (
+            ("init", "init.py", ["--pack", "code-repo"]),
+            ("add_source", "add_source.py", ["notes", "../notes", "--kind", "doc"]),
+            ("update", "update.py", []),
+            ("answer", "answer.py", ["며칠 안에 돌려보낼 수 있어?"]),
+        ):
+            code, said = _run_py(script, [*args, "--kb", kb], env)
+            if step == "answer" and code == 0 and "returns.md" not in said:
+                code = 1  # an answer without its source is no answer
+            codes[f"sample_wiki_{step}"] = code
+            if code:
+                return codes, said[-2000:]
+        return codes, ""
 
 
 def _detect_tools() -> dict[str, bool]:
@@ -82,7 +119,7 @@ def _modes_payload() -> dict[str, object]:
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify or bootstrap AnchorWiki in one command.")
-    parser.add_argument("--verify", action="store_true", help="Verify prerequisites, projections, and example KB.")
+    parser.add_argument("--verify", action="store_true", help="Verify prerequisites, projections, and a tiny wiki made for this.")
     parser.add_argument("--init-kb", default=None, help="Optional KB directory to initialize.")
     parser.add_argument("--pack", default="packs/code-repo", help="Domain pack used with --init-kb.")
     parser.add_argument("--print-modes", action="store_true", help="Print integration snippets for 5 usage modes.")
@@ -102,12 +139,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.verify or (not args.init_kb and not args.print_modes):
         rc_proj, _ = _run_py("project.py", ["--check"])
         checks["project_check"] = rc_proj
-        rc_sync, _ = _run_py("sync.py", ["once", "--kb", "examples/shop/kb", "--mode", "auto_before_io"])
-        checks["example_shop_sync"] = rc_sync
-        rc_chk, _ = _run_py("check.py", ["--kb", "examples/shop/kb"])
-        checks["example_shop_check"] = rc_chk
+        sample, said = _sample_wiki()
+        checks |= sample
         ok = ok and all(v == 0 for v in checks.values())
         report["checks"] = checks
+        if said:
+            report["sample_wiki_said"] = said
 
     if args.init_kb:
         rc_init, out_init = _run_py("init.py", ["--pack", args.pack, "--kb", args.init_kb])
