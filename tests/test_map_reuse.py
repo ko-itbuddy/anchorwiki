@@ -15,7 +15,7 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from scripts import add_source  # noqa: E402
+from scripts import add_source, query  # noqa: E402
 from test_map_kb import API, WEB, KbCase, git, run  # noqa: E402
 from test_map_write import commit  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
@@ -83,6 +83,31 @@ class TestOnlyWhatChanged(KbCase):
                 self.map()
                 self.assertEqual(self.read_again(), read)
                 self.same_as_full()
+
+    def test_the_words_of_a_screen_are_kept_with_the_reading(self) -> None:
+        commit(self.root / "web", {"src/Orders.tsx": (
+            'import { list } from "./orders";\nexport const Orders = () => <><h1>Purchases</h1>'
+            "<button onClick={list}>Refresh</button></>;\n"), "tools.py": "def pack():\n    return 1\n"})
+        self.map()
+        self.bind()
+
+        def words() -> tuple[list, str]:
+            rows = self.rows()
+            proofs = [json.loads(e["locator_json"]) for e in rows.table("evidence") if "|requests|" in e["row_key"]]
+            return [p["said"] for p in proofs if "said" in p], rows.get("node", ("mod.web/src/Orders.tsx",))["summary"]
+
+        expected = [{"path": "src/Orders.tsx", "text": "Refresh"}], "Module src/Orders.tsx: Purchases"
+        self.map()
+        self.assertEqual(self.read_again(), set())
+        self.assertEqual(words(), ([expected[0]], expected[1]))
+        self.same_as_full()
+        self.extract()
+        self.assertEqual(words(), ([expected[0]], expected[1]), "extraction leaves them")
+        self.map()
+        self.assertEqual(words(), ([expected[0]], expected[1]))
+        code, found, told = run(query.main, "purchases", "--kb", str(self.kb))
+        self.assertEqual(code, 0, told)
+        self.assertIn("mod.web/src/Orders.tsx", found)
 
     def test_it_says_what_was_not_read_again(self) -> None:
         self.map()
