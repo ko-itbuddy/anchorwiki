@@ -28,8 +28,10 @@ _PARTS_OF_CODE = ("function", "class")
 _CODE = (*_PARTS_OF_CODE, "module")  # what relations are drawn from
 _FILES_WITH_TAGS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")  # what a `<X/>` can name is in one
 # The name or the address is only known when the program runs, or the file was not read: it may be any.
-_MAY_BE_ANY = frozenset({"table-dynamic", "base-unbound", "base-ambiguous", "url-dynamic", "path-not-literal", "parse-error"})
+_MAY_BE_ANY = frozenset({"table-dynamic", "base-unbound", "base-ambiguous", "url-dynamic", "path-not-literal", "parse-error", "library-unread"})
 _NAMED = 3  # places that are written out
+# Type of the rows of a list -> the relation of an open place that could have given more of them.
+_LISTS = {"route": "route", "queue": "publishes", "schedule": "schedule", "table": EITHER}
 
 
 def _place(store: KnowledgeStore, gap: str) -> str:
@@ -112,6 +114,22 @@ def _open_tags(store: KnowledgeStore) -> tuple[int, list[str]]:
         waits += int(json.loads(gap.get("attrs_json") or "{}").get("waits", 1))
         places.add(_place(store, str(gap["id"])))
     return waits, sorted(places)
+
+
+def unread_libraries(store: KnowledgeStore, types: Collection[str], sources: Collection[str]) -> tuple[str, ...]:
+    """`name (source:path:line)` of the libraries that no reader knows and that a list of rows of these types could lack rows of."""
+    rels = tuple(rel for kind, rel in _LISTS.items() if kind in types)
+    if not rels:
+        return ()
+    where = Where(types=(GAP,), conditions=(
+        Condition("rel", "in", rels, (GAP,)), Condition("state", "=", (OPEN,), (GAP,)), Condition("reason", "=", ("library-unread",), (GAP,))))
+    found = store.matching(where)
+    said = []
+    for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
+        place = _place(store, str(gap["id"]))
+        if not sources or place.partition(":")[0] in sources:
+            said.append(f"{json.loads(gap.get('attrs_json') or '{}').get('raw', '?')} ({place})")
+    return tuple(mask_tree(sorted(said)))
 
 
 def code_not_read(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str) -> dict[str, str]:

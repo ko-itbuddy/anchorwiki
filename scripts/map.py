@@ -59,6 +59,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("map")  # before an import that such a Python cannot do
 
 from kagkit.adapters.call_graph.reader import READERS as CALL_READERS  # noqa: E402
+from kagkit.adapters.libraries.registry import known  # noqa: E402
+from kagkit.adapters.libraries.scan import ImportScan  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
@@ -83,9 +85,10 @@ from kagkit.application.db_kb_uc import code_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls, offered_places  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.domain.libraries import Libraries  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.keywords_uc import waiting_line  # noqa: E402
-from kagkit.application.map_kb_uc import NOT_READ, draw_map  # noqa: E402
+from kagkit.application.map_kb_uc import NOT_READ, DrawOutcome, draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
 from kagkit.application.map_write_uc import Vanishing  # noqa: E402
 from kagkit.domain.earlier_answers import answered_before  # noqa: E402
@@ -188,6 +191,7 @@ def as_text(found: RouteMap, commits: dict[str, str]) -> str:
     lines.append(f"uncalled routes ({len(found.uncalled)})")
     for r in found.uncalled:
         lines.append(f"  {r.repo}:{r.file}:{r.line} {r.verb} {show_path(r.path)} {r.handler}")
+    lines += [line for repo, found_in in found.libraries.items() for line in library_lines(repo, found_in)]
     lines.append("coverage")
     for repo, counts in found.scanned.items():
         unread = [u for u in found.unread if u.repo == repo]
@@ -283,6 +287,49 @@ def print_vanishing(items: Sequence[Vanishing], files: Sequence[Unread]) -> None
 
 def _pairs(items: dict[str, object]) -> str:
     return " ".join(f"{k}={v}" for k, v in items.items()) or "none"
+
+
+def _unread_line(source: str, name: str, does: str, files: int, place: str) -> str:
+    used = f"used in {files} file{'s' * (files != 1)}" if files else "declared (no file that was read imports it)"
+    said = f"NOTE map {source}: {name}{f' ({does})' if does else ''} is {used}, and no reader knows it: what it does is missing from the map ({place})"
+    return told(one_line(mask_values(said)))
+
+
+def library_lines(source: str, found: Libraries) -> list[str]:
+    """What a source uses that is not read; nothing when nothing is missing and everything was looked at."""
+    lines = [_unread_line(source, m.name, m.does, m.files, f"{m.path}:{m.line}") for m in found.missing]
+    rest = []
+    if found.unknown:
+        rest.append(f"{found.unknown} other declared librar{'ies are' if found.unknown != 1 else 'y is'} not on the list of known ones")
+    if found.not_read:
+        more = f" and {len(found.not_read) - 3} more" if len(found.not_read) > 3 else ""
+        rest.append(f"not read: {', '.join(found.not_read[:3])}{more}")
+    return lines + ([told(one_line(f"  {source}: {'; '.join(rest)}"))] if rest else [])
+
+
+def print_libraries(ctx: KBContext, done: DrawOutcome, only: list[str]) -> None:
+    """From this reading; when nothing was read, from the open places that are stored."""
+    if done.found.libraries:
+        for source, found in done.found.libraries.items():
+            if source not in done.failed:
+                for line in library_lines(source, found):
+                    print(line)
+        if done.written.libraries_left_out:
+            print('NOTE map these are not kept as open places: the pack of this KB does not know the reason. To have them, add to its '
+                  'types.toml, under [gap_reasons]:\n  library-unread = "tool"\n  then run map.py again')
+        return
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    first = {e["row_key"]: e for e in rows.table("evidence") if int(e["seq"]) == 1}
+    for node in rows.table("node"):
+        if node["type"] != GAP or (attrs := attrs_of(node))["state"] != OPEN or attrs["reason"] != "library-unread":
+            continue
+        if (proof := first.get(f"node:{node['id']}")) and (not only or proof["source"] in only):
+            where = json.loads(proof["locator_json"])
+            # A count of one stands for one file and for none: the place says which.
+            files = int(attrs["waits"]) if str(where.get("path", "")).rsplit(".", 1)[-1] not in ("json", "toml", "xml") else 0
+            name = str(attrs.get("raw", ""))
+            does = next((one.does for one in known() if one.name == name), "")
+            print(_unread_line(str(proof["source"]), name, does, files, f"{where.get('path')}:{where.get('line')}"))
 
 
 def _other_languages(places: list[str], languages: dict[str, str]) -> str:
@@ -420,7 +467,7 @@ def draw_into_kb(
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
             callers=make_callers(servers), full=full, dry_run=dry_run,
-            readings=readings, leave=leave,
+            readings=readings, leave=leave, scan=ImportScan(),
         )
     finally:
         if servers is not None:
@@ -502,6 +549,7 @@ def draw_into_kb(
     code = report_refused(written.refused)
     for step in AFTER_DRAW:
         code = max(code, step(ctx, only, dry_run, full, leave, failed))
+    print_libraries(ctx, done, only)
     if not dry_run:
         print_waiting(ctx, only)
     if dry_run or not last:
@@ -569,7 +617,7 @@ def main(argv: list[str] | None = None) -> int:
 
     servers = make_servers(args.servers)
     try:
-        found = build_route_map(readable, LocalSourceTree(), make_readers(servers), config, servers)
+        found = build_route_map(readable, LocalSourceTree(), make_readers(servers), config, servers, scan=ImportScan())
     finally:
         if servers is not None:
             servers.close()

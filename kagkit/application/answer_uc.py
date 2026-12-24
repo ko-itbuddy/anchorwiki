@@ -72,6 +72,9 @@ def _filter_lines(done: Filtered, listing: bool, passages: int) -> list[str]:
     lines = [f"거른 조건: {done.said} (기록된 행 {done.matched}건, 문서 문단 {passages}건)"]
     how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
     lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
+    if done.short:
+        more = f" 외 {len(done.short) - 3}개" if len(done.short) > 3 else ""
+        lines.append(f"이 목록은 모자랄 수 있음: 읽지 못하는 라이브러리 {', '.join(done.short[:3])}{more} 를 코드가 씀")
     if done.texts:
         lines.append("조건에 맞는 행은 없음. 원문 문단은 이 목록에 없음: 찾을 말을 함께 적거나, 같은 조건에 `--in-parts --every-passage` 를 붙이면 보임")
     if done.passages:
