@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import plistlib
 import sys
 import time
 from os.path import isdir  # those of Path stop with an error below a closed folder
@@ -19,6 +21,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("sync")  # before an import that such a Python cannot do
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
@@ -126,10 +129,48 @@ def _can_be_copied(folder: str) -> bool:
 
 
 def _for_systemd(text: str) -> str:
-    """One argument of an ExecStart line, where $ stands for something and is written twice to mean itself."""
-    for mark, spelled in (("\\", "\\\\"), ('"', '\\"'), ("$", "$$")):
+    """One argument of an ExecStart line, where $ stands for something and is written twice to mean itself.
+    In single quotes, because JSON writes double ones in another way; no folder that is printed here has one."""
+    for mark, spelled in (("\\", "\\\\"), ("$", "$$")):
         text = text.replace(mark, spelled)
-    return f'"{text}"'
+    return "'" + text + "'"
+
+
+# How often cron can start something at even distances: minutes -> its five fields.
+_CRON = {
+    1: "* * * * *", **{minutes: f"*/{minutes} * * * *" for minutes in range(2, 60) if 60 % minutes == 0},
+    60: "0 * * * *", **{60 * hours: f"0 */{hours} * * *" for hours in range(2, 24) if 24 % hours == 0}, 1440: "0 0 * * *",
+}
+
+
+def _schedules(minutes: int, root: str, kb: str) -> dict[str, str]:
+    """What to paste for each program that starts something again and again. A command that one of them starts stands
+    in no folder and finds only the programs of the system, so the folder and the place of uv are written out."""
+    uv, sec = on_path(os.environ.get("UV") or "uv") or on_path("uv") or "uv", minutes * 60
+    if not _can_be_copied(uv):
+        uv = "uv"
+    near = min(_CRON, key=lambda one: (abs(one - minutes), one))
+    label = f"anchorwiki.sync.{hashlib.sha256(kb.encode()).hexdigest()[:8]}"
+    log, place = str(Path.home() / "Library" / "Logs" / f"{label}.log"), f"~/Library/LaunchAgents/{label}.plist"
+    job = {
+        "Label": label, "ProgramArguments": [uv, "run", "scripts/sync.py", "once", "--kb", kb, "--mode", "always"],
+        "WorkingDirectory": root, "StartInterval": sec, "StandardOutPath": log, "StandardErrorPath": log,
+    }
+    # In one line, and without the declarations: JSON would write a line end and their double quotes in another way.
+    lines = plistlib.dumps(job, sort_keys=False).decode().splitlines()
+    plist = "".join(line.strip() for line in lines if not line.startswith(("<?xml", "<!DOCTYPE"))).replace('"', "'")
+    cron = {"cron": f"{_CRON[near]} cd {quoted(root)} && {quoted(uv)} run scripts/sync.py once --kb {quoted(kb)} --mode always"}
+    if near != minutes:
+        cron["cron_note"] = f"cron cannot start something every {minutes} minutes; this line does it every {near} minutes"
+    return {
+        "herdr_core": f"hc run --bg --name kag-sync --cwd {quoted(root)} uv run scripts/sync.py watch --kb {quoted(kb)} --interval {sec}",
+        **cron,
+        "linux_systemd_user_exec": f"ExecStart={_for_systemd(uv)} run --directory {_for_systemd(root)} scripts/sync.py once --kb {_for_systemd(kb)} --mode always",
+        "linux_systemd_user_timer": f"OnUnitActiveSec={minutes}min",
+        "macos_launchd_file": place,
+        "macos_launchd_text": plist,
+        "macos_launchd_start": f"launchctl bootstrap gui/$(id -u) {place}",
+    }
 
 
 @closes_snapshots("sync")
@@ -222,23 +263,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "schedule":
         kb_abs = str(Path(args.kb).resolve())
-        sec = max(60, args.every_minutes * 60)
+        if args.every_minutes < 1:
+            print(f"FAIL sync schedule {args.every_minutes} minutes: it has to be 1 or more", file=sys.stderr)
+            return 1
         if not (_can_be_copied(str(ROOT)) and _can_be_copied(kb_abs)):
             print("FAIL sync schedule a folder name has a quote, a percent sign, a backslash, a character that cannot be shown or a key, so no command can be printed for it: rename the folder first", file=sys.stderr)
             return 1
-        root, kb = quoted(str(ROOT)), quoted(kb_abs)
-        print(
-            json.dumps(
-                {
-                    "herdr_core": f'hc run --bg --name kag-sync --cwd {root} uv run scripts/sync.py watch --kb {kb} --interval {sec}',
-                    "cron": f'*/{args.every_minutes} * * * * cd {root} && uv run scripts/sync.py once --kb {kb} --mode always',
-                    "linux_systemd_user_exec": f'ExecStart=/usr/bin/env uv run --project {_for_systemd(str(ROOT))} scripts/sync.py once --kb {_for_systemd(kb_abs)} --mode always',
-                    "macos_launchd_interval_sec": sec,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
+        print(json.dumps(_schedules(args.every_minutes, str(ROOT), kb_abs), ensure_ascii=False, indent=2))
         return 0
 
     if args.cmd == "once":

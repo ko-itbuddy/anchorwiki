@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,7 +14,7 @@ from kagkit.domain.grouping import hand_problem
 from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows, says_person
 from kagkit.domain.pack_merge import pack_of
 from kagkit.domain.pack_schema import CHECKLIST_OF_A_PERSON, Pack
-from kagkit.domain.row_hash import FACT_TABLES, checked_by_person, compute_row_sha256, parse_row_key, refuted_by_person, row_key_for_row
+from kagkit.domain.row_hash import FACT_TABLES, checked_by_person, compute_row_sha256, parse_row_key, refuted_by_person, refused_as_is, row_key_for_row
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
 from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore
 
@@ -58,6 +58,18 @@ def _a_person_refuted(row_key: str) -> str:
     )
 
 
+def _refused(row_key: str, reviews: Collection[Mapping[str, Any]], row_sha256: str) -> str:
+    """Why no model can pass this row as it stands."""
+    if refuted_by_person(reviews, row_sha256):
+        return _a_person_refuted(row_key)
+    if (review := refused_as_is(reviews, row_sha256)) is None:
+        return ""
+    return (
+        f"round {review['round']} left {row_key} {review['verdict']!r} as it stands, and asking a model again does not change that: "
+        "record new evidence for it or correct the row and have it reviewed anew, or a person decides with review.py add --by-person"
+    )
+
+
 def _unproven(table: str, row_key: str, evidence: Collection[dict[str, Any]], by_person: bool) -> str:
     """Why a pass does not confirm this row: a model has nothing to check a fact against that cites nothing."""
     if table not in FACT_TABLES or evidence or by_person:
@@ -80,6 +92,19 @@ def next_review_item(rows: Rows, only: Collection[str] | None = None) -> ReviewI
     `only` limits it to these row keys.
     """
     return next(_open_items(rows, only), None)
+
+
+def why_not_offered(rows: Rows, row_key: str) -> str:
+    """Why a heuristic row waits for no model's review, or "" when nothing stands against it."""
+    try:
+        table, pk = parse_row_key(row_key)
+    except ValueError:
+        return ""
+    row = rows.get(table, pk) if table in REVIEWABLE_TABLES else None
+    if row is None or row.get("confidence") != "heuristic":
+        return ""
+    now = compute_row_sha256(table, row, _ev_by_key(rows).get(row_key, []))
+    return _refused(row_key, _rv_by_key(rows).get(row_key, []), now)
 
 
 def count_review_items(rows: Rows) -> int:
@@ -116,7 +141,7 @@ def _items(rows: Rows, only: Collection[str] | None, tables: Collection[str]) ->
             revs = sorted(rv_map.get(rk, []), key=lambda x: int(x["round"]))
             if _rounds_on(revs, cur_sha) >= MAX_ROUNDS_PER_CONTENT:
                 continue
-            if only is None and refuted_by_person(revs, cur_sha):
+            if refused_as_is(revs, cur_sha):
                 continue  # no model can pass it
             if revs and revs[-1]["verdict"] == "pass" and revs[-1]["row_sha256"] == cur_sha:
                 continue
@@ -179,8 +204,8 @@ def add_review_verdict(
             error=f"max review rounds ({MAX_ROUNDS_PER_CONTENT}) reached for {row_key} with this content",
         )
 
-    if verdict == "pass" and not by_person and refuted_by_person(existing_revs, cur_sha):
-        return ApplyResult(ok=False, error=_a_person_refuted(row_key))
+    if verdict == "pass" and not by_person and (problem := _refused(row_key, existing_revs, cur_sha)):
+        return ApplyResult(ok=False, error=problem)
 
     # Stored, such a pass would confirm nothing and only take the row off the list of what waits for a review.
     if verdict == "pass" and (problem := hand_problem(rows, pack, table, target) or _unproven(table, row_key, evs, by_person)):
@@ -229,8 +254,8 @@ def promote_row(
         return ApplyResult(ok=False, error=f"{row_key}: no review verdict found")
     cur_sha = compute_row_sha256(table, target, evs)
     latest = revs[-1]
-    if refuted_by_person(revs, cur_sha):
-        return ApplyResult(ok=False, error=_a_person_refuted(row_key))
+    if problem := _refused(row_key, revs, cur_sha):
+        return ApplyResult(ok=False, error=problem)
     if latest["verdict"] != "pass":
         return ApplyResult(
             ok=False,

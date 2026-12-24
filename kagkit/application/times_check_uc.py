@@ -36,7 +36,7 @@ def _wrong(state: DumpState) -> list[str]:
             found.append(f"{names or key} stands beside the purge mark of {key}: the next write destroys it and nothing restores it; copy what is wanted")
         else:
             found.append(f"{names or key} stands beside the deletion of {key}: the next write moves it in; restore.py {quoted(key)} keeps it{in_powershell(key)}")
-    found += [f"{key} has text beside its purge mark: the next write destroys it" for key in known.unclean()]
+    found += [f"the deletions of {key} still hold text that a purge took: the next write destroys it" for key in known.unclean()]
     for key in known.revived(state.rows):
         purge = f"uv run scripts/delete.py --purge {quoted(key)} --apply{in_powershell(key)}"
         found.append(f"{key}: its older text was purged, and a branch that did not know it deleted or restored the row, so the text may be back. " + (

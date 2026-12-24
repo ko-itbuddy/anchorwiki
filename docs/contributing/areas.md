@@ -1,8 +1,8 @@
 # 어느 파일을 고치나 / Which files to change
 
-여러 사람이 함께 작업해도 부딪치지 않도록, 일의 종류마다 고칠 폴더를 나눴습니다. 표에 없는 폴더를 고쳐야 하면 이슈에 먼저 적어 주세요.
+여러 사람이 함께 작업해도 부딪치지 않도록, 일의 종류마다 고칠 폴더를 나눴습니다. 표에 없는 폴더를 고쳐야 하면 이슈에 먼저 적어 주세요. 작업마다 「고칠 곳」과 「겹치는 작업」이 적혀 있으니, 시작하기 전에 [현황판](https://github.com/users/ko-itbuddy/projects/7)에서 하는 중인 작업과 견줘 보세요.
 
-Each kind of work has its own folders, so that several people can work at once. If you need a folder that is not in the row of your work, say so in the issue first.
+Each kind of work has its own folders, so that several people can work at once. If you need a folder that is not in the row of your work, say so in the issue first. Each task names the places it changes and the tasks that change the same ones: compare it with what is in work on the [board](https://github.com/users/ko-itbuddy/projects/7) before you start.
 
 ## 일의 종류 / Kinds of work
 

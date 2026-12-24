@@ -47,7 +47,7 @@ def _cites_caller(pack: Pack, row: dict[str, Any], evidence: list[dict[str, Any]
 
 
 def fills_no_gap(rows: Rows, pack: Pack, row: dict[str, Any]) -> bool:
-    """A relation that tools draw, stored by a model without a gap: versions before 0.2.0 let it."""
+    """A relation that tools draw, stored by a model without a gap: an older KB may hold some."""
     current = rows.get("edge", (row["src"], row["rel"], row["dst"]))
     return (
         current is not None and current["origin"] == "agent" and bool(writer_of(rows, pack, "edge", current))
@@ -178,7 +178,7 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
             elif key in refuted or table == "edge" and row["confidence"] == "heuristic" and (row["src"], row["rel"]) in refilled:
                 continue
             elif table == "edge" and row["origin"] == "agent" and row["confidence"] == "confirmed" and _cites_caller(pack, row, evidence.get(key, [])):
-                continue  # from before 0.2.0, kept with the line it rests on and a review; `kept_without_call` reads the line
+                continue  # an older KB may hold it; kept with the line it rests on and a review; `kept_without_call` reads the line
             elif key not in filled and not (row["origin"] == "owner" and _said_by_a_document(pack, evidence.get(key, []))):
                 problems.append(f"{key}: {FILLS_NO_GAP}")
     return problems, count

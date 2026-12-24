@@ -532,7 +532,7 @@ The answer packet (`schema_version` 3) has these fields and `answered_at`; `lead
 | `kb-writer` | Gateway scripts | Edit dumps directly; review its own rows |
 | `kb-reviewer` | Read the cited thing through `query.py --plan` with `Source`/`Drift`; read the pack's `reviewer.md` | Write; see the writer's explanation. It gets only the row and its evidence and tries to **refute** it. Verdict per row: `pass` / `refuted` / `unresolved` with a reason |
 
-Promotion needs a `pass` from a reviewer that is not the writer, with a matching `row_sha256`. At most 3 rounds per row content (`row_sha256`); after that the row stays `heuristic` until its content changes.
+Promotion needs a `pass` from a reviewer that is not the writer, with a matching `row_sha256`. A content (`row_sha256`) that a review found `refuted` or `unresolved` is not handed out again, and no model's `pass` is taken for it: new evidence, a corrected row or a person's verdict decides. A model gives at most 3 verdicts per content. An answer shows a row as `confirmed` only when the review that counts passed exactly its present content.
 
 ### 10.3 Guard hook (`agent-src/hooks/guard.py`)
 

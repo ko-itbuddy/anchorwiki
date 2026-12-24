@@ -48,8 +48,7 @@ class TestYamlSyncAnswerCrossRepo(unittest.TestCase):
         parsed = parse_simple_yaml(raw)
         merged = merge_kag_config(parsed)
         self.assertEqual(validate_kag_config(merged), [])
-        self.assertTrue(merged["project"]["cross_git_repo"])
-        self.assertEqual(merged["models"]["gemini_reader"], "gemini-2.5-flash-lite")
+        self.assertEqual(merged["models"]["reader_backend"], "haiku")
 
         roundtrip = parse_simple_yaml(dump_simple_yaml(parsed))
         self.assertEqual(roundtrip["sync"]["mode"], parsed["sync"]["mode"])

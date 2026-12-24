@@ -138,6 +138,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL query {with_fetch_line(err, ctx.kb_dir)}", file=sys.stderr)
         return res.exit_code
     print(res.rendered_text)
+    if view.left_out:
+        print(f"left out: {view.left_out} row(s) that name another knowledge base or hold its content; check.py says which")
+    if view.not_compared:
+        print(f"not compared: {view.not_compared} knowledge base(s) of your list cannot be read, so a row may hold their content")
     listed = [str(n.get("id")) for v in res.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     links, more = links_for(content_words(res.question), view.links, listed, ctx.folders, originals_of(ctx.folders), view.by_person)
     if links:
