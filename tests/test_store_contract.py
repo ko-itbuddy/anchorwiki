@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.domain.faults import RowsRefused  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 
 
@@ -214,7 +215,7 @@ class TestStoreContract(unittest.TestCase):
                 for bad in bad_cases:
                     broken = rows.copy()
                     broken.upsert(bad.table, bad.row)
-                    with self.assertRaises(sqlite3.Error, msg=f"{name} should reject {bad}"):
+                    with self.assertRaises(RowsRefused, msg=f"{name} should reject {bad}"):
                         store.rebuild(broken, self.pack, "fp-bad", discard=True)
 
                 # Review table is append-only, even against direct SQL.

@@ -26,6 +26,7 @@ from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.disclosure import Readable
 from kagkit.domain.extraction import definition_span
+from kagkit.domain.faults import RowsRefused
 from kagkit.domain.filters import FilterError, Page, Where
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.grouping import GROUPING, NO_GROUPER, is_calculated, without_calculated
@@ -316,8 +317,11 @@ def open_view(
     changed_at = {k: str(line["updated_at"] or "") for k, line in _grouping_times(dump, pack).items()} if known_times else {}
     groups = stored_groups(dump.rows, view.rows, pack, changed_at)
     members = groups.members if groups else {}
-    with step("index"):
-        full.rebuild(view.rows, pack, fingerprint, times=times, groups=members, refuted=view.refuted, uids=dump.uids, dates=dates)
+    try:
+        with step("index"):
+            full.rebuild(view.rows, pack, fingerprint, times=times, groups=members, refuted=view.refuted, uids=dump.uids, dates=dates)
+    except RowsRefused as exc:
+        return None, exc.faults
     if view.stale:
         current = stores("current")
         with step("index"):

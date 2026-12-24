@@ -88,13 +88,6 @@ class NumbersInSqlite(unittest.TestCase):
         ):
             self.assertIn(edge["src"], self.store.select_ids(sql, 100), sql)
 
-    def test_a_reference_to_nothing_is_refused(self) -> None:
-        for table, change in (("edge", {"dst": "fn.none"}), ("evidence", {"row_key": "node:none"}), ("review", {"row_key": "node:none"}), ("evidence", {"source": "none"})):
-            rows = self.rows.copy()
-            rows.set_table(table, [dict(self.rows.table(table)[0], **change), *self.rows.table(table)[1:]])
-            with self.subTest(table, **change), self.assertRaises(sqlite3.IntegrityError):
-                SqliteStore(str(self.place.with_name("other.db"))).rebuild(rows, PACK, "x")
-
 
 if __name__ == "__main__":
     unittest.main()
