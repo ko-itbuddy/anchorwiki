@@ -165,7 +165,9 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 - **Nothing is lost.** The first command copies the old files to `kb/.state/backup/`, reads every line, gives every row a number of its own and compares the new files with the old ones before it exchanges them. Its last line says `all N rows moved`.
 - **When it stops, nothing is exchanged.** It says what stands in the way: a line that cannot be read, a file in `dumps/` that it does not know, or a backup that Git would take in (add the line `.state/` to `.gitignore`). Put that right and run the same command again.
 - **A run that was broken off** needs no cleaning up: run the same command again.
-- **From before version 0.2.0**, move it with AnchorWiki 0.5.0 first: `uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb`.
+- **From before version 0.2.0**, it is moved twice: first with AnchorWiki 0.5.0, `uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb`, then with this version and the `--format` command above.
+- **A knowledge base outside Git** has nothing to commit: leave out the `git` lines. `--format` keeps the old files in `kb/.state/backup/`, and a copy of the whole knowledge base folder made before the move is enough as a second safety.
+- **With a pack of your own**, a line that begins with `note:` names the types and relations that this version can draw and your pack lacks, with the lines to copy. The knowledge base works without them.
 
 ## Common messages
 

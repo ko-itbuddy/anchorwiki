@@ -165,7 +165,9 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 - **빠지는 것이 없습니다.** 첫 명령은 옛 파일을 `kb/.state/backup/`에 복사하고, 모든 줄을 읽어 행마다 번호를 붙인 뒤, 새 파일을 옛 파일과 비교하고 나서야 바꿉니다. 마지막 줄에 `all N rows moved`가 나옵니다.
 - **멈추면 아무것도 바뀌지 않습니다.** 읽을 수 없는 줄, `dumps/`에 있는 모르는 파일, Git에 딸려 갈 백업(`.gitignore`에 `.state/` 줄을 더하세요) 가운데 무엇이 막는지 알려 줍니다. 바로잡고 같은 명령을 다시 실행합니다.
 - **도중에 끊겨도** 치울 것이 없습니다. 같은 명령을 다시 실행하면 됩니다.
-- **0.2.0 전에 만든 지식 베이스**는 먼저 AnchorWiki 0.5.0으로 옮깁니다. `uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb`
+- **0.2.0 전에 만든 지식 베이스**는 두 번 옮깁니다. 먼저 AnchorWiki 0.5.0에서 `uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb`를 실행하고, 이어서 지금 버전에서 위의 `--format` 명령을 실행합니다.
+- **Git에 두지 않은 지식 베이스**는 커밋할 것이 없으니 `git` 줄을 건너뜁니다. `--format`이 옛 파일을 `kb/.state/backup/`에 남기고, 옮기기 전에 지식 베이스 폴더를 통째로 복사해 두면 그것으로 충분합니다.
+- **팩을 직접 만들어 쓴다면** 이 버전이 그릴 수 있는데 그 팩에 없는 종류와 관계를 `note:` 줄이 알려 주고, 복사해 넣을 줄도 보여 줍니다. 넣지 않아도 지식 베이스는 그대로 쓸 수 있습니다.
 
 ## 자주 보는 메시지
 
