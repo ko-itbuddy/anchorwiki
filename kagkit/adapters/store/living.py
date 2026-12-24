@@ -43,7 +43,7 @@ NAME = "rows.db"
 CLEANING_WAIT = 1.0  # seconds that cleaning waits for others: the caller holds the lock of the wiki, and the next command can clean
 WHOLE = 5  # a change of more than one row in this many: filling anew is faster
 NOT_CLEAN = "not_clean"  # in build_info while words that were taken out may still lie in the files
-MADE_IN = ("kagkit/domain", "kagkit/adapters/store")  # the program files that say what stands in the tables
+MADE_IN = ("kagkit/domain", "kagkit/adapters/store")  # the program files that say what stands in the tables; uv.lock says which Peewee makes them
 
 
 class Damaged(sqlite3.DatabaseError):
@@ -62,7 +62,7 @@ def _program() -> str:
     from kagkit.adapters.cache.view_cache import files_id  # that module asks this one what a database holds
 
     root = Path(__file__).resolve().parents[3]
-    return files_id(f.relative_to(root).as_posix() for folder in MADE_IN for f in (root / folder).glob("*.py"))
+    return files_id(["uv.lock", *(f.relative_to(root).as_posix() for folder in MADE_IN for f in (root / folder).glob("*.py"))])
 
 
 Taken = tuple[AbstractContextManager[Any], str]  # the open transaction, which the end of its block commits; "same", "changed" or "whole"

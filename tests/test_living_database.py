@@ -174,6 +174,20 @@ class LivingDatabaseTest(unittest.TestCase):
         with self.assertRaises(NotLiving):
             LivingDatabase(self.home / "file" / "below", PACK).bring_up("x", lambda: loaded(self.files))
 
+    def test_who_finds_it_up_to_date_needs_no_peewee(self) -> None:
+        self.bring_up()
+        with mock.patch.dict(sys.modules, {"peewee": None, "kagkit.adapters.store.rows": None, "kagkit.adapters.store.sync": None}):
+            self.assertEqual(self.bring_up(), "same")
+            with self.assertRaises(ImportError):  # what writes does need it
+                self.database.bring_up("other", lambda: loaded(self.files), anew=True)
+
+    def test_a_place_without_a_write_ahead_log_holds_none(self) -> None:
+        """SQLite answers a wish for WAL with the way it keeps then, without an error."""
+        connect = sqlite3.connect
+        with mock.patch.object(living.sqlite3, "connect", lambda place, **options: connect(":memory:", **options)), \
+                self.assertRaisesRegex(NotLiving, "write-ahead log"):
+            self.database.bring_up("x", lambda: loaded(self.files))
+
     def test_a_copy_is_one_plain_file(self) -> None:
         self.bring_up()
         place = self.home / "plain.db"

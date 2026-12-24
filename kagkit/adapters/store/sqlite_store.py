@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.store.bigram import alone, index_text, letters_of, match_expr, side_by_side
-from kagkit.adapters.store.tables import generate_sqlite_ddl
+from kagkit.adapters.store.tables import rules_and_views
 from kagkit.domain import faults
 from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, known_words, may_be_named, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
@@ -47,7 +47,7 @@ from kagkit.domain.record_date import RowTimes
 from kagkit.domain.row_hash import KEY_SEP, node_verdicts, parse_row_key
 from kagkit.domain.row_uids import key_of
 from kagkit.domain.stored_tables import NAMED, REFERENCES, numbers_by_name, numbers_for
-from kagkit.domain.validator import faults_without_sqlite, validate_attrs
+from kagkit.domain.validator import faults_without_sqlite, joined_types, supported_types, validate_attrs
 
 if TYPE_CHECKING:  # what writes loads Peewee, and a question needs none
     from kagkit.adapters.store.rows import Writing
@@ -222,9 +222,11 @@ class SqliteStore:
                 raise ValueError("it ran too long" if time.monotonic() > end else str(exc)) from exc
 
     @staticmethod
-    def _populate_vocab(db: Writing, pack: Pack) -> None:
-        from kagkit.adapters.store.built_tables import VOCABULARIES
-        from kagkit.adapters.store.rows import add
+    def _make_tables(db: Writing, pack: Pack) -> None:
+        """All tables, their rules and views, and what the pack allows."""
+        from kagkit.adapters.store.built_tables import BUILT, VOCAB_EVIDENCE_TYPE, VOCAB_REL_PAIR, VOCABULARIES
+        from kagkit.adapters.store.models import STORED
+        from kagkit.adapters.store.rows import add, make_tables
 
         def said(value: Any) -> str:
             return json.dumps(value, ensure_ascii=False, sort_keys=True)
@@ -237,8 +239,12 @@ class SqliteStore:
             "concept_rel": [(key,) for key in sorted(pack.all_concept_rels())],
             "confidence": [(v,) for v in CONFIDENCE_VALUES], "origin": [(v,) for v in ORIGIN_VALUES], "verdict": [(v,) for v in VERDICT_VALUES],
         }
-        for name, model in VOCABULARIES.items():
-            add(db, model, lines[name])
+        pairs = {model: held for model, held in ((VOCAB_EVIDENCE_TYPE, supported_types(pack)), (VOCAB_REL_PAIR, joined_types(pack))) if held}
+        make_tables(db, (*VOCABULARIES.values(), *pairs, *STORED, *BUILT))
+        for statement in rules_and_views(pack):
+            db.execute_sql(statement)
+        for model, held in ({VOCABULARIES[name]: held for name, held in lines.items()} | pairs).items():
+            add(db, model, held)
 
     @staticmethod
     def _insert_rows(db: Writing, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> list[Refused]:
@@ -392,9 +398,7 @@ class SqliteStore:
     def put_rows(self, db: Writing, rows: Rows, pack: Pack, uids: Mapping[Any, int]) -> dict[str, dict[Any, int]]:
         """Makes all tables and puts in the rows alone. RowsRefused tells every fault. Returns the numbers by name."""
         conn = db.connection()
-        for stmt in generate_sqlite_ddl(pack):
-            conn.execute(stmt)
-        self._populate_vocab(db, pack)
+        self._make_tables(db, pack)
 
         aside = faults_without_sqlite(rows)
         if aside:

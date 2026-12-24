@@ -24,7 +24,7 @@ from kagkit.domain.model import Change, KBConfig
 from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_schema import lint_pack
 from kagkit.domain.pack_steps import numbered
-from kagkit.adapters.store.tables import generate_sqlite_ddl
+from tests.made_tables import make, statements
 from kagkit.domain.writer_rules import writer_of
 from scripts import add_source, build, init, pack as pack_script, review
 from scripts._wiring import load_kb_context
@@ -64,7 +64,7 @@ class Merging(unittest.TestCase):
             self.assertEqual({k: v for k, v in made.node_types.items() if k != "document"}, dict(one.node_types))
             self.assertEqual({k: v for k, v in made.rels.items() if k != "references"}, {k: v for k, v in one.rels.items() if k != "references"})
             self.assertTrue(all(rel.pairs is None for rel in one.rels.values()))
-            self.assertNotIn("vocab_rel_pair", "".join(generate_sqlite_ddl(one)))
+            self.assertNotIn("vocab_rel_pair", "".join(statements(one)))
 
     def test_every_pair_of_shipped_packs_and_all_but_the_journal_go_together(self) -> None:
         for names in [*combinations(SHIPPED, 2), tuple(TOGETHER)]:
@@ -285,13 +285,12 @@ class InAWiki(_Own):
 
     def test_the_search_database_refuses_a_pair_that_no_pack_joins(self) -> None:
         merged = shipped("code-repo", "confluence-wiki")
-        db = sqlite3.connect(":memory:")
+        db = sqlite3.connect(":memory:", isolation_level=None)
         self.addCleanup(db.close)
-        for statement in generate_sqlite_ddl(merged):
-            db.execute(statement)
+        make(db, merged)
         self.assertGreater(db.execute("SELECT count(*) FROM vocab_rel_pair WHERE rel = 'references'").fetchone()[0], 1)
         self.assertEqual(db.execute("SELECT count(*) FROM vocab_rel_pair WHERE rel = 'references' AND src = 'column' AND dst = 'page'").fetchone()[0], 0)
-        questions = re.findall(r"EXISTS \(\s*(SELECT 1 FROM [^)]*vocab_rel_pair[^)]*?)\s*\)", "".join(generate_sqlite_ddl(merged)))
+        questions = re.findall(r"EXISTS \(\s*(SELECT 1 FROM [^)]*vocab_rel_pair[^)]*?)\s*\)", "".join(statements(merged)))
         self.assertEqual(len(questions), 4)
         for asked in questions:
             plan = [row[3] for row in db.execute("EXPLAIN QUERY PLAN " + re.sub(r"NEW\.\w+", "'x'", asked))]

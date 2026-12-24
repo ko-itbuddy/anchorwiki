@@ -1,12 +1,13 @@
-"""The Peewee models make the same stored tables as the program does today. All values are invented."""
+"""The tables that the Peewee models make: their names, columns, keys, indexes and rules. All values are invented."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -14,22 +15,21 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import peewee as pw  # noqa: E402
-
 import tests  # noqa: E402,F401
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.models import ITEM, MODELS  # noqa: E402
-from kagkit.adapters.store.tables import generate_sqlite_ddl  # noqa: E402
+from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
 from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
 from kagkit.domain.model import SIDE_SPECS  # noqa: E402
+from tests.made_tables import make, make_core, outline  # noqa: E402
 
-DDL = generate_sqlite_ddl(TomlPackLoader().load(str(ROOT / "packs" / "code-repo")))
-ONLY_IN_FILES = ("note", "deleted_row")  # no table of them is made today
+PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+ONLY_IN_FILES = ("note", "deleted_row")  # no database holds a table of them
 STORED = {model._meta.table_name: model for name, model in (("item", ITEM), *MODELS.items()) if name not in ONLY_IN_FILES}
 NUMBERED = ("source", "node", "edge_row", "evidence_row", "chunk_row", "chunk_node_row", "concept", "concept_rel_row", "term_row",
             "node_concept_row", "review_row", "schema_migration")
 NAMED_IN_ITEM = ("source", "node", "concept", "edge_row", "chunk_node_row", "concept_rel_row", "term_row", "node_concept_row")
-# The models make no trigger: these stay with `tables.py`, and one for each node type and time of `trg_node_attrs_<n>_<time>`.
+# The triggers of `tables.py`, and one for each node type and time of `trg_node_attrs_<n>_<time>`.
 TRIGGERS = {
     *(f"{t}_item" for t in NAMED_IN_ITEM), *(f"{t}_item_gone" for t in NAMED_IN_ITEM), *(f"{t}_number_stays" for t in NUMBERED),
     "evidence_row_not_reviewable", "review_row_not_reviewable",
@@ -60,22 +60,6 @@ WRONG: tuple[tuple[str, dict[str, Any], str], ...] = (
 )
 
 
-def shape(conn: sqlite3.Connection, table: str) -> dict[str, Any]:
-    """What SQLite tells about a table. Of the text of the statements only the count of its CHECKs is read."""
-    indexes = set()
-    for _, name, unique, origin, partial in conn.execute(f'PRAGMA index_list("{table}")').fetchall():
-        keyed = tuple((column, down, order) for _, _, column, down, order, key in conn.execute(f'PRAGMA index_xinfo("{name}")') if key)
-        indexes.add((name if origin == "c" else origin, unique, partial, keyed))
-    (sql,) = conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()
-    return {
-        "columns": conn.execute(f'PRAGMA table_xinfo("{table}")').fetchall(),
-        "foreign keys": {row[2:] for row in conn.execute(f'PRAGMA foreign_key_list("{table}")')},
-        "indexes": indexes,
-        "without rowid, strict": conn.execute(f'PRAGMA table_list("{table}")').fetchone()[4:],
-        "checks": sql.count("CHECK ("),
-    }
-
-
 def right_row(conn: sqlite3.Connection, table: str) -> dict[str, Any]:
     row: dict[str, Any] = {name: 1 if kind == "INTEGER" else "x" for _, name, kind, *_ in conn.execute(f'PRAGMA table_xinfo("{table}")')}
     row.update({c: "{}" for c in row if c.endswith("_json")})
@@ -89,76 +73,60 @@ def put(conn: sqlite3.Connection, table: str, row: dict[str, Any]) -> str:
         conn.execute(f'INSERT INTO "{table}" ({", ".join(row)}) VALUES ({", ".join("?" * len(row))})', list(row.values()))
     except sqlite3.IntegrityError as exc:
         return str(exc)
-    finally:
-        conn.rollback()
+    conn.execute(f'DELETE FROM "{table}"')
     return ""
 
 
 class TestModels(unittest.TestCase):
     def setUp(self) -> None:
-        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        vocabularies = [s for s in DDL if s.startswith("CREATE TABLE vocab_")]
-        self.today = sqlite3.connect(folder / "today")
-        self.addCleanup(self.today.close)
-        for statement in DDL:
-            self.today.execute(statement)
-        first = sqlite3.connect(folder / "new")
-        for statement in vocabularies:  # made from a pack by the build, not by a model
-            first.execute(statement)
-        first.commit()
-        first.close()
-        db, every = pw.SqliteDatabase(folder / "new"), [ITEM, *MODELS.values()]
-        with db.bind_ctx(every, bind_refs=False, bind_backrefs=False):
-            db.create_tables(every)
-        db.close()
-        self.new = sqlite3.connect(folder / "new")  # opened afterwards: a PRAGMA does not reread a schema that changed
-        self.addCleanup(self.new.close)
+        self.conn = self.enterContext(closing(sqlite3.connect(":memory:", isolation_level=None)))
 
     def triggers(self, conn: sqlite3.Connection) -> set[str]:
         return {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
 
-    def test_the_tables_are_those_of_today(self) -> None:
-        self.assertEqual(len(STORED), 15)
-        for table in STORED:
+    def test_every_table_is_as_the_search_and_a_select_of_a_caller_know_it(self) -> None:
+        """`made_tables.json` says each table in a few words. A change there is a change for whoever asks with SQL."""
+        make(self.conn, PACK)
+        known = json.loads((ROOT / "tests" / "made_tables.json").read_text(encoding="utf-8"))
+        found = outline(self.conn)
+        self.assertEqual(sorted(found), sorted(known))
+        for table in known:
             with self.subTest(table=table):
-                self.assertEqual(shape(self.new, table), shape(self.today, table))
+                self.assertEqual(found[table], known[table])
 
-    def test_the_triggers_are_not_made_by_the_models(self) -> None:
-        self.assertEqual(self.triggers(self.new), set())
-        found = {n for n in self.triggers(self.today) if not n.startswith("trg_node_attrs_")}
+    def test_the_triggers(self) -> None:
+        make(self.conn, PACK)
+        found = {n for n in self.triggers(self.conn) if not n.startswith("trg_node_attrs_")}
         self.assertEqual(found | {"trg_edge_pair_insert", "trg_edge_pair_update"}, TRIGGERS)  # this pack joins no types
 
-    def test_a_wrong_row_is_refused_by_both(self) -> None:
-        for name in self.triggers(self.today):
-            self.today.execute(f'DROP TRIGGER "{name}"')  # the rules of the tables alone
-        self.today.commit()
-        for table in STORED:
-            for conn in (self.today, self.new):
-                with self.subTest(table=table, new=conn is self.new):
-                    self.assertEqual(put(conn, table, right_row(conn, table)), "")
-        for table, wrong, rule in WRONG:
-            for conn in (self.today, self.new):
-                with self.subTest(table=table, wrong=wrong, new=conn is self.new):
-                    self.assertEqual(put(conn, table, {**right_row(conn, table), **wrong}), f"CHECK constraint failed: {rule}")
+    def test_a_wrong_row_is_refused(self) -> None:
+        make_core(self.conn)
+        for name in self.triggers(self.conn):
+            self.conn.execute(f'DROP TRIGGER "{name}"')  # the rules of the tables alone
         for table in STORED:
             with self.subTest(table=table):
-                self.assertEqual(len({rule for t, _, rule in WRONG if t == table}), shape(self.new, table)["checks"])
+                self.assertEqual(put(self.conn, table, right_row(self.conn, table)), "")
+        for table, wrong, rule in WRONG:
+            with self.subTest(table=table, wrong=wrong):
+                self.assertEqual(put(self.conn, table, {**right_row(self.conn, table), **wrong}), f"CHECK constraint failed: {rule}")
+        for table, told in outline(self.conn).items():
+            if table in STORED:
+                with self.subTest(table=table):
+                    self.assertEqual(len({rule for t, _, rule in WRONG if t == table}), told["checks"])
 
-    def test_the_indexes_of_passages_serve_the_same_questions(self) -> None:
+    def test_the_indexes_of_passages_serve_their_questions(self) -> None:
+        make_core(self.conn)
         for where, index in (("source = 1 AND json_extract(locator_json, '$.doc_id') = 'd'", "chunk_by_doc"), ("parent = 1", "chunk_by_parent")):
-            for conn in (self.today, self.new):
-                with self.subTest(index=index, new=conn is self.new):
-                    plan = conn.execute(f"EXPLAIN QUERY PLAN SELECT text FROM chunk_row WHERE {where}").fetchall()
-                    self.assertIn(index, plan[0][3])
+            with self.subTest(index=index):
+                self.assertIn(index, self.conn.execute(f"EXPLAIN QUERY PLAN SELECT text FROM chunk_row WHERE {where}").fetchall()[0][3])
 
     def test_the_tables_of_the_files_alone(self) -> None:
-        for table in ONLY_IN_FILES:
+        make_tables(Writing(self.conn), [MODELS[table] for table in ONLY_IN_FILES])
+        for table, told in outline(self.conn).items():
             columns, key = SIDE_SPECS[table]
             with self.subTest(table=table):
-                found = shape(self.new, table)
-                self.assertEqual([c[1] for c in found["columns"]], ["uid", *columns])
-                self.assertEqual(found["indexes"], {("u", 1, 0, tuple((c, 0, "BINARY") for c in key))})
-                self.assertEqual(found["without rowid, strict"], (0, 1))
+                self.assertEqual([c.split(":")[0] for c in str(told["columns"]).split()], ["uid", *columns])
+                self.assertEqual((told["indexes"], told["kind"]), ([f"u {','.join(key)} unique"], "table strict"))
 
 
 class TestWhereThePeeweeIs(unittest.TestCase):

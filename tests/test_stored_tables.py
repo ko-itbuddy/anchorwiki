@@ -19,7 +19,7 @@ from kagkit.domain import tsid  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS  # noqa: E402
 from kagkit.domain.row_uids import first_key, key_of  # noqa: E402
 from kagkit.domain.stored_tables import REFERENCES, numbers_for  # noqa: E402
-from kagkit.adapters.store.tables import CORE_TABLES, generate_sqlite_ddl  # noqa: E402
+from tests.made_tables import make_core  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 STORED = {t: f"{t}_row" if t in REFERENCES else t for t in TABLE_ORDER}
@@ -29,8 +29,7 @@ class StoredTables(unittest.TestCase):
     def setUp(self) -> None:
         self.conn = self.enterContext(closing(sqlite3.connect(":memory:")))
         self.conn.execute("PRAGMA foreign_keys = ON")
-        for statement in (*(s for s in generate_sqlite_ddl(PACK) if s.startswith("CREATE TABLE vocab_")), *CORE_TABLES):
-            self.conn.execute(statement)
+        make_core(self.conn)
         self.conn.execute("INSERT INTO vocab_evidence_kind VALUES ('git', 'git', '{}')")
 
     def test_no_table_of_stored_rows_is_without_its_number(self) -> None:

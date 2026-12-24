@@ -47,9 +47,9 @@ class Writing(pw.SqliteDatabase):
 
 def make_tables(db: Writing, models: Iterable[type[pw.Model]]) -> None:
     """The tables and their indexes in a database that has none of them."""
-    for model in models:
-        schema: Any = model._schema
-        type(schema)(model, db).create_all(safe=False)
+    model: Any
+    for model in models:  # `model.create_table` wants a model that belongs to one database
+        type(model._schema)(model, db).create_all(safe=False)
 
 
 def batch(db: Writing, model: type[pw.Model]) -> int:
