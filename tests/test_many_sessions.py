@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -18,6 +19,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec import sqldump  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, read_apart  # noqa: E402
+from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 
@@ -54,6 +56,40 @@ class Case(unittest.TestCase):
     def finish(self) -> None:
         (self.journal / "node.sql").replace(self.dumps / "node.sql")
         shutil.rmtree(self.journal)
+
+
+class TestTheTurnOfAWrite(Case):
+    def test_readers_without_a_pause_do_not_hold_it_off(self) -> None:
+        until, reading = time.monotonic() + 2, threading.Barrier(7)
+
+        def reads() -> None:
+            reading.wait(SOON)
+            while time.monotonic() < until:
+                with state_lock(self.kb, shared=True):
+                    time.sleep(0.015)
+
+        readers = [threading.Thread(target=reads) for _ in range(6)]
+        for reader in readers:
+            reader.start()
+        reading.wait(SOON)
+        time.sleep(0.1)
+        asked = time.monotonic()
+        with state_lock(self.kb):
+            waited = time.monotonic() - asked
+        for reader in readers:
+            reader.join(SOON)
+        self.assertLess(waited, 1)
+
+    def test_a_link_in_its_place_is_refused(self) -> None:
+        turn, elsewhere = self.kb / ".state" / "dumps.turn", self.kb.parent / "elsewhere"
+        turn.unlink()
+        try:
+            turn.symlink_to(elsewhere)
+        except OSError:
+            self.skipTest("this system lets nobody make a link")
+        with self.assertRaises(ValueError), state_lock(self.kb):
+            pass
+        self.assertFalse(elsewhere.exists())
 
 
 class TestWhileAnotherSessionWrites(Case):

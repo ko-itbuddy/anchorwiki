@@ -1,6 +1,8 @@
 """The lock of one KB: many may read its dumps at once, a write is alone.
 
 The system gives a lock back when its process ends, however it ends, so a cut-off command blocks nobody.
+It keeps no order among those that wait: readers that follow each other without a gap would hold off a write for ever.
+So everyone goes through `dumps.turn` first. A write keeps it until it is done, and no new reader gets past it.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ def state_lock(home: Path, *, shared: bool = False) -> Iterator[bool]:
 
     Who holds it shared cannot take it alone in the same thread: two that do so wait for each other for ever.
     """
-    path = home / ".state" / "dumps.lock"
+    path, turn_path = home / ".state" / "dumps.lock", home / ".state" / "dumps.turn"
     held: dict[Path, bool] = _HELD.__dict__.setdefault("paths", {})
     if path in held:
         if held[path] and not shared:
@@ -32,10 +34,13 @@ def state_lock(home: Path, *, shared: bool = False) -> Iterator[bool]:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     refuse_kb_link(home, ".state")
-    if path.is_symlink() or (path.parent / "dumps-journal").is_symlink():
+    if path.is_symlink() or turn_path.is_symlink() or (path.parent / "dumps-journal").is_symlink():
         raise ValueError(f"{path.parent} is a link or holds one; delete it, it is made again")
-    with path.open("a+b") as handle:  # closing the handle releases the lock
+    with turn_path.open("a+b") as turn, path.open("a+b") as handle:  # closing a handle releases its lock
+        take_lock(turn, shared)
         take_lock(handle, shared)
+        if shared:
+            turn.close()
         held[path] = shared
         try:
             yield True
