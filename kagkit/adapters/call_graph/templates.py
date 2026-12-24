@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from kagkit.adapters.call_graph.markup import (
     Expression, Piece, Scope, Shown, Tag, Token, Use, line_starts, markup, piece, tokens, widened)
 from kagkit.adapters.call_graph.sites import Site
-from kagkit.adapters.route_map.syntax import Node, named, text, walk
+from kagkit.adapters.route_map.syntax import Node, named, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 
 _KEPT = ("selector", "template", "templateUrl")
@@ -246,6 +246,8 @@ def _uses(data: bytes) -> Iterator[Use]:
             if not one.empty:
                 around.append(("", view, bound))
                 view, bound = inner, bound and all(name != "ngNonBindable" for name, _ in one.attributes)
+        elif one is None:  # only "close" comes without one
+            continue
         elif one.kind == "}":
             if around and around[-1][0]:
                 _, view, bound = around.pop()
@@ -257,11 +259,11 @@ def _uses(data: bytes) -> Iterator[Use]:
             if kind == "shown":
                 given = [(source, view, False)]
             elif kind == "let":
-                sign = source.data.find(b"=")
-                if sign < 0:
+                equals = source.data.find(b"=")
+                if equals < 0:
                     continue
-                view.names.add(source.data[:sign].strip().decode("utf-8", "replace"))
-                given = [(source.part(sign + 1, len(source.data)), view, False)]
+                view.names.add(source.data[:equals].strip().decode("utf-8", "replace"))
+                given = [(source.part(equals + 1, len(source.data)), view, False)]
             else:
                 names, outside, inside = _of_block(kind, source)
                 inner = Scope(view, names)
@@ -322,7 +324,7 @@ def components(file: str, source: str, root: Node) -> list[Component]:
         if name != "Component" or label is None:
             continue
         for pair in named(options):
-            key, value = child(pair, "key"), child(pair, "value")
+            key, value = child(pair, "key"), required(pair, "value")
             if key is None or text(key) not in ("template", "templateUrl") or value.type not in (
                     "string", "template_string") or any(n.type == "template_substitution" for n in walk(value)):
                 continue

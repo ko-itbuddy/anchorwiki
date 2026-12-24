@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.colon_address import colon_segments
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import (
     _FUNCTIONS, Project, Ref, Symbol, TsCallReader, _arguments, _callee, _function, _site_line, _string, _unwrap,
@@ -156,14 +156,14 @@ class _CommonProject(Project):
         for item in named(node):
             if item.type != "variable_declarator" or not (source := _required(child(item, "value"))):
                 continue
-            target = child(item, "name")
+            target = required(item, "name")
             if target.type == "identifier":
                 found[text(target)] = Symbol("import", source=source, name=_WHOLE)
             elif target.type == "object_pattern":
                 for part in named(target):
                     if part.type == "shorthand_property_identifier_pattern":
                         found[text(part)] = Symbol("import", source=source, name=text(part))
-                    elif part.type == "pair_pattern" and child(part, "value").type == "identifier":
+                    elif part.type == "pair_pattern" and required(part, "value").type == "identifier":
                         found[text(child(part, "value"))] = Symbol("import", source=source, name=text(child(part, "key")))
 
     def exports(self, name: str) -> dict[str, object]:
@@ -175,10 +175,10 @@ class _CommonProject(Project):
         for node in named(module.root.node):
             one = named(node)[0] if node.type == "expression_statement" else None
             while one is not None and one.type == "assignment_expression":
-                target, value = text(child(one, "left")), child(one, "right")
+                target, value = text(child(one, "left")), required(one, "right")
                 last = value
                 while last.type == "assignment_expression":  # `exports = module.exports = x`
-                    last = child(last, "right")
+                    last = required(last, "right")
                 if target == _WHOLE:
                     whole.append(module.root.at(last))
                 elif part := _exported(target):
@@ -330,9 +330,11 @@ class _Reading:
         """Remember an app that is given to a function: `require('./routes')(app)`."""
         given = _arguments(call.node)
         found = [(i, made) for i, one in enumerate(given) if (made := self._made(call.at(one))) is not None]
-        function = self._function(call.at(_function(call.node))) if found and _function(call.node) is not None else None
-        for index, made in found if function is not None else ():
-            self.given.setdefault((function.ident, index), set()).add(made)
+        callee = _function(call.node)
+        function = self._function(call.at(callee)) if found and callee is not None else None
+        if function is not None:
+            for index, made in found:
+                self.given.setdefault((function.ident, index), set()).add(made)
 
     # how they are put together
 
@@ -340,7 +342,7 @@ class _Reading:
         """One address or a list of them; None when one is not a plain text."""
         node = _unwrap(at.node)
         found = [literal_text(self.project.value(at.at(n))) for n in (named(node) if node.type == "array" else [node])]
-        return None if node.type == "regex" or None in found else found
+        return None if node.type == "regex" or None in found else [one for one in found if one is not None]
 
     def _use(self, call: Ref, holder: Ref) -> None:
         if (listed := self._from_table(call)) is not None:
@@ -365,7 +367,7 @@ class _Reading:
         found = self.project.lookup(names.pop(), call) if len(names) == 1 else None
         each = found.owner.node.parent.parent if found is not None and found.kind == "param" and found.owner is not None else None
         function = _function(each) if each is not None and each.type == "call_expression" else None
-        if function is None or function.type != "member_expression" or text(child(function, "property")) != "forEach" or found.index:
+        if found is None or function is None or function.type != "member_expression" or text(child(function, "property")) != "forEach" or found.index:
             return None
         rows = self._rows(call.at(child(function, "object")))
         if rows is None:
@@ -377,7 +379,7 @@ class _Reading:
             front, to = (entries.get(text(child(n, "property"))) for n in given)
             if (made := self._made(to)) is not None:
                 texts = self._texts(front) if front is not None else None
-                listed += [(text_, made) for text_ in texts or [None]]
+                listed += [(text_, made) for text_ in texts or (None,)]
         return listed
 
     def _rows(self, at: Ref) -> list[Ref] | None:
@@ -396,7 +398,7 @@ class _Reading:
             return [""]
         if node.type == "call_expression":  # `cors()` makes a handler, `join(..)` an address
             return [None] if any(w in _callee(node).lower() for w in _GIVES_TEXT) else [""]
-        return list(self._texts(first) or [None])
+        return list(self._texts(first) or (None,))
 
     def _fronts(self, made: _Made, seen: tuple[_Made, ...] = ()) -> set[str | None]:
         """Every address under which an app or router answers; None for one that is not known."""
@@ -473,7 +475,7 @@ class _Reading:
     def _lines(call: Ref, chain: Ref | None) -> Lines:
         """The lines of this route alone, not those of the calls before it in a chain."""
         first, last = lines(call.node)
-        return (child(_function(call.node), "property").start_point[0] + 1, last) if chain is not None else (first, last)
+        return (required(_unwrap(required(call.node, "function")), "property").start_point[0] + 1, last) if chain is not None else (first, last)
 
     def _handler(self, at: Ref, depth: int = 0) -> tuple[str, str, Lines] | None:
         """(name, file, lines); a function written on the spot has no name."""
@@ -483,7 +485,7 @@ class _Reading:
         if node.type in _FUNCTIONS:
             return "closure", "", (0, 0)
         if node.type == "call_expression" and depth < 3:
-            function, given = _function(node), _arguments(node)
+            function, given = _unwrap(required(node, "function")), _arguments(node)
             if function.type == "member_expression" and text(child(function, "property")) == "bind":
                 return self._handler(at.at(child(function, "object")), depth + 1)
             if len(given) == 1 and any(w in _callee(node).lower() for w in _WRAPS):
