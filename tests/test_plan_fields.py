@@ -19,6 +19,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 import test_leads  # noqa: E402
 from hosted import accept_places  # noqa: E402
+from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -53,6 +54,7 @@ class PlanFieldsTest(unittest.TestCase):
     def ask(self, *steps: PlanStep, text: str = "gizmo") -> QueryOutcome:
         plan = QueryPlan(text, (PlanStep("Seed", {}, "s"), *steps, PlanStep("Output", {"vars": [steps[-1].out]}, "o")))
         return execute_query(
+            decisions=decisions_in(self.store, PACK),
             fs=LocalFS(), codec=SqlDumpCodec(), store=self.store, clock=SystemClock(), pack=PACK, evidence_adapters={},
             kb_dir=str(self.folder), dump_dir=str(self.folder), check_store_fresh=False, plan=plan,
         )

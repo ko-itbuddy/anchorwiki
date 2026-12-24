@@ -8,7 +8,7 @@ import sqlite3
 import time
 import time
 import unicodedata
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -24,7 +24,9 @@ from kagkit.domain.derived import (
     derive_term_rules,
     is_searchable,
     node_id_tokens,
+    words_for_groups,
 )
+from kagkit.domain.grouping import GROUPS
 from kagkit.domain.model import (
     CONFIDENCE_VALUES,
     ORIGIN_VALUES,
@@ -276,7 +278,8 @@ class SqliteStore:
         )
 
     def rebuild(
-        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None
+        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None,
+        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
     ) -> str | None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.db_path.with_suffix(self.db_path.suffix + ".tmp")
@@ -346,6 +349,7 @@ class SqliteStore:
             conn.executemany("INSERT INTO node_source (source, node_id) VALUES (?, ?)", sorted(
                 {(e["source"], e["row_key"].removeprefix("node:")) for e in rows.table("evidence") if e["row_key"].startswith("node:")}))
             conn.executemany("INSERT INTO node_review (node_id, verdict) VALUES (?, ?)", node_verdicts(rows))
+            self._insert_groups(conn, rows, pack, groups or {}, refuted)
 
             conn.execute(
                 "INSERT INTO build_info (key, value) VALUES ('fingerprint', ?)",
@@ -372,6 +376,50 @@ class SqliteStore:
         finally:
             tmp_path.unlink(missing_ok=True)
         return warning
+
+    @staticmethod
+    def _insert_groups(conn: sqlite3.Connection, rows: Rows, pack: Pack, groups: Mapping[str, Collection[str]], refuted: Collection[str]) -> None:
+        if not groups:
+            return
+        may = sorted((n for n in rows.table("node") if n["type"] in pack.rels[GROUPS].dst and f"node:{n['id']}" not in refuted), key=lambda n: str(n["id"]))
+        held = [words_for_groups(n) for n in may]
+        number = {n["id"]: no for no, n in enumerate(may, 1)}
+        there = {g: sorted({number[m] for m in members if m in number}) for g, members in sorted(groups.items())}
+        conn.executemany("INSERT INTO group_row (no, id, words) VALUES (?, ?, ?)", ((no, n["id"], len(words)) for no, (n, words) in enumerate(zip(may, held), 1)))
+        conn.executemany("INSERT INTO group_word (word, no) VALUES (?, ?)", sorted((w, no) for no, words in enumerate(held, 1) for w in words))
+        conn.executemany("INSERT INTO group_member (grp, no) VALUES (?, ?)", ((g, no) for g, members in there.items() for no in members))
+        conn.executemany("INSERT INTO group_size (grp, members) VALUES (?, ?)", ((g, len(members)) for g, members in there.items() if members))
+        conn.executemany("INSERT INTO build_info (key, value) VALUES (?, ?)", (
+            ("group_rows", str(len(may))), ("groups", str(sum(map(bool, there.values())))), ("group_members", str(sum(map(len, there.values()))))))
+
+    def group_counts(self) -> tuple[int, int, int]:
+        with self._read() as conn:
+            known = dict(conn.execute("SELECT key, value FROM build_info WHERE key IN ('group_rows', 'groups', 'group_members')").fetchall())
+        return int(known.get("group_rows", 0)), int(known.get("groups", 0)), int(known.get("group_members", 0))
+
+    def rows_with_words(self, words: Collection[str]) -> dict[str, int]:
+        with self._read() as conn:
+            return {r[0]: r[1] for r in conn.execute(
+                "SELECT word, count(*) FROM group_word WHERE word IN (SELECT value FROM json_each(?)) GROUP BY word", (json.dumps(sorted(words)),))}
+
+    def groups_with_words(self, words: Collection[str]) -> dict[str, tuple[int, dict[str, int]]]:
+        found: dict[str, tuple[int, dict[str, int]]] = {}
+        with self._read() as conn:
+            for word, group, members, size in conn.execute(
+                "SELECT w.word, m.grp, count(*), s.members FROM group_word w JOIN group_member m ON m.no = w.no JOIN group_size s ON s.grp = m.grp"
+                " WHERE w.word IN (SELECT value FROM json_each(?)) GROUP BY w.word, m.grp", (json.dumps(sorted(words)),)):
+                found.setdefault(group, (size, {}))[1][word] = members
+        return found
+
+    def members_of(self, groups: Collection[str], words: Collection[str]) -> dict[str, dict[str, tuple[int, frozenset[str]]]]:
+        found: dict[str, dict[str, tuple[int, frozenset[str]]]] = {g: {} for g in groups}
+        with self._read() as conn:
+            for group, member, size, held in conn.execute(
+                "SELECT m.grp, r.id, r.words, (SELECT json_group_array(w.word) FROM group_word w WHERE w.no = m.no AND w.word IN (SELECT value FROM json_each(?)))"
+                " FROM group_member m JOIN group_row r ON r.no = m.no WHERE m.grp IN (SELECT value FROM json_each(?))",
+                (json.dumps(sorted(words)), json.dumps(sorted(groups)))):
+                found[group][member] = size, frozenset(json.loads(held))
+        return found
 
     def evidence(self, row_key: str) -> list[dict[str, Any]]:
         if not self.db_path.is_file():

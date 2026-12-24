@@ -20,6 +20,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 import test_leads  # noqa: E402
 from hosted import accept_places  # noqa: E402
+from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -70,6 +71,7 @@ class SearchFiltersTest(unittest.TestCase):
         store = SqliteStore(str(self.folder / "index.sqlite"))
         store.rebuild(rows, WORK, "x", discard=True)
         return execute_query(
+            decisions=decisions_in(store, WORK),
             fs=LocalFS(), codec=SqlDumpCodec(), store=store, clock=SystemClock(), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, question=text, plan=plan, where=where,
         )

@@ -312,14 +312,15 @@ def open_view(
     full = current = stores("full")
     known_times = node_times(dump.rows, dump.times) if "row_time" in codec.tables else None
     times = filter_times(known_times, clock.now()) if known_times else {}
+    changed_at = {k: str(line["updated_at"] or "") for k, line in _grouping_times(dump, pack).items()} if known_times else {}
+    groups = stored_groups(dump.rows, view.rows, pack, changed_at)
+    members = groups.members if groups else {}
     with step("index"):
-        full.rebuild(view.rows, pack, fingerprint, times=times)
+        full.rebuild(view.rows, pack, fingerprint, times=times, groups=members, refuted=view.refuted)
     if view.stale:
         current = stores("current")
         with step("index"):
-            current.rebuild(without_stale(view), pack, fingerprint, times=times)
-    changed_at = {k: str(line["updated_at"] or "") for k, line in _grouping_times(dump, pack).items()} if known_times else {}
-    groups = stored_groups(dump.rows, view.rows, pack, changed_at)
+            current.rebuild(without_stale(view), pack, fingerprint, times=times, groups=members, refuted=view.refuted)
     unsure = any(e["status"] == DriftStatus.UNCHECKED.value for entries in view.stale.values() for e in entries)
     same = note(view.same, view.carried, sources, evidence_adapters) if cache is not None else []
     if (

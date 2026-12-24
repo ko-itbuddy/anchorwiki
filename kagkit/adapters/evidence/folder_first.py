@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.fs import is_closed, is_empty, is_here
+from kagkit.adapters.vcs import git_facts
 from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY
 
@@ -32,9 +33,13 @@ class FolderFirst:
         return tell(src) if tell and not _why_not_read(src) else None
 
     def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift:
-        if why := _why_not_read(src):
-            return Drift(status=DriftStatus.UNCHECKED, detail=f"{src.name}: {why}")
-        return self._adapter.is_current(src, loc, anc)
+        """The folder is looked at once for all evidence of a command, and again before "gone" is believed:
+        it may have been taken away meanwhile."""
+        why = git_facts.once(("folder", src.location), lambda: _why_not_read(src))
+        found = None if why else self._adapter.is_current(src, loc, anc)
+        if found is not None and found.status == DriftStatus.GONE:
+            why = _why_not_read(src)
+        return Drift(status=DriftStatus.UNCHECKED, detail=f"{src.name}: {why}") if why or found is None else found
 
 
 def _why_not_read(src: Source) -> str:
