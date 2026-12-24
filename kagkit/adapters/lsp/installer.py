@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Any
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.lsp.catalog import Pinned, share_dir
 from kagkit.adapters.lsp.runtimes import unmet
 from kagkit.adapters.on_path import on_path
@@ -108,7 +109,9 @@ def _untar(archive: Path, home: Path) -> None:
 def _entries(home: Path) -> Iterator[Path]:
     """Every file and link below `home`; links are not followed."""
     for folder, directories, names in os.walk(home):
-        for name in [*names, *(d for d in directories if (Path(folder) / d).is_symlink())]:
+        links = [d for d in directories if is_link(Path(folder) / d)]
+        directories[:] = [d for d in directories if d not in links]
+        for name in [*names, *links]:
             yield Path(folder) / name
 
 
@@ -143,7 +146,7 @@ class Installer:
 
     def install(self, server: Pinned) -> Installed:
         final = self.root / server.name / server.version
-        if final.exists() or final.is_symlink():
+        if final.exists() or is_link(final):
             raise ServerFailed(f"{final} is already there; run `anc uninstall {server.name}` first")
         if wrong := unmet(server):
             raise ServerFailed(wrong)
@@ -222,7 +225,7 @@ class Installer:
         for item in self.installed():
             if item.name != name:
                 continue
-            if item.path.is_symlink() or self.root.resolve() not in item.path.resolve().parents:
+            if is_link(item.path) or self.root.resolve() not in item.path.resolve().parents:
                 raise ServerFailed(f"{item.path} is not inside {self.root}; nothing was removed")
             data = self._receipt(item.path) or {}
             folders: set[Path] = set()

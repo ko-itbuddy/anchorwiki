@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from kagkit.adapters.any_link import is_link
 from kagkit.domain.code_files import is_sensitive
 from kagkit.domain.db_schema import Gap, Place
 
@@ -27,8 +28,9 @@ def load_sql_files(source: str, root: str) -> tuple[dict[str, str], list[Gap]]:
         here = Path(folder)
         directories[:] = sorted(d for d in directories if d not in _SKIPPED_DIRS)
         for name in directories:
-            if (here / name).is_symlink():
+            if is_link(here / name):
                 skip(here / name, "symlink")
+        directories[:] = [d for d in directories if not is_link(here / d)]
         for name in sorted(names):
             path = here / name
             if path.suffix.lower() != ".sql":

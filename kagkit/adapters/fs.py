@@ -15,6 +15,7 @@ from os.path import exists, isdir, isfile  # those of Path stop with an error be
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.cache._paths import NO_WRITING, default_cache_dir, kept_name
 from kagkit.adapters.file_lock import take_lock
 from kagkit.adapters.peers import identity_lines
@@ -239,7 +240,7 @@ class LocalFS:
         target = Path(path)
         target.parent.parent.mkdir(parents=True, exist_ok=True)
         target.parent.mkdir(mode=0o700, exist_ok=True)
-        if target.parent.is_symlink():
+        if is_link(target.parent):
             raise OSError(f"{target.parent} is a link; not writing to what it points at")
         target.parent.chmod(0o700)
         with os.fdopen(os.open(target.parent / ".lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600), "r+b") as lock:  # closing it unlocks

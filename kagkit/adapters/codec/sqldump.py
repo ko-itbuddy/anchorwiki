@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover
@@ -426,7 +427,7 @@ def _without_lock(base: Path, dump_format: str = "") -> Apart:
     journal = _journal_dir(base)
 
     def moment() -> Moment[list[str]]:
-        return Moment(_is_plain(journal / "COMMIT") and not journal.is_symlink(), list(files_in(base)))
+        return Moment(_is_plain(journal / "COMMIT") and not is_link(journal), list(files_in(base)))
 
     def read(now: Moment[list[str]]) -> Apart:
         # What waits comes first: a file that moves into place in between is then read there.

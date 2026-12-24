@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Any, NamedTuple
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.cache._paths import NO_WRITING
 from kagkit.adapters.file_lock import take_lock
 from kagkit.adapters.vcs.inside import refuse_kb_link
@@ -62,7 +63,7 @@ def _opened(home: Path, path: Path, turn_path: Path) -> tuple[IO[Any], IO[Any]]:
     """The two files of the lock, the turn first, made where they are missing. FileNotFoundError: the folder was deleted just now."""
     path.parent.mkdir(parents=True, exist_ok=True)
     refuse_kb_link(home, ".state")
-    if path.is_symlink() or turn_path.is_symlink() or (path.parent / "dumps-journal").is_symlink():
+    if path.is_symlink() or turn_path.is_symlink() or is_link(path.parent / "dumps-journal"):
         raise ValueError(f"{path.parent} is a link or holds one; delete it, it is made again")
     turn = turn_path.open("a+b")
     try:

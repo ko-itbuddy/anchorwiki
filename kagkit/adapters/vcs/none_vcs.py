@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from os.path import exists, isdir, isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.fs import is_closed
 from kagkit.adapters.vcs.inside import inside
 from kagkit.adapters.vcs.source_files import read_text
@@ -30,6 +31,7 @@ class NoneVersionControl:
                 below.clear()
                 continue
             yield from (Path(folder, name) for name in (*below, *names))
+            below[:] = [name for name in below if not is_link(Path(folder, name))]
 
     def closed_folders(self, src: Source) -> list[str]:
         base = self._base(src)

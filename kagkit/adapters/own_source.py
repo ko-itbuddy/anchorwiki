@@ -14,6 +14,7 @@ from os.path import isdir, isfile  # those of Path stop with an error below a cl
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.vcs.git_env import is_address, run_git
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import may_read
@@ -57,7 +58,7 @@ def _address_mark(folder: Path) -> str:
     if top is None:
         return ""
     config = top / "config"
-    if not top.is_symlink() and not config.is_symlink() and isfile(config):
+    if not is_link(top) and not config.is_symlink() and isfile(config):
         try:
             return hashlib.sha256(config.read_bytes()).hexdigest()
         except OSError:

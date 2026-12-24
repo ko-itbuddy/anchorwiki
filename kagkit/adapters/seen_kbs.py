@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TextIO
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.peers import replace_file
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir
@@ -138,7 +139,7 @@ def note(kb_dir: Path) -> None:
 
 
 def _kbs_in(folder: Path) -> list[Path]:
-    return [kb for kb in (folder, folder / "kb") if not kb.is_symlink() and _who(kb)]
+    return [kb for kb in (folder, folder / "kb") if not is_link(kb) and _who(kb)]
 
 
 def _folders_in(folder: Path, most: int | None = None) -> Iterator[Path]:
@@ -148,7 +149,7 @@ def _folders_in(folder: Path, most: int | None = None) -> Iterator[Path]:
         for count, entry in enumerate(entries):
             if count == most:
                 return
-            if entry.name.startswith(".") or entry.name in _NOT_INTO or not entry.is_dir(follow_symlinks=False):
+            if entry.name.startswith(".") or entry.name in _NOT_INTO or is_link(entry) or not entry.is_dir(follow_symlinks=False):
                 continue
             info = os.stat(entry.path, follow_symlinks=False)  # on Windows the one of `entry` names no disk
             if info.st_dev == disk and _mine(info):

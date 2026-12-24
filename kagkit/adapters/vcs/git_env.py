@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.on_path import on_path
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
@@ -561,7 +562,7 @@ def _odd_places(top: Path, git_dir: Path, common: Path) -> list[str]:
     """Ways in which the git folder is not the folder's own: pointers, links, borrowed objects."""
     odd = []
     entry, real = top / ".git", git_dir.resolve()
-    if entry.is_symlink() or not (entry.is_dir() and entry.resolve() == real or _points_back(real, entry)):
+    if is_link(entry) or not (entry.is_dir() and entry.resolve() == real or _points_back(real, entry)):
         odd.append(f".git leads to {real}")
     linked = real.parent.name == "worktrees" and real.parent.parent == common and _points_back(real, entry)
     if common != real and not linked:
@@ -614,7 +615,7 @@ def _links_out(git_dir: Path) -> list[tuple[Path, Path]]:
     while waiting:
         folder = waiting.pop()
         for entry in _entries(folder):  # a `Path` only for folders and links: there are thousands of files
-            if entry.is_symlink():
+            if is_link(entry):
                 if not (target := Path(entry.path).resolve()).is_relative_to(git_dir):
                     found.append((Path(entry.path), target))
             elif entry.is_dir(follow_symlinks=False) and not (entry.name == "modules" and folder == git_dir):

@@ -13,6 +13,7 @@ import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import run_git
@@ -90,7 +91,7 @@ def _below(folder: Path) -> Iterator[Path]:
 def journal_question(kb_dir: Path) -> Question | None:
     """What to ask before a waiting write is finished. None: there is none, git shows that it was made here, or it is no
     journal of this program, which whoever would move it refuses."""
-    if not waits(kb_dir) or journal_of(kb_dir).is_symlink():
+    if not waits(kb_dir) or is_link(journal_of(kb_dir)):
         return None
     with state_lock(kb_dir.resolve(), shared=True):  # a write that goes on now is over then, and leaves nothing
         return _question(kb_dir) if waits(kb_dir) else None

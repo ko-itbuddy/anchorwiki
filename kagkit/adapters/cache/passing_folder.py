@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.file_lock import try_lock
 
@@ -87,7 +88,7 @@ def _is_ours(folder: Path) -> bool:
     try:
         return (
             folder.parent == Path(tempfile.gettempdir()).resolve() and _NAME.fullmatch(folder.name) is not None
-            and folder.is_dir() and not folder.is_symlink() and (os.name == "nt" or folder.lstat().st_uid == os.getuid())
+            and folder.is_dir() and not is_link(folder) and (os.name == "nt" or folder.lstat().st_uid == os.getuid())
         )
     except OSError:
         return False

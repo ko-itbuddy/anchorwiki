@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.inside import inside
 
@@ -77,7 +78,7 @@ def _content_state(places: tuple[Path, ...]) -> str | None:
         found = [place] if place.is_file() else []
         # A place that does not exist is a state of its own; one that cannot be listed is not.
         for folder, below, names in os.walk(place, onerror=_unreadable) if place.is_dir() else ():
-            if any(Path(folder, name).is_symlink() for name in (*below, *names)):
+            if any(is_link(Path(folder, name)) for name in (*below, *names)):
                 return None
             below[:] = [d for d in below if d != ".git"]
             found += [Path(folder, name) for name in names if name != ".git"]

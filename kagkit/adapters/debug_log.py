@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit import __version__
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.file_lock import take_lock
 from kagkit.domain import steps
@@ -162,7 +163,7 @@ def _append(line: dict[str, Any], where: str) -> None:
     place = folder()
     place.parent.mkdir(parents=True, exist_ok=True)
     place.mkdir(mode=0o700, exist_ok=True)
-    if place.is_symlink():
+    if is_link(place):
         return
     older, now = files()
     with _private(place / ".lock") as lock:  # closing it unlocks

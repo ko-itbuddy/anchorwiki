@@ -6,6 +6,7 @@ import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.vcs.trust import Question, how_to_accept, how_to_trust, is_trusted, shown, spelled
 
 _TOLD: set[Path] = set()
@@ -25,7 +26,7 @@ def inside(base: Path, paths: Iterable[Path]) -> Iterator[Path]:
         folder = path.parent
         if folder not in folders:
             folders[folder] = folder.resolve().is_relative_to(real)
-        if folders[folder] and (not path.is_symlink() or path.resolve().is_relative_to(real)):
+        if folders[folder] and (not is_link(path) or path.resolve().is_relative_to(real)):
             yield path
         elif folders[folder]:
             left_out.append(shown(path.relative_to(base)))
@@ -55,7 +56,7 @@ def in_same_repository(kb_dir: Path, place: str) -> bool:
 
 def refuse_link_out(base: Path, target: Path) -> None:
     """Before writing `target`: neither it nor a folder between it and `base` may be a link away."""
-    if target.is_symlink() or not is_inside(base, target.parent):
+    if is_link(target) or not is_inside(base, target.parent):
         raise ValueError(f"{shown(target)} is a link or lies behind one; not writing to what it points at")
 
 
