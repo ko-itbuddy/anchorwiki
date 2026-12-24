@@ -92,7 +92,7 @@ from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.keywords_uc import waiting_line  # noqa: E402
 from kagkit.application.map_kb_uc import NOT_READ, DrawOutcome, draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
-from kagkit.application.map_write_uc import Vanishing  # noqa: E402
+from kagkit.application.map_write_uc import MapOutcome, Vanishing  # noqa: E402
 from kagkit.domain.earlier_answers import answered_before  # noqa: E402
 from kagkit.domain.route_map import Call, MapConfig, Route, Unread, show_path  # noqa: E402
 from kagkit.domain.told import one_line, told  # noqa: E402
@@ -460,6 +460,47 @@ def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: i
     return 0
 
 
+def _tell_run(done: DrawOutcome) -> None:
+    """What the run did with each source, before what it wrote."""
+    for use in done.found.servers:
+        if (use.source, use.language) in done.found.not_started:
+            continue  # it was not started: its earlier answers still hold
+        print(one_line(f"language server {server_line(use)}"))
+    for name, why in done.failed.items():
+        print(one_line(f"FAIL map {name}: {why}; its stored rows were left as they are"), file=sys.stderr)
+    for h in done.found.health:
+        if h.status == "low":
+            print(one_line(f"WARN map {h.repo}: text search finds {h.sites} {h.side} sites, parsed {h.found}"), file=sys.stderr)
+    for name, c in done.inside.items():
+        print(f"calls inside {one_line(name)}: {c.certain} certain, {c.uncertain} uncertain ({c.choice} with candidates), {c.outside} to names it does not define, "
+              f"{c.by_server + c.by_receiver} to a library ({c.by_server} by the language server, {c.by_receiver} by the type they are called on)")
+        if c.components_linked or c.components_open or c.components_outside:
+            print(f"components inside {one_line(name)}: {c.components_linked} linked, {c.components_open} open, {c.components_outside} of libraries")
+        for path, lost in sorted(c.unaccounted.items()):
+            print(one_line(f"WARN map {name}: {path}: {lost} calls read but not accounted for; this is a mistake of this program"), file=sys.stderr)
+    if done.unchanged:
+        what = "nothing was read" if not done.found.read_by else "their calls were not read again"
+        print(f"unchanged since the last run, {what}: {one_line(', '.join(done.unchanged))}")
+    for name, readers in done.found.reused.items():
+        print(f"same files and tools as last time in {one_line(name)}, not read again: {' '.join(readers)}")
+
+
+def _tell_left_out(written: MapOutcome) -> None:
+    """What the pack of this KB cannot hold, and what to add to it."""
+    if written.schedules_left_out:
+        print(f"NOTE map {written.schedules_left_out} scheduled start(s) (@Scheduled) were left out: the pack of this KB does not know "
+              "them. To have them, add to its types.toml:\n"
+              '  [types.schedule]\n  label_ko = "예약 시각"\n  fields = { when = "text", setting = "text?" }\n  writer = "tool"\n'
+              '  [rels.runs_at]\n  label_ko = "정해진 시각에 시작"\n  src = ["function"]\n  dst = ["schedule"]\n  writer = "tool"\n'
+              '  and "schedule" to node_types of [kinds.code] in its evidence.toml; then run map.py again')
+    if written.components_left_out:
+        print(f"NOTE map {written.components_left_out} use(s) of a component (<X/>) were left out: the pack of this KB does not know "
+              "the relation. To have them, add to its types.toml:\n"
+              '  [rels.uses_component]\n  label_ko = "컴포넌트 사용"\n  src = ["function", "class", "module"]\n'
+              '  dst = ["function", "class"]\n  writer = "tool"\n'
+              '  and component-unresolved = "tool" under its [gap_reasons]; then run map.py again')
+
+
 def draw_into_kb(
     ctx: KBContext, only: list[str], dry_run: bool, choice: str, full: bool, last: bool = True,
     leave: Mapping[str, str] | None = None, failed: list[tuple[str, str]] | None = None,
@@ -483,30 +524,10 @@ def draw_into_kb(
     finally:
         if servers is not None:
             servers.close()
-    for use in done.found.servers:
-        if (use.source, use.language) in done.found.not_started:
-            continue  # it was not started: its earlier answers still hold
-        print(one_line(f"language server {server_line(use)}"))
     failed += done.failed.items()
     failed += [("", error) for error in done.written.errors]
     failed += [(r.source, r.format()) for r in done.written.refused]
-    for name, why in done.failed.items():
-        print(one_line(f"FAIL map {name}: {why}; its stored rows were left as they are"), file=sys.stderr)
-    for h in done.found.health:
-        if h.status == "low":
-            print(one_line(f"WARN map {h.repo}: text search finds {h.sites} {h.side} sites, parsed {h.found}"), file=sys.stderr)
-    for name, c in done.inside.items():
-        print(f"calls inside {one_line(name)}: {c.certain} certain, {c.uncertain} uncertain ({c.choice} with candidates), {c.outside} to names it does not define, "
-              f"{c.by_server + c.by_receiver} to a library ({c.by_server} by the language server, {c.by_receiver} by the type they are called on)")
-        if c.components_linked or c.components_open or c.components_outside:
-            print(f"components inside {one_line(name)}: {c.components_linked} linked, {c.components_open} open, {c.components_outside} of libraries")
-        for path, lost in sorted(c.unaccounted.items()):
-            print(one_line(f"WARN map {name}: {path}: {lost} calls read but not accounted for; this is a mistake of this program"), file=sys.stderr)
-    if done.unchanged:
-        what = "nothing was read" if not done.found.read_by else "their calls were not read again"
-        print(f"unchanged since the last run, {what}: {one_line(', '.join(done.unchanged))}")
-    for name, readers in done.found.reused.items():
-        print(f"same files and tools as last time in {one_line(name)}, not read again: {' '.join(readers)}")
+    _tell_run(done)
     written = done.written
     for error in written.errors:
         print(one_line(f"FAIL map {error}"), file=sys.stderr)
@@ -529,18 +550,7 @@ def draw_into_kb(
     for key in written.reworded:
         print(one_line(f"  the comment in the code has changed, review it again: {key}"))
     tell_renamed(written.renamed, written.unclear, written.again, str(ctx.kb_dir))
-    if written.schedules_left_out:
-        print(f"NOTE map {written.schedules_left_out} scheduled start(s) (@Scheduled) were left out: the pack of this KB does not know "
-              "them. To have them, add to its types.toml:\n"
-              '  [types.schedule]\n  label_ko = "예약 시각"\n  fields = { when = "text", setting = "text?" }\n  writer = "tool"\n'
-              '  [rels.runs_at]\n  label_ko = "정해진 시각에 시작"\n  src = ["function"]\n  dst = ["schedule"]\n  writer = "tool"\n'
-              '  and "schedule" to node_types of [kinds.code] in its evidence.toml; then run map.py again')
-    if written.components_left_out:
-        print(f"NOTE map {written.components_left_out} use(s) of a component (<X/>) were left out: the pack of this KB does not know "
-              "the relation. To have them, add to its types.toml:\n"
-              '  [rels.uses_component]\n  label_ko = "컴포넌트 사용"\n  src = ["function", "class", "module"]\n'
-              '  dst = ["function", "class"]\n  writer = "tool"\n'
-              '  and component-unresolved = "tool" under its [gap_reasons]; then run map.py again')
+    _tell_left_out(written)
     passed_over = [u for u in left_unread(done.found.unread) if u in not_read or u.reason in _SAID]
     for item in passed_over[:_NAMED]:
         why = _SAID.get(item.reason) or item.reason.removeprefix("parse_error: ")
