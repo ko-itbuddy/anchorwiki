@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from kagkit.domain.disclosure import PEER_KIND, own_sources as own_sources  # noqa: PLC0414
-from kagkit.domain.model import TABLE_ORDER, Source
+from kagkit.domain.model import TABLE_ORDER, Rows, Source
 from kagkit.ports.protocols import WorkspaceFS
 
 
 def all_but(*needed: str) -> tuple[str, ...]:
     """For `load_all(without=...)`: every table that is not needed. `source` is the one that does not grow with the wiki."""
     return tuple(table for table in TABLE_ORDER if table not in needed)
+
+
+def chosen_sources(rows: Rows, names: str | Collection[str] | None) -> list[dict[str, Any]]:
+    """The sources of this KB itself, or those of them that are named."""
+    sources = own_sources(rows.table("source"))
+    if not names:
+        return sources
+    wanted = {names} if isinstance(names, str) else names
+    return [s for s in sources if s["name"] in wanted]
 
 
 def resolve_source(raw: Mapping[str, Any], kb_dir: str, fs: WorkspaceFS) -> Source:
