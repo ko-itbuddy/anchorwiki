@@ -22,9 +22,10 @@ from kagkit.domain.grouping import Group  # noqa: E402
 from kagkit.domain.table_paths import reach  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
-from scripts import add_source, build, check, ddl, init, record, review  # noqa: E402
+from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from scripts import add_source, answer, build, check, ddl, fetch, init, query, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
-from test_map_kb import run  # noqa: E402
+from test_map_kb import CLOCK, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 
@@ -67,6 +68,8 @@ XML = """<mapper namespace="shop.OrderMapper">
 """
 ORDERS, OLD = "table.db/shop/orders", "table.db/old/orders"
 FIND = "fn.api/src/OrderMapper.java::OrderMapper.find"
+SCREEN, ROUTE = "fn.web/src/order.ts::showOrder", "route.api/GET /orders/{}"
+BINDINGS = "bind.web/API_URL", "bind.api/db%3Adefault"
 
 
 class TestReach(unittest.TestCase):
@@ -322,15 +325,50 @@ COMMENT ON TABLE orders IS 'what was sold';
         self.assertIn("1 .sql files of db hold CREATE TABLE", done[1])
         self.assertEqual({p.name: p.read_bytes() for p in (kb / "dumps").iterdir()}, before)
 
-    def test_a_screen_reaches_its_table_with_a_citation_at_each_step(self) -> None:
-        def draw() -> None:
-            done = run(map_cli.main, "--kb", str(self.kb), "--servers", "off")
-            self.assertEqual(done[0], 0, done)
+    def confirm(self, binding: str) -> None:
+        """As the gateway stores it after a review by a model that found the lines."""
+        codec, dumps = SqlDumpCodec("sqldump-3"), str(self.kb / "dumps")
+        ctx = map_cli.load_kb_context(str(self.kb))
+        rows = codec.read(dumps)
+        if not any(e["row_key"] == f"node:{binding}" for e in rows.table("evidence")):
+            gap = next(n["id"] for n in rows.table("node") if attrs_of(n).get("filled_by") == f"node:{binding}")
+            line = next(e for e in rows.table("evidence") if e["row_key"] == f"node:{gap}")
+            rows.upsert("evidence", {**line, "row_key": f"node:{binding}", "seq": 1})
+            codec.write(dumps, rows)
+        done = add_review_verdict(codec, CLOCK, dumps, ctx.pack, row_key=f"node:{binding}", verdict="pass", reason="read it")
+        self.assertTrue(done.ok, done.error)
+        done = promote_row(codec, dumps, ctx.pack, f"node:{binding}")
+        self.assertTrue(done.ok, done.error)
 
-        draw()
+    def refute(self, key: str) -> None:
+        done = run(review.main, "add", "--kb", str(self.kb), "--row-key", key, "--verdict", "refuted", "--reason", "read it")
+        self.assertEqual(done[0], 0, done)
+
+    def drawn(self) -> int:
+        """How many relations of tools the map counts."""
+        said = run(map_cli.main, "--status", "--kb", str(self.kb))[1]
+        return int(re.search(r"^relations drawn by tool=(\d+)", said, re.M)[1])
+
+    def shown(self, src: str, dst: str) -> dict[str, str]:
+        """The line of this relation in each command, "" where it is not shown."""
+        plan = self.root / "plan.json"
+        plan.write_text(json.dumps({"question": "q", "steps": [{"op": "Path", "args": {"a": src, "b": dst}, "out": "p"}]}), encoding="utf-8")
+        said = {name: run(m.main, "--plan", str(plan), "--kb", str(self.kb))[1] for name, m in (("query", query), ("answer", answer))}
+        said["ddl"] = self.ddl("--touched-by", src)
+        return {name: next((x for x in out.splitlines() if src in x and dst in x), "") for name, out in said.items()}
+
+    def draw(self) -> None:
+        done = run(map_cli.main, "--kb", str(self.kb), "--servers", "off")
+        self.assertEqual(done[0], 0, done)
+
+    def join_screen_and_table(self, confirmed: bool = False) -> tuple[str, str]:
+        self.draw()
         self.bind()
         self.bind("API_URL", "api", "web")
-        draw()
+        if confirmed:
+            for binding in BINDINGS:
+                self.confirm(binding)
+        self.draw()
         # The calls inside a source need its language server, which these tests do not start.
         controller, load = "fn.api/src/OrderController.java::OrderController.one", "fn.api/src/OrderService.java::OrderService.load"
         rows = self.rows()
@@ -358,7 +396,10 @@ COMMENT ON TABLE orders IS 'what was sold';
         updated, result = apply_gateway_changes(rows, changes, ctx.pack, by_tool=True)
         self.assertTrue(result.ok, result.error)
         ctx.codec.write(str(ctx.dump_dir), updated)
+        return controller, load
 
+    def test_a_screen_reaches_its_table_with_a_citation_at_each_step(self) -> None:
+        controller, load = self.join_screen_and_table()
         found = json.loads(self.ddl("--touched-by", "showOrder", "--json"))
         self.assertEqual([(t["rel"], t["table"]) for t in found["touches"]], [("reads", ORDERS)])
         self.assertEqual([(s["rel"], s["at"], s["current"]) for s in found["touches"][0]["steps"]], [
@@ -378,6 +419,31 @@ COMMENT ON TABLE orders IS 'what was sold';
         commit(self.root / "api", {"res/OrderMapper.xml": XML.replace("SELECT *", "SELECT id")})
         self.assertRegex(self.ddl("--touched-by", "showOrder"), re.compile(r"-reads->.*CHANGED since it was read"))
         self.ddl("--touched-by", "nobody", code=1)
+
+    def test_every_command_marks_an_address_that_only_a_model_reviewed(self) -> None:
+        controller, _ = self.join_screen_and_table(confirmed=True)
+        for binding, src, dst in ((BINDINGS[0], SCREEN, ROUTE), (BINDINGS[1], FIND, ORDERS)):
+            for name, line in self.shown(src, dst).items():
+                with self.subTest(command=name, binding=binding):
+                    self.assertIn("[tool-checked]", line)
+                    self.assertIn(f"[address reviewed by a model only: {binding}]", line)
+        steps = json.loads(self.ddl("--touched-by", "showOrder", "--json"))["touches"][0]["steps"]
+        self.assertEqual({s["rel"]: s["rests_on"] for s in steps}, {
+            "requests": [{"id": BINDINGS[0], "checked_by": "model"}], "routes": [], "calls": [],
+            "reads": [{"id": BINDINGS[1], "checked_by": "model"}]})
+
+    def test_a_relation_on_a_refuted_address_is_in_no_command(self) -> None:
+        self.join_screen_and_table(confirmed=True)
+        stored = self.bytes()
+        for binding, src, dst in ((BINDINGS[0], SCREEN, ROUTE), (BINDINGS[1], FIND, ORDERS)):
+            with self.subTest(binding):
+                self.assertTrue(all(self.shown(src, dst).values()))
+                drawn = self.drawn()
+                self.refute(f"node:{binding}")
+                self.assertEqual(self.shown(src, dst), {"query": "", "answer": "", "ddl": ""})
+                self.assertEqual(self.drawn(), drawn - 1)
+            for name, data in stored.items():
+                (self.kb / "dumps" / name).write_bytes(data)
 
     def test_the_checks_pass(self) -> None:
         self.ddl()
