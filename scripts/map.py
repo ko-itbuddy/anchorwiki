@@ -296,7 +296,7 @@ def print_vanishing(items: Sequence[Vanishing], files: Sequence[Unread]) -> None
         print(f"  and {len(files) - SHOWN} more (--json lists all)")
 
 
-def _pairs(items: dict[str, object]) -> str:
+def _pairs(items: Mapping[str, object]) -> str:
     return " ".join(f"{k}={v}" for k, v in items.items()) or "none"
 
 
@@ -560,8 +560,8 @@ def draw_into_kb(
     if other and dry_run:
         print(_other_languages(list(other), other))
     for label, items in (("lowered", written.lowered), ("contradicted", written.contradicted)):
-        for item in items:
-            print(one_line(f"  {label} {item}"))
+        for named in items:
+            print(one_line(f"  {label} {named}"))
     if dry_run:
         files = left_unread(done.found.unread)
         print_vanishing(written.vanishing, files)
