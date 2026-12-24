@@ -10,26 +10,26 @@ from kagkit.application.findings import KeepsFindings
 from kagkit.application.index_uc import never_read
 from kagkit.application.parts_uc import waiting
 from kagkit.application.wiki_reads import CitedEvidence
-from kagkit.domain.found_rows import FOUND, NOTHING, UNDECIDED, QueryOutcome
+from kagkit.domain.found_rows import FOUND, NOTHING
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.stated_links_uc import documents_of, stated_links
-from kagkit.application.view_uc import CheckedView, dates_of, drift_detail_of, drift_of, open_view, query_view, refresh_stamp, warnings_of_rows
+from kagkit.application.view_uc import CheckedView, ViewQuery, dates_of, drift_detail_of, drift_of, open_view, query_view, refresh_stamp, warnings_of_rows
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.links_uc import OpenOriginals, ONLY_THERE, links_for
 from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
-from kagkit.domain.alignment import WEAK, content_words
-from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet, shown_in_text
-from kagkit.domain.filters import Filtered, Page, Where
+from kagkit.domain.alignment import content_words
+from kagkit.domain.answer_lines import about_the_search, excerpts_of, graded_edges, result_warnings
+from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet, shown_in_text
+from kagkit.domain.filters import Page, Where
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.read_from import repository_names
-from kagkit.domain.redaction import MASK, mask_tree
+from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import edges_in, ids_on_lines
 from kagkit.domain.row_hash import format_row_key
-from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.steps import in_step, step
 from kagkit.domain.told import span, told
 from kagkit.ports.protocols import (
@@ -56,34 +56,6 @@ class AnswerOutcome:
     result: str = FOUND
 
 
-def _missing_as(only_parts: Mapping[str, Sequence[str]]) -> Callable[[str], str]:
-    return lambda word: f"{word} (조각으로만 있음: {', '.join(only_parts[word])})" if word in only_parts else word
-
-
-def _beside_the_rows(found: QueryOutcome) -> list[str]:
-    """What a reader must know of the search and does not see in the rows."""
-    out = [f"한곳에 다 있지 않음: {'; '.join(', '.join(one['words']) + ' → ' + ', '.join(one['in']) for one in found.stands)}"] if found.stands else []
-    out += [f"{name} 은(는) 여기서 이렇게 적음: {', '.join(ways)}" for name, ways in found.spelled.items()]
-    out += [f"맞지만 자리가 없어 뺀 것: {found.no_place}건 (--limit 으로 더 보임)"] if found.no_place else []
-    out += [f"물은 이름과 똑같은 행이 더 있음: {found.called_left_out}건 (--limit 으로 더 보임)"] if found.called_left_out else []
-    return out + ([f"질문에 덜 맞아 뺀 행: {weaker}건"] if (weaker := found.left_out - found.no_place) else [])
-
-
-def _filter_lines(done: Filtered, listing: bool, passages: int) -> list[str]:
-    lines = [f"거른 조건: {done.said} (기록된 행 {done.matched}건, 문서 문단 {passages}건)"]
-    how = "함께 보임" if done.unknown_shown else "뺌, --include-unknown 이면 보임"
-    lines += [f"{name} 값이 기록되지 않은 행: {count}건 ({how})" for name, count in done.unknown.items() if count]
-    if done.short:
-        more = f" 외 {len(done.short) - 3}개" if len(done.short) > 3 else ""
-        lines.append(f"이 목록은 모자랄 수 있음: 읽지 못하는 라이브러리 {', '.join(done.short[:3])}{more} 를 코드가 씀")
-    if done.texts:
-        lines.append("조건에 맞는 행은 없음. 원문 문단은 이 목록에 없음: 찾을 말을 함께 적거나, 같은 조건에 `--in-parts --every-passage` 를 붙이면 보임")
-    if done.passages:
-        left = "날짜를 몰라 뺌 (--include-unknown 을 붙이거나 조건 없이 물으면 보임)" if done.undated else "이 조건으로 가릴 수 없어 뺌 (조건 없이 물으면 보임)"
-        lines.append(f"원문 문단 {done.passages}개는 바뀐 날짜를 몰라 가리지 못함" if listing else f"질문에 맞는 원문 문단 {done.passages}개는 {left}")
-    return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
-
-
 def about_others(view: CheckedView) -> list[str]:
     """What the answer says of rows with content of other KBs. Only how many: a name or a word would tell what was left out."""
     said = []
@@ -92,6 +64,118 @@ def about_others(view: CheckedView) -> list[str]:
     if view.not_compared:
         said.append(f"목록에 있는 지식 베이스 {view.not_compared}개를 읽지 못해, 거기 내용이 섞였는지 확인하지 못했습니다.")
     return said
+
+
+def _of_others(view: CheckedView, links: Sequence[Mapping[str, Any]], result: str) -> list[str]:
+    """What is said of other knowledge bases: what is only there, what was left out, and links that no longer fit."""
+    out = [ONLY_THERE] if links and result == NOTHING else []
+    out += about_others(view)
+    if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
+        out.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
+    return out
+
+
+def _of_originals(result: ViewQuery, notes: tuple[str, ...]) -> list[str]:
+    """What is said of the originals that the rows rest on."""
+    out = [f"원본이 바뀜 ({entry['status']}): `{span(entry['id'])}` ({told(entry['locator'])})" for entry in result.changed]
+    out += [f"원본을 확인하지 못함 (could not be checked): `{span(entry['id'])}` ({told(entry['locator'])})" for entry in result.unchecked]
+    out += [told(note) for note in notes]
+    if result.outcome.several_unread:
+        out.append(f"이름 하나에 정의가 여럿인지 파일 {result.outcome.several_unread}개에서 확인하지 못했습니다. 파서 패키지(`map`)가 이 환경에 없거나, 파일이 너무 크거나 너무 깊게 겹쳐 있거나, 저장소에서 그 커밋을 읽을 수 없습니다.")
+    return out
+
+
+def _synced_at(fs: WorkspaceFS, clock: Clock, kb_dir: str, fetched: list[str], sync_mode: str) -> str:
+    stamp = load_fetch_stamp(fs, kb_dir, clock.now())
+    if fetched:
+        return clock.now().isoformat()
+    if stamp:
+        return max(stamp.values())
+    return "manual(not-synced)" if sync_mode == "manual" else "never"
+
+
+def _cited(
+    result: ViewQuery, sources: Sequence[Mapping[str, Any]], fs: WorkspaceFS, kb_dir: str,
+) -> tuple[list[dict[str, Any]], list[str], CitedEvidence]:
+    """(all evidence that the answer cites, the keys of its rows and relations, where the evidence of a row is read)."""
+    source_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in sources}
+    ev_by_key = CitedEvidence(result.store)
+    parts = (*result.outcome.bundle.values(), {"kind": "nodes", "items": result.outcome.leads})
+    ev_by_key.read_for(parts)
+    cited: list[dict[str, Any]] = []
+    said: list[str] = []
+    for data in parts:
+        items = data.get("items", [])
+        if data.get("kind") in ("nodes", "graph"):
+            cited += [ev for n in items for ev in ev_by_key.get(f"node:{n.get('id')}", [])]
+            said += [format_row_key("node", (n["id"],)) for n in items]
+        elif data.get("kind") == "chunks":
+            cited += [chunk_as_cited(ch, source_map) for ch in items]
+        edges = items if data.get("kind") == "edges" else data.get("edges", [])
+        cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
+        said += [format_row_key("edge", (e["src"], e["rel"], e["dst"])) for e in edges]
+    return cited, said, ev_by_key
+
+
+def _of_rows(view: CheckedView, result: ViewQuery, packet: AnswerPacket, said: list[str], all_warnings: bool) -> list[str]:
+    """The warnings about the rows that the answer shows, or about all with `all_warnings`, and how many more there are."""
+    named = ids_on_lines(result.relations)
+    shown = {
+        *said,
+        *(fact.id for fact in packet.facts if fact.node_type == "chunk"),
+        *(format_row_key("edge", edge) for edge in edges_in(result.relations) if {edge[0], edge[2]} <= named),
+    }
+    asked = {*view.downgraded.every(), *view.newer.every()} if all_warnings else shown
+    for found in (view.downgraded, view.newer, view.stale):
+        found.read(asked)
+    mine = warnings_of_rows(view.downgraded, view.stale, view.newer, asked)
+    if others := view.warned - len(set(mine)):  # the packet shows equal texts once
+        mine.append(f"이 답에 나오지 않은 항목의 경고가 {others}개 더 있습니다. 같은 명령에 --all-warnings 를 붙이면 모두 보입니다.")
+    return mine
+
+
+def _packet(
+    *, fs: WorkspaceFS, codec: DumpCodec, clock: Clock, pack: Pack, evidence_adapters: dict[str, EvidenceAdapter], view: CheckedView,
+    result: ViewQuery, sources: Sequence[Mapping[str, Any]], kb_label: str, kb_dir: str, dump_dir: str, fetched: list[str], sync_mode: str,
+    unverified_badge: str, peers: PeerGuard | None,
+) -> tuple[AnswerPacket, list[str]]:
+    """(the facts and relations of what was found, with their evidence; the keys of those rows)."""
+    qres = result.outcome
+    synced_at = _synced_at(fs, clock, kb_dir, fetched, sync_mode)
+    cited, said, ev_by_key = _cited(result, sources, fs, kb_dir)
+    now = clock.now()
+    itself = peers.itself() if peers is not None else {}
+    source_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in sources}
+    excerpt_by_ev, error_by_ev = excerpts_of(qres.bundle)
+    packet = build_answer_packet(
+        kbs=[itself] if itself else [],
+        record_by_key=dates_of(view, codec, dump_dir, said, now),
+        stated_by_ev=stated_links(cited, result.store.passages_in(documents_of(cited)), drift_of(view)),
+        date_by_ev=date_citations(cited, pack, source_map, evidence_adapters, now, drift_of(view)),
+        answered_at=now.isoformat(),
+        decisions=view.decisions,
+        question=qres.question,
+        kb=kb_label,
+        bundle=qres.bundle,
+        ev_by_key=ev_by_key,
+        adapter_by_kind={k: v.adapter for k, v in pack.evidence_kinds.items()},
+        source_kind_by_name={str(s["name"]): str(s["kind"]) for s in sources},
+        repositories=repository_names(sources),
+        edge_by_key=graded_edges(qres.bundle),
+        excerpt_by_ev=excerpt_by_ev,
+        error_by_ev=error_by_ev,
+        drift_by_ev=drift_detail_of(view),
+        synced_at=synced_at,
+        store_fingerprint=compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))[:12],
+        sync_mode=sync_mode,
+        sync_fetched=mask_tree(fetched),
+        stale=result.changed,
+        unchecked=result.unchecked,
+        gone=len({e["id"] for e in result.gone}),
+        leads=qres.leads,
+        unverified_badge=unverified_badge,
+    )
+    return packet, said
 
 
 @in_step("answer")
@@ -157,127 +241,27 @@ def produce_answer(
     if not qres.ok:
         return AnswerOutcome(False, qres.exit_code, errors=tuple(qres.errors))
 
-    rows = result.store.load_all(without=all_but("source"))
-    src_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
-    source_kind_by_name = {str(s["name"]): str(s["kind"]) for s in own_sources(rows.table("source"))}
-    ev_by_key = CitedEvidence(result.store)
-    # The rows as they were read for the question, graded there. A masked name is no key: such an edge gets no grade from here.
-    edge_by_key: dict[tuple[str, str, str], dict[str, Any]] = {
-        ends: e for data in qres.bundle.values() for e in (data.get("items", []) if data.get("kind") == "edges" else data.get("edges", []))
-        for ends in ((str(e["src"]), str(e["rel"]), str(e["dst"])),) if MASK not in "".join(ends)
-    }
-    adapter_by_kind = {k: v.adapter for k, v in pack.evidence_kinds.items()}
-
-    excerpt_by_ev: dict[tuple[str, int], str] = {}
-    error_by_ev: dict[tuple[str, int], str] = {}
-    for vdata in qres.bundle.values():
-        if vdata.get("kind") == "sources":
-            for s in vdata.get("items", []):
-                rk = str(s.get("row_key") or "")
-                seq = int(s.get("seq") or 0)
-                if rk and seq > 0:
-                    if s.get("read_error"):
-                        error_by_ev[(rk, seq)] = str(s["read_error"])
-                    elif s.get("text"):
-                        excerpt_by_ev[(rk, seq)] = str(s["text"])
-
-    warnings: list[str] = []
-    if qres.result == NOTHING:
-        hint = f"비슷한 기록어: {', '.join(qres.near)}. 이 말로 다시 물어보세요." if qres.near else "비슷한 기록어도 없습니다."
-        warnings.append("조건에 맞는 기록이 없습니다." if qres.filtered else f"맞는 기록이 없습니다. {hint}")
-    elif qres.result == WEAK and any(one.passages or one.texts for one in qres.filtered) and not any(d.get("items") or d.get("chunk_hits") for d in qres.bundle.values()):
-        warnings.append("조건에 맞는 기록된 행은 없지만 원문 문단은 있습니다. 없다는 뜻이 아니니 위의 '거른 조건' 줄을 보세요.")
-    elif qres.result == WEAK:
-        warnings.append("질문에 충분히 맞는 기록이 없습니다. 아래 행은 질문의 일부만 맞으니 다른 이야기일 수 있습니다.")
-    elif qres.result == UNDECIDED:
-        warnings.append("기록은 있지만 아직 정해지지 않은 내용입니다 (`undecided`).")
+    sources = own_sources(result.store.load_all(without=all_but("source")).table("source"))
     listed = [str(n.get("id")) for v in qres.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
-    warnings.extend(doubts(listed, view.decisions))
+    warnings = [*result_warnings(qres), *doubts(listed, view.decisions)]
     links, more_links = links_for(content_words(qres.question), view.links, listed, folders, originals, view.by_person)
-    if links and qres.result == NOTHING:
-        warnings.append(ONLY_THERE)
-    warnings.extend(about_others(view))
-    if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
-        warnings.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
+    warnings.extend(_of_others(view, links, qres.result))
     at = len(warnings)  # here stand the warnings about rows, once it is known which rows the answer shows
+    warnings.extend(_of_originals(result, notes))
 
-    drift_by_ev = drift_detail_of(view)
-    for entry in result.changed:
-        warnings.append(f"원본이 바뀜 ({entry['status']}): `{span(entry['id'])}` ({told(entry['locator'])})")
-    for entry in result.unchecked:
-        warnings.append(f"원본을 확인하지 못함 (could not be checked): `{span(entry['id'])}` ({told(entry['locator'])})")
-    warnings.extend(told(note) for note in notes)
-    if qres.several_unread:
-        warnings.append(f"이름 하나에 정의가 여럿인지 파일 {qres.several_unread}개에서 확인하지 못했습니다. 파서 패키지(`map`)가 이 환경에 없거나, 파일이 너무 크거나 너무 깊게 겹쳐 있거나, 저장소에서 그 커밋을 읽을 수 없습니다.")
-
-    stamp = load_fetch_stamp(fs, kb_dir, clock.now())
-    if fetched:
-        synced_at = clock.now().isoformat()
-    elif stamp:
-        synced_at = max(stamp.values())
-    else:
-        synced_at = "manual(not-synced)" if sync_mode == "manual" else "never"
-
-    cited: list[dict[str, Any]] = []
-    said: list[str] = []
-    ev_by_key.read_for((*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}))
-    for vdata in (*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}):
-        items = vdata.get("items", [])
-        if vdata.get("kind") in ("nodes", "graph"):
-            cited += [ev for n in items for ev in ev_by_key.get(f"node:{n.get('id')}", [])]
-            said += [format_row_key("node", (n["id"],)) for n in items]
-        elif vdata.get("kind") == "chunks":
-            cited += [chunk_as_cited(ch, src_map) for ch in items]
-        edges = items if vdata.get("kind") == "edges" else vdata.get("edges", [])
-        cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
-        said += [format_row_key("edge", (e["src"], e["rel"], e["dst"])) for e in edges]
-    now = clock.now()
-
-    itself = peers.itself() if peers is not None else {}
-    packet = build_answer_packet(
-        kbs=[itself] if itself else [],
-        record_by_key=dates_of(view, codec, dump_dir, said, now),
-        stated_by_ev=stated_links(cited, result.store.passages_in(documents_of(cited)), drift_of(view)),
-        date_by_ev=date_citations(cited, pack, src_map, evidence_adapters, now, drift_of(view)),
-        answered_at=now.isoformat(),
-        decisions=view.decisions,
-        question=qres.question,
-        kb=kb_label,
-        bundle=qres.bundle,
-        ev_by_key=ev_by_key,
-        adapter_by_kind=adapter_by_kind,
-        source_kind_by_name=source_kind_by_name,
-        repositories=repository_names(own_sources(rows.table("source"))),
-        edge_by_key=edge_by_key,
-        excerpt_by_ev=excerpt_by_ev,
-        error_by_ev=error_by_ev,
-        drift_by_ev=drift_by_ev,
-        synced_at=synced_at,
-        store_fingerprint=compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))[:12],
-        sync_mode=sync_mode,
-        sync_fetched=mask_tree(fetched),
-        stale=result.changed,
-        unchecked=result.unchecked,
-        gone=len({e["id"] for e in result.gone}),
-        leads=qres.leads,
-        unverified_badge=unverified_badge,
+    packet, said = _packet(
+        fs=fs, codec=codec, clock=clock, pack=pack, evidence_adapters=evidence_adapters, view=view, result=result, sources=sources,
+        kb_label=kb_label, kb_dir=kb_dir, dump_dir=dump_dir, fetched=fetched, sync_mode=sync_mode, unverified_badge=unverified_badge, peers=peers,
     )
     passages = sum(fact.node_type == "chunk" for fact in packet.facts)  # those of the originals that are shown beside no row's own text
-    named = ids_on_lines(result.relations)
-    shown = {
-        *said,
-        *(fact.id for fact in packet.facts if fact.node_type == "chunk"),
-        *(format_row_key("edge", edge) for edge in edges_in(result.relations) if {edge[0], edge[2]} <= named),
-    }
-    asked = {*view.downgraded.every(), *view.newer.every()} if all_warnings else set(shown)
-    for found in (view.downgraded, view.newer, view.stale):
-        found.read(asked)
-    mine = warnings_of_rows(view.downgraded, view.stale, view.newer, asked)
-    if others := view.warned - len(set(mine)):  # the packet shows equal texts once
-        mine.append(f"이 답에 나오지 않은 항목의 경고가 {others}개 더 있습니다. 같은 명령에 --all-warnings 를 붙이면 모두 보입니다.")
-    warnings[at:at] = mine
-    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), relations=tuple(result.relations), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near), left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(qres.only_parts), qres.missing))}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip(), passages)), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *_beside_the_rows(qres), *about()), warnings=tuple(dict.fromkeys(warnings)))
-    if unread := never_read(view.current, pack, own_sources(rows.table("source"))):
+    warnings[at:at] = _of_rows(view, result, packet, said, all_warnings)
+    packet = replace(
+        packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered),
+        relations=tuple(result.relations), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near),
+        left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out,
+        about=(*about_the_search(qres, passages), *about()), warnings=tuple(dict.fromkeys(warnings)),
+    )
+    if unread := never_read(view.current, pack, sources):
         line = f"아직 도구로 읽지 않은 저장소: {', '.join(told(u) for u in unread)} (그 코드의 함수와 관계는 답에 없음. 먼저 extract.py, 지도는 map.py)"
         packet = replace(packet, about=(*packet.about, line))
     if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither

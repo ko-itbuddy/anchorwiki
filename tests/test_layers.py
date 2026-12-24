@@ -23,7 +23,6 @@ from kagkit.domain.layer_rules import (  # noqa: E402
 LONG = 100
 # The functions that are still longer. A line leaves this list, or its number goes down; none is added.
 LEFT_LONG = {
-    "kagkit/application/answer_uc.py:produce_answer": 189,
     "kagkit/application/check_uc.py:run_checks": 469,
     "kagkit/application/db_kb_uc.py:draw_tables": 124,
     "kagkit/application/extract_uc.py:extract_sources": 403,
