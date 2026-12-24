@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import functools
 import logging
-import re
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.dialects.dialect import Dialect
 from sqlglot.errors import SqlglotError
+from sqlglot.tokens import Token, TokenType
 
 from kagkit.adapters.ddl.mysql_sqlglot import PINNED
 from kagkit.domain.db_schema import TableName
@@ -27,20 +30,14 @@ if sqlglot.__version__ != PINNED:
     raise ImportError(f"sqlglot {PINNED} is required, found {sqlglot.__version__}")
 logging.getLogger("sqlglot").setLevel(logging.CRITICAL)  # its warnings quote the statement
 
-VERSION = f"5+{PINNED}"
+VERSION = f"6+{PINNED}"
 HOLE = "anc_hole_"  # stands for a part of the text that is not a literal
-_LOOKS = re.compile(
-    r"\s*(?:select\b.+\bfrom\b|insert\s+(?:ignore\s+|or\s+\w+\s+)?into\b|replace\s+into\b|update\b.+\bset\b|delete\s+from\b"
-    r"|with\b.+\bas\s*\(|truncate\s+table\b|merge\s+into\b.+\busing\b)",
-    re.IGNORECASE | re.DOTALL,
-)
-_FIRST = re.compile(r"[\s(]*(select|with|insert|update|delete|replace|truncate|merge)\b", re.IGNORECASE)
-_NO_TABLE = r"@|:|outfile\b|dumpfile\b"  # MySQL: what a SELECT may be put INTO without changing a table
-_CHANGES = re.compile(rf"\b(?:insert|(?<!for\s)update|delete|merge|into\s++(?!{_NO_TABLE}))", re.IGNORECASE)
-_INTO = re.compile(rf"[\s(]*select\b(?:(?!\bfrom\b|\binto\b).)*+into\s++(?!{_NO_TABLE})", re.IGNORECASE | re.DOTALL)
-_BEFORE_A_TABLE = re.compile(r"\b(?:from|join|into|update|table|using)$", re.IGNORECASE)
-_LITERAL = re.compile(r"'[^']*+'")
-_PUT_ASIDE = re.compile(r"(?<!insert\s)\binto\s+(?:@\w+(?:\s*,\s*@\w+)*+|(?:outfile|dumpfile)\s+'[^']*+')", re.IGNORECASE)
+_STATEMENTS = frozenset("SELECT WITH INSERT UPDATE DELETE REPLACE TRUNCATE MERGE".split())
+_NAMED_BY = {"INSERT": "INTO", "REPLACE": "INTO", "MERGE": "USING", "SELECT": "FROM", "DELETE": "FROM", "UPDATE": "SET", "WITH": "AS",
+             "TRUNCATE": "TABLE"}  # what every statement of this kind has
+_CLOSE = frozenset({"INSERT", "REPLACE", "DELETE", "TRUNCATE"})  # there it follows at once
+_BEFORE_A_TABLE = frozenset("FROM JOIN INTO UPDATE TABLE USING".split())
+_BEFORE_A_VALUE = frozenset("= < > <> != <= >= <=> ( , + - * / % LIKE IN BY LIMIT OFFSET AND BETWEEN SELECT VALUE VALUES IS NOT".split())
 UNREADABLE = "unreadable SQL"
 Use = tuple[str, TableName, str]  # relation, table, the word of the statement (for changes)
 Does = tuple[tuple[str, str], ...]  # (relation, word)
@@ -56,30 +53,110 @@ class SqlUse:
         return self.missing or rel_of(text, given)
 
 
-# What a value may follow; anywhere else a variable part can hold more of the statement.
-_VALUE_AFTER = re.compile(r"(?:[=<>(,+\-*/%'\"]|\b(?:like|in|by|limit|offset|and|between|select|values?|is|not))\s*['\"%]*$", re.IGNORECASE)
+@functools.cache
+def _cutter(dialect: str) -> Callable[[str], list[Token]]:
+    known = Dialect.get_or_raise(dialect)
+
+    class Cutter(known.tokenizer_class):  # type: ignore[misc, name-defined]
+        COMMANDS: set[TokenType] = set()  # else all that follows `REPLACE` is one string
+
+    return Cutter(dialect=known).tokenize
 
 
-def holes_are_values(text: str) -> bool:
-    return all(_VALUE_AFTER.search(text[: m.start()]) for m in re.finditer(HOLE, text))
+@functools.lru_cache(maxsize=8)  # one statement is asked about several times in a row
+def tokens(text: str, dialect: str = "mysql") -> tuple[Token, ...]:
+    """The tokens of a text; a string or comment left open is closed first. Empty when it cannot be cut."""
+    for end in ("", "'", '"', "`", "*/"):
+        try:
+            return _cutter(dialect)(text + end)
+        except SqlglotError:
+            continue
+    return ()
+
+
+def _word(token: Token) -> str:
+    """A word or sign as the grammar knows it; "" for a string or a quoted name."""
+    return "" if token.token_type in (TokenType.STRING, TokenType.IDENTIFIER) else token.text.upper()
+
+
+def words_of(found: Iterable[Token]) -> list[str]:
+    return [_word(t) for t in found]
+
+
+def edited(text: str, changes: Iterable[tuple[int, int, str]]) -> str:
+    """`text` with each (start, end, new text) put in; the places do not overlap."""
+    for start, end, new in sorted(changes, reverse=True):
+        text = text[:start] + new + text[end:]
+    return text
+
+
+def filled(text: str, opening: str, new: Callable[[], str]) -> str:
+    """Each placeholder such as `#{name}` replaced by what `new` gives. Like MyBatis and Spring, this goes before any reading as SQL."""
+    made, at = "", 0
+    while (start := text.find(opening, at)) >= 0:
+        end, level = start + len(opening), 1
+        while end < len(text) and level:
+            level += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        if level:
+            break
+        made, at = made + text[at:start] + new(), end
+    return made + text[at:]
+
+
+def _is_hole(token: Token) -> bool:
+    return token.token_type == TokenType.VAR and token.text.startswith(HOLE) and token.text[len(HOLE):].isdigit()
+
+
+def holes_are_values(text: str, dialect: str = "mysql") -> bool:
+    """Whether each variable part stands where a value does; anywhere else it can hold more of the statement."""
+    found = tokens(text, dialect)
+    if not found:
+        return HOLE not in text
+    before = ["", *(w.rpartition(" ")[2] for w in words_of(found))]  # `ORDER BY` is one token
+    return all(t.token_type == TokenType.STRING or _is_hole(t) and before[i] in _BEFORE_A_VALUE
+               for i, t in enumerate(found) if HOLE in t.text)
+
+
+def before_open_end(text: str, dialect: str = "mysql") -> str | None:
+    """`"... WHERE a = 1 " + more`: the text up to a variable part that ends it and is no value and no table."""
+    found = tokens(text, dialect)
+    if len(found) < 2 or not _is_hole(found[-1]) or not text[found[-1].start - 1].isspace():
+        return None
+    if _word(found[-2]) in _BEFORE_A_TABLE or holes_are_values(text, dialect):
+        return None
+    return text[: found[-1].start]
 
 
 def looks_like_sql(text: str) -> bool:
-    return _LOOKS.match(text) is not None
+    if not any(word in text.upper() for word in _STATEMENTS):
+        return False
+    words = words_of(tokens(text))
+    if not words or words[0] not in _STATEMENTS:
+        return False
+    first, needed = words[0], _NAMED_BY[words[0]]
+    return needed in (words[1:4] if first == "INSERT" else words[1:2] if first in _CLOSE else words[2:])
+
+
+def _into_tables(words: list[str]) -> Iterator[int]:
+    """Where `INTO` names a table: not `INTO @variable`, `INTO :variable`, `INTO OUTFILE '..'` or `INTO DUMPFILE '..'`."""
+    for i, word in enumerate(words[:-1]):
+        if word == "INTO" and words[i + 1][:1] not in ("@", ":") and words[i + 1] not in ("OUTFILE", "DUMPFILE"):
+            yield i
 
 
 def rel_of(text: str, given: str = EITHER) -> str:
-    """What a statement does to its table. `given` is what the call around it says; it counts where the text is silent."""
-    word = _FIRST.match(text)
-    if word is None:
+    """What a statement that was not read does to its table. `given` is what the call around it says; it counts where the
+    text is silent."""
+    words = words_of(tokens(text))
+    first = next((w for w in words if w != "("), "")
+    if first not in _STATEMENTS:
         return given
-    if word[1].lower() not in ("select", "with"):
+    if first not in ("SELECT", "WITH"):
         return WRITE
-    plain = _LITERAL.sub("''", text)
-    if word[1].lower() == "select":
-        changes = _INTO.match(plain) is not None
-    else:
-        changes = given == WRITE or _CHANGES.search(plain) is not None or not holes_are_values(text)
+    changes = any(True for _ in _into_tables(words)) or first == "WITH" and (
+        given == WRITE or not holes_are_values(text)
+        or any(w in ("INSERT", "UPDATE", "DELETE", "MERGE") and words[i - 1] not in ("FOR", ".") and words[i + 1: i + 2] != ["("] for i, w in enumerate(words)))
     if not changes:
         return READ
     return WRITE if given == WRITE else EITHER
@@ -168,12 +245,33 @@ def read_sql(text: str) -> SqlUse:
     return found
 
 
-def _read(text: str, dialect: str, replaces: int = 0) -> SqlUse:
-    given, found = re.subn(r"^\s*replace\s+into\b", "INSERT INTO", _PUT_ASIDE.sub(" ", text), flags=re.IGNORECASE)
+def _prepared(text: str) -> tuple[str, bool]:
+    """The text without what the parser does not know and no table hangs on: `SELECT .. INTO @a, @b`, `INTO OUTFILE 'x'`.
+    `REPLACE INTO` becomes `INSERT INTO`, and is told."""
+    found = tokens(text)
+    words = words_of(found)
+    changes = []
+    replaces = words[:1] == ["REPLACE"] and words[1:2] != ["("]
+    if replaces:
+        changes.append((found[0].start, found[0].end + 1, "INSERT" if words[1:2] == ["INTO"] else "INSERT INTO"))
+    for i, word in enumerate(words):
+        last = i
+        if word == "INTO" and words[i + 1: i + 2] == ["@"]:
+            last = i + 2
+            while words[last + 1: last + 3] == [",", "@"]:
+                last += 3
+        elif word == "INTO" and words[i + 1: i + 2] in (["OUTFILE"], ["DUMPFILE"]):
+            last = i + 2
+        if i < last < len(found):
+            changes.append((found[i].start, found[last].end + 1, " "))
+    return edited(text, changes), replaces
+
+
+def _read(text: str, dialect: str, replaces: bool = False) -> SqlUse:
+    given, found = _prepared(text)
     replaces |= found
-    tail = re.search(rf"\s+{HOLE}\d*\s*$", given)
-    if tail and not _BEFORE_A_TABLE.search(given[: tail.start()]) and not holes_are_values(given):  # `"... WHERE a = 1 " + more`: the start can still be read
-        start = _read(given[: tail.start()], dialect, replaces)
+    if (known := before_open_end(given)) is not None:  # the start can still be read
+        start = _read(known, dialect, replaces)
         return start if start.unsure else SqlUse(_with_open_end(start.uses), "a part of the statement from a variable", READ)  # what is written stands there
     try:
         parsed = [s for s in sqlglot.parse(given, read=dialect) if s is not None]
@@ -210,7 +308,7 @@ def _read(text: str, dialect: str, replaces: int = 0) -> SqlUse:
                 unsure = "which table is written"
                 missing.add(EITHER)
             written += changed or []
-            does |= {id(t): _does(part, bool(replaces) and part is parsed[0]) for t in changed or ()}
+            does |= {id(t): _does(part, replaces and part is parsed[0]) for t in changed or ()}
         for made in (i.this for i in statement.find_all(exp.Into) if isinstance(i.this, exp.Table)):  # `SELECT .. INTO new_table`
             written.append(made)
             does[id(made)] = ((CREATE, "SELECT INTO"),)

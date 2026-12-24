@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from xml.parsers import expat
 
-from kagkit.adapters.table_access.sql import hole
+from kagkit.adapters.table_access.sql import filled, hole
 
 STATEMENTS = ("select", "insert", "update", "delete")
 _MAX_VARIANTS = 40
@@ -138,11 +138,11 @@ class _Renderer:
         return re.sub(r"\s+", " ", text).strip()
 
     def _values(self, text: str) -> str:
-        def variable(_: re.Match[str]) -> str:
+        def variable() -> str:
             self._holes += 1
             return hole(self._holes)
 
-        return re.sub(r"\$\{[^}]*\}", variable, re.sub(r"#\{[^}]*\}", "?", text))
+        return filled(filled(text, "#{", lambda: "?"), "${", variable)
 
     def _inside(self, element: Element, namespace: str, opened: tuple[str, ...]) -> str:
         return "".join(
