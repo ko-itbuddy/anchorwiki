@@ -137,6 +137,12 @@ def _make_readers():
     return DefinitionReader(), (JavaTableReader(), PhpTableReader(), PythonTableReader(), TypeScriptTableReader())
 
 
+def _names_tables(files: Mapping[str, str]) -> bool:
+    from kagkit.adapters.table_access.java_names import names_tables
+
+    return names_tables(files)
+
+
 def draw_tables_into_kb(
     ctx: KBContext, only: list[str], dry_run: bool, full: bool, leave: Mapping[str, str] | None = None,
     failed: list[tuple[str, str]] | None = None,
@@ -154,10 +160,15 @@ def draw_tables_into_kb(
         run = draw_tables(
             ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
             lambda pinned: CommitSourceTree(vcs, pinned), _make_readers,
+            names_tables=_names_tables,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run, leave=leave,
             tell=lambda line: print(one_line(f"NOTE tables {line}"), file=sys.stderr),
         )
     except (ImportError, MissingParsers) as error:
+        registered = code_sources(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir))
+        if not any(ddl_setting(source) for source in registered.values()):  # nobody asked for tables
+            print("NOTE tables that classes name in the code are not shown without the parsers: uv run --extra map --extra ddl ...")
+            return 0
         print(one_line(f"FAIL tables {error}. Run with: uv run --extra map --extra ddl ..."), file=sys.stderr)
         failed.append(("", f"tables: {error}"))
         return 1

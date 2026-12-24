@@ -10,6 +10,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from kagkit.domain.db_schema import TableKey, TableName
+from kagkit.domain.node_id import new_id
 
 READ, WRITE = "reads", "writes"  # `writes`: the code does not say which of the three it does
 CREATE, UPDATE, DELETE = "creates", "updates", "deletes"
@@ -74,12 +75,22 @@ class Unsure:
         object.__setattr__(self, "rel", direction(self.rel))
 
 
+@dataclass(frozen=True)
+class NamedTable:
+    """A table that a class names, with the columns it names: enough to show it without its definition."""
+
+    table: TableName
+    at: NamedAt
+    columns: tuple[tuple[str, int, int], ...] = ()  # name, first and last line in the same file
+
+
 @dataclass
 class TableUse:
     accesses: list[Access] = field(default_factory=list)
     unsure: list[Unsure] = field(default_factory=list)
     unread: dict[str, str] = field(default_factory=dict)  # file -> reason
     files: int = 0  # files that were read
+    named: list[NamedTable] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -111,6 +122,64 @@ class AccessGap:
     waits: int = 1
 
 
+UNKNOWN = "모름"
+_IN_CODE = "code."  # start of the group of tables that only the code of one source names
+
+
+@dataclass
+class CodeTable:
+    """A table whose definition was not seen. `among`: defined tables of this name, when there are several."""
+
+    source: str
+    ref: TableKey
+    among: tuple[TableKey, ...] = ()
+    places: list[NamedAt] = field(default_factory=list)
+    columns: dict[str, NamedAt] = field(default_factory=dict)
+
+
+def is_code_row(row: Mapping[str, object]) -> bool:
+    """A table or column of a `CodeTable`, or what ties the two."""
+    starts = tuple(new_id(kind, _IN_CODE, "").rstrip("/") for kind in ("table", "column"))
+    return str(row.get("id") or row.get("src")).startswith(starts)
+
+
+@dataclass
+class OwnTables:
+    """What the names in the classes of one source stand for: the one defined table of that name,
+    else a table that only the code shows."""
+
+    refs: dict[TableName, TableKey] = field(default_factory=dict)
+    shown: dict[TableKey, CodeTable] = field(default_factory=dict)
+
+    def of(self, access: Access) -> TableKey | None:
+        if access.base != DEFAULT_BASE and access.named is None:
+            return None  # one of several connections: a name in a statement may belong to another one
+        if access.table in self.refs:
+            return self.refs[access.table]
+        near = {k for t, k in self.refs.items() if t.name == access.table.name and not (t.schema and access.table.schema)}
+        return near.pop() if len(near) == 1 else None
+
+
+def own_tables(source: str, named: Sequence[NamedTable], tables: Collection[TableKey]) -> OwnTables:
+    own = OwnTables()
+    schemas: dict[str, set[str]] = {}
+    for item in named:
+        schemas.setdefault(item.table.name, set()).update({item.table.schema} - {""})
+    for item in named:
+        name, known = item.table.name, schemas[item.table.name]
+        schema = item.table.schema or (next(iter(known)) if len(known) == 1 else "")
+        defined = tuple(sorted(k for k in tables if k[2] == name and schema in ("", k[1])))
+        if len(defined) == 1:
+            own.refs[item.table] = defined[0]
+            continue
+        ref = own.refs[item.table] = (_IN_CODE + source, schema or UNKNOWN, name)
+        table = own.shown.setdefault(ref, CodeTable(source, ref, defined))
+        table.places.append(item.at)
+        for column, line, line_end in item.columns:
+            table.columns.setdefault(column, NamedAt(item.at.file, line, line_end))
+    return own
+
+
 def asks_for(gap_rel: str, rel: str) -> bool:
     """Whether a relation of this kind can be what an open place stands for."""
     return gap_rel == rel or gap_rel == EITHER and rel == READ or gap_rel in (WRITE, EITHER) and rel in WRITES
@@ -127,9 +196,10 @@ def direction(rel: str) -> str:
 
 
 def join(
-    use: TableUse, targets: Mapping[str, Target], tables: Collection[TableKey]
+    use: TableUse, targets: Mapping[str, Target], tables: Collection[TableKey], own: OwnTables | None = None
 ) -> tuple[list[TableLink], list[AccessGap]]:
-    """Link each access to exactly one table; `targets` maps a connection to its database."""
+    """Link each access to exactly one table; `targets` maps a connection to its database. Without
+    a target, `own` tells what a name stands for; a defined table found that way is not certain."""
     links: list[TableLink] = []
     gaps = [AccessGap(u.spot, u.reason, u.rel, u.raw) for u in use.unsure]
     missing: dict[AccessGap, None] = {}  # an upsert creates and updates: that is one open place
@@ -137,7 +207,12 @@ def join(
     for access in use.accesses:
         target = targets.get(access.base)
         if target is None:
-            unbound.setdefault(access.base, []).append(access)
+            ref = own.of(access) if own else None
+            shown = own.shown.get(ref) if own and ref else None
+            if ref:
+                links.append(TableLink(access, ref, shown is not None))
+            if not ref or (shown and shown.among):
+                unbound.setdefault(access.base, []).append(access)
             continue
         folds = target.folds and access.table.folds
         schema = (access.table.schema.lower() if folds else access.table.schema) or target.schema
