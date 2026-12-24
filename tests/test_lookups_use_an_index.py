@@ -24,6 +24,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
 from scripts import answer, build, fetch, migrate, query  # noqa: E402
+from scripts._filters import NodesByKey  # noqa: E402
 
 LIBRARY = ROOT / "examples" / "town-library"
 # As large as the pack and its settings, however much is written down.
@@ -43,12 +44,15 @@ ASKED = {
     "type": ("이용규칙", "--type", "regulation"),
 }
 EVERYTHING = {"chunk", "chunk_node", "concept", "concept_rel", "edge", "node", "node_concept", "review", "term"}
-# Who asks > method of the store: the tables read whole. This may only get shorter: what is gone has to leave it.
+# Who asks > method of the store: the tables read whole on purpose, because the answer is about all of them.
+ON_PURPOSE = {
+    "parts_uc.py collect > load_all": {"chunk", "node"},  # a reading in parts says how many there are of all, and how many changed
+}
+# The same for faults. This may only get shorter: what is gone has to leave it.
 KNOWN = {
-    "_filters.py groups_of > load_all": EVERYTHING,
-    "answer_uc.py produce_answer > load_all": EVERYTHING,
-    "parts_uc.py as_answer > load_all": EVERYTHING,
-    "parts_uc.py collect > load_all": EVERYTHING,
+    "answer_uc.py produce_answer > load_all": {"chunk"},  # the passages of the documents that are cited
+    "parts_uc.py as_answer > load_all": {"chunk"},
+    "parts_uc.py collect > load_all": {"concept", "concept_rel", "node_concept", "term"},
     "parts_uc.py collect > term_rules": {"term_rule"},
     "query_uc.py execute_query > chunk_node_rules": {"chunk_node_rule"},
     "query_uc.py execute_query > holders": {"chunk_fts_key", "node_fts_key"},
@@ -158,6 +162,21 @@ class LookupsTest(unittest.TestCase):
             with self.subTest(sql):
                 self.assertEqual(whole_reads(conn, sql), tables)
 
+    def test_the_members_of_a_group_are_read_together(self) -> None:
+        asked: list[list[str]] = []
+
+        class Store:
+            def neighbours(self, ids, depth):
+                asked.append(list(ids))
+                return [{"id": i, "label": i.upper()} for i in ids if i != "gone"], []
+
+        members = [f"n{i}" for i in range(450)] + ["gone"]
+        nodes = NodesByKey(Store(), members)  # type: ignore[arg-type]
+        self.assertEqual([m for m in members if m in nodes], members[:-1])
+        self.assertEqual([len(ids) for ids in asked], [200, 200, 51])
+        self.assertEqual((nodes["n7"]["label"], nodes.get("gone"), nodes.get("other")), ("N7", None, {"id": "other", "label": "OTHER"}))
+        self.assertEqual(asked[3:], [["other"]])
+
     def test_questions(self) -> None:
         plan = self.kb.parent / "plan.json"
         plan.write_text(json.dumps(RELATION), encoding="utf-8")
@@ -173,10 +192,10 @@ class LookupsTest(unittest.TestCase):
         with watch.on():
             self.assertEqual(self.run_command(query, "--group-of", "reg.이용규칙")[0], 2)  # nothing is grouped here
             self.read_in_parts("대출 기간")
-        known = {(table, who) for who, tables in KNOWN.items() for table in tables}
+        known = {(table, who) for listed in (KNOWN, ON_PURPOSE) for who, tables in listed.items() for table in tables}
         new = {k: sql for k, sql in watch.found.items() if k not in known}
         self.assertFalse(new, "read whole:\n" + "\n".join(f"  {t} by {who}\n    {sql}" for (t, who), sql in sorted(new.items())))
-        self.assertFalse(known - watch.found.keys(), "no longer read whole: take them out of KNOWN")
+        self.assertFalse(known - watch.found.keys(), "no longer read whole: take them out of the lists")
 
 
 if __name__ == "__main__":
