@@ -1,5 +1,5 @@
 """CLI: uv run scripts/words.py --row ID --add "word; two words" | --file words.json | --missing | --review | --judge FILE
-     | --ask | --answers FILE | --would-link | --decisions [--last 20] [--kb DIR]
+     | --ask | --answers FILE | --decisions [--last 20] [--kb DIR]
 
 Everyday words of single rows: a search finds the row by them, an answer never cites them.
 `--file` takes {"<node id>": ["word", ...]}; `--missing` lists the rows without words as JSON.
@@ -12,7 +12,7 @@ A word that passes is confirmed, a refuted one leads nowhere.
 Keywords, few of them for the whole wiki, each with many words: `--ask` prints the words of names that
 lead to no keyword, with places; `--answers FILE` takes
 {"choices": [{"word", "choice", "sure": true|false}], "new": [{"key", "words", "from", "reason"}]}.
-`--would-link` shows what linking all rows anew would change, `--decisions` who gave which word its place.
+`--decisions` shows who gave which word its place.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("words")  # before an import that such a Python cannot do
 
 from kagkit.adapters.chooser.files import FileChooser  # noqa: E402
-from kagkit.application.keywords_uc import decisions, keywords_of, open_questions, take_in, would_link  # noqa: E402
+from kagkit.application.keywords_uc import decisions, keywords_of, open_questions, take_in  # noqa: E402
 from kagkit.application.words_uc import add_words, count_without_words, judge_words, next_words_review, without_words  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
@@ -53,14 +53,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--judge", default="", metavar="FILE", help="JSON list of verdicts of an independent reviewer")
     parser.add_argument("--ask", action="store_true", help="Print the words of names that lead to no keyword, and the keywords, as JSON")
     parser.add_argument("--answers", default="", metavar="FILE", help="Choices for the words of --ask, and new keywords, as JSON")
-    parser.add_argument("--would-link", action="store_true", help="Show the links that linking all rows anew would change")
     parser.add_argument("--decisions", action="store_true", help="The latest words that got their place: keyword, by whom, when, verdict")
     parser.add_argument("--last", type=int, default=20, help="With --decisions: how many")
     add_kb_option(parser)
     args = parser.parse_args(argv)
-    asked = (args.add, args.file, args.missing, args.review, args.judge, args.ask, args.answers, args.would_link, args.decisions)
+    asked = (args.add, args.file, args.missing, args.review, args.judge, args.ask, args.answers, args.decisions)
     if sum(map(bool, asked)) != 1 or bool(args.row) != (bool(args.add) or args.review and bool(args.row)):
-        print("FAIL words give --row with --add, or --file, --missing, --review, --judge, --ask, --answers, --would-link or --decisions", file=sys.stderr)
+        print("FAIL words give --row with --add, or --file, --missing, --review, --judge, --ask, --answers or --decisions", file=sys.stderr)
         return 2
     if args.count and not args.missing:
         print("FAIL words --count goes with --missing", file=sys.stderr)
@@ -73,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.missing:
             print(json.dumps(without_words(ctx.codec.read(str(ctx.dump_dir)), ctx.pack), ensure_ascii=False, indent=1))
             return 0
-        if args.ask or args.answers or args.would_link or args.decisions:
+        if args.ask or args.answers or args.decisions:
             return _keywords(ctx, args)
         if args.review:
             item = next_words_review(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, args.row)
@@ -108,10 +107,6 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
     if args.answers:
         return _take(ctx, FileChooser(Path(args.answers)), limits, args.answers)
     rows = ctx.codec.read(dumps)
-    if args.would_link:
-        come, go = would_link(rows, limits)
-        print(json.dumps(mask_tree({"come": [list(x) for x in come], "go": [list(x) for x in go]}), ensure_ascii=False))
-        return 0
     keywords = keywords_of(rows, limits)
     questions = []
     for q in open_questions(rows, limits, FileChooser.most_options)[: FileChooser.most_questions]:
@@ -140,8 +135,7 @@ def _take(ctx: KBContext, chooser: FileChooser, limits: Limits, file: str) -> in
         print("ok words nothing written" if not done.refused else "FAIL words every answer was refused; nothing is changed")
         return 1 if done.refused else 0
     print(one_line(
-        f"ok words joined={done.joined} nothing={done.nothing} new={len(done.made)} ({', '.join(done.made)}) "
-        f"links +{done.links_came} -{done.links_went}; run build.py"))
+        f"ok words joined={done.joined} nothing={done.nothing} new={len(done.made)} ({', '.join(done.made)}); run build.py"))
     return 0
 
 

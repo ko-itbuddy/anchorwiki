@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from kagkit.domain.keyword_links import from_name_alone
 from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, new_id, old_form_nodes
 from kagkit.domain.pack_schema import Pack
@@ -166,9 +165,7 @@ class Rekey:
     def _is_protected(self, table: str, row: Row) -> bool:
         """Hand-written, confirmed, reviewed, or holding more than the extractor's own evidence."""
         key = row_key_for_row(table, row)
-        if table == "node_concept":
-            return not from_name_alone(row, self.reviews)
-        if row.get("origin") != "extract" or row["confidence"] == "confirmed":
+        if table == "node_concept" or row.get("origin") != "extract" or row["confidence"] == "confirmed":
             return True
         if self.reviews.get(key):
             return True
@@ -691,10 +688,9 @@ def move_path(rows: Rows, pack: Pack, source: str, old_path: str, new_path: str)
             out["review"][(new_key, number)] = dict(review, row_key=new_key, round=number)
 
     def is_hand(table: str, row: Row, key: str) -> bool:
-        if table == "node_concept":
-            return not from_name_alone(row, reviews)
         return (
-            row.get("origin") != "extract"
+            table == "node_concept"
+            or row.get("origin") != "extract"
             or row["confidence"] == "confirmed"
             or bool(reviews.get(key))
             or len(evidence.get(key, [])) > 1

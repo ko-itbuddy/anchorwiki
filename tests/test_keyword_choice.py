@@ -20,7 +20,7 @@ import tests  # noqa: E402,F401
 from kagkit.adapters.chooser.files import FileChooser  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.keywords_uc import (  # noqa: E402
-    given_when_saved, open_questions, take_in, waiting_line, would_link,
+    given_when_saved, open_questions, take_in, waiting_line,
 )
 from kagkit.application.words_first_uc import marked_words  # noqa: E402
 from kagkit.domain.alignment import expand, known_words, names_of_concepts  # noqa: E402
@@ -112,13 +112,13 @@ class AnswersTest(unittest.TestCase):
             self.assertEqual((store.writes, done.joined, done.error), (0, 0, ""), text)
             self.assertEqual(len(open_questions(store.rows, LIMITS)), 2)
 
-    def test_a_join_writes_the_word_and_the_links_follow(self) -> None:
+    def test_a_join_writes_the_word_and_links_no_row(self) -> None:
         store = _Held(_shop())
         done = _take(store, _say(self, ("chargeback", "refund")))
-        self.assertEqual((done.joined, done.links_came > 0, done.links_went), (1, True, 0))
+        self.assertEqual(done.joined, 1)
         self.assertEqual(_terms(store), {"chargeback": "refund"})
         self.assertEqual({t["evidence"] for t in store.rows.table("term") if t["origin"] == "agent"}, {"chosen by session: 3 rows"})
-        self.assertEqual({l["evidence"] for l in store.rows.table("node_concept")}, {"name:chargeback"})
+        self.assertEqual(store.rows.table("node_concept"), [])
 
     def test_a_wrong_answer_is_refused_by_itself(self) -> None:
         store = _Held(_shop())
@@ -169,11 +169,6 @@ class AnswersTest(unittest.TestCase):
         for table in ("concept", "term", "node_concept"):
             self.assertEqual(one.rows.table(table), other.rows.table(table))
 
-    def test_would_link_shows_the_difference_and_changes_nothing(self) -> None:
-        rows = _rows({"pay.py": ["refundOrder"]}, {"refund": ["refund"]})
-        came, went = would_link(rows, LIMITS)
-        self.assertEqual((came, went, rows.table("node_concept")), ([("fn.app/pay.py::refundOrder", "refund", "refund")], [], []))
-
     def test_the_line_stands_from_ten_waiting_words_on(self) -> None:
         names = ["apple", "banana", "cherry", "damson", "elder", "feijoa", "grape", "hazel", "iris", "jujube"]
         def wiki(count: int) -> Rows:
@@ -198,7 +193,7 @@ class CommandTest(unittest.TestCase):
         rows = _rows({"pay.py": ["settle_chargeback", "read_chargeback"]})
         rows.upsert("node", _node("fn.app/pay.py::chargeback", "function", f"chargeback {token}"))
         ctx = SimpleNamespace(codec=_Held(rows), dump_dir="dumps")
-        args = SimpleNamespace(ask=True, answers="", would_link=False, decisions=False, last=20)
+        args = SimpleNamespace(ask=True, answers="", decisions=False, last=20)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(words_script._keywords(ctx, args), 0)
         self.assertIn('"word": "chargeback"', out.getvalue())
@@ -257,13 +252,13 @@ class NewKeywordsTest(unittest.TestCase):
         self.assertEqual(self.refusal("statement", ["명세", "statement"], reason="money papers"), "")
         self.assertEqual(self.refusal("settlement", ["정산", "settlement"], {"settle": 1}, reason="asked often"), "")
 
-    def test_a_new_keyword_is_written_with_its_words_and_linked(self) -> None:
+    def test_a_new_keyword_is_written_with_its_words(self) -> None:
         store = _Held(_shop())
         new = [{"key": "discount", "words": ["할인", "discount"], "from": ["coupon"], "reason": ""}]
         done = _take(store, _say(self, ("coupon", "none"), new=new))
         self.assertEqual((done.made, done.waits, done.refused), (("discount",), (), ()))
         self.assertEqual(_terms(store), {"할인": "discount", "discount": "discount", "coupon": "discount"})
-        self.assertIn(("fn.app/cart.py::add_coupon", "discount"), {(l["node_id"], l["concept"]) for l in store.rows.table("node_concept")})
+        self.assertEqual(store.rows.table("node_concept"), [])
 
     def test_the_new_keywords_past_the_limit_wait(self) -> None:
         store = _Held(_shop())

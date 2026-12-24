@@ -1,5 +1,5 @@
 """Few keywords, many words that lead to them. A chooser says from the meaning which word belongs
-where; this looks the words up, counts, refuses, writes and links."""
+where; this looks the words up, counts, refuses and writes."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from kagkit.domain.common_words import only_common
 from kagkit.domain.keyword_choice import (
     Limits, Question, judged, likeness, plain_form, refused_keyword,
 )
-from kagkit.domain.keyword_links import BY_NAME, Names, attach, linkable, name_words, spoken
+from kagkit.domain.keyword_words import Names, name_words, rows_by_file, spoken
 from kagkit.domain.model import Change, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import refuted_rows
@@ -36,13 +36,11 @@ class Taken:
     made: tuple[str, ...] = ()  # new keywords
     refused: tuple[str, ...] = ()  # sentences
     waits: tuple[tuple[str, str], ...] = ()  # (word, why)
-    links_came: int = 0
-    links_went: int = 0
     error: str = ""  # nothing was written
 
 
 class _Words:
-    """The words of the names of the rows that can have a keyword, and what leads where."""
+    """The words of the names of the rows whose names count, and what leads where."""
 
     def __init__(self, rows: Rows, limits: Limits) -> None:
         self.limits = limits
@@ -66,7 +64,7 @@ class _Words:
         self.nodes: dict[str, tuple[str, Mapping[str, Any]]] = {}
         names = Names(rows)
         self.leads: set[str] = set()
-        for file, some in linkable(rows, limits).items():
+        for file, some in rows_by_file(rows, limits).items():
             for node in some:
                 self.nodes[node["id"]] = file, node
                 for keyword in names.in_text(" ".join(name_words(node))):
@@ -215,26 +213,9 @@ def take_in(
     updated, result = apply_gateway_changes(rows, changes, pack)
     if not result.ok:
         return Taken(error=result.error)
-    linked = attach(rows, updated, [("term", ())], limits=limits)  # a word changed: every file is linked anew
-    if no := codec.write(dump_dir, linked, whole=True):
+    if no := codec.write(dump_dir, updated, whole=True):
         return Taken(error="; ".join(r.format() for r in no))
-    came, went = link_difference(rows, linked)
-    return Taken(joined, silent, tuple(made), done.refused, done.waits, len(came), len(went))
-
-
-def _links(rows: Rows) -> set[tuple[str, str, str]]:
-    return {(l["node_id"], l["concept"], str(l["evidence"]).removeprefix(BY_NAME)) for l in rows.table("node_concept")}
-
-
-def link_difference(before: Rows, after: Rows) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]]]:
-    """(row, keyword, word) of the links that came and of those that went."""
-    old, new = _links(before), _links(after)
-    return sorted(new - old), sorted(old - new)
-
-
-def would_link(rows: Rows, limits: Limits) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]]]:
-    """What linking all rows anew would change; nothing is written."""
-    return link_difference(rows, attach(rows, rows, [("concept", ())], limits=limits))
+    return Taken(joined, silent, tuple(made), done.refused, done.waits)
 
 
 def decisions(codec: DumpCodec, dump_dir: str, last: int = 20) -> list[dict[str, str]]:
