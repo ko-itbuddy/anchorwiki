@@ -20,6 +20,7 @@ from kagkit.domain.code_map import (
 )
 from kagkit.domain.definition_text import MOST_ALIKE, comment_behind, plain_summary, with_comment
 from kagkit.domain.grouping import is_calculated, stored_rows
+from kagkit.domain.keyword_links import from_name_alone
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, source_of
 from kagkit.domain.pack_schema import Pack
@@ -554,6 +555,8 @@ class _Merge:
         used: set[str] = {str(attrs_of(r).get("from")) for k, (_, r) in self.stored.items() if r.get("type") == GAP and k not in gone}
         for table, columns in NODE_REFERENCES.items():
             for row in self.rows.table(table):
+                if table == "node_concept" and from_name_alone(row, self.reviewed):
+                    continue
                 if row_key_for_row(table, row) not in old - kept and not is_calculated(self.pack, table, row):
                     used.update(str(row[c]) for c in columns)
         kept |= {key for key in old if self.stored[key][0] == "node" and self.stored[key][1]["id"] in used}
@@ -569,6 +572,8 @@ class _Merge:
             self.changes.append(Change("delete", table, row))
             self.changes += [Change("delete", "evidence", item) for item in self.evidence.get(key, [])]
             self.deleted.append(key)
+        going = {self.stored[key][1]["id"] for key in (old - kept) | gone if self.stored[key][0] == "node"}
+        self.changes += [Change("delete", "node_concept", link) for link in self.rows.table("node_concept") if link["node_id"] in going]
 
 
 def call_gap_changes(

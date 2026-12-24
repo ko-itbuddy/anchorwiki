@@ -70,6 +70,30 @@ def _draw(working: Rows, table: str, row: dict[str, Any], kind: str, source: str
         "row_key": key, "seq": 1, "kind": kind, "source": source, "locator_json": where.to_json(), "anchor_json": anchor.to_json()})
 
 
+def _drop_unsaid(working: Rows, said: dict[tuple[str, str], set[str]]) -> None:
+    """Take away the links that a unit file wrote and no longer names. What somebody confirmed or reviewed stays."""
+    reviewed = {str(review["row_key"]) for review in working.table("review")}
+    links = working.table("node_concept")
+    kept = [
+        link for link in links
+        if (named := said.get((link["node_id"], link["evidence"]))) is None
+        or link["concept"] in named
+        or link["confidence"] != "heuristic"
+        or row_key_for_row("node_concept", link) in reviewed
+    ]
+    if len(kept) != len(links):
+        working.set_table("node_concept", kept)
+
+
+def _concept_names(rows: Rows) -> dict[str, set[str]]:
+    """Key or lower-case phrase -> the keys of the concepts that answer to it."""
+    names: dict[str, set[str]] = {}
+    for concept in rows.table("concept"):
+        for name in (str(concept["key"]), str(concept["phrase"]).lower()):
+            names.setdefault(name, set()).add(str(concept["key"]))
+    return names
+
+
 @locks_dumps
 def extract_sources(
     fs: WorkspaceFS,
@@ -224,6 +248,8 @@ def extract_sources(
                 continue
             unit_to_node_id: dict[str, str] = {}
             pending_parent_edges: list[tuple[str, str, str, str, Locator, Anchor]] = []
+            concepts = _concept_names(working)
+            said: dict[tuple[str, str], set[str]] = {}  # (unit's row, its file) -> the concepts it names now
             for rel in one_by_one(vcs_des.list_files(src), src.name):
                 if not rel.endswith(".unit.md"):
                     continue
@@ -301,24 +327,21 @@ def extract_sources(
                 unit_to_node_id[spec.unit_id] = nid
                 shown_parts[nid] = Shown(spec.file_key, spec.parts)
                 nodes_added += 1
+                named = said.setdefault((nid, f"{src.name}:{rel}"), set())
                 for kw in spec.keywords:
                     kw_low = kw.lower()
-                    existing_concept = next(
-                        (
-                            c
-                            for c in working.table("concept")
-                            if c["key"] == kw_low or str(c["phrase"]).lower() == kw_low
-                        ),
-                        None,
-                    )
-                    if existing_concept is not None:
-                        ckey = str(existing_concept["key"])
+                    if known := concepts.get(kw_low):
+                        ckey = min(known)  # the first by key, as the table holds them
                     else:
                         try:
                             kw_slug = sanitize_unit_slug(kw).lower()
                         except ValueError:
                             kw_slug = hashlib.sha256(kw_low.encode("utf-8")).hexdigest()[:12]
                         ckey = f"kw.{kw_slug}"
+                        if replaced := working.get("concept", (ckey,)):  # two spellings, one short name
+                            concepts[str(replaced["phrase"]).lower()].discard(ckey)
+                        for name in (ckey, kw_low):
+                            concepts.setdefault(name, set()).add(ckey)
                         working.upsert(
                             "concept",
                             {"key": ckey, "phrase": kw, "confidence": "heuristic"},
@@ -334,6 +357,7 @@ def extract_sources(
                             "confidence": ex_term["confidence"] if ex_term else "heuristic",
                         },
                     )
+                    named.add(ckey)
                     ex_nc = working.get("node_concept", (nid, ckey))
                     working.upsert(
                         "node_concept",
@@ -349,6 +373,7 @@ def extract_sources(
                         (spec.parent_unit_id.strip(), nid, ntype, src.name, loc, anc)
                     )
 
+            _drop_unsaid(working, said)
             for parent_uid, child_nid, child_ntype, sname, eloc, eanc in pending_parent_edges:
                 parent_nid = unit_to_node_id.get(parent_uid)
                 if not parent_nid or parent_nid == child_nid:

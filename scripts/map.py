@@ -81,7 +81,10 @@ from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.base_uc import offered_prefixes  # noqa: E402
 from kagkit.application.db_kb_uc import code_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls, offered_places  # noqa: E402
+from kagkit.domain.keyword_choice import Limits  # noqa: E402
+from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
+from kagkit.application.keywords_uc import waiting_line  # noqa: E402
 from kagkit.application.map_kb_uc import NOT_READ, draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
 from kagkit.application.map_write_uc import Vanishing  # noqa: E402
@@ -240,7 +243,10 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.status:
         return print_status(ctx)
     if not args.json:
-        return draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full)
+        code = draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full)
+        if not (code or args.dry_run) and (line := waiting_line(ctx.codec.read(str(ctx.dump_dir)), Limits())):
+            print(mask_values(line))
+        return code
     previews: list[dict[str, object]] = []
     with contextlib.redirect_stdout(sys.stderr):
         code = draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full, preview=previews)

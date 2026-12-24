@@ -25,5 +25,5 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 3. For a code repository that calls or serves HTTP APIs, continue with the `map` skill to see what it connects to.
 4. On a brand-new KB, `anc update` prints `NOT YET` for each check that has nothing to look at so far, with the next step, and ends with 0: nothing was checked there, so do not call it passed. `anc check` says the same. Before the first `anc update` it ends with 1 and `empty input`. `FAIL C3_inputs_present` with `chunks=0 from <source>` or `nodes=0 from <source>` in `anc update` is not: nothing in that source could be read. Look at its folder and its `--kind`, and tell the user.
-5. Everyday words: `anc words --kb <dir> --missing --count`. Say the number in one sentence ("함수 130개 중 120개에 사람이 쓰는 말이 아직 없습니다") and ask once whether to add them now. After the yes: the `build-terms` skill. After a no: do not ask again in this conversation.
+5. Keywords: when `anc update` or `anc map` printed a `words:` line, do one run of the keyword way of `build-terms` without asking, once in a conversation, and tell the user in one sentence what was added. Words of a single row are for a row that a question has missed.
 6. Try it: one question of the user, or one on a name that was just read, with the `ask` skill. The wiki is ready when that gives a cited row.

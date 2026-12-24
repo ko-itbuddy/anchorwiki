@@ -34,10 +34,12 @@ from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.changed_evidence_uc import NO_LONGER_STANDS, compare  # noqa: E402
 from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E402
 from kagkit.application.gateway import record_none, record_row  # noqa: E402
+from kagkit.application.keywords_uc import given_when_saved, words_leading_nowhere  # noqa: E402
 from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
 from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.fitting_relations import fitting  # noqa: E402
+from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, normalize_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
@@ -223,8 +225,14 @@ def main(argv: list[str] | None = None) -> int:
         "--instead-of", action="append", type=int, default=[], metavar="SEQ",
         help="With --evidence, for node and edge: the stored piece with this number goes; only one that is changed or gone",
     )
+    parser.add_argument("--keywords", default="", help="With node: keywords of the row, separated by ','")
+    parser.add_argument(
+        "--new-keyword", default="", metavar="JSON",
+        help='With node: {"key", "words", "from", "reason"} of a keyword that is not there yet')
     add_kb_option(parser)
     args = parser.parse_args(argv)
+    if (args.keywords or args.new_keyword) and args.table != "node":
+        parser.error("--keywords and --new-keyword go with node")
     if args.instead_of and (args.table not in ("node", "edge") or not args.places):
         parser.error("--instead-of goes with --evidence, for node and edge")
 
@@ -347,6 +355,20 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"FAIL record {problem}", file=sys.stderr)
             return 1
 
+    also: list[Change] = []
+    if args.keywords or args.new_keyword:
+        try:
+            new = json.loads(args.new_keyword) if args.new_keyword else None
+            if args.new_keyword and not isinstance(new, dict):
+                raise ValueError("--new-keyword must be an object")
+            also, problem = given_when_saved(
+                ctx.codec.read(str(ctx.dump_dir)), row_data, args.keywords, new, limits=Limits())
+        except ValueError as exc:
+            problem = str(exc)
+        if problem:
+            print(f"FAIL record {mask_values(problem)}", file=sys.stderr)
+            return 1
+
     try:
         res = record_row(
             ctx.codec,
@@ -357,6 +379,7 @@ def main(argv: list[str] | None = None) -> int:
             ev_list,
             gap_id=args.gap,
             found=found,
+            also=also,
         )
     except ValueError as exc:  # such as a row that was deleted: the message names restore.py
         print(f"FAIL record {mask_values(str(exc))}", file=sys.stderr)
@@ -365,6 +388,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL record {mask_values(res.error)}{_deleted_ends(ctx, args.table, row_data)}{_pack_for(ctx, args.table, row_data)}{_relations_for(ctx, args.table, row_data)}", file=sys.stderr)
         return 1
     print(f"ok record {args.table} applied={res.applied}")
+    if args.table == "node" and not also:
+        lost = words_leading_nowhere(ctx.codec.read(str(ctx.dump_dir)), normalize_row("node", row_data), Limits())
+        if lost:
+            print(f"note record words of the name that lead to no keyword: {mask_values(', '.join(lost))}")
     if args.table == "node" and row_data.get("type") in decision_types(ctx.pack):
         for name in named_by_mail(attrs_of(normalize_row("node", row_data))):
             print(f"note record {name} looks like an e-mail address; write a role (for example \"product owner\") instead")

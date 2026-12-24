@@ -6,6 +6,7 @@ import json
 from collections.abc import Iterable, Mapping
 
 from kagkit.domain.grouping import drop_memberships, is_calculated
+from kagkit.domain.keyword_links import from_name_alone
 from kagkit.domain.model import Rows, Source
 from kagkit.domain.node_id import NODE_REFERENCES
 from kagkit.domain.pack_schema import Pack
@@ -56,14 +57,16 @@ def drop_misread(rows: Rows, vcs: VersionControl, sources: Iterable[Source], mad
                 continue
             ends = {str(row[c]) for c in columns}
             # A link that extraction itself made between a chunk and the wrong node goes with the node.
-            if table == "chunk_node" and row["origin"] == "extract" and row["confidence"] == "heuristic" and key not in reviewed:
+            # So does a link that the program made from its name.
+            if (table == "chunk_node" and row["origin"] == "extract" and row["confidence"] == "heuristic" and key not in reviewed
+                    or table == "node_concept" and from_name_alone(row, reviewed)):
                 links.append((key, row, ends))
             else:
                 used |= ends
     drop = {k: (t, r) for k, (t, r) in drop.items() if t == "edge" or r["id"] not in used}
     gone = {str(r["id"]) for t, r in drop.values() if t == "node"}
-    lost = {key: ("chunk_node", row) for key, row, ends in links if ends & gone}
-    for name in ("node", "edge", "chunk_node"):
+    lost = {key: row for key, row, ends in links if ends & gone}
+    for name in ("node", "edge", "chunk_node", "node_concept"):
         rows.set_table(name, [r for r in rows.table(name) if row_key_for_row(name, r) not in drop.keys() | lost.keys()])
     rows.set_table("evidence", [e for e in rows.table("evidence") if e["row_key"] not in drop.keys() | lost.keys()])
     drop_memberships(rows, pack, gone)

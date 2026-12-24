@@ -64,7 +64,10 @@ from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
 from kagkit.application.group_uc import is_current, run_grouping  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
+from kagkit.domain.keyword_choice import Limits  # noqa: E402
+from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
+from kagkit.application.keywords_uc import waiting_line  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.application.update_uc import (  # noqa: E402
     corrected_by_hand,
@@ -480,6 +483,8 @@ def run_steps(update: Update) -> int:
     print(f"[check] {how}, {time.monotonic() - started:.1f} s: {what}", flush=True)
     for line in update.left():
         print(line)
+    if line := waiting_line(update.ctx.codec.read(update.dump_dir), Limits()):
+        print(mask_values(line))
     if update.emptied:
         return GIVES_NONE_NOW
     if update.failures:

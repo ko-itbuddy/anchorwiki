@@ -14,6 +14,17 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 Words only help a search to find a row. They are never evidence and never cited.
 
+**Keywords: the first way.** A wiki has few keywords, and many words lead to each. Do this when `anc map` or `anc update` printed a `words:` line, or when nobody named one row.
+
+a. `anc words --kb <dir> --ask` prints the keywords with their words, and the words of names that lead nowhere, each with places.
+b. Give that JSON to `kb-reader`; it returns only `{"choices": [{"word": "...", "choice": "<keyword>|none|nothing|unsure", "sure": true|false}]}`.
+c. Answer `none` and `unsure` yourself, and all of it in a wiki without keywords. Make the keywords in `"new": [{"key": "settlement", "words": ["정산", "settlement"], "from": ["settle"], "reason": ""}]`: `words` in Korean and in the language of the names, `from` the words of names that lead there.
+   - Judge by the places. A word with two meanings in its places is `nothing`, and so is a verb of programming.
+d. Write both lists into one file outside the KB, then `anc words --kb <dir> --answers <file>`. A `refused` or `waits` line says why; do not push a refused one through in another spelling.
+e. `anc build --kb <dir>`, then have the new words reviewed as in step 5. `--decisions` lists them; `--would-link` shows what linking anew would change.
+
+**One row, or two words that mean the same:**
+
 1. Find the row the user meant: `anc query --kb <dir> '<words of the row itself>'`. If no row holds it, words do not help: say that it is not recorded and offer `add-source` or `record`.
 2. Choose the kind:
    - What people call **one row**: everyday words, step 3.

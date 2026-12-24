@@ -1,0 +1,310 @@
+"""Few keywords, many words that lead to them. A chooser says from the meaning which word belongs
+where; this looks the words up, counts, refuses, writes and links."""
+
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from kagkit.application.gateway import apply_gateway_changes
+from kagkit.application.locking import locks_dumps
+from kagkit.domain.alignment import NOTHING, OWN_WORDS, squeeze
+from kagkit.domain.common_words import only_common
+from kagkit.domain.keyword_choice import (
+    Limits, Question, judged, likeness, plain_form, refused_keyword,
+)
+from kagkit.domain.keyword_links import BY_NAME, Names, attach, linkable, name_words, spoken
+from kagkit.domain.model import Change, Rows
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.refuted import refuted_rows
+from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.row_time import times_of
+from kagkit.ports.keyword_choice import KeywordChooser
+from kagkit.ports.protocols import DumpCodec
+
+_HANGUL = re.compile(r"[가-힣]")
+_PLACES = 3
+
+
+@dataclass(frozen=True)
+class Taken:
+    joined: int = 0  # words that now lead to a keyword
+    nothing: int = 0  # words that say nothing about the subject
+    made: tuple[str, ...] = ()  # new keywords
+    refused: tuple[str, ...] = ()  # sentences
+    waits: tuple[tuple[str, str], ...] = ()  # (word, why)
+    links_came: int = 0
+    links_went: int = 0
+    error: str = ""  # nothing was written
+
+
+class _Words:
+    """The words of the names of the rows that can have a keyword, and what leads where."""
+
+    def __init__(self, rows: Rows, limits: Limits) -> None:
+        self.limits = limits
+        refuted = refuted_rows(rows)
+        terms = [t for t in rows.table("term") if not t["concept"].startswith(OWN_WORDS)]
+        self.refused = {(plain_form(t["term"]), t["concept"]) for t in terms if row_key_for_row("term", t) in refuted}
+        self.silent = {
+            plain_form(t["term"]) for t in terms
+            if t["concept"] == NOTHING and row_key_for_row("term", t) not in refuted
+        }
+        self.keywords: dict[str, set[str]] = {
+            c["key"]: {c["key"], str(c["phrase"])} for c in rows.table("concept")
+            if c["key"] != NOTHING and not c["key"].startswith(OWN_WORDS) and row_key_for_row("concept", c) not in refuted
+        }
+        for term in terms:
+            if term["concept"] in self.keywords and row_key_for_row("term", term) not in refuted:
+                self.keywords[term["concept"]].add(term["term"])
+        self.holds: dict[str, set[str]] = defaultdict(set)  # word -> rows
+        self.files: dict[str, set[str]] = defaultdict(set)  # word -> files
+        self.of_keyword: dict[str, set[str]] = defaultdict(set)  # keyword -> files
+        self.nodes: dict[str, tuple[str, Mapping[str, Any]]] = {}
+        names = Names(rows)
+        self.leads: set[str] = set()
+        for file, some in linkable(rows, limits).items():
+            for node in some:
+                self.nodes[node["id"]] = file, node
+                for keyword in names.in_text(" ".join(name_words(node))):
+                    self.of_keyword[keyword].add(file)
+                for word in name_words(node):
+                    if len(word) >= 2 and not word.isdigit():
+                        if word not in self.holds and names.in_text(word):
+                            self.leads.add(word)
+                        self.holds[word].add(node["id"])
+                        self.files[word].add(file)
+
+    def covered(self, word: str) -> set[str]:
+        return self.holds.get(spoken(word), set())
+
+    def open(self) -> list[str]:
+        """Unknown words, those in the most files first."""
+        small = len(self.nodes) < self.limits.small_wiki
+        rows, files = (2, 1) if small else (self.limits.least_rows, self.limits.least_files)
+        return sorted(
+            (w for w in self.holds
+             if len(self.holds[w]) >= rows and len(self.files[w]) >= files
+             and w not in self.leads and plain_form(w) not in self.silent and not only_common(w)),
+            key=lambda w: (-len(self.files[w]), -len(self.holds[w]), w),
+        )
+
+    def question(self, word: str, most_options: int) -> Question:
+        places: dict[str, str] = {}
+        for node_id in sorted(self.holds[word]):
+            file, node = self.nodes[node_id]
+            places.setdefault(file, f"{node['label']} ({file})" if file != node_id else str(node["label"]))
+        options = sorted(self.keywords, key=lambda k: (
+            -len(self.files[word] & self.of_keyword.get(k, set())),
+            -max(likeness(word, name) for name in self.keywords[k]), k,
+        ))[:most_options]
+        return Question(word, len(self.holds[word]), tuple(places[f] for f in sorted(places)[:_PLACES]), tuple(sorted(options)))
+
+
+def open_questions(rows: Rows, limits: Limits, most_options: int = 60) -> list[Question]:
+    words = _Words(rows, limits)
+    return [words.question(word, most_options) for word in words.open()]
+
+
+def keywords_of(rows: Rows, limits: Limits) -> dict[str, list[str]]:
+    """Keyword -> the words that lead to it."""
+    return {key: sorted(said) for key, said in sorted(_Words(rows, limits).keywords.items())}
+
+
+def waiting_line(rows: Rows, limits: Limits, shown: int = 5) -> str:
+    """What map.py and update.py end with; empty below `tell_from` waiting words."""
+    words = _Words(rows, limits)
+    waiting = words.open()
+    if len(waiting) < limits.tell_from:
+        return ""
+    some = ", ".join(f"{w} ({len(words.holds[w])} rows)" for w in waiting[:shown])
+    more = ", ..." if len(waiting) > shown else ""
+    return f"words: {len(waiting)} words stand in many names and lead to no keyword: {some}{more} -> skill build-terms"
+
+
+def _term(word: str, concept: str, evidence: str) -> Change:
+    return Change("upsert", "term", {
+        "term": word, "concept": concept, "origin": "agent", "evidence": evidence, "confidence": "heuristic"})
+
+
+def _concept(key: str, phrase: str) -> Change:
+    return Change("upsert", "concept", {"key": key, "phrase": phrase, "confidence": "heuristic"})
+
+
+@locks_dumps
+def take_in(
+    codec: DumpCodec,
+    dump_dir: str,
+    pack: Pack,
+    chooser: KeywordChooser,
+    new: Sequence[Mapping[str, Any]] = (),
+    *,
+    limits: Limits,
+) -> Taken:
+    """Ask the chooser about the open words of now, make the new keywords, and write it all at once.
+    An answer or a keyword that cannot be taken is refused by itself."""
+    rows = codec.read(dump_dir)
+    words = _Words(rows, limits)
+    asked = {w: words.question(w, chooser.most_options) for w in words.open()[:chooser.most_questions]}
+    try:
+        answers = list(chooser.choose(list(asked.values())))
+    except Exception as exc:  # noqa: BLE001 - whoever answers may fail; the words wait
+        return Taken(error=f"{chooser.name} gave no answer: {type(exc).__name__}")
+    changes: list[Change] = []
+    refused: list[str] = []
+    made: list[str] = []
+    taken: set[str] = set()  # words that a new keyword took
+    latin = sum(not _HANGUL.search(w) for w in words.holds) * 2 >= len(words.holds)
+    for place, entry in enumerate(new):
+        said = [w for field in ("words", "from") if isinstance(entry.get(field, []), list)
+                for w in entry.get(field, []) if isinstance(w, str)]
+        if len(made) >= limits.new_per_run:
+            refused.append(f"{len(new) - place} new keyword(s) wait for the next run: at most {limits.new_per_run} in one")
+            break
+        covered = {w: len(words.covered(w)) for w in dict.fromkeys(map(spoken, said)) if words.covered(w)}
+        why = refused_keyword(
+            entry, words.keywords, covered, rows=len(words.nodes), keywords=len(words.keywords),
+            latin_names=latin, limits=limits)
+        if why:
+            refused.append(f"new keyword {entry.get('key')!r}: {why}")
+            continue
+        key = entry["key"]
+        made.append(key)
+        phrase = entry["words"][0]
+        words.keywords[key] = {key, phrase, *said}
+        changes.append(_concept(key, phrase))
+        changes += [_term(w, key, f"made by {chooser.name}") for w in dict.fromkeys(w.lower() for w in said)]
+        taken.update(map(spoken, said))
+
+    joined, silent, waits, seen = 0, 0, [], set()
+    for answer in answers:
+        word = answer.word
+        if word not in asked or word in seen:
+            refused.append(f"{word!r}: {'answered twice' if word in seen else 'was not asked'}")
+            continue
+        seen.add(word)
+        options = tuple(asked[word].options) + tuple(made)
+        verdict = judged(Question(word, asked[word].rows, asked[word].places, options), answer, limits)
+        if word in taken:
+            if verdict.kind != "waits":
+                refused.append(f"{word!r}: a new keyword has this word already")
+            continue
+        if verdict.kind != "waits" and (plain_form(word), verdict.keyword) in words.refused:
+            waits.append((word, f"a review refuted this word for {verdict.keyword!r}"))
+        elif verdict.kind == "waits":
+            waits.append((word, verdict.reason))
+        elif verdict.kind == "nothing":
+            silent += 1
+            changes.append(_term(word, NOTHING, f"chosen by {chooser.name}: {asked[word].rows} rows"))
+        else:
+            now = set().union(words.covered(word), *(words.covered(w) for w in words.keywords[verdict.keyword]))
+            if len(now) > limits.widest(len(words.nodes)):
+                waits.append((word, f"{verdict.keyword!r} would cover {len(now)} rows of {len(words.nodes)}"))
+                continue
+            joined += 1
+            words.keywords[verdict.keyword].add(word)
+            changes.append(_term(word, verdict.keyword, f"chosen by {chooser.name}: {asked[word].rows} rows"))
+    done = Taken(refused=tuple(refused), waits=tuple(waits))
+    if not changes:
+        return done
+    if silent and rows.get("concept", (NOTHING,)) is None:
+        changes.append(_concept(NOTHING, "says nothing about the subject"))
+    updated, result = apply_gateway_changes(rows, changes, pack)
+    if not result.ok:
+        return Taken(error=result.error)
+    linked = attach(rows, updated, [("term", ())], limits=limits)  # a word changed: every file is linked anew
+    if no := codec.write(dump_dir, linked, whole=True):
+        return Taken(error="; ".join(r.format() for r in no))
+    came, went = link_difference(rows, linked)
+    return Taken(joined, silent, tuple(made), done.refused, done.waits, len(came), len(went))
+
+
+def _links(rows: Rows) -> set[tuple[str, str, str]]:
+    return {(l["node_id"], l["concept"], str(l["evidence"]).removeprefix(BY_NAME)) for l in rows.table("node_concept")}
+
+
+def link_difference(before: Rows, after: Rows) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]]]:
+    """(row, keyword, word) of the links that came and of those that went."""
+    old, new = _links(before), _links(after)
+    return sorted(new - old), sorted(old - new)
+
+
+def would_link(rows: Rows, limits: Limits) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]]]:
+    """What linking all rows anew would change; nothing is written."""
+    return link_difference(rows, attach(rows, rows, [("concept", ())], limits=limits))
+
+
+def decisions(codec: DumpCodec, dump_dir: str, last: int = 20) -> list[dict[str, str]]:
+    """The latest words that a chooser gave a place, from the rows of the words and their dates."""
+    state = codec.load(dump_dir)
+    chosen = {
+        row_key_for_row("term", t): t for t in state.rows.table("term")
+        if str(t["evidence"]).startswith(("chosen by ", "made by "))
+    }
+    times = times_of(state.rows, state.times, set(chosen))
+    refuted = refuted_rows(state.rows)
+    found = [
+        {
+            "word": t["term"], "keyword": t["concept"],
+            "by": str(t["evidence"]).partition(" by ")[2].partition(":")[0],
+            "when": str((times.get(key) or {}).get("created_at") or ""),
+            "verdict": "refuted" if key in refuted else "passed" if t["confidence"] == "confirmed" else "not reviewed",
+        }
+        for key, t in chosen.items()
+    ]
+    return sorted(found, key=lambda d: (d["when"], d["keyword"], d["word"]), reverse=True)[:max(last, 0)]
+
+
+GIVEN = "agent: given when saved"  # the evidence of a link that was said together with its row
+
+
+def given_when_saved(
+    rows: Rows, node: Mapping[str, Any], keywords: str, new: Mapping[str, Any] | None, *, limits: Limits
+) -> tuple[list[Change], str]:
+    """The changes that go into the same write as a row: its links to `keywords` (separated by ','),
+    and to a new keyword. (changes, why nothing may be written)."""
+    words = _Words(rows, limits)
+    called = {plain_form(word): key for key, said in words.keywords.items() for word in said}
+    called |= {plain_form(key): key for key in words.keywords}
+    changes: list[Change] = []
+    wanted: list[str] = []
+    for given in filter(None, (part.strip() for part in keywords.split(","))):
+        if key := called.get(plain_form(given)):
+            wanted.append(key)
+            continue
+        near = sorted(words.keywords, key=lambda k: (-max(likeness(given, w) for w in words.keywords[k]), k))[:3]
+        return [], f"unknown keyword {given!r}" + (f"; the nearest: {', '.join(near)}" if near else "; there is none yet")
+    if new is not None:
+        if not str(new.get("reason") or "").strip():
+            return [], "a keyword made with a row needs a reason"
+        said = [w for field in ("words", "from") if isinstance(new.get(field, []), list)
+                for w in new.get(field, []) if isinstance(w, str)]
+        covered = {w: len(words.covered(w)) for w in map(spoken, said) if words.covered(w)}
+        latin = sum(not _HANGUL.search(w) for w in words.holds) * 2 >= len(words.holds)
+        if why := refused_keyword(
+            new, words.keywords, covered, rows=len(words.nodes), keywords=len(words.keywords),
+            latin_names=latin, limits=limits):
+            return [], f"new keyword {new.get('key')!r}: {why}"
+        changes.append(_concept(new["key"], new["words"][0]))
+        changes += [_term(w, new["key"], "made by session") for w in dict.fromkeys(w.lower() for w in said)]
+        wanted.append(new["key"])
+    changes += [
+        Change("upsert", "node_concept", {"node_id": node["id"], "concept": key, "evidence": GIVEN, "confidence": "heuristic"})
+        for key in dict.fromkeys(wanted) if rows.get("node_concept", (node["id"], key)) is None
+    ]
+    return changes, ""
+
+
+def words_leading_nowhere(rows: Rows, node: Mapping[str, Any], limits: Limits, most: int = 5) -> list[str]:
+    """The words of the name of this row that lead to no keyword and were not found to say nothing."""
+    if node.get("type") not in limits.node_types:
+        return []
+    words, names = _Words(rows, limits), Names(rows)
+    return [
+        w for w in dict.fromkeys(name_words(node))
+        if len(w) >= 2 and not w.isdigit() and not only_common(w)
+        and not names.in_text(w) and plain_form(w) not in words.silent
+    ][:most]

@@ -17,6 +17,7 @@ In a command, put every id and every name in single quotes. One that itself hold
    - `refused <source>:<file>:<line>`: that content was left out of the KB. Do not edit the source to get it through.
    - `superseded: ...`
    - `its file is gone or moved: ...` (ids follow the path): rerun `uv run scripts/migrate.py --ids --kb <dir> --resolve-path '<source>:<old>=<new>'`, then with `--apply`. If it stops because of old-form ids (a KB from 0.1.0), run `uv run scripts/migrate.py --ids --kb <dir>`, show the user the `held`, `lowered` and `deleted` lines, then add `--apply`. Never pick a `--resolve` target without evidence.
+   - A `words:` line: do one run of the keyword way of `build-terms` without asking, once in a conversation, and tell the user in one sentence what was added.
 4. The last line counts what is left: gaps a model may fill go to the `map` skill, when the user wants that.
 5. When a command says that the knowledge base has an older format and names `migrate.py --format`, pass that on once and ask; do not start it yourself. After the yes: all dumps committed first, then `uv run scripts/migrate.py --format --kb <dir>`, pass on its last line, commit `kb.toml` and `dumps/`. Say before it that everybody who shares the knowledge base needs this version afterwards. A knowledge base from before 0.2.0 is moved with AnchorWiki 0.5.0 first.
 6. Links to other knowledge bases ("이어 둔 거 그쪽에서 바뀌었어?"): `uv run scripts/link.py list --kb <dir>`; exit 1 and a failed `C20_links` mean that one was changed or is gone.
