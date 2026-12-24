@@ -515,6 +515,26 @@ class TestCheckCommand(Case):
         self.assertRegex(out, r"lost without a word: text \d+")
         self.assertNotIn("SELECT", out)
 
+    def test_a_name_that_somebody_gave_to_a_kind_is_only_counted(self) -> None:
+        page = {"title": "가", "version": {"number": 1}, "body": {"storage": {"value": macro("acme-internal-x", "") + macro("children", "")}}}
+        wiki = ConfluenceConnector(base_url=WIKI, token="t", http_get_json=lambda url, headers: page)
+        code, out = self.check(wiki, f"{WIKI}/spaces/SHOP/pages/7")
+        self.assertEqual(code, 0, out)
+        self.assertIn("매크로 2개(children 1, 직접 만든 종류 1)", out)
+        self.assertNotIn("acme", out)
+        self.assertIn("acme-internal-x", wiki.left_out[0])
+
+        ticket = node("doc", node("acmeBlock", para("글"), title="제목"))
+        jira = JiraConnector(base_url=SITE, token="t", http_get_json=lambda url, headers: {"fields": {"summary": "s", "updated": "u", "description": ticket}})
+        code, out = self.check(jira, TestJira.ADDRESS)
+        self.assertEqual(code, 0, out)
+        self.assertIn("모르는 모양 1개의 꾸밈(직접 만든 종류 1)", out)
+        with mock.patch("kagkit.adapters.connectors.jira.jira_adf_to_markdown", return_value="글"):
+            code, lost = self.check(jira, TestJira.ADDRESS)
+        self.assertEqual(code, 1)
+        self.assertIn("lost without a word: kinds of its own 1", lost)
+        self.assertNotIn("acme", out + lost)
+
     def test_no_error_shows_an_address(self) -> None:
         def fault(url: str, headers: dict) -> dict:
             raise ValueError(f"cannot read {url}")
