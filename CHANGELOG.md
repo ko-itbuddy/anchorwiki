@@ -33,6 +33,7 @@
 - **임시 폴더에 남던 사본:** 답을 만들다가 강제로 끝나도, 다음 질문이나 `update.py`가 남은 사본을 지웁니다([#56](https://github.com/ko-itbuddy/anchorwiki/issues/56)).
 - **시험용 지식 베이스:** 내 설정을 건드리지 않고 시험하는 방법을 문서에 적었습니다([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
 - **테이블을 바꾸는 코드:** `WITH` 안에서 지우거나 바꾸는 테이블, `MERGE`가 바꾸는 테이블, `SELECT … INTO`가 만드는 테이블, `@Modifying`이 붙은 메서드가 「쓰는 곳」으로 나옵니다. 읽는지 쓰는지 코드에 없는 곳은 「누가 써?」와 「누가 읽어?」 두 답에 모두 「더 있을 수 있는 곳」으로 나옵니다. 그런 곳에 이미 채운 답은 새 질문과 맞으면 그대로 남습니다([#166](https://github.com/ko-itbuddy/anchorwiki/issues/166)).
+- **두 사람이 적은 것 합치기:** 각자 브랜치에서 적은 것을 합치며 양쪽 줄을 모두 남기면 `UNIQUE constraint failed` 오류로 멈출 때가 있었습니다. 이제 똑같은 줄은 하나로 읽고, 다르게 적은 것은 어느 줄인지 알려 줍니다([#201](https://github.com/ko-itbuddy/anchorwiki/issues/201)).
 
 ### 0.4.3 in English
 
@@ -65,6 +66,7 @@
 - **Copies left in the temporary folder:** when a command is killed while it makes an answer, the next question or `update.py` removes the copy it left ([#56](https://github.com/ko-itbuddy/anchorwiki/issues/56)).
 - **Trial knowledge bases:** the reference tells how to try things without touching your own settings ([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
 - **Code that changes a table:** a table changed inside `WITH`, the target of a `MERGE`, the table that `SELECT … INTO` makes and a method with `@Modifying` are now shown as writes. A place where the code does not say whether it reads or writes is named as possibly missing in both answers, who writes and who reads. What was filled in at such a place stays when it fits the new question ([#166](https://github.com/ko-itbuddy/anchorwiki/issues/166)).
+- **Joining what two people wrote:** a merge that kept the lines of both sides could stop with `UNIQUE constraint failed`. Equal lines are now read as one, and where the two sides differ you are told which lines ([#201](https://github.com/ko-itbuddy/anchorwiki/issues/201)).
 
 ## 0.4.2
 
