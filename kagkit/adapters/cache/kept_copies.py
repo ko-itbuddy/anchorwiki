@@ -9,10 +9,11 @@ import tempfile
 from pathlib import Path
 
 from kagkit.adapters.cache.kept_facts import KeptFacts
+from kagkit.adapters.cache.passing_folder import remove_left
 from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
 from kagkit.adapters.cache.view_cache import FolderViewCache
 
-ANSWERS, EXCERPTS = "the kept answers", "the kept excerpts"
+ANSWERS, EXCERPTS, PASSING = "the kept answers", "the kept excerpts", "a temporary folder"
 
 
 class KeptCopies:
@@ -46,6 +47,8 @@ class KeptCopies:
                 done.append(EXCERPTS)
         except (OSError, sqlite3.Error):
             left.append(EXCERPTS)
+        if not remove_left():
+            left.append(PASSING)
         if not left:
             self._remember(state)
         return done, left

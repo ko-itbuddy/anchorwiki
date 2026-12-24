@@ -851,12 +851,10 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
         lines.extend(["", "날짜는 인용한 줄을 이 저장소에서 마지막으로 바꾼 커밋의 날짜입니다. 다른 곳에서 복사해 온 내용은 더 오래됐을 수 있습니다."])
 
     lines.extend(["", "## 5. 미확인 · 주의사항 (Unverified / Drift Notes)"])
-    if packet.warnings:
-        for w in packet.warnings:
-            lines.append(f"- {starts_line(w)}")
-    elif not has_any:
+    lines += [f"- {starts_line(w)}" for w in packet.warnings]
+    if not has_any and not packet.warnings:
         lines.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
-    else:
+    if has_any:
         relations = [*packet.edges, *items_in(packet.relations)]
         grades = {f.confidence for f in packet.facts} | {e.get("confidence", "heuristic") for e in relations}
         if TOOL_CHECKED in grades:
@@ -879,7 +877,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             lines.append(
                 f"- `[heuristic:{packet.unverified_badge}]` 행은 아직 `kb-reviewer`의 독립 검토·승격 전이므로 확정 근거로 단정하지 마세요."
             )
-        elif TOOL_CHECKED not in grades and not bare:
+        elif TOOL_CHECKED not in grades and not bare and not packet.warnings:
             lines.append("- 조회된 모든 근거 행이 `confirmed` 상태이며 최신 커밋/버전 해시와 연결되어 있습니다.")
     if packet.leads:
         total = len(packet.leads) + packet.leads_left_out

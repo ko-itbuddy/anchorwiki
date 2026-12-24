@@ -23,6 +23,15 @@
 - **더 있을 수 있는 관계:** "이 테이블에 누가 써?"에 답할 때, 테이블 이름을 실행 중에 정하는 코드나 읽지 못하는 언어의 파일이 있으면 개수 아래에 그 수와 위치를 적습니다([#119](https://github.com/ko-itbuddy/anchorwiki/issues/119)).
 - **토큰 안내:** 토큰이 거절되면 처음 거절된 이유를 보여 줍니다. 토큰을 안전하게 넣는 방법은 [작성 규격](docs/conventions.md)에 있습니다([#150](https://github.com/ko-itbuddy/anchorwiki/issues/150)).
 - **여러 세션이 함께 쓸 때:** 같은 지식 베이스에 동시에 적으면 가끔 하나가 `No such file or directory`로 실패했습니다. 이제 실패하지 않습니다. 읽기만 하는 명령끼리는 서로 기다리지 않습니다([#142](https://github.com/ko-itbuddy/anchorwiki/issues/142)).
+- **틀렸다고 판정한 주소:** 화면과 API, 코드와 테이블을 이은 주소를 틀렸다고 판정하면, 그 주소로 이은 연결이 `answer.py`, `query.py`, `ddl.py`, `map.py --status`에서 바로 빠집니다. 전에는 지도를 다시 그릴 때까지 확인된 연결로 남았습니다. 어느 주소로 이었는지 알 수 없는 연결은 확인되지 않은 것으로 보여 줍니다([#116](https://github.com/ko-itbuddy/anchorwiki/issues/116)).
+- **AI만 확인한 주소의 표시:** `ddl.py --touched-by`도 AI만 확인한 주소로 이은 연결에 `answer.py`와 같은 표시를 붙입니다. `--json`에는 `rests_on`이 들어갑니다([#117](https://github.com/ko-itbuddy/anchorwiki/issues/117)).
+- **묶음의 제목:** 제목이 된 함수의 원본이 바뀌었거나 없어졌으면 제목 뒤에 그렇게 적습니다. JSON에는 `title_status`가 들어갑니다([#73](https://github.com/ko-itbuddy/anchorwiki/issues/73)).
+- **이름이 같은 함수의 수:** 시그니처가 여럿이고 몸체가 하나인 TypeScript 메서드를 하나로 셉니다. 저장소에서 커밋을 읽을 수 없으면 확인하지 못한 파일의 수를 답에 적습니다([#54](https://github.com/ko-itbuddy/anchorwiki/issues/54)).
+- **등급 설명:** 답에 주의할 점이 하나라도 있으면 「사람이 확인한 것은 아닙니다」 같은 등급 설명이 빠졌습니다. 이제 함께 나옵니다.
+- **아주 긴 줄이 있는 Vue 파일:** 템플릿의 속성 하나가 수만 자이면 `map.py`가 몇 초에서 몇 분까지 멈춘 듯 보였습니다. 이제 바로 읽습니다.
+- **git 서버에 묻는 횟수:** 한 컴퓨터의 모든 세션을 합해 동시에 6곳까지만 묻습니다. 수는 환경 변수 `KAG_GIT_AT_ONCE`로 바꿉니다. 같은 저장소를 함께 묻는 세션들은 결과를 같이 쓰고, 서버가 거절하면 정해진 시간 동안 다시 묻지 않습니다([#19](https://github.com/ko-itbuddy/anchorwiki/issues/19)).
+- **임시 폴더에 남던 사본:** 답을 만들다가 강제로 끝나도, 다음 질문이나 `update.py`가 남은 사본을 지웁니다([#56](https://github.com/ko-itbuddy/anchorwiki/issues/56)).
+- **시험용 지식 베이스:** 내 설정을 건드리지 않고 시험하는 방법을 문서에 적었습니다([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
 
 ### 0.4.3 in English
 
@@ -45,6 +54,15 @@
 - **Relations that may be missing:** the answer to "who writes this table?" names below the count the places where the table is only known at run time, and the files in a language that is not read ([#119](https://github.com/ko-itbuddy/anchorwiki/issues/119)).
 - **Token advice:** when a token is refused, the first reason is shown. [The conventions page](docs/conventions.md) tells how to enter a token safely ([#150](https://github.com/ko-itbuddy/anchorwiki/issues/150)).
 - **Several sessions at once:** when sessions wrote to one knowledge base at the same time, one of them sometimes failed with `No such file or directory`. It no longer does. Commands that only read do not wait for each other ([#142](https://github.com/ko-itbuddy/anchorwiki/issues/142)).
+- **An address that was judged wrong:** when the address that joins a screen to an API, or code to a table, is refuted, every relation made by it leaves `answer.py`, `query.py`, `ddl.py` and `map.py --status` at once. Before, it stayed as a checked relation until the map was drawn again. A relation of which nobody can tell which address made it is shown as not confirmed ([#116](https://github.com/ko-itbuddy/anchorwiki/issues/116)).
+- **The mark for an address that only a model reviewed:** `ddl.py --touched-by` marks such relations as `answer.py` does; `--json` has `rests_on` ([#117](https://github.com/ko-itbuddy/anchorwiki/issues/117)).
+- **The title of a group:** when the original of the function in the title has changed or is gone, the title says so; the JSON has `title_status` ([#73](https://github.com/ko-itbuddy/anchorwiki/issues/73)).
+- **The number of functions of one name:** a TypeScript method with several signatures and one body counts as one. When a commit cannot be read from the repository, the answer says how many files nobody could look into ([#54](https://github.com/ko-itbuddy/anchorwiki/issues/54)).
+- **What the grades mean:** when an answer had any warning, the sentences on the grades, such as "not confirmed by a person", were left out. Now both are there.
+- **A Vue file with a very long line:** when one attribute of a template had tens of thousands of characters, `map.py` seemed to hang for seconds or minutes. Now it is read at once.
+- **Questions to git servers:** all sessions of a computer together ask at most 6 servers at a time; the environment variable `KAG_GIT_AT_ONCE` changes the number. Sessions that ask for the same repository together share the result, and a server that refuses is not asked again for a set time ([#19](https://github.com/ko-itbuddy/anchorwiki/issues/19)).
+- **Copies left in the temporary folder:** when a command is killed while it makes an answer, the next question or `update.py` removes the copy it left ([#56](https://github.com/ko-itbuddy/anchorwiki/issues/56)).
+- **Trial knowledge bases:** the reference tells how to try things without touching your own settings ([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
 
 ## 0.4.2
 

@@ -214,7 +214,7 @@ class TestByTheCommands(unittest.TestCase):
         nothing = dict(links=[], uncalled=[], scanned={}, unread=[], health=[], servers=[])
         said = map_cli.as_text(SimpleNamespace(gaps=[place], **nothing), {})
         self.assertEqual((len(said.splitlines()), said.count("(confirmed:person]"), "[confirmed" in said), (6, 4, False), said)
-        step = SimpleNamespace(src=f"fn.a{end}", rel="reads", dst=f"table.b{end}", confidence="tool-checked", at=f"a.py:1{end}", current=True, named_at=f"b.py:2{end}", default_name_of=f"B{end}")
+        step = SimpleNamespace(src=f"fn.a{end}", rel="reads", dst=f"table.b{end}", confidence="tool-checked", at=f"a.py:1{end}", current=True, named_at=f"b.py:2{end}", default_name_of=f"B{end}", rests_on=())
         touch = SimpleNamespace(rel="reads", table=f"table.b{end}", steps=[step])
         gap = SimpleNamespace(reason="r", what=f"w{end}", at=f"c{end}", id="gap.x")
         said = ddl._as_path_text(SimpleNamespace(touches=[touch], gaps=[gap]))

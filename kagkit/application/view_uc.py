@@ -34,7 +34,7 @@ from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftSt
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.redaction import mask_tree
-from kagkit.domain.refuted import refuted_rows, without
+from kagkit.domain.refuted import refuted_rows, with_doubts, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
 from kagkit.domain.record_date import RecordDate, RowTimes, filter_times, node_times
@@ -380,7 +380,7 @@ def build_view(
     refuted = refuted_rows(stored) | refuted_rows(rows)
     everything, themselves = rows, refuted_directly(stored) | refuted_directly(rows)
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
-    rows = without_calculated(without(rows, refuted - shown), pack)  # a group is no fact: no answer is made of one
+    rows = without_calculated(without(with_doubts(rows, refuted), refuted - shown), pack)  # a group is no fact: no answer is made of one
     cut: dict[str, str] = {}
     adapter_of = {str(s["name"]): _adapter_name(pack, str(s["kind"])) for s in own_sources(rows.table("source"))}
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
@@ -678,7 +678,7 @@ def query_view(
             lines.extend(render_stale(unchecked))
         outcome.rendered_text = "\n".join(lines)
     answer = [str(n["id"]) for v in outcome.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
-    outdated = {item.removeprefix("node:") for item in view.stale if item.startswith("node:")}
+    outdated = {item.removeprefix("node:"): found[0]["status"] for item, found in view.stale.items() if item.startswith("node:")}
     groups = beside(view.groups, grouper, answer, outdated, include_stale) if outcome.ok else Beside()
     if lines := lines_beside(groups, korean=False):
         outcome.rendered_text += "".join(f"\n{' '.join(line.splitlines())}" for line in ["[groups] calculated groups, not evidence", *(f"  - {x}" for x in lines)])

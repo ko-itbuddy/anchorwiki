@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import tempfile
 import unicodedata
 from dataclasses import replace
 from pathlib import Path
@@ -18,6 +17,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("answer")  # before an import that such a Python cannot do
 
+from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.program import program_line  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
@@ -173,8 +173,8 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     raw_mode = str(cfg["sync"]["mode"]) if args.sync is None else ("auto_before_io" if args.sync == "auto" else args.sync)
     if ctx.snapshotted:
         raw_mode = "always"
-    with tempfile.TemporaryDirectory(prefix="kag-view-") as view_dir:
-        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, Path(view_dir))
+    with passing_folder("kag-view-") as view_dir:
+        stores, view_cache = make_view(ctx.cfg, ctx.kb_dir, view_dir)
         if listing or args.in_parts:
             what = dict(kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
             _, errors = refresh_stamp(ctx.fs, ctx.codec, ctx.clock, make_vcs_by_kind(), **what, mode=raw_mode, ttl_seconds=int(cfg["sync"]["ttl_seconds"]))
