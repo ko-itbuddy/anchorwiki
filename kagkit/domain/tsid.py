@@ -37,7 +37,7 @@ FIRST = made(datetime(2026, 12, 1, tzinfo=timezone.utc), 0)
 
 
 def from_key(table: str, key: Sequence[str | int], turn: int = 0) -> int:
-    """The first id of a row that a program draws, or that was stored before rows had one: the same on every computer and branch.
+    """The first id of a row that its table and key name: the same on every computer and branch.
 
     `turn` counts on when another row has this id: one that had the key before and was renamed keeps it for life, and in rare
     cases two keys meet (1 in 3,000 million among 25,000 rows)."""

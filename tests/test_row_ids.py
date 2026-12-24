@@ -118,6 +118,12 @@ class FromKeyTest(unittest.TestCase):
         self.assertNotEqual(given[0], kept)
         self.assertEqual(given[0], given[1])  # and two branches agree on it too
 
+    def test_a_branch_that_does_not_know_the_renamed_row_gives_its_id_again(self) -> None:
+        """So whoever joins two branches has to look for one id with two names."""
+        renamed = RowIds(FixedClock(NOW)).from_key("node", ["fn.old"])
+        self.assertEqual(RowIds(FixedClock(NOW)).from_key("node", ["fn.old"]), renamed)
+        self.assertNotEqual(RowIds(FixedClock(NOW), taken={renamed}).from_key("node", ["fn.old"]), renamed)
+
     def test_the_same_key_twice_in_one_run(self) -> None:
         ids = RowIds(FixedClock(NOW))
         self.assertNotEqual(ids.from_key("node", ("a",)), ids.from_key("node", ("a",)))
