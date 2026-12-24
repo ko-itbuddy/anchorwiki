@@ -140,17 +140,18 @@ def _plan(old: Path, to: str) -> Plan:
 
 def _old_path_named(plan: Plan) -> list[str]:
     """The places on this computer that name the old folder. This command changes none of them."""
-    new, said = quoted(str(plan.new)), []
+    said = []
     for kb in read_list():
         if Path(kb.path).resolve() == plan.old:
-            trust = " --trust (only when you trust the new folder; that is yours to say)" if kb.trust else ""
-            said.append(f"your list of knowledge bases ({kb.name}): left as it is. To point it at the new folder: uv run scripts/peers.py add {new}{trust}")
+            said.append(f"your list of knowledge bases ({kb.name}): left as it is. To point it at the new folder: uv run scripts/peers.py add {quoted(str(plan.new))}")
+            if kb.trust:
+                said.append("  the old folder is trusted there; whether the new one is as well is yours to say, with --trust")
     for folder, name in read_defaults().here.items():
         if Path(folder).resolve().is_relative_to(plan.old):
-            said.append(f"the knowledge base chosen for {folder} ({name}): left as it is. To choose it in another folder: uv run scripts/default.py {name} --here")
+            said.append(f"the knowledge base chosen for {folder} ({name}): left as it is. To choose it in another folder: uv run scripts/default.py {quoted(name)} --here")
     accepted = trust_file()
     if accepted.is_file() and str(plan.old) in accepted.read_text(encoding="utf-8", errors="replace"):
-        said.append(f"your list of accepted folders: left as it is. If a command asks, run it yourself in a terminal: uv run scripts/trust.py --kb {new}")
+        said.append(f"your list of accepted folders: left as it is. If a command asks, run it yourself in a terminal: uv run scripts/trust.py --kb {quoted(str(plan.new))}")
     return said
 
 

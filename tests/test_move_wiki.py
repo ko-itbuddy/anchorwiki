@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.peers import list_file, write_list
+from kagkit.adapters.peers import list_file, read_identity, write_list
 from kagkit.domain.peers import ListedKB
 from kagkit.domain.publicity import Seen
 from scripts import add_source, delete, init, move_wiki, record, review
@@ -84,7 +84,7 @@ class Moving(unittest.TestCase):
 
     def test_the_copy_says_the_same_and_the_old_one_stays(self) -> None:
         self.fill()
-        write_list([ListedKB("shop", str(self.old), "0" * 32)])
+        write_list([ListedKB("shop", str(self.old), read_identity(self.old).id)])
         self.addCleanup(list_file().unlink)
         before, listed, new = files(self.old), list_file().read_bytes(), self.project / "docs" / "kb"
         code, out = self.move(new, "--apply")
