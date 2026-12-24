@@ -7,8 +7,10 @@ import contextlib
 import io
 import os
 import re
+import shutil
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -25,9 +27,10 @@ from kagkit.application import move_format_uc, move_texts_uc  # noqa: E402
 from kagkit.application.move_texts_uc import HISTORY  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER  # noqa: E402
 from kagkit.domain.not_seen import OTHER_TEXT  # noqa: E402
-from scripts import _move_texts, migrate  # noqa: E402
+from kagkit.domain.pack_schema import EvidenceKindSpec  # noqa: E402
+from scripts import _move_texts, _wiring, migrate  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
-from tests.test_texts_come_back import TextsComeBackCase  # noqa: E402
+from tests.test_texts_come_back import RULES, TextsComeBackCase  # noqa: E402
 
 SETTINGS = 'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "{}"\ncache = "sqlite-cache"\n'
 OTHER = "# Fees\n\nA fee is due on Monday.\n"
@@ -122,6 +125,35 @@ class MoveTest(_Wiki):
         code, out, err = self.move()
         self.assertEqual((code, err), (0, ""), out)
         self.is_moved()
+
+
+class SavedCopiesMoveTest(_Wiki):
+    """Passages of a paper and of a saved web page are read again, so nobody has to name their sources."""
+
+    def move_of(self, kind: str) -> None:
+        self.known = self.read_first(kind)
+        SqlDumpCodec("sqldump-4").write(str(self.dumps), self.known)
+        if kind == "web":  # the saved pages lie in the wiki
+            shutil.rmtree(self.wiki / "snapshots", ignore_errors=True)
+            shutil.copytree(self.repo / "web", self.wiki / "snapshots")
+        opened = _wiring.open_packs
+
+        def with_rules(*args: Any) -> Any:
+            pack = opened(*args)
+            return replace(pack, chunkers=RULES, evidence_kinds={**pack.evidence_kinds, kind: EvidenceKindSpec(kind, kind)})
+
+        with mock.patch.object(_wiring, "open_packs", with_rules):
+            code, out, err = self.move()
+            self.assertEqual((code, err), (0, ""), out)
+            self.assertEqual(self.held(), self.texts_of())
+        self.assertIn(f"\ntexts: {len(self.texts_of())} passage(s) read again from their originals, each equal to the old one\n", out)
+        self.assertNotIn(b'"text"', self.files()["chunk.sql"])
+
+    def test_the_move_of_a_paper_does_not_stop(self) -> None:
+        self.move_of("paper")
+
+    def test_the_move_of_a_saved_web_page_does_not_stop(self) -> None:
+        self.move_of("web")
 
 
 class MoveOf3Test(_Wiki):
