@@ -315,7 +315,7 @@ class _Reader:
                 return None
             return self._literal(values[0], depth + 1)
         if node.type == "member_expression":
-            held = self._member(at)
+            held = self._member(at, depth + 1)
             return self._literal(held[1], depth + 1) if held is not None and held[0] == "value" else None
         if node.type == "call_expression" and text(child(node, "function")) == "Object.freeze" and _arguments(node):
             return self._literal(at.at(_arguments(node)[0]), depth + 1)
@@ -358,10 +358,10 @@ class _Reader:
             node = node.parent
         return None
 
-    def _member(self, at: Ref) -> tuple[str, Ref] | None:
+    def _member(self, at: Ref, depth: int = 0) -> tuple[str, Ref] | None:
         """What `a.name` is: ("value" | "type", node)."""
         holder, name = child(at.node, "object"), child(at.node, "property")
-        if name is None or holder is None:
+        if name is None or holder is None or depth > 8:
             return None
         if holder.type == "identifier":
             symbol = self.project.lookup(text(holder), at)
@@ -372,7 +372,7 @@ class _Reader:
         if holder.type == "this":
             held = self.project.member(at)
             return held if held is not None and held[0] in ("value", "type") else None
-        literal = self._literal(at.at(holder))
+        literal = self._literal(at.at(holder), depth + 1)
         entry = self.project.entries(literal)[0].get(text(name)) if literal is not None else None
         return ("value", entry) if entry is not None else None
 
@@ -417,7 +417,7 @@ class _Reader:
             value = self._value_of(at)
             return self._constant(value, depth + 1) if value is not None else None
         if node.type == "member_expression":
-            held = self._member(at)
+            held = self._member(at, depth + 1)
             return self._constant(held[1], depth + 1) if held is not None and held[0] == "value" else None
         return None
 
@@ -465,7 +465,7 @@ class _Reader:
                 return None
             return at.ident if name == "useDb" else front
         if node.type == "member_expression":
-            held = self._member(at)
+            held = self._member(at, depth + 1)
             return self._connection(held[1], depth + 1) if held is not None and held[0] == "value" else None
         return None
 
@@ -493,7 +493,7 @@ class _Reader:
                 model = self._model(at.at(child(node, "object")), depth + 1)
                 if model is not None:
                     return model.schema
-            held = self._member(at)
+            held = self._member(at, depth + 1)
             return self._schema(held[1], depth + 1) if held is not None and held[0] == "value" else None
         return None
 
@@ -762,7 +762,7 @@ class _Reader:
             registry = self._registry(at.at(child(node, "object")))
             if registry is not None:
                 return self._by_name(text(child(node, "property")), registry)
-            held = self._member(at)
+            held = self._member(at, depth + 1)
             if held is None:
                 return None
             return self._model(held[1], depth + 1) if held[0] == "value" else self._outside(held[1])
@@ -781,19 +781,19 @@ class _Reader:
             return self._model(at.at(child(node, "right")), depth + 1)
         return None
 
-    def _query(self, at: Ref, busy: frozenset = frozenset()) -> tuple[Model | None, tuple[str, ...]] | None:
+    def _query(self, at: Ref, busy: frozenset = frozenset(), depth: int = 0) -> tuple[Model | None, tuple[str, ...]] | None:
         """(model, calls made so far) when the expression is a model or a query of one that has not run.
 
         A model of None stands for a variable that is its own value, as in `q = q.sort()`.
         """
         node = _plain(at.node)
         at = at.at(node)
-        if node.type == "await_expression" or len(busy) > 12:
+        if node.type == "await_expression" or len(busy) > 12 or depth > 60:
             return None
         if node.type == "call_expression":
             function = _unwrap(child(node, "function"))
             if function.type == "member_expression" and self._model_call(at) is None:
-                inner = self._query(at.at(child(function, "object")), busy)
+                inner = self._query(at.at(child(function, "object")), busy, depth + 1)
                 if inner is not None:
                     name = text(child(function, "property"))
                     return None if name in _ENDS else (inner[0], (*inner[1], name))
@@ -812,7 +812,7 @@ class _Reader:
         key = symbol.ref.ident if symbol.ref is not None else (at.file, text(node))
         if key in busy:
             return None, ()
-        found = [self._query(v, busy | {key}) for v in self._values(symbol, text(node))]
+        found = [self._query(v, busy | {key}, depth + 1) for v in self._values(symbol, text(node))]
         known = [one for one in found if one is None or one[0] is not None]
         model = self._either([one[0] if one else None for one in known], "a query of a variable with several values")
         return (model, tuple(w for one in found if one for w in one[1])) if model is not None else None

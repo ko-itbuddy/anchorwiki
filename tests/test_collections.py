@@ -172,6 +172,12 @@ class TestWhereAModelComesFrom(Reads):
         files = {"a.ts": LOAD + 'class C { static wipe() { return (this as any).deleteMany({}); } }\nconst s = new Schema({});\ns.loadClass(C);\nmodel("Order", s);\n'}
         self.assertEqual((self.links(files, None), self.gaps), (set(), ["deleteMany() on this in a method of a schema"]))
 
+    def test_code_that_goes_in_circles_or_very_far_ends(self) -> None:
+        circle = LOAD + "let a: any = b.c;\nlet b: any = a.d;\nexport function f() { a.x.find(); b.e.count(); a.find(); }\n"
+        chain = LOAD + "export function f(x: any) { x" + ".a()" * 600 + ".count(); }\n"
+        for source in (circle, chain):
+            self.assertEqual((self.links({"a.ts": source}), self.gaps), (set(), []))
+
     def test_nothing_without_mongoose(self) -> None:
         self.assertEqual(self.links({"a.ts": "export function f(x: any) { x.find(); x.save(); x.deleteMany(); }\n"}), set())
         self.assertEqual((self.gaps, self.found.files), ([], 0))
