@@ -22,6 +22,7 @@ from kagkit.domain.signs import is_commit, is_hex
 from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
 
 
+_FETCH_NOTHING = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}  # a git that does not know the first may use no protocol
 _MOST_MOVES, _PATHS_AT_ONCE = 20, 200  # how often one file may have been renamed; paths in one question to git
 _BLAMED = re.compile(rb"([0-9a-f]{40,64}) \d+ (\d+)(?: \d+)?")
 
@@ -780,15 +781,14 @@ class GitVersionControl:
         repo_root, _ = self._repo_and_prefix(src)
         wanted = list(dict.fromkeys(blobs))
         asked = [blob for blob in wanted if is_commit(blob)]
-        env = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}  # a git that does not know the first may use no protocol
 
         def answers() -> bytes:
-            return self._bytes(repo_root, ["cat-file", "--batch"], "".join(f"{blob}\n" for blob in asked).encode("ascii"), env)
+            return self._bytes(repo_root, ["cat-file", "--batch"], "".join(f"{blob}\n" for blob in asked).encode("ascii"), _FETCH_NOTHING)
 
         try:
             out = io.BytesIO(answers() if asked else b"")
         except RuntimeError:  # git before 2.44 stops at the first that a partial clone lacks
-            listed = self._bytes(repo_root, ["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"], b"", env)
+            listed = self._bytes(repo_root, ["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"], b"", _FETCH_NOTHING)
             here = set(listed.decode("ascii").splitlines())
             asked = [blob for blob in asked if f"blob {blob}" in here]
             out = io.BytesIO(answers() if asked else b"")
@@ -805,6 +805,23 @@ class GitVersionControl:
                 case _:
                     raise RuntimeError(f"git cat-file gave no answer about {blob}")
         return found, [blob for blob in wanted if blob not in found]
+
+    def blobs_ever(self, src: Source, paths: Collection[str]) -> dict[str, list[str]]:
+        """Path -> the ids of the contents that the file has had up to the commit that is read, the newest first. Nothing is fetched."""
+        repo_root, prefix = self._repo_and_prefix(src)
+        alone = isfile(src.location)  # the source is this one file
+        full = {
+            (prefix if alone else f"{prefix}/{path}" if prefix else path).encode("utf-8", "surrogateescape"): path
+            for path in paths if not unsafe_relpath(path)}
+        found: dict[str, dict[str, None]] = {}
+        args = ["log", "--full-history", "-m", "--no-renames", "--raw", "--no-abbrev", "-z", "--format=%x01%H", self._ref(repo_root, src), "--"]
+        names = sorted(full)
+        for start in range(0, len(names), _PATHS_AT_ONCE):
+            part = [name.decode("utf-8", "surrogateescape") for name in names[start : start + _PATHS_AT_ONCE]]
+            for _, blob, name in _raw_changes(io.BytesIO(self._bytes(repo_root, [*args, *part], env=_FETCH_NOTHING))):
+                if name in full and set(blob) != {"0"}:  # those are of a commit that took the file away
+                    found.setdefault(full[name], {})[blob] = None
+        return {path: list(blobs) for path, blobs in found.items()}
 
     @staticmethod
     def _bytes(cwd: Path, args: list[str], given: bytes = b"", env: dict[str, str] | None = None) -> bytes:

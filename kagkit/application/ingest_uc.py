@@ -8,14 +8,14 @@ from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from kagkit.application.cut_files import NAMES_FILE, Cutting, StoredPieces, cut_files, cut_snapshots
+from kagkit.application.cut_files import NAMES_FILE, Cutting, StoredPieces, cut_files, cut_snapshots, rules_for
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import chosen_sources, own_sources, resolve_source
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings
-from kagkit.domain.pieces import Piece, links_now, not_replaced, number_repeats, of_unread, same_cut
+from kagkit.domain.pieces import Piece, links_now, not_replaced, number_repeats, of_unread, same_cut, texts_gone
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
@@ -58,7 +58,7 @@ def cut_mark(rows: Rows, name: str, state: str) -> str:
     parts = [
         [s for s in own_sources(rows.table("source")) if s["name"] == name],
         state,
-        sorted([str(c["chunk_id"]), str(c["locator_json"])] for c in chunks),
+        sorted([str(c["chunk_id"]), str(c["locator_json"]), c["text"] is None] for c in chunks),
         sorted(str(c["chunk_id"]) for c in chunks if c["chunk_id"] in held),
     ]
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode("utf-8")).hexdigest()
@@ -77,7 +77,7 @@ def _cut(
         if vcs is None:
             cutting.errors.append(f"source {src.name!r}: missing VCS adapter")
             continue
-        rules = [rule for rule in pack.chunkers if rule.source_kind in (src.kind, kind)]
+        rules = rules_for(pack, src.kind)
         if not rules:
             continue
         if kind != "code":
@@ -234,8 +234,7 @@ def ingest_sources(
             return None, outcome
         sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(stored.table("source"))}
         rows = keep_stored_anchors(stored, rows, sources, vcs_by_kind.get("code"))
-        before, now = ({str(c["text"]) for c in r.table("chunk")} for r in (stored, rows))
-        return rows, replace(outcome, gone=len(before - now))
+        return rows, replace(outcome, gone=texts_gone(stored.table("chunk"), rows.table("chunk")))
 
     with codec.look(dump_dir) as look:
         mark, (rows, outcome) = look.mark(), cut(look.everything())

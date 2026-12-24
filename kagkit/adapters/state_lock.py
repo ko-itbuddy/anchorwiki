@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,6 +29,7 @@ class _Held(NamedTuple):
 
 
 _HELD = threading.local()
+_LOOKS, _PAUSE = 20, 0.01  # seconds. A folder is gone sooner than that
 
 
 def _held() -> dict[Path, _Held]:
@@ -51,6 +53,35 @@ def refuse_lost_lock(home: Path) -> None:
         raise ChangedMeanwhile(f"the folder {home / '.state'} was deleted while this ran, as git clean does; nothing was written, run this again")
 
 
+def _opened(home: Path, path: Path, turn_path: Path) -> tuple[IO[Any], IO[Any]]:
+    """The two files of the lock, the turn first, made where they are missing. FileNotFoundError: the folder was deleted just now."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    refuse_kb_link(home, ".state")
+    if path.is_symlink() or turn_path.is_symlink() or (path.parent / "dumps-journal").is_symlink():
+        raise ValueError(f"{path.parent} is a link or holds one; delete it, it is made again")
+    turn = turn_path.open("a+b")
+    try:
+        return turn, path.open("a+b")
+    except OSError:
+        turn.close()
+        raise
+
+
+def _opened_when_settled(home: Path, path: Path, turn_path: Path) -> tuple[IO[Any], IO[Any]]:
+    """While a folder is being deleted, Windows opens nothing in it and says that it lies elsewhere. So a refusal counts when it stays."""
+    looks = 0
+    while True:
+        try:
+            return _opened(home, path, turn_path)
+        except FileNotFoundError:
+            continue
+        except (PermissionError, FileExistsError, ValueError):
+            looks += 1
+            if looks == _LOOKS:
+                raise
+            time.sleep(_PAUSE)
+
+
 @contextmanager
 def state_lock(home: Path, *, shared: bool = False) -> Iterator[bool]:
     """Hold the lock of the KB in `home`; yields whether this call took it. Reentrant per thread.
@@ -65,30 +96,18 @@ def state_lock(home: Path, *, shared: bool = False) -> Iterator[bool]:
         yield False
         return
     while True:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        refuse_kb_link(home, ".state")
-        if path.is_symlink() or turn_path.is_symlink() or (path.parent / "dumps-journal").is_symlink():
-            raise ValueError(f"{path.parent} is a link or holds one; delete it, it is made again")
-        try:
-            turn = turn_path.open("a+b")
-        except FileNotFoundError:  # deleted just now
-            continue
-        with turn:  # closing a handle releases its lock
-            try:
-                handle = path.open("a+b")
-            except FileNotFoundError:
+        turn, handle = _opened_when_settled(home, path, turn_path)
+        with turn, handle:  # closing a handle releases its lock
+            take_lock(turn, shared)
+            take_lock(handle, shared)
+            files = ((turn, turn_path), (handle, path))
+            if not all(_is_there(file, at) for file, at in files):
                 continue
-            with handle:
-                take_lock(turn, shared)
-                take_lock(handle, shared)
-                files = ((turn, turn_path), (handle, path))
-                if not all(_is_there(file, at) for file, at in files):
-                    continue
-                if shared:
-                    turn.close()
-                held[path] = _Held(shared, files[1:] if shared else files)
-                try:
-                    yield True
-                finally:
-                    del held[path]
-                return
+            if shared:
+                turn.close()
+            held[path] = _Held(shared, files[1:] if shared else files)
+            try:
+                yield True
+            finally:
+                del held[path]
+            return

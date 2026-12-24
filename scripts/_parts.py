@@ -6,10 +6,11 @@ import argparse
 import json
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
+from kagkit.application.missing_text_uc import missing_texts
 from kagkit.application.part_files_uc import remove_parts, write_parts
 from kagkit.application.parts_uc import Collected, as_answer, collect
 from kagkit.application.view_uc import CheckedView
@@ -64,11 +65,13 @@ def in_parts(args: argparse.Namespace, ctx: KBContext, view: CheckedView, where:
     adapters = make_evidence_adapters(ctx.kb_dir)
     what: dict[str, Any] = dict(kb_dir=str(ctx.kb_dir), question=args.question or "")
     got = collect(ctx.fs, ctx.pack, view, adapters, now, **what, where=where, every=args.every_passage, use_alignment=not args.no_align)
+    if args.part is None:  # who reads one part was told at the beginning
+        got = replace(got, missing=missing_texts(ctx.codec, str(ctx.dump_dir), where.sources))
     reading = got.reading
     if args.as_files and args.of in (None, reading.id):
         return _as_files(args, ctx, got, as_json)
     if not args.of:
-        return Said(0, json.dumps({"reading": _begun(got)}, ensure_ascii=False, indent=2) if as_json else _begin(got))
+        return Said(0, json.dumps({"reading": _begun(got)}, ensure_ascii=False, indent=2) if as_json else _begin(ctx, got))
     if args.of != reading.id:
         return Said(1, error="this reading is not the one of now: the question, a filter or the knowledge base is another. Nothing of it counts; begin again with --in-parts")
     if args.part is not None:
@@ -88,7 +91,7 @@ def in_parts(args: argparse.Namespace, ctx: KBContext, view: CheckedView, where:
     if as_json:
         done = _begun(got) | {"parts_read": read.parts_read, "passages_read": read.passages_read, "not_read": read.not_read, "wrong": read.said}
         return Said(0 if read.whole and not left else 1, json.dumps(packet.to_dict() | {"reading": done}, ensure_ascii=False, indent=2), left)
-    lines = [f"조각 {read.parts}개 중 {read.parts_read}개를 읽음 (read {read.parts_read} of {read.parts} parts, {read.passages_read} of {read.passages} {_called(got)})", *read.said]
+    lines = [*_missing(ctx, got), f"조각 {read.parts}개 중 {read.parts_read}개를 읽음 (read {read.parts_read} of {read.parts} parts, {read.passages_read} of {read.passages} {_called(got)})", *read.said]
     lines += ["Read means that each was given to a reader and its mark came back, not that it was judged right.",
               f"{len(read.found)} fit by the reader's word. Nobody has checked that: read each below before you cite it.", ""]
     if read.found:
@@ -111,21 +114,26 @@ def _as_files(args: argparse.Namespace, ctx: KBContext, got: Collected, as_json:
             return Said(1, error=f"the parts could not be written to files: {one_line(exc)}. Read each with --part N")
     if as_json:
         return Said(0, json.dumps({"reading": _begun(got) | {"files": paths}}, ensure_ascii=False, indent=2))
-    return Said(0, _begin(got, paths, as_files=True))
+    return Said(0, _begin(ctx, got, paths, as_files=True))
 
 
 def _begun(got: Collected) -> dict[str, Any]:
     r = got.reading
     return {"id": r.id, "parts": len(r.parts), "passages": r.passages, "hold_a_word": got.hold + got.facts_hold, "of": got.total + got.facts_total,
             "facts_hold_a_word": got.facts_hold, "of_facts": got.facts_total, "every_passage": got.every,
-            "changed_left_out": got.changed, "undated_left_out": got.undated, "ask_first": len(r.parts) > WITHOUT_ASKING}
+            "changed_left_out": got.changed, "undated_left_out": got.undated, "ask_first": len(r.parts) > WITHOUT_ASKING,
+            **({"missing_text": got.missing.to_dict()} if got.missing else {})}
 
 
-def _begin(got: Collected, paths: Sequence[str] = (), as_files: bool = False) -> str:
+def _missing(ctx: KBContext, got: Collected) -> list[str]:
+    return [got.missing.sentence(str(ctx.kb_dir))] if got.missing else []
+
+
+def _begin(ctx: KBContext, got: Collected, paths: Sequence[str] = (), as_files: bool = False) -> str:
     r = got.reading
     hold, total = got.hold + got.facts_hold, got.total + got.facts_total
     facts = f" and {got.facts_hold} of {got.facts_total} written facts" if got.facts_total else ""
-    lines = [f"all {total} {_called(got)} are taken; {hold} hold a word of the question" if got.every else
+    lines = [*_missing(ctx, got), f"all {total} {_called(got)} are taken; {hold} hold a word of the question" if got.every else
              f"{got.hold} of {got.total} passages{facts} hold a word of the question or an everyday word for it. The other {total - hold} are not read"]
     if got.changed:
         lines.append(f"{got.changed} more are left out: their original has changed or could not be checked")

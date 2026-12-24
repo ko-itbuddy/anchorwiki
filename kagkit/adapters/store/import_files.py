@@ -22,6 +22,7 @@ from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.store import dump_lines
 from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
 from kagkit.adapters.store.living import FORM_ERRORS, SAME, BeingChanged, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum, says_same
+from kagkit.adapters.store.local_text import TABLE as PASSAGES, held_texts, with_text
 from kagkit.adapters.store.models import MODELS
 from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing, add, note, take
@@ -55,8 +56,10 @@ class Aside(Exception):
 class FileImport:
     """`reading`: holds the files as one write left them, shared with other readers."""
 
-    def __init__(self, database: LivingDatabase, files: Path, reading: Callable[[], AbstractContextManager[Any]]) -> None:
-        self.database, self._files, self._reading = database, files, reading
+    def __init__(
+        self, database: LivingDatabase, files: Path, reading: Callable[[], AbstractContextManager[Any]], dump_format: str = dump_lines.PRESENT,
+    ) -> None:
+        self.database, self._files, self._reading, self.dump_format = database, files, reading, dump_format
         self.clock = clock_at(files.parent / ".state" / "dumps.lock")
 
     def bring_up(self) -> str:
@@ -94,7 +97,7 @@ class FileImport:
                 if nothing_new:
                     keep_stamps(db, found.stamps)
                 else:
-                    ShortWay(db, self.database).go(found)
+                    ShortWay(db, self.database, self.dump_format).go(found)
                     self._end(db, found, True)
                 put_sum(conn)
             with self.database.ready(unit, db):
@@ -106,11 +109,11 @@ class FileImport:
         try:
             files = {name: found.contents[name] if name in found.contents else self._read(name) for name in found.stamps if not name.endswith(".json")}
             refuse_gone(self._files, tuple(dump_lines.COLUMNS), files)
-            state = state_in(self._files, files, tuple(dump_lines.COLUMNS))
+            state = state_in(self._files, files, tuple(dump_lines.COLUMNS), self.dump_format)
 
             def last(db: Writing) -> None:
                 self._end(db, found, all(
-                    _as_stored(data) == dump_lines.file_of(lines_in_database(db.connection(), table)) for table, data in files.items() if table in ORDER))
+                    _as_stored(data) == dump_lines.file_of(lines_in_database(db.connection(), table, self.dump_format)) for table, data in files.items() if table in ORDER))
                 if state.format_errors not in ([], ["empty input"]):  # that one the rows tell
                     note(db, {FORM_ERRORS: js(state.format_errors)})
 
@@ -173,8 +176,8 @@ class FileImport:
 class ShortWay:
     """The changed files alone. `Aside`, and the caller takes everything back."""
 
-    def __init__(self, db: Writing, database: LivingDatabase) -> None:
-        self._db, self._conn, self._pack = db, db.connection(), database.pack
+    def __init__(self, db: Writing, database: LivingDatabase, dump_format: str = dump_lines.PRESENT) -> None:
+        self._db, self._conn, self._pack, self._format = db, db.connection(), database.pack, dump_format
 
     def go(self, found: Found) -> None:
         try:
@@ -198,10 +201,10 @@ class ShortWay:
                 raise Aside(f"{table}.sql: the end of the last line is missing")
             try:
                 files[table] = dump_lines.lines_in(table, data)
-                was = lines_in_database(conn, table)
+                was = lines_in_database(conn, table, self._format)
                 changed = dump_lines.changed(files[table], was)
-                new[table] = list(dump_lines.take(table, changed.new))
-                gone[table] = list(dump_lines.take(table, enumerate(changed.gone, 1)))
+                new[table] = list(dump_lines.take(table, changed.new, dump_format=self._format))
+                gone[table] = list(dump_lines.take(table, enumerate(changed.gone, 1), dump_format=self._format))
             except ValueError as exc:
                 raise Aside(str(exc)) from exc
             if table in TABLE_SPECS and any(normalize_row(table, t.row) != t.row for t in new[table]):
@@ -212,12 +215,15 @@ class ShortWay:
         for table in (t for t in new if t in TABLE_SPECS):
             change.rows[table] = {t.uid: t.row for t in new[table] if t.uid is not None}
             change.gone[table] = {t.uid for t in gone[table] if t.uid is not None} - change.rows[table].keys()
+        if passages := change.rows.get(PASSAGES):
+            held = held_texts(conn, list(passages.values()))
+            change.rows[PASSAGES] = {uid: with_text(row, held) for uid, row in passages.items()}
         if len(change):
             apply(self._db, self._pack, change)
         self._put_notes(new.get("note", []), gone.get("note", []))
         self._put_times(new, gone)
         for table, lines in files.items():
-            if lines != lines_in_database(conn, table):
+            if lines != lines_in_database(conn, table, self._format):
                 raise Aside(f"the lines of {table} are in another order, or one stands there twice")
         end_rows(self._db, change.takes_out)
 
@@ -350,14 +356,14 @@ def _rows_with_evidence(conn: sqlite3.Connection, keys: Iterable[str]) -> tuple[
     return rows, numbers
 
 
-def lines_in_database(conn: sqlite3.Connection, table: str) -> list[str]:
+def lines_in_database(conn: sqlite3.Connection, table: str, dump_format: str = dump_lines.PRESENT) -> list[str]:
     """The lines of a file as SQLite writes them for what it holds. A row that is refused stands at its place among them."""
-    columns = dump_lines.COLUMNS[table]
+    columns = dump_lines.columns_of(table, dump_format)
     found = conn.execute(f"SELECT {', '.join(columns)} FROM {STORED_AS.get(table, table)} ORDER BY {', '.join(ORDER[table])}")
     if columns[-1] != UID:
-        return dump_lines.lines_of(table, (dict(zip(columns, r)) for r in found))
+        return dump_lines.lines_of(table, (dict(zip(columns, r)) for r in found), dump_format)
     rows = [{**dict(zip(columns, r)), UID: tsid.to_text(r[-1])} for r in found]
-    lines = dump_lines.lines_of(table, rows)
+    lines = dump_lines.lines_of(table, rows, dump_format)
     if table not in TABLE_SPECS or not (refused := refused_in(conn, [table])):
         return lines
     beside = _encoded(table, columns, [{**r.row, UID: tsid.to_text(r.uid)} for r in refused])

@@ -95,7 +95,10 @@ class _Unit:
     def get(self, table: str, key: tuple) -> dict | None:
         return self.rows.get(table, key)
 
-    def become(self, rows: Rows) -> None:
+    def mark(self) -> str:
+        return ""
+
+    def become(self, rows: Rows, *, of: str) -> None:
         self.rows = rows.copy()
 
     def keep(self, why: object = None) -> tuple:

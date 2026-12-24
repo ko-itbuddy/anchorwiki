@@ -17,6 +17,7 @@ from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.decision import not_in_force
 from kagkit.domain.derived import is_searchable
 from kagkit.domain.filters import FilterError, Page, Where
+from kagkit.domain.not_seen import MissingTexts
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.reading_parts import PASSAGES, Item, Reading, split
@@ -47,6 +48,7 @@ class Collected:
     facts_total: int
     changed: int  # passages and facts that nobody may cite now, because their original is no longer as it was
     undated: int  # those left out because nobody knows their date
+    missing: MissingTexts = MissingTexts()  # passages that nobody can read here; they are in no count above
 
 
 def collect(
@@ -62,8 +64,9 @@ def collect(
     def asked(chunk: Mapping[str, Any]) -> bool:
         return not where.sources or chunk["source"] in where.sources
 
-    chunks = [dict(c) for c in rows.table("chunk") if asked(c)]
-    changed = sum(map(asked, view.full.load_all(without=all_but("chunk")).table("chunk"))) - len(chunks)
+    current = [dict(c) for c in rows.table("chunk") if asked(c)]
+    changed = sum(map(asked, view.full.load_all(without=all_but("chunk")).table("chunk"))) - len(current)
+    chunks = [c for c in current if c["text"] is not None]  # nobody can read the others here
     undated = 0
     if where.times:
         sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}

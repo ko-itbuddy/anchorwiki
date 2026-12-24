@@ -18,6 +18,8 @@ from kagkit.adapters.codec.sqldump import Apart, files_apart
 from kagkit.adapters.store.living import NAME, fits, made_here, rows_in, says_same
 from kagkit.adapters.store.stamps import blob_of, kept, migrations, state_of, still
 from kagkit.adapters.vcs.inside import refuse_kb_link
+from kagkit.ports.protocols import Clock
+from kagkit.ports.rows import Look
 
 
 @contextmanager
@@ -68,3 +70,12 @@ def rows_apart(kb_dir: Path, folder: Path | None) -> Apart | StoredApart:
         except sqlite3.Error:  # none that this program can use now
             pass
     return files_apart(kb_dir)
+
+
+@contextmanager
+def look_apart(kb_dir: Path, folder: Path, clock: Clock, dump_format: str) -> Iterator[Look | None]:
+    """The database in `folder`, for what only it knows. None where it does not hold the state of the files."""
+    from kagkit.adapters.store.look import LivingUnit  # a question to other wikis needs none
+
+    with _of_these_files(folder, kb_dir / "dumps") as conn:
+        yield None if conn is None else LivingUnit(conn, kb_dir / "dumps", clock, dump_format=dump_format)

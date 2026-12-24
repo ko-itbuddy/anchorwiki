@@ -1,4 +1,4 @@
-"""`migrate.py --format`: a wiki of an older format becomes sqldump-4 with every line of it, or stays as it is."""
+"""`migrate.py --format`: a wiki of an older format becomes sqldump-5 with every line of it, or stays as it is."""
 
 from __future__ import annotations
 
@@ -44,7 +44,8 @@ TABLES = (*(t for t in TABLE_ORDER if t != "former_name"), "row_time", "note", "
 SIDE = ("row_time", "note", "deleted_row")
 SAID = "A refund is possible for 14 days."
 # A wiki in sqldump-3 with a row in every table, of code and of a journal (pack work-log): two equal pieces of evidence under the
-# counts 1 and 2, a note, a deletion that holds evidence and a review, and a deletion that was taken back.
+# counts 1 and 2, a note, a deletion that holds evidence and a review, and a deletion that was taken back. The folder of its source is
+# nowhere, so the text of its one passage leaves the files only because the command names that source.
 OLD = r'''
 ===== chunk.sql
 INSERT INTO "chunk" ("chunk_id", "source", "locator_json", "anchor_json", "parent_id", "text") VALUES ('c1', 'shop', '{}', '{}', NULL, 'words' || char(13) || char(10) || 'of two lines');
@@ -120,13 +121,15 @@ def old_files(form: str = "sqldump-3") -> dict[str, str]:
 
 
 def content(files: dict[str, bytes]) -> dict[str, Counter]:
-    """Table -> every line of its file without its number, as often as it stands there."""
+    """Table -> every line of its file without its number and the text of a passage, as often as it stands there."""
     found = {}
     for name, data in files.items():
         table, rows = name.removesuffix(".sql"), []
         for line in data.decode().splitlines():
             row = parse_line(line, table)
             row.pop("uid", None)
+            if table == "chunk":
+                row.pop("text", None)
             rows.append(canonical_json(row))
         found[table] = Counter(rows)
     return found
@@ -162,7 +165,7 @@ class _Wiki(unittest.TestCase):
     def move(self, kb: Path | None = None) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = migrate.main(["--format", "--kb", str(kb or self.kb)])
+            code = migrate.main(["--format", "--without-text-of", "shop", "--kb", str(kb or self.kb)])
         return code, out.getvalue(), err.getvalue()
 
     def files(self, kb: Path | None = None) -> dict[str, bytes]:
@@ -200,7 +203,7 @@ class MoveTest(_Wiki):
 
         self.assertEqual((code, err), (0, ""), out)
         self.moved(before, out)
-        self.assertIn('codec = "sqldump-4"', self.settings())
+        self.assertIn('codec = "sqldump-5"', self.settings())
         self.assertIn("row_time.sql merge=union", (self.kb / "dumps" / ".gitattributes").read_text(encoding="utf-8"))
         state = WikiCodec().load(str(self.kb / "dumps"))
         self.assertEqual(set(latest_verdicts(state.rows)), valid)
@@ -412,7 +415,7 @@ class BrokenOffTest(_Wiki):
 
         self.assertEqual((code, err), (0, ""), out)
         self.assertEqual(self.files(), wanted)
-        self.assertIn('codec = "sqldump-4"', self.settings())
+        self.assertIn('codec = "sqldump-5"', self.settings())
         self.moved(before, out)
         self.assertEqual(len(self.backups()), 1)
         self.assertFalse((self.kb / ".state" / "dumps-journal").exists())
@@ -536,7 +539,7 @@ class RenamedFileTest(unittest.TestCase):
         self.ok(migrate, "--format")
         codec, clock = WikiCodec(), SystemClock()
         pack = load_kb_context(str(self.kb), sources="skip").pack
-        said = add_review_verdict(codec, clock, str(self.kb / "dumps"), pack, faults_of, row_key="node:fn.s/a.py::refund", expected_sha256=sha_of(str(self.kb / "dumps"), "node:fn.s/a.py::refund"), verdict="pass", reason="looked")
+        said = add_review_verdict(codec, clock, str(self.kb / "dumps"), pack, faults_of, row_key="node:fn.s/a.py::refund", expected_sha256=sha_of(str(self.kb / "dumps"), "node:fn.s/a.py::refund", "sqldump-5"), verdict="pass", reason="looked")
         self.assertTrue(said.ok, said)
         before = self.carried("a.py")
         self.git(self.code, "mv", "a.py", "b.py")

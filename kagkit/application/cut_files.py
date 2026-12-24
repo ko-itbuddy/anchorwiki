@@ -24,7 +24,7 @@ from kagkit.domain.documents import DOCUMENT, FILE_HASH
 from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json
 from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.pack_schema import ChunkerRule
+from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.domain.paper_files import title_and_version
 from kagkit.domain.personal_data import Settings, document_of, find_personal
 from kagkit.domain.pieces import Piece, cut_elsewhere, new_personal_data, rule_of, without_sensitive
@@ -95,21 +95,28 @@ class StoredPieces:
         return self._by_document.get((source, document), [])
 
     def unchanged(self, source: str, document: str, text: str, digest: Callable[[], str]) -> list[Piece]:
-        """The stored pieces of a document that is the same as when they were cut; [] = it has to be read."""
+        """The stored pieces of a document that is the same as when they were cut; [] = it has to be read, also for a text that is not here."""
         if source not in self.settled or (known := self._hashes.get((source, document))) is None or known != digest():
             return []
         pieces = self.of(source, document)
         cut = sorted(c.chunk_id for c in chunk_markdown_sections(source, document, text) if says_something(c.text))
-        whole = cut == sorted(str(c["chunk_id"]) for c in pieces) and not any("revision" in json.loads(str(c["anchor_json"])) for c in pieces)
+        whole = cut == sorted(str(c["chunk_id"]) for c in pieces) and not any(
+            c["text"] is None or "revision" in json.loads(str(c["anchor_json"])) for c in pieces)
         return [dict(c) for c in pieces] if whole else []
 
     def personal(self, source: str, document: str, text: str) -> list[tuple[str, str, int, str]]:
         return new_personal_data(self.settings, source, document, text, self.of(source, document))
 
-    def had_text(self, source: str, names_file: str, file: str) -> bool:
-        """Whether the real text of this file was read before. A pointer that was always one is stored as it is."""
+    def had_text(self, source: str, names_file: str, file: str, pointer: str) -> bool:
+        """Whether the real text of this file was read before. A pointer that was always one is stored as it is; where the stored text is
+        not here, only its hash can say that it was this `pointer`."""
+        def is_pointer(piece: Piece) -> bool:
+            if piece["text"] is None:
+                return bool(json.loads(str(piece["anchor_json"])).get("sha256") == sha256_text(pointer.strip()))
+            return is_lfs_pointer(piece["text"])
+
         return any(
-            c["source"] == source and not is_lfs_pointer(str(c["text"])) and json.loads(str(c["locator_json"])).get(names_file) == file
+            c["source"] == source and json.loads(str(c["locator_json"])).get(names_file) == file and not is_pointer(c)
             for c in self.rows.table("chunk"))
 
 
@@ -126,9 +133,7 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
             continue
         meta = fs.read_json(path + ".meta.json") if fs.exists(path + ".meta.json") else {}
         url = str(meta.get("url", src.location))
-        # A piece of a web page names its address; an address that holds personal data is not said.
-        document = name if find_personal(url, stored.settings.patterns) else url
-        if not is_code_path(name) and (personal := stored.personal(src.name, document, text)):
+        if personal := personal_on_page(stored, src.name, name, url, text):
             cutting.personal += personal
             continue
         chunks = chunk_web_sections(src.name, url, text)
@@ -140,6 +145,19 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
         anchor = Anchor(kind="web", data={"retrieved_at": str(meta.get("retrieved_at", "")), "snapshot": page, "sha256": sha256_text(text)})
         for chunk in cutting.safe(src.name, name, text, chunks):
             cutting.add(src.name, chunk, canonical_json(chunk.locator), anchor)
+
+
+def personal_on_page(stored: StoredPieces, source: str, name: str, url: str, text: str) -> list[tuple[str, str, int, str]]:
+    """The personal data that keeps this text of a saved page from being stored. `name`: its file, seen from the knowledge base."""
+    if is_code_path(name):
+        return []
+    # A piece of a web page names its address; an address that holds personal data is not said.
+    return stored.personal(source, name if find_personal(url, stored.settings.patterns) else url, text)
+
+
+def rules_for(pack: Pack, kind: str) -> list[ChunkerRule]:
+    """The rules that cut the files of a source of this kind."""
+    return [rule for rule in pack.chunkers if rule.source_kind in (kind, pack.adapter_of(kind))]
 
 
 @dataclass(frozen=True)
@@ -186,7 +204,7 @@ def cut_files(
         except (RuntimeError, OSError, ValueError) as exc:
             cutting.unread[(src.name, file)] = why_unreadable(exc)
             continue
-        if is_lfs_pointer(text) and stored.had_text(src.name, NAMES_FILE.get(kind, ""), file):
+        if is_lfs_pointer(text) and stored.had_text(src.name, NAMES_FILE.get(kind, ""), file, text):
             not_here[file] = LFS_POINTER
             continue
         _cut_file(cutting, stored, at, file, rule.strategy, text)
@@ -210,19 +228,10 @@ def _cut_file(cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, s
     if at.kind == "doc" and strategy == "markdown_sections" and (same := stored.unchanged(source, file, text, lambda: at.blob(file))):
         cutting.pieces += same
         return
-    # As the pieces name it: those of web sections name the place of the source and no file.
-    document = at.src.location if strategy == "web_sections" else file
-    if not is_code_path(file) and (personal := stored.personal(source, document, text)):
+    if personal := personal_in(stored, at, file, strategy, text):
         cutting.personal += personal
         return
-    try:
-        defined = at.definitions.defined(file, text) if strategy == "code_symbols" else ()
-    except RuntimeError as exc:  # a parser is not installed: the words say how to get it
-        cutting.unread[(source, file)] = str(exc)
-        return
-    chunks = _split(strategy, at.src, file, text, defined)
-    if chunks is None:
-        cutting.errors.append(f"unknown chunker strategy: {strategy!r}")
+    if (chunks := split_file(cutting, at, file, strategy, text)) is None:
         return
     if at.kind == "code" and any("path" not in c.locator for c in chunks):
         cutting.errors.append(
@@ -235,6 +244,26 @@ def _cut_file(cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, s
         cutting.add(source, chunk, locator.to_json(), _anchor(at, file, text, chunk, locator))
     if strategy == "code_symbols":
         cutting.moved |= cut_elsewhere(stored.of(source, file), cutting.pieces[before:], text)
+
+
+def personal_in(stored: StoredPieces, at: SourceAt, file: str, strategy: str, text: str) -> list[tuple[str, str, int, str]]:
+    """The personal data that keeps this text of a file from being stored. Code is not looked at."""
+    # As the pieces name it: those of web sections name the place of the source and no file.
+    document = at.src.location if strategy == "web_sections" else file
+    return [] if is_code_path(file) else stored.personal(at.src.name, document, text)
+
+
+def split_file(cutting: Cutting, at: SourceAt, file: str, strategy: str, text: str) -> list[RawChunk] | None:
+    """All pieces of this text of a file, before any is looked through. None: `cutting` says why it cannot be split."""
+    try:
+        defined = at.definitions.defined(file, text) if strategy == "code_symbols" else ()
+    except RuntimeError as exc:  # a parser is not installed: the words say how to get it
+        cutting.unread[(at.src.name, file)] = str(exc)
+        return None
+    chunks = _split(strategy, at.src, file, text, defined)
+    if chunks is None:
+        cutting.errors.append(f"unknown chunker strategy: {strategy!r}")
+    return chunks
 
 
 def _split(strategy: str, src: Source, file: str, text: str, defined: Sequence[Defined]) -> list[RawChunk] | None:

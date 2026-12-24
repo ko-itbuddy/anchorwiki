@@ -26,15 +26,15 @@ from kagkit.ports.protocols import Clock
 KNOWN = tuple(COLUMNS)
 
 
-def _state(folder: Path, files: dict[str, bytes], tables: tuple[str, ...]) -> DumpState:
+def _state(folder: Path, files: dict[str, bytes], tables: tuple[str, ...], dump_format: str) -> DumpState:
     """Where a line of a deletion may hide one of the rows, as after two branches were joined, all files are read. It never hides a source."""
     if files.get(deletions.TABLE) and set(tables) != {"source"}:
-        return state_in(folder, files, KNOWN)
+        return state_in(folder, files, KNOWN, dump_format)
     # A table this program does not know must not go unnoticed; its content is not needed.
     read = (*tables, deletions.TABLE)
     wanted = {t: data if t in read else b"" for t, data in files.items() if t in read or t not in KNOWN}
     numbers: dict[str, list[int]] = {}
-    found = _parse_files(wanted, KNOWN, strict=True, uids=numbers)[0]
+    found = _parse_files(wanted, KNOWN, strict=True, uids=numbers, dump_format=dump_format)[0]
     uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(found[table], items, strict=True)}
     lines = found.pop(deletions.TABLE, ())
     rows, hidden = deletions.without_deleted(folder, Rows(found), lines)
@@ -44,6 +44,7 @@ def _state(folder: Path, files: dict[str, bytes], tables: tuple[str, ...]) -> Du
 @contextmanager
 def look_at_some(
     folder: Path, reading: Callable[[], AbstractContextManager[Any]], pack: Pack, clock: Clock, tables: tuple[str, ...],
+    dump_format: str,
 ) -> Iterator[LivingUnit]:
     """`reading`: holds the files as one write left them. A folder that is not there has no rows."""
     database = InMemory(pack)
@@ -55,8 +56,8 @@ def look_at_some(
     else:
         refuse_gone(folder, KNOWN)
         found, files = look_at(folder, {}, lambda: 0), {}
-    way = FileImport(database, folder, reading)
-    with way.become(_state(folder, files, tables), lambda db: way.say(db, found.stamps, "1"), True):
+    way = FileImport(database, folder, reading, dump_format)
+    with way.become(_state(folder, files, tables, dump_format), lambda db: way.say(db, found.stamps, "1"), True):
         pass
-    with look(database.reading(), folder, clock, tables) as unit:
+    with look(database.reading(), folder, clock, tables, dump_format) as unit:
         yield unit

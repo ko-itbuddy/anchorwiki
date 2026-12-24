@@ -95,10 +95,10 @@ class TestSource(PeersCase):
     def test_a_folder_of_this_computer_is_no_address(self) -> None:
         kb = self.new_kb("home", "--name", "home", "--visibility", "private")
         for number, address in enumerate(("/home/someone/app.git", "../app", "file:///home/someone/app")):
-            self.assertNotIn("note", self.add(kb, self.clone(f"c{number}", address)))
+            self.assertNotIn("note", self.add(kb, self.clone(f"c{number}", address), "--move"))
             self.assertEqual(self.settings(kb), {})
         (self.tmp / "plain").mkdir()
-        self.add(kb, self.tmp / "plain")
+        self.add(kb, self.tmp / "plain", "--move")
         self.assertEqual(self.settings(kb), {})
 
     def test_one_that_is_not_private_keeps_only_what_everyone_can_read(self) -> None:

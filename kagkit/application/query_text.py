@@ -14,6 +14,7 @@ from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.decision import place, stands_beside
 from kagkit.domain.filters import Filtered
 from kagkit.domain.found_rows import marks_of
+from kagkit.domain.not_seen import NO_TEXT
 from kagkit.domain.read_from import read_from
 from kagkit.domain.record_date import RecordDate, describe_record
 from kagkit.domain.redaction import mask_values
@@ -160,7 +161,7 @@ class ResultText:
     def _passages(self, items: Sequence[Row]) -> list[str]:
         lines = []
         for ch in items[:PASSAGES]:
-            key, first_line = ch["chunk_id"], str(ch["text"]).splitlines()[0] if ch["text"] else ""
+            key, first_line = ch["chunk_id"], NO_TEXT if ch["text"] is None else ch["text"].splitlines()[0] if ch["text"] else ""
             lines.append(f"  - {in_text(self._at_origin(ch, self._wiki.place_of(ch) or key))}{self._when(key, 0)}{inert(self._marks.get(key, '') + marks_of(ch, self._said))}: {in_text(first_line[:100])}")
         return lines
 

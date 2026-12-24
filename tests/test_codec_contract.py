@@ -22,7 +22,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import state_in  # noqa: E402
 from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from kagkit.domain import model, redaction, row_uids  # noqa: E402
-from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows  # noqa: E402
+from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows, local_columns  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
 
 
@@ -102,7 +102,9 @@ class TestCodecContract(unittest.TestCase):
                 self.assertEqual(codec.check_format(str(d1)), [])
 
                 loaded = codec.read(str(d1))
-                self.assertEqual(loaded.to_dict(), rows.to_dict())
+                kept = rows.copy()  # what a format keeps out of the files is None in what is read from them
+                kept.set_table("chunk", [{**c, **dict.fromkeys(local_columns(codec.dump_format, "chunk"))} for c in rows.table("chunk")])
+                self.assertEqual(loaded.to_dict(), kept.to_dict())
 
                 # Second write is byte-identical.
                 codec.write(str(d2), loaded)
@@ -144,7 +146,7 @@ class TestTablesOfAFormat(unittest.TestCase):
         self.enterContext(mock.patch.dict(DUMP_FORMATS, {"sqldump-new": (*SQLDUMP_2, "former_name", *TABLES[len(SQLDUMP_2):], "memo")}))
 
     def test_the_format_has_the_tables_it_always_had(self) -> None:
-        self.assertEqual({name: list(tables) for name, tables in DUMP_FORMATS.items()}, {"sqldump-4": [*SQLDUMP_2, "former_name", *TABLES[len(SQLDUMP_2):]]})
+        self.assertEqual({name: list(tables) for name, tables in DUMP_FORMATS.items()}, dict.fromkeys(("sqldump-4", "sqldump-5"), [*SQLDUMP_2, "former_name", *TABLES[len(SQLDUMP_2):]]))
 
     def test_a_kb_keeps_its_files_and_its_fingerprint(self) -> None:
         before = self.content()

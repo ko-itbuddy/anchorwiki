@@ -271,8 +271,8 @@ def open_view(    fs: WorkspaceFS,
 ) -> tuple[CheckedView | None, list[str]]:
     """The checked view: the kept one while nothing it was made from has changed, else a new one.
 
-    The key covers the dumps, the pack, the program, what this KB may say about others and which
-    sources were just fetched. The
+    The key covers the dumps, the pack, the program, what this KB may say about others, which
+    sources were just fetched and which passages have no text on this computer. The
     inputs are the states of the sources that evidence was read from. Both are compared in full:
     there is no age limit and no guess, so a kept view says what checking everything again would.
     What the check finds is written to `notes`, and the view answers from there, new or kept.
@@ -281,13 +281,14 @@ def open_view(    fs: WorkspaceFS,
     if include_refuted:
         cache = None
 
-    def view_key(fingerprint: str, program: str) -> str:
-        parts = json.dumps([fingerprint, program, sorted(latest_sources), peers.state() if peers else ""])
+    def view_key(fingerprint: str, program: str, passages: Iterable[Mapping[str, Any]]) -> str:
+        no_text = sorted(str(row["chunk_id"]) for row in passages if row["text"] is None)
+        parts = json.dumps([fingerprint, program, sorted(latest_sources), peers.state() if peers else "", no_text])
         return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32]
 
     if cache is not None:
-        with codec.look(dump_dir, "source") as seen:
-            key = view_key(compute_fingerprint(pack.raw_fingerprint, seen.mark()), cache.program)
+        with codec.look(dump_dir, "source", "chunk") as seen:
+            key = view_key(compute_fingerprint(pack.raw_fingerprint, seen.mark()), cache.program, seen.missing_texts())
             named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(seen.find("source"))}
         kept = cache.restore(key, lambda meta: all(n in named and _state(evidence_adapters, a, named[n]) == state for n, a, state in meta["inputs"]))
         if kept is not None:
@@ -349,7 +350,7 @@ def open_view(    fs: WorkspaceFS,
         and states() == before
         and not refuse_rows(view.rows, stored)[1]  # text that may not enter the dumps is not kept either
     ):
-        cache.keep(view_key(fingerprint, cache.program), meta, {"rules": rules, "inputs": before, "same": same, "cut": view.cut})
+        cache.keep(view_key(fingerprint, cache.program, dump.rows.table("chunk")), meta, {"rules": rules, "inputs": before, "same": same, "cut": view.cut})
     return _opened(full, current, notes, meta, history), []
 
 

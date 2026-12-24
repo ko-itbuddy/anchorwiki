@@ -94,7 +94,7 @@ class ByName(Opened):
             return {}
         if index == "chunk_fts":
             chunks = CHUNK_FTS_KEY.select(CHUNK_FTS_KEY.docid, *cols("chunk")).join(CHUNK, on=CHUNK.chunk_id == CHUNK_FTS_KEY.chunk_id)
-            return {r["docid"]: f"{chunk_title(r)}\n{r['text']}" for r in self.dicts(chunks.where(CHUNK_FTS_KEY.docid.in_(among(found))))}
+            return {r["docid"]: f"{chunk_title(r)}\n{r['text'] or ''}" for r in self.dicts(chunks.where(CHUNK_FTS_KEY.docid.in_(among(found))))}
         nodes = NODE_FTS_KEY.select(NODE_FTS_KEY.docid, NODE.id, NODE.label, NODE.summary).join(NODE, on=NODE.id == NODE_FTS_KEY.id)
         lines = self.pairs(nodes.where(NODE_FTS_KEY.docid.in_(among(found))))
         texts = {doc: f"{node_id_tokens(row)}\n{label}\n{summary}" for doc, row, label, summary in lines}

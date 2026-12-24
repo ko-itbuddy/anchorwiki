@@ -17,18 +17,21 @@ from typing import Any, NamedTuple
 from kagkit.adapters.codec import deletions
 from kagkit.domain import tsid
 from kagkit.domain.disclosure import needs_newer
-from kagkit.domain.model import DUMP_FORMATS, INT_COLUMNS, SIDE_SPECS, TABLE_SPECS, DumpFormatError, row_pk_tuple
+from kagkit.domain.model import DUMP_FORMATS, INT_COLUMNS, SIDE_SPECS, TABLE_SPECS, DumpFormatError, local_columns, row_pk_tuple
 from kagkit.domain.row_time import line_problem
 from kagkit.domain.row_uids import COLUMN as UID, settle_lines
 from kagkit.domain.stale_note import note_problem
 
 Row = dict[str, Any]
-# The columns of a line, by the format that is written: all but `row_time` end with the number of the row.
+PRESENT = "sqldump-4"
+# The columns of a line of `PRESENT`: all but `row_time` end with the number of the row. `columns_of` has those of the other formats.
 COLUMNS: dict[str, tuple[str, ...]] = {
-    table: ({**TABLE_SPECS, **SIDE_SPECS}[table][0] + (() if table == "row_time" else (UID,))) for table in DUMP_FORMATS["sqldump-4"]
+    table: ({**TABLE_SPECS, **SIDE_SPECS}[table][0] + (() if table == "row_time" else (UID,))) for table in DUMP_FORMATS[PRESENT]
 }
 _NOT_OURS = "line is not canonical single-line INSERT"
 _NO_NUMBER = f"the line has no number ({UID}): a merge or a hand put it there"
+NO_TEXT = "the text of the passage is missing"
+HOLDS_TEXT = "the line holds the text of a passage, which this format keeps out of the files: an older program or a hand put it there"
 _LINE_ENDS = {"char(10)": "\n", "char(13)": "\r"}
 
 
@@ -54,10 +57,11 @@ class File:
     errors: list[str]
 
 
-def _columns(table: str) -> tuple[str, ...]:
+def columns_of(table: str, dump_format: str = PRESENT) -> tuple[str, ...]:
     if table not in COLUMNS:
         raise ValueError(f"unknown dump table file: {table}.sql (written by a newer version? update AnchorWiki; the file stays as it is)")
-    return COLUMNS[table]
+    left_out = local_columns(dump_format, table)
+    return tuple(c for c in COLUMNS[table] if c not in left_out)
 
 
 def _head(table: str, columns: Sequence[str]) -> str:
@@ -79,18 +83,20 @@ def _on_one_line(quoted: str) -> str:
 class _Writer:
     """Writes the line of a row for one table."""
 
-    def __init__(self, conn: sqlite3.Connection, table: str) -> None:
-        self._conn, self._columns = conn, _columns(table)
-        self._head = _head(table, self._columns)
+    def __init__(self, conn: sqlite3.Connection, table: str, dump_format: str) -> None:
+        self._conn, self._table, self.columns = conn, table, columns_of(table, dump_format)
+        self._head = _head(table, self.columns)
         # quote() ends a text at its first NUL without a word, replace() does not.
         said = (f"CASE typeof(?{n}) WHEN 'text' THEN '''' || replace(?{n}, '''', '''''') || '''' ELSE quote(?{n}) END"
-                for n in range(1, len(self._columns) + 1))
+                for n in range(1, len(self.columns) + 1))
         self._ask = f"SELECT {', '.join(said)}"
 
     def line(self, values: Sequence[Any]) -> str:
-        for column, value in zip(self._columns, values, strict=True):
+        for column, value in zip(self.columns, values, strict=True):
             if value is not None and not isinstance(value, int if column in INT_COLUMNS else str):
                 raise ValueError(f"{column} is not a {'number' if column in INT_COLUMNS else 'text'}")
+            if value is None and (self._table, column) == ("chunk", "text"):  # NULL in the database means that this computer does not have it
+                raise ValueError(NO_TEXT)
         try:
             quoted = self._conn.execute(self._ask, values).fetchone()
         except OverflowError:
@@ -151,9 +157,8 @@ def _values(said: str) -> list[Any]:
         at += 2
 
 
-def _said(table: str, line: str) -> list[Any]:
+def _said(table: str, line: str, columns: tuple[str, ...]) -> list[Any]:
     """The values of a line, or ValueError with the reason. No reason repeats what stands in the line."""
-    columns = COLUMNS[table]
     if not line:
         raise ValueError("blank line not allowed in dump")
     if not line.endswith(");"):
@@ -165,6 +170,8 @@ def _said(table: str, line: str) -> list[Any]:
             raise ValueError(_NOT_OURS)
         if columns[-1] == UID and line.startswith(_head(table, columns[:-1])):
             raise ValueError(_NO_NUMBER)
+        if columns != COLUMNS[table] and line.startswith(_head(table, COLUMNS[table])):
+            raise ValueError(HOLDS_TEXT)
         raise ValueError(f"the columns are not {', '.join(columns)}")
     values = _values(line[len(head):-2])
     if len(values) != len(columns):
@@ -181,10 +188,11 @@ def _number(said: Any) -> int:
 
 
 def _taken(table: str, number: int, line: str, writer: _Writer) -> Taken:
-    values = _said(table, line)
+    values = _said(table, line, writer.columns)
     if writer.line(values) != line:
         raise ValueError(_NOT_OURS)
-    row = dict(zip(COLUMNS[table], values, strict=True))
+    held = dict(zip(writer.columns, values, strict=True))
+    row = {c: held.get(c) for c in COLUMNS[table]}  # None: the file does not say it
     if table == "row_time":
         said, uid = None, None
     else:
@@ -205,15 +213,15 @@ def _problem(table: str, row: Row) -> str:
     return line_problem(table, row) or own(row)
 
 
-def take(table: str, lines: Iterable[tuple[int, str]], refused: list[str] | None = None) -> Iterator[Taken]:
+def take(table: str, lines: Iterable[tuple[int, str]], refused: list[str] | None = None, dump_format: str = PRESENT) -> Iterator[Taken]:
     """The rows of these lines, each with its number in the file. DumpFormatError names the file and the line of the first that is
     none; with `refused` its reason goes there and the next one is read.
 
     Two lines can have one key: `read` settles those of a whole file. Who takes only the new lines of `changed` has to look
     whether the key is there already and its line not among those that are gone."""
-    _columns(table)
+    columns_of(table)
     with closing(sqlite3.connect(":memory:")) as conn:
-        writer = _Writer(conn, table)
+        writer = _Writer(conn, table, dump_format)
         for number, line in lines:
             try:
                 taken = _taken(table, number, line, writer)
@@ -241,7 +249,7 @@ def lines_in(table: str, data: bytes) -> list[str]:
     return lines if lines[-1] else lines[:-1]
 
 
-def read(table: str, data: bytes, strict: bool = True) -> File:
+def read(table: str, data: bytes, strict: bool = True, dump_format: str = PRESENT) -> File:
     """The rows of a whole file. `strict` stops at a line that is none; else it stands in `errors` and is left out.
 
     Lines out of order, as after git has joined two branches, are an error that stops nobody: a row that stands there twice
@@ -253,7 +261,7 @@ def read(table: str, data: bytes, strict: bool = True) -> File:
     uids: list[int] = []
     previous: tuple[Any, ...] | None = None
     unsorted = False
-    for number, row, uid in take(table, enumerate(lines_in(table, data), 1), None if strict else errors):
+    for number, row, uid in take(table, enumerate(lines_in(table, data), 1), None if strict else errors, dump_format):
         rows.append(row)
         if table in SIDE_SPECS or uid is None:
             continue
@@ -271,17 +279,16 @@ def read(table: str, data: bytes, strict: bool = True) -> File:
     return File(rows, uids, errors)
 
 
-def lines_of(table: str, rows: Iterable[Mapping[str, Any]]) -> list[str]:
-    """The lines of these rows, in their order. A row brings all of COLUMNS, its number as `tsid.to_text` gives it.
+def lines_of(table: str, rows: Iterable[Mapping[str, Any]], dump_format: str = PRESENT) -> list[str]:
+    """The lines of these rows, in their order. A row brings all of `columns_of`, its number as `tsid.to_text` gives it.
 
     ValueError for a value that the column cannot hold: read again, it would be another one."""
-    columns = _columns(table)
     with closing(sqlite3.connect(":memory:")) as conn:
-        writer = _Writer(conn, table)
+        writer = _Writer(conn, table, dump_format)
         found = []
         for row in rows:
             try:
-                found.append(writer.line([row[c] for c in columns]))
+                found.append(writer.line([row[c] for c in writer.columns]))
             except ValueError as exc:
                 raise ValueError(f"{table}: {exc}") from None
         return found

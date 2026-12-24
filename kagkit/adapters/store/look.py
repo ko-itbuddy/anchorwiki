@@ -32,7 +32,7 @@ from kagkit.domain.row_uids import key_of
 from kagkit.domain.stale_note import noticed
 from kagkit.domain.stored_tables import walk
 from kagkit.ports.protocols import Clock
-from kagkit.ports.rows import Key, Row
+from kagkit.ports.rows import Key, Row, Tried
 
 Where = Mapping[str, Collection[Any]]  # column -> the values that a row may have there
 ALL: Where = {}
@@ -41,8 +41,9 @@ ALL: Where = {}
 class LivingUnit(Asked):
     """`conn`: a transaction that sees one state of the rows, also those of links to other wikis."""
 
-    def __init__(self, conn: sqlite3.Connection, files: Path, clock: Clock, only: tuple[str, ...] = ()) -> None:
+    def __init__(self, conn: sqlite3.Connection, files: Path, clock: Clock, only: tuple[str, ...] = (), dump_format: str = "sqldump-4") -> None:
         super().__init__(only)
+        self._format = dump_format
         self._opened, self._files, self._clock = conn, files, clock
         self._numbers: dict[tuple[str, Key], int] = {}  # of the rows that were asked for
 
@@ -114,6 +115,15 @@ class LivingUnit(Asked):
     def refused(self) -> list[tuple[str, str, str]]:
         return [(f"{r.table}.sql", "|".join(map(str, row_pk_tuple(r.table, r.row))), r.reason) for r in refused_in(self._conn)]
 
+    def missing_texts(self) -> list[Row]:
+        self._named("chunk")
+        return self._rows("chunk", {"text": {None}})
+
+    def texts_tried(self) -> list[Tried]:
+        from kagkit.adapters.store.texts import tried_in
+
+        return tried_in(self._conn)
+
     def notes(self) -> dict[str, str]:
         self._whole()
         columns = SIDE_SPECS["note"][0]
@@ -150,7 +160,7 @@ class LivingUnit(Asked):
         with suppress(FileNotFoundError):
             files = {name: path.read_bytes() for name, path in paths.items()}
             if all(blob_of(data) == known[name].blob for name, data in files.items()):
-                state = state_in(self._files, files, tuple(COLUMNS))
+                state = state_in(self._files, files, tuple(COLUMNS), self._format)
         if state is None or not self._moves_are(known):
             raise ValueError(f"the files in {self._files} were changed while this was read; run this again")
         return state
@@ -177,19 +187,24 @@ def _one_of(column: Any, values: Collection[Any]) -> Any:
 
 
 def _asked(view: Any, name: str, values: Collection[Any]) -> Any:
-    """The view gives the name of a parent, and no index knows that there is none: the stored row has its number, or nothing."""
-    if name != "parent_id":
+    """The view gives the name of a parent, and no index knows that there is none: the stored row has its number, or nothing. A `text` is
+    asked for only where it is missing (None): the numbers of those rows come from their index, whatever order is wanted."""
+    if name not in ("parent_id", "text"):
         return _one_of(getattr(view, name), values)
     from kagkit.adapters.store.models import MODELS
 
     chunk: Any = MODELS["chunk"]
+    if name == "text":
+        return view.uid.in_(chunk.select(chunk.uid).where(chunk.text.is_null()))
     parent = chunk.alias()
     found = chunk.parent.in_(parent.select(parent.uid).where(_one_of(parent.chunk_id, {value for value in values if value is not None})))
     return view.uid.in_(chunk.select(chunk.uid).where(found | chunk.parent.is_null() if None in values else found))
 
 
 @contextmanager
-def look(opened: AbstractContextManager[sqlite3.Connection], files: Path, clock: Clock, tables: tuple[str, ...]) -> Iterator[LivingUnit]:
+def look(
+    opened: AbstractContextManager[sqlite3.Connection], files: Path, clock: Clock, tables: tuple[str, ...], dump_format: str = "sqldump-4",
+) -> Iterator[LivingUnit]:
     """`opened`: `LivingDatabase.up_to_date`."""
     with looking(str(files)), opened as conn:
-        yield LivingUnit(conn, files, clock, tables)
+        yield LivingUnit(conn, files, clock, tables, dump_format)

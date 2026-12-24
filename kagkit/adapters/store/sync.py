@@ -13,6 +13,7 @@ from typing import Any
 
 from kagkit.adapters.store import built_tables as built
 from kagkit.adapters.store.bigram import index_text, letters_of
+from kagkit.adapters.store.local_text import TABLE as PASSAGES, held_texts, with_texts
 from kagkit.adapters.store.models import MODELS
 from kagkit.adapters.store.rows import Writing, add, forget, note, put, take, take_lines
 from kagkit.domain.alignment import OWN_WORDS, names_of_concepts, shared_pairs
@@ -50,7 +51,9 @@ class Change:
 
 
 def compare(conn: sqlite3.Connection, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None) -> Change:
-    """What differs between the database and these rows; `uids` has the number of every row."""
+    """What differs between the database and these rows; `uids` has the number of every row. A passage without a text differs by all else."""
+    rows = with_texts(rows, held_texts(conn, rows.table(PASSAGES)))
+
     def held(table: str) -> dict[int, Row]:
         cols = TABLE_SPECS[table][0]
         return {r[0]: dict(zip(cols, r[1:])) for r in conn.execute(f"SELECT uid, {', '.join(cols)} FROM {table}")}

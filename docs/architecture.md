@@ -83,7 +83,7 @@ flowchart TB
 
 - id는 소스 이름·파일 경로·전체 이름만으로 정합니다: `mod.<source>/<path>`, `fn.<source>/<path>::<qualname>`, `cla.<source>/<path>::<qualname>`. 소스를 더하거나 나눠 추출해도 바뀌지 않고, 파일을 옮기면 바뀝니다.
 - 호출 연결은 분석기(`CodeAnalyzer` 포트)가 대상을 확인한 것만 만듭니다. Python은 표준 라이브러리 `ast`로 같은 파일의 정의, `self.m()`, 파일 하나로 정해지는 import를 확인합니다. 팩의 정규식 `call` 규칙은 연결을 만들지 않습니다.
-- 이전 형식의 KB는 `uv run scripts/migrate.py --format --kb <dir>`로 한 번 옮깁니다. 백업을 먼저 만들고, 새 파일을 옛 파일과 줄마다 비교한 뒤에만 바꿉니다. 0.2.0 전의 KB는 먼저 AnchorWiki 0.5.0의 `uv run --extra map scripts/migrate.py --ids --apply --kb <dir>`로 옮기고, 이어서 지금 버전에서 `--format`을 실행합니다. Git 밖에 둔 KB는 커밋할 필요가 없습니다. 옛 파일이 `<kb>/.state/backup`에 남고, 미리 폴더를 통째로 복사해 두면 충분합니다.
+- 이전 형식의 KB는 `uv run scripts/migrate.py --format --kb <dir>`로 한 번 옮깁니다. 백업을 먼저 만들고, 새 파일을 옛 파일과 줄마다 비교한 뒤에만 바꿉니다. 새 형식 `sqldump-5`의 파일에는 원본에서 옮긴 글이 없으므로, 그 글이 원본에서 모두 같게 돌아올 때만 옮깁니다. 돌아오지 않는 소스는 사용자가 `--without-text-of <소스>`로 이름을 대야 합니다. 0.2.0 전의 KB는 먼저 AnchorWiki 0.5.0의 `uv run --extra map scripts/migrate.py --ids --apply --kb <dir>`로 옮기고, 이어서 지금 버전에서 `--format`을 실행합니다. Git 밖에 둔 KB는 커밋할 필요가 없습니다. 옛 파일이 `<kb>/.state/backup`에 남고, 미리 폴더를 통째로 복사해 두면 충분합니다.
 - 원본 파일의 이름이 바뀌면 `uv run scripts/migrate.py --ids --resolve-path '<소스>:<옛 경로>=<새 경로>' --kb <dir>`로 미리 보고 `--apply`로 행을 따라 옮깁니다.
 
 > 참고: `jsonfile` 저장소와 `jsonl` 코덱은 유지보수 단순화를 위해 제거되었습니다. 기본 런타임은 **`sqlite` + `sqldump`** 조합이며, 헥사고날 포트 계약을 만족하는 어떤 DB·코덱으로도 교체할 수 있습니다.

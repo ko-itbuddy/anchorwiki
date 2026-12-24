@@ -180,7 +180,7 @@ def one_for_each_heading(hits: Sequence[Mapping[str, Any]]) -> tuple[list[Mappin
             below.setdefault((hit["source"], document_of(hit["locator_json"]), chunk_title(dict(hit))), []).append(hit)
     others: dict[str, list[str]] = {}
     for found in below.values():
-        best = max(found, key=lambda hit: sum(ch.isalpha() for ch in hit["text"]))  # a date or a number alone says little
+        best = max(found, key=lambda hit: sum(ch.isalpha() for ch in hit["text"] or ""))  # a date or a number alone says little
         if len(found) > 1:
             others[best["chunk_id"]] = [hit["chunk_id"] for hit in found if hit is not best]
     dropped = {i for ids in others.values() for i in ids}

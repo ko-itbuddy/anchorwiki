@@ -52,7 +52,7 @@ def stale_items(
             loc = Locator(kind=adapter_name, data=json.loads(str(ev["locator_json"])))
             anc = Anchor(kind=adapter_name, data=json.loads(str(ev["anchor_json"])))
             drift = adapter.is_current(src, loc, anc)
-            if "text" in ev and adapter.read(src, loc, anc).strip() != str(ev["text"]).strip():
+            if ev.get("text") is not None and adapter.read(src, loc, anc).strip() != str(ev["text"]).strip():
                 problems.append((ev, f"source {name!r}: chunk text is not what the source says at its locator"))
         except Exception as exc:  # noqa: BLE001
             problems.append((ev, f"source {name!r}: evidence cannot be checked ({exc})"))

@@ -181,7 +181,7 @@ def _passage(hit: Mapping[str, Any], quick: Quick) -> str:
     place = json.loads(hit["locator_json"])
     where = place_of(hit).split("#", 1) if document_of(hit["locator_json"]) else ["", place_of(hit)]
     at = f"{hit['source']}:{where[0]}".rstrip(":") + (f":{place['line']}" if place.get("line") else "")
-    texts = [line.strip() for line in str(hit["text"]).splitlines() if line.strip()]
+    texts = [line.strip() for line in (hit["text"] or "").splitlines() if line.strip()]
     best = max(texts, key=lambda line: (sum(w.lower() in line.lower() for w in quick.words), not line.startswith("#")), default="")
     old = f"[{quick.status[hit['chunk_id']]}] " if hit["chunk_id"] in quick.status else ""
     shown = in_text(mask_values(best))  # before it is cut: half a key is not known as one
