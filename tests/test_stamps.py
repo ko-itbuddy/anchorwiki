@@ -1,0 +1,213 @@
+"""Which files of the dumps changed: none is opened that did not, and none that did is passed over. No test waits for a clock."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import peewee  # noqa: E402
+
+import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.store import stamps  # noqa: E402
+
+SECOND = 1_000_000_000
+THEN = 1_790_000_000 * SECOND + 123_456_789  # the time of the files here
+LATER = THEN + 3600 * SECOND
+_OPENED: list[str] | None = None
+
+
+def _note_opened(event: str, args: tuple[object, ...]) -> None:
+    if _OPENED is not None and event == "open" and str(args[0]).endswith(".sql"):
+        _OPENED.append(Path(str(args[0])).name)
+
+
+sys.addaudithook(_note_opened)  # nothing takes a hook away again: it does nothing while no test counts
+
+
+class StampsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.base = Path(home.name) / "dumps"
+        self.base.mkdir()
+        self.known: dict[str, stamps.Stamp] = {}
+        self._write("node", b"one\n")
+        self._write("edge", b"two\n")
+
+    def _write(self, table: str, data: bytes, at: int = THEN) -> Path:
+        path = self.base / f"{table}.sql"
+        path.write_bytes(data)
+        os.utime(path, ns=(at, at))
+        return path
+
+    def _look(self, now: int = LATER) -> tuple[stamps.Found, list[str]]:
+        """What is found, and the files that were opened for it. The stamps are known from then on."""
+        global _OPENED
+        _OPENED = opened = []
+        try:
+            found = stamps.look(self.base, self.known, lambda: now)
+        finally:
+            _OPENED = None
+        self.known = found.stamps
+        return found, opened
+
+    def test_nothing_is_opened_while_nothing_changed(self) -> None:
+        found, opened = self._look()
+        self.assertEqual((found.contents, sorted(opened)), ({"node": b"one\n", "edge": b"two\n"}, ["edge.sql", "node.sql"]))
+        before = self.known
+        found, opened = self._look(LATER + SECOND)
+        self.assertEqual((found.changed, opened, found.stamps), (frozenset(), [], before))
+
+    def test_one_file_is_opened_when_one_changed(self) -> None:
+        self._look()
+        self._write("node", b"three\n", THEN + SECOND)
+        found, opened = self._look()
+        self.assertEqual((found.contents, opened), ({"node": b"three\n"}, ["node.sql"]))
+        self.assertEqual(self._look()[1], [])
+
+    def test_the_same_size_and_time_with_another_content(self) -> None:
+        """`ctime_ns` tells it: nobody can set that one."""
+        self._look()
+        before = self.known["node"]
+        self._write("node", b"eno\n")
+        found, opened = self._look()
+        self.assertEqual((self.known["node"].size, self.known["node"].mtime_ns), (before.size, before.mtime_ns))
+        self.assertEqual((found.contents, opened), ({"node": b"eno\n"}, ["node.sql"]))
+
+    def test_each_part_of_the_stamp_tells_a_change(self) -> None:
+        self._look()
+        for part, value in (("size", 5), ("mtime_ns", THEN - 1), ("ctime_ns", 1), ("inode", "1")):
+            with self.subTest(part):
+                known = {**self.known, "node": self.known["node"]._replace(**{part: value}, blob="x")}
+                self.assertEqual(stamps.look(self.base, known, lambda: LATER).changed, {"node"})
+
+    def test_a_copy_that_keeps_the_old_times(self) -> None:
+        self._look()
+        other = self.base / "other"
+        other.write_bytes(b"eno\n")
+        os.utime(other, ns=(THEN, THEN))
+        os.replace(other, self.base / "node.sql")
+        self.assertEqual(self._look()[0].contents, {"node": b"eno\n"})
+
+    def test_a_change_within_the_step_of_the_clock(self) -> None:
+        """Looked at just after a change, a file can change again and keep all its times: here none of them differs."""
+        self._look(THEN + 19_999_999)
+        self.assertFalse(self.known["node"].trusted)
+        data = b"eno\n"
+        with mock.patch.object(Path, "read_bytes", lambda _: data):
+            found, _ = self._look(THEN + 20_000_000)
+        self.assertEqual(found.contents, {"node": data, "edge": data})
+        self.assertTrue(self.known["node"].trusted)
+
+    def test_from_which_moment_a_stamp_is_trusted(self) -> None:
+        whole = 1_790_000_000 * SECOND
+        for at, step in ((THEN, 20_000_000), (whole, 2 * SECOND), (whole + 1, 20_000_000)):
+            for seen, trusted in ((at + step - 1, False), (at + step, True), (at - SECOND, False), (0, False)):
+                with self.subTest(at=at, seen=seen):
+                    self.assertEqual(stamps.Stamp(1, at, 1, "1", "x", seen).trusted, trusted)
+
+    def test_a_rename_does_not_make_a_file_fresh(self) -> None:
+        """Each file that we write is renamed into its place, and that renews `ctime_ns` alone."""
+        stamp = stamps.Stamp(1, THEN, THEN + SECOND, "1", "x", THEN + SECOND)
+        self.assertTrue(stamp.trusted)
+        self.assertFalse(stamp.same_file(stamp._replace(ctime_ns=THEN)), "a time that was put back shows")
+
+    def test_a_time_to_come_is_never_trusted(self) -> None:
+        self._write("node", b"one\n", LATER + SECOND)
+        self._look()
+        self.assertEqual(self._look()[1], ["node.sql"])
+
+    def test_the_same_content_under_other_times_only_renews_the_stamp(self) -> None:
+        self._look()
+        blob = self.known["node"].blob
+        for data in (b"one\n", b"one\r\n"):
+            with self.subTest(data=data):
+                self._write("node", data, THEN + len(data))
+                found, opened = self._look()
+                self.assertEqual((found.changed, opened, self.known["node"].blob), (frozenset(), ["node.sql"], blob))
+                self.assertEqual(self._look()[1], [])
+
+    def test_a_file_that_is_gone_or_new(self) -> None:
+        self._look()
+        os.unlink(self.base / "node.sql")
+        self._write("term", b"")
+        found, opened = self._look()
+        self.assertEqual((found.changed, found.gone, found.contents, opened), ({"node", "term"}, {"node"}, {"term": b""}, ["term.sql"]))
+        os.unlink(self.base / "edge.sql")
+        os.unlink(self.base / "term.sql")
+        self.base.rmdir()
+        self.assertEqual(self._look()[0].gone, {"edge", "term"})
+
+    def test_a_link_is_refused_and_a_folder_is_no_file(self) -> None:
+        (self.base / "folder.sql").mkdir()
+        self.assertNotIn("folder", self._look()[0].stamps)
+        path = self.base / "term.sql"
+        try:
+            path.symlink_to(self.base / "node.sql")
+        except OSError:
+            self.skipTest("this machine lets nobody make links")
+        with self.assertRaisesRegex(ValueError, "^term.sql is a link; a dump must be a file of its own$"):
+            self._look()
+
+    def test_the_number_of_a_content_is_that_of_git(self) -> None:
+        for data in (b"", b"one\n", "한글 '\n".encode()):
+            git = subprocess.run(["git", "hash-object", "--no-filters", "--stdin"], input=data, capture_output=True, check=True, cwd=self.base)
+            self.assertEqual(stamps.blob_of(data), git.stdout.decode().strip())
+        self.assertEqual(stamps.blob_of(b"a\r\nb\r"), stamps.blob_of(b"a\nb\r"))
+
+    def test_the_fingerprint_names_the_contents_alone(self) -> None:
+        self._look()
+        state = stamps.state_of(self.known)
+        self.assertEqual(stamps.state_of(dict(reversed(self.known.items()))), state)
+        self._write("term", b"")
+        self._write("node", b"one\r\n", THEN + SECOND)
+        self._look()
+        self.assertEqual(stamps.state_of(self.known), state, "an empty file and other line ends say nothing")
+        self._write("term", b"one\n")
+        os.unlink(self.base / "node.sql")
+        self._look()
+        self.assertNotEqual(stamps.state_of(self.known), state, "the same content under another name is another state")
+
+    def test_the_stamps_are_kept(self) -> None:
+        with closing(peewee.SqliteDatabase(":memory:")) as db:
+            stamps.make_table(db)
+            stamps.make_table(db)
+            self._look()
+            self.known["node"] = self.known["node"]._replace(inode=str(2**127))
+            stamps.keep(db, self.known)
+            self.assertEqual(stamps.kept(db), self.known)
+            before = db.connection().total_changes
+            stamps.keep(db, self.known)
+            self.assertEqual(db.connection().total_changes, before, "nothing is written while nothing differs")
+            other = {"edge": self.known["edge"]._replace(seen_ns=1), "term": self.known["node"]}
+            stamps.keep(db, other)
+            self.assertEqual(stamps.kept(db), other)
+
+    def test_the_clock_is_that_of_the_file_system(self) -> None:
+        path = self.base.parent / "clock"
+        now = stamps.clock_at(path)
+        first = now()
+        os.utime(path, ns=(THEN, THEN))
+        self.assertGreaterEqual(now(), first)
+        self.assertEqual(stamps.clock_at(self.base.parent / "no folder" / "clock")(), 0)
+        path.unlink()
+        try:
+            path.symlink_to(self.base / "node.sql")
+        except OSError:
+            return
+        with self.assertRaisesRegex(ValueError, "is a link"):
+            now()
+
+
+if __name__ == "__main__":
+    unittest.main()
