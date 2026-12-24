@@ -101,6 +101,7 @@ def _kind_from_figma_type(ftype: str) -> str:
 
 class FigmaConnector:
     kind = "figma"
+    reader = "2"  # raise it when the same answer is stored as another text
 
     def __init__(
         self,
@@ -126,7 +127,7 @@ class FigmaConnector:
         tok = self._token if self._token is not None else os.environ.get("FIGMA_TOKEN", "")
         if not tok and self._get_json is _default_get_json:
             raise NotSetUp(
-                "FIGMA_TOKEN environment variable is not set; export FIGMA_TOKEN in your shell "
+                "FIGMA_TOKEN environment variable is not set; export FIGMA_TOKEN in a terminal window of your own "
                 "or use the zero-token `figma-read` MCP / local export workflow."
             )
         return {"X-Figma-Token": tok} if tok else {}
@@ -314,6 +315,7 @@ class FigmaConnector:
             version=ver,
             changed_at=moment_of(meta.get("lastModified")),
             connector="figma",
+            reader=self.reader,
             origin_url=origin_url,
             file_key=file_key,
             node_id=node_id,

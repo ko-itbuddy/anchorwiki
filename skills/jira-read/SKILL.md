@@ -14,6 +14,8 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 Never call Rovo, Atlassian Intelligence or the search tools of an Atlassian MCP server, even when one is connected: they can cost extra. Ask the user for the ticket address.
 
+Never ask for a token here, and never type or export one in your shell: it would stay in the transcript and be gone at the next command. When it is missing, ask the user to open a terminal window of their own, run `read -rs JIRA_TOKEN && export JIRA_TOKEN`, set the other variables and run the `sync` command there.
+
 A `WARN connect ... not taken` line names what was not read: tell the user.
 
 1. Parse Jira browse URL (or key with `JIRA_BASE_URL`):

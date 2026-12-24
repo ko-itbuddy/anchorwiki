@@ -49,8 +49,8 @@ _OPENER = urllib.request.build_opener(_CrossOriginStripRedirectHandler())
 LONGEST_WAIT = 300  # seconds for one request, all waiting together
 _WAIT_UNTOLD = 5
 _WHAT_TO_DO = {
-    401: "the token is missing, wrong or expired: make a new one and set it again. For Jira and Confluence Cloud set the "
-    "email too, and use a token without scopes: one with scopes is only accepted at another address",
+    401: "the token is missing, wrong or expired: make a new one and set it again, for Jira and Confluence "
+    "Cloud the email too",
     403: "the token is known but may not open this: ask for access, or give the token the right to read",
     404: "nothing is there, or this account may not see it: check the address, then the access",
     410: "the service has switched this kind of request off: this version of AnchorWiki cannot read it, please report it",

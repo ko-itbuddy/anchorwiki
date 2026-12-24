@@ -20,6 +20,7 @@ from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, Locator, Source, canonical_json
 from kagkit.domain.node_id import pending_old_ids
+from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import format_row_key
@@ -47,6 +48,7 @@ class ExtractOutcome:
     downgraded: tuple[str, ...] = ()
     stranded: tuple[str, ...] = ()
     dropped: tuple[str, ...] = ()  # rows an earlier version drew from the wrong file
+    unread: tuple[tuple[str, str, str], ...] = ()  # source, file and why it cannot be read; its rows stay
     nothing_matched: bool = False  # no rule of the pack reads anything in these sources
 
 
@@ -112,6 +114,15 @@ def extract_sources(
     multi_design_sources = len(design_sources) > 1
     emitted_design_ids: set[str] = set()
 
+    unread: list[tuple[str, str, str]] = []
+
+    def text_of(vcs: VersionControl, src: Source, rel: str) -> str | None:
+        try:
+            return vcs.show(src, "", rel)
+        except (OSError, RuntimeError, ValueError) as exc:
+            unread.append((src.name, rel, why_unreadable(exc)))
+            return None
+
     matches = 0
     law_reg_by_act: dict[str, str] = {}
     law_pending_amends: list[tuple[str, str, str, str, Locator, Anchor]] = []
@@ -127,7 +138,8 @@ def extract_sources(
             for rel in vcs_law.list_files(src):
                 if not rel.endswith((".md", ".txt")):
                     continue
-                full = vcs_law.show(src, "", rel)
+                if (full := text_of(vcs_law, src, rel)) is None:
+                    continue
                 lchunks = chunk_law_articles(src.name, rel, full)
                 if not lchunks:
                     continue
@@ -251,7 +263,8 @@ def extract_sources(
             for rel in vcs_des.list_files(src):
                 if not rel.endswith(".unit.md"):
                     continue
-                full = vcs_des.show(src, "", rel)
+                if (full := text_of(vcs_des, src, rel)) is None:
+                    continue
                 dchunks = chunk_design_units(src.name, rel, full)
                 if not dchunks:
                     continue
@@ -453,15 +466,15 @@ def extract_sources(
         edges_added += code.edges
 
     if matches == 0 or nodes_added == 0:
+        kinds = {spec.adapter if (spec := pack.evidence_kinds.get(str(raw["kind"]))) else str(raw["kind"]) for raw in sources}
+        gives_rows = bool(kinds & {"code", "law", "design"})
         return ExtractOutcome(
-            ok=False,
-            exit_code=1,
+            ok=not gives_rows,
+            exit_code=int(gives_rows),
             nodes_written=0,
             edges_written=0,
-            errors=[
-                "empty input: zero extractor matches (expected for docs-only sources; "
-                "use ingest.py for chunks and record.py to record facts)"
-            ],
+            errors=["empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts"] if gives_rows and not unread else [],
+            unread=tuple(unread),
             nothing_matched=True,
         )
 
@@ -508,4 +521,5 @@ def extract_sources(
         downgraded=tuple(code.downgraded),
         stranded=tuple(code.stranded),
         dropped=tuple(dropped),
+        unread=tuple(unread),
     )

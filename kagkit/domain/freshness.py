@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 FETCH_FRESHNESS_MAX_SECONDS = 1800
 STALE_FETCH_EXIT_CODE = 4
+RUN_FETCH = "run fetch.py first"  # ends each message that a fetch helps against; a command puts the whole line to copy in its place
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,10 @@ def _parse_iso(ts: str) -> datetime | None:
     return dt
 
 
+def _never_read(sources: list[str]) -> str:
+    return f"fetch stamp missing for source {', '.join(map(repr, sources))}; {RUN_FETCH}"
+
+
 def require_fresh_fetch(
     sources: list[str],
     stamp: dict[str, str] | None,
@@ -43,23 +48,18 @@ def require_fresh_fetch(
         return FreshnessResult(
             ok=False,
             exit_code=STALE_FETCH_EXIT_CODE,
-            message="fetch stamp missing; run fetch.py first",
+            message=_never_read(sources),
         )
+    if never := [src for src in sources if not stamp.get(src)]:
+        return FreshnessResult(ok=False, exit_code=STALE_FETCH_EXIT_CODE, message=_never_read(never))
     cur = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
     for src in sources:
-        ts = stamp.get(src)
-        if not ts:
-            return FreshnessResult(
-                ok=False,
-                exit_code=STALE_FETCH_EXIT_CODE,
-                message=f"fetch stamp missing for source {src!r}; run fetch.py first",
-            )
-        dt = _parse_iso(ts)
+        dt = _parse_iso(stamp[src])
         if dt is None:
             return FreshnessResult(
                 ok=False,
                 exit_code=STALE_FETCH_EXIT_CODE,
-                message=f"invalid fetch timestamp for source {src!r}; run fetch.py first",
+                message=f"invalid fetch timestamp for source {src!r}; {RUN_FETCH}",
             )
         age = (cur - dt).total_seconds()
         if age > max_age_seconds:
@@ -68,7 +68,7 @@ def require_fresh_fetch(
                 exit_code=STALE_FETCH_EXIT_CODE,
                 message=(
                     f"fetch stamp for source {src!r} is stale ({int(age)}s > {max_age_seconds}s); "
-                    "run fetch.py first"
+                    f"{RUN_FETCH}"
                 ),
             )
     return FreshnessResult(ok=True, exit_code=0, message="ok")

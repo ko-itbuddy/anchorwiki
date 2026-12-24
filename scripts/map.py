@@ -64,6 +64,7 @@ from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa:
 from kagkit.adapters.route_map.php_clients import PhpClientReader  # noqa: E402
 from kagkit.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
 from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
+from kagkit.domain.code_files import counted, language_without_reader  # noqa: E402
 from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
@@ -227,6 +228,11 @@ def _pairs(items: dict[str, object]) -> str:
     return " ".join(f"{k}={v}" for k, v in items.items()) or "none"
 
 
+def _other_languages(places: list[str], languages: dict[str, str]) -> str:
+    more = f" and {len(places) - 5} more" if len(places) > 5 else ""
+    return one_line(f"  code files in a language that is not read: {len(places)} ({counted(languages.values())}): {', '.join(places[:5])}{more}")
+
+
 def print_status(ctx: KBContext) -> int:
     """One line per code source; exit 1 when a source is not indexed or cannot be read."""
     rows = ctx.codec.read(str(ctx.dump_dir))
@@ -240,6 +246,8 @@ def print_status(ctx: KBContext) -> int:
             f" | read by {' '.join(f'{k}@{v}' for k, v in s.analyzers.items()) or 'none'}"
             f" | links {s.links} | calls {s.calls} | drawn by {_pairs(s.drawn_by)} | open gaps {_pairs(s.open_gaps)}"
         ))
+        if s.not_read:
+            print(_other_languages(list(s.not_read), s.not_read))
         if s.parsed:
             print(one_line(f"  read by parsing without its language server: {ctx.cfg.fallback_ok.get(s.source, 'no reason given')}"))
         if note := s.problem or s.lag:
@@ -358,15 +366,18 @@ def draw_into_kb(
         print(one_line(f"FAIL map {error}"), file=sys.stderr)
     if not written.ok:
         return 1
+    other = {f"{u.repo}:{u.file}": language for u in done.found.unread if (language := language_without_reader(u.file))}
     not_read = sum(u.reason.startswith("parse_error") for u in done.found.unread)
     print(
         f"{'ok' if not done.failed else 'FAIL'} map{' (dry run, nothing written)' if dry_run else ''}"
         f" calls={done.calls} routes={written.routes} links={written.links} open_gaps={written.gaps}"
         f" function_calls={written.calls} overrides={written.overrides}"
-        f" uncalled_routes={len(done.found.uncalled)} files_failed_to_parse={not_read}"
+        f" uncalled_routes={len(done.found.uncalled)} files_failed_to_parse={not_read} files_in_other_languages={len(other)}"
         f" deleted={len(written.deleted)} lowered={len(written.lowered)} contradicted={len(written.contradicted)}"
         f" refused={len(written.refused)}"
     )
+    if other and dry_run:
+        print(_other_languages(list(other), other))
     for label, items in (("lowered", written.lowered), ("contradicted", written.contradicted)):
         for item in items:
             print(one_line(f"  {label} {item}"))
