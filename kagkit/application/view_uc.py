@@ -669,7 +669,7 @@ def query_view(
             lines.extend(render_stale(unchecked))
         outcome.rendered_text = "\n".join(lines)
     answer = [str(n["id"]) for v in outcome.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
-    outdated = {item.removeprefix("node:") for item in view.stale if item.startswith("node:")}
+    outdated = {item.removeprefix("node:"): found[0]["status"] for item, found in view.stale.items() if item.startswith("node:")}
     groups = beside(view.groups, grouper, answer, outdated, include_stale) if outcome.ok else Beside()
     if lines := lines_beside(groups, korean=False):
         outcome.rendered_text += "".join(f"\n{' '.join(line.splitlines())}" for line in ["[groups] calculated groups, not evidence", *(f"  - {x}" for x in lines)])
