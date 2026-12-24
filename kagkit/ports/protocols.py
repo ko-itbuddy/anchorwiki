@@ -132,6 +132,10 @@ class KnowledgeStore(Protocol):
         """The evidence of one row, so that a search reads only what it cites."""
         ...
 
+    def evidence_of(self, row_keys: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        """`evidence` for many rows: every key asked for is in the answer, one without evidence with an empty list."""
+        ...
+
     def rebuild(
         self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False,
         times: Mapping[str, Mapping[str, str]] | None = None,
@@ -153,6 +157,12 @@ class KnowledgeStore(Protocol):
     def chunk_node_rules(self) -> list[dict[str, str]]: ...
     def fingerprint(self) -> str | None: ...
     def integrity_check(self) -> list[str]: ...
+
+
+class AsksInSql(Protocol):
+    """A store that also answers a SELECT of the caller, read-only; `ValueError` says why it did not."""
+
+    def select_ids(self, sql: str, limit: int, seconds: float = ...) -> list[str]: ...
 
 
 class OpenOnce(Protocol):
@@ -195,6 +205,43 @@ class WordHolders(Protocol):
         """For each name asked for: every row and passage that holds it -> how it is written there.
 
         A name comes as the ways to cut it into parts, one of which must stand side by side, and as `written`, which reads a text and says that, or "": the text of a row with its id, of a passage with its heading, or a path."""
+        ...
+
+    def known_words(self, words: Collection[str]) -> dict[str, bool]:
+        """Those that name a concept (True) or only stand as a whole word in a row."""
+        ...
+
+    def concepts_in(self, question: str) -> Rows:
+        """What `expand` needs for this question: the concepts it names, those joined to them, their terms and rows."""
+        ...
+
+    def by_id(self, table: str, ids: Collection[str]) -> list[dict[str, Any]]:
+        """The rows of "node" or "chunk" with these ids, in the order of their ids."""
+        ...
+
+    def passages_in(self, documents: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
+        """All passages of these documents: (source, document)."""
+        ...
+
+    def sources_read(self) -> list[dict[str, Any]]:
+        """The sources that have a passage, each as {"source": name}."""
+        ...
+
+    def links_of(self, end: str, ids: Collection[str]) -> list[tuple[str, str, bool]]:
+        """(passage, row, whether it is recorded) for the links with one of `ids` at this end: "chunk_id" or "node_id".
+
+        What is recorded comes before what the text only names, each by passage and row.
+        """
+        ...
+
+    def under_names(self, names: Collection[str]) -> list[dict[str, Any]]:
+        """The rows that `keys_of_row` puts under one of these names, by id."""
+        ...
+
+    def terms_of(self, concept: str) -> list[dict[str, Any]]: ...
+
+    def sharing(self, pairs: Collection[str], least: int) -> list[tuple[str, int, int]]:
+        """Known words with at least `least` of these letter pairs: (word, how many pairs it has, how many it shares)."""
         ...
 
     def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:

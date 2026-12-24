@@ -1,6 +1,6 @@
 {
   "name": "anchorwiki",
-  "version": "0.4.3",
+  "version": "0.6.0.dev0",
   "description": "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence/Jira connectors, Haiku/Ollama readers, and orchestrator collab.",
   "author": {
     "name": "ko-itbuddy"
@@ -8,6 +8,8 @@
   "repository": "https://github.com/ko-itbuddy/anchorwiki",
   "license": "SEE LICENSE IN LICENSE",
   "agents": [
+    "./claude-agents/kb-finder.md",
+    "./claude-agents/kb-part-reader.md",
     "./claude-agents/kb-reader.md",
     "./claude-agents/kb-reviewer.md",
     "./claude-agents/kb-writer.md"

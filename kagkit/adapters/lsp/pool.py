@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -15,9 +17,12 @@ from kagkit.adapters.lsp.client import LspClient
 from kagkit.adapters.lsp.installer import Installer
 from kagkit.adapters.lsp.launch import start
 from kagkit.adapters.lsp.patience import Patience
+from kagkit.adapters.lsp.refused_files import NotFound, find_refused
 from kagkit.adapters.lsp.spring import CANARY, SpringServer, bundles, libraries
 from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace
+from kagkit.domain.now_reading import one_by_one
 from kagkit.ports.lsp import FrameworkRoute, Place, ServerFailed, ServerUse
+from kagkit.ports.route_map import Readings
 
 _SUFFIXES = {
     "typescript": (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"),
@@ -63,6 +68,13 @@ _CANARY = {
 }
 
 
+Question = tuple[str, str, int, int]  # what is asked, file, row, column
+_MOST_BLAMED = 3  # files of one source and language left out because of a question about them; each needs new servers
+_ALONE_SECONDS = 60.0  # for the servers that get one file alone
+_REFUSED = "refused with code"
+_NOT_KNOWN = "code -32601"  # the server does not know the question itself
+
+
 class ServerSession:
     """One running server and the private copy of the files it reads."""
 
@@ -71,6 +83,7 @@ class ServerSession:
         self.routes: list[FrameworkRoute] | None = None
         self.asked = self.answered = 0
         self.failure = ""
+        self.failed_at: Question | None = None
         self._opened: set[str] = set()
         self._known: dict[tuple[str, str, int, int], list[Place]] = {}
 
@@ -79,6 +92,9 @@ class ServerSession:
 
     def implementations(self, file: str, row: int, column: int) -> list[Place]:
         return self._ask("implementation", file, row, column)
+
+    def ask(self, question: Question) -> list[Place]:
+        return self._ask(*question)
 
     def framework_routes(self) -> list[FrameworkRoute] | None:
         return self.routes
@@ -96,6 +112,7 @@ class ServerSession:
                 "position": self.space.to_server(file, row, column),
             })
         except ServerFailed as error:
+            self.failed_at = key
             self.failure = str(error)  # after one failure nothing of this server is believed
             raise
         self.asked += 1
@@ -157,6 +174,18 @@ class ServerSession:
         return f"{module}::{holder}.{word}" if member else f"{module}::{word}"
 
 
+def _content(name: str, text: str) -> str:
+    return hashlib.sha256(f"{Path(name).suffix}\0{text}".encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def _ask_the_known(session: ServerSession) -> None:
+    _, asks, answers = _CANARY[session.language]
+    for row, column, target in answers:
+        places = session.definition(asks, row, column)
+        if not any(p.file == target or (target == STUB_DIR and p.library) for p in places):
+            raise ServerFailed("gave no answer to a question with a known answer")
+
+
 class LocalServers:
     """Language servers of this machine; a server is started once for each source and language.
 
@@ -166,18 +195,24 @@ class LocalServers:
 
     def __init__(
         self, catalog: dict[str, Pinned] | None = None, installer: Installer | None = None,
-        patience: Patience = Patience(),
+        patience: Patience = Patience(), store: Readings | None = None, fresh: bool = False,
     ) -> None:
+        """`store` keeps which files a server refuses by themselves; `fresh` finds them anew."""
         self._catalog = catalog if catalog is not None else load_catalog()
         self._installer = installer or Installer()
         self._patience = patience
+        self._store, self._fresh = store, fresh
         self._running: list[tuple[int, ServerSession, Path, float]] = []
         self._uses: list[ServerUse] = []
         self._idle: list[tuple[str, str, dict[str, str], ServerSession]] = []
+        self._refused: dict[tuple[str, str], dict[str, str]] = {}  # (source, language) -> file -> why
+        self._alone: dict[tuple[str, str], dict[str, str]] = {}  # (source, language) -> content -> why
+        self._blamed: dict[tuple[str, str], int] = {}  # files left out because the server failed at a question about them
         self._lost: set[tuple[str, str]] = set()  # (source, language) whose server is missing or failed
 
     def open(self, source: str, language: str, files: dict[str, str]) -> ServerSession | None:
         wanted = {n: t for n, t in files.items() if n.endswith(_SUFFIXES[language])}
+        wanted = {n: t for n, t in wanted.items() if n not in self._refused.get((source, language), {})}
         if not wanted:
             return None
         if language in ("typescript", "angular"):
@@ -200,22 +235,22 @@ class LocalServers:
         try:
             ready = find(server, self._installer.home(server))
             use = replace(use, version=ready.version, state="failed")
-            canary, asks, answers = _CANARY[language]
-            space = Workspace(folder / "source", language, {**wanted, **canary}, libraries(framework) if framework else ())
-            (folder / "data").mkdir()
+            if self._remember(source, ready, language, wanted):
+                shutil.rmtree(folder, ignore_errors=True)
+                return None  # the reader is asked again without them
+            space = self._space(folder, language, wanted, libraries(framework) if framework else ())
             client, _ = start(
                 ready, space.root, folder / "data", self._patience, bundles=bundles(framework) if framework else ())
             session = ServerSession(client, space, language)
-            for row, column, target in answers:
-                places = session.definition(asks, row, column)
-                if not any(p.file == target or (target == STUB_DIR and p.library) for p in places):
-                    raise ServerFailed("gave no answer to a question with a known answer")
+            _ask_the_known(session)
             if framework is not None:
                 session.routes = self._list_routes(source, framework, session, folder)
         except ServerFailed as error:
             if client is not None:
                 client.close()
             shutil.rmtree(folder, ignore_errors=True)
+            if client is not None and self._leave_out(source, language, wanted):
+                return None  # the reader is asked again without them
             self._lost.add((source, language))
             self._uses.append(replace(use, reason=str(error), seconds=time.monotonic() - begun))
             if framework is not None:
@@ -226,6 +261,93 @@ class LocalServers:
         self._running.append((len(self._uses), session, folder, begun))
         self._uses.append(replace(use, state="used"))
         return session
+
+    def _space(self, folder: Path, language: str, files: dict[str, str], extra: Sequence[Path] = ()) -> Workspace:
+        (folder / "data").mkdir()
+        return Workspace(folder / "source", language, {**files, **_CANARY[language][0]}, extra)
+
+    def _leave_out(self, source: str, language: str, files: dict[str, str]) -> bool:
+        """Look for the files that keep the server from answering; False when it is the server itself."""
+        settings = {n: t for n, t in files.items() if n.endswith(".json")}
+
+        def why(names: Sequence[str]) -> str:
+            return self._try(language, {**settings, **{n: files[n] for n in names}})
+
+        found: dict[str, str] = {}
+        for _ in one_by_one([f"parts of {source} (looking for files that the {language} language server cannot take)"]):
+            try:
+                found = find_refused([n for n in files if n not in settings], why)
+            except NotFound:
+                return False
+            self._refused.setdefault((source, language), {}).update(found)
+            self._keep(source, language, files, found)
+        return bool(found)
+
+    def _remember(self, source: str, ready: Ready, language: str, files: dict[str, str]) -> bool:
+        """Leave out the files that this very server refused by themselves, with the same content."""
+        if self._store is None or self._fresh or (source, language) in self._refused:
+            return False
+        kept = self._store.get(source, f"refused by {language}", self._tool(ready))
+        found = {name: str(kept[key]) for name, text in files.items() if (key := _content(name, text)) in kept} if kept else {}
+        if found:
+            self._refused[(source, language)] = found
+            self._alone[(source, language)] = {_content(name, files[name]): why for name, why in found.items()}
+        return bool(found)
+
+    def _keep(self, source: str, language: str, files: dict[str, str], found: dict[str, str], asks: Question | None = None) -> None:
+        """For the next run: what a fresh server refuses with this one file alone. Death and silence may come
+        from a busy computer, so they are not kept."""
+        if self._store is None:
+            return
+        server, end = self._catalog[language], time.monotonic() + _ALONE_SECONDS
+        for name in found:
+            if time.monotonic() < end and _REFUSED in (why := self._try(language, {name: files[name]}, asks)):
+                self._alone.setdefault((source, language), {})[_content(name, files[name])] = why
+        if alone := self._alone.get((source, language)):
+            self._store.put(source, f"refused by {language}", self._tool(find(server, self._installer.home(server))), alone)
+
+    def _tool(self, ready: Ready) -> str:
+        said = f"{self._store.program if self._store else ''} {ready.server.name} {ready.version}"
+        return hashlib.sha256(said.encode("utf-8")).hexdigest()
+
+    def _try(self, language: str, files: dict[str, str], asks: Question | None = None) -> str:
+        """Why a fresh server does not answer with these files, "" when it does."""
+        server = self._catalog[language]
+        folder = Path(tempfile.mkdtemp(prefix="anchorwiki-")).resolve()
+        client = None
+        try:
+            space = self._space(folder, language, files)
+            client, _ = start(find(server, self._installer.home(server)), space.root, folder / "data", self._patience)
+            session = ServerSession(client, space, language)
+            _ask_the_known(session)
+            if asks is not None:
+                session.ask(asks)
+            return ""
+        except ServerFailed as error:
+            return str(error)
+        finally:
+            if client is not None:
+                client.close()
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def _blame(self, source: str, session: ServerSession, files: dict[str, str]) -> bool:
+        """After a failure on the way: leave out the file it was asked about, when it fails there again."""
+        key, asks = (source, session.language), session.failed_at
+        if asks is None or asks[1] not in files or self._blamed.get(key, 0) >= _MOST_BLAMED:
+            return False
+        for _ in one_by_one([f"{asks[1]} of {source} once more (the {session.language} language server failed at it)"]):
+            if self._try(session.language, files):
+                return self._leave_out(source, session.language, files)
+            if not (reason := self._try(session.language, files, asks)) or _NOT_KNOWN in reason:
+                return False
+            self._blamed[key] = self._blamed.get(key, 0) + 1
+            self._refused.setdefault(key, {})[asks[1]] = reason
+            self._keep(source, session.language, files, {asks[1]: reason}, asks)
+        return True
+
+    def left_out(self, source: str) -> dict[str, str]:
+        return {file: f"the {language} language server cannot take it: {why}"
+                for (of, language), files in self._refused.items() if of == source for file, why in files.items()}
 
     def _framework(self, source: str, files: dict[str, str]) -> Ready | None:
         """The Spring server when this source uses Spring; a missing one is written down."""
@@ -262,13 +384,18 @@ class LocalServers:
         """Its account is written down; the server itself waits for the next reader."""
         for index, running, _, begun in self._running:
             if running is session:
-                self._account(index, session, begun)
-                if session.failure:
-                    self._lost.add((self._uses[index].source, session.language))
-                    self._stop(session)
+                source = self._uses[index].source
+                kept = {n: t for n, t in session.space.files.items() if n not in _CANARY[session.language][0]}
+                if not session.failure:
+                    self._account(index, session, begun)
+                    self._idle.append((source, session.language, kept, session))
+                    return
+                self._stop(session)
+                if self._blame(source, session, kept):
+                    session.failure = ""  # it was the file
                 else:
-                    kept = {n: t for n, t in session.space.files.items() if n not in _CANARY[session.language][0]}
-                    self._idle.append((self._uses[index].source, session.language, kept, session))
+                    self._lost.add((source, session.language))
+                self._account(index, session, begun)
                 return
 
     def _account(self, index: int, session: ServerSession, begun: float) -> None:

@@ -25,10 +25,11 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.application.missed_uc import KEEP, note_missed  # noqa: E402
-from kagkit.domain.alignment import content_words, forms, judge, names_in, nearest, telling  # noqa: E402
-from kagkit.domain.model import Change, KBConfig  # noqa: E402
+from kagkit.domain.alignment import content_words, forms, judge, names_in, nearest, shared_pairs, telling  # noqa: E402
+from kagkit.domain.model import Change, KBConfig, Rows  # noqa: E402
 from scripts import answer, query  # noqa: E402
 from hosted import accept_places  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402
@@ -147,8 +148,41 @@ class JudgeTest(unittest.TestCase):
 
 class NearestTest(unittest.TestCase):
     def test_words_that_look_alike_come_closest_first(self) -> None:
-        self.assertEqual(nearest("환불기한 알려줘", {"환불 기간", "환불", "배송비", "쿠폰"}), ["환불 기간", "환불"])
-        self.assertEqual(nearest("주차 등록", {"환불", "쿠폰"}), [])
+        self.assertEqual(self.near("환불기한 알려줘", "환불 기간", "환불", "배송비", "쿠폰"), ["환불 기간", "환불"])
+        self.assertEqual(self.near("주차 등록", "환불", "쿠폰"), [])
+
+    def test_a_typing_mistake_in_any_place(self) -> None:
+        words = ["refund_order", "cancel_order", "shipping fee", "Coupon", "환불 기간", "배송비", "회원 등급", "대출 기간", "a", "환"]
+        for asked, meant in (
+            ("xefund_order", "refund_order"), ("refudn_order", "refund_order"), ("cancle_order", "cancel_order"), ("shiping", "shipping fee"),
+            ("cuopon", "Coupon"), ("한불기간", "환불 기간"), ("배송미", "배송비"), ("회원등굽", "회원 등급"), ("배숑비", ""), ("대츌 기간", ""),
+        ):
+            with self.subTest(asked):
+                found = self.near(asked, *words)
+                self.assertEqual(found, by_all_words(asked, words))
+                if meant:
+                    self.assertEqual(found[0], meant)
+
+    def near(self, question: str, *words: str) -> list[str]:
+        """Through a store that holds rows of these names."""
+        rows = Rows.empty()
+        for at, word in enumerate(words):
+            rows.upsert("node", dict(id=f"n{at}", type="function", label=word, summary="", attrs_json=json.dumps({"path": "a.py", "symbol": "a"}), origin="agent", confidence="heuristic"))
+        with tempfile.TemporaryDirectory() as tmp:
+            store = SqliteStore(str(Path(tmp) / "kb.db"))
+            store.rebuild(rows, TomlPackLoader().load(str(ROOT / "packs" / "code-repo")), "x")
+            return nearest(question, store.sharing)
+
+
+def by_all_words(question: str, words: list[str]) -> list[str]:
+    """What a comparison with every known word finds."""
+    score = {}
+    for word in words:
+        mine = shared_pairs(word)
+        best = max((2 * len(mine & p) / (len(mine) + len(p)) for p in map(shared_pairs, content_words(question)) if p), default=0.0)
+        if mine and best >= 0.3:
+            score[word] = best
+    return sorted(score, key=lambda w: (-score[w], len(w), w))[:5]
 
 
 class HonestEmptyTest(unittest.TestCase):

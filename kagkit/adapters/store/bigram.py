@@ -25,14 +25,14 @@ def index_text(text: str) -> str:
     return _RUN_RE.sub(lambda m: f" {' '.join(_pieces(m.group()))} ", unicodedata.normalize("NFC", text))
 
 
-def _phrase(*words: str) -> str:
+def _phrase(*words: str, longer_from: int = 1) -> str:
     parts = [part for word in words for part in _PART_RE.findall(word)]
     tokens: list[str] = []
     for part in parts:
         tokens += _pieces(part) if _RUN_RE.match(part) else [part]
     if len(parts[-1]) > 1 and _RUN_RE.match(parts[-1]):
         return f'"{" ".join(tokens[:-1])}"'  # the word may go on after its last syllable
-    return f'"{" ".join(tokens)}"*'
+    return f'"{" ".join(tokens)}"' + "*" * (not parts[-1].isascii() or len(parts[-1]) >= longer_from)
 
 
 def side_by_side(parts: Sequence[str]) -> str:
@@ -40,12 +40,14 @@ def side_by_side(parts: Sequence[str]) -> str:
     return f"{_phrase(*parts)} OR {_phrase(''.join(parts))}"
 
 
-def match_expr(query_terms: list[str]) -> str:
-    """A safe FTS5 MATCH expression: any of the terms, each as a substring (Korean) or prefix."""
+def match_expr(query_terms: Sequence[str], longer_from: int = 1) -> str:
+    """A safe FTS5 MATCH expression: any of the terms, each as a substring (Korean) or prefix.
+
+    A term in Latin letters that is shorter than `longer_from` finds that word alone."""
     words = (
         word for term in query_terms for word in _WORD_RE.findall(unicodedata.normalize("NFC", term).lower())
     )
-    return " OR ".join(_phrase(word) for word in dict.fromkeys(words))
+    return " OR ".join(_phrase(word, longer_from=longer_from) for word in dict.fromkeys(words))
 
 
 def alone(syllable: str, endings: Collection[str]) -> re.Pattern[str]:

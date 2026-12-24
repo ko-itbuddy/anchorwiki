@@ -6,7 +6,7 @@ import hashlib
 import re
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
 from kagkit.adapters.call_graph.plain_code import without_comments
@@ -32,6 +32,10 @@ _AT_ONCE = 4
 _PARSE_RE = re.compile(
     r"^(?P<path>[^:@]+):(?P<line>\d+)(?:-(?P<line_end>\d+))?(?:@(?P<commit>[0-9a-fA-F]+))?(?:#(?P<symbol>.+))?$"
 )
+
+
+def _today() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
 
 
 def _sha256_text(text: str) -> str:
@@ -227,14 +231,29 @@ class CodeEvidenceAdapter:
             if symbol and old is not None and not untouched and _defined(symbol, rel_path, old):
                 if not _defined(symbol, rel_path, full_tip):
                     return Drift(status=DriftStatus.GONE, detail=f"symbol {symbol} gone from {rel_path}")
-            if commit and self.vcs.ancestry(src, commit, tip) is False:
+            # A history that was written anew has other commits for the same code: what stands there word for word is
+            # taken over to the commit of now. `revision` keeps from where and when it was taken over first: like the commit it does not count for
+            # the hash of a review, in every version that reads this KB. A key of its own would undo each review there.
+            rewritten = bool(commit) and self.vcs.ancestry(src, commit, tip) is False
+            untouched = untouched or rewritten and old is None and bool(blob) and blob == self.vcs.blob_sha(src, tip, rel_path)
+            first = anc.data.get("revision") or (f"taken over from {commit} on {_today()}" if rewritten else "")
+            taken = {"revision": first} if first else {}
+
+            def moved_to(idx: int, span: int, detail: str) -> Drift:
                 return Drift(
-                    status=DriftStatus.CHANGED,
-                    detail=f"recorded commit {commit[:7]} is not in the history of the source branch",
+                    status=DriftStatus.MOVED,
+                    detail=detail,
+                    new_locator=Locator(kind=self.kind, data={**loc.data, "line": idx + 1, "line_end": idx + span}),
+                    new_anchor=Anchor(kind=self.kind, data={"commit": tip, "blob_sha": self.vcs.blob_sha(src, tip, rel_path), "sha256": expected_sha, **taken}),
                 )
 
-            if untouched and expected_sha == _sha256_text(_slice_lines(full_tip, line, line_end)):
+            def stands() -> Drift:
+                if rewritten:
+                    return moved_to(line - 1, line_end - line + 1, f"recorded commit {commit[:7]} is not in the history of the source branch; the same lines stand in {tip[:7]}")
                 return Drift(status=DriftStatus.SAME, detail="unchanged")
+
+            if untouched and expected_sha == _sha256_text(_slice_lines(full_tip, line, line_end)):
+                return stands()
 
             tip_lines = full_tip.split("\n")
             old_scope = _scope(old.split("\n"), line - 1) if old is not None else None
@@ -247,8 +266,8 @@ class CodeEvidenceAdapter:
             def matches_at(text: str) -> bool:
                 return expected_sha in (_sha256_text(text), _sha256_text(text.strip("\n")))
 
-            if matches_at(_slice_lines(full_tip, line, line_end)) and (old_scope is None or same_scope(line - 1)):
-                return Drift(status=DriftStatus.SAME, detail="unchanged")
+            if matches_at(_slice_lines(full_tip, line, line_end)) and (old_scope is None and not rewritten or same_scope(line - 1)):
+                return stands()
 
             # Search for the identical block at other line numbers; only copies inside the
             # recorded function/class count, so the same line elsewhere is not ambiguous.
@@ -264,19 +283,11 @@ class CodeEvidenceAdapter:
                     detail=f"{len(found)} identical blocks in {rel_path}; cannot tell which one moved",
                 )
             if found:
-                idx = found[0]
+                return moved_to(found[0], span, f"moved from line {line} to {found[0] + 1}")
+            if rewritten:
                 return Drift(
-                    status=DriftStatus.MOVED,
-                    detail=f"moved from line {line} to {idx + 1}",
-                    new_locator=Locator(kind=self.kind, data={**loc.data, "line": idx + 1, "line_end": idx + span}),
-                    new_anchor=Anchor(
-                        kind=self.kind,
-                        data={
-                            "commit": tip,
-                            "blob_sha": self.vcs.blob_sha(src, tip, rel_path),
-                            "sha256": expected_sha,
-                        },
-                    ),
+                    status=DriftStatus.CHANGED,
+                    detail=f"recorded commit {commit[:7]} is not in the history of the source branch, and its lines are not found at the same place",
                 )
         except (RuntimeError, OSError, ValueError) as exc:
             return Drift(status=DriftStatus.UNCHECKED, detail=f"could not check: {exc}")

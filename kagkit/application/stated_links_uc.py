@@ -22,6 +22,11 @@ def _place(row: Mapping[str, Any]) -> tuple[Place, Mapping[str, Any]] | None:
     return (str(row["source"]), str(locator["doc_id"]), str(locator["section"])), locator
 
 
+def documents_of(cited: Iterable[Mapping[str, Any]]) -> set[tuple[str, str]]:
+    """(source, document) of what is cited: the passages of these are all that `stated_links` looks at."""
+    return {found[0][:2] for ev in cited if (found := _place(ev))}
+
+
 def stated_links(cited: Iterable[Mapping[str, Any]], chunks: Iterable[Mapping[str, Any]], drift: Mapping[Cited, str]) -> dict[Cited, str]:
     """Nothing for a citation whose original has changed, and nothing from a heading with a changed passage."""
     asked: dict[Place, list[Cited]] = defaultdict(list)
