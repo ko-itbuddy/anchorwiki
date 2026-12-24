@@ -5,12 +5,11 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 
-from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import upgraded_rows
 from kagkit.domain.decision import back_in_force, refuted_directly, standing
 from kagkit.domain.grouping import is_calculated
 from kagkit.domain.links import without_unused
-from kagkit.domain.model import DumpState, Rows
+from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.removal import DELETED, LIVE, PURGED, Deletions, take_out
 from kagkit.domain.row_hash import parse_row_key
@@ -49,16 +48,16 @@ def _known(keys: Collection[str]) -> tuple[str, ...]:
     return tuple(sorted(set(keys)))
 
 
-def reason_problem(codec: DumpCodec, state: DumpState, reason: str) -> str:
+def reason_problem(codec: DumpCodec, stored: Rows, reason: str) -> str:
     """A reason is written by hand into the dumps: what may stand in no row may not stand in it."""
     if not reason.strip():
         return "--reason must say why"
     probe = {"id": _PROBE, "type": "", "label": "", "summary": reason, "attrs_json": "{}", "origin": "owner", "confidence": "heuristic"}
-    rows = state.rows.copy()
+    rows = stored.copy()
     while rows.get("node", (probe["id"],)) is not None:
         probe["id"] += "_"
     rows.upsert("node", probe)
-    refused = codec.screen(rows, state.rows, [("node", (probe["id"],))])[1]
+    refused = codec.screen(rows, stored, [("node", (probe["id"],))])[1]
     return f"--reason is refused ({refused[0].kind}); nothing was written" if refused else ""
 
 
@@ -84,40 +83,44 @@ def _refusal(refused: Sequence) -> str:
     return "; ".join(r.format() for r in refused)
 
 
-@locks_dumps
 def delete_rows(
     codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, keys: Collection[str], *, reason: str,
     reinstates: Collection[str] | None = None, apply: bool = False,
 ) -> Removal:
     """Without `apply` only what would go. `reinstates`: the decisions that hold again, as the caller has understood it."""
-    state = codec.load(dump_dir)
-    try:
-        named = _known(keys)
-        if problem := reason_problem(codec, state, reason):
-            return Removal(False, problem, named)
-        for key in named:
-            if (row := state.rows.get(*parse_row_key(key))) is not None and is_calculated(pack, parse_row_key(key)[0], row):
-                raise ValueError(f"{key} is a calculated group; uv run scripts/group.py --clear removes the groups")
-        back = back_in_force(state.rows, pack, named)
-        given, blocked = sorted(set(reinstates or ()) - {NO_ID}), ""
-        if back != given:
-            wanted = " ".join(f"--reinstates {quoted(i)}" for i in back or [NO_ID]) + in_powershell(*back)
-            problem = f"this brings {', '.join(back) or 'no decision'} back into force; say so: {wanted}"
-            if apply or reinstates:
+    with codec.change(dump_dir) as unit:
+        rows = unit.everything()
+        try:
+            named = _known(keys)
+            if problem := reason_problem(codec, rows, reason):
                 return Removal(False, problem, named)
-            blocked = problem
-        taken = take_out(state.rows, named)[1]
-        times = times_of(state.rows, state.times, {k for c in taken.values() for k in c.keys()})
-        now, applied = as_text(clock.now()), [str(m["version"]) for m in state.rows.table("schema_migration")]
-        left, deletions = codec.settled(state).delete(
-            state.rows, named, now, reason, {k: (t["created_at"], t["updated_at"]) for k, t in times.items()}, applied)
-        if apply and (refused := codec.write(dump_dir, left, deletions=deletions)):
-            return Removal(False, _refusal(refused), named)
-    except ValueError as exc:
-        return Removal(False, str(exc))
-    hung = sorted({k for c in taken.values() for k in c.keys()} - set(named))
-    beside = {table: sum(len(c.rows.get(table, ())) for c in taken.values()) for table in ("review", "evidence", "node_concept")}
-    return Removal(True, "", named, tuple(hung), beside, decisions=_decisions(state.rows, left, pack), notes=_notes(state.deletions, named, state.rows), refused=blocked, applied=apply)
+            for key in named:
+                if (row := rows.get(*parse_row_key(key))) is not None and is_calculated(pack, parse_row_key(key)[0], row):
+                    raise ValueError(f"{key} is a calculated group; uv run scripts/group.py --clear removes the groups")
+            back = back_in_force(rows, pack, named)
+            given, blocked = sorted(set(reinstates or ()) - {NO_ID}), ""
+            if back != given:
+                wanted = " ".join(f"--reinstates {quoted(i)}" for i in back or [NO_ID]) + in_powershell(*back)
+                problem = f"this brings {', '.join(back) or 'no decision'} back into force; say so: {wanted}"
+                if apply or reinstates:
+                    return Removal(False, problem, named)
+                blocked = problem
+            taken = take_out(rows, named)[1]
+            going = {k for c in taken.values() for k in c.keys()}
+            times = times_of(rows, unit.times(going), going)
+            now, applied = as_text(clock.now()), [str(m["version"]) for m in rows.table("schema_migration")]
+            known = unit.deletions()
+            left, deletions = known.delete(
+                rows, named, now, reason, {k: (t["created_at"], t["updated_at"]) for k, t in times.items()}, applied)
+            if apply:
+                unit.become(left)
+                if refused := unit.keep(Why(deletions=deletions)):
+                    return Removal(False, _refusal(refused), named)
+        except ValueError as exc:
+            return Removal(False, str(exc))
+        hung = sorted(going - set(named))
+        beside = {table: sum(len(c.rows.get(table, ())) for c in taken.values()) for table in ("review", "evidence", "node_concept")}
+        return Removal(True, "", named, tuple(hung), beside, decisions=_decisions(rows, left, pack), notes=_notes(known, named, rows), refused=blocked, applied=apply)
 
 
 def restore_rows(
