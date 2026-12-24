@@ -59,7 +59,7 @@ _ID = re.compile(r"(?:^|\s)\^([a-z0-9]{2,12})$")
 _NO_ID = re.compile(r"(?:^|\s)\^[^\s()]+$")
 _KEY = re.compile(r"([a-z][a-z_]*)[ \t]*:(?!//)[ \t]*")
 _REFS_ONLY = re.compile(r"\^[a-z0-9]{2,12}(?:\s*,?\s*\^[a-z0-9]{2,12})*")
-_COMMITS = re.compile(r"[0-9a-f]{7,40}(?:\s*,?\s*[0-9a-f]{7,40})*")
+_COMMITS = re.compile(r"[0-9a-f]{7,40}(?:(?:\s*,\s*|\s+)[0-9a-f]{7,40})*")  # without a sign between two of them a long row of digits is tried in every way
 _CONFLICT = re.compile(r"^(?:<{7}|>{7})(?: |$)", re.M)
 
 
