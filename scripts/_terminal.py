@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from typing import TextIO
 
@@ -19,7 +18,7 @@ def _is_terminal(stream: TextIO | None) -> bool:
     """False for a file, a pipe and the null device. Windows counts `NUL` as a terminal, so there the console itself is asked."""
     if stream is None or stream.closed or not stream.isatty():  # None: started without it, as a service may be
         return False
-    if os.name != "nt":
+    if sys.platform != "win32":
         return True
     try:
         number = stream.fileno()
