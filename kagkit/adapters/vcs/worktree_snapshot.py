@@ -18,7 +18,7 @@ from typing import NoReturn
 
 from kagkit.adapters.cache.passing_folder import let_go, make_folder
 from kagkit.adapters.fs import within_reach
-from kagkit.adapters.vcs import git_facts
+from kagkit.adapters.vcs import git_facts, server_turns
 from kagkit.adapters.vcs.git_env import _Repository, is_address, not_accepted, repository_at, run_git
 from kagkit.adapters.vcs.git_vcs import plain_ref
 from kagkit.adapters.vcs.inside import is_inside
@@ -31,7 +31,6 @@ _PLAIN_LFS = re.compile(r"\[lfs\]|[#;].*|(?:fetchinclude|fetchexclude|concurrent
 
 
 _TRIES = 3  # git lists all worktrees when it adds or removes one, and stops when another command removes one just then
-_AT_ONCE = 6  # repositories asked at the same time; more could be refused by a git server
 
 
 def _short(branch: str | None) -> str:
@@ -167,7 +166,7 @@ class GitWorktreeSnapshotter:
             jobs.setdefault(groups[repo], []).append(lambda r=repo, b=sorted(branches): self._read_ahead(r, b))
         if jobs:
             # Worktrees of one repository share its refs, so their jobs run one after another.
-            with ThreadPoolExecutor(max_workers=min(_AT_ONCE, len(jobs))) as pool:
+            with ThreadPoolExecutor(max_workers=min(server_turns.at_once(), len(jobs))) as pool:
                 # A thread starts without the facts of this command and would examine the settings on every call.
                 running = [pool.submit(copy_context().run, lambda m=mine: [job() for job in m]) for mine in jobs.values()]
             for done in running:
@@ -324,8 +323,15 @@ class GitWorktreeSnapshotter:
                 "origin", f"+refs/heads/{remote_branch}:{tracking}",
             )
             # Another command may hold the branch to write the same commit: then it is here, or the second try gets it.
-            if self._git(repo, *fetch).returncode != 0 and (not tip or tip != self._here(repo, tracking)):
-                self._require(name, repo, f"git fetch of branch {remote_branch!r} failed", *fetch)
+            with server_turns.alone(self._common_dir(repo)):
+                for left in (1, 0):
+                    if tip and tip == self._here(repo, tracking):
+                        break
+                    cp = self._git(repo, *fetch)
+                    if cp.returncode == 0:
+                        break
+                    if not left and not (tip and tip == self._here(repo, tracking)):
+                        self._fail(name, f"git fetch of branch {remote_branch!r} failed: {cp.stderr.strip()}")
         commit = self._require(
             name, repo, f"origin/{remote_branch} not found", "rev-parse", f"{tracking}^{{commit}}"
         )
@@ -400,7 +406,7 @@ class GitWorktreeSnapshotter:
                 self._remove(repo, tree)
 
         if mine:
-            with ThreadPoolExecutor(max_workers=min(_AT_ONCE, len(mine))) as pool:
+            with ThreadPoolExecutor(max_workers=min(server_turns.at_once(), len(mine))) as pool:
                 try:
                     jobs = [pool.submit(remove, repo) for repo in mine]
                 except RuntimeError:  # the interpreter is ending (atexit), and no pool takes work any more
