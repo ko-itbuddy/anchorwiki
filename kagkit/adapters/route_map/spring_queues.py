@@ -1,4 +1,4 @@
-"""RabbitMQ and Kafka in a Spring service: who sends, who listens, and how queues are bound."""
+"""RabbitMQ, Kafka and Amazon SQS in a Spring service: who sends, who listens, and how queues are bound."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from kagkit.adapters.route_map.messages import (
     KAFKA,
     PUBLISHES,
     RABBITMQ,
+    SQS,
     Message,
     MessageRead,
     QueueBinding,
@@ -36,7 +37,10 @@ _RABBIT = (_AMQP + "rabbit.core.RabbitTemplate", _AMQP + "core.AmqpTemplate", _A
 _KAFKA = ("org.springframework.kafka.core.KafkaTemplate", "org.springframework.kafka.core.KafkaOperations",
           "org.apache.kafka.clients.producer.KafkaProducer", "org.apache.kafka.clients.producer.Producer")
 _RECORD = "org.apache.kafka.clients.producer.ProducerRecord"
-_LISTENERS = {_AMQP + "rabbit.annotation.RabbitListener": RABBITMQ, "org.springframework.kafka.annotation.KafkaListener": KAFKA}
+_LISTENERS = {_AMQP + "rabbit.annotation.RabbitListener": RABBITMQ, "org.springframework.kafka.annotation.KafkaListener": KAFKA,
+              "io.awspring.cloud.sqs.annotation.SqsListener": SQS}
+_HANDLERS = {RABBITMQ: "RabbitHandler", KAFKA: "KafkaHandler", SQS: "SqsHandler"}  # of a listening class
+_NAMED_BY = {RABBITMQ: ("queues",), KAFKA: ("topics",), SQS: ("value", "queueNames")}  # attributes of a listener
 _QUEUE = _AMQP + "core.Queue"
 _EXCHANGES = {_AMQP + f"core.{k.capitalize()}Exchange": k for k in ("direct", "topic", "fanout", "headers")}
 _SENDS = ("convertAndSend", "send", "convertSendAndReceive", "convertSendAndReceiveAsType", "sendAndReceive")
@@ -210,9 +214,8 @@ class SpringQueues:
                 continue
             handlers = [node]
             if node.type == "class_declaration":
-                kind = "RabbitHandler" if broker == RABBITMQ else "KafkaHandler"
                 handlers = [m for m in named(child(node, "body")) if m.type == "method_declaration"
-                            and any(_simple(a) == kind for a in _annotation_nodes(m))]
+                            and any(_simple(a) == _HANDLERS[broker] for a in _annotation_nodes(m))]
             first, last = lines(mark)
             for handler in handlers:
                 around = self.java.spot(self.repo, file, handler)
@@ -229,7 +232,7 @@ class SpringQueues:
     def _listened(self, file: str, mark: Node, broker: str) -> list[str]:
         found: list[str] = []
         for key, values in _arguments(mark):
-            if key == ("queues" if broker == RABBITMQ else "topics"):
+            if key in _NAMED_BY[broker]:
                 found += [self._marked(file, v) for v in values]
             elif key in ("queuesToDeclare", "topicPartitions"):
                 found += [self._inner(file, v, "value", "name", "topic") for v in values]
