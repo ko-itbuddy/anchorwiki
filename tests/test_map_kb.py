@@ -25,6 +25,7 @@ from kagkit.adapters.call_graph import reader  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
 from kagkit.application.map_kb_uc import MapPlan, translate  # noqa: E402
 from kagkit.application.map_uc import Health, RouteMap, build_route_map  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
@@ -344,6 +345,14 @@ class TestCallsInsideASource(KbCase):
         self.extract()
         self.map("--full")
         self.assertEqual(self.bytes(), before)
+
+    def test_a_file_that_several_readers_want_is_told_once(self) -> None:
+        commit(self.root / "web", {"main.py": "import httpx\nfrom fastapi import FastAPI\napp = FastAPI()\n\n\n"
+                                              '@app.get("/x")\ndef x():\n    return httpx.get("http://one.example/y")\n', "bad.py": "def (\n"})
+        self.map()
+        read = build_route_map([("web", str(self.root / "web"))], LocalSourceTree(), map_cli.make_readers(), MapConfig())
+        self.assertEqual([u.file for u in read.unread if u.file.endswith(".py")], ["bad.py"])
+        self.assertEqual([(g["at"], g["waits"]) for g in self.gaps("parse-error")], [("web:bad.py:1", 1)])
 
     def test_a_hand_cannot_write_these_relations(self) -> None:
         self.map()

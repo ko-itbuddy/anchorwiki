@@ -122,7 +122,7 @@ def build_route_map(
             unjoined = sum(g.side == "call" for g in read.gaps)
             result.calls[repo] = result.calls.get(repo, 0) + len(read.calls) + unjoined
             result.gaps += read.gaps
-            result.unread += read.unread
+            result.unread += [u for u in read.unread if u not in result.unread]  # several readers may want one file
             failed.update(u.file for u in read.unread)
             sites[reader.side] += found_sites
             if shelf and servers is not None and not kept:
