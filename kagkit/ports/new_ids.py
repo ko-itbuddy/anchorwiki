@@ -6,6 +6,6 @@ from typing import Protocol
 
 
 class NewIds(Protocol):
-    def next(self) -> str:
-        """An id that no row has, in any knowledge base; later in order than each one given before."""
+    def next(self) -> int:
+        """An id that no row of this knowledge base has, later than each one given before."""
         ...

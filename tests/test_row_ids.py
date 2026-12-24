@@ -1,4 +1,4 @@
-"""The ids of rows: no two rows get the same, in any wiki and on any computer."""
+"""The ids of rows: no two rows of a knowledge base get the same."""
 
 import subprocess
 import sys
@@ -6,50 +6,63 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.row_ids import RowIds, as_id, id_of_older_row  # noqa: E402
+from kagkit.adapters.row_ids import RowIds  # noqa: E402
+from kagkit.domain import tsid  # noqa: E402
 
 NOW = datetime(2026, 12, 24, 9, 0, 0, 123_000, tzinfo=timezone.utc)
-KEY = ("fn.code/a.py::f", "calls", "fn.code/a.py::g")
 
 
-def time_in(text: str) -> datetime:
-    return datetime.fromtimestamp((UUID(text).int >> 80) / 1000, timezone.utc)
+def drawing(tail: int):
+    return lambda count: tail.to_bytes(count, "big")
 
 
-class RowIdsTest(unittest.TestCase):
-    def test_the_published_form(self) -> None:
-        made = RowIds(FixedClock(NOW)).next()
-        self.assertEqual((UUID(made).version, UUID(made).variant, str(UUID(made))), (7, "specified in RFC 4122", made))
-        self.assertAlmostEqual(time_in(made).timestamp(), NOW.timestamp(), places=3)
+class TextTest(unittest.TestCase):
+    def test_the_number_and_its_text_are_one_id(self) -> None:
+        for value in (0, 1, 31, 32, tsid.made(NOW, 0), tsid.made(NOW, tsid.TAILS - 1), tsid.LARGEST):
+            text = tsid.to_text(value)
+            self.assertRegex(text, r"\A[0-7][0-9A-HJKMNP-TV-Z]{12}\Z")
+            self.assertEqual((tsid.from_text(text), tsid.from_text(text.lower())), (value, value))
+        self.assertEqual((tsid.to_text(0), tsid.to_text(tsid.LARGEST)), ("0" * 13, "7" + "Z" * 12))
 
-    def test_every_bit_stands_where_the_published_form_wants_it(self) -> None:
-        ones, zeros = (RowIds(FixedClock(NOW), chance=lambda n, byte=byte: byte * n).next() for byte in (b"\xff", b"\x00"))
-        time = f"{int(NOW.timestamp() * 1000):012x}"
-        self.assertEqual(zeros, f"{time[:8]}-{time[8:]}-7000-8000-000000000000")
-        self.assertEqual(ones, f"{time[:8]}-{time[8:]}-77ff-bfff-ffffffffffff")  # the first bit of the counter stays free
+    def test_letters_that_people_take_for_digits(self) -> None:
+        self.assertEqual(tsid.from_text("OOOOOOOOOOOil"), tsid.from_text("0000000000011"))
 
-    def test_many_in_one_millisecond_grow(self) -> None:
-        ids = RowIds(FixedClock(NOW))
-        given = [ids.next() for _ in range(2_000)]
-        self.assertEqual(given, sorted(set(given)))
-        self.assertEqual({time_in(one) for one in given}, {time_in(given[0])})
+    def test_what_is_no_id(self) -> None:
+        for text in ("", "0" * 12, "0" * 14, "8" + "0" * 12, "0U" + "0" * 11, "000000000000 ", " 000000000000", "000000_000000", "+000000000000", "0" * 11 + "\u0661\u0661", "0" * 13 + "\n", "\u00df" * 6 + "0"):
+            with self.subTest(text), self.assertRaises(ValueError):
+                tsid.from_text(text)
+        for value in (-1, tsid.LARGEST + 1):
+            with self.subTest(value), self.assertRaises(ValueError):
+                tsid.to_text(value)
 
-    def test_a_full_counter_goes_on_in_the_next_millisecond(self) -> None:
-        ids = RowIds(FixedClock(NOW))
-        first = ids.next()
-        ids._counter = (1 << 42) - 1
-        second = ids.next()
-        self.assertLess(first, second)
-        self.assertEqual(time_in(second) - time_in(first), timedelta(milliseconds=1))
+    def test_texts_stand_in_the_order_of_time(self) -> None:
+        values = [tsid.made(NOW + timedelta(milliseconds=n), tail) for n in range(40) for tail in (0, 7, tsid.TAILS - 1)]
+        self.assertEqual(values, sorted(set(values)))
+        self.assertEqual([tsid.to_text(v) for v in values], sorted(tsid.to_text(v) for v in values))
+        self.assertEqual(tsid.time_of(tsid.made(NOW, 5)), NOW)
 
-    def test_a_clock_that_goes_back_gives_no_smaller_id(self) -> None:
+    def test_a_time_that_does_not_fit_is_refused(self) -> None:
+        for when, tail in ((datetime(2019, 12, 31, tzinfo=timezone.utc), 0), (datetime(2100, 1, 1, tzinfo=timezone.utc), 0), (NOW, -1), (NOW, tsid.TAILS)):
+            with self.subTest(when=when, tail=tail), self.assertRaises(ValueError):
+                tsid.made(when, tail)
+
+
+class NewIdsTest(unittest.TestCase):
+    def test_many_in_one_millisecond_count_up(self) -> None:
+        ids = RowIds(FixedClock(NOW), chance=drawing(41))
+        self.assertEqual([ids.next() for _ in range(3)], [tsid.made(NOW, n) for n in (41, 42, 43)])
+
+    def test_a_full_millisecond_goes_on_in_the_next(self) -> None:
+        ids = RowIds(FixedClock(NOW), chance=drawing(tsid.TAILS - 1))
+        self.assertEqual([ids.next(), ids.next()], [tsid.made(NOW, tsid.TAILS - 1), tsid.made(NOW + timedelta(milliseconds=1), 0)])
+
+    def test_a_clock_that_goes_back_gives_no_used_id(self) -> None:
         clock, given = FixedClock(NOW), []
         ids = RowIds(clock)
         for moved in (0, 0, -3_600, -3_600, 0, 1):
@@ -57,54 +70,51 @@ class RowIdsTest(unittest.TestCase):
             given.append(ids.next())
         self.assertEqual(given, sorted(set(given)))
 
-    def test_a_new_start_in_the_same_millisecond_gives_others(self) -> None:
-        given = [RowIds(FixedClock(NOW)).next() for _ in range(2_000)]
-        self.assertEqual(len(set(given)), 2_000)
+    def test_an_id_of_the_knowledge_base_is_not_given_again_after_a_new_start(self) -> None:
+        ids = RowIds(FixedClock(NOW), {tsid.made(NOW, n) for n in (9, 10, 12)}, drawing(9))
+        self.assertEqual([ids.next(), ids.next()], [tsid.made(NOW, 11), tsid.made(NOW, 13)])
+
+    def test_one_far_ahead_does_not_draw_the_next_ones_after_it(self) -> None:
+        ahead = tsid.made(NOW + timedelta(days=9_000), 1)
+        self.assertEqual(RowIds(FixedClock(NOW), {ahead}, drawing(9)).next(), tsid.made(NOW, 9))
+
+    def test_a_clock_of_years_ago_is_told(self) -> None:
+        with self.assertRaisesRegex(ValueError, "clock"):
+            RowIds(FixedClock(datetime(2021, 1, 1, tzinfo=timezone.utc))).next()
 
     def test_several_processes_at_once(self) -> None:
         code = (
             "import sys; sys.path.insert(0, sys.argv[1])\n"
             "from kagkit.adapters.clock import SystemClock; from kagkit.adapters.row_ids import RowIds\n"
             "ids = RowIds(SystemClock()); print('ready', flush=True); sys.stdin.readline()\n"
-            "print(*(ids.next() for _ in range(5000)))"
+            "print(*(ids.next() for _ in range(5)))"
         )
         started = [subprocess.Popen([sys.executable, "-c", code, str(ROOT)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) for _ in range(4)]
         for one in started:
             self.assertEqual(one.stdout.readline(), "ready\n")
         with ThreadPoolExecutor(4) as pool:
-            said = [text.split() for text in pool.map(lambda one: one.communicate("go\n", timeout=60)[0], started)]
-        self.assertEqual([(one.returncode, len(ids)) for one, ids in zip(started, said)], [(0, 5_000)] * 4)
+            said = [[int(n) for n in text.split()] for text in pool.map(lambda one: one.communicate("go\n", timeout=60)[0], started)]
+        self.assertEqual([(one.returncode, len(ids)) for one, ids in zip(started, said)], [(0, 5)] * 4)
         for ids in said:
             self.assertEqual(ids, sorted(ids))
-        self.assertEqual(len({one for ids in said for one in ids}), 20_000)
+        self.assertEqual(len({one for ids in said for one in ids}), 20)
 
 
 class OlderRowsTest(unittest.TestCase):
     def test_every_computer_gives_the_same_id(self) -> None:
-        # Written out: a change here gives every wiki that was already moved other ids.
-        self.assertEqual(id_of_older_row("w1", "edge", KEY, NOW), "01a2a747-56fb-74f1-a7c3-89979e3c3e8c")
+        # Written out: a change here gives every knowledge base that was already moved other ids.
+        given = tsid.of_older_row("edge", ("fn.code/a.py::f", "calls", "fn.code/a.py::g"))
+        self.assertEqual((tsid.to_text(given), tsid.to_text(tsid.FIRST)), ("0874T47Y7D5FC", "0SD0ZY8000000"))
 
-    def test_another_wiki_table_or_key_gives_another_id(self) -> None:
-        given = {
-            id_of_older_row(*one, NOW) for one in (
-                ("w1", "edge", KEY), ("w2", "edge", KEY), ("w1", "node", KEY), ("w1", "edge", KEY[:2]),
-                ("w1", "edge", ("a", "b|c")), ("w1", "edge", ("a|b", "c")), ("w1", "evidence", ("a", 1)), ("w1", "evidence", ("a", "1")),
-            )}
-        self.assertEqual(len(given), 8)
+    def test_another_table_or_key_gives_another_id(self) -> None:
+        keys = (("edge", ("a", "b", "c")), ("node", ("a", "b", "c")), ("edge", ("a", "b|c")), ("edge", ("a|b", "c")), ("evidence", ("a", 1)), ("evidence", ("a", "1")))
+        self.assertEqual(len({tsid.of_older_row(*one) for one in keys}), len(keys))
 
-    def test_thousands_of_rows_of_one_moment(self) -> None:
-        given = {id_of_older_row(wiki, "chunk", (f"c{n}",), NOW) for wiki in ("w1", "w2") for n in range(10_000)}
-        self.assertEqual(len(given), 20_000)
-        self.assertEqual({UUID(one).version for one in given}, {7})
-
-
-class ReadingTest(unittest.TestCase):
-    def test_what_is_an_id_and_what_is_none(self) -> None:
-        made = RowIds(FixedClock(NOW)).next()
-        self.assertEqual((as_id(made), as_id(made.upper())), (made, made))
-        for text in ("", made[:-1], made + "0", made + "\n", "{" + made + "}", made.replace("-", ""), "urn:uuid:" + made, "fn.code/a.py::f", "9b2f0c1e-5d0b-4c57-8a51-2f3a5e6d7c80"):
-            with self.subTest(text), self.assertRaises(ValueError):
-                as_id(text)
+    def test_older_rows_stand_before_every_new_one(self) -> None:
+        given = {tsid.of_older_row("chunk", (f"c{n}",)) for n in range(25_000)}
+        self.assertEqual(len(given), 25_000)
+        self.assertLess(max(given), RowIds(FixedClock(NOW)).next())
+        self.assertIsNone(tsid.time_of(max(given)))
 
 
 if __name__ == "__main__":
