@@ -312,7 +312,10 @@ means = "the work src changes dst"
 way = "one"
 at_src = { ko = "이 티켓이 바꾸는 대상", en = "changes" }
 at_dst = { ko = "이것을 바꾸는 티켓", en = "changed by" }
-between = [["work", "code"], ["work", "door"], ["work", "data"], ["work", "view"], ["work", "text"], ["work", "rule"]]
+between = [
+  ["work", "code"], ["work", "door"], ["work", "queue"], ["work", "data"], ["work", "column"],
+  ["work", "view"], ["work", "text"], ["work", "rule"],
+]
 
 [causes]
 purpose = "change"
