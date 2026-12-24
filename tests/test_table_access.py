@@ -427,6 +427,22 @@ class Desk {
 </mapper>
 """
 
+    def test_methods_of_one_name_are_told_apart_by_their_parameters(self) -> None:
+        use = self.read(
+            Order=ENTITY, Base=HEAD + "interface Base { List<Order> findOld(Long id); List<Order> findNew(Long id); List<Order> findAny(Long id); }\n",
+            OrderRepository=HEAD + """interface OrderRepository extends JpaRepository<Order, Long>, Base {
+  default void deleteById(Long id, String why) {}
+}
+""", OrderRepositoryImpl="""class OrderRepositoryImpl {
+  public java.util.List<Order> findOld(final Long id) { return null; }
+  public java.util.List<Order> findNew(Long id, int most) { return null; }
+  public java.util.List<Order> findAny(String id) { return null; }
+}
+""", Service=HEAD + "class Service {\n  private OrderRepository orders;\n  void a() { orders.deleteById(1L); }\n  void b() { orders.deleteById(1L, null); }\n}\n")
+        self.assertEqual({(a.spot.qualname, a.rel) for a in use.accesses}, {("Base.findNew(Long)", READ), ("Service.a()", DELETE)})
+        self.assertEqual({(u.spot.qualname, u.raw) for u in use.unsure},
+                         {("Base.findAny(Long)", "whether OrderRepository has a method of its own instead is not certain")})
+
     def test_mapper_files(self) -> None:
         use = self.read(ItemMapper=self.MAPPER, mapper__Item=self.XML)
         self.assertEqual(self.found(use), {

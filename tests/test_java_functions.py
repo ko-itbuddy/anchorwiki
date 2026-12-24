@@ -135,6 +135,37 @@ class JavaRows(unittest.TestCase):
         cited = [e for e in rows.table("evidence") if e["row_key"] == key]
         return compute_row_sha256(table, rows.get(table, (name,)), cited) == review["row_sha256"]
 
+    def beside(self, name: str, other: str) -> None:
+        """The row of `name` once more, under the name `other`."""
+        rows = self.codec.read(self.dumps)
+        row = rows.get("node", (node(name),))
+        words = {k: row[k].replace(name, other) for k in ("label", "summary", "attrs_json")}
+        rows.upsert("node", {**row, **words, "id": node(other), "confidence": "tool-checked"})
+        cited = next(e for e in rows.table("evidence") if e["row_key"] == f"node:{node(name)}")
+        where = cited["locator_json"].replace(name, other)
+        rows.upsert("evidence", {**cited, "row_key": f"node:{node(other)}", "locator_json": where})
+        self.codec.write(self.dumps, rows)
+
+    def test_what_was_refuted_with_types_is_not_covered_by_a_confirmation_without(self) -> None:
+        self.write(java(CENTS), typed=False)
+        self.beside("P.of", "P.of(int)")
+        self.approve("P.of")
+        key = f"node:{node('P.of(int)')}"
+        done = add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, verdict="refuted", reason="read it")
+        self.assertTrue(done.ok, done.error)
+        self.write(java(CENTS))
+        rows = self.codec.read(self.dumps)
+        self.assertIsNone(self.grade("P.of"))
+        self.assertEqual(latest_verdicts(rows)[key]["verdict"], "refuted")
+        self.assertEqual([(r["round"], r["verdict"]) for r in rows.table("review") if r["row_key"] == key], [(1, "pass"), (2, "refuted")])
+
+    def test_a_row_without_types_stays_when_no_line_tells_which_method_it_is(self) -> None:
+        self.write(java(CENTS), typed=False)
+        self.approve("P.of")
+        done = self.write(java(LONG, DATE))
+        self.assertIsNotNone(self.grade("P.of"))
+        self.assertIn("P.of can be each of 2 functions, it stays as it is", done.unclear[0])
+
     def test_one_changed_parameter_is_the_same_function_to_be_confirmed_again(self) -> None:
         self.write(java(CENTS, TEXT))
         self.approve("P.of(int)")

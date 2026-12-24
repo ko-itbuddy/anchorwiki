@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -498,15 +498,10 @@ def _to_tell(before: Rows, after: Rows, pack: Pack, unnamed: set[str]) -> list[s
 def _defined(
     rows: Rows, drawer: _Drawer, sources: Mapping[str, Source], definitions: Definitions
 ) -> dict[tuple[str, str], tuple[CodePlace, ...]]:
-    """The definitions of the Java files where a stored function may have another name than the one just read."""
+    """The definitions of the Java files where a function is new, or is stored without the types of its parameters."""
     stored = {str(n["id"]) for n in rows.table("node") if n["type"] == "function"}
-    files, asked = set(), set()
-    for node_id in stored:
-        if (place := place_of(node_id)) and place[2].endswith(".java"):
-            files.add((place[1], place[2]))
-            if types_of(place[3]) is None:
-                asked.add((place[1], place[2]))
-    asked |= {(p[1], p[2]) for i in drawer.functions if i not in stored and (p := place_of(i)) and p[3]} & files
+    places = [(place_of(i), i in stored) for i in stored | {i for i, (_, row, _) in drawer.functions.items() if row["type"] == "function"}]
+    asked = {(p[1], p[2]) for p, known in places if p and p[2].endswith(".java") and (not known or types_of(p[3]) is None)}
     found = {}
     for source, path in sorted(asked):
         read = drawer.facts.sources.get(source)
@@ -519,6 +514,12 @@ def _defined(
         if symbols:
             found[source, path] = tuple(CodePlace(source, path, s.qualname, s.line, s.line_end, s.kind) for s in symbols)
     return found
+
+
+def misnamed(functions: Iterable[str], defined: Mapping[tuple[str, str], Sequence[CodePlace]]) -> list[str]:
+    """Ids of functions that the map would not give: nothing in their file has this name. A file that is not in `defined` tells nothing."""
+    names = {file: {p.node_id for p in places} for file, places in defined.items()}
+    return sorted(i for i in functions if (p := place_of(i)) and p[3] and i not in names.get((p[1], p[2]), {i}))
 
 
 @locks_dumps
@@ -564,8 +565,11 @@ def write_db(
         drawer.gaps()
         commits = {n: r.commit for n, r in facts.sources.items()}
         functions = {f"node:{i}": row for i, row in drawer.functions.items()}
+        defined = _defined(rows, drawer, sources, definitions)
+        if wrong := misnamed(drawer.functions, defined):
+            return DbOutcome(False, (f"nothing was written, the map has no function of these names: {', '.join(wrong[:5])}",))
         rows, moved, renames = follow_renames(
-            state, _defined(rows, drawer, sources, definitions), {**functions, **drawer.rows}, {}, adapter, sources, commits)
+            state, defined, {**functions, **drawer.rows}, {}, adapter, sources, commits)
         indexes = [index_row(rows, vcs, sources[n], r.commit, r.analyzers, r.coverage, None, r.inputs) for n, r in facts.sources.items()]
     except (RuntimeError, OSError, ValueError) as exc:
         return DbOutcome(False, (str(exc),))

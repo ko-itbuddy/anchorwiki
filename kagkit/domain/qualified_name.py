@@ -43,6 +43,11 @@ def last(name: str) -> str:
     return without_types(parts(name)[-1])
 
 
+def last_with_types(name: str) -> str:
+    """The last name as a list of methods shows it: `of(int)`."""
+    return parts(name)[-1]
+
+
 def inside_file(node_id: str) -> tuple[str, str]:
     """(what stands before `::`, the name behind it). A path may hold brackets, so only what is behind is a name."""
     head, _, name = node_id.partition("::")
@@ -62,3 +67,13 @@ def meant(given: str, known: Iterable[str]) -> list[str]:
     if types_of(inside_file(given)[1]) is not None:
         return []
     return sorted(k for k in known if id_without_types(k) == given)
+
+
+def named_twice(ids: Iterable[str]) -> list[tuple[str, list[str]]]:
+    """(id of a function without the types of its parameters, the ids with types that stand beside it): one function may have two rows."""
+    ids = set(ids)
+    with_types: dict[str, list[str]] = {}
+    for node_id in sorted(ids):
+        if types_of(inside_file(node_id)[1]) is not None:
+            with_types.setdefault(id_without_types(node_id), []).append(node_id)
+    return [(plain, found) for plain, found in sorted(with_types.items()) if plain in ids]

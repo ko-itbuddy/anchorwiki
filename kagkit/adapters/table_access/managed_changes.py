@@ -337,7 +337,7 @@ class ManagedChanges:
         found = [m for m in kind.methods if text(child(m, "name")) == method and len(named(child(m, "parameters"))) == size]
         if len(found) != 1 or depth > _DEPTH or child(found[0], "body") is None:
             return None
-        inside = _Around(kind, "", "function", (1, 1), *declared_inside(found[0]))
+        inside = _Around(kind, found[0], (1, 1), *declared_inside(found[0]))
         results = [named(n) for n in walk(child(found[0], "body")) if n.type == "return_statement"]
         loaded = {self._loaded(r[0], inside, depth + 1) if r else None for r in results}
         one = loaded.pop() if len(loaded) == 1 else None

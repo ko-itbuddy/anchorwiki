@@ -381,6 +381,8 @@ class _Translator:
         given = CodePlace(repo, file, function, *(lines if function else (1, 1)))
         known = self.defined.get((repo, file)) or self.declared.get((repo, file), ())
         found = [p for p in known if function and without_types(p.qualname) == function]
+        if function and not found:  # a reader that does not know what stands around the class
+            found = [p for p in known if without_types(p.qualname).endswith(f".{function}") and p.line <= lines[0] <= p.line_end]
         if len(found) > 1:
             found = [p for p in found if p.line <= lines[0] <= p.line_end]
             if len(found) != 1:

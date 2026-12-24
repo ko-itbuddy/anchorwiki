@@ -22,6 +22,7 @@ from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.table_access.java import JavaTableReader  # noqa: E402
 from kagkit.adapters.table_access.java_types import JavaType  # noqa: E402
+from kagkit.application import db_write_uc  # noqa: E402
 from kagkit.application.group_uc import run_grouping  # noqa: E402
 from kagkit.domain.grouping import Group  # noqa: E402
 from kagkit.domain.qualified_name import without_types  # noqa: E402
@@ -634,7 +635,8 @@ COMMENT ON TABLE orders IS 'what was sold';
             return without_types(named_with_types(kind, routine))
 
         named_with_types = JavaType.name_of
-        for item in (mock.patch.object(JavaType, "name_of", plain), mock.patch.object(JavaTableReader, "version", "9")):
+        for item in (mock.patch.object(JavaType, "name_of", plain), mock.patch.object(JavaTableReader, "version", "9"),
+                     mock.patch.object(db_write_uc, "misnamed", lambda functions, defined: [])):
             item.start()
             self.addCleanup(item.stop)
 
@@ -686,13 +688,19 @@ COMMENT ON TABLE orders IS 'what was sold';
         self.assertEqual([(t["rel"], t["table"], [s["rel"] for s in t["steps"]]) for t in found["touches"]],
                          [("deletes", ORDERS, ["requests", "routes", "deletes"])])
 
+    def test_a_name_that_the_map_does_not_give_is_not_written(self) -> None:
+        before = self.bytes()
+        with mock.patch.object(JavaType, "name_of", lambda kind, routine: f"{kind.qualname}.find"):
+            self.assertIn("the map has no function of these names", self.ddl(code=1))
+        self.assertEqual(self.bytes(), before)
+
     def test_a_statement_of_a_mapper_with_several_methods_of_its_name_is_an_open_place(self) -> None:
         commit(self.root / "api", {"src/OrderMapper.java": MAPPER.replace("}", "  Object find(String code);\n}")})
         self.ddl()
         self.bind()
         self.ddl()
         self.assertEqual([a["raw"] for a in self.gaps().values() if "find" in str(a.get("raw"))],
-                         ["shop.OrderMapper.find is the name of several methods"])
+                         ["shop.OrderMapper.find is the name of several methods: find(Long), find(String)"])
         self.assertFalse([k for k in self.used() if "find" in k[0]])
 
     def test_the_rows_of_one_function_with_and_without_types_become_one_and_stay_confirmed(self) -> None:

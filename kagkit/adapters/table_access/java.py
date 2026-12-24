@@ -11,6 +11,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
+from kagkit.adapters.call_graph.java_declarations import without_a_body
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.java_deletes import JavaDeletes
@@ -33,7 +34,7 @@ from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import spring_physical
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.qualified_name import last
+from kagkit.domain.qualified_name import last, last_with_types
 from kagkit.domain.table_access import (
     CREATE,
     DEFAULT_BASE,
@@ -125,11 +126,14 @@ class _Around:
     """Where a node is: its type, its method and what the method declares."""
 
     type: JavaType
-    spot_name: str
-    spot_kind: str
+    routine: Node | None  # the method or constructor; None: the type itself
     spot_lines: tuple[int, int]
     names: dict[str, list[tuple[Node | None, Node | None]]]
     changed: set[str]
+
+    @property
+    def name(self) -> str:
+        return self.type.qualname if self.routine is None else self.type.name_of(self.routine)
 
 
 class JavaTableReader:
@@ -208,6 +212,8 @@ class _Source:
         self._generated()
         self._xml()
         self._left_over()
+        for root, why in self.types.declared.unread.items():
+            self.use.unread[self.path_of_root[root]] = f"parse_error: {why}"
 
     # what the types say
 
@@ -372,16 +378,19 @@ class _Source:
                     return found
         return None
 
-    def _declares(self, kind: JavaType, method: str, depth: int = 0) -> bool:
-        if any(text(child(m, "name")) == method for m in kind.methods):
-            return True
+    def _declares(self, kind: JavaType, method: str, given: int, depth: int = 0) -> bool:
+        """Whether this source declares such a method that can be called with so many arguments."""
+        for one in kind.named(method):
+            listed = named(child(one, "parameters"))
+            if len(listed) == given or listed and listed[-1].type == "spread_parameter" and given >= len(listed) - 1:
+                return True
         parents = (self.types.get(self.types.full_name(kind.file, split_generic(p)[0], kind)) for p in kind.parents())
-        return depth < 6 and any(p is not None and self._declares(p, method, depth + 1) for p in parents)
+        return depth < 6 and any(p is not None and self._declares(p, method, given, depth + 1) for p in parents)
 
     # reports
 
     def _spot(self, around: _Around, node: Node) -> Spot:
-        return Spot(around.type.file.path, around.spot_name, around.spot_kind, around.spot_lines, *lines(node))
+        return Spot(around.type.file.path, around.name, "class" if around.routine is None else "function", around.spot_lines, *lines(node))
 
     def _entity_use(
         self, spot: Spot, rel: str, entity: str, package: str, word: str = "", *, in_query: bool = False, by_repository: bool = False,
@@ -455,7 +464,7 @@ class _Source:
         return self.path_of_root[node.id]
 
     def _constant(self, node: Node, kind: JavaType) -> str | None:
-        found = self._text(node, _Around(kind, kind.qualname, "class", lines(kind.node), {}, set()), 0)
+        found = self._text(node, _Around(kind, None, lines(kind.node), {}, set()), 0)
         return found.value if found is not None and found.whole else None
 
     def _text(self, node: Node | None, around: _Around, depth: int = 0) -> _Text | None:
@@ -512,7 +521,7 @@ class _Source:
         modifiers = next((text(c) for c in declaration.named_children if c.type == "modifiers"), "")
         if "final" not in modifiers.split() and declaration.type != "constant_declaration" and not owner.is_interface:
             return None
-        inside = _Around(owner, owner.qualname, "class", lines(owner.node), {}, set())
+        inside = _Around(owner, None, lines(owner.node), {}, set())
         return self._text(child(declarator, "value"), inside, depth + 1)
 
     # one type
@@ -524,12 +533,12 @@ class _Source:
                 continue
             is_method = member.type in ("method_declaration", "constructor_declaration", "compact_constructor_declaration")
             if is_method:
-                around = _Around(kind, kind.name_of(member), "function", lines(member), *declared_inside(member))
+                around = _Around(kind, member, lines(member), *declared_inside(member))
                 if member.type == "method_declaration" and kind.is_interface and child(member, "body") is None:
                     self._declared(kind, member, around, entity)
                     continue
             else:
-                around = _Around(kind, kind.qualname, "class", lines(kind.node), {}, set())
+                around = _Around(kind, None, lines(kind.node), {}, set())
             for node in walk(member):
                 if node.type == "method_invocation":
                     if not self.dsl.call(node, around):
@@ -551,24 +560,40 @@ class _Source:
             if owner is None:
                 continue
             above = self._interfaces(owner)
-            custom = {
-                text(child(m, "name"))
+            custom = [
+                (t, m)
                 for label in [owner.qualname, *(k.qualname for k in above)]
                 for t in self.types.all() if last(t.qualname) == f"{last(label)}Impl" for m in t.methods
-            }
-            own = {text(child(m, "name")) for m in owner.methods}
+            ]
+            own = [*custom, *((owner, m) for m in owner.methods)]
             for kind in above:
                 for method in kind.methods if kind.full_name not in self.repositories else ():
-                    if child(method, "body") is None and text(child(method, "name")) not in own | custom:
-                        item = (kind, method, entity, owner.file.package)
-                        found.setdefault((kind.full_name, method.start_byte), []).append(item)
+                    if child(method, "body") is not None or (replaced := self._replaced(kind, method, own)) is True:
+                        continue
+                    if replaced is None:
+                        spot = self._spot(_Around(kind, method, lines(method), {}, set()), method)
+                        self.use.unsure.append(Unsure(
+                            spot, self._does(kind, method), f"whether {owner.qualname} has a method of its own instead is not certain"))
+                        continue
+                    found.setdefault((kind.full_name, method.start_byte), []).append((kind, method, entity, owner.file.package))
         for items in found.values():
             kind, method, entity, package = items[0]
-            around = _Around(kind, kind.name_of(method), "function", lines(method), *declared_inside(method))
+            around = _Around(kind, method, lines(method), *declared_inside(method))
             if len({(e, p) for _, _, e, p in items}) > 1:
                 self.use.unsure.append(Unsure(self._spot(around, method), self._does(kind, method), "several repositories have this method"))
             else:
                 self._declared(kind, method, around, entity, package)
+
+    @staticmethod
+    def _replaced(kind: JavaType, method: Node, own: list[tuple[JavaType, Node]]) -> bool | None:
+        """Whether one of `own` stands for the inherited `method`: the same types do. None: as many parameters of other types may."""
+        same = [(t, m) for t, m in own if text(child(m, "name")) == text(child(method, "name"))
+                and len(named(child(m, "parameters"))) == len(named(child(method, "parameters")))]
+        if any(last_with_types(t.name_of(m)) == last_with_types(kind.name_of(method)) for t, m in same):
+            return True
+        if same and kind.parameters:  # `interface Base<T> { void keep(T given); }`: any type can stand for T
+            return True
+        return None if same else False
 
     def _interfaces(self, kind: JavaType, depth: int = 0) -> list[JavaType]:
         found: list[JavaType] = []
@@ -712,7 +737,7 @@ class _Source:
         spot = self._spot(around, node)
         if kind in self.repositories:
             owner = self.types.get(kind)
-            if owner is None or method in _NO_TABLE or self._declares(owner, method):
+            if owner is None or method in _NO_TABLE or self._declares(owner, method, len(given)):
                 return  # a method of this source: the call leads to it, and its own row says what it uses
             if method in _INHERITED:
                 self._entity_use(
@@ -860,12 +885,13 @@ class _Source:
             groups.setdefault((item.namespace, item.id), []).append(item)
         for (namespace, name), items in groups.items():
             owner = self.types.get(namespace)
-            methods = owner.named(name) if owner is not None else []
+            methods = without_a_body(owner.named(name)) if owner is not None else []
             for item in items:
                 rel = READ if item.tag == "select" else WRITE
                 if owner is None or len(methods) != 1:
                     spot = Spot(item.file, "", "function", (1, 1), item.line, item.line_end)
-                    why = "is the name of several methods" if methods else "has no method in this source"
+                    among = ", ".join(last_with_types(owner.name_of(m)) for m in methods) if owner is not None else ""
+                    why = f"is the name of several methods: {among}" if methods else "has no method in this source"
                     self.use.unsure.append(Unsure(spot, rel, f"{namespace}.{name} {why}"))
                     continue
                 spot = Spot(

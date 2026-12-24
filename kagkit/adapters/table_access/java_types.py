@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from kagkit.adapters.call_graph.java_parameters import java_types
+from kagkit.adapters.call_graph.java_declarations import JavaDeclarations
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 
@@ -25,6 +25,7 @@ class JavaFile:
     wildcards: list[str] = field(default_factory=list)
     static_imports: dict[str, str] = field(default_factory=dict)  # member -> full name of its type
     static_wildcards: list[str] = field(default_factory=list)  # full names of types whose members are all imported
+    declared: JavaDeclarations = field(default_factory=JavaDeclarations)
 
 
 @dataclass
@@ -57,8 +58,8 @@ class JavaType:
         return [m for m in self.members if m.type == "method_declaration"]
 
     def name_of(self, routine: Node) -> str:
-        """`Outer.Inner.find(Long)`: the name of a method or a constructor of this type, as the map gives it."""
-        return f"{self.qualname}.{text(child(routine, 'name'))}{java_types(routine)}"
+        """`Outer.Inner.find(Long)`: a method or a constructor of this type."""
+        return self.file.declared.name_at(self.file.root, routine)
 
     def named(self, name: str) -> list[Node]:
         """Its own methods of this name."""
@@ -111,9 +112,10 @@ class JavaTypes:
     def __init__(self) -> None:
         self.files: dict[str, JavaFile] = {}
         self.types: dict[str, list[JavaType]] = {}  # full name -> definitions
+        self.declared = JavaDeclarations()
 
     def load(self, path: str, root: Node) -> None:
-        file = self.files[path] = JavaFile(path, root)
+        file = self.files[path] = JavaFile(path, root, declared=self.declared)
         for node in root.named_children:
             if node.type == "package_declaration":
                 file.package = text(named(node)[-1])

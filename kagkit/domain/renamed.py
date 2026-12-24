@@ -240,7 +240,7 @@ def find_renames(
         if here is None or any(p.qualname == place[3] for p in here):
             continue
         longer = [p for p in here if new_id(p.kind, p.source, p.path, place[3]) == node_id
-                  and p.qualname.endswith(f".{place[3]}") and f"node:{p.node_id}" not in stored]
+                  and without_types(p.qualname).endswith(f".{place[3]}") and f"node:{p.node_id}" not in stored]
         if longer and cited:
             line = stands(cited[0])
             longer = [p for p in longer if p.line == line]

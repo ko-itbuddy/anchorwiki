@@ -60,7 +60,7 @@ public class QOrder extends com.querydsl.sql.RelationalPathBase<QOrder> {
 }
 """
 OWN = "table.code.api/모름/orders"
-TAKE, SHOW = "fn.api/src/Desk.java::Desk.take", "fn.api/src/Desk.java::Desk.show"
+TAKE, SHOW = "fn.api/src/Desk.java::Desk.take(Order)", "fn.api/src/Desk.java::Desk.show(Long)"
 
 
 @needs_parsers
