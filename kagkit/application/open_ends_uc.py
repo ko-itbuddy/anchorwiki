@@ -14,6 +14,7 @@ from kagkit.domain.model import Rows, SourceUnreachableError
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import IN, OPENED
+from kagkit.domain.table_access import EITHER, asks_for
 from kagkit.domain.writer_rules import GAP, OPEN
 from kagkit.ports.protocols import KnowledgeStore, VersionControl, WorkspaceFS
 
@@ -33,7 +34,8 @@ def _place(store: KnowledgeStore, gap: str) -> str:
 
 
 def _open_places(store: KnowledgeStore, rel: str, node: str) -> list[str]:
-    where = Where(types=(GAP,), conditions=(Condition("rel", "=", (rel,), (GAP,)), Condition("state", "=", (OPEN,), (GAP,))))
+    rels = (rel, EITHER) if asks_for(EITHER, rel) else (rel,)
+    where = Where(types=(GAP,), conditions=(Condition("rel", "in", rels, (GAP,)), Condition("state", "=", (OPEN,), (GAP,))))
     found = store.matching(where)
     places = set()
     for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
