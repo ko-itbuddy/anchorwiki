@@ -79,6 +79,27 @@ class NumbersOfTwoBranches(unittest.TestCase):
             ends.append((now.rows.to_dict(), now.uids))
         self.assertEqual(ends[0], ends[1])
 
+    def test_a_review_from_each_branch_is_joined_by_git_itself(self) -> None:
+        self.write([function(F, "one")], [proof(F, "one")], [])
+        self.commit("f")
+        both = {"node": [function(F, "one")], "evidence": [proof(F, "one")]}
+        self.two_branches({**both, "reviews": [review(F, "of one")]}, {**both, "reviews": [{**review(F, "of two"), "verdict": "refuted"}]})
+        ends = []
+        for into, other in (("one", "two"), ("two", "one")):
+            self.merge(into, other)
+            now = self.state()
+            self.assertEqual([(r["round"], r["reason"]) for r in now.rows.table("review")], [(1, "of one"), (2, "of two")])
+            self.assertEqual(len(set(now.uids.values())), len(now.uids))
+            ends.append((now.rows.to_dict(), now.uids))
+            code, out = base.run(build, "--kb", str(self.kb))
+            self.assertEqual(code, 0, out)
+            ctx = load_kb_context(str(self.kb), sources="skip")
+            ctx.codec.write(str(ctx.dump_dir), now.rows)  # the next command that writes stores the order
+            after = self.state()
+            self.assertEqual((after.format_errors, after.rows.to_dict(), after.uids), ([], *ends[-1]))
+            self.git("checkout", "-q", "--", ".")
+        self.assertEqual(ends[0], ends[1])
+
     def refused(self, table: str, words: str) -> None:
         """Both sides are named by their lines; what they wrote is not repeated, and no file is changed."""
         for into, other in (("one", "two"), ("two", "one")):
