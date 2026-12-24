@@ -31,8 +31,8 @@ if TYPE_CHECKING:  # a question whose database is up to date imports no more tha
 
 
 class LivingCodec:
-    """`files`: the codec over the files. It has the rules of a write, and does what is asked of the files themselves: the check,
-    a move of ids, the history. `first` knows the places of the database and the pack whose rules it keeps."""
+    """`files`: the codec of the SQL files. It has their lock and the rules of a write, and says what is asked of the files
+    themselves. `first` knows the places of the database and the pack whose rules it keeps."""
 
     def __init__(self, files: SqlDumpCodec, first: RowsFirst, clock: Clock) -> None:
         self._files, self._first, self._clock = files, first, clock
