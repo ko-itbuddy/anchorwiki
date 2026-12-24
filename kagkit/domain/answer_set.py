@@ -1,0 +1,136 @@
+"""One question to several KBs: their answers side by side.
+
+They are not merged into one ranking: an id means something only inside its KB, and there is no score across KBs.
+What a KB did not answer is always said, and "nothing" only when every KB was asked and answered.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from kagkit.domain.answer_schema import AnswerPacket, CitedFact, grade_badge, marks
+from kagkit.domain.peers import PUBLIC
+from kagkit.domain.told import one_line, span
+
+ANSWER_SET_VERSION = 1
+FOUND, NOTHING, INCOMPLETE = "found", "nothing", "incomplete"
+_BEST_FIRST = (FOUND, "undecided", "weak")
+_ROW = re.compile(r"^(- |\| )(?=`|\*\*`)", re.MULTILINE)  # quoted text of an original is indented, so it is never one
+_SUMMARY = 160  # characters of a row that gets one line
+
+
+@dataclass(frozen=True)
+class Asked:
+    """One KB and what it said. Without a packet it did not answer, and `reason` says why."""
+
+    name: str
+    visibility: str = ""  # "" = not stated
+    trusted: bool = False  # the user said so on the own list
+    packet: AnswerPacket | None = None
+    reason: str = ""
+
+    @property
+    def result(self) -> str:
+        return self.packet.result if self.packet else ""
+
+    @property
+    def has_rows(self) -> bool:
+        return self.packet is not None and (self.result != NOTHING or bool(self.packet.facts))
+
+    @property
+    def shown(self) -> str:
+        return f"`{span(self.name)}`"
+
+
+def result_of(asked: Sequence[Asked]) -> str:
+    found = {one.result for one in asked if one.has_rows}
+    best = next((result for result in _BEST_FIRST if result in found), FOUND if found else "")
+    return best or (NOTHING if all(one.packet for one in asked) else INCOMPLETE)
+
+
+def as_json(question: str, asked: Sequence[Asked]) -> dict[str, Any]:
+    return {
+        "answer_set_version": ANSWER_SET_VERSION,
+        "question": question,
+        "result": result_of(asked),
+        "complete": all(one.packet for one in asked),
+        "kbs": [
+            {"name": one.name, "visibility": one.visibility, "trusted": one.trusted, "status": "answered" if one.packet else "failed",
+             "result": one.result, "reason": one.reason}
+            for one in asked
+        ],
+        "answers": [_named(one) for one in asked if one.packet],
+    }
+
+
+def _named(one: Asked) -> dict[str, Any]:
+    """A KB that does not say who it is leaves `kb` of its rows empty; beside other KBs each row needs a name."""
+    assert one.packet is not None
+    said = one.packet.to_dict()
+    for part in ("facts", "leads", "edges", "relations", "links", "stale", "unchecked", "drifts", "counts"):
+        said[part] = [{**row, "kb": row.get("kb") or one.name} for row in said[part]]
+    return said
+
+
+def _not_shown(packet: AnswerPacket) -> str:
+    said = [f"원본이 바뀌었거나 없어져 뺀 항목 {n}개" for n in [len(packet.stale) + packet.gone] if n]
+    said += [f"원본을 확인하지 못한 항목 {len(packet.unchecked)}개" for _ in packet.unchecked[:1]]
+    said += [f"경고 {len(packet.warnings)}개" for _ in packet.warnings[:1]]
+    return f" ({', '.join(said)})" if said else ""
+
+
+def _who(one: Asked) -> str:
+    said = {PUBLIC: "공개", "": "공개 여부를 적지 않음"}.get(one.visibility, "비공개")
+    return said if one.trusted else f"{said}, 신뢰한다고 표시하지 않은 위키"
+
+
+def overview(question: str, asked: Sequence[Asked]) -> str:
+    """What has to be known before the rows. Never shortened: each KB is in it."""
+    lines = [f"# AnchorWiki 응답: {one_line(question)}" if question else "# AnchorWiki 응답", ""]
+    lines.append(f"위키 {len(asked)}개에 물었고 {sum(bool(one.packet) for one in asked)}개가 답했습니다. 순서는 물은 순서이며, 잘 맞는 순서가 아닙니다.")
+    if closed := [one.shown for one in asked if one.has_rows and one.visibility != PUBLIC]:
+        lines.append(f"**공개라고 적지 않은 위키의 내용이 들어 있습니다:** {', '.join(closed)}. 볼 수 없는 사람에게 옮기지 마세요.")
+    lines.append("")
+    for one in asked:
+        if one.packet is None:
+            said = f"**답하지 못함**, 답이 있는지 모릅니다: {one_line(one.reason)}"
+        elif one.has_rows:
+            weak = "" if one.result == FOUND else ", 질문에 꼭 맞지는 않음"
+            said = f"행 {len(one.packet.facts)}개{weak}{_not_shown(one.packet)}"
+        else:
+            said = f"맞는 기록 없음{_not_shown(one.packet)}"
+        lines.append(f"- {one.shown} ({_who(one)}): {said}")
+    return "\n".join(lines) + "\n"
+
+
+def section(one: Asked, answer: str) -> str:
+    """The answer of one KB as it gives it alone, with its name at each row."""
+    body = "\n".join(line for line in answer.splitlines() if not line.startswith("# AnchorWiki "))
+    return f"\n# 위키 {one.shown} ({_who(one)})\n\n" + _ROW.sub(lambda m: f"{m[1]}{one.shown} ", body.strip("\n")) + "\n"
+
+
+def _brief(one: Asked, fact: CitedFact) -> str:
+    assert one.packet is not None
+    grade = grade_badge(fact.to_dict(), one.packet.unverified_badge)
+    place = f" `{span(fact.evidence[0].locator)}`" if fact.evidence else ""
+    text = one_line(fact.summary or fact.label)
+    return f"- {one.shown} `{grade}` `{span(fact.id)}`{place}: {text[:_SUMMARY]}{'…' if len(text) > _SUMMARY else ''}{marks(fact)}\n"
+
+
+def in_brief(asked: Sequence[Asked], room: int) -> str:
+    """One line for a row, the KBs in turn, so that none takes the place of another; at the end what found no room."""
+    text = "\n발췌를 뺀 줄입니다. 원문은 그 위키에만 물으면 나옵니다 (for the excerpts ask one KB alone, `--kb NAME`):\n"
+    left = room - len(text.encode("utf-8", "surrogateescape"))
+    waiting = [(one, list(one.packet.facts)) for one in asked if one.packet and one.has_rows]
+    lines: dict[str, list[str]] = {one.name: [] for one, _ in waiting}
+    for turn in range(max((len(facts) for _, facts in waiting), default=0)):
+        for one, facts in waiting:
+            if turn < len(facts) and len(lines[one.name]) == turn:
+                line = _brief(one, facts[turn])
+                if (size := len(line.encode("utf-8", "surrogateescape"))) <= left:
+                    lines[one.name].append(line)
+                    left -= size
+    return text + "".join(line for one, _ in waiting for line in lines[one.name])

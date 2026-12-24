@@ -205,6 +205,16 @@ class SourceStatus:
         return ""
 
 
+def never_read(store: Any, pack: Pack, sources: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The code sources that no run of extract.py or map.py has left an index of; each is looked up by its key."""
+    if INDEX not in pack.node_types:
+        return []
+    ids = {new_id(INDEX, str(s["name"]), ""): str(s["name"]) for s in sources
+           if (spec := pack.evidence_kinds.get(str(s["kind"]))) is not None and spec.adapter == "code"}
+    found = {n["id"] for n in store.neighbours(list(ids), depth=0)[0]} if ids else set()
+    return sorted(name for node_id, name in ids.items() if node_id not in found)
+
+
 def source_status(
     rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, unreached: Mapping[str, str] | None = None
 ) -> list[SourceStatus]:

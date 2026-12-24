@@ -106,6 +106,8 @@ uv run scripts/link.py scan <name of the other wiki> --kb ../team-wiki/kb
 uv run scripts/link.py scan <name of the other wiki> --kb ../team-wiki/kb --apply
 ```
 
+Or tell the AI "link this wiki with another wiki": it shows what could be linked first and stores it after your yes. After "bring it up to date" it also tells you when there is something to link.
+
 Run `build.py` after storing. A link made this way counts only after a review.
 
 When the other item changes or is gone, answers show `changed` or `gone` and `check.py` fails. Look at it, then run `link.py add` again to match what it says now. When the other wiki is not on your computer, the state is `unchecked`. The [reference](../../reference.md) tells how to link by hand.

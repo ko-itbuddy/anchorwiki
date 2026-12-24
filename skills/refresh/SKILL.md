@@ -33,3 +33,4 @@ In a command, put every id and every name in single quotes. One that itself hold
    - `gone`: tell the user; `anc link remove` after their yes.
    - `unchecked`: not known, never "unchanged". Say the reason in brackets.
 7. Rows under `no longer confirmed`: run `anc review changed --kb <dir>`. Show the user for each what the original said and what it says now, in plain words. If the fact is still true or now says something else, use the command it names, then the `review` skill checks the row anew. If it is no longer true, ask the user before `delete`. Where `then` is empty, say that the earlier text cannot be read. Then rebuild with `anc build --kb <dir>` and run `anc cache prune --kb <dir>`.
+8. At the end, when `anc peers list` shows another knowledge base: `anc link scan '<name>' --kb <dir> --limit 5` for each. It only shows. Say in one sentence how many items could be linked and by which keys, nothing when there are none; `--apply` only after the yes.

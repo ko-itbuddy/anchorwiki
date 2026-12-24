@@ -14,6 +14,7 @@ import argparse
 import json
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +35,7 @@ from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.application.source_address_uc import place_to_keep  # noqa: E402
 from kagkit.application.sources import resolve_source  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
+from kagkit.domain.source_state import ENDED, RUNNING  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -109,10 +111,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kind", help="Evidence kind allowed by the pack")
     parser.add_argument("--address", action="store_true", help="only look again where the repository of this registered source can be fetched, and keep that or take it out")
     parser.add_argument("--branch", default=None, help="Main branch name for git sources")
+    parser.add_argument("--running-branch", default=None, help="The branch that runs in production; answers say when another one is read. Kept until given again; '' takes it out")
+    parser.add_argument("--ended", default=None, metavar="YYYY-MM-DD", help="The day the service of this source ended; answers mark its rows. Kept until given again; '' takes it out")
     parser.add_argument("--settings", default="{}", help="Optional JSON settings object")
     add_kb_option(parser)
     args = parser.parse_args(argv)
-    if args.address and (args.location or args.kind or args.branch or args.settings != "{}"):
+    if args.address and (args.location or args.kind or args.branch or args.settings != "{}" or args.running_branch is not None or args.ended is not None):
         parser.error("--address takes only the name of a registered source")
     if not args.address and not (args.location and args.kind):
         parser.error("a location and --kind are required")
@@ -165,14 +169,30 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL add_source {REPOSITORY!r} may not stand in --settings: it is read from the folder", file=sys.stderr)
         return 2
 
+    if args.ended:
+        try:
+            date.fromisoformat(args.ended)
+        except ValueError:
+            print("FAIL add_source --ended takes a day such as 2026-03-31, or '' to take it out", file=sys.stderr)
+            return 2
+
     why = ""
+    known = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == args.name), {})
+    before = json.loads(known.get("settings_json") or "{}")
     given = dict(settings_obj) if isinstance(settings_obj, dict) else {}
     if ctx.pack.evidence_kinds[args.kind].adapter in _READ_FROM_A_FOLDER and isinstance(settings_obj, dict):
-        known = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == args.name), {})
         address, folder = repository_of(resolved)
         place, why = place_to_keep(ctx.cfg.identity, address, folder, repository_in(known), None)
         why = why if address else ""
         settings_obj |= {REPOSITORY: place} if place else {}
+
+    if isinstance(settings_obj, dict):  # recorded once, it stays until it is given again
+        for key, value in ((RUNNING, args.running_branch), (ENDED, args.ended)):
+            value = before.get(key) if value is None and key not in settings_obj else value
+            if value:
+                settings_obj[key] = value
+            elif value == "":
+                settings_obj.pop(key, None)
 
     row = {
         "name": args.name,

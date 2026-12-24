@@ -20,6 +20,7 @@ class SnapshotPlan:
     names: frozenset[str]
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
+    branches: tuple[tuple[str, str], ...] = ()  # (source, the branch that was read)
 
 
 def _ago(then: str, now: datetime) -> str:
@@ -36,17 +37,18 @@ def _ago(then: str, now: datetime) -> str:
 
 def age_of_read(
     read: Sequence[tuple[str, str, str]], stamp: Mapping[str, str] | None, names: Collection[str], now: datetime,
-    unread: Collection[str] = (),
+    unread: Collection[str] = (), notes: Mapping[str, str] | None = None,
 ) -> str:
     """One line: which commit of each source was read and how old it is, "" without sources.
 
     Sources of the KB's own repository and plain folders are read as they are on this machine.
     `unread` could not be read and are left to `age_of_unread`.
     """
-    parts = [f"{name}@{commit[:7]} committed {_ago(when, now)}" for name, commit, when in read]
+    notes = notes or {}
+    parts = [f"{name}@{commit[:7]}{notes.get(name, '')} committed {_ago(when, now)}" for name, commit, when in read]
     known = {name for name, _, _ in read}
     parts += [
-        f"{name} from this machine, last checked {_ago(at, now) if (at := (stamp or {}).get(name)) else 'never'}"
+        f"{name} from this machine{notes.get(name, '')}, last checked {_ago(at, now) if (at := (stamp or {}).get(name)) else 'never'}"
         for name in sorted(set(names) - known - set(unread))
     ]
     return one_line(mask_values("; ".join(parts)))
@@ -127,4 +129,5 @@ def snapshot_sources(
             )
         redirects[resolved] = path
         names.add(name)
-    return SnapshotPlan(redirects, frozenset(names), (note,) if note else (), read=tuple((name, *at) for name, at in sorted(snapshotter.commits_read().items())))
+    return SnapshotPlan(redirects, frozenset(names), (note,) if note else (), read=tuple((name, *at) for name, at in sorted(snapshotter.commits_read().items())),
+                        branches=tuple(sorted(snapshotter.branches_read().items())))
