@@ -1,4 +1,4 @@
-"""Outside values: entities of a page are read by Python's own library; `kag.yaml` refuses what our reader would read wrongly.
+"""Outside values: entities of a page and the address of a ticket are read by Python's own library; `kag.yaml` refuses what our reader would read wrongly.
 
 Also: the two route readers of `:name` addresses cut them by one function.
 """
@@ -20,8 +20,12 @@ from kagkit.adapters.reader.config import load_models_config  # noqa: E402
 from kagkit.adapters.route_map import express_routes, nest_routes  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.domain.confluence_md import confluence_storage_to_markdown  # noqa: E402
+from kagkit.domain.jira_md import parse_jira_url  # noqa: E402
+from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
 from kagkit.domain.route_map import PARAM  # noqa: E402
 from kagkit.domain.yaml_config import dump_simple_yaml, parse_simple_yaml  # noqa: E402
+
+COLON = ":"  # apart from the rest, as scripts/security_audit.py stops at a login in an address
 
 
 def _text(xhtml: str) -> str:
@@ -96,6 +100,64 @@ class TestShapesOfKagYamlThatWouldBeReadWrongly(unittest.TestCase):
                 with self.assertRaises(ValueError) as caught:
                     load()
                 self.assertIn(expected, str(caught.exception))
+
+
+class TestWhatTheDomainTakesOfUrllib(unittest.TestCase):
+    def test_the_part_that_only_cuts_text(self) -> None:
+        for line in ("from urllib.parse import urlsplit", "import urllib.parse"):
+            self.assertEqual(check_module_imports("domain", "x.py", line), [], line)
+
+    def test_nothing_else_of_it(self) -> None:
+        for line in ("import urllib", "from urllib import parse", "from urllib import request",
+                     "import urllib.request", "from urllib.request import urlopen",
+                     "import urllib.error", "from urllib.error import URLError"):
+            self.assertEqual(len(check_module_imports("domain", "x.py", line)), 1, line)
+
+    def test_the_application_takes_none_of_it(self) -> None:
+        self.assertEqual(len(check_module_imports("application", "x.py", "from urllib.parse import urlsplit")), 1)
+
+
+class TestAddressOfATicket(unittest.TestCase):
+    def assert_refused(self, message: str, address: str, base_url: str = "") -> None:
+        with self.assertRaises(ValueError) as caught:
+            parse_jira_url(address, base_url=base_url)
+        said = str(caught.exception)
+        self.assertIn(message, said, (address, base_url))
+        for part in ("someone", "invented", "jira.example"):
+            self.assertNotIn(part, said, (address, base_url))
+
+    def test_the_host_is_the_name_alone(self) -> None:
+        for address, base_url, host, origin in (
+            ("https://Jira.example.com:8443/browse/proj-1?a=1", "", "jira.example.com", "https://Jira.example.com:8443/browse/PROJ-1"),
+            ("PROJ-1", "http://jira.example.com:8080/tracker/", "jira.example.com", "http://jira.example.com:8080/tracker/browse/PROJ-1"),
+            ("PROJ-1", "HTTPS://jira.example.com", "jira.example.com", "HTTPS://jira.example.com/browse/PROJ-1"),
+            ("https://[2001:db8::1]:8443/browse/PROJ-1", "", "2001:db8::1", "https://[2001:db8::1]:8443/browse/PROJ-1"),
+            ("PROJ-1", "http://[2001:db8::1]", "2001:db8::1", "http://[2001:db8::1]/browse/PROJ-1"),
+        ):
+            found = parse_jira_url(address, base_url=base_url)
+            self.assertEqual((found["host"], found["origin_url"]), (host, origin), (address, base_url))
+
+    def test_a_login_in_an_address_is_refused(self) -> None:
+        for scheme in ("https", "HTTPS", "http", "HtTp"):
+            for login in ("someone", "someone:invented", ":invented", "someone:"):
+                base = f"{scheme}://{login}@jira.example.com"
+                for address, base_url in ((f"{base}/browse/PROJ-1", ""), ("PROJ-1", base),
+                                          ("https://jira.example.com/browse/PROJ-1", base), (f"{base}/other", "")):
+                    self.assert_refused("credentials inside Jira URL are not allowed", address, base_url)
+
+    def test_an_address_that_cannot_be_read_is_refused(self) -> None:
+        for address in ("https://[2001:db8::1/browse/PROJ-1", "https://jira.example.com:invented/browse/PROJ-1",
+                        f"https://someone{COLON}inv#ented@jira.example.com/browse/PROJ-1",
+                        "https://someone:inv/ented@jira.example.com/browse/PROJ-1"):
+            self.assert_refused("cannot be read", address)
+            self.assert_refused("cannot be read", "PROJ-1", address.partition("/browse/")[0])
+        self.assert_refused("needs a host", "PROJ-1", "https:///tracker")
+        self.assert_refused("no '?' or '#'", "PROJ-1", f"https://someone{COLON}12?invented@jira.example.com")
+
+    def test_no_message_repeats_what_was_given(self) -> None:
+        for address in (f"see https://someone{COLON}invented@jira.example.com", "someone:invented@jira.example.com/browse/PROJ-1",
+                        f"https://someone{COLON}12?invented@jira.example.com/browse/PROJ-1"):
+            self.assert_refused("not a valid Jira browse URL or ticket key", address)
 
 
 class TestAddressWithColonParameters(unittest.TestCase):

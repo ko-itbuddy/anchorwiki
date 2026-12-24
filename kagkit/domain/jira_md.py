@@ -10,50 +10,64 @@ from collections import Counter
 from datetime import datetime, timedelta
 from itertools import groupby
 from typing import Any
+from urllib.parse import SplitResult, urlsplit
 
 from kagkit.domain.kinds import note
 from kagkit.domain.struck import strike
 
 JIRA_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*-\d+$")
 _JIRA_BROWSE_URL_RE = re.compile(
-    r"^(https?://([^/]+)(?:/[^?#]+)?)/browse/([A-Z][A-Z0-9_]*-\d+)(?:[?#].*)?$",
+    r"^(https?://[^/?#]+(?:/[^?#]+)?)/browse/([A-Z][A-Z0-9_]*-\d+)(?:[?#].*)?$",
     re.IGNORECASE,
 )
-_URL_CREDS_RE = re.compile(r"https?://[^/\s:@]+:[^/\s@]+@")
+
+
+def _address(url: str) -> SplitResult:
+    """The parts of an address. A message holds nothing of it: it may hold a login."""
+    try:
+        parts = urlsplit(url)
+        parts.port  # no number: the address is cut at the wrong place, as by a `#` or `/` in a password
+    except ValueError:
+        raise ValueError("the Jira URL cannot be read") from None
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("credentials inside Jira URL are not allowed")
+    return parts
 
 
 def parse_jira_url(url_or_key: str, base_url: str = "") -> dict[str, Any]:
     """Parse a Jira browse URL (or bare `PROJ-123` when `base_url` is provided)."""
     raw = url_or_key.strip()
-    if _URL_CREDS_RE.search(raw) or (base_url and _URL_CREDS_RE.search(base_url)):
-        raise ValueError("credentials inside Jira URL are not allowed")
+    clean_base = base_url.strip().rstrip("/")
+    parts, base = _address(raw), _address(clean_base)
 
     m = _JIRA_BROWSE_URL_RE.match(raw)
     if m:
-        prefix, host, key = m.group(1), m.group(2), m.group(3).upper()
+        prefix, key = m.group(1), m.group(2).upper()
         return {
             "ticket_key": key,
             "origin_url": f"{prefix}/browse/{key}",
-            "host": host,
+            "host": parts.hostname or "",
             "slug": f"jira-{key.lower()}",
         }
 
     up = raw.upper()
     if JIRA_KEY_RE.match(up):
-        clean_base = base_url.strip().rstrip("/")
-        if not clean_base.startswith(("https://", "http://")):
+        if base.scheme not in ("http", "https"):
             raise ValueError(
                 f"bare Jira key {up!r} requires JIRA_BASE_URL (http(s)://...) to construct origin_url"
             )
-        host = clean_base.split("://", 1)[1].split("/", 1)[0]
+        if not base.hostname:
+            raise ValueError("JIRA_BASE_URL needs a host")
+        if base.query or base.fragment:
+            raise ValueError("JIRA_BASE_URL can hold no '?' or '#'")
         return {
             "ticket_key": up,
             "origin_url": f"{clean_base}/browse/{up}",
-            "host": host,
+            "host": base.hostname,
             "slug": f"jira-{up.lower()}",
         }
 
-    raise ValueError(f"not a valid Jira browse URL or ticket key: {url_or_key!r}")
+    raise ValueError("not a valid Jira browse URL or ticket key")
 
 
 _INLINE = frozenset({"text", "hardBreak", "inlineCard", "mention", "emoji", "date", "status", "placeholder", "mediaInline", "inlineExtension"})

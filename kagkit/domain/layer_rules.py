@@ -57,6 +57,9 @@ FORBIDDEN_IO_MODULES: frozenset[str] = frozenset(
     }
 )
 
+# The one module of a forbidden package that the domain may import: it cuts text and reaches nothing.
+DOMAIN_TEXT_ONLY: frozenset[str] = frozenset({"urllib.parse"})
+
 REQUIRED_LAYERS: tuple[str, ...] = (
     "domain",
     "ports",
@@ -106,7 +109,7 @@ def _check_domain_import(layer: str, module: str, lineno: int, target: str) -> L
     if target.startswith("."):
         return LayerViolation(layer, module, lineno, target, "relative import not allowed in domain")
     top = _top_level(target)
-    if target == "kagkit.domain" or target.startswith("kagkit.domain."):
+    if target == "kagkit.domain" or target.startswith("kagkit.domain.") or target in DOMAIN_TEXT_ONLY:
         return None
     if top == "kagkit" or top == "scripts":
         return LayerViolation(layer, module, lineno, target, "domain must not import other layers")
