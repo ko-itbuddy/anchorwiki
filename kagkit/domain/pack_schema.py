@@ -261,7 +261,7 @@ def _role_errors(pack: Pack) -> list[str]:
 
 def reserved_names(pack: Pack) -> list[str]:
     """Names of the pack that only links between knowledge bases may have."""
-    names = [("node type", pack.node_types), ("relation", pack.rels), ("evidence kind", pack.evidence_kinds)]
+    names: list[tuple[str, Iterable[str]]] = [("node type", pack.node_types), ("relation", pack.rels), ("evidence kind", pack.evidence_kinds)]
     return [
         f"{what} {name!r}: names that begin with {RESERVED!r} are kept for links between knowledge bases; rename it in the pack"
         for what, known in names for name in known if name.startswith(RESERVED)
