@@ -33,6 +33,7 @@ from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.vcs import git_env, git_facts, trust  # noqa: E402
@@ -1204,8 +1205,15 @@ class TestLinksOutOfAFolder(Folder):
     def test_a_web_snapshot_that_is_a_link(self) -> None:
         web = WebEvidenceAdapter(str(self.docs))
         source = Source("w", "web", "https://example.invalid", None)
-        there = web._snapshot_path(source, Locator("web", {}), Anchor("web", {"snapshot": "one.md"}))
-        self.assertNotEqual(there.name, "one.md")
+        for name in ("one.md", "all/note.md", "../own/note.md"):
+            with self.subTest(name), self.assertRaises(FileNotFoundError):
+                web.read(source, Locator("web", {}), Anchor("web", {"snapshot": name}))
+
+    def test_a_paper_that_is_a_link(self) -> None:
+        source, place = Source("p", "paper", str(self.docs), None), Locator("paper", {"doi": "one.md", "page": 1, "paragraph": 1})
+        for name in ("one.md", "all/note.md", "../own/note.md"):
+            with self.subTest(name), self.assertRaises(FileNotFoundError):
+                PaperEvidenceAdapter().read(source, place, Anchor("paper", {"file": name}))
 
     def test_a_kb_whose_folders_lead_out_is_refused(self) -> None:
         (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\n', encoding="utf-8")

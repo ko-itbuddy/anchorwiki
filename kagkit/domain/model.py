@@ -209,6 +209,10 @@ class Anchor:
     def to_json(self) -> str:
         return canonical_json(self.data)
 
+    def file_alone(self) -> Anchor:
+        """Without a commit, a revision or a hash: what stands in this file now."""
+        return Anchor(self.kind, {k: self.data[k] for k in ("file", "snapshot") if k in self.data})
+
     def anchor_id(self) -> str:
         for field_name in ("commit", "revision", "version", "retrieved_at", "sha256"):
             val = self.data.get(field_name)

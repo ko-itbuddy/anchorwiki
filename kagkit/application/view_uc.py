@@ -203,11 +203,10 @@ def _symbol_texts(defined: Callable[[str, str], Sequence[Defined]], source: str,
     return found
 
 
-def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str, cut: Cut) -> tuple[str, str]:
+def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, bare: Anchor, recorded: str, cut: Cut) -> tuple[str, str]:
     """Text at the recorded symbol or place as it is now, plus its version ("" text: unreadable)."""
     from kagkit.domain.extraction import definition_span
 
-    bare = Anchor(kind=loc.kind, data={})
     try:
         if loc.kind != "code":
             return adapter.read(src, loc, bare), ""
@@ -505,8 +504,8 @@ class _Inspection:
             where, _ = extract_version_and_locator(adapter_name, data, anc.data if anc else {})
             recorded = _recorded(adapter, src, loc, anc, self.history) if adapter and src and loc and anc else ""
             current, version = ("", "")
-            if adapter and src and status != DriftStatus.GONE and loc:
-                current, version = _current(adapter, src, loc, recorded, self.cut_code)
+            if adapter and src and status != DriftStatus.GONE and loc and anc:
+                current, version = _current(adapter, src, loc, anc.file_alone(), recorded, self.cut_code)
             self.view.stale.setdefault(item, []).append(
                 {
                     "id": item,

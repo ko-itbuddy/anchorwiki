@@ -135,7 +135,7 @@ def _piece(
     assert adapter is not None and src is not None and loc is not None and anc is not None  # it was compared
     ask = getattr(adapter, "text_then", None)
     then, day = (ask(src, loc, anc) if ask else None) or ("", "")
-    bare = Anchor(kind=anc.kind, data={})  # without a commit, a revision or a hash: what stands there now
+    bare = anc.file_alone()
     try:
         now = adapter.read(src, loc, bare) or None
     except (OSError, RuntimeError, KeyError, ValueError):
