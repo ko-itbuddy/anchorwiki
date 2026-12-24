@@ -57,8 +57,7 @@ class StandingTest(unittest.TestCase):
 
     def rows(self, *nodes: dict, edges: tuple[dict, ...] = ()) -> Rows:
         rows, done = apply_gateway_changes(
-            Rows.empty(), [Change("upsert", "node", n) for n in nodes] + [Change("upsert", "edge", e) for e in edges], PACK, faults_of,
-            by_tool=True)  # the rules here are about the state of rows, not about their sources
+            Rows.empty(), [Change("upsert", "node", n) for n in nodes] + [Change("upsert", "edge", e) for e in edges], PACK, faults_of)
         self.assertTrue(done.ok, done.error)
         return rows
 
