@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.application.open_ends_uc import unread_libraries
 from kagkit.application.same_name_uc import SEVERAL, names_with_several
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
@@ -750,6 +751,7 @@ def execute_query(
                 # only a question about states is about every decision
                 about = (known.every() if isinstance(known, Found) else known) if by_state or only.states or only.in_force else {}
                 holds = [i for i, item in about.items() if not not_in_force(item)]
+                types_asked = (*(types or ()), *only.types)
                 if not only.types:  # what the tools note for themselves is found only by its type
                     only = replace(only, types=tuple(k for k, spec in pack.node_types.items() if spec.writer != "tool-only"))
                 states = {i: str(item["state"]) for i, item in about.items()}
@@ -767,7 +769,8 @@ def execute_query(
                     node_by_id.read(left)
                     missing["state"] = sum(node_by_id[i]["type"] in by_state[0].types and recorded(node_by_id[i], "state") is None for i in left)
                 order_said = page.by.removeprefix("@") + " desc" * page.desc if page and page.by else "id" if listing else "rank"
-                done.append(Filtered(asked, len(allowed), missing, only.include_unknown, order_said))
+                done.append(Filtered(asked, len(allowed), missing, only.include_unknown, order_said,
+                                     short=unread_libraries(store, types_asked, only.sources)))
 
             def may(nid: str, types: list[str] | None = types, allowed: set[str] | None = allowed) -> bool:
                 return (allowed is None or nid in allowed) and nid in node_by_id and (not types or node_by_id[nid]["type"] in types)
@@ -1412,6 +1415,8 @@ def execute_query(
             lines.append(f"  {one.passages} passage(s) of the originals {'have no date that is known' if listing else 'match the question and cannot be judged by this filter: left out, ask without it to see them'}")
         if one.texts:
             lines.append("  the originals have passages too, which are judged by the filter only with words: ask with words to see them")
+        if one.short:
+            lines.append(f"  may be short: no reader knows {', '.join(one.short[:3])}{f' and {len(one.short) - 3} more' if len(one.short) > 3 else ''}")
         if one.next:
             lines.append(f"  next: {option_in_text('--after', one.next, NEXT_IN_JSON)}")
     seeds = [env[s.out] for s in active_plan.steps if s.op == "Seed"]

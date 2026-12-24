@@ -36,6 +36,8 @@ from kagkit.domain.table_access import (
     mark,
 )
 
+READS = {"php": ("Illuminate\\Database",)}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _MODELS = frozenset({
     "Illuminate\\Database\\Eloquent\\Model", "Illuminate\\Database\\Eloquent\\Relations\\Pivot",
     "Illuminate\\Foundation\\Auth\\User",

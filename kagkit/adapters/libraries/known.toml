@@ -1,0 +1,243 @@
+# Libraries that serve routes, send HTTP calls, reach a database, use a queue or start work by the clock.
+# [language.what] name = names in the code and in a manifest; {code = [..], manifest = [..]} where they differ.
+# Whether a reader reads one is not said here: the reader declares it (READS in its module).
+
+[npm.routes]
+Express = ["express"]
+NestJS = {code = ["@nestjs/common", "@nestjs/core"], manifest = ["@nestjs/common", "@nestjs/core"]}
+Fastify = ["fastify"]
+Koa = ["koa", "@koa/router", "koa-router"]
+hapi = ["@hapi/hapi"]
+Hono = ["hono"]
+restify = ["restify"]
+"Next.js routes" = {code = ["next/server"]}
+tRPC = ["@trpc/server"]
+"Apollo Server" = ["@apollo/server", "apollo-server", "apollo-server-express"]
+"GraphQL Yoga" = ["graphql-yoga"]
+"Socket.IO server" = ["socket.io"]
+
+[npm.http]
+axios = ["axios"]
+superagent = ["superagent", "superagent-promise"]
+"Angular HttpClient" = {code = ["@angular/common/http"]}
+got = ["got"]
+ky = ["ky"]
+ofetch = ["ofetch"]
+node-fetch = ["node-fetch"]
+undici = ["undici"]
+request = ["request"]
+"NestJS HttpService" = ["@nestjs/axios"]
+graphql-request = ["graphql-request"]
+"Apollo Client" = ["@apollo/client"]
+urql = ["urql", "@urql/core"]
+"gRPC (node)" = ["@grpc/grpc-js"]
+"Socket.IO client" = ["socket.io-client"]
+
+[npm.db]
+"Prisma client" = ["@prisma/client", "prisma"]
+TypeORM = ["typeorm", "@nestjs/typeorm"]
+Mongoose = ["mongoose"]
+"node-postgres" = ["pg"]
+"mysql (node)" = ["mysql", "mysql2"]
+"Neon" = ["@neondatabase/serverless"]
+"Vercel Postgres" = ["@vercel/postgres"]
+Sequelize = ["sequelize", "sequelize-typescript"]
+Knex = ["knex"]
+"Drizzle ORM" = ["drizzle-orm"]
+MikroORM = ["@mikro-orm/core"]
+Kysely = ["kysely"]
+Objection = ["objection"]
+"MongoDB driver (node)" = ["mongodb"]
+"Redis (node)" = ["redis", "ioredis"]
+"SQLite (node)" = ["sqlite3", "better-sqlite3"]
+"SQL Server (node)" = ["mssql"]
+"Oracle (node)" = ["oracledb"]
+"Elasticsearch (node)" = ["@elastic/elasticsearch"]
+"DynamoDB (node)" = ["@aws-sdk/client-dynamodb"]
+Supabase = ["@supabase/supabase-js"]
+Firestore = ["@google-cloud/firestore"]
+
+[npm.queue]
+Bull = ["bull", "@nestjs/bull"]
+BullMQ = ["bullmq", "@nestjs/bullmq"]
+amqplib = ["amqplib"]
+KafkaJS = ["kafkajs"]
+"Amazon SQS (node)" = ["@aws-sdk/client-sqs"]
+"NestJS microservices" = ["@nestjs/microservices"]
+"NATS (node)" = ["nats"]
+"MQTT (node)" = ["mqtt"]
+"Google Pub/Sub (node)" = ["@google-cloud/pubsub"]
+"Azure Service Bus (node)" = ["@azure/service-bus"]
+
+[npm.schedule]
+node-cron = ["node-cron"]
+cron = ["cron"]
+"NestJS schedule" = ["@nestjs/schedule"]
+node-schedule = ["node-schedule"]
+Agenda = ["agenda"]
+
+[python.routes]
+FastAPI = ["fastapi"]
+Flask = ["flask"]
+"Django routes" = {code = ["django.urls"]}
+"Django REST framework" = {code = ["rest_framework"], manifest = ["djangorestframework"]}
+"aiohttp server" = {code = ["aiohttp.web"]}
+Starlette = ["starlette"]
+Tornado = {code = ["tornado.web"], manifest = ["tornado"]}
+Bottle = ["bottle"]
+Falcon = ["falcon"]
+Sanic = ["sanic"]
+Quart = ["quart"]
+Litestar = ["litestar"]
+Pyramid = ["pyramid"]
+Strawberry = {code = ["strawberry"], manifest = ["strawberry-graphql"]}
+Graphene = ["graphene"]
+
+[python.http]
+requests = ["requests"]
+httpx = ["httpx"]
+aiohttp = ["aiohttp"]
+urllib3 = ["urllib3"]
+"urllib.request" = {code = ["urllib.request"]}
+"SOAP (zeep)" = ["zeep"]
+"gRPC (python)" = {code = ["grpc"], manifest = ["grpcio"]}
+
+[python.db]
+SQLAlchemy = {code = ["sqlalchemy", "flask_sqlalchemy"], manifest = ["sqlalchemy", "flask-sqlalchemy"]}
+"Django ORM" = {code = ["django.db"], manifest = ["django"]}
+sqlite3 = {code = ["sqlite3", "aiosqlite"], manifest = ["aiosqlite"]}
+psycopg = {code = ["psycopg", "psycopg2"], manifest = ["psycopg", "psycopg2", "psycopg2-binary"]}
+asyncpg = ["asyncpg"]
+"MySQL drivers (python)" = {code = ["pymysql", "MySQLdb", "mysql", "aiomysql", "asyncmy"], manifest = ["pymysql", "mysqlclient", "aiomysql", "asyncmy"]}
+SQLModel = ["sqlmodel"]
+Peewee = ["peewee"]
+Tortoise = {code = ["tortoise"], manifest = ["tortoise-orm"]}
+"Pony ORM" = {code = ["pony.orm"], manifest = ["pony"]}
+"MongoDB (python)" = ["pymongo", "motor", "mongoengine", "beanie"]
+"Redis (python)" = ["redis"]
+"Elasticsearch (python)" = ["elasticsearch"]
+"Cassandra (python)" = {code = ["cassandra"], manifest = ["cassandra-driver"]}
+"Neo4j (python)" = ["neo4j"]
+ClickHouse = {code = ["clickhouse_driver", "clickhouse_connect"], manifest = ["clickhouse-driver", "clickhouse-connect"]}
+DuckDB = ["duckdb"]
+pyodbc = ["pyodbc"]
+"Oracle (python)" = ["oracledb", "cx_Oracle"]
+
+[python.queue]
+Celery = ["celery"]
+pika = ["pika"]
+aio-pika = {code = ["aio_pika"], manifest = ["aio-pika"]}
+Kombu = ["kombu"]
+"Kafka (python)" = {code = ["kafka", "aiokafka", "confluent_kafka"], manifest = ["kafka-python", "aiokafka", "confluent-kafka"]}
+RQ = ["rq"]
+Dramatiq = ["dramatiq"]
+Huey = ["huey"]
+arq = ["arq"]
+"Google Pub/Sub (python)" = {code = ["google.cloud.pubsub", "google.cloud.pubsub_v1"], manifest = ["google-cloud-pubsub"]}
+
+[python.schedule]
+APScheduler = ["apscheduler"]
+schedule = ["schedule"]
+"Celery beat" = {code = ["celery.schedules"]}
+aiocron = ["aiocron"]
+django-crontab = {code = ["django_crontab"], manifest = ["django-crontab"]}
+
+[java.routes]
+"Spring MVC annotations" = {code = ["org.springframework.web.bind.annotation"]}
+"Spring functional routes" = {code = ["org.springframework.web.servlet.function", "org.springframework.web.reactive.function.server"]}
+"Spring WebSocket" = {code = ["org.springframework.web.socket"]}
+"Spring GraphQL" = {code = ["org.springframework.graphql"]}
+JAX-RS = {code = ["jakarta.ws.rs", "javax.ws.rs"]}
+"Servlets" = {code = ["jakarta.servlet.annotation", "javax.servlet.annotation", "jakarta.servlet.http.HttpServlet", "javax.servlet.http.HttpServlet"]}
+Javalin = {code = ["io.javalin"], manifest = ["io.javalin:javalin"]}
+"Spark Java" = {code = ["spark.Spark"], manifest = ["com.sparkjava:spark-core"]}
+"Micronaut routes" = {code = ["io.micronaut.http.annotation"]}
+"Vert.x Web" = {code = ["io.vertx.ext.web"], manifest = ["io.vertx:vertx-web"]}
+
+[java.http]
+"Spring RestTemplate and RestClient" = {code = ["org.springframework.web.client"]}
+"Spring WebClient" = {code = ["org.springframework.web.reactive.function.client"]}
+"Spring HTTP interfaces" = {code = ["org.springframework.web.service.annotation"]}
+"Spring Cloud OpenFeign" = {code = ["org.springframework.cloud.openfeign"]}
+Feign = {code = ["feign"]}
+OkHttp = {code = ["okhttp3"], manifest = ["com.squareup.okhttp3:okhttp"]}
+Retrofit = {code = ["retrofit2"], manifest = ["com.squareup.retrofit2:retrofit"]}
+"Apache HttpClient" = {code = ["org.apache.http", "org.apache.hc"], manifest = ["org.apache.httpcomponents:httpclient", "org.apache.httpcomponents.client5:httpclient5"]}
+"Java HttpClient" = {code = ["java.net.http"]}
+HttpURLConnection = {code = ["java.net.HttpURLConnection"]}
+Unirest = {code = ["kong.unirest"]}
+"gRPC (java)" = {code = ["io.grpc"]}
+
+[java.db]
+JPA = {code = ["jakarta.persistence", "javax.persistence"]}
+Hibernate = {code = ["org.hibernate"]}
+"Spring Data" = {code = ["org.springframework.data.repository", "org.springframework.data.jpa", "org.springframework.data.jdbc", "org.springframework.data.relational"]}
+"Spring JDBC" = {code = ["org.springframework.jdbc"]}
+JDBC = {code = ["java.sql"]}
+MyBatis = {code = ["org.apache.ibatis", "org.mybatis"]}
+Querydsl = {code = ["com.querydsl"]}
+jOOQ = {code = ["org.jooq"], manifest = ["org.jooq:jooq", "org.springframework.boot:spring-boot-starter-jooq"]}
+"Spring Data MongoDB" = {code = ["org.springframework.data.mongodb"], manifest = ["org.springframework.boot:spring-boot-starter-data-mongodb"]}
+"Spring Data Redis" = {code = ["org.springframework.data.redis"], manifest = ["org.springframework.boot:spring-boot-starter-data-redis"]}
+"Spring Data Elasticsearch" = {code = ["org.springframework.data.elasticsearch"], manifest = ["org.springframework.boot:spring-boot-starter-data-elasticsearch"]}
+"Spring Data R2DBC" = {code = ["org.springframework.data.r2dbc"], manifest = ["org.springframework.boot:spring-boot-starter-data-r2dbc"]}
+"Spring Data Neo4j" = {code = ["org.springframework.data.neo4j"]}
+"MongoDB driver (java)" = {code = ["com.mongodb"]}
+Jedis = {code = ["redis.clients.jedis"], manifest = ["redis.clients:jedis"]}
+Lettuce = {code = ["io.lettuce"], manifest = ["io.lettuce:lettuce-core"]}
+"DynamoDB (java)" = {code = ["software.amazon.awssdk.services.dynamodb", "com.amazonaws.services.dynamodbv2"]}
+"Cassandra (java)" = {code = ["com.datastax"]}
+
+[java.queue]
+"Spring AMQP" = {code = ["org.springframework.amqp"]}
+"Spring Kafka" = {code = ["org.springframework.kafka"]}
+"Spring Cloud AWS SQS" = {code = ["io.awspring.cloud.sqs"]}
+"Kafka producer" = {code = ["org.apache.kafka.clients.producer"]}
+"Kafka consumer" = {code = ["org.apache.kafka.clients.consumer"]}
+"Kafka Streams" = {code = ["org.apache.kafka.streams"], manifest = ["org.apache.kafka:kafka-streams"]}
+"RabbitMQ client" = {code = ["com.rabbitmq"], manifest = ["com.rabbitmq:amqp-client"]}
+JMS = {code = ["jakarta.jms", "javax.jms", "org.springframework.jms"]}
+"Amazon SQS (AWS SDK)" = {code = ["software.amazon.awssdk.services.sqs", "com.amazonaws.services.sqs"]}
+"Amazon SNS (AWS SDK)" = {code = ["software.amazon.awssdk.services.sns", "com.amazonaws.services.sns"]}
+"Spring Cloud Stream" = {code = ["org.springframework.cloud.stream"]}
+"Google Pub/Sub (java)" = {code = ["com.google.cloud.pubsub"]}
+"NATS (java)" = {code = ["io.nats"]}
+Pulsar = {code = ["org.apache.pulsar", "org.springframework.pulsar"]}
+
+[java.schedule]
+"Spring scheduling" = {code = ["org.springframework.scheduling.annotation"]}
+Quartz = {code = ["org.quartz"], manifest = ["org.quartz-scheduler:quartz", "org.springframework.boot:spring-boot-starter-quartz"]}
+JobRunr = {code = ["org.jobrunr"]}
+"Spring Batch" = {code = ["org.springframework.batch"], manifest = ["org.springframework.boot:spring-boot-starter-batch"]}
+
+[php.routes]
+"Laravel routes" = {code = ['Illuminate\Support\Facades\Route']}
+"Symfony routing" = {code = ['Symfony\Component\Routing'], manifest = ["symfony/routing"]}
+Slim = {code = ['Slim'], manifest = ["slim/slim"]}
+CakePHP = {code = ['Cake\Routing'], manifest = ["cakephp/cakephp"]}
+Yii = {code = ['yii\web'], manifest = ["yiisoft/yii2"]}
+
+[php.http]
+"Laravel Http" = {code = ['Illuminate\Support\Facades\Http']}
+Guzzle = {code = ['GuzzleHttp'], manifest = ["guzzlehttp/guzzle"]}
+"Symfony HttpClient" = {code = ['Symfony\Component\HttpClient', 'Symfony\Contracts\HttpClient'], manifest = ["symfony/http-client"]}
+"PSR-18 client" = {code = ['Psr\Http\Client'], manifest = ["psr/http-client"]}
+Saloon = {code = ['Saloon'], manifest = ["saloonphp/saloon"]}
+
+[php.db]
+Eloquent = {code = ['Illuminate\Database', 'Illuminate\Support\Facades\DB']}
+"Doctrine ORM" = {code = ['Doctrine\ORM'], manifest = ["doctrine/orm"]}
+"Doctrine DBAL" = {code = ['Doctrine\DBAL'], manifest = ["doctrine/dbal"]}
+PDO = {code = ["PDO"]}
+"MongoDB (php)" = {code = ['MongoDB'], manifest = ["mongodb/mongodb"]}
+"Redis (php)" = {code = ['Predis', 'Illuminate\Support\Facades\Redis'], manifest = ["predis/predis"]}
+
+[php.queue]
+"Laravel queues" = {code = ['Illuminate\Contracts\Queue', 'Illuminate\Support\Facades\Queue', 'Illuminate\Support\Facades\Bus']}
+"RabbitMQ (php)" = {code = ['PhpAmqpLib'], manifest = ["php-amqplib/php-amqplib"]}
+Enqueue = {code = ['Enqueue'], manifest = ["enqueue/enqueue"]}
+Pheanstalk = {code = ['Pheanstalk'], manifest = ["pda/pheanstalk"]}
+"Amazon SQS (php)" = {code = ['Aws\Sqs']}
+
+[php.schedule]
+"Laravel scheduler" = {code = ['Illuminate\Console\Scheduling', 'Illuminate\Support\Facades\Schedule']}

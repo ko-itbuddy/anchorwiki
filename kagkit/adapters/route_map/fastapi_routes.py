@@ -22,6 +22,8 @@ from kagkit.domain.route_map import DEFAULT_ENVIRONMENT, PARAM, Gap, Lines, MapC
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
+READS = {"python": ("fastapi",)}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _APPS = frozenset({"fastapi.FastAPI", "fastapi.applications.FastAPI"})
 _ROUTERS = frozenset({"fastapi.APIRouter", "fastapi.routing.APIRouter"})
 _VERBS = frozenset({"get", "post", "put", "patch", "delete", "head", "options"})

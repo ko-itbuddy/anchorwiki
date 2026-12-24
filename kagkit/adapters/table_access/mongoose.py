@@ -36,6 +36,8 @@ from kagkit.domain.table_access import (
     mark,
 )
 
+READS = {"npm": ("mongoose",)}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _CODE = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 
 # What a call of a model, or of a query of it, does: tried word by word against Mongoose 9.13.6

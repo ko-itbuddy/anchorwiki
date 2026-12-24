@@ -8,10 +8,11 @@ from typing import TypeVar
 
 from kagkit.application.readings_uc import Shelf
 from kagkit.domain.code_facts import FileFacts
+from kagkit.domain.libraries import Libraries
 from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Prefix, Route, Screen, Unread, Use, join
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
-from kagkit.ports.route_map import RouteMapReader, SourceTree
+from kagkit.ports.route_map import LibraryScan, RouteMapReader, SourceTree
 
 
 @dataclass
@@ -51,6 +52,7 @@ class RouteMap:
     servers: list[ServerUse] = field(default_factory=list)  # every language server that was needed
     not_started: set[tuple[str, str]] = field(default_factory=set)  # (repo, language): only earlier answers were used
     reused: dict[str, list[str]] = field(default_factory=dict)  # repo -> readers whose last reading still holds
+    libraries: dict[str, Libraries] = field(default_factory=dict)  # repo -> what it uses that no reader reads
 
 
 def server_problem(use: ServerUse, pinned: Mapping[str, str]) -> str:
@@ -107,6 +109,7 @@ def build_route_map(
     callers: tuple[CallReader, ...] = (),
     call_sources: Collection[str] = (),
     shelf: Shelf | None = None,
+    scan: LibraryScan | None = None,
 ) -> RouteMap:
     """`servers` is what the readers ask; it is given here only for its account of the run.
 
@@ -120,6 +123,9 @@ def build_route_map(
         inside = callers if repo in call_sources else ()
         loaded = tree.load(repo, root, (*readers, *inside))
         result.unread += loaded.unread
+        if scan:  # apart, so that a manifest does not count among the files that the readers read
+            manifests = tree.load(repo, root, (scan,))
+            result.libraries[repo] = scan.read({**loaded.files, **manifests.files})
         failed: set[str] = set()
         sites = {"call": 0, "route": 0}
         found = {"call": 0, "route": 0}

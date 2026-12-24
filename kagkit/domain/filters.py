@@ -235,11 +235,13 @@ class Filtered:
     next: str = ""  # give it to --after for the next page
     passages: int = 0  # passages that match the question and that the filter could not judge: left out
     texts: bool = False  # of a list without a question and without rows: there are passages, which nobody judged
+    short: tuple[str, ...] = ()  # why the list may lack rows: a library that is used and not read, and one place
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "conditions": self.said, "matched": self.matched, ("unknown" if self.unknown_shown else "left_out_unknown"): dict(self.unknown),
             "sort": self.order, "next": self.next, **({"passages": self.passages} if self.passages else {}), **({"texts": self.texts} if self.texts else {}),
+            **({"may_be_short": list(self.short)} if self.short else {}),
         }
 
 

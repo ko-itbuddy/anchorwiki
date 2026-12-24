@@ -24,22 +24,26 @@ from kagkit.domain.code_map import (
     CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
     is_test_file,
 )
+from kagkit.domain.libraries import Libraries
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import around as above, last, without_types
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.signatures import one_per_name, stores
+from kagkit.domain.table_access import EITHER
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig, show_path
 from kagkit.domain.writer_rules import MAX_CANDIDATES, attrs_of
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
-from kagkit.ports.route_map import Readings, RouteMapReader, SourceTree
+from kagkit.ports.route_map import LibraryScan, Readings, RouteMapReader, SourceTree
 
 Pinned = Mapping[str, tuple[Source, str]]  # source name -> (source, the one commit this run reads)
 
 _KIND_OF_SIDE = {"call": "requests", "route": "routes"}
+# What a library does -> the relation or node type that its open place stands for.
+_REL_OF_LIBRARY = {"routes": "route", "http": "requests", "db": EITHER, "queue": "publishes", "schedule": "schedule"}
 _CALLS = "calls"
 _COMPONENTS = "components"  # the kind of the gap of the open uses of components
 _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a library's call, not a missing one
@@ -241,6 +245,9 @@ class _Translator:
         incomplete = {
             "call": low | unread | lost | ({"call"} if "import" in gaps else set()), "route": low | unread | lost | gaps,
         }
+        missed = {m.does for m in self.found.libraries.get(name, Libraries()).missing}
+        incomplete["call"] |= {"call"} if "http" in missed else set()
+        incomplete["route"] |= {"route"} if "routes" in missed else set()
         self.coverage[name], self.methods[name] = {}, {}
         for side, kind in _KIND_OF_SIDE.items():
             partial = side in incomplete[side]
@@ -558,6 +565,15 @@ class _Translator:
                         raw=f"{use.server} {use.state}", tool=self._tool(file, reader.side), per_source=True,
                     )
 
+    def _libraries(self) -> Iterable[MapGap]:
+        """One gap per source and library that it uses and no reader reads."""
+        for name, libraries in self.found.libraries.items():
+            for item in libraries.missing if name not in self.failed else ():
+                yield MapGap(
+                    CodePlace(name, item.path, "", item.line, item.line), item.line, item.line, "library", "library-unread",
+                    _REL_OF_LIBRARY[item.does], raw=item.name, waits=max(item.files, 1), per_source=True,
+                )
+
     def _analyzers(self, name: str) -> dict[str, str]:
         read = self.found.read_by.get(name, {})
         found = {r.name: r.version if read.get(r.name) else "" for r in self.readers}
@@ -577,7 +593,7 @@ class _Translator:
             self._define(name, facts, self.declared)
         links, call_gaps = self._calls()
         routes, route_gaps = self._routes()
-        gaps = [*call_gaps, *route_gaps, *self._files(), *self._servers()]
+        gaps = [*call_gaps, *route_gaps, *self._files(), *self._servers(), *self._libraries()]
         gaps += [g for name, (_, found) in self.called.items() if name not in self.failed for g in found]
         gaps.sort(key=lambda g: (g.at.source, g.at.path, g.line, g.kind, g.reason, g.key.method, g.key.path))
         read = [name for name in self.plan.sources if name not in self.failed]
@@ -642,7 +658,7 @@ def stored_targets(rows: Rows) -> dict[str, set[str]]:
 
 def _inputs(
     plan: MapPlan, trees: Mapping[str, str], readers: Sequence[RouteMapReader], callers: Sequence[CallReader],
-    pinned: Mapping[str, str], pack: Pack,
+    pinned: Mapping[str, str], pack: Pack, scan: LibraryScan | None = None,
 ) -> dict[str, dict[str, str]]:
     """For each source a hash of everything besides its own files that its rows depend on.
 
@@ -660,7 +676,8 @@ def _inputs(
         name: [c.prefix, dict(c.file_prefixes), {b: [t.server, t.prefix, (name, b) in plan.reviewed] for b, t in c.bindings.items()}]
         for name, c in plan.config.sources.items()
     }
-    routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]))
+    routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]),
+                    *([scan.version] if scan else []))
     calls = digest(tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]),
                    *(["signatures"] if stores(pack) else []))
     return {name: {"map": routes, **({_CALLS: calls} if callers else {})} for name in plan.sources}
@@ -686,6 +703,7 @@ def draw_map(
     dry_run: bool = False,
     readings: Readings | None = None,
     leave: Mapping[str, str] | None = None,
+    scan: LibraryScan | None = None,
 ) -> DrawOutcome:
     """Read the sources and store their map. What is stored already and would come out the same is
     not read again: a source's calls, and everything when no source of the run changed (`full` reads all).
@@ -696,11 +714,11 @@ def draw_map(
     except ValueError as exc:
         return DrawOutcome(MapOutcome(ok=False, errors=(str(exc),)))
     trees = {name: vcs.blob_sha(src, commit, "") for name, (src, commit) in plan.sources.items()}
-    inputs = _inputs(plan, trees, readers, callers, pinned or {}, pack)
+    inputs = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan)
     nested = {name: vcs.has_nested(src, commit) for name, (src, commit) in plan.sources.items()}
     # A source that cannot be read now is no change for the others: they were joined to what it held last.
     last = {n: tree for n in plan.failed if (tree := indexed_tree(rows, n))}
-    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}, pack) if last else inputs
+    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}, pack, scan) if last else inputs
     same = {n for n in trees if not full and any(up_to_date(rows, n, trees[n], i[n], nested[n]) for i in (inputs, before))}
     if trees and same == set(trees):
         return DrawOutcome(stored_counts(rows), plan.failed, unchanged=tuple(sorted(same)))
@@ -709,6 +727,7 @@ def draw_map(
         [(name, "") for name in plan.sources], tree_at(plan.sources), readers, plan.config, servers,
         callers, set(trees) - kept,
         Shelf(readings, pinned or {}, full) if readings is not None and servers is not None else None,
+        scan,
     )
     drawn = translate(found, plan, readers, fallback_ok or {}, pinned, callers, inputs, stored_targets(rows))
     if not drawn.balanced:

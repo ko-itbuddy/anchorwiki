@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from kagkit.domain.libraries import Libraries
 from kagkit.domain.route_map import Call, Gap, MapConfig, Prefix, Registration, Route, Screen, Unread, Use
 
 
@@ -48,6 +49,14 @@ class SourceFiles:
 
 class Wants(Protocol):
     def language(self, rel_path: str) -> str | None: ...
+
+
+class LibraryScan(Wants, Protocol):
+    """What a source uses that no reader reads. `language` names the manifests it wants besides the code."""
+
+    version: str  # changes with the list of libraries and with what the readers declare
+
+    def read(self, files: dict[str, str]) -> Libraries: ...
 
 
 class SourceTree(Protocol):
