@@ -1,0 +1,214 @@
+"""Several processes read and write one living database at the same time: nobody is refused, nobody sees half a change, no row is lost."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402,F401
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store import living  # noqa: E402
+from kagkit.adapters.store.living import LivingDatabase, NotLiving, rows_in  # noqa: E402
+from kagkit.domain.faults import RowsRefused  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.record_date import all_times  # noqa: E402
+from tests.test_sync_of_rows import told  # noqa: E402
+
+PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+SECONDS, READERS, WRITERS = 4.0, 4, 2
+# A process that is ended with all its work done and nothing committed; its small cache has written pages into the side file by then.
+ENDED = """
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import tests
+from kagkit.adapters.store import living
+from tests.test_living_database import PACK, loaded
+connect = living.LivingDatabase._connect
+def small(self, checks=True):
+    conn = connect(self, checks)
+    conn.execute("PRAGMA cache_size = 1")
+    return conn
+living.LivingDatabase._connect = small
+living.LivingDatabase._note = lambda *given: os._exit(9)
+if sys.argv[4] == "whole":
+    living.WHOLE = 10 ** 9
+database = living.LivingDatabase(living.Path(sys.argv[2]), PACK)
+database.bring_up("another state", lambda: loaded(living.Path(sys.argv[3])))
+"""
+
+
+def loaded(files: Path):
+    state = SqlDumpCodec().load(str(files))
+    return state.rows, state.fingerprint, state.uids, all_times(state.rows, state.times)
+
+
+def node(name: str) -> dict:
+    return {"id": name, "type": "function", "label": name, "summary": "", "attrs_json": json.dumps({"path": "a.py", "symbol": name}), "origin": "extract", "confidence": "heuristic"}
+
+
+def work(kind: str, name: str, home: Path) -> dict:
+    """What one process does until the time is over."""
+    codec, database = SqlDumpCodec(), LivingDatabase(home / "cache", PACK)
+    files, until, done = home / "kb" / "dumps", time.monotonic() + SECONDS, 0
+    seen: list = []
+    while time.monotonic() < until:
+        if kind == "write":
+            with codec.locked(str(files)):  # the outer lock; it is given back before the database is asked
+                rows = codec.load(str(files)).rows
+                rows.upsert("node", node(f"fn.new::{name}_{done}"))
+                codec.write(str(files), rows)
+        database.bring_up(codec.fingerprint(str(files)), lambda: loaded(files))
+        with database.reading() as conn:
+            fingerprint = conn.execute("SELECT value FROM build_info WHERE key = 'fingerprint'").fetchone()[0]
+            first = conn.execute("SELECT count(*) FROM node").fetchone()[0]
+            time.sleep(0.01)  # time for a writer to come in between
+            seen.append([fingerprint, first, conn.execute("SELECT count(*) FROM node").fetchone()[0],
+                         conn.execute("SELECT count(*) FROM node_attr WHERE field = 'symbol'").fetchone()[0]])
+        done += 1
+    return {"kind": kind, "name": name, "done": done, "seen": seen}
+
+
+class LivingDatabaseTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.files = self.home / "kb" / "dumps"
+        shutil.copytree(ROOT / "examples" / "shop" / "kb", self.home / "kb")
+        self.database = LivingDatabase(self.home / "cache", PACK)
+        self.codec = SqlDumpCodec()
+
+    def bring_up(self) -> str:
+        return self.database.bring_up(self.codec.fingerprint(str(self.files)), lambda: loaded(self.files))
+
+    def add(self, name: str, **more) -> None:
+        rows = self.codec.load(str(self.files)).rows
+        rows.upsert("node", {**node(name), **more})
+        self.codec.write(str(self.files), rows)
+
+    def test_it_follows_the_files(self) -> None:
+        self.assertEqual([self.bring_up(), self.bring_up()], ["whole", "same"])
+        self.add("fn.new::a")
+        self.assertEqual([self.bring_up(), self.bring_up()], ["changed", "same"])
+        with self.database.reading() as conn:
+            rows, uids = rows_in(conn)
+        state = self.codec.load(str(self.files))
+        self.assertEqual(rows.table("node"), state.rows.table("node"))
+        self.assertEqual({k: v for k, v in uids.items() if k in state.uids}, {k: v for k, v in state.uids.items()})
+        with mock.patch.object(living, "INDEX_VERSION", -1):
+            self.database = LivingDatabase(self.home / "cache", PACK)
+            self.assertEqual(self.bring_up(), "whole")
+
+    def test_broken_rows_leave_the_state_before(self) -> None:
+        self.bring_up()
+        rows = Rows.empty()
+        rows.set_table("node", [{**node("fn.x"), "type": "nosuch"}])
+        with self.assertRaisesRegex(RowsRefused, "'nosuch' is no type"):
+            self.database.bring_up("other", lambda: (rows, "other", {}, None))
+        self.assertEqual(self.bring_up(), "same")
+
+    def test_a_file_that_is_no_database_is_made_anew_and_a_place_that_holds_none_is_told(self) -> None:
+        self.bring_up()
+        self.database.path.write_bytes(b"no database " * 1000)
+        self.assertEqual(self.bring_up(), "whole")
+        (self.home / "file").write_text("x")
+        with self.assertRaises(NotLiving):
+            LivingDatabase(self.home / "file" / "below", PACK).bring_up("x", lambda: loaded(self.files))
+
+    def test_a_copy_is_one_plain_file(self) -> None:
+        self.bring_up()
+        place = self.home / "plain.db"
+        self.assertFalse(self.database.copy_to(place, "another state"))
+        self.assertFalse(place.exists())
+        self.assertTrue(self.database.copy_to(place, self.codec.fingerprint(str(self.files))))
+        conn = sqlite3.connect(place)
+        self.assertEqual((conn.execute("PRAGMA journal_mode").fetchone()[0], conn.execute("PRAGMA integrity_check").fetchone()[0]), ("delete", "ok"))
+        conn.close()
+        self.assertEqual(sorted(p.name for p in self.home.iterdir() if p.name.startswith("plain")), ["plain.db"])
+
+    def test_a_process_that_is_ended_in_the_middle_leaves_the_state_before(self) -> None:
+        self.bring_up()
+        code = "import sys, os, sqlite3; c = sqlite3.connect(sys.argv[1], isolation_level=None); c.execute('BEGIN IMMEDIATE'); c.execute('DELETE FROM build_info'); os._exit(9)"
+        self.assertEqual(subprocess.run([sys.executable, "-c", code, str(self.database.path)], check=False).returncode, 9)
+        self.assertEqual(self.bring_up(), "same")
+
+    def test_a_process_that_is_ended_before_it_commits_leaves_the_state_before(self) -> None:
+        self.bring_up()
+        before = told(self.database.path)
+        self.add("fn.new::a")
+        for how in ("changed", "whole"):
+            with self.subTest(how):
+                ended = subprocess.run([sys.executable, "-c", ENDED, str(ROOT), str(self.home / "cache"), str(self.files), how], check=False, timeout=60)
+                self.assertEqual(ended.returncode, 9)
+                self.assertEqual(told(self.database.path), before)
+        self.assertEqual(self.bring_up(), "changed")
+
+    def test_a_text_that_was_taken_out_is_in_no_file(self) -> None:
+        words = ("qzxvjword", "뷁쀍")
+        for how, whole in (("changed", living.WHOLE), ("whole", 10 ** 9)):
+            with self.subTest(how), mock.patch.object(living, "WHOLE", whole):
+                self.bring_up()
+                self.add("fn.new::gone", label="Qzxvjword", summary="Qzxvjword 뷁쀍")
+                self.bring_up()
+                other = sqlite3.connect(self.database.path)  # keeps the side files from going away
+                self.addCleanup(other.close)
+                other.execute("SELECT 1 FROM build_info").fetchall()
+                rows = self.codec.load(str(self.files)).rows
+                rows.set_table("node", [n for n in rows.table("node") if n["id"] != "fn.new::gone"])
+                self.codec.write(str(self.files), rows)
+                self.assertEqual(self.bring_up(), how)
+                self.assertTrue(living.holds_only(self.home / "cache", self.codec.fingerprint(str(self.files))))
+                files = [p for p in (self.home / "cache").iterdir() if p.is_file()]
+                self.assertIn("rows.db-wal", [p.name for p in files])
+                self.assertEqual([(p.name, w) for p in files for w in words if w.encode() in p.read_bytes().lower()], [])
+                other.close()
+
+    def test_a_database_that_is_damaged_further_in_is_made_anew(self) -> None:
+        self.bring_up()
+        conn = sqlite3.connect(self.database.path)
+        page, root = conn.execute("PRAGMA page_size").fetchone()[0], conn.execute("SELECT rootpage FROM sqlite_schema WHERE name = 'node'").fetchone()[0]
+        conn.close()
+        data = self.database.path.read_bytes()
+        self.database.path.write_bytes(data[:(root - 1) * page] + b"\xa5" * page + data[root * page:])
+        self.add("fn.new::a")
+        self.assertEqual(self.bring_up(), "whole")
+        with self.database.reading() as conn:
+            self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_four_read_while_two_write(self) -> None:
+        self.bring_up()
+        start = len(self.codec.load(str(self.files)).rows.table("node"))
+        jobs = [("read", str(n)) for n in range(READERS)] + [("write", str(n)) for n in range(WRITERS)]
+        running = [subprocess.Popen([sys.executable, "-B", __file__, *job, str(self.home)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for job in jobs]
+        ended = [p.communicate(timeout=60) for p in running]
+        self.assertEqual([(p.returncode, err) for p, (_, err) in zip(running, ended)], [(0, "")] * len(jobs), "nobody is refused")
+        told = [json.loads(out) for out, _ in ended]
+        written = sum(t["done"] for t in told if t["kind"] == "write")
+        self.assertGreater(written, WRITERS)
+        self.bring_up()
+        with self.database.reading() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM node").fetchone()[0], start + written, "no row is lost")
+        states: dict[str, int] = {}
+        for fingerprint, first, second, fields in (one for t in told for one in t["seen"]):
+            self.assertEqual(first, second, "one read sees one state")
+            self.assertEqual(states.setdefault(fingerprint, first), first, "one state says one thing")
+            self.assertLessEqual(fields, first)
+        self.assertLessEqual(len(states), written + 1)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 3:
+        print(json.dumps(work(sys.argv[1], sys.argv[2], Path(sys.argv[3]))))
+    else:
+        unittest.main()

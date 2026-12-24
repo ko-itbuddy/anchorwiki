@@ -1,0 +1,206 @@
+"""The database of a wiki that is kept up to date with its SQL files, used by many processes at once.
+
+It lies in the cache of the user, on a disk of this computer: every computer has its own, and no repository sees its side files.
+Everything in it comes from the SQL files, so it can be thrown away at any time.
+
+Rules for several processes: a connection belongs to one process and one thread. A write begins with BEGIN IMMEDIATE and waits for
+the one before it. A read is one transaction and sees one committed state, whatever is written meanwhile. The lock of the SQL files
+is the outer one: nobody asks for it while he holds a transaction of this database."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import unicodedata
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import closing, contextmanager
+from pathlib import Path
+from typing import Any
+
+from kagkit.adapters.state_lock import state_lock
+from kagkit.adapters.store.sqlite_store import SqliteStore, content_hash
+from kagkit.adapters.store.sync import apply, compare
+from kagkit.domain.derived import INDEX_VERSION
+from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.record_date import RowTimes
+from kagkit.domain.stored_tables import numbers_for
+
+WAIT = 20.0  # seconds that a write waits for the one before it
+NAME = "rows.db"
+WHOLE = 5  # a change of more than one row in this many: filling anew is faster
+
+
+class NotLiving(Exception):
+    """This place cannot hold a database for several processes. The caller works from the SQL files."""
+
+
+Loaded = tuple[Rows, str, Mapping[Any, int], RowTimes | None]  # rows, fingerprint, numbers, times: one state of the files
+
+
+class LivingDatabase:
+    def __init__(self, folder: Path, pack: Pack, wait: float = WAIT) -> None:
+        self.path = folder / NAME
+        self._pack, self._wait = pack, wait
+        self._made_by = f"{INDEX_VERSION} {pack.raw_fingerprint} {unicodedata.unidata_version}"
+
+    def _connect(self, checks: bool = True) -> sqlite3.Connection:
+        """`checks`: foreign keys as rows go in; filling anew looks at all of them at the end."""
+        try:
+            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            conn = sqlite3.connect(self.path, timeout=self._wait, isolation_level=None)
+        except (OSError, sqlite3.OperationalError) as exc:
+            raise NotLiving(str(exc)) from exc
+        try:
+            if conn.execute("PRAGMA journal_mode = WAL").fetchone()[0] != "wal":
+                raise NotLiving("no write-ahead log in this place")
+            conn.execute("PRAGMA synchronous = NORMAL")
+            conn.execute("PRAGMA temp_store = MEMORY")
+            conn.execute("PRAGMA cache_size = -65536")  # 64 MB: else a large write puts the same pages into the side file many times
+            conn.execute("PRAGMA secure_delete = ON")  # text that was deleted does not stay in free pages
+            conn.execute(f"PRAGMA foreign_keys = {'ON' if checks else 'OFF'}")
+        except sqlite3.OperationalError as exc:
+            conn.close()
+            raise NotLiving(str(exc)) from exc
+        except BaseException:
+            conn.close()
+            raise
+        return conn
+
+    def _open(self, checks: bool = True) -> sqlite3.Connection:
+        try:
+            return self._connect(checks)
+        except sqlite3.DatabaseError:  # not a database any more
+            with state_lock(self.path.parent):  # one process alone takes it away; the next one finds a new file
+                try:
+                    return self._connect(checks)
+                except sqlite3.DatabaseError:
+                    self._take_away()
+                return self._connect(checks)
+
+    def _take_away(self) -> None:
+        for end in ("-wal", "-shm", ""):
+            self.path.with_name(self.path.name + end).unlink(missing_ok=True)
+
+    @contextmanager
+    def reading(self) -> Iterator[sqlite3.Connection]:
+        """One committed state, from the first to the last SELECT."""
+        with closing(self._open()) as conn:
+            conn.execute("BEGIN")
+            yield conn
+            conn.execute("COMMIT")
+
+    @contextmanager
+    def writing(self, checks: bool = True) -> Iterator[sqlite3.Connection]:
+        with closing(self._open(checks)) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+                conn.execute("COMMIT")
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
+
+    def _says(self, conn: sqlite3.Connection) -> tuple[str, str]:
+        """(by what it was made, which state of the files it holds)."""
+        if conn.execute("SELECT 1 FROM sqlite_schema WHERE name = 'build_info'").fetchone() is None:
+            return "", ""
+        said = dict(conn.execute("SELECT key, value FROM build_info WHERE key IN ('made_by', 'fingerprint')").fetchall())
+        return said.get("made_by", ""), said.get("fingerprint", "")
+
+    def bring_up(self, fingerprint: str, load: Callable[[], Loaded]) -> str:
+        """Up to the state of the files; `load` reads them and is asked only when they say something else. Returns what was done:
+        "same", "changed" or "whole". RowsRefused when the rows are broken; the database then holds the state before."""
+        try:
+            return self._follow(fingerprint, load)
+        except sqlite3.DatabaseError as exc:
+            if type(exc) is not sqlite3.DatabaseError:  # busy, no right to write, or rows that break a rule
+                raise
+            with state_lock(self.path.parent):  # damaged further in than where it is opened
+                self._take_away()
+            return self._follow(fingerprint, load)
+
+    def _follow(self, fingerprint: str, load: Callable[[], Loaded]) -> str:
+        with self.reading() as conn:
+            if self._says(conn) == (self._made_by, fingerprint):
+                return "same"
+        rows, fingerprint, uids, dates = load()
+        uids = numbers_for(rows, uids)
+        try:
+            with self.writing() as conn:
+                made_by, holds = self._says(conn)
+                if (made_by, holds) == (self._made_by, fingerprint):
+                    return "same"  # another process was faster
+                if made_by == self._made_by:
+                    change = compare(conn, rows, uids, dates)
+                    if len(change) * WHOLE <= sum(len(rows.table(t)) for t in TABLE_ORDER):
+                        apply(conn, self._pack, change)
+                        for table in ("node_fts", "said_fts", "chunk_fts"):  # else words that were taken out stay in the file
+                            conn.execute(f"INSERT INTO {table} ({table}) VALUES ('optimize')")
+                        conn.execute("UPDATE build_info SET value = ? WHERE key = 'content_hash'", (content_hash(conn),))
+                        self._note(conn, fingerprint, dates)
+                        return "changed"
+        except sqlite3.IntegrityError:
+            pass  # filling anew says what is wrong, row by row
+        with self.writing(checks=False) as conn:
+            _empty(conn)
+            SqliteStore(str(self.path)).fill(conn, rows, self._pack, fingerprint, uids=uids, dates=dates)
+            self._note(conn, fingerprint, dates)
+        return "whole"
+
+    def _note(self, conn: sqlite3.Connection, fingerprint: str, dates: RowTimes | None) -> None:
+        said = {"made_by": self._made_by, "fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)})
+        conn.execute("DELETE FROM build_info WHERE key IN ('made_by', 'fingerprint', 'times_since')")
+        conn.executemany("INSERT INTO build_info (key, value) VALUES (?, ?)", said.items())
+
+    def copy_to(self, place: Path, fingerprint: str | None = None) -> bool:
+        """A plain database file of this state (None: of any), put in place of an old one. False: there is none, nothing is written."""
+        if not self.path.is_file():
+            return False
+        new = place.with_name(f"{place.name}.{time.time_ns()}.tmp")
+        try:
+            with self.reading() as conn, closing(sqlite3.connect(new)) as copy:
+                made_by, holds = self._says(conn)
+                if made_by != self._made_by or fingerprint not in (None, holds):
+                    return False
+                conn.backup(copy)
+                copy.execute("PRAGMA journal_mode = DELETE")
+            new.replace(place)
+            return True
+        finally:
+            new.unlink(missing_ok=True)
+
+
+def holds_only(folder: Path, fingerprint: str) -> bool:
+    """The database in this folder has this state and no text of an earlier one, its side file included."""
+    try:
+        with closing(sqlite3.connect(f"{(folder / NAME).as_uri()}?mode=rw", uri=True, timeout=1.0, isolation_level=None)) as conn:
+            said = conn.execute("SELECT value FROM build_info WHERE key = 'fingerprint'").fetchone()
+            return said == (fingerprint,) and conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+    except (sqlite3.Error, ValueError):
+        return False
+
+
+def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
+    """All rows of the state that this transaction sees, and their numbers."""
+    rows, uids = Rows.empty(), {}
+    for table in TABLE_ORDER:
+        cols, key = TABLE_SPECS[table]
+        found = conn.execute(f"SELECT uid, {', '.join(cols)} FROM {table} ORDER BY {', '.join(key)}").fetchall()
+        rows.set_table(table, [dict(zip(cols, r[1:])) for r in found])
+        at = [cols.index(c) + 1 for c in key]
+        uids |= {(table, tuple(r[i] for i in at)): r[0] for r in found}
+    return rows, uids
+
+
+def _empty(conn: sqlite3.Connection) -> None:
+    """Takes everything out, inside the transaction: a file with a write-ahead log must not be exchanged while others have it open."""
+    for kind in ("trigger", "view"):
+        for (name,) in conn.execute("SELECT name FROM sqlite_schema WHERE type = ?", (kind,)).fetchall():
+            conn.execute(f'DROP {kind} "{name}"')
+    for (name,) in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'").fetchall():
+        conn.execute(f'DROP TABLE "{name}"')
+    for (name,) in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
+        conn.execute(f'DROP TABLE "{name}"')

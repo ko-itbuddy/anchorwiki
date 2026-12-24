@@ -87,7 +87,7 @@ def _core_rows(conn: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
     return tables
 
 
-def _content_hash(conn: sqlite3.Connection) -> str:
+def content_hash(conn: sqlite3.Connection) -> str:
     return hashlib.sha256(repr(_core_rows(conn)).encode("utf-8", "backslashreplace")).hexdigest()
 
 
@@ -313,7 +313,7 @@ class SqliteStore:
             conn = sqlite3.connect(str(self.db_path))
             try:
                 stored = conn.execute("SELECT value FROM build_info WHERE key = 'content_hash'").fetchone()
-                current = _content_hash(conn) if stored else ""
+                current = content_hash(conn) if stored else ""
                 old_rows = _core_rows(conn) if stored and stored[0] != current else {}
             finally:
                 conn.close()
@@ -357,91 +357,7 @@ class SqliteStore:
         try:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("PRAGMA temp_store = MEMORY")  # an insert that fills `item` too keeps a journal for each statement: not in a file
-            for stmt in generate_sqlite_ddl(pack):
-                conn.execute(stmt)
-            self._populate_vocab(conn, pack)
-
-            if found := faults_without_sqlite(rows):
-                raise faults.RowsRefused(found)
-            conn.execute("PRAGMA defer_foreign_keys = ON")  # holds for the open transaction: a row may stand before the one it refers to
-            numbers: dict[str, dict[Any, int]] = {}
-            every = numbers_for(rows, uids or {})
-            refused = [x for table in TABLE_ORDER for x in self._insert_rows(conn, table, rows.table(table), numbers, every)]
-            if found := self._faults(conn, rows, pack, refused, every):
-                raise faults.RowsRefused(found)
-            if dates is not None:
-                conn.executemany("INSERT INTO row_time (uid, created_at, updated_at, elsewhere) VALUES (?, ?, ?, ?)", (
-                    (uid, created, updated, int(elsewhere)) for key, (created, updated, elsewhere) in dates.rows.items()
-                    if (uid := numbers.get("item", {}).get(key)) is not None))
-                conn.execute("INSERT INTO build_info (key, value) VALUES ('times_since', ?)", (json.dumps(dates.since),))
-
-            # Derived tables
-            own_words, said = row_words(rows, reviewed=True), row_words(rows, reviewed=False)
-            searchable = [n for n in rows.table("node") if is_searchable(n, pack)]
-            for docid, node in enumerate(searchable, start=1):
-                conn.execute("INSERT INTO node_fts_key (docid, id) VALUES (?, ?)", (docid, node["id"]))
-                conn.execute(
-                    "INSERT INTO node_fts (rowid, id_tokens, label, summary, words) VALUES (?, ?, ?, ?, ?)",
-                    (docid, *map(index_text, (node_id_tokens(node["id"]), node["label"], node["summary"], own_words.get(node["id"], "")))),
-                )
-                if words := said.get(node["id"]):
-                    conn.execute("INSERT INTO said_fts (rowid, words) VALUES (?, ?)", (docid, index_text(words)))
-            # A KB that was ingested by an older version still holds rules (`---`) as pieces.
-            documents: dict[str, int] = {}
-            for docid, chunk in enumerate((c for c in rows.table("chunk") if says_something(c["text"])), start=1):
-                document = documents.setdefault(document_of(chunk["locator_json"]), len(documents) + 1)
-                conn.execute("INSERT INTO chunk_fts_key (docid, chunk_id, document) VALUES (?, ?, ?)", (docid, chunk["chunk_id"], document))
-                conn.execute(
-                    "INSERT INTO chunk_fts (rowid, title, body) VALUES (?, ?, ?)",
-                    (docid, index_text(chunk_title(chunk)), index_text(chunk["text"])),
-                )
-            conn.executemany("INSERT INTO document (no, path) VALUES (?, ?)", ((no, path) for path, no in documents.items()))
-            conn.executemany("INSERT INTO document_letters (letters, document) VALUES (?, ?)", sorted(
-                (piece, no) for path, no in documents.items() for piece in {*path.lower()} | letters_of(path.lower())))
-            for tr in derive_term_rules(rows, pack):
-                conn.execute(
-                    "INSERT INTO term_rule (term, node_id, rule_kind) VALUES (?, ?, ?)",
-                    (tr["term"], tr["node_id"], tr["rule_kind"]),
-                )
-            for cnr in derive_chunk_node_rules(rows, pack):
-                conn.execute(
-                    "INSERT INTO chunk_node_rule (chunk_id, node_id, matched_literal) VALUES (?, ?, ?)",
-                    (cnr["chunk_id"], cnr["node_id"], cnr["matched_literal"]),
-                )
-
-            conn.executemany("INSERT INTO node_name (name, node_id) VALUES (?, ?)", sorted(
-                {(name, n["id"]) for n in rows.table("node") for name in keys_of_row(n["id"], n["label"])}))
-            names = sorted(names_of_concepts(rows))
-            conn.executemany("INSERT INTO concept_name (name, concept) VALUES (?, ?)", names)
-            conn.execute("INSERT INTO build_info (key, value) VALUES ('longest_name', ?)", (str(max((len(n) for n, _ in names), default=0)),))
-            pairs_of = {word: pairs for word in sorted(known_words(rows)) if (pairs := shared_pairs(word))}
-            conn.executemany("INSERT INTO known_word (no, word, pairs) VALUES (?, ?, ?)", ((no, w, len(p)) for no, (w, p) in enumerate(pairs_of.items(), 1)))
-            conn.executemany("INSERT INTO word_pair (pair, no) VALUES (?, ?)", sorted((pair, no) for no, p in enumerate(pairs_of.values(), 1) for pair in p))
-            conn.executemany("INSERT INTO node_attr (field, node_id, val) VALUES (?, ?, ?)", (
-                (field, n["id"], held) for n in rows.table("node") if n["attrs_json"] not in ("", "{}")
-                for field, held in json.loads(n["attrs_json"]).items() if isinstance(held, (str, int, float))
-            ))
-            there = {n["id"] for n in rows.table("node")}
-            conn.executemany("INSERT INTO node_attr (field, node_id, val) VALUES (?, ?, ?)", (
-                (field, nid, at) for field, held in (times or {}).items() for nid, at in held.items() if nid in there
-            ))
-            conn.executemany("INSERT INTO node_source (source, node_id) VALUES (?, ?)", sorted(
-                {(e["source"], e["row_key"].removeprefix("node:")) for e in rows.table("evidence") if e["row_key"].startswith("node:")}))
-            conn.executemany("INSERT INTO node_review (node_id, verdict) VALUES (?, ?)", node_verdicts(rows))
-            self._insert_groups(conn, rows, pack, groups or {}, refuted)
-
-            conn.execute(
-                "INSERT INTO build_info (key, value) VALUES ('fingerprint', ?)",
-                (fingerprint,),
-            )
-            conn.execute(
-                "INSERT INTO build_info (key, value) VALUES ('pack', ?)",
-                (f"{pack.name}@{pack.version}",),
-            )
-            conn.execute(
-                "INSERT INTO build_info (key, value) VALUES ('content_hash', ?)",
-                (_content_hash(conn),),
-            )
+            self.fill(conn, rows, pack, fingerprint, times, groups, refuted, uids, dates)
             conn.commit()
         except Exception:
             conn.close()
@@ -455,6 +371,98 @@ class SqliteStore:
         finally:
             tmp_path.unlink(missing_ok=True)
         return warning
+
+    def fill(
+        self, conn: sqlite3.Connection, rows: Rows, pack: Pack, fingerprint: str, times: Mapping[str, Mapping[str, str]] | None = None,
+        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
+        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
+    ) -> None:
+        """Makes all tables in an empty database and fills them; who calls commits."""
+        for stmt in generate_sqlite_ddl(pack):
+            conn.execute(stmt)
+        self._populate_vocab(conn, pack)
+
+        if found := faults_without_sqlite(rows):
+            raise faults.RowsRefused(found)
+        conn.execute("PRAGMA defer_foreign_keys = ON")  # holds for the open transaction: a row may stand before the one it refers to
+        numbers: dict[str, dict[Any, int]] = {}
+        every = numbers_for(rows, uids or {})
+        refused = [x for table in TABLE_ORDER for x in self._insert_rows(conn, table, rows.table(table), numbers, every)]
+        if found := self._faults(conn, rows, pack, refused, every):
+            raise faults.RowsRefused(found)
+        if dates is not None:
+            conn.executemany("INSERT INTO row_time (uid, created_at, updated_at, elsewhere) VALUES (?, ?, ?, ?)", (
+                (uid, created, updated, int(elsewhere)) for key, (created, updated, elsewhere) in dates.rows.items()
+                if (uid := numbers.get("item", {}).get(key)) is not None))
+            conn.execute("INSERT INTO build_info (key, value) VALUES ('times_since', ?)", (json.dumps(dates.since),))
+
+        # Derived tables
+        own_words, said = row_words(rows, reviewed=True), row_words(rows, reviewed=False)
+        searchable = [n for n in rows.table("node") if is_searchable(n, pack)]
+        for docid, node in enumerate(searchable, start=1):
+            conn.execute("INSERT INTO node_fts_key (docid, id) VALUES (?, ?)", (docid, node["id"]))
+            conn.execute(
+                "INSERT INTO node_fts (rowid, id_tokens, label, summary, words) VALUES (?, ?, ?, ?, ?)",
+                (docid, *map(index_text, (node_id_tokens(node["id"]), node["label"], node["summary"], own_words.get(node["id"], "")))),
+            )
+            if words := said.get(node["id"]):
+                conn.execute("INSERT INTO said_fts (rowid, words) VALUES (?, ?)", (docid, index_text(words)))
+        # A KB that was ingested by an older version still holds rules (`---`) as pieces.
+        documents: dict[str, int] = {}
+        for docid, chunk in enumerate((c for c in rows.table("chunk") if says_something(c["text"])), start=1):
+            document = documents.setdefault(document_of(chunk["locator_json"]), len(documents) + 1)
+            conn.execute("INSERT INTO chunk_fts_key (docid, chunk_id, document) VALUES (?, ?, ?)", (docid, chunk["chunk_id"], document))
+            conn.execute(
+                "INSERT INTO chunk_fts (rowid, title, body) VALUES (?, ?, ?)",
+                (docid, index_text(chunk_title(chunk)), index_text(chunk["text"])),
+            )
+        conn.executemany("INSERT INTO document (no, path) VALUES (?, ?)", ((no, path) for path, no in documents.items()))
+        conn.executemany("INSERT INTO document_letters (letters, document) VALUES (?, ?)", sorted(
+            (piece, no) for path, no in documents.items() for piece in {*path.lower()} | letters_of(path.lower())))
+        for tr in derive_term_rules(rows, pack):
+            conn.execute(
+                "INSERT INTO term_rule (term, node_id, rule_kind) VALUES (?, ?, ?)",
+                (tr["term"], tr["node_id"], tr["rule_kind"]),
+            )
+        for cnr in derive_chunk_node_rules(rows, pack):
+            conn.execute(
+                "INSERT INTO chunk_node_rule (chunk_id, node_id, matched_literal) VALUES (?, ?, ?)",
+                (cnr["chunk_id"], cnr["node_id"], cnr["matched_literal"]),
+            )
+
+        conn.executemany("INSERT INTO node_name (name, node_id) VALUES (?, ?)", sorted(
+            {(name, n["id"]) for n in rows.table("node") for name in keys_of_row(n["id"], n["label"])}))
+        names = sorted(names_of_concepts(rows))
+        conn.executemany("INSERT INTO concept_name (name, concept) VALUES (?, ?)", names)
+        conn.execute("INSERT INTO build_info (key, value) VALUES ('longest_name', ?)", (str(max((len(n) for n, _ in names), default=0)),))
+        pairs_of = {word: pairs for word in sorted(known_words(rows)) if (pairs := shared_pairs(word))}
+        conn.executemany("INSERT INTO known_word (no, word, pairs) VALUES (?, ?, ?)", ((no, w, len(p)) for no, (w, p) in enumerate(pairs_of.items(), 1)))
+        conn.executemany("INSERT INTO word_pair (pair, no) VALUES (?, ?)", sorted((pair, no) for no, p in enumerate(pairs_of.values(), 1) for pair in p))
+        conn.executemany("INSERT INTO node_attr (field, node_id, val) VALUES (?, ?, ?)", (
+            (field, n["id"], held) for n in rows.table("node") if n["attrs_json"] not in ("", "{}")
+            for field, held in json.loads(n["attrs_json"]).items() if isinstance(held, (str, int, float))
+        ))
+        there = {n["id"] for n in rows.table("node")}
+        conn.executemany("INSERT INTO node_attr (field, node_id, val) VALUES (?, ?, ?)", (
+            (field, nid, at) for field, held in (times or {}).items() for nid, at in held.items() if nid in there
+        ))
+        conn.executemany("INSERT INTO node_source (source, node_id) VALUES (?, ?)", sorted(
+            {(e["source"], e["row_key"].removeprefix("node:")) for e in rows.table("evidence") if e["row_key"].startswith("node:")}))
+        conn.executemany("INSERT INTO node_review (node_id, verdict) VALUES (?, ?)", node_verdicts(rows))
+        self._insert_groups(conn, rows, pack, groups or {}, refuted)
+
+        conn.execute(
+            "INSERT INTO build_info (key, value) VALUES ('fingerprint', ?)",
+            (fingerprint,),
+        )
+        conn.execute(
+            "INSERT INTO build_info (key, value) VALUES ('pack', ?)",
+            (f"{pack.name}@{pack.version}",),
+        )
+        conn.execute(
+            "INSERT INTO build_info (key, value) VALUES ('content_hash', ?)",
+            (content_hash(conn),),
+        )
 
     @staticmethod
     def _insert_groups(conn: sqlite3.Connection, rows: Rows, pack: Pack, groups: Mapping[str, Collection[str]], refuted: Collection[str]) -> None:
