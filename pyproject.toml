@@ -32,7 +32,7 @@ files = ["kagkit", "scripts"]
 
 # Packages that ship no types, named one by one.
 [[tool.mypy.overrides]]
-module = ["yaml"]
+module = ["yaml", "playhouse.pydantic_utils"]
 ignore_missing_imports = true
 
 [tool.uv]
