@@ -25,8 +25,11 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import confirmed_problems, latest_verdicts, row_key_for_row
 from kagkit.domain.table_access import (
+    CREATE,
+    DELETE,
     READ,
     SOFT_DELETE,
+    UPDATE,
     WRITE,
     WRITES,
     AccessGap,
@@ -40,7 +43,7 @@ from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, W
 
 DB_TYPES = frozenset({"database", "schema", "table", "column"})
 USE_RELS = frozenset({READ, *WRITES})
-WHICH_CHANGE = tuple(sorted(WRITES - {WRITE}))
+WHICH_CHANGE = (CREATE, UPDATE, DELETE)
 DB_RELS = frozenset({"has", "references", *USE_RELS})
 DDL, TABLE, DB = "ddl", "table", "db"
 GAP_KINDS = frozenset({DDL, TABLE, DB})

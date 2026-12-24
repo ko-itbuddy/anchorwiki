@@ -315,9 +315,9 @@ class TestTablesInKb(unittest.TestCase):
         out = self.ddl()
         self.assertRegex(out, r"reads=\d+ creates=1 updates=1 deletes=1 writes=0")
         self.assertEqual(self.words(), {
-            ("creates", ORDERS): [(7, "INSERT")], ("deletes", ORDERS): [(8, "DELETE")], ("updates", OLD): [(9, "UPDATE deleted_at")]})
+            ("creates", ORDERS): [(8, "INSERT")], ("deletes", ORDERS): [(9, "DELETE")], ("updates", OLD): [(10, "UPDATE deleted_at")]})
         shown = self.ddl("--touched-by", MOVE)
-        for line in (f"creates {ORDERS}", f"deletes {ORDERS}", f"updates {OLD}", "src/OrderService.java:7", "src/OrderService.java:8"):
+        for line in (f"creates {ORDERS}", f"deletes {ORDERS}", f"updates {OLD}", "src/OrderService.java:8", "src/OrderService.java:9"):
             self.assertIn(line, shown)
         before = self.bytes()
         self.ddl("--full")
@@ -367,7 +367,7 @@ class TestTablesInKb(unittest.TestCase):
                 if "--dry-run" in args:
                     self.assertEqual(self.bytes(), before)
         self.assertEqual({k[1:]: v for k, v in self.edges(*USES).items() if k[0] == MOVE}, {
-            ("writes", ORDERS): "confirmed", ("creates", ORDERS): "tool-checked", ("writes", ITEM): "tool-checked", ("updates", OLD): "tool-checked"})
+            ("writes", ORDERS): "confirmed", ("creates", ORDERS): "heuristic", ("writes", ITEM): "heuristic", ("updates", OLD): "heuristic"})
         self.assertEqual(self.gaps()[gap_id]["state"], "filled")
         self.assertIn((gap["from"], "writes", ORDERS), self.edges("writes"))
         before = self.bytes()
@@ -379,7 +379,7 @@ class TestTablesInKb(unittest.TestCase):
         commit(self.root / "api", {"src/Texts.java": "package shop;\nclass Texts { static final String T = \"orders\"; }\n", "src/OrderService.java": text})
         out = self.ddl()
         self.assertIn(f"lowered edge:{MOVE}|writes|{ORDERS}", out)
-        self.assertEqual(self.edges("deletes"), {(MOVE, "deletes", ORDERS): "tool-checked", (gap["from"], "deletes", ORDERS): "tool-checked"})
+        self.assertEqual(self.edges("deletes"), {(MOVE, "deletes", ORDERS): "heuristic", (gap["from"], "deletes", ORDERS): "heuristic"})
 
     def test_a_filled_place_whose_table_is_found_later_stays_filled(self) -> None:
         self.old_rows()
@@ -406,7 +406,7 @@ class TestTablesInKb(unittest.TestCase):
             out = self.ddl()
         self.assertIn("has no relation creates: stored as 'writes'", out)
         self.assertNotIn("0.4 stop", out)
-        self.assertEqual(self.words(), {("writes", ORDERS): [(7, "INSERT")]})
+        self.assertEqual(self.words(), {("writes", ORDERS): [(8, "INSERT")]})
 
     def test_a_row_that_is_only_marked_as_deleted_has_its_own_line(self) -> None:
         jpa = "package shop;\nimport jakarta.persistence.*;\nimport org.hibernate.annotations.*;\n"

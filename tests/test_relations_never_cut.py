@@ -15,7 +15,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.application import answer_uc
 from kagkit.domain.model import DUMP_FORMATS
 from kagkit.domain.answer_schema import grade_badge
-from kagkit.domain.relations import asked_for, beside_its_type, grouped, lines_of_relations
+from kagkit.domain.relations import asked_for, beside_its_type, grouped, lines_of_relations, without_the_wider
 from scripts import add_source, answer, build, delete, extract, fetch, ingest, init, query, review
 from tests.test_peers import run
 
@@ -45,6 +45,31 @@ class AskedForTest(unittest.TestCase):
         ):
             with self.subTest(question):
                 self.assertEqual(asked_for(question, "a_b", ["a_b"], self.KNOWN, ["function", "함수"]), right)
+
+    @staticmethod
+    def entry(rel: str, name: str, under: str = "", grade: str = "tool-checked", **more: str) -> dict:
+        return {"rel": rel, "direction": "in", "under": under, "why": "",
+                "item": {"id": name, "type": "function", "label": name, "place": "", "confidence": grade, **more}}
+
+    def test_who_writes_asks_for_every_kind_of_change(self) -> None:
+        names = {"creates": "", "deletes": "", "reads": "", "writes": ""}
+        close = [self.entry("creates", "f.a", "writes"), self.entry("deletes", "f.b", "writes"), self.entry("reads", "f.c")]
+        groups = grouped(close, {"writes": "in"}, names)
+        self.assertEqual([(g["rel"], g["asked"], g["total"]) for g in groups], [("creates", True, 1), ("deletes", True, 1), ("reads", False, 1)])
+        self.assertEqual([(g["rel"], g["asked"]) for g in grouped(close, {"writes": "out"}, names)][0], ("writes", True))  # none: said with 0
+        only_read = grouped(close[2:], {"writes": "in"}, names)
+        self.assertEqual([(g["rel"], g["asked"], g["total"]) for g in only_read], [("writes", True, 0), ("reads", False, 1)])
+        self.assertEqual([g["rel"] for g in grouped(close, {"deletes": "in"}, names) if g["asked"]], ["deletes"])
+
+    def test_one_place_is_listed_once_and_keeps_what_a_person_confirmed(self) -> None:
+        entries = [self.entry("writes", "f.a", grade="confirmed", confirmed_by="person"), self.entry("deletes", "f.a", "writes"),
+                   self.entry("writes", "f.b")]
+        left = without_the_wider(entries)
+        self.assertEqual([(e["rel"], e["item"]["id"]) for e in left], [("deletes", "f.a"), ("writes", "f.b")])
+        one = {"id": "t", "type": "table", "label": "t", "place": "", "confidence": "heuristic", "groups": grouped(left, {"writes": "in"}, {})}
+        for korean, said in ((True, "관계로는 사람이 확인함"), (False, "by a person")):
+            text = "\n".join(lines_of_relations([one], grade_badge, korean=korean))
+            self.assertEqual((text.count("f.a"), text.count(said)), (1, 1), text)
 
     def test_the_date_of_recording_is_said_once_when_it_is_the_same_for_all(self) -> None:
         def lines(*days: str) -> list[str]:
