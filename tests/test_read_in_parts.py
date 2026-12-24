@@ -7,10 +7,12 @@ import os
 import re
 import tempfile
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.application import part_files_uc
 from kagkit.domain import reading_parts
 from scripts import _parts, add_source, answer, build, delete, ingest, init, record, review
 from tests.test_peers import run
@@ -124,9 +126,58 @@ class TestReadInParts(unittest.TestCase):
         self.ask(1, "--in-parts", "--of", reading, "--read", "1: zz9")
         self.assertEqual(files(), before)
 
+    def files(self) -> list[Path]:
+        place = self.kb / ".state" / "reading"
+        return sorted(f for f in place.rglob("*") if f.is_file() and f.name not in (".gitignore", ".lock")) if place.exists() else []
+
+    def test_a_reader_without_commands_gets_each_part_as_a_file_that_goes_with_the_answer(self) -> None:
+        reading, parts, said = self.begin("--as-files")
+        paths = [Path(p) for p in re.findall(r"(?m)^\d+: (.+)$", said)]
+        self.assertEqual(paths, self.files())
+        self.assertEqual(len(paths), parts)
+        self.assertNotIn("Bed ", said)  # whoever asks for the files does not read them
+        texts = [p.read_text(encoding="utf-8") for p in paths]
+        self.assertEqual([t.strip() for t in texts], [self.part(reading, n)[0].strip() for n in range(1, parts + 1)])
+        if os.name != "nt":
+            self.assertEqual({(p.stat().st_mode & 0o777, p.parent.stat().st_mode & 0o777) for p in paths}, {(0o600, 0o700)})
+        self.assertEqual((self.kb / ".state" / "reading" / ".gitignore").read_text(encoding="utf-8"), "*\n")
+        marks = [re.findall(r"(?m)^\[(\w+)\] ", t) for t in texts]
+        self.ask(0, "--in-parts", "--of", reading, *(a for n, some in enumerate(marks, 1) for a in ("--read", f"{n}: " + " ".join(some))))
+        self.assertEqual([p for p in (self.kb / ".state" / "reading").iterdir() if p.is_dir()], [])
+
+    def test_a_part_that_was_not_read_is_written_again(self) -> None:
+        reading, parts, _ = self.begin("--as-files")
+        self.assertIn("part 1: not read", self.ask(1, "--in-parts", "--of", reading, "--read", "2: zz9"))
+        self.assertEqual(self.files(), [])
+        self.assertEqual(self.begin("--as-files", "--of", reading)[0], reading)
+        self.assertEqual(len(self.files()), parts)
+        self.ask(1, "--in-parts", "--of", reading, "--read", "1: zz9")
+
+    def test_files_of_a_reading_that_nobody_ended_go_with_a_later_question(self) -> None:
+        self.begin("--as-files")
+        self.ask(0)
+        self.assertTrue(self.files())
+        with mock.patch.object(part_files_uc, "KEEP", timedelta(0)):
+            self.ask(0)
+        self.assertEqual(self.files(), [])
+
+    def test_a_long_reading_writes_no_file_before_a_person_decided(self) -> None:
+        with mock.patch.object(_parts, "WITHOUT_ASKING", 2):
+            reading, _, said = self.begin("--as-files")
+            self.assertIn("No file is written yet", said)
+            self.assertEqual(self.files(), [])
+            self.assertIn("A file for each part", self.ask(0, "--in-parts", "--of", reading, "--as-files"))
+        self.ask(1, "--in-parts", "--of", reading, "--read", "1: zz9")
+
+    def test_without_a_place_for_files_the_parts_can_still_be_read(self) -> None:
+        with mock.patch.object(_parts, "write_parts", side_effect=PermissionError("closed")):
+            self.assertIn("Read each with --part N", self.ask(1, "--in-parts", "--as-files"))
+        self.assertEqual(self.files(), [])
+
     def test_what_does_not_fit_together_is_refused(self) -> None:
         for args in (("--part", "1"), ("--in-parts", "--part", "1"), ("--in-parts", "--type", "rule"), ("--in-parts", "--limit", "5"), ("--in-parts", "--include-stale"), ("--in-parts", "--deleted-since", "7d"),
-                     ("--every-passage",), ("--in-parts", "--of", "ab", "--part", "1", "--read", "1: a"), ("--in-parts", "--of", "ab")):
+                     ("--every-passage",), ("--in-parts", "--of", "ab", "--part", "1", "--read", "1: a"), ("--in-parts", "--of", "ab"),
+                     ("--as-files",), ("--in-parts", "--as-files", "--of", "ab", "--part", "1"), ("--in-parts", "--as-files", "--of", "ab", "--read", "1: a")):
             with self.subTest(args=args):
                 self.assertIn("FAIL answer", self.ask(2, *args))
         reading, _, _ = self.begin()

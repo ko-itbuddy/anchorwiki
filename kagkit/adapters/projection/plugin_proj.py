@@ -15,6 +15,7 @@ from kagkit.adapters.projection._frontmatter import (
     diff_trees,
     is_skill_ignored,
     normalize_skill_frontmatter,
+    only_reads,
     parse_frontmatter,
     parse_models_toml_text,
     parse_skillignore,
@@ -169,12 +170,13 @@ class PluginProjection:
                 meta, body = parse_frontmatter(for_plugin(rel, content))
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
                 desc = meta.get("description", "")
+                start = "" if meta.get("may_run") == "false" else AGENT_START
                 out[f"agents/{name}.md"] = (
-                    f"---\nname: {name}\ndescription: {desc}\n---\n\n{AGENT_START}{body}\n"
+                    f"---\nname: {name}\ndescription: {desc}\n{only_reads(meta)}---\n\n{start}{body}\n"
                 )
                 sections = parse_models_toml_text(agent_src.get("models.toml", ""))
                 models = {**sections["claude"], **sections.get("claude_plugin", {})}
-                out[f"claude-{rel}"] = f"{agent_head(rel, meta, models)}{AGENT_START}{body}\n"
+                out[f"claude-{rel}"] = f"{agent_head(rel, meta, models)}{start}{body}\n"
 
         return out
 

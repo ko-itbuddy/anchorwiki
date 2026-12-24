@@ -9,6 +9,7 @@ from kagkit.adapters.projection._frontmatter import (
     diff_trees,
     is_skill_ignored,
     normalize_skill_frontmatter,
+    only_reads,
     parse_frontmatter,
     parse_models_toml_text,
     parse_skillignore,
@@ -81,7 +82,7 @@ class GeminiProjection:
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
                 desc = meta.get("description", "")
                 tier = meta.get("model_tier", "fast")
-                if name == "kb-reader":
+                if name in ("kb-reader", "kb-part-reader", "kb-finder"):
                     model = models["reader_model"]
                 elif tier == "strong":
                     model = models["strong_model"]
@@ -91,6 +92,7 @@ class GeminiProjection:
                     f"---\n"
                     f"name: {name}\n"
                     f"description: {desc}\n"
+                    f"{only_reads(meta)}"
                     f"model: {model}\n"
                     f"---\n\n"
                     f"{body}\n"

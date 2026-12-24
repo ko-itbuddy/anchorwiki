@@ -165,6 +165,20 @@ class Left:
     stale: int
 
 
+def corrected_by_hand(rows: Rows) -> dict[str, list[dict[str, Any]]]:
+    """The items that a hand wrote and that a tool reads from an original too, each with its evidence."""
+    read = {r["node_id"] for r in rows.table("chunk_node") if r["origin"] == "extract"}
+    laws = {n["id"] for n in rows.table("node") if n["type"] == "regulation"}  # read as a whole: only its articles have a passage
+    read |= {
+        e["src"] for e in rows.table("edge")
+        if e["rel"] == "contains" and (e["origin"] == "extract" or e["src"] in laws and e["dst"] in read)}
+    kept = {row_key_for_row("node", n): [] for n in rows.table("node") if n["origin"] != "extract" and n["id"] in read}
+    for item in rows.table("evidence") if kept else ():
+        if item["row_key"] in kept:
+            kept[item["row_key"]].append(item)
+    return kept
+
+
 def what_is_left(rows: Rows, statuses: Collection[SourceStatus], for_model: int, stale: int) -> Left:
     gaps = sum(sum(s.open_gaps.values()) for s in statuses)
     return Left(gaps, for_model, count_review_items(rows), stale)
