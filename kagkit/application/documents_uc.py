@@ -14,6 +14,7 @@ from typing import Any
 
 from kagkit.application.ingest_uc import NAMES_FILE
 from kagkit.application.follow_renames_uc import write_renamed
+from kagkit.application.locking import locks_dumps
 from kagkit.application.removal_uc import delete_rows, restore_rows
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import own_sources, resolve_source
@@ -181,18 +182,26 @@ def follow_documents(
 
     with codec.look(dump_dir) as look:
         mark, asked = look.mark(), ask(look.everything())
-    with codec.locked(dump_dir):
-        with codec.look(dump_dir, "source") as look:
-            same = look.mark() == mark
-        if not same:
-            with codec.look(dump_dir) as look:
-                asked = ask(look.everything())
-        done, gone = asked.done, asked.gone
-        if asked.moves:
-            gone |= _rename(fs, codec, asked.documents, asked.moves, done, kb_dir, dump_dir)
-        _bring_back(codec, clock, pack, check_rows, asked.present, done, dump_dir)
-        if gone:
-            _delete(codec, clock, pack, asked.documents, gone, done, dump_dir)
+    return _follow(fs, codec, clock, pack, check_rows, ask, asked, mark, kb_dir=kb_dir, dump_dir=dump_dir)
+
+
+@locks_dumps
+def _follow(
+    fs: WorkspaceFS, codec: DumpCodec, clock: Clock, pack: Pack, check_rows: RowChecker, ask: Callable[[Rows], _Asked], asked: _Asked, mark: str, *,
+    kb_dir: str, dump_dir: str,
+) -> Followed:
+    """Writes what git said. `asked`: what it said of the state `mark`."""
+    with codec.look(dump_dir, "source") as look:
+        same = look.mark() == mark
+    if not same:
+        with codec.look(dump_dir) as look:
+            asked = ask(look.everything())
+    done, gone = asked.done, set(asked.gone)
+    if asked.moves:
+        gone |= _rename(fs, codec, asked.documents, asked.moves, done, kb_dir, dump_dir)
+    _bring_back(codec, clock, pack, check_rows, asked.present, done, dump_dir)
+    if gone:
+        _delete(codec, clock, pack, asked.documents, gone, done, dump_dir)
     return done
 
 
@@ -201,7 +210,7 @@ def _rename(
 ) -> set[Place]:
     """Writes the new names; the documents whose name another row has already are given back: those go."""
     with codec.look(dump_dir) as look:
-        rows, deletions = look.everything(), look.deletions()
+        rows, deletions, mark = look.everything(), look.deletions(), look.mark()
     held, reviewed = _held(rows), {str(r["row_key"]) for r in rows.table("review")}
     nodes, double, taken, back = {}, set(), set(), set()
     for old, new in sorted(moves.items()):
@@ -219,10 +228,11 @@ def _rename(
     if not nodes:
         return back
     if double:
-        rows = _without(rows, double)
         with codec.change(dump_dir) as unit:  # alone, so that its number is free for the older row
-            unit.become(rows)
+            unit.become(_without(rows, double), of=mark)
             done.errors += [r.format() for r in unit.keep()]
+        with codec.look(dump_dir) as look:
+            rows, mark = look.everything(), look.mark()
     renamed, moved = take_along(rows, Renames(nodes=nodes))
     followed = {old: new for old, new in moves.items() if old not in back}
     evidence = []
@@ -231,7 +241,7 @@ def _rename(
             item = {**item, "locator_json": canonical_json({**json.loads(str(item["locator_json"])), NAMES_FILE[ADAPTER]: moved_to[1]})}
         evidence.append(item)
     renamed.set_table("evidence", evidence)
-    refused = write_renamed(fs, codec, kb_dir, dump_dir, renamed, nodes, moved)
+    refused = write_renamed(fs, codec, kb_dir, dump_dir, renamed, nodes, moved, mark)
     done.errors += [r.format() for r in refused]
     done.renamed = nodes
     return back

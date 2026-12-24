@@ -9,7 +9,7 @@ from kagkit.application.code_rows import CodeRows, extract_code_rows
 from kagkit.application.design_rows import UnitsRead, draw_units
 from kagkit.application.documents_uc import draw_documents
 from kagkit.application.drawing import Drawing
-from kagkit.application.fetch_uc import all_rows, load_fetch_stamp
+from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.index_uc import INDEX, calls_are_mapped, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.law_rows import ActsRead, draw_amendments, draw_laws
@@ -55,10 +55,10 @@ class ExtractOutcome:
     tables_only: tuple[str, ...] = ()  # the same, and the map reads their table definitions
 
 
-def _stored(codec: DumpCodec, dump_dir: str, rows: Rows) -> tuple[Refusal, ...]:
-    """`rows` become the rows of the KB. Returns those that a guard left out."""
+def _stored(codec: DumpCodec, dump_dir: str, rows: Rows, mark: str) -> tuple[Refusal, ...]:
+    """`rows`, made from the state `mark`, become the rows of the KB. Returns those that a guard left out."""
     with codec.change(dump_dir) as unit:
-        unit.become(rows)
+        unit.become(rows, of=mark)
         return unit.keep()
 
 
@@ -124,7 +124,8 @@ def extract_sources(
     dump_dir: str,
     source_filter: str | Collection[str] | None = None,
 ) -> ExtractOutcome:
-    rows = all_rows(codec, dump_dir)
+    with codec.look(dump_dir) as look:
+        rows, mark = look.everything(), look.mark()
     chosen = chosen_sources(rows, source_filter)
     if not chosen:
         return _not_begun(1, "empty input: zero sources")
@@ -164,7 +165,7 @@ def extract_sources(
             failed += [f"source {name!r}: {why}" for name, why in code.nothing_read.items()]
             failed.append("empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts")
         if not code.without_code:  # else that such a source was read is kept below, with the documents
-            refused = _stored(codec, dump_dir, drawn) if documents and drawn.to_dict() != rows.to_dict() else ()
+            refused = _stored(codec, dump_dir, drawn, mark) if documents and drawn.to_dict() != rows.to_dict() else ()
             if only_documents:
                 return ExtractOutcome(
                     ok=True, exit_code=0, nodes_written=documents, edges_written=relations, errors=[], refused=refused, unread=tuple(drawing.unread))
@@ -176,7 +177,7 @@ def extract_sources(
     shown = link_parts(drawing.rows, pack, units.shown)
     kept = keep_stored_anchors(rows, drawing.rows, {s.name: s for s in code_sources}, vcs)
     written, documents, relations = with_documents_drawn(kept)
-    refused = _stored(codec, dump_dir, written)
+    refused = _stored(codec, dump_dir, written, mark)
     return ExtractOutcome(
         ok=not failed,
         exit_code=int(bool(failed)),

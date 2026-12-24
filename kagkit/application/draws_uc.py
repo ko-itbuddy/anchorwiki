@@ -159,7 +159,7 @@ def draw_screens(
     if DRAWS not in pack.rels:
         return DrawsOutcome()
     with codec.look(dump_dir) as look:
-        rows = look.everything()
+        rows, mark = look.everything(), look.mark()
     views = stored_views(rows, pack)
     if not (views or any(e["rel"] == DRAWS and e["origin"] == "extract" for e in rows.table("edge"))):
         return DrawsOutcome()
@@ -202,7 +202,7 @@ def draw_screens(
         updated = keep_stored_anchors(rows, updated, {name: src for name, (src, _) in plan.sources.items()}, vcs)
         if not dry_run:
             with codec.change(dump_dir) as unit:
-                unit.become(updated)
+                unit.become(updated, of=mark)
                 refused = unit.keep()
     return DrawsOutcome(
         True, (), plan.failed, tuple((f"{s}:{path}", why) for (s, path), why in sorted(unread.items()) if why),

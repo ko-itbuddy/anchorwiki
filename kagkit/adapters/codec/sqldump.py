@@ -469,13 +469,13 @@ class SqlDumpCodec:
         return other
 
     @contextmanager
-    def locked(self, dump_dir: str) -> Iterator[None]:
-        """Alone with the dumps for one read-modify-write (reentrant per thread)."""
+    def locked(self, dump_dir: str) -> Iterator[bool]:
+        """Alone with the dumps for one read-modify-write (reentrant per thread). Whether this call took the lock."""
         base = Path(dump_dir).resolve()
         with state_lock(base.parent) as taken:
             if taken:
                 _recover(base, self.tables)
-            yield
+            yield taken
 
     @contextmanager
     def reading(self, dump_dir: str) -> Iterator[None]:

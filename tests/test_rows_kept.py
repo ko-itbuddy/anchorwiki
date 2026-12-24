@@ -145,7 +145,7 @@ class TestRowsReachTheFiles(unittest.TestCase):
         with self.codec.change(self.dumps) as unit:
             unit.keep()
             with self.assertRaisesRegex(AssertionError, "become after keep"):
-                unit.become(Rows())
+                unit.become(Rows(), of=unit.mark())
         with self.codec.look(self.dumps), self.assertRaisesRegex(AssertionError, "inside a look"):
             self.write_x()
 

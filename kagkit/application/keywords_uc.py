@@ -147,7 +147,7 @@ def _write(unit: Unit, pack: Pack, check_rows: RowChecker, changes: list[Change]
     updated, result = apply_gateway_changes(unit.everything(), changes, pack, check_rows)
     if not result.ok:
         return result.error
-    unit.become(updated)
+    unit.become(updated, of=unit.mark())
     return "; ".join(r.format() for r in unit.keep(Why(whole=True)))
 
 

@@ -132,7 +132,7 @@ class Written(unittest.TestCase):
         among, found, problem = prepare_no_screen(self.rows, PACK, self.gap, self.lines())
         self.assertEqual((among, problem), ([self.PAIR[0]], ""))
         with self.codec.change(self.dumps) as unit:
-            unit.become(self.rows)
+            unit.become(self.rows, of=unit.mark())
             unit.keep(Why(whole=True))
         done = record_none(self.codec, self.dumps, PACK, faults_of, self.gap, among, found)
         self.assertTrue(done.ok, done.error)

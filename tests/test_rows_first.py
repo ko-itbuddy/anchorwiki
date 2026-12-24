@@ -96,7 +96,7 @@ class RowsFirstTest(unittest.TestCase):
             all_rows = unit.everything()
             all_rows.upsert("node", {**node("fn.new::a|b"), "origin": "guess"})
             all_rows.upsert("concept", {**all_rows.table("concept")[0], "key": "new.concept", "confidence": "sure"})
-            unit.become(all_rows)
+            unit.become(all_rows, of=unit.mark())
             unit.keep()
         apply.assert_not_called()
         write.assert_not_called()

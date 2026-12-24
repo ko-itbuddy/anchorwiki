@@ -45,7 +45,7 @@ def build_kb(
         rows, state, uids, times = _stored(codec, dump_dir)
     except ValueError as exc:
         return BuildResult(ok=False, errors=[str(exc)])
-    mig_res = apply_pending_migrations(codec, clock, dump_dir, pack, rows)
+    mig_res = apply_pending_migrations(codec, clock, dump_dir, pack, (rows, state))
     if not mig_res.ok:
         return BuildResult(ok=False, errors=mig_res.errors)
 

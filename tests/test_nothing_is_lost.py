@@ -1,0 +1,97 @@
+"""Rows that another branch brought, a deletion that was stopped, a lock that was deleted: no command of ours loses a stored row. All names are invented."""
+
+from __future__ import annotations
+
+import shutil
+import sqlite3
+import sys
+import unittest
+from collections.abc import Callable
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402,F401
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.store.unit import LivingChange  # noqa: E402
+from kagkit.application.follow_renames_uc import write_renamed  # noqa: E402
+from kagkit.application.read_from_uc import Filled, fill_read_from  # noqa: E402
+from kagkit.domain.faults import ChangedMeanwhile  # noqa: E402
+from kagkit.domain.peers import Identity  # noqa: E402
+from tests.rows_contract import A, node  # noqa: E402
+from tests.test_living_codec import _Wiki  # noqa: E402
+
+MATE, OTHER = "fn.app/mate.py::run", "fn.app/other.py::run"
+
+
+class _WithABranch(_Wiki):
+    def branch(self, name: str, **row: str) -> dict[str, bytes]:
+        """The files as a branch has them that wrote this row."""
+        folder = self.home / f"branch-{len(list(self.home.iterdir()))}" / "dumps"
+        shutil.copytree(self.dir, folder)
+        with self.codec(None).change(str(folder)) as unit:
+            unit.put("node", [node(name, **row)])
+            self.assertEqual(unit.keep(), ())
+        return {path.name: path.read_bytes() for path in folder.glob("*.sql")}
+
+    def merge(self, files: dict[str, bytes]) -> None:
+        for name, data in files.items():
+            (Path(self.dir) / name).write_bytes(data)
+
+    def files(self) -> dict[str, bytes]:
+        return {path.name: path.read_bytes() for path in Path(self.dir).glob("*.sql")}
+
+
+class TestAMergeWhileACommandRuns(_WithABranch):
+    """Git does not know our lock: a pull or a merge can come between the reading of the rows and their writing."""
+
+    def fill(self, *merges: Callable[[], None]) -> Filled:
+        left = list(merges)
+
+        def repository_of(source: object) -> None:
+            if left:
+                left.pop(0)()
+
+        return fill_read_from(self.codec(self.cache), self.dir, Identity(), {}, mock.Mock(), {"app": "main"}, repository_of)
+
+    def test_its_rows_stay_and_the_command_does_its_work(self) -> None:
+        mate = self.branch(MATE)
+        self.assertEqual(self.fill(lambda: self.merge(mate)).sources, ["app"])
+        with self.codec(self.cache).look(self.dir) as unit:
+            app = unit.get("source", ("app",))
+            self.assertEqual((unit.get("node", (MATE,)) is not None, app and app["main_branch"]), (True, "main"))
+
+    def test_after_the_second_one_the_command_stops_and_writes_nothing(self) -> None:
+        mate, other = self.branch(MATE), self.branch(OTHER)
+        with self.assertRaisesRegex(ChangedMeanwhile, "run this again"):
+            self.fill(lambda: None, lambda: self.merge(mate), lambda: None, lambda: self.merge(other))
+        self.assertEqual(self.files(), other)
+
+    def test_renamed_rows_are_no_exception(self) -> None:
+        with self.codec(self.cache).look(self.dir) as unit:
+            rows, mark = unit.everything(), unit.mark()
+        self.merge(mate := self.branch(MATE))
+        with self.assertRaises(ChangedMeanwhile):
+            write_renamed(LocalFS(ROOT), self.codec(self.cache), str(self.kb), self.dir, rows, {}, {}, mark)
+        self.assertEqual(self.files(), mate)
+
+    def test_a_change_that_begins_again_stands_on_the_same_files(self) -> None:
+        """The database fails in the middle, and the change is made in another place: a row that both wrote keeps what the branch said."""
+        mate = self.branch(A, label="said by the branch")
+
+        def fails(*_: object) -> None:
+            self.merge(mate)
+            raise sqlite3.OperationalError("disk I/O error")
+
+        with self.codec(self.cache).change(self.dir) as unit, mock.patch.object(LivingChange, "_into_sqlite", fails):
+            unit.put("node", [node(A, summary="ours")])
+            with self.assertRaises(ChangedMeanwhile):
+                unit.keep()
+        self.assertEqual(self.files(), mate)
+
+
+if __name__ == "__main__":
+    unittest.main()

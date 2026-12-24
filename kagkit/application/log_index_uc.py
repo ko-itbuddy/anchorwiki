@@ -243,8 +243,9 @@ def index_log(
         updated, found = _indexed(
             fs, codec, pack, check_rows, vcs_by_kind, evidence_adapters, seen.everything(),
             kb_dir=kb_dir, new_id=new_id, look_up=look_up, today=today)
+        mark = seen.mark()
     with codec.change(dump_dir) as unit:
-        unit.become(updated)
+        unit.become(updated, of=mark)
         unit.keep()  # touches only the files whose content changed
     return found
 

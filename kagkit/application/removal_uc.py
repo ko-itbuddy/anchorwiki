@@ -114,7 +114,7 @@ def delete_rows(
             left, deletions = known.delete(
                 rows, named, now, reason, {k: (t["created_at"], t["updated_at"]) for k, t in times.items()}, applied)
             if apply:
-                unit.become(left)
+                unit.become(left, of=unit.mark())
                 if refused := unit.keep(Why(deletions=deletions)):
                     return Removal(False, _refusal(refused), named)
         except ValueError as exc:
@@ -137,7 +137,7 @@ def restore_rows(
                 lambda back: check_rows(back, pack))
             refused = codec.screen(done.rows, rows)[1]  # the guard may have learned of a KB since
             if not refused and apply:
-                unit.become(done.rows)
+                unit.become(done.rows, of=unit.mark())
                 refused = unit.keep(Why(deletions=done.deletions, restored=done.times))
             if refused:
                 return Removal(False, _refusal(refused), named)
@@ -165,7 +165,7 @@ def purge_rows(codec: DumpCodec, dump_dir: str, clock: Clock, keys: Collection[s
             left, unused = without_unused(rows, [tables for _, tables in deletions.held()], ends)
             notes += tuple(f"{key} goes for good too: no link and no deletion needs it any more" for key in unused)
             if apply:
-                unit.become(left)
+                unit.become(left, of=unit.mark())
                 if refused := unit.keep(Why(deletions=deletions)):
                     return Removal(False, _refusal(refused), named)
         except ValueError as exc:

@@ -148,7 +148,7 @@ def _store(unit: Unit, pack: Pack, check_rows: RowChecker, reading: PeerReading,
         return done.error
     rows = take_out(rows, [link.row_key for link in plan.removed])[0]
     rows = without_unused(rows, [tables for _, tables in unit.deletions().held()], [stand_in(x.kb, x.item) for x in plan.removed])[0]
-    unit.become(rows)
+    unit.become(rows, of=unit.mark())
     try:
         refused = unit.keep(Why(by_hand=set(made)))
     except ValueError as exc:
@@ -239,7 +239,7 @@ def answer_none(
                 times = {k: (t["created_at"], t["updated_at"]) for k, t in times_of(after, unit.times(named), named).items()}
                 applied = [str(m["version"]) for m in after.table("schema_migration")]
                 after, deletions = known.delete(after, named, as_text(clock.now()), reason, times, applied)
-            unit.become(after)
+            unit.become(after, of=unit.mark())
             if refused := unit.keep(Why(by_hand={k for k in made if after.get(*k)}, deletions=deletions)):
                 return Answered("; ".join(r.format() for r in refused))
         except ValueError as exc:

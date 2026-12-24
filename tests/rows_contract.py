@@ -26,6 +26,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.row_ids import RowIds  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
+from kagkit.domain.faults import ChangedMeanwhile  # noqa: E402
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, canonical_json, row_pk_tuple  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
@@ -241,7 +242,7 @@ class RowsContract:
                 pass
             for how, unit in (("kept", kept), ("left", left)):
                 for act in (lambda: unit.put("node", [node(A, summary="late")]), lambda: unit.take("edge", [AB]),
-                            lambda: unit.become(unit.everything()), unit.keep):
+                            lambda: unit.become(unit.everything(), of=unit.mark()), unit.keep):
                     with self.subTest(codec=name, unit=how), self.assertRaisesRegex(RuntimeError, "has ended"):
                         act()
         self.assertEqual(self.stored(self.dir), before)
@@ -485,11 +486,17 @@ class RowsContract:
             rows = unit.everything().copy()
             rows.delete("concept", ("spare",))
             rows.upsert("concept", concept("late"))
-            unit.become(rows)
+            unit.become(rows, of=unit.mark())
             rows.upsert("concept", concept("after"))  # no longer a part of the unit
             self.assertEqual(unit.keep(), ())
         with self.look() as unit:
             self.assertEqual([r["key"] for r in unit.find("concept")], ["late", "money", "refund"])
+            rows, mark = unit.everything(), unit.mark()
+        with self.change() as unit:
+            unit.put("concept", [concept("meanwhile")])
+            self.assertEqual(unit.keep(), ())
+        with self.change() as unit, self.assertRaises(ChangedMeanwhile):
+            unit.become(rows, of=mark)
 
     def test_keep_unchanged_is_the_same_bytes(self) -> None:
         self.seed()

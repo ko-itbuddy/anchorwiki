@@ -85,14 +85,14 @@ def _removed_nodes(state: DumpState) -> Iterator[tuple[str, list[dict[str, Any]]
 
 def write_renamed(
     fs: WorkspaceFS, codec: DumpCodec, kb_dir: str, dump_dir: str, rows: Rows, nodes: Mapping[str, str],
-    moved: Mapping[str, Collection[str]],
+    moved: Mapping[str, Collection[str]], mark: str,
 ) -> tuple[Refusal, ...]:
-    """Writes the dumps. New ids are written down beside them: deletions and other knowledge bases follow those."""
+    """Writes the dumps with `rows`, made from the state `mark`. New ids are written down beside them: deletions and other knowledge bases follow those."""
     with codec.change(dump_dir) as unit:
-        unit.become(rows)
+        unit.become(rows, of=mark)
         if not nodes:
             return unit.keep(Why(moved=moved))
-        path, after = new_table(fs, kb_dir, unit.mark()[:8])
+        path, after = new_table(fs, kb_dir, mark[:8])
         outcomes = [{"table": "node", "key": [old], "outcome": "mapped", "to": format_row_key("node", (new,))}
                     for old, new in sorted(nodes.items())]
         fs.write_json(path, {"after": after, "outcomes": outcomes, "held": {}})

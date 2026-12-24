@@ -131,6 +131,6 @@ def _replace(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker
         if refused := codec.screen(updated, rows)[1]:  # a part of a result is no result
             return Grouped(False, f"nothing was written: {'; '.join(r.format() for r in refused[:5])}")
         if not dry_run:
-            unit.become(updated)
+            unit.become(updated, of=unit.mark())
             unit.keep()
         return replace(done, written=not dry_run)

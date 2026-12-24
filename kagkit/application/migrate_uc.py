@@ -232,12 +232,13 @@ def apply_pending_migrations(
     clock: Clock,
     dump_dir: str,
     pack: Pack,
-    rows: Rows | None = None,
+    read: tuple[Rows, str] | None = None,
 ) -> MigrationStatus:
-    """`rows` are the dumps' rows when the caller, holding the lock, has already read them."""
-    if rows is None:
+    """`read`: the rows and their mark, when the caller, holding the lock, has read them already."""
+    if read is None:
         with codec.look(dump_dir) as look:
-            rows = look.everything()
+            read = look.everything(), look.mark()
+    rows, mark = read
     working, status = migrate_rows(rows, pack, clock.now().isoformat())
     if status.ok and status.applied:
         # All or nothing: a half-applied migration recorded as applied could never be rerun.
@@ -245,7 +246,7 @@ def apply_pending_migrations(
         if refused:
             return MigrationStatus(ok=False, applied=[], errors=[], refused=refused)
         with codec.change(dump_dir) as unit:
-            unit.become(working)
+            unit.become(working, of=mark)
             unit.keep()
     return status
 
@@ -701,7 +702,7 @@ def _apply_ids(
         return table_path
     try:
         with codec.change(dump_dir) as unit:
-            unit.become(final)
+            unit.become(final, of=state.fingerprint)
             refused = unit.keep(Why(moved=_keys_before(state.rows, placed, rekey, moved), deletions=codec.settled(state, beside) if beside else None))
     except ValueError as exc:
         kb_fs.replace_text(config_path, config)

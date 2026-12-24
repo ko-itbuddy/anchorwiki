@@ -77,7 +77,7 @@ def do(unit: Any, step: tuple[Any, ...], why: dict[str, Any]) -> None:
             why.setdefault("moved", {})[f"node:{new}"] = [f"node:{old}"]
     elif "deletions" not in why and unit.get("node", (step[1],)) is not None:
         left, why["deletions"] = unit.deletions().delete(unit.everything(), [f"node:{step[1]}"], "2026-12-25T00:00:00Z", "no use")
-        unit.become(left)
+        unit.become(left, of=unit.mark())
 
 
 class SeriesOfChangesTest(TestRowsFromFiles):

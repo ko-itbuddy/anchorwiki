@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.model import INT_COLUMNS, JSON_COLUMNS, TABLE_ORDER, TABLE_SPECS, Rows, normalize_row, row_pk_tuple
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Deletions
@@ -34,6 +35,11 @@ def checked(table: str, row: Row) -> Row:
 def is_changing(dump_dir: str) -> bool:
     """Whether this thread has a `change` of this knowledge base open."""
     return Path(dump_dir).resolve() in _open("changes")
+
+
+def refuse_other(made_from: str, now: str) -> None:
+    if made_from != now:
+        raise ChangedMeanwhile("the files of the knowledge base changed while this ran, as a pull or a merge does; its rows were not written, run this again")
 
 
 class Asked:
@@ -153,8 +159,9 @@ class FileChange(Ending, FileUnit):
         """New `Rows`, so that what `everything` has handed out stays as it was. `items` are canonical and in order."""
         self._rows = Rows.in_order({t: items if t == table else self._rows.table(t) for t in TABLE_ORDER})
 
-    def become(self, rows: Rows) -> None:
+    def become(self, rows: Rows, *, of: str) -> None:
         self._going_on()
+        refuse_other(of, self.mark())
         self._rows = rows.copy()
 
     def keep(self, why: Why = Why()) -> tuple[Refusal, ...]:

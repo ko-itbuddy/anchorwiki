@@ -35,7 +35,7 @@ class LivingCodec:
     def write(self, dump_dir: str, rows: Rows, **why: Any) -> tuple[Refusal, ...]:
         """All rows at once, through the one way of the commands."""
         with self.change(dump_dir) as unit:
-            unit.become(rows)
+            unit.become(rows, of=unit.mark())
             return unit.keep(Why(**why))
 
     def way(self, dump_dir: str) -> FileImport:

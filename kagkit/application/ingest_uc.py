@@ -246,7 +246,7 @@ def ingest_sources(
             rows, outcome = cut(unit.everything())
             if rows is None:
                 return outcome
-        unit.become(rows)
+        unit.become(rows, of=unit.mark())
         late = unit.keep()
     if late:
         outcome = replace(

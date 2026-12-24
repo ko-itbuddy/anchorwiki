@@ -82,7 +82,7 @@ class FilesOpened:
         with self.adapter(self.cache).change(self.dir) as unit:
             now = as_text(CLOCK.now())
             left, deletions = unit.deletions().delete(unit.everything(), [f"node:{node_id}"], now, "nothing calls it")
-            unit.become(left)
+            unit.become(left, of=unit.mark())
             self.assertEqual(unit.keep(Why(deletions=deletions)), ())
 
     def question(self) -> tuple[Any, ...]:

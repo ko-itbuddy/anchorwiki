@@ -44,7 +44,7 @@ def add_pack(
     config = fs.join_path(kb_dir, "kb.toml")
     with codec.locked(dump_dir):  # nobody writes between what is looked at here and the changes that follow
         with codec.look(dump_dir) as look:
-            rows = look.everything()
+            rows, mark = look.everything(), look.mark()
         after, status = migrate_rows(rows, merged, clock.now().isoformat())
         if not status.ok:
             return PackAdded("; ".join(status.errors))
@@ -58,7 +58,7 @@ def add_pack(
         if lowered and not apply:
             return PackAdded(lowered=lowered)
         fs.write_text(config, text)
-        done = apply_pending_migrations(codec, clock, dump_dir, merged, rows)
+        done = apply_pending_migrations(codec, clock, dump_dir, merged, (rows, mark))
     if not done.ok:
         return PackAdded(f"kb.toml names the new pack, its changes are not recorded yet: {'; '.join(done.errors)}", lowered, written=True)
     return PackAdded(lowered=lowered, applied=tuple(done.applied), written=True)

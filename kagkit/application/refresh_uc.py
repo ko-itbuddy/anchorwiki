@@ -239,7 +239,7 @@ def refresh_evidence(
     with codec.change(dump_dir) as unit:
         if unit.mark() != mark and isinstance(run := compare(unit), RefreshOutcome):
             return run
-        unit.become(run.working)
+        unit.become(run.working, of=unit.mark())
         refused = unit.keep(Why(seen=run.compared.seen() if run.compared else Seen()))
     return RefreshOutcome(
         ok=True,

@@ -36,6 +36,10 @@ _WHAT = {"src": "the row", "dst": "the row", "node_id": "the row", "row_key": "t
 _WORDS = {"type": "type", "rel": "relation", "kind": "kind of source", "origin": "origin", "confidence": "confidence", "verdict": "verdict"}
 
 
+class ChangedMeanwhile(ValueError):
+    """The files are not those any more that the rows of a change were made from: written, it would undo what came since."""
+
+
 class RowsRefused(ValueError):
     """Rows that break a rule; `faults` tells each, at most SHOWN of them, and how many more there are. `every` has all."""
 
