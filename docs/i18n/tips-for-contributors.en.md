@@ -100,7 +100,7 @@ uv run --extra map --extra ddl python tests/ready_for_pr.py
 
 ### When a function takes other arguments, look for its stand-ins in tests
 
-- Do: Search `mock.patch` for the name of the function and let the function that stands in take the new argument too. Search again after you have merged `release/<version>`.
+- Do: A stand-in is a made-up function that a test puts in the place of the real one. Search `mock.patch` for the name of the function and let the function that stands in take the new argument too. Search again after you have merged `release/<version>`.
 - Why: One branch turns `load(path)` into `load(path, lang)`, another adds a stand-in for `load(path)`. Git merges both without a conflict, and the test breaks.
 - Check: Put the name of your function for `load`. `ready_for_pr.py` finds stand-ins made with `mock.patch` or `module.load = ...` too. It does not find a made-up class in a test with a method of the same name, so search for `def load` as well.
 
@@ -122,7 +122,7 @@ uv run python -m unittest discover -s tests -p test_old_python.py
 
 ### A new option that prints rows goes into the masking test in the same commit
 
-- Do: Add a new option of `answer.py` or `query.py` to the lists in `tests/test_keys_stay_hidden.py`, alone and together with each option that it can be combined with.
+- Do: The masking test looks that no key or token is printed as it is. Add a new option of `answer.py` or `query.py` to the lists in `tests/test_keys_stay_hidden.py`, alone and together with each option that it can be combined with.
 - Why: A new option can print rows on another path. The text may be masked there while a key in the name of a row or in the place of a file comes out as it is.
 - Check: This test fails when an option is missing. `test_every_output_is_masked.py` looks at the output of the other commands.
 
@@ -219,7 +219,7 @@ git status -sb
 
 ### Measure what is slow, do not guess
 
-- Do: Look at a profile before you change anything, and begin with the function that takes the most time.
+- Do: Look at a profile (a table of the time each function took) before you change anything, and begin with the function that takes the most time.
 - Why: It may not be the search that looks slow, but a path that is worked out again for every row.
 - Check: Put `cumtime` from before and after into the pull request. It is the time of a function with everything that it calls.
 
@@ -243,7 +243,7 @@ git -C <folder of the public project> grep -cE "<sign in the original>"
 
 - Do: Make a wiki with the new program and run the commands of the old version on a copy of it, one by one. Try commands that read and commands that write.
 - Why: `check.py` and `query.py` may stop at a format that they do not know while one command that writes goes on and damages the wiki.
-- Check: Write "the old version stops" in the pull request only for commands that you ran. First set two variables so that the trial [does not touch your own settings](../maintainers/scripts.md#try-things-without-your-own-settings). At the end, `git worktree remove ../anchorwiki-old` removes the folder.
+- Check: Write "the old version stops" in the pull request only for commands that you ran. First set two variables so that the trial [does not touch your own settings](../maintainers/scripts.md#try-things-without-your-own-settings). At the end, go back to your folder; `git worktree remove ../anchorwiki-old` removes the folder.
 
 ```bash
 git worktree add ../anchorwiki-old v<old version>

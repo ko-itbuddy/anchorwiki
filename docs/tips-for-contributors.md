@@ -100,7 +100,7 @@ uv run --extra map --extra ddl python tests/ready_for_pr.py
 
 ### 함수의 인자를 바꾸면 테스트의 대역도 찾습니다
 
-- 할 일: 함수 이름으로 `mock.patch`를 찾아, 대신 넣은 함수도 새 인자를 받게 고칩니다. `release/<버전>`을 합친 뒤에도 다시 찾습니다.
+- 할 일: 대역은 테스트가 진짜 함수 자리에 넣는 가짜 함수입니다. 함수 이름으로 `mock.patch`를 찾아, 대역도 새 인자를 받게 고칩니다. `release/<버전>`을 합친 뒤에도 다시 찾습니다.
 - 이유: 한 브랜치가 `load(path)`를 `load(path, lang)`로 바꾸고 다른 브랜치가 `load(path)`의 대역을 더하면, git은 충돌 없이 합치지만 테스트는 깨집니다.
 - 확인: `load`를 바꾼 함수의 이름으로 바꿉니다. `ready_for_pr.py`도 `mock.patch`와 `모듈.load = ...`에 쓴 대역은 찾아 줍니다. 테스트 안에 같은 메서드를 직접 적은 가짜 클래스는 찾지 못하니 `def load`도 찾습니다.
 
@@ -122,7 +122,7 @@ uv run python -m unittest discover -s tests -p test_old_python.py
 
 ### 줄을 보여 주는 새 옵션은 같은 커밋에서 가림 테스트에 넣습니다
 
-- 할 일: `answer.py`나 `query.py`의 새 옵션을 `tests/test_keys_stay_hidden.py`의 목록에 넣습니다. 옵션 하나만 쓴 경우와, 함께 쓸 수 있는 옵션을 붙인 경우를 모두 넣습니다.
+- 할 일: 가림 테스트는 키나 토큰이 출력에 그대로 나오지 않는지 봅니다. `answer.py`나 `query.py`의 새 옵션을 `tests/test_keys_stay_hidden.py`의 목록에 넣습니다. 옵션 하나만 쓴 경우와, 함께 쓸 수 있는 옵션을 붙인 경우를 모두 넣습니다.
 - 이유: 새 옵션은 줄을 다른 길로 출력할 수 있습니다. 본문은 가려도 줄의 이름이나 파일 위치에 든 키는 그대로 나올 수 있습니다.
 - 확인: 옵션을 빠뜨리면 이 테스트가 실패합니다. 다른 명령의 출력은 `test_every_output_is_masked.py`가 봅니다.
 
@@ -219,7 +219,7 @@ git status -sb
 
 ### 느린 곳은 짐작하지 말고 잽니다
 
-- 할 일: 고치기 전에 프로파일을 보고, 시간이 가장 많이 든 함수부터 봅니다.
+- 할 일: 고치기 전에 프로파일(함수마다 걸린 시간의 표)을 보고, 시간이 가장 많이 든 함수부터 봅니다.
 - 이유: 느려 보이는 검색이 아니라, 줄마다 되풀이한 경로 계산이 시간을 다 쓰고 있을 수 있습니다.
 - 확인: 고치기 전과 후의 `cumtime`(그 함수가 부른 것까지 더한 시간)을 PR에 적습니다.
 
@@ -243,7 +243,7 @@ git -C <공개 프로젝트 폴더> grep -cE "<원본의 표시>"
 
 - 할 일: 새 프로그램으로 만든 위키의 복사본에 옛 버전의 명령을 하나씩 실행합니다. 읽는 명령과 쓰는 명령을 모두 해 봅니다.
 - 이유: `check.py`와 `query.py`는 모르는 형식을 보고 멈추는데, 쓰는 명령 하나는 그대로 진행해 위키를 망가뜨릴 수 있습니다.
-- 확인: "옛 버전은 멈춥니다"라는 말은 실제로 해 본 명령에 대해서만 PR에 적습니다. 먼저 [내 설정을 건드리지 않게](maintainers/scripts.md#try-things-without-your-own-settings) 변수 두 개를 정합니다. 끝나면 `git worktree remove ../anchorwiki-old`로 폴더를 지웁니다.
+- 확인: "옛 버전은 멈춥니다"라는 말은 실제로 해 본 명령에 대해서만 PR에 적습니다. 먼저 [내 설정을 건드리지 않게](maintainers/scripts.md#try-things-without-your-own-settings) 변수 두 개를 정합니다. 끝나면 원래 폴더로 돌아와 `git worktree remove ../anchorwiki-old`로 폴더를 지웁니다.
 
 ```bash
 git worktree add ../anchorwiki-old v<옛 버전>
