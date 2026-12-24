@@ -120,7 +120,7 @@ class Module:
     exports: dict[str, object] | None = None  # exported name -> local name or value Ref
 
 
-def string_of(node: Node) -> str:
+def _string(node: Node) -> str:
     return "".join(text(c) for c in node.named_children if c.type in ("string_fragment", "escape_sequence"))
 
 
@@ -129,29 +129,29 @@ def _names(pattern: Node) -> list[str]:
 
 
 def _label(node: Node) -> str:
-    return string_of(node) if node.type == "string" else text(node)
+    return _string(node) if node.type == "string" else text(node)
 
 
-def unwrap(node: Node) -> Node:
+def _unwrap(node: Node) -> Node:
     while node.type in ("parenthesized_expression", "as_expression", "satisfies_expression",
                         "non_null_expression", "await_expression", "type_assertion") and named(node):
         node = named(node)[-1 if node.type == "type_assertion" else 0]
     return node
 
 
-def arguments(call: Node) -> list[Node]:
+def _arguments(call: Node) -> list[Node]:
     holder = child(call, "arguments")
     return named(holder) if holder is not None and holder.type == "arguments" else []
 
 
-def called(call: Node) -> Node | None:
+def _function(call: Node) -> Node | None:
     """The callee; `await a.b<T>()` parses with the `await` inside it."""
     function = child(call, "function")
-    return unwrap(function) if function is not None else None
+    return _unwrap(function) if function is not None else None
 
 
 def _callee(call: Node) -> str:
-    function = called(call)
+    function = _function(call)
     return text(function) if function is not None else ""
 
 
@@ -301,7 +301,7 @@ class Project:
             clause = next((c for c in node.named_children if c.type == "import_clause"), None)
             if source is None or clause is None:
                 return
-            where = string_of(source)
+            where = _string(source)
             for part in named(clause):
                 if part.type == "identifier":
                     found[text(part)] = Symbol("import", source=where, name="default")
@@ -367,7 +367,7 @@ class Project:
                 if node.type not in ("import_statement", "export_statement"):
                     continue
                 source = child(node, "source")
-                if source is None or _ASSETS.search(where := string_of(source)):
+                if source is None or _ASSETS.search(where := _string(source)):
                     continue
                 local = where.startswith((".", "@/", "~/", "src/")) or (
                     "/" in where and where.split("/", 1)[0] in roots)
@@ -497,11 +497,11 @@ class Project:
     def object_literal(self, at: Ref, depth: int = 0) -> Ref | None:
         if depth > _DEPTH:
             return None
-        node = unwrap(at.node)
+        node = _unwrap(at.node)
         if node.type == "object":
             return at.at(node)
-        if node.type == "call_expression" and _callee(node) == "Object.freeze" and arguments(node):
-            return self.object_literal(at.at(arguments(node)[0]), depth + 1)
+        if node.type == "call_expression" and _callee(node) == "Object.freeze" and _arguments(node):
+            return self.object_literal(at.at(_arguments(node)[0]), depth + 1)
         if node.type in ("identifier", "shorthand_property_identifier"):
             found = self.resolve(text(node), at.at(node))
             if found and found.kind == "var" and found.ref:
@@ -547,15 +547,15 @@ class Project:
 
     def instance_class(self, at: Ref, depth: int = 0) -> Ref | None:
         """Class of the object an expression stands for."""
-        node = unwrap(at.node)
+        node = _unwrap(at.node)
         if depth > _DEPTH:
             return None
         if node.type == "this":
             return self.enclosing_class(at)
         if node.type == "new_expression":
             return self.class_named(text(child(node, "constructor")), at.at(node))
-        if node.type == "call_expression" and _callee(node) == "inject" and arguments(node):
-            return self.class_named(text(arguments(node)[0]), at.at(node))
+        if node.type == "call_expression" and _callee(node) == "inject" and _arguments(node):
+            return self.class_named(text(_arguments(node)[0]), at.at(node))
         if node.type == "identifier":
             found = self.resolve(text(node), at.at(node))
             if found is None:
@@ -576,7 +576,7 @@ class Project:
 
     def function_of(self, at: Ref, depth: int = 0) -> Ref | None:
         """The function of this repository that a callee expression names."""
-        node = unwrap(at.node)
+        node = _unwrap(at.node)
         if depth > _DEPTH:
             return None
         if node.type in _FUNCTIONS:
@@ -609,13 +609,13 @@ class Project:
     # ---- clients -----------------------------------------------------------
 
     def client_of(self, at: Ref, depth: int = 0) -> Client | None:
-        node = unwrap(at.node)
+        node = _unwrap(at.node)
         if depth > _DEPTH:
             return None
         if node.type == "identifier":
             return self._named_client(text(node), at.at(node), depth)
         if node.type == "call_expression":
-            function, args = called(node), arguments(node)
+            function, args = _function(node), _arguments(node)
             if _callee(node) == "inject" and args:
                 return self._angular(text(args[0]), at.at(node))
             if function.type == "member_expression":
@@ -681,13 +681,13 @@ class Project:
     # ---- values ------------------------------------------------------------
 
     def value(self, at: Ref, depth: int = 0) -> Value:
-        node = unwrap(at.node)
+        node = _unwrap(at.node)
         at = at.at(node)
         if depth > _DEPTH:
             return OPAQUE
         kind = node.type
         if kind == "string":
-            return lit(string_of(node))
+            return lit(_string(node))
         if kind == "number":
             return lit(text(node))
         if kind in ("undefined", "null"):
@@ -718,10 +718,10 @@ class Project:
         if kind in ("member_expression", "subscript_expression"):
             return self._member(at, depth)
         if kind == "call_expression":
-            args = arguments(node)
+            args = _arguments(node)
             if _callee(node) in ("encodeURIComponent", "encodeURI", "String", "Number") and len(args) == 1:
                 return self.value(at.at(args[0]), depth + 1)
-            if self._gives_query(at.at(called(node)), depth):
+            if self._gives_query(at.at(_function(node)), depth):
                 return lit("?")
         return OPAQUE
 
@@ -802,7 +802,7 @@ class Project:
 
     def _option(self, at: Ref, prop: str, default: Value, depth: int = 0) -> Value:
         """Property `prop` of a request options expression."""
-        node = unwrap(at.node)
+        node = _unwrap(at.node)
         if depth > _DEPTH:
             return OPAQUE
         if node.type == "identifier":
@@ -839,7 +839,7 @@ class Project:
         self, owner: Ref, change: Node, name: str, prop: str, default: Value, depth: int, before: Callable[[Value], Value],
     ) -> Value:
         """The option after `name = ...`."""
-        right = unwrap(child(change, "right"))
+        right = _unwrap(child(change, "right"))
         if child(change, "operator") is not None:
             return OPAQUE
         if right.type == "object":
@@ -874,7 +874,7 @@ class Project:
         whole, single = self.assignments(owner, name), self.assignments(owner, member)
         values = {self._assigned_option(owner, change, name, prop, default, depth, before) for change in whole}
         for change in single:
-            right = unwrap(child(change, "right"))
+            right = _unwrap(child(change, "right"))
             if child(change, "operator") is not None:
                 values.add(OPAQUE)
             elif right.type == "binary_expression" and text(child(right, "left")) == member and (
@@ -906,8 +906,8 @@ class Project:
         return Request(verb, url if url is not None else OPAQUE, client, call)
 
     def primitive(self, call: Ref) -> Request | None:
-        function = called(call.node)
-        args = arguments(call.node)
+        function = _function(call.node)
+        args = _arguments(call.node)
         if function is None or not args:
             return None
         first = call.at(args[0])
@@ -958,7 +958,7 @@ class Project:
             return self._requests[call.ident]
         direct = self.primitive(call)
         found = [direct] if direct is not None else []
-        function, args = called(call.node), arguments(call.node)
+        function, args = _function(call.node), _arguments(call.node)
         if direct is None and function is not None:
             wrapper = self.function_of(call.at(function))
             if wrapper is None and text(function).startswith("useSWR") and len(args) > 1:
@@ -1066,7 +1066,7 @@ class Project:
             if node.type in ("if_statement", "ternary_expression", "switch_statement"):
                 conditions.append(text(child(node, "condition") or node))
             elif node.type == "call_expression" and _callee(node) == f"{request}.clone":
-                for argument in arguments(node)[:1]:
+                for argument in _arguments(node)[:1]:
                     literal = self.object_literal(function.at(argument))
                     entries = self.entries(literal)[0] if literal else {}
                     if "url" in entries:
@@ -1077,7 +1077,7 @@ class Project:
             re.search(r"startsWith\(\s*['\"`]http|\^https\?", c) for c in conditions)
         if len(urls) != 1 or (conditions and not guarded):
             return Interceptor(problem="conditional_interceptor")
-        node = unwrap(urls[0].node)
+        node = _unwrap(urls[0].node)
         parts: list[Node] = []
         if node.type == "template_string":
             parts = [c for c in node.named_children if c.type in ("string_fragment", "template_substitution")]
@@ -1137,7 +1137,7 @@ def enclosing_function(call: Ref) -> tuple[str, Lines]:
 
 
 def _site_line(call: Ref) -> int:
-    function = called(call.node)
+    function = _function(call.node)
     if function is not None and function.type == "member_expression":
         return line(child(function, "property"))
     return line(call.node)
@@ -1168,7 +1168,7 @@ def _finish(project: Project, repo: str, request: Request) -> Call | Gap:
 
 def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) -> None:
     """A call that looks like HTTP but whose client is not one that is read."""
-    function, args = called(call.node), arguments(call.node)
+    function, args = _function(call.node), _arguments(call.node)
     if function is None or not args:
         return
     if function.type == "member_expression":

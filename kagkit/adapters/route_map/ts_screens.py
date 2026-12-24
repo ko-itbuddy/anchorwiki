@@ -13,7 +13,7 @@ from typing import Any
 
 from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.adapters.route_map.ts_calls import Project, Ref, arguments, called, string_of, unwrap
+from kagkit.adapters.route_map.ts_calls import Project, Ref, _arguments, _function, _string, _unwrap
 from kagkit.domain.code_map import is_test_file
 from kagkit.domain.route_map import Screen
 
@@ -30,9 +30,9 @@ _LONGEST = 80  # a longer text is not what a button or a title says
 
 def _literal(node: Node) -> str | None:
     """The text of a string that is written out; None when it is put together."""
-    node = unwrap(node)
+    node = _unwrap(node)
     if node.type == "string":
-        return html.unescape(string_of(node))
+        return html.unescape(_string(node))
     if node.type == "template_string" and all(c.type == "string_fragment" for c in named(node)):
         return text(node)[1:-1]
     return None
@@ -120,17 +120,17 @@ class ScreenWords:
 
     def _function(self, at: Ref) -> Ref | None:
         """The function an expression names, also inside `useCallback`."""
-        node = unwrap(at.node)
+        node = _unwrap(at.node)
         if (found := self.project.function_of(at.at(node))) is not None:
             return found
         if node.type == "identifier":
             symbol = self.project.resolve(text(node), at.at(node))
             if symbol is None or symbol.kind != "var" or symbol.ref is None:
                 return None
-            at, node = symbol.ref, unwrap(symbol.ref.node)
-        if node.type != "call_expression" or not (given := arguments(node)):
+            at, node = symbol.ref, _unwrap(symbol.ref.node)
+        if node.type != "call_expression" or not (given := _arguments(node)):
             return None
-        function = called(node)
+        function = _function(node)
         if function is None or text(function).rpartition(".")[2] != "useCallback":
             return None
         return self.project.function_of(at.at(given[0]))
@@ -146,8 +146,8 @@ class ScreenWords:
                 continue
             at = function.at(node)
             sends |= {(at.ident, item) for item in self.sent.get(at.ident, ())}
-            names = [called(node)]
-            for given in arguments(node):
+            names = [_function(node)]
+            for given in _arguments(node):
                 names += [child(e, "value") or e for e in named(given)] if given.type == "object" else [given]
             leads += [
                 found for name in names
