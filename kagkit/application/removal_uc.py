@@ -31,6 +31,7 @@ class Removal:
     error: str = ""
     keys: tuple[str, ...] = ()  # the named rows
     with_them: tuple[str, ...] = ()  # what goes or comes with them
+    beside: dict[str, int] = field(default_factory=dict)  # table -> how many of its rows a deletion takes along
     behind: dict[str, str] = field(default_factory=dict)  # what stays in the deletion -> why
     decisions: tuple[str, ...] = ()  # what changes about the decisions in force
     notes: tuple[str, ...] = ()  # what else the lines hold of the named rows
@@ -122,7 +123,8 @@ def delete_rows(
     except ValueError as exc:
         return Removal(False, str(exc))
     hung = sorted({k for c in taken.values() for k in c.keys()} - set(named))
-    return Removal(True, "", named, tuple(hung), decisions=_decisions(state.rows, left, pack), notes=_notes(state.deletions, named, state.rows), refused=blocked, applied=apply)
+    beside = {table: sum(len(c.rows.get(table, ())) for c in taken.values()) for table in ("review", "evidence", "node_concept")}
+    return Removal(True, "", named, tuple(hung), beside, decisions=_decisions(state.rows, left, pack), notes=_notes(state.deletions, named, state.rows), refused=blocked, applied=apply)
 
 
 @locks_dumps
@@ -142,8 +144,8 @@ def restore_rows(
             return Removal(False, _refusal(refused), named)
     except ValueError as exc:
         return Removal(False, str(exc))
-    return Removal(True, "", named, tuple(k for k in done.came if k not in named), done.behind, _decisions(state.rows, done.rows, pack),
-                   _notes(codec.settled(state), named), applied=apply)
+    return Removal(True, "", named, tuple(k for k in done.came if k not in named), behind=done.behind, decisions=_decisions(state.rows, done.rows, pack),
+                   notes=_notes(codec.settled(state), named), applied=apply)
 
 
 @locks_dumps
