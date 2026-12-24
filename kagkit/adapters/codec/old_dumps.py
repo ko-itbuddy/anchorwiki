@@ -16,6 +16,7 @@ from typing import Any
 
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _replace
+from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, _files, _parse_files, _parse_time, _parse_values_expr, _refuse_newer, parse_line
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.state_folder import STATE, ignored
@@ -165,6 +166,7 @@ class OldWiki:
         return sorted(path.name for path in self.dumps.iterdir() if path.name not in known or path.is_symlink() or not path.is_file())
 
     def files(self) -> dict[str, bytes]:
+        refuse_gone(self.dumps, (*TABLE_SPECS, *SIDE_SPECS))  # else what is gone would be moved as an empty table
         return _files(self.dumps)
 
     def lines(self, old: str, files: Mapping[str, bytes], repair: bool = True) -> list[DumpLine]:
