@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from shlex import quote
 
-_BARE = re.compile(r"[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*|--[a-z]+(?:-[a-z]+)*")  # or the name of an option
+_BARE = re.compile(r"\+?[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*|--[a-z]+(?:-[a-z]+)*")  # +: a refspec; or the name of an option
 WITHHELD = "<holds a key, not shown>"  # in quotes no shell takes it for a file, and no row, source or KB has this name
 on_windows = False  # this layer does not ask the system: kagkit/adapters/vcs/ sets it when it is loaded
 

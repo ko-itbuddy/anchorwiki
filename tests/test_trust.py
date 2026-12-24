@@ -262,7 +262,7 @@ class TestTrust(Case):
         self.assertEqual(self.answer()[0], 0)
 
     def test_a_command_to_paste_starts_nothing_else(self) -> None:
-        for text, bare in (("C:\\team\\my-kb_1.0", True), ("C:\\a b", False), ("C:\\$(calc)", False), ("C:\\it's", False), ("C:\\x\u2019; calc", False), ("-x", False), ("--%", False), ("--kb", True), ("--row-key", True), ("--kb;calc", False), ("a&b", False)):
+        for text, bare in (("C:\\team\\my-kb_1.0", True), ("C:\\a b", False), ("C:\\$(calc)", False), ("C:\\it's", False), ("C:\\x\u2019; calc", False), ("-x", False), ("--%", False), ("+refs/heads/main:refs/remotes/origin/main", True), ("+", False), ("+$(calc)", False), ("--kb", True), ("--row-key", True), ("--kb;calc", False), ("a&b", False)):
             with self.subTest(text):
                 got = trust_list.quoted(text, windows=True)
                 self.assertEqual((got == text, trust_list.in_powershell(text, windows=True) == ""), (bare, bare))
