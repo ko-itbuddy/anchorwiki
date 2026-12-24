@@ -24,10 +24,11 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.file_lock import try_lock
+from kagkit.domain.steps import in_step, step
 
 LIMIT = "KAG_GIT_AT_ONCE"
 WAIT = 120.0  # seconds: as long as a git command may take that asks for new commits
@@ -98,8 +99,7 @@ def alone(what: str) -> Iterator[None]:
     until, handle = time.monotonic() + WAIT, None
     try:
         handle = (_folder() / f"{_digest('alone', what)}.lock").open("a+b")
-        while not try_lock(handle) and time.monotonic() < until:
-            time.sleep(0.05)
+        _wait_for(handle, until)
     except OSError:
         pass
     try:
@@ -229,11 +229,18 @@ def _answered(folder: Path, server: str) -> None:
 @contextmanager
 def _turn(file: Path, until: float) -> Iterator[None]:
     with file.open("a+b") as handle:
-        while not try_lock(handle):
-            if time.monotonic() > until:
-                raise _Late
-            time.sleep(0.05)
+        if not _wait_for(handle, until):
+            raise _Late
         yield
+
+
+@in_step("turn")
+def _wait_for(handle: IO[bytes], until: float) -> bool:
+    while not try_lock(handle):
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.05)
+    return True
 
 
 @contextmanager
@@ -246,7 +253,8 @@ def _place(folder: Path, until: float) -> Iterator[None]:
                     return
         if time.monotonic() > until:
             raise _Late
-        time.sleep(0.05)
+        with step("turn"):
+            time.sleep(0.05)
 
 
 def _folder() -> Path:
