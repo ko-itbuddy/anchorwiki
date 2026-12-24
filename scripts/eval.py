@@ -1,7 +1,8 @@
 """CLI: uv run scripts/eval.py [--kb DIR] [--eval PATH ...] [--show]
 
 Without --eval it runs `eval.json` beside the KB folder and every `eval.*.json` there.
-Exit 1 when a set scores below its floor.
+Exit 1 when a set scores below its floor; stderr then names the questions that the floor does not count.
+Of a blind set it gives their number only, unless --show is set.
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, pars
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters  # noqa: E402
 
+NAMED = 20  # questions of one set that are named when it fails
+
 
 def _line(score: SetScore, counts: dict[str, int]) -> str:
     parts = []
@@ -36,6 +39,22 @@ def _line(score: SetScore, counts: dict[str, int]) -> str:
     if score.citing:
         parts.append(f"cited={counts['cited']}/{score.citing}")
     return " ".join(parts)
+
+
+def _name_lost(score: SetScore, hidden: bool) -> None:
+    """Say on stderr which questions lost their place; `hidden`: say how many, not which."""
+    count = len(score.lost)
+    if not count:
+        return
+    start = f"FAIL eval {score.name}"
+    if hidden:
+        said = "question lost its place; --show prints it" if count == 1 else "questions lost their place; --show prints them"
+        print(f"{start}: {count} {said}", file=sys.stderr)
+        return
+    for line in score.lost[:NAMED]:
+        print(f"{start}: {line}", file=sys.stderr)
+    if count > NAMED:
+        print(f"{start}: {count} questions lost their place; the first {NAMED} are above", file=sys.stderr)
 
 
 @closes_snapshots("eval")
@@ -77,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  without word groups: {_line(score, score.plain)}")
         for miss in score.below:
             print(f"FAIL eval {score.name} is below its floor: {miss}", file=sys.stderr)
+        _name_lost(score, hidden=score.name in met and not args.show)
         if met.get(score.name, 0) >= WORN_OUT:
             print(
                 f"WARN eval {score.name} has met {met[score.name]} versions of the search (words, rules or weights) on this machine: "

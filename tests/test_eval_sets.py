@@ -30,6 +30,9 @@ from test_query_alignment import _shop_kb_copy  # noqa: E402
 
 CHARGE = "fn.shop-code/payments.py::charge"
 SHIP = "rule.cancel_before_ship"
+REFUND = "decision.refund-days"
+ASKED = "환불은 며칠까지 돼?"
+TWO = [{"question": ASKED, "expected": [REFUND]}, {"question": "출고 전에 주문을 취소할 수 있어?", "expected": [SHIP]}]
 
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -103,6 +106,66 @@ class EvalSetsTest(unittest.TestCase):
         shown = self.run_eval(fine, low, code=1)
         self.assertIn("ok eval fine.json", shown)
         self.assertIn("low.json is below its floor: first20 0 < 1", shown)
+
+    def decide(self, *rows_of: tuple[str, str, str]) -> None:
+        """Write decisions, each (id, title, summary), into the dumps of the copy."""
+        codec, folder = SqlDumpCodec(), str(self.kb / "dumps")
+        rows = codec.read(folder)
+        for node, label, summary in rows_of:
+            rows.upsert("node", {"id": node, "type": "decision", "label": label, "summary": summary,
+                                 "attrs_json": json.dumps({"state": "valid"}), "origin": "agent", "confidence": "heuristic"})
+        codec.write(folder, rows)
+
+    def failed(self, *paths: str, more: tuple[str, ...] = ()) -> list[str]:
+        """What a failing run writes to stderr about its questions."""
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            got = eval_cli.main(["--kb", str(self.kb), *(a for p in paths for a in ("--eval", p)), *more])
+        self.assertEqual(got, 1, err.getvalue())
+        return [line for line in err.getvalue().splitlines() if line.startswith("FAIL") and "below its floor" not in line]
+
+    def test_a_question_that_lost_its_place_is_named(self) -> None:
+        self.decide((REFUND, "환불 기간", "며칠 안에 받는지 정한 것"))
+        path = self.write("a.json", {"floor": {"first": 2}, "questions": TWO})
+        self.assertIn("ok eval a.json first=2/2", self.run_eval(path))
+        self.decide(*((f"decision.refund-extra-{n}", f"환불 {word}", f"며칠 걸리는지 {word}")
+                      for n, word in enumerate(("수단", "수수료", "영수증", "알림", "담당", "사유"))))
+        self.assertEqual(self.failed(path), [f'FAIL eval a.json: "{ASKED}" expected {REFUND}, now place 5 (needed 1)'])
+        # the place asked for is the nearest one among the floors that the question misses
+        both = self.write("b.json", {"floor": {"first": 2, "first5": 2, "first20": 2}, "questions": TWO})
+        self.assertEqual(self.failed(both), [f'FAIL eval b.json: "{ASKED}" expected {REFUND}, now place 5 (needed 1)'])
+
+    def test_what_was_not_found_at_all_is_named_for_every_floor(self) -> None:
+        path = self.write("a.json", {"floor": {"first20": 1, "nothing": 1, "cited": 1}, "questions": [
+            {"question": "우주선\n연료", "expected": [CHARGE, SHIP]},
+            {"question": "charge 함수", "expected": []},
+            {"question": "charge", "expected_citations": ["payments.py", "rocket.py"]},
+        ]})
+        lost = self.failed(path)
+        self.assertEqual(lost[0], f'FAIL eval a.json: "우주선 연료" expected {CHARGE} or {SHIP}, not among the first 20')
+        self.assertRegex(lost[1], r'^FAIL eval a\.json: "charge 함수" expected nothing, now \d+ (weak|unrelated)$')
+        self.assertEqual(lost[2:], ['FAIL eval a.json: "charge" expected payments.py, rocket.py, not cited'])
+
+    def test_at_most_twenty_questions_are_named(self) -> None:
+        questions = [{"question": f"우주선 연료 {n}", "expected": [CHARGE]} for n in range(23)]
+        lost = self.failed(self.write("a.json", {"floor": {"first20": 1}, "questions": questions}))
+        self.assertEqual(len(lost), 21)
+        self.assertIn('"우주선 연료 19"', lost[19])
+        self.assertEqual(lost[20], "FAIL eval a.json: 23 questions lost their place; the first 20 are above")
+
+    def test_a_blind_set_that_fails_prints_no_question(self) -> None:
+        questions = [{"question": "우주선 연료", "expected": [CHARGE]}]
+        path = self.write("b.json", {"blind": True, "floor": {"first20": 1}, "questions": questions})
+        shown = self.run_eval(path, code=1)
+        self.assertNotIn("우주선", shown)
+        self.assertNotIn(CHARGE, shown)
+        self.assertEqual(self.failed(path), ["FAIL eval b.json: 1 question lost its place; --show prints it"])
+        self.assertEqual(self.failed(path, more=("--show",)), [f'FAIL eval b.json: "우주선 연료" expected {CHARGE}, not among the first 20'])
+
+    def test_a_kb_without_a_question_file_says_so(self) -> None:
+        shown = self.run_eval(code=1)
+        self.assertTrue(shown.endswith(f"FAIL eval file not found: {self.kb.resolve().parent / 'eval.json'}\n"), shown)
+        self.assertNotIn("lost", shown)
 
     def test_a_row_that_is_gone_makes_the_set_out_of_date(self) -> None:
         path = self.write("old.json", [{"question": "charge", "expected": ["fn.none"]}])
