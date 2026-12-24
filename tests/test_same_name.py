@@ -27,7 +27,7 @@ public class Price {
     public Price(int start) { single(); }
 
     public int of(int amount) {
-        return amount;
+        return amount + half();
     }
 
     public int of(String code) {
@@ -41,6 +41,8 @@ public class Price {
     public int cut(int part) { return part; }
 
     public int cut(String code) { return 2; }
+
+    public int half() { return 1; }
 }
 """
 CALLER = """package shop;
@@ -114,6 +116,11 @@ class TestAnswers(GitKBCase):
         self.text, self.found = self.ok("answer", question), self.ok("query", question)
         return said
 
+    def overloads(self, name: str) -> dict[str, str]:
+        """Parameters -> what is said, of every method of Price that `Price.<name>` finds."""
+        head = f"{PRICE_ID}.{name}("
+        return {"(" + k.removeprefix(head): words for k, words in self.ask(f"Price.{name}").items() if k.startswith(head)}
+
     def test_python_says_it_at_the_item_and_at_each_relation(self) -> None:
         self.ok("build")
         words = SAYS.replace("7, 11", "1, 5")
@@ -128,9 +135,9 @@ class TestAnswers(GitKBCase):
     def test_java_methods_constructors_and_typescript(self) -> None:
         self.draw()
         price = PRICE_ID
-        self.assertEqual(self.ask("Price.of")[price + ".of"], SAYS)
-        self.assertEqual(self.ask("Price.single")[price + ".single"], "")
-        self.assertEqual(self.ask("Price.Price")[price + ".Price"], SAYS.replace("7, 11", "3, 5"))
+        self.assertEqual(self.overloads("of"), {"(int)": "", "(String)": ""})  # a row each, named by its types
+        self.assertEqual(self.ask("Price.single")[price + ".single()"], "")
+        self.assertEqual(self.overloads("Price"), {"()": "", "(int)": ""})
         self.assertEqual(self.ask("Tax.of")["fn.app/tax.ts::Tax.of"], "")  # signatures and one body
         self.assertEqual(self.ask("rate in tax.ts")["fn.app/tax.ts::rate"], "")  # signatures and one body
 
@@ -149,25 +156,31 @@ class TestAnswers(GitKBCase):
 
     def test_nothing_is_stored_and_reviewed_rows_stay(self) -> None:
         self.draw()
-        for name, verdict in ((".of", "pass"), (".Price", "refuted")):
+        for name, verdict in ((".of(int)", "pass"), (".Price(int)", "refuted")):
             self.ok("review", "add", "--row-key", f"node:{PRICE_ID}{name}", "--verdict", verdict, "--reason", "read")
-        self.ok("promote", f"node:{PRICE_ID}.of")
+        self.ok("promote", f"node:{PRICE_ID}.of(int)")
         before = self.dumps()
         self.draw()
-        self.assertEqual(self.ask("Price.of")[PRICE_ID + ".of"], SAYS)
-        self.assertNotIn(PRICE_ID + ".Price", self.ask("Price.Price"))
+        self.assertEqual(self.overloads("of"), {"(int)": "", "(String)": ""})
+        self.assertEqual(self.overloads("Price"), {"()": ""})
+        self.assertEqual(self.ask("of in twice.py")["fn.app/twice.py::of"], SAYS.replace("7, 11", "1, 5"))  # said, not stored
         self.ok("map", "--servers", "off", "--full")
         self.assertEqual(self.dumps(), before)
         self.assertFalse([n for n, data in before.items() if b"definitions of this name" in data])
 
     def test_a_definition_that_came_or_went(self) -> None:
         self.draw()
-        for text, words in ((PRICE.replace("package shop;", "package shop;\n"), SAYS.replace("7, 11", "8, 12")),
-                            (PRICE.replace("int of(int", "int off(int"), "")):
+        for text, found in ((PRICE.replace("package shop;", "package shop;\n"), {"(int)": "", "(String)": ""}),
+                            (PRICE.replace("int of(int", "int off(int"), {"(String)": ""})):
             commit_push(self.author, {"code/src/main/java/shop/Price.java": text}, "changed")
             self.ok("fetch")
             self.draw()
-            self.assertEqual(self.ask("Price.of")[PRICE_ID + ".of"], words)
+            self.assertEqual(self.overloads("of"), found)
+        for text, words in (("\n" + TWICE, SAYS.replace("7, 11", "2, 6")), (TWICE.replace("def of(b, c)", "def other(b, c)"), "")):
+            commit_push(self.author, {"code/twice.py": text}, "changed")
+            self.ok("fetch")
+            self.draw()
+            self.assertEqual(self.ask("of in twice.py")["fn.app/twice.py::of"], words)
 
 
 class TestReading(unittest.TestCase):
@@ -199,7 +212,9 @@ class TestReading(unittest.TestCase):
 
     def test_a_line_without_a_body(self) -> None:
         both = "abstract class Tax {\n  abstract int of(int a);\n  int of(String b) { return 1; }\n}\n"
-        self.assertEqual(definitions.definitions_in("Tax.java", both)[("function", "Tax.of")], (2, 3))
+        found = definitions.definitions_in("Tax.java", both)
+        self.assertEqual({k: v for k, v in found.items() if k[0] == "function"},
+                         {("function", "Tax.of(int)"): (2,), ("function", "Tax.of(String)"): (3,)})
         only = "export interface Tax {\n  of(a: number): number;\n  of(b: string): number;\n}\n"
         self.assertEqual(definitions.definitions_in("tax.ts", only)[("function", "Tax.of")], (2, 3))
         self.assertEqual(definitions.definitions_in("tax.vue", f"<script lang=\"ts\">\n{TS}</script>\n")[("function", "Tax.of")], (5,))
