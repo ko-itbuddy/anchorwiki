@@ -183,7 +183,7 @@ def _class_node(node: Node, context: _Context) -> Node | None:
     items = _array(node)
     if items is not None and len(items) == 2:
         node = items[0][-1]
-    elif _string(node) is not None and "@" not in _string(node):
+    elif (action := _string(node)) is not None and "@" not in action:
         return context.controller_node
     if node.type != "class_constant_access_expression" or not text(node).endswith("::class"):
         return None
