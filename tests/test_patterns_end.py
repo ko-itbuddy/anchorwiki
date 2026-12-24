@@ -172,11 +172,10 @@ def compare() -> None:
 @ends_itself
 def long_rows() -> None:
     """The patterns that go over a whole answer or a whole statement, on one line of 20,000 signs."""
-    from kagkit.adapters.table_access.php import _ALIAS
     from kagkit.domain.answer_schema import _LOCATOR_RE
     from kagkit.domain.names import _JOINED
 
-    for pattern in (_LOCATOR_RE, _JOINED, _ALIAS):
+    for pattern in (_LOCATOR_RE, _JOINED):
         for unit in (*SIGNS, "a.", "a#", "#:", "a:", "a/", "as ", "제"):
             for front in ("", "제"):
                 line = front + (unit * 20_000)[:20_000] + "!"
@@ -189,7 +188,7 @@ def long_rows() -> None:
 @ends_itself
 def same_places() -> None:
     """Each fast pattern says the same as the plain way to write it, on short texts mixed by chance."""
-    from kagkit.adapters.table_access.php import _ALIAS
+    from kagkit.adapters.table_access.php import _without_alias
     from kagkit.domain import names
     from kagkit.domain.answer_schema import _LOCATOR_RE
 
@@ -200,7 +199,7 @@ def same_places() -> None:
     for _ in range(25_000):
         text = "".join(chance.choices(pieces, k=chance.randint(1, 9)))
         rows = [(bool(p.search(text)) for p in (slow, _LOCATOR_RE)), ([m.span() for m in p.finditer(text)] for p in (joined, names._JOINED)),
-                (p.sub("", text) for p in (alias, _ALIAS))]
+                (" ".join(name.split()) for name in (alias.sub("", text.strip()), _without_alias(text.strip())))]
         for plain, fast in rows:
             if plain != fast:
                 print("not the same:", ascii(text), plain, fast)

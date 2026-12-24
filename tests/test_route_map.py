@@ -392,10 +392,12 @@ class TestCommand(unittest.TestCase):
         self.assertEqual(run_map(f"--source=web={work}").returncode, 4)
 
     def test_sites_without_any_fact_fail(self) -> None:
-        write(self.folder, {"a.ts": "// api.get(1)\n"})
-        done = run_map(f"--source=web={self.folder}")
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("FAIL map web", done.stderr)
+        for text, code in (("api.get(1);\n", 1), ("// api.get(1)\n", 0)):  # a comment calls nothing
+            with self.subTest(text=text):
+                write(self.folder, {"a.ts": text})
+                done = run_map(f"--source=web={self.folder}")
+                self.assertEqual(done.returncode, code)
+                self.assertEqual("FAIL map web" in done.stderr, bool(code))
 
     def test_bad_arguments_and_nothing_written(self) -> None:
         write(self.folder, {"a.ts": "fetch('/a');"})
