@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -35,6 +36,13 @@ FOURTEEN = "The refund window is fourteen days."
 MONDAY = "Parcels leave on Monday."
 RULES = f"# Refund rule\n\n{THIRTY}\n\n# Delivery\n\n{MONDAY}\n"
 RATES = "def rate(x):\n    base = x\n    return base\n"
+
+
+def _words(command: str) -> list[str]:
+    """As the shell reads it that the command is written for: on Windows PowerShell, where a backslash is a letter."""
+    if os.name != "nt":
+        return shlex.split(command)
+    return [quoted.replace("''", "'") if quoted else bare for quoted, bare in re.findall(r"'((?:[^']|'')+)'|([^\s']+)", command)]
 
 
 def _shop(tmp: Path) -> None:
@@ -93,7 +101,7 @@ class WikiCase(GitKBCase):
 
     def run_printed(self, command: str, **values: str) -> subprocess.CompletedProcess[str]:
         """The command of a way, as a person pastes it; a part in angle brackets is what they fill in."""
-        words = shlex.split(command)
+        words = _words(command)
         self.assertEqual(words[:2], ["uv", "run"])
         words = [values.get(word, word) for word in words[2:]]
         self.assertFalse([word for word in words if word.startswith("<")], command)
@@ -236,7 +244,10 @@ class ActedTest(WikiCase):
     def test_still_true(self) -> None:
         key = self.confirmed_then_changed()
         self.assertIn("none", self.ok("review", "next", "--row-key", key))
-        ways = self.only(key)["ways"]
+        row = self.only(key)
+        ways = row["ways"]
+        self.assertEqual(row.get("ways_are_for"), "PowerShell" if os.name == "nt" else None)
+        self.assertNotIn("PowerShell", str(ways))  # a program runs these as they stand
         self.confirm_after(key, ways["still_true"])
         self.assertIn("confirmed", self.confidence(key))
         self.assertEqual(len(self.evidence_of(key)), 1)

@@ -122,22 +122,27 @@ def _shown_piece(piece: Piece) -> dict[str, Any]:
     return shown
 
 
+def _shell() -> dict[str, str]:
+    """On Windows the quotes in `ways` are those of PowerShell. That stands beside the commands: in one, it would be run."""
+    return {"ways_are_for": "PowerShell"} if in_powershell("<why>") else {}
+
+
 def _ways(row: ChangedRow, kb: str) -> dict[str, list[str]]:
     """What can be done with this row, as commands. A word in angle brackets is for whoever runs them to fill in."""
     key, folder = quoted(row.row_key), quoted(kb)
-    show = f"uv run scripts/record.py show --row {key} --kb {folder}{in_powershell(row.row_key, kb)}"
+    show = f"uv run scripts/record.py show --row {key} --kb {folder}"
     write = f"uv run scripts/record.py {quoted(row.table)} --kb {folder} --json"
     ways: dict[str, list[str]] = {}
     if all(piece.cite for piece in row.pieces):
         values = [piece.cite for piece in row.pieces]
         cited = " ".join(f"--evidence {quoted(value)}" for value in values)
-        cited += "".join(f" --instead-of {quoted(str(piece.seq))}" for piece in row.pieces if not piece.replaces) + in_powershell(kb, *values)
+        cited += "".join(f" --instead-of {quoted(str(piece.seq))}" for piece in row.pieces if not piece.replaces)
         ways["still_true"] = [show, f"{write} '<that row>' {cited}"]
         ways["says_something_else"] = [show, f"{write} '<that row, corrected>' {cited}"]
     if row.table in ("node", "edge"):
         old = "".join(f" --instead-of {quoted(str(piece.seq))}" for piece in row.pieces)
-        ways["stands_elsewhere"] = [show, f"{write} '<that row>' --evidence '<new place>'{old}{in_powershell(kb)}"]
-    ways["no_longer_true"] = [f"uv run scripts/delete.py {key} --reason '<why>' --kb {folder}{in_powershell(row.row_key, kb)}"]
+        ways["stands_elsewhere"] = [show, f"{write} '<that row>' --evidence '<new place>'{old}"]
+    ways["no_longer_true"] = [f"uv run scripts/delete.py {key} --reason '<why>' --kb {folder}"]
     return ways
 
 
@@ -153,7 +158,7 @@ def _print_changed(facts: ChangedFacts, kb: str, limit: int) -> None:
         return
     payload = {
         "rows": [
-            {"row_key": row.row_key, "table": row.table, "changed": [_shown_piece(p) for p in row.pieces], "ways": _ways(row, kb)}
+            {"row_key": row.row_key, "table": row.table, "changed": [_shown_piece(p) for p in row.pieces], "ways": _ways(row, kb), **_shell()}
             for row in facts.rows
         ],
         "note": _SAME_PLACE,
