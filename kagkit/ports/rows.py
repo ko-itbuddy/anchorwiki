@@ -58,6 +58,10 @@ class Look(Protocol):
         """(table, key) -> the number that the row is stored under."""
         ...
 
+    def refused(self) -> list[tuple[str, str, str]]:
+        """(file, key, what is wrong) of every stored row that breaks a rule, or refers to one that does. They are read like all others."""
+        ...
+
     def format_errors(self) -> list[str]:
         """What is wrong with the form of what is stored; ["empty input"] where there is no row."""
         ...

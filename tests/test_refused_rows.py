@@ -20,7 +20,7 @@ from kagkit.adapters.store.refused import Refused, refused_in  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
 from kagkit.domain.faults import RowsRefused  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER  # noqa: E402
+from kagkit.domain.model import TABLE_ORDER, row_pk_tuple  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
 from kagkit.domain.row_uids import key_of  # noqa: E402
 from tests.living_codec import LivingCodec  # noqa: E402
@@ -88,6 +88,11 @@ class RefusedRowsTest(unittest.TestCase):
                 self.assertIn(table, {r.table for r in refused})
                 self.assertTrue(all(r.reason and "constraint" not in r.reason for r in refused), refused)
                 self.as_the_files_say()
+                with self.codec.look(self.dir) as unit, FILES.look(self.dir) as files:
+                    told, faults = unit.refused(), faults_of(files.everything(), PACK)
+                self.assertTrue(faults)
+                self.assertEqual([said for said in faults if not any(said in reason for _, _, reason in told)], [])
+                self.assertEqual({(file, key) for file, key, _ in told}, {(f"{r.table}.sql", "|".join(map(str, row_pk_tuple(r.table, r.row)))) for r in refused})
             self.put(table, whole)
         self.assertEqual(self.refused(), [])
 

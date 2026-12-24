@@ -111,6 +111,9 @@ class LivingUnit(Asked):
         there = any_refused(self._conn) or any(ask(self._conn, VIEW[table].select(pw.SQL("1")).limit(1)).fetchone() for table in TABLE_ORDER)
         return [] if there or not says_same(self._conn) else ["empty input"]  # not the same: all rows there are are hidden
 
+    def refused(self) -> list[tuple[str, str, str]]:
+        return [(f"{r.table}.sql", "|".join(map(str, row_pk_tuple(r.table, r.row))), r.reason) for r in refused_in(self._conn)]
+
     def notes(self) -> dict[str, str]:
         self._whole()
         columns = SIDE_SPECS["note"][0]

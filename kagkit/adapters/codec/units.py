@@ -118,6 +118,9 @@ class FileUnit(Asked):
         wanted = lines if keys is None else [key for key in set(keys) if key in lines]
         return {key: [dict(line) for line in lines[key]] for key in wanted}
 
+    def refused(self) -> list[tuple[str, str, str]]:
+        return []  # files alone have no rules
+
     def notes(self) -> dict[str, str]:
         self._whole()
         return dict(self._state.notes)

@@ -28,6 +28,7 @@ from kagkit.application.config_uc import idle_settings  # noqa: E402
 from kagkit.application.check_uc import CheckResult, run_checks, stored_personal  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
+from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.personal_data import looks_like  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -97,6 +98,9 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
     except (OSError, ValueError) as exc:
         idle = {}
         print(f"WARN kag.yaml could not be read: {one_line(str(exc))}")
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        for file, key, reason in unit.refused():
+            print(f"REFUSED {one_line(mask_values(f'{file} {key}: {reason}'))}")
     for path, names in idle.items():
         print(f"WARN {one_line(path)} holds settings that change nothing: {one_line(', '.join(names))}. Take them out; the models of the agents "
               "stand in agent-src/models.toml")
