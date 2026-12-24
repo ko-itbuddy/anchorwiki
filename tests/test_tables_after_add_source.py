@@ -16,15 +16,33 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application.definition_files_uc import definition_files  # noqa: E402
-from scripts import add_source, init  # noqa: E402
+from scripts import add_source, ddl, init, record  # noqa: E402
+from scripts import map as map_cli  # noqa: E402
 from test_map_kb import run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
+from test_table_access import needs_parsers  # noqa: E402
 
 SCHEMA = "CREATE TABLE orders (id INT PRIMARY KEY, state VARCHAR(20));\n"
 MIGRATION = "<?php\nSchema::create('orders', function ($table) { $table->id(); });\n"
 CODE = {"src/a.ts": "export const a = 1;\n"}
 NOT_READ = "Their tables are NOT read until the schema is named"
+ORDER_CODE = {"src/orders.ts": '''import mysql from "mysql2/promise";
+const pool = mysql.createPool({ host: "localhost" });
+export async function cancelOrder(id: number) {
+  await pool.execute("UPDATE orders SET state = 'cancelled' WHERE id = ?", [id]);
+}
+'''}
+TWO_SCHEMAS = (
+    "CREATE TABLE shop.orders (id INT PRIMARY KEY, state VARCHAR(20));\n"
+    "CREATE TABLE archive.orders (id INT PRIMARY KEY, state VARCHAR(20));\n"
+)
+CANCEL = "fn.api/src/orders.ts::cancelOrder"
+
+
+def ddl_settings(schema: str = "shop", **more: str) -> str:
+    return json.dumps({"ddl": {"schema": schema, "dialect": "mysql", **more}})
 
 
 class TestDefinitionFiles(unittest.TestCase):
@@ -134,6 +152,60 @@ class TestNote(KbCase):
         stored = (self.kb / "dumps" / "source.sql").read_text(encoding="utf-8")
         self.assertIn('"dialect":"mysql"', stored)
         self.assertEqual(stored.count("VALUES ('shop api'"), 1, stored)  # the same row, not a second one
+
+
+@needs_parsers
+class TestBinding(KbCase):
+    def read(self, *args: str) -> str:
+        return self.ok(ddl.main, "--kb", str(self.kb), *args)
+
+    def gaps(self, *args: str) -> list[dict]:
+        return json.loads(self.ok(map_cli.main, "--kb", str(self.kb), "--gaps", "--fillable", *args))["gaps"]
+
+    def rows(self):  # noqa: ANN201
+        return SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
+
+    def updated(self) -> list[str]:
+        return [e["dst"] for e in self.rows().table("edge") if e["rel"] == "updates"]
+
+    def fill(self, gap: dict, **values: str) -> None:
+        row = gap["fill"]["row"]
+        attrs = {**json.loads(row["attrs_json"]), **values}
+        self.ok(record.main, "node", "--kb", str(self.kb), "--gap", gap["id"],
+                "--json", json.dumps({**row, "attrs_json": json.dumps(attrs)}))
+
+    def one_source(self, sql: str = SCHEMA, settings: str = "") -> None:
+        self.repo("api", {"db/schema.sql": sql, **ORDER_CODE})
+        self.add("api", "--settings", settings or ddl_settings())
+        self.read()
+
+    def test_the_row_to_fill_asks_for_the_server_and_the_schema(self) -> None:
+        self.one_source()
+        row = self.gaps()[0]["fill"]["row"]
+        self.assertEqual(json.loads(row["attrs_json"]), {"client": "api", "base": "db:default", "server": "", "schema": ""})
+
+    def test_of_two_schemas_the_binding_names_one(self) -> None:
+        self.one_source(TWO_SCHEMAS)
+        self.fill(self.gaps()[0], server="api", schema="archive")
+        self.assertIn("updates=1 ", self.read())
+        self.assertEqual(self.updated(), ["table.api/archive/orders"])
+
+    def test_a_schema_that_nothing_defines_links_nothing_and_is_a_gap(self) -> None:
+        self.one_source(TWO_SCHEMAS)
+        self.fill(self.gaps()[0], server="api", schema="nowhere")
+        self.assertIn("updates=0 ", self.read())
+        self.assertEqual(self.updated(), [])
+        self.assertIn("[no-table] writes orders", self.read("--touched-by", "cancelOrder"))
+
+    def test_the_row_for_an_address_keeps_the_prefix(self) -> None:
+        self.repo("api", {"src/client.ts": "export function list() {\n  return fetch(`${API_URL}/orders`);\n}\n"})
+        self.add("api")
+        self.ok(map_cli.main, "--kb", str(self.kb))
+        gap = self.gaps("--reason", "base-unbound")[0]
+        self.assertEqual(json.loads(gap["fill"]["row"]["attrs_json"]),
+                         {"client": "api", "base": "API_URL", "server": "", "prefix": ""})
+        self.assertIn("prefixes", gap)
+        self.assertNotIn("places", gap)
 
 
 if __name__ == "__main__":

@@ -115,7 +115,8 @@ def _empty_row(rel: str, pack: Pack, attrs: Mapping[str, Any], gap_id: str) -> d
     if rel == "binding":
         client, base = source_of(gap_id), str(attrs.get("base", ""))
         node_id, label = new_id("binding", client, base), base
-        values = {"client": client, "base": base, "server": "", "prefix": ""}
+        # A connection to a database is bound to a server and a schema, an address to a server and the path before it.
+        values = {"client": client, "base": base, "server": "", "schema" if base.startswith("db:") else "prefix": ""}
     else:
         node_id, label, values = "", "", {"method": attrs.get("method", ""), "path": ""}
     row = {"id": node_id, "type": rel, "label": label, "summary": "", "attrs_json": canonical_json(values), **by}
