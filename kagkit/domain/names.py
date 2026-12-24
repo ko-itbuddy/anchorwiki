@@ -30,6 +30,10 @@ _KEY = re.compile("([A-Za-z]+)([0-9][A-Za-z0-9]*)")  # `v2`, `C3`, `utf8`, also 
 # An apostrophe inside a word opens and closes nothing.
 _QUOTED = re.compile(r"\"([^\"\n]+)\"|“([^”\n]+)”|`([^`\n]+)`|‘([^’\n]+)’|(?<!\w)'([^'\n]+)'(?![A-Za-z0-9])|「([^」\n]+)」|『([^』\n]+)』")
 _EITHER = re.compile("(?:[A-Za-z]+|[가-힣]+)/(?:[A-Za-z]+|[가-힣]+)")
+# A slash at the start of the question or behind a space, a quote or a bracket begins an address: `/api/cart` is no "api or cart".
+_STARTS_PATH = r"(?<![^\s\"'`(\[“‘「『])/"
+_SLASH_AHEAD = re.compile(_STARTS_PATH + "$")
+_ONE_PART_PATH = re.compile(_STARTS_PATH + r"([A-Za-z][A-Za-z0-9_]*)(?![A-Za-z0-9_/]|[.\-]\w)")
 _HANGUL_END = re.compile("(?<=[A-Za-z0-9])[가-힣]+$")
 _ENDINGS = frozenset(
     "이었습니다 이었다 이므로 이지만 인데 마다 하고 에서 에게 으로 까지 부터 처럼 보다 이라 이고 이며 이나 입니다 이다 라고 라는 은 는 이 가 을 를 의 에 로 와 과 도 만 다 란 인 임".split()
@@ -162,7 +166,13 @@ def _names(question: str) -> list[Name]:
             address = "/" in name or "/" in (question[start - 1 : start], question[m.end() : m.end() + 1])
             behind, before = at > m.end() and _GOES_ON.match(question, m.end()), start == m.start() and _BEGAN_BEFORE.search(question[max(0, start - 2) : start])
             cut = address and bool(behind or before)
-            found.append(_name(name, start, start + len(typed), parts, between, cut))
+            end = start + len(typed)
+            if _EITHER.fullmatch(name) and _SLASH_AHEAD.search(question[max(0, start - 2) : start]):
+                name, start = f"/{name}", start - 1
+            found.append(_name(name, start, end, parts, between, cut))
+    for m in _ONE_PART_PATH.finditer(question):  # `/cart`: one word, which no sign joins to another
+        if not any(one.start < m.end() and m.start() < one.end for one in found) and not any(a < m.end() and m.start() < b for a, b in taken):
+            found.append(_name(m.group(), m.start(), m.end(), [m[1]], []))
     return sorted(found, key=lambda name: name.start)
 
 
@@ -229,10 +239,13 @@ def _last_piece(name: str) -> str:
 def is_called(row_id: str, label: str, name: str) -> bool:
     """Whether `name` (small letters) is the whole label of a row, its id, or the last part of its id.
 
-    An address is the same one whatever its places are called: `/orders/{id}` is `/orders/{orderId}` and `/orders/{}`."""
+    An address is the same one whatever its places are called: `/orders/{id}` is `/orders/{orderId}` and `/orders/{}`.
+    A name that begins with "/" calls a route by its whole path, whatever its method, and no route that only ends so."""
     end, label = row_id.lower(), label.lower()
     if "{}" in (address := _address(name)):
         name, end, label = address, _IN_ADDRESS.sub("{}", end), _IN_ADDRESS.sub("{}", label)
+    if name.startswith("/") and end.startswith("route."):
+        return name in (label, label.partition(" ")[2])
     if label == name:
         return True
     return end.endswith(name) and end[: len(end) - len(name)][-1:] in ("", *_PARTS_AN_ID)
