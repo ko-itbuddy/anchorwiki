@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -11,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.domain.personal_data import find_personal, values_of  # noqa: E402
 
 # Invented values. No top-level domain `zz` exists, and no number with 0000 in its middle is given out.
@@ -19,6 +22,10 @@ MOBILE = "010-0000-1234"
 OTHER_MOBILE = "010-0000-5678"
 RESIDENT = "990101-1000000"
 MEMBER = "M-00001234"
+PATTERN = '\n[personal_data]\npatterns = { member_no = "M-[0-9]{8}" }\n'
+ALLOW = '\n[[personal_data.allowed]]\nsource = "docs"\ndocument = "contacts.md"\nreason = "public contact page"\n'
+
+
 def kinds(text: str, own: tuple[tuple[str, str], ...] = ()) -> list[str]:
     return [found.kind for found in find_personal(text, own)]
 
@@ -79,6 +86,74 @@ class FindPersonalTest(unittest.TestCase):
         self.assertNotEqual(values_of(MOBILE), values_of(OTHER_MOBILE))
         self.assertRegex(next(iter(values_of(MOBILE))), "^[0-9a-f]{64}$")
 
+
+class StoreTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.top = Path(tmp.name).resolve()
+        self.kb = self.top / "wiki" / "kb"
+        self.docs = self.top / "docs"
+        self.docs.mkdir()
+        self.run_script("init", "--pack", "packs/policy-docs")
+
+    def run_script(self, script: str, *args: str, code: int | None = 0) -> str:
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
+        if code is not None:
+            self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        return done.stdout + done.stderr
+
+    def write(self, name: str, text: str) -> None:
+        (self.docs / name).write_text(text, encoding="utf-8", newline="\n")
+
+    def register(self) -> None:
+        self.run_script("add_source", "docs", str(self.docs), "--kind", "doc")
+
+    def settings(self, text: str) -> None:
+        file = self.kb / "kb.toml"
+        before = file.read_text(encoding="utf-8").split("\n[personal_data]")[0].split("\n[[personal_data.allowed]]")[0]
+        file.write_text(before + text, encoding="utf-8", newline="\n")
+
+    def ingest(self, code: int = 0) -> str:
+        self.run_script("fetch")
+        return self.run_script("ingest", code=code)
+
+    def pieces(self) -> list[str]:
+        rows = SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps")).table("chunk")
+        return sorted(str(chunk["text"]) for chunk in rows)
+
+    def assert_nowhere(self, output: str, *values: str) -> None:
+        for value in values:
+            self.assertNotIn(value, output)
+            for file in self.kb.rglob("*"):
+                if file.is_file():
+                    self.assertNotIn(value.encode("utf-8"), file.read_bytes(), str(file))
+
+    def built_check(self) -> str:
+        self.run_script("build")
+        return self.run_script("check")
+
+    def test_a_setting_that_cannot_be_used_is_refused_before_anything_is_written(self) -> None:
+        self.write("leave.md", "# Leave\n\nTwenty five days a year.\n")
+        self.register()
+        self.run_script("fetch")
+        before = {f: f.read_bytes() for f in (self.kb / "dumps").rglob("*") if f.is_file()}
+        allowed = '\n[[personal_data.allowed]]\nsource = "docs"\ndocument = "contacts.md"\n'
+        for text, said_of in (
+            ('\n[personal_data]\npatterns = { broken = "M-[0-9" }\n', "pattern 'broken' does not compile"),
+            (f'\n[personal_data]\npatterns = {{ long = "{"a" * 201}" }}\n', "pattern 'long' is longer than 200 characters"),
+            ('\n[personal_data]\npatterns = { nothing = "x*" }\n', "pattern 'nothing' matches the empty string"),
+            ('\n[personal_data]\npatterns = { number = 7 }\n', "pattern 'number'"),
+            (allowed, "document 'contacts.md' has no reason"),
+            (allowed + 'reason = "  "\n', "document 'contacts.md' has no reason"),
+            ('\n[[personal_data.allowed]]\nsource = "docs"\nreason = "why"\n', "names a source and a document"),
+        ):
+            self.settings(text)
+            said = self.run_script("ingest", code=1)
+            self.assertIn("FAIL ingest", said, text)
+            self.assertIn(said_of, said, text)
+            self.assertEqual({f: f.read_bytes() for f in (self.kb / "dumps").rglob("*") if f.is_file()}, before, text)
 
 if __name__ == "__main__":
     unittest.main()

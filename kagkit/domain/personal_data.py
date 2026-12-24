@@ -10,11 +10,12 @@ from __future__ import annotations
 import hashlib
 import re
 from bisect import bisect_left
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 
 EMAIL, KR_MOBILE, KR_RESIDENT = "email", "kr_mobile", "kr_resident_number"
+LONGEST_PATTERN = 200
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _EXAMPLE_DOMAINS = ("example.com", "example.org", "example.net")
 _EXAMPLE_ENDS = ("test", "invalid", "example", "localhost")
@@ -29,6 +30,49 @@ _RESIDENT = re.compile(_BEFORE + r"(?P<year>[0-9]{2})(?P<month>[0-9]{2})(?P<day>
 class Found:
     kind: str  # email, kr_mobile, kr_resident_number, or the name of a pattern of kb.toml
     line: int
+
+
+@dataclass(frozen=True)
+class Settings:
+    """The table [personal_data] of kb.toml."""
+
+    patterns: tuple[tuple[str, str], ...] = ()  # (name, regular expression)
+    allowed: frozenset[tuple[str, str]] = frozenset()  # (source, document) that may hold personal data
+
+
+def read_settings(table: object) -> Settings:
+    """A setting that cannot be used is a ValueError that names it and quotes nothing of a pattern."""
+    if not isinstance(table, dict):
+        raise ValueError("[personal_data] is a table")
+    patterns, allowed = table.get("patterns", {}), table.get("allowed", [])
+    if not isinstance(patterns, dict):
+        raise ValueError('[personal_data] patterns takes the form { <name> = "<regular expression>" }')
+    for name, pattern in patterns.items():
+        if why := _unusable(pattern):
+            raise ValueError(f"[personal_data] pattern {name!r} {why}")
+    if not isinstance(allowed, list) or not all(isinstance(entry, dict) for entry in allowed):
+        raise ValueError("write each allowed document as a table [[personal_data.allowed]]")
+    documents = set()
+    for entry in allowed:
+        source, document, reason = entry.get("source"), entry.get("document"), entry.get("reason")
+        if not (isinstance(source, str) and source and isinstance(document, str) and document):
+            raise ValueError("each [[personal_data.allowed]] names a source and a document")
+        if not (isinstance(reason, str) and reason.strip()):
+            raise ValueError(f"[[personal_data.allowed]] for source {source!r}, document {document!r} has no reason")
+        documents.add((source, document))
+    return Settings(tuple(patterns.items()), frozenset(documents))
+
+
+def _unusable(pattern: object) -> str:
+    if not isinstance(pattern, str):
+        return "is not a text"
+    if len(pattern) > LONGEST_PATTERN:
+        return f"is longer than {LONGEST_PATTERN} characters"
+    try:
+        compiled = re.compile(pattern)
+    except (re.error, OverflowError, RecursionError):
+        return "does not compile"
+    return "matches the empty string" if compiled.match("") else ""
 
 
 def _is_address(text: str, match: re.Match[str]) -> bool:
