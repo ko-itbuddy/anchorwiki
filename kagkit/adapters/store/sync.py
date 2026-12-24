@@ -33,7 +33,7 @@ Row = dict[str, Any]
 STORED = {t: f"{t}_row" if t in REFERENCES else t for t in TABLE_ORDER}
 PARENTS_FIRST = ("source", "node", "concept", "schema_migration", "chunk", "edge", "concept_rel", "term", "node_concept", "chunk_node", "evidence", "review", "former_name")
 LINES = {model._meta.table_name: model for model in (built.TERM_RULE, built.NODE_NAME, built.NODE_ATTR, built.NODE_SOURCE, built.NODE_REVIEW, built.CONCEPT_NAME)}
-_IN = "IN (SELECT value FROM json_each(?))"
+IN = "IN (SELECT value FROM json_each(?))"
 _NAME = {"source": "name", "node": "id", "chunk": "chunk_id", "concept": "key", "item": "row_key"}
 
 
@@ -67,7 +67,7 @@ def compare(conn: sqlite3.Connection, rows: Rows, uids: Mapping[Any, int], dates
     return change
 
 
-def _js(values: Iterable[Any]) -> str:
+def js(values: Iterable[Any]) -> str:
     return json.dumps(list(values), ensure_ascii=False)
 
 
@@ -78,23 +78,23 @@ def _some(conn: sqlite3.Connection, table: str, rest: str, given: Sequence[Any] 
 
 def _by_number(conn: sqlite3.Connection, table: str, numbers: Collection[int]) -> dict[int, Row]:
     cols = TABLE_SPECS[table][0]
-    return {r[0]: dict(zip(cols, r[1:])) for r in conn.execute(f"SELECT uid, {', '.join(cols)} FROM {table} WHERE uid {_IN}", (_js(numbers),))}
+    return {r[0]: dict(zip(cols, r[1:])) for r in conn.execute(f"SELECT uid, {', '.join(cols)} FROM {table} WHERE uid {IN}", (js(numbers),))}
 
 
 def _part(conn: sqlite3.Connection, nodes: Collection[str], concepts: Collection[str], chunks: Collection[str]) -> Rows:
     """The few rows from which the search tables of these nodes, concepts and passages are made."""
     part = Rows.empty()
-    named = (_js(nodes),)
-    part.set_table("node", _some(conn, "node", f"WHERE id {_IN} ORDER BY id", named))
-    links = _some(conn, "node_concept", f"WHERE node_id {_IN} ORDER BY node_id, concept", named)
+    named = (js(nodes),)
+    part.set_table("node", _some(conn, "node", f"WHERE id {IN} ORDER BY id", named))
+    links = _some(conn, "node_concept", f"WHERE node_id {IN} ORDER BY node_id, concept", named)
     part.set_table("node_concept", links)
-    own = (_js({x["concept"] for x in links if x["concept"].startswith(OWN_WORDS)} | set(concepts)),)
-    part.set_table("term", _some(conn, "term", f"WHERE concept {_IN} ORDER BY term, concept", own))
-    part.set_table("concept", _some(conn, "concept", f"WHERE key {_IN} ORDER BY key", own))
-    keys = (_js(f"node:{n}" for n in nodes),)
-    part.set_table("evidence", _some(conn, "evidence", f"WHERE row_key {_IN} ORDER BY row_key, seq", keys))
-    part.set_table("review", _some(conn, "review", f"WHERE row_key {_IN} ORDER BY row_key, round", keys))
-    part.set_table("chunk", _some(conn, "chunk", f"WHERE chunk_id {_IN} ORDER BY chunk_id", (_js(chunks),)))
+    own = (js({x["concept"] for x in links if x["concept"].startswith(OWN_WORDS)} | set(concepts)),)
+    part.set_table("term", _some(conn, "term", f"WHERE concept {IN} ORDER BY term, concept", own))
+    part.set_table("concept", _some(conn, "concept", f"WHERE key {IN} ORDER BY key", own))
+    keys = (js(f"node:{n}" for n in nodes),)
+    part.set_table("evidence", _some(conn, "evidence", f"WHERE row_key {IN} ORDER BY row_key, seq", keys))
+    part.set_table("review", _some(conn, "review", f"WHERE row_key {IN} ORDER BY row_key, round", keys))
+    part.set_table("chunk", _some(conn, "chunk", f"WHERE chunk_id {IN} ORDER BY chunk_id", (js(chunks),)))
     return part
 
 
@@ -142,7 +142,7 @@ def _pointing_at(conn: sqlite3.Connection, change: Change) -> None:
             parents = [t for t in TABLE_ORDER if t == kind or kind == "item"]
             went = {uid for t in parents for uid in (*change.gone.get(t, ()), *renamed[t])}
             if went:
-                held = {r[0] for r in conn.execute(f"SELECT uid FROM {STORED[table]} WHERE {column} {_IN}", (_js(went),))}
+                held = {r[0] for r in conn.execute(f"SELECT uid FROM {STORED[table]} WHERE {column} {IN}", (js(went),))}
                 again = held - change.gone.setdefault(table, set()) - change.rows.setdefault(table, {}).keys()
                 change.rows[table] |= _by_number(conn, table, again)
 
@@ -155,7 +155,7 @@ def _write_rows(db: Writing, change: Change, old: Mapping[str, dict[int, Row]]) 
         for t in PARENTS_FIRST
     }
     # The times of a row go with it: those of a row that only has another name are put back.
-    times = conn.execute(f"SELECT uid, created_at, updated_at, elsewhere FROM row_time WHERE uid {_IN}", (_js(u for t in away for u in away[t] - change.gone.get(t, set())),)).fetchall()
+    times = conn.execute(f"SELECT uid, created_at, updated_at, elsewhere FROM row_time WHERE uid {IN}", (js(u for t in away for u in away[t] - change.gone.get(t, set())),)).fetchall()
     for table in reversed(PARENTS_FIRST):
         take(db, MODELS[table], away[table])
     for table in PARENTS_FIRST:
@@ -163,8 +163,8 @@ def _write_rows(db: Writing, change: Change, old: Mapping[str, dict[int, Row]]) 
         refers = REFERENCES.get(table, {})
         numbers = {}
         for col, (kind, _) in refers.items():
-            names = (_js({row[col] for row in coming.values() if row[col] is not None}),)
-            numbers[col] = {r[0]: r[1] for r in conn.execute(f"SELECT {_NAME[kind]}, uid FROM {STORED.get(kind, kind)} WHERE {_NAME[kind]} {_IN}", names)}
+            names = (js({row[col] for row in coming.values() if row[col] is not None}),)
+            numbers[col] = {r[0]: r[1] for r in conn.execute(f"SELECT {_NAME[kind]}, uid FROM {STORED.get(kind, kind)} WHERE {_NAME[kind]} {IN}", names)}
         put(db, MODELS[table], (
             (uid, *(numbers[c].get(row[c], 0) if c in refers and row[c] is not None else row[c] for c in TABLE_SPECS[table][0])) for uid, row in coming.items()))
     add(db, row_time, times)
@@ -194,7 +194,7 @@ def apply(db: Writing, pack: Pack, change: Change) -> None:
     concepts = {c["key"] for c in both["concept"]} | {t["concept"] for t in both["term"]}
     nodes = {n["id"] for n in both["node"]} | {x["node_id"] for x in both["node_concept"]}
     nodes |= {e["row_key"].removeprefix("node:") for t in ("evidence", "review") for e in both[t] if e["row_key"].startswith("node:")}
-    nodes |= {r[0] for r in conn.execute(f"SELECT node_id FROM node_concept WHERE concept {_IN}", (_js(c for c in concepts if c.startswith(OWN_WORDS)),))}
+    nodes |= {r[0] for r in conn.execute(f"SELECT node_id FROM node_concept WHERE concept {IN}", (js(c for c in concepts if c.startswith(OWN_WORDS)),))}
     words = {x["term"] for x in both["term"]} | {x["phrase"] for x in both["concept"]} | {x["label"] for x in both["node"]}
     was = _made(_part(conn, nodes, concepts, chunks), pack, concepts)
     retyped = [uid for uid, row in change.rows.get("node", {}).items() if uid in old["node"] and old["node"][uid]["type"] != row["type"]]
@@ -241,7 +241,7 @@ def _free(conn: sqlite3.Connection, table: str, column: str = "docid") -> int:
 def _rows_by_words(db: Writing, nodes: Collection[str], was: _Made, now: _Made) -> None:
     """A search table keeps no text of its own: to take a line out, it needs exactly the text that was put in."""
     conn = db.connection()
-    docs = dict(conn.execute(f"SELECT id, docid FROM node_fts_key WHERE id {_IN}", (_js(nodes),)).fetchall())
+    docs = dict(conn.execute(f"SELECT id, docid FROM node_fts_key WHERE id {IN}", (js(nodes),)).fetchall())
     changed = [n for n in sorted(nodes) if was.nodes.get(n) != now.nodes.get(n)]
     gone, new = [n for n in changed if n in was.nodes], [n for n in changed if n in now.nodes]
     forget(db, built.NODE_FTS, ((docs[n], *was.nodes[n][0]) for n in gone))
@@ -261,7 +261,7 @@ def _letters(path: str) -> list[str]:
 
 def _passages_by_words(db: Writing, chunks: Collection[str], was: _Made, now: _Made) -> None:
     conn = db.connection()
-    keys = conn.execute(f"SELECT chunk_id, docid, document FROM chunk_fts_key WHERE chunk_id {_IN}", (_js(chunks),)).fetchall()
+    keys = conn.execute(f"SELECT chunk_id, docid, document FROM chunk_fts_key WHERE chunk_id {IN}", (js(chunks),)).fetchall()
     docs, left = {r[0]: r[1] for r in keys}, {r[0]: r[2] for r in keys}  # `left`: a document that may hold no passage any more
     changed = [c for c in sorted(chunks) if was.chunks.get(c) != now.chunks.get(c)]
     gone, new = [c for c in changed if c in was.chunks], [c for c in changed if c in now.chunks]
@@ -269,7 +269,7 @@ def _passages_by_words(db: Writing, chunks: Collection[str], was: _Made, now: _M
     take(db, built.CHUNK_FTS_KEY, [docs[c] for c in gone])
     docs |= {c: doc for doc, c in enumerate((c for c in new if c not in was.chunks), _free(conn, "chunk_fts_key"))}
     paths = {now.chunks[c][1] for c in new}
-    numbers = dict(conn.execute(f"SELECT path, no FROM document WHERE path {_IN}", (_js(paths),)).fetchall())
+    numbers = dict(conn.execute(f"SELECT path, no FROM document WHERE path {IN}", (js(paths),)).fetchall())
     first = {path: no for no, path in enumerate(sorted(paths - numbers.keys()), _free(conn, "document", "no"))}
     add(db, built.DOCUMENT, ((no, path) for path, no in first.items()))
     add(db, built.DOCUMENT_LETTERS, ((letters, no) for path, no in first.items() for letters in _letters(path)))
@@ -277,7 +277,7 @@ def _passages_by_words(db: Writing, chunks: Collection[str], was: _Made, now: _M
     add(db, built.CHUNK_FTS_KEY, ((docs[c], c, numbers[now.chunks[c][1]]) for c in new))
     add(db, built.CHUNK_FTS, ((docs[c], *now.chunks[c][0]) for c in new))
     empty = conn.execute(
-        f"SELECT no, path FROM document d WHERE no {_IN} AND NOT EXISTS (SELECT 1 FROM chunk_fts_key WHERE document = d.no)", (_js({left[c] for c in gone}),)).fetchall()
+        f"SELECT no, path FROM document d WHERE no {IN} AND NOT EXISTS (SELECT 1 FROM chunk_fts_key WHERE document = d.no)", (js({left[c] for c in gone}),)).fetchall()
     take_lines(db, built.DOCUMENT_LETTERS, [(letters, no) for no, path in empty for letters in _letters(path)])
     take(db, built.DOCUMENT, [no for no, _ in empty])
 
@@ -304,7 +304,7 @@ def _names_in_passages(db: Writing, pack: Pack, part: Rows, renamed: set[str], c
 
 def _known_words(db: Writing, words: Collection[str]) -> None:
     conn = db.connection()
-    known = dict(conn.execute(f"SELECT word, no FROM known_word WHERE word {_IN}", (_js(words),)).fetchall())
+    known = dict(conn.execute(f"SELECT word, no FROM known_word WHERE word {IN}", (js(words),)).fetchall())
     pairs = {word: shared_pairs(word) if word else () for word in sorted(words)}
     held = {word for word in pairs if pairs[word] and conn.execute(
         "SELECT EXISTS (SELECT 1 FROM node WHERE label = ?1)"

@@ -1,7 +1,7 @@
 """The stored tables as Peewee sees them. Their columns come from `TABLE_SPECS`, `SIDE_SPECS` and `REFERENCES`: there is no second list.
 
-An empty database gets its tables, keys, rules and indexes from them; the triggers and views are in `tables.py`. `note` and
-`deleted_row` stand only in the files of a knowledge base: `STORED` leaves them out.
+An empty database gets its tables, keys, rules and indexes from them; the triggers and views are in `tables.py`. what the
+living database keeps of `note` and `deleted_row` is in `file_tables.py`: `STORED` leaves them out.
 """
 
 from __future__ import annotations

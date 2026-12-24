@@ -262,9 +262,10 @@ class NamingCase(PeersCase):
         rows = Rows.empty()
         rows.upsert("source", self.peer_source(visibility, peer_id))
         rows.upsert("node", a_node("rule.own"))
-        rows.upsert("node", a_node("ext.kb.shop/rule.refund", type="ext.item"))
-        rows.upsert("edge", an_edge("rule.own", "ext.kb.shop/rule.refund"))
-        for key in ("node:ext.kb.shop/rule.refund", "edge:rule.own|implements|ext.kb.shop/rule.refund"):
+        item = json.dumps({"kb": "shop", "item": "rule.refund", "item_type": "policy_rule"})
+        rows.upsert("node", a_node("ext.kb.shop/rule.refund", type="ext.item", attrs_json=item))
+        rows.upsert("edge", {**an_edge("rule.own", "ext.kb.shop/rule.refund"), "rel": "ext.refers_to"})
+        for key in ("node:ext.kb.shop/rule.refund", "edge:rule.own|ext.refers_to|ext.kb.shop/rule.refund"):
             rows.upsert("evidence", {"row_key": key, "seq": 1, "kind": "ext.kb_item", "source": "kb.shop", "locator_json": "{}", "anchor_json": "{}"})
         return rows
 

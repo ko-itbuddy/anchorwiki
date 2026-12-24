@@ -189,16 +189,21 @@ class TestEndedOverTheFiles(EndedInTheMiddle, unittest.TestCase):
         return SqlDumpCodec("sqldump-4", clock=CLOCK, first=RowsFirst(lambda: cache, PACK))
 
     def at_the_commit(self, after: bool) -> AbstractContextManager[None]:
-        real = Taken.keep
+        real = LivingDatabase.take
 
-        def keep(taken: Taken) -> None:
-            if after:
-                real(taken)
-            else:
-                taken.undo()  # as SQLite does with the transaction of a process that has ended
+        @contextmanager
+        def ended(transaction: AbstractContextManager[Any]) -> Iterator[None]:
+            with transaction:
+                yield
+                if not after:
+                    raise Ended  # takes everything back, as SQLite does with the transaction of a process that has ended
             raise Ended
 
-        return mock.patch.object(Taken, "keep", keep)
+        def take(*given: Any) -> Taken:
+            transaction, done = real(*given)
+            return ended(transaction), done
+
+        return mock.patch.object(LivingDatabase, "take", take)
 
     def bring_up(self) -> None:
         """A look of this adapter leaves the database alone: it is brought up as a command that asks it does."""
