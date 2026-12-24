@@ -76,6 +76,7 @@ from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E4
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.map_kb_uc import draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
+from kagkit.domain.earlier_answers import answered_before  # noqa: E402
 from kagkit.domain.route_map import Call, MapConfig, Route, show_path  # noqa: E402
 from kagkit.domain.told import one_line, told  # noqa: E402
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
@@ -270,7 +271,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
         print(f"FAIL map unknown reason {reason!r}; known: {', '.join(ctx.pack.gap_reasons)}", file=sys.stderr)
         return 2
     first = {e["row_key"]: e for e in rows.table("evidence") if int(e["seq"]) == 1}
-    gaps = []
+    gaps, earlier = [], answered_before(rows)
     for node in rows.table("node"):
         if node["type"] != GAP or (attrs := attrs_of(node))["state"] != OPEN or reason not in (None, attrs["reason"]):
             continue
@@ -278,7 +279,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
         where = json.loads(proof["locator_json"]) if proof else {}
         at = f"{proof['source']}:{where.get('path')}:{where.get('line')}" if proof else "?"
         closer = ctx.pack.gap_reasons.get(attrs["reason"], "tool")
-        gaps.append({"id": node["id"], "at": at, "closed_by": closer, **attrs})
+        gaps.append({"id": node["id"], "at": at, "closed_by": closer, **attrs, **({"answered_before": told_before} if (told_before := earlier(node["id"])) else {})})
     if as_json:
         print(json.dumps(gaps, ensure_ascii=False, indent=2))
         return 0
@@ -290,6 +291,8 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
             f"  [{g['reason']}] {told(one_line(g['at']))} {told(one_line(request))} (needs {g['rel']}, closed by {g['closed_by']}, waits {g['waits']})"
             + (f" candidates: {told(one_line(candidates))}" if candidates else "")
         )
+        if g.get("answered_before"):
+            print(f"    answered before: {told(one_line(', '.join(g['answered_before'])))}, which does not fit what is asked now")
         print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
     return 0
 
