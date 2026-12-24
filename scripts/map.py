@@ -367,6 +367,12 @@ def draw_into_kb(
         f" deleted={len(written.deleted)} lowered={len(written.lowered)} contradicted={len(written.contradicted)}"
         f" refused={len(written.refused)}"
     )
+    if written.schedules_left_out:
+        print(f"NOTE map {written.schedules_left_out} scheduled start(s) (@Scheduled) were left out: the pack of this KB does not know "
+              "them. To have them, add to its types.toml:\n"
+              '  [types.schedule]\n  label_ko = "예약 시각"\n  fields = { when = "text", setting = "text?" }\n  writer = "tool"\n'
+              '  [rels.runs_at]\n  label_ko = "정해진 시각에 시작"\n  src = ["function"]\n  dst = ["schedule"]\n  writer = "tool"\n'
+              '  and "schedule" to node_types of [kinds.code] in its evidence.toml; then run map.py again')
     for label, items in (("lowered", written.lowered), ("contradicted", written.contradicted)):
         for item in items:
             print(one_line(f"  {label} {item}"))

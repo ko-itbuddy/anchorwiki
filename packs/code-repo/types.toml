@@ -38,6 +38,13 @@ label_ko = "큐"
 fields = { broker = "text?", kind = "text?" }
 writer = "tool"
 
+# When the framework starts a function by the clock. `when` as the code says it, "미확인" for a time
+# that is not in the code; `setting` names the settings it is taken from.
+[types.schedule]
+label_ko = "예약 시각"
+fields = { when = "text", setting = "text?" }
+writer = "tool"
+
 [types.binding]
 label_ko = "주소 연결"
 fields = { client = "text", base = "text", server = "text", prefix = "text?", schema = "text?" }
@@ -127,6 +134,12 @@ writer = "tool"
 label_ko = "메시지 받음"
 src = ["function", "class", "module"]
 dst = ["queue"]
+writer = "tool"
+
+[rels.runs_at]
+label_ko = "정해진 시각에 시작"
+src = ["function"]
+dst = ["schedule"]
 writer = "tool"
 
 [rels.routes]
