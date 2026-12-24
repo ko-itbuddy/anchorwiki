@@ -17,6 +17,7 @@ from typing import Any
 from kagkit.adapters.file_lock import take_lock
 from kagkit.adapters.peers import identity_lines
 from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
+from kagkit.adapters.vcs.trust import in_powershell, quoted, shown
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
 from kagkit.domain.model import KBConfig
 from kagkit.domain.peers import identity_of, identity_problems
@@ -142,7 +143,14 @@ class LocalFS:
         for name in KB_FOLDERS:
             refuse_kb_link(Path(kb_dir), name)
         cfg_path = Path(kb_dir) / "kb.toml"
-        data = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+        try:
+            text = cfg_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            raise FileNotFoundError(
+                f"there is no knowledge base in {shown(kb_dir, 300)}: it holds no kb.toml. To make one there: "
+                f"uv run scripts/init.py --pack <pack> --kb {quoted(kb_dir)}{in_powershell(kb_dir)}"
+            ) from None
+        data = tomllib.loads(text)
         fallback = data.get("fallback_ok", {})
         if not isinstance(fallback, dict) or not all(isinstance(v, str) for v in fallback.values()):
             raise ValueError(f'{cfg_path}: [fallback_ok] takes lines like <source> = "<why>"')
