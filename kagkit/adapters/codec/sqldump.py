@@ -38,7 +38,7 @@ from kagkit.domain.record_date import NO_TIMES, RecordDate, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions
 from kagkit.domain.row_hash import parse_row_key
-from kagkit.domain.row_uids import COLUMN as UID, assign, key_of, one_row_each, settle_lines
+from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
 from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, lines_from_history, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_problem, noticed, notes_after
 from kagkit.domain.validator import check_referential_integrity
@@ -383,7 +383,7 @@ def _parse_files(
         if uids is not None and table in TABLE_SPECS:
             uids[table] = [numbers[id(row)] for row in tables[table]]
     if strict and uids is not None and not apart:  # two rows can have one number also where every line is in its place
-        errors += one_row_each(tables, uids)
+        errors += drop_old_places(tables, uids) + one_row_each(tables, uids)  # this order: one that goes takes no number
     return tables, errors if any(rows for table, rows in tables.items() if table not in SIDE_SPECS) else ["empty input"]
 
 

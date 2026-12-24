@@ -8,11 +8,11 @@ import unittest
 from kagkit.domain import tsid
 from kagkit.domain.model import DumpFormatError, Rows
 from kagkit.domain.row_uids import first_key
-from scripts import build, check
+from scripts import build, check, delete, restore
 from scripts._wiring import load_kb_context
 from tests import test_rows_of_two_branches as base
 
-F, G = "node:function.shop/a.py#f", "node:function.shop/a.py#g"
+F, G, H = (f"node:function.shop/a.py#{name}" for name in "fgh")
 
 
 def function(key: str, summary: str) -> dict:
@@ -131,6 +131,94 @@ class NumbersOfTwoBranches(unittest.TestCase):
         both = {"node": [function(F, "one")], "reviews": []}
         self.two_branches({**both, "evidence": [proof(F, "private-one")]}, {**both, "evidence": [proof(F, "private-two")]})
         self.refused("evidence", "the evidence [0-9A-Z]{13}")
+
+    def given(self, *reviews: dict, first: str = F) -> dict:
+        """What `write` takes: a function `first` and h, each with a proof."""
+        return {"node": [function(first, "one"), function(H, "h")], "evidence": [proof(first, "one"), proof(H, "h")], "reviews": list(reviews)}
+
+    def two_functions(self) -> None:
+        """f with a review, and h."""
+        self.write(**self.given(review(F, "of f")))
+        self.commit("f and h")
+
+    def rename_f_on_one(self) -> None:
+        self.git("checkout", "-q", "-b", "one", "main")
+        self.write(**self.given(review(G, "of f"), first=G), moved={G: [F]})
+        self.commit("renamed")
+
+    def on_two(self, *reviews: dict) -> None:
+        self.git("checkout", "-q", "-b", "two", "main")
+        self.write(**self.given(*reviews))
+        self.commit("more reviews")
+
+    def both_ways(self):
+        """The state after each way of joining; the files are put back before the next one."""
+        for into, other in (("one", "two"), ("two", "one")):
+            self.merge(into, other)
+            yield self.state()
+            self.git("reset", "-q", "--hard")
+
+    def store(self, rows: Rows) -> None:
+        ctx = load_kb_context(str(self.kb), sources="skip")
+        ctx.codec.write(str(ctx.dump_dir), rows)
+
+    def reviews(self, state) -> list[tuple[str, str]]:
+        return sorted((r["row_key"], r["reason"]) for r in state.rows.table("review"))
+
+    def test_a_review_that_a_rename_took_away_does_not_stay_at_the_old_name(self) -> None:
+        self.two_functions()
+        number = self.state().uids[("review", (F, 1))]
+        self.rename_f_on_one()
+        self.on_two(review(F, "of f"), review(H, "of h"))
+        ends = []
+        for now in self.both_ways():
+            self.assertEqual(self.reviews(now), [(G, "of f"), (H, "of h")])
+            self.assertEqual(now.uids[("review", (G, 1))], number)
+            self.assertTrue(any("older place" in e for e in now.format_errors), now.format_errors)
+            code, out = base.run(build, "--kb", str(self.kb))
+            self.assertEqual(code, 0, out)
+            self.store(now.rows)
+            after = self.state()
+            self.assertEqual((after.format_errors, after.rows.to_dict(), after.uids), ([], now.rows.to_dict(), now.uids))
+            self.assertNotIn(F, (self.kb / "dumps" / "review.sql").read_text(encoding="utf-8"))
+            ends.append((after.rows.to_dict(), after.uids))
+        self.assertEqual(ends[0], ends[1])
+
+    def test_a_new_review_at_the_old_name_is_not_dropped(self) -> None:
+        self.two_functions()
+        self.rename_f_on_one()
+        self.on_two(review(F, "of f"), {**review(F, "late"), "round": 2})
+        for now in self.both_ways():
+            self.assertEqual(self.reviews(now), [(F, "late"), (G, "of f")])
+            code, out = base.run(build, "--kb", str(self.kb))
+            self.assertEqual(code, 1, out)
+            self.assertIn(f"review row_key '{F}' does not exist", out)
+
+    def test_a_deletion_meets_new_reviews_and_restore_brings_every_one_back(self) -> None:
+        self.two_functions()
+        self.git("checkout", "-q", "-b", "one", "main")
+        self.write(**self.given(review(F, "of f"), {**review(F, "of one"), "round": 2}))
+        code, out = base.run(delete, F, "--reason", "gone", "--apply", "--kb", str(self.kb))
+        self.assertEqual(code, 0, out)
+        self.commit("f deleted")
+        self.on_two(review(F, "of f"), {**review(F, "of two"), "round": 2}, review(H, "of h"))
+        for now in self.both_ways():
+            self.assertEqual(self.reviews(now), [(H, "of h")])
+            self.store(now.rows)
+            code, out = base.run(restore, F, "--apply", "--kb", str(self.kb))
+            self.assertEqual(code, 0, out)
+            after = self.state()
+            self.assertEqual(self.reviews(after), [(F, "of f"), (F, "of one"), (F, "of two"), (H, "of h")])
+            self.assertEqual(len(set(after.uids.values())), len(after.uids))
+            code, out = base.run(build, "--kb", str(self.kb))
+            self.assertEqual(code, 0, out)
+
+    def test_a_missing_merge_line_of_a_numbered_kb_fails_the_check(self) -> None:
+        path = self.kb / "dumps" / ".gitattributes"
+        path.write_text(path.read_text(encoding="utf-8").replace("review.sql merge=union\n", ""), encoding="utf-8", newline="\n")
+        out = base.run(check, "--kb", str(self.kb))[1]
+        self.assertIn("FAIL C19_times_and_deletions dumps/.gitattributes lacks review.sql merge=union", out)
+        self.assertIn("add the line to that file", out)
 
     def test_a_renamed_function_meets_a_new_one_under_its_old_name(self) -> None:
         self.write([function(F, "the first")], [proof(F, "first")], [review(F, "of the first")])

@@ -12,7 +12,7 @@ from typing import Any, Protocol
 from kagkit.domain import tsid
 from kagkit.domain.joined_lines import each_once, say_differently
 from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, row_pk_tuple
-from kagkit.domain.row_hash import content_key, format_row_key
+from kagkit.domain.row_hash import content_key, format_row_key, parse_row_key
 
 COLUMN = "uid"
 NUMBERED = {"evidence": "seq", "review": "round"}
@@ -194,6 +194,41 @@ def settle_lines(table: str, rows: list[Row], uids: list[int]) -> tuple[list[Row
 
 def _said(table: str, row: Row) -> str:
     return content_key(table, row) if table == "evidence" else canonical_json({k: v for k, v in row.items() if k != NUMBERED[table]})
+
+
+def drop_old_places(rows: dict[str, list[Row]], uids: dict[str, list[int]]) -> list[str]:
+    """Takes out of `rows` and `uids` a review that a merge has brought back at a key its row has left. Returns what a reader is told.
+
+    A review goes along when its row is renamed, and git may keep its line at the old key as well. It is that line when no row has its
+    key and another review has its number, whose row is there. Without such a twin it stays. Nothing goes while a table is not read."""
+    numbers = uids.get("review", [])
+    seen: set[int] = set()
+    shared = {uid for uid in numbers if uid in seen or seen.add(uid)}
+    if not shared:
+        return []
+    keys: dict[str, set[tuple[str, ...]]] = {}
+
+    def has_row(row: Row) -> bool | None:
+        table, pk = parse_row_key(str(row["row_key"]))
+        if table not in rows:
+            return None
+        if table not in keys:
+            keys[table] = {tuple(str(part) for part in row_pk_tuple(table, r)) for r in rows[table]}
+        return pk in keys[table]
+
+    reviews = list(zip(rows["review"], numbers, strict=True))
+    living = {uid: row for row, uid in reviews if uid in shared and has_row(row)}
+    left, told = [], []
+    for row, uid in reviews:
+        if uid in living and has_row(row) is False:
+            told.append(
+                f"{told_as(key_of('review', row))} is the older place of {told_as(key_of('review', living[uid]))}, which has the same "
+                f"number {tsid.to_text(uid)}: it is left out, and the next command that writes takes its line away")
+        else:
+            left.append((row, uid))
+    if told:
+        rows["review"], uids["review"] = [row for row, _ in left], [uid for _, uid in left]
+    return told
 
 
 def one_row_each(rows: Mapping[str, list[Row]], uids: dict[str, list[int]]) -> list[str]:

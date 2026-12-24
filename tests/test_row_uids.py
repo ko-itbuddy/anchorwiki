@@ -10,7 +10,7 @@ from kagkit.adapters.clock import FixedClock
 from kagkit.adapters.row_ids import RowIds
 from kagkit.domain import tsid
 from kagkit.domain.model import Rows
-from kagkit.domain.row_uids import assign, first_key, key_of, one_row_each, settle_lines
+from kagkit.domain.row_uids import assign, drop_old_places, first_key, key_of, one_row_each, settle_lines
 
 NOW = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
@@ -110,6 +110,20 @@ class Merge(unittest.TestCase):
                 f"node:f has the number {tsid.to_text(first('node', node('f'), 1))} now: {tsid.to_text(shared)} belongs to node:g, which had it first; "
                 "the next command that writes stores this"])
         self.assertEqual(key_of("node", node("f")), ("node", ("f",)))
+
+    def test_a_review_at_a_key_without_a_row_goes_only_when_one_with_its_number_has_a_row(self) -> None:
+        rows = {"node": [node("g")], "review": [review(n, c, "pass") for n, c in (("f", 1), ("g", 1), ("f", 2), ("x", 1), ("y", 1))]}
+        uids = {"review": [5, 5, 6, 7, 7]}
+        told = drop_old_places(rows, uids)
+        self.assertEqual([(r["row_key"], r["round"]) for r in rows["review"]], [("node:g", 1), ("node:f", 2), ("node:x", 1), ("node:y", 1)])
+        self.assertEqual(uids["review"], [5, 6, 7, 7])
+        self.assertEqual(told, [
+            f"review 1 of node:f is the older place of review 1 of node:g, which has the same number {tsid.to_text(5)}: it is left out, "
+            "and the next command that writes takes its line away"])
+
+    def test_no_review_goes_while_the_table_of_its_row_is_not_read(self) -> None:
+        rows, uids = {"review": [review("f", 1, "pass"), review("g", 1, "pass")]}, {"review": [5, 5]}
+        self.assertEqual((drop_old_places(rows, uids), len(rows["review"])), ([], 2))
 
 
 if __name__ == "__main__":
