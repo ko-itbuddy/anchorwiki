@@ -1,0 +1,117 @@
+"""A list of who uses a table says where it may be short: at places that were left open, and at code that is not read."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import tests  # noqa: F401 - settings of its own
+from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.domain.code_files import without_reader
+from scripts import add_source, answer, build, ddl, fetch, init, map as draw, query, record, update
+from tests.test_ddl_kb import DDL, commit, git
+from tests.test_peers import run
+
+ROOT = Path(__file__).resolve().parents[1]
+ORDERS = """package shop;
+class Orders {
+  private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+  void add(Long id) { jdbc.update("INSERT INTO orders (id) VALUES (?)", id); }
+}
+"""
+CLEANUP = """package shop;
+class CleanupJob {
+  private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+  void clean(String table) {
+    jdbc.update("DELETE FROM " + table);
+  }
+}
+"""
+NIGHTLY = 'package shop\nclass Nightly(val jdbc: JdbcTemplate) { fun run() { jdbc.update("DELETE FROM orders") } }\n'
+QUESTION = "orders 테이블에 누가 써?"
+
+
+class WhatAListMayMissTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k")))
+        self.kb = self.top / "kb"
+        self.assertEqual(self.run_it(init, "--pack", str(ROOT / "packs/code-repo"))[0], 0)
+        self.add("db", {"V1__start.sql": DDL}, {"ddl": {"schema": "shop"}})
+        self.add("api", {"src/Orders.java": ORDERS}, {})
+        with (self.kb / "kb.toml").open("a", encoding="utf-8") as config:
+            config.write('\n[fallback_ok]\napi = "test"\n')
+
+    def add(self, name: str, files: dict[str, str], settings: dict) -> None:
+        (self.top / name).mkdir()
+        git(self.top / name, "init", "-b", "main")
+        commit(self.top / name, files)
+        done = self.run_it(add_source, name, str(self.top / name), "--kind", "code", "--branch", "main", "--settings", json.dumps(settings))
+        self.assertEqual(done[0], 0, done[1])
+
+    def run_it(self, command, *args: str) -> tuple[int, str]:
+        done = run(command, *args, "--kb", str(self.kb))
+        return done[0], "".join(map(str, done[1:]))
+
+    def tables(self) -> None:
+        for command in (fetch, ddl, build):
+            code, out = self.run_it(command)
+            self.assertEqual(code, 0, out)
+
+    def bind(self) -> None:
+        """Says that the connection of the code is the database of the definitions."""
+        nodes = SqlDumpCodec("sqldump-3").read_table(str(self.kb / "dumps"), "node")
+        gap = next(str(n["id"]) for n in nodes if n["type"] == "gap" and json.loads(n["attrs_json"]).get("base") == "db:default")
+        row = {"id": "bind.api/db%3Adefault", "type": "binding", "label": "db:default", "summary": "", "origin": "agent", "confidence": "heuristic",
+               "attrs_json": json.dumps({"client": "api", "base": "db:default", "server": "db"})}
+        code, out = self.run_it(record, "node", "--json", json.dumps(row), "--gap", gap)
+        self.assertEqual(code, 0, out)
+        self.tables()
+
+    def status(self) -> str:
+        return self.run_it(draw, "--status")[1]
+
+    def test_code_in_another_language_is_named_and_nothing_is_called_full(self) -> None:
+        self.assertNotIn("not read", self.status())
+        commit(self.top / "api", {"src/Nightly.kt": NIGHTLY, "src/test/NightlyTest.kt": NIGHTLY, "build.gradle.kts": "plugins {}\n"})
+        out = self.run_it(update)[1]
+        self.assertIn("files_in_other_languages=1", self.run_it(draw, "--full", "--dry-run")[1], out)
+        status = self.status()
+        self.assertIn("code files in a language that is not read: 1 (Kotlin 1): src/Nightly.kt", status)
+        line = next(x for x in status.splitlines() if x.startswith("api:"))
+        self.assertNotIn("=full", line)
+
+    def test_the_answer_says_what_it_may_miss(self) -> None:
+        commit(self.top / "api", {"src/CleanupJob.java": CLEANUP, "src/Nightly.kt": NIGHTLY})
+        self.tables()
+        self.bind()
+        for command, open_said, unread_said in (
+            (answer, "정하지 못한 곳이", "읽지 못하는 언어의 코드 파일이 1개 있습니다(Kotlin 1)"),
+            (query, "could not be decided, there may be more", "1 code file(s) in a language that is not read (Kotlin 1)"),
+        ):
+            with self.subTest(command.__name__):
+                out = self.run_it(command, QUESTION)[1]
+                self.assertRegex(out, f"{re.escape(open_said)}.*src/CleanupJob\\.java:\\d+")
+                self.assertRegex(out, f"{re.escape(unread_said)}.*src/Nightly\\.kt")
+
+    def test_nothing_is_said_when_nothing_is_open(self) -> None:
+        self.tables()
+        self.bind()
+        out = self.run_it(answer, QUESTION)[1]
+        self.assertIn("1개 중 1개", out)
+        self.assertNotIn("더 있을 수 있습니다", out)
+
+
+class CodeWithoutReaderTest(unittest.TestCase):
+    def test_which_files_count(self) -> None:
+        files = ["a/B.kt", "a/c.GO", "a/d.sql", "a/e.java", "README.md", "vendor/x.go", "src/test/T.kt", "settings.gradle.kts", "Makefile", "a.b/no"]
+        self.assertEqual(without_reader(files), {"a/B.kt": "Kotlin", "a/c.GO": "Go"})
+
+
+if __name__ == "__main__":
+    unittest.main()

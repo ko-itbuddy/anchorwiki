@@ -79,7 +79,7 @@ class JiraConnector:
         if not raw and self._get_json is _default_get_json:
             raise NotSetUp(
                 "JIRA_BASE_URL environment variable is not set; export JIRA_BASE_URL "
-                "and JIRA_TOKEN in your shell before syncing Jira tickets."
+                "and JIRA_TOKEN in a terminal window of your own before syncing Jira tickets."
             )
         return raw.rstrip("/")
 
@@ -92,7 +92,7 @@ class JiraConnector:
         if not tok and self._get_json is _default_get_json:
             raise NotSetUp(
                 "JIRA_TOKEN environment variable is not set; export JIRA_TOKEN "
-                "(and JIRA_EMAIL for Cloud Basic auth) in your shell."
+                "(and JIRA_EMAIL for Cloud Basic auth) in a terminal window of your own."
             )
         if not tok:
             return {}

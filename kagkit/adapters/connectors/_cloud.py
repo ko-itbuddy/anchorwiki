@@ -72,7 +72,11 @@ class CloudDoor:
 
     def _ask_gateway(self, site: str, path: str, headers: dict[str, str], refused: ServiceRefused) -> dict[str, Any]:
         """For a request that the site refused."""
-        number = str(self._get_json(f"{site}/_edge/tenant_info", {}).get("cloudId") or "")
+        try:
+            told = self._get_json(f"{site}/_edge/tenant_info", {})
+        except (OSError, ValueError):
+            raise refused from None
+        number = str(told.get("cloudId") or "") if isinstance(told, dict) else ""
         if not _CLOUD_ID.fullmatch(number):
             raise refused
         place = f"{GATEWAY}/ex/{self._app}/{number}"
