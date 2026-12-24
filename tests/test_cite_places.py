@@ -16,6 +16,7 @@ from kagkit.domain.model import Anchor, Locator
 from scripts import add_source, build, check, init, pack, query, record, update
 from scripts._wiring import load_kb_context, make_evidence_adapters
 from tests.test_map_kb import run as run_script
+from tests.living_codec import read_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -51,7 +52,7 @@ class CiteTickets(unittest.TestCase):
 
     def rows(self):
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir))
+        return read_rows(ctx.codec, str(ctx.dump_dir))
 
     def record(self, name: str, place: str) -> tuple[int, str]:
         row = {"id": name, "type": "requirement", "label": name, "summary": name, "attrs_json": {}, "origin": "agent", "confidence": "heuristic"}
@@ -113,7 +114,7 @@ class CiteTickets(unittest.TestCase):
 
     def test_a_law_is_taken_as_it_is_printed(self) -> None:
         ctx = load_kb_context("examples/town-library/kb", sources="skip")
-        rows, adapters = ctx.codec.read(str(ctx.dump_dir)), make_evidence_adapters(ctx.kb_dir)
+        rows, adapters = read_rows(ctx.codec, str(ctx.dump_dir)), make_evidence_adapters(ctx.kb_dir)
         for row in rows.table("chunk"):
             place = adapters["law"].format(Locator("law", json.loads(row["locator_json"])), Anchor("law", json.loads(row["anchor_json"])))
             (made,) = evidence_at([place], rows, ctx.pack, ctx.fs, str(ctx.kb_dir), adapters)
@@ -121,7 +122,7 @@ class CiteTickets(unittest.TestCase):
 
     def test_a_place_that_fits_two_versions_asks_which(self) -> None:
         ctx = load_kb_context("examples/town-library/kb", sources="skip")
-        rows, adapters, versions = ctx.codec.read(str(ctx.dump_dir)), make_evidence_adapters(ctx.kb_dir), {}
+        rows, adapters, versions = read_rows(ctx.codec, str(ctx.dump_dir)), make_evidence_adapters(ctx.kb_dir), {}
         for row in rows.table("chunk"):
             where = json.loads(row["locator_json"])
             versions.setdefault((row["source"], where["act"], where["article"]), []).append(row)

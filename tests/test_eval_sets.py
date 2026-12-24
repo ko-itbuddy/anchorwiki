@@ -17,7 +17,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
@@ -88,7 +88,7 @@ class EvalSetsTest(unittest.TestCase):
         path = self.write("a.json", [{"question": "쿵짝 타령", "expected": [CHARGE]}])
         folder, clock = str(self.kb / "dumps"), FixedClock(datetime(2026, 1, 2, tzinfo=timezone.utc))
         self.assertNotIn("run build.py", self.run_eval(path))
-        self.assertTrue(add_words(SqlDumpCodec(), folder, PACK, faults_of, {CHARGE: ["쿵짝 타령"]}).ok)
+        self.assertTrue(add_words(WikiCodec(), folder, PACK, faults_of, {CHARGE: ["쿵짝 타령"]}).ok)
         shown = self.run_eval(path)
         self.assertIn("run build.py", shown)
         self.assertIn("ok eval a.json first=0/1 first5=0/1 first20=0/1 leads=1/1", shown)  # a lead is no answer
@@ -96,7 +96,7 @@ class EvalSetsTest(unittest.TestCase):
         self.assertIn("if a review passed every unreviewed everyday word: first=1/1", shown)
         self.assertIn("without everyday words: first=0/1 first5=0/1 first20=0/1 leads=0/1", shown)
         self.assertTrue(add_review_verdict(
-            SqlDumpCodec(), clock, folder, PACK, faults_of, row_key=f"term:쿵짝 타령|say.{CHARGE}", verdict="refuted", reason="r").ok)
+            WikiCodec(), clock, folder, PACK, faults_of, row_key=f"term:쿵짝 타령|say.{CHARGE}", verdict="refuted", reason="r").ok)
         shown = self.run_eval(path)
         self.assertEqual(shown.count("first=0/1 first5=0/1 first20=0/1 leads=0/1"), 4, shown)
 
@@ -110,7 +110,7 @@ class EvalSetsTest(unittest.TestCase):
 
     def decide(self, *rows_of: tuple[str, str, str]) -> None:
         """Write decisions, each (id, title, summary), into the dumps of the copy."""
-        codec, folder = SqlDumpCodec(), str(self.kb / "dumps")
+        codec, folder = WikiCodec(), str(self.kb / "dumps")
         rows = codec.read(folder)
         for node, label, summary in rows_of:
             rows.upsert("node", {"id": node, "type": "decision", "label": label, "summary": summary,
@@ -185,7 +185,7 @@ class EvalSetsTest(unittest.TestCase):
     def test_a_changed_word_and_a_changed_program_count(self) -> None:
         fs, kb = LocalFS(ROOT), str(self.kb)
         tested = parse_set("b", {"blind": True, "questions": [{"question": "q", "expected": []}]})
-        rows = SqlDumpCodec().read(str(self.kb / "dumps"))
+        rows = WikiCodec().read(str(self.kb / "dumps"))
         first = search_version(rows, "program")
         self.assertEqual([count_blind_use(fs, kb, tested, first) for _ in range(5)], [1] * 5)
         rows.upsert("term", {"term": "새말", "concept": rows.table("concept")[0]["key"], "origin": "agent", "evidence": "", "confidence": "heuristic"})

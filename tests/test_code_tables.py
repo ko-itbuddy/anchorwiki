@@ -16,7 +16,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from scripts import add_source, answer, build, ddl, fetch, init, query  # noqa: E402
 from test_map_kb import run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
@@ -84,7 +84,7 @@ class TestTablesOfTheCode(unittest.TestCase):
         return done[1]
 
     def rows(self):
-        return SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
+        return WikiCodec().read(str(self.kb / "dumps"))
 
     def nodes(self, kind: str) -> dict[str, str]:
         return {n["id"]: n["label"] for n in self.rows().table("node") if n["type"] == kind}

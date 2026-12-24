@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.row_ids import RowIds  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.store import import_files  # noqa: E402
@@ -78,7 +78,7 @@ class ImportWholeTest(unittest.TestCase):
         self.kb, self.files = self.home / "kb", self.home / "kb" / "dumps"
         self.files.mkdir(parents=True)
         self.clock, self.ticks = Ticking(), 0
-        self.codec = SqlDumpCodec(clock=self.clock)
+        self.codec = WikiCodec(clock=self.clock)
         self.database = LivingDatabase(self.home / "cache", PACK)
         self.way = self.importer(self.database)
         self.put(source=[source("app")], node=[fn("x"), fn("y"), fn("z")], evidence=[evidence(key("x"))], review=[review(key("y"))])

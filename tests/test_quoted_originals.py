@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
@@ -185,7 +185,7 @@ class TestByTheCommands(unittest.TestCase):
     def test_marks_beside_a_row_and_words_that_were_searched(self) -> None:
         """Who decides, what replaces a decision and the words of a concept come from the KB too."""
         bad = "![p](https://a.invalid/p.png) <b>x</b>"
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         rows = codec.read(str(self.kb / "dumps"))
         for name, attrs in (
             ("decision.open", {"state": "open", "question": "q", "owner": bad, "default": bad}), (f"decision.new {bad}", {"state": "valid", "decided_on": "2026-02-05", "decided_by": "lead"}),

@@ -16,7 +16,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from tests import sourced  # noqa: E402
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.table_access.mongoose_names import collection_of  # noqa: E402
 from kagkit.domain.db_schema import TableName  # noqa: E402
 from kagkit.domain.table_access import (  # noqa: E402
@@ -489,7 +489,7 @@ class TestCollectionsInAKnowledgeBase(unittest.TestCase):
         return done[1]
 
     def rows(self):
-        return SqlDumpCodec().read(str(self.kb / "dumps"))
+        return WikiCodec().read(str(self.kb / "dumps"))
 
     def nodes(self, kind: str) -> dict[str, dict]:
         return {n["id"]: n for n in self.rows().table("node") if n["type"] == kind}

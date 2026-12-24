@@ -380,9 +380,9 @@ class TestInKb(unittest.TestCase):
         self.assertEqual(done[0], 0, done)
 
     def rows(self, table: str):
-        from kagkit.adapters.codec.sqldump import SqlDumpCodec
+        from tests.living_codec import WikiCodec
 
-        return SqlDumpCodec().read(str(self.kb / "dumps")).table(table)
+        return WikiCodec().read(str(self.kb / "dumps")).table(table)
 
     def bind(self) -> None:
         from kagkit.domain.writer_rules import attrs_of

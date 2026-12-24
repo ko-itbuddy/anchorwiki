@@ -23,7 +23,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from scripts import add_source, anc, answer, build, check, ddl, init, link, map as map_script, pack, peers, query, record, review, update, words  # noqa: E402
@@ -152,7 +152,7 @@ class TestHowManyLackWords(ElsewhereCase):
 
         shop, _, _ = _shop_kb_copy(self)
         accept_places(self, shop, ROOT / "examples" / "shop" / "code", ROOT / "examples" / "shop" / "docs")
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         rows = codec.read(str(shop / "dumps"))  # the example has words for its rows: start without them
         for table, column in (("term", "concept"), ("node_concept", "concept"), ("concept", "key")):
             rows.set_table(table, [r for r in rows.table(table) if not r[column].startswith("say.")])
@@ -247,7 +247,7 @@ class TestFromNothingToACitedAnswer(PeersCase):
             self.assertIn("app/orders.py:1-2", self.make("kb", {"bakery": ".."}))
             self.commit(repo)  # the wiki goes in with the code
             self.step("add-source", "update", dir="kb")
-            rows = SqlDumpCodec().read("kb/dumps")
+            rows = WikiCodec().read("kb/dumps")
             read = [json.loads(chunk["locator_json"])["path"] for chunk in rows.table("chunk")]
             read += [node["id"] for node in rows.table("node")]
             self.assertEqual([place for place in read if "kb/" in place], [])

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import seed_uc  # noqa: E402
@@ -216,7 +216,7 @@ class DecisionKbTest(unittest.TestCase):
     def quote(self, word: str) -> tuple[str, ...]:
         if not word:
             return ()
-        chunks = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("chunk")
+        chunks = WikiCodec().read(str(self.kb / "dumps")).table("chunk")
         chunk = next(c for c in chunks if word in c["text"] and json.loads(c["locator_json"])["section"] != "root")
         kind = {"minutes": "minutes", "chat": "note"}[chunk["source"]]
         return ("--evidence", json.dumps({"kind": kind, **{k: chunk[k] for k in ("source", "locator_json", "anchor_json")}}))
@@ -255,7 +255,7 @@ class DecisionKbTest(unittest.TestCase):
     def test_a_section_of_a_document_is_cited_by_its_name(self) -> None:
         row = json.dumps(valid(OLD, "2026-01-05"))
         self.ok(record, "node", "--json", row, "--evidence", "minutes:seven.md:Refunds")
-        rows = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
+        rows = WikiCodec().read(str(self.kb / "dumps"))
         own, = (e for e in rows.table("evidence") if e["row_key"] == f"node:{OLD}")
         chunk = next(c for c in rows.table("chunk") if "seven" in c["text"])
         self.assertEqual((own["kind"], own["locator_json"], own["anchor_json"]), ("minutes", chunk["locator_json"], chunk["anchor_json"]))
@@ -425,7 +425,7 @@ class DecisionKbTest(unittest.TestCase):
         self.replaced()
         rule = {"id": "rule.refund", "type": "policy_rule", "label": "refund rule", "summary": "", "origin": "agent",
                 "confidence": "heuristic", "attrs_json": json.dumps({"doc_id": "seven.md"})}
-        codec = SqlDumpCodec("sqldump-4")  # stored earlier without evidence: minutes cannot support a rule
+        codec = WikiCodec()  # stored earlier without evidence: minutes cannot support a rule
         rows = codec.read(str(self.kb / "dumps"))
         rows.upsert("node", rule)
         self.assertFalse(codec.write(str(self.kb / "dumps"), rows))

@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, rows_in  # noqa: E402
+from kagkit.adapters.codec.sqldump import rows_in  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
@@ -25,6 +25,7 @@ from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E40
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, Rows  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
 from kagkit.domain.stale_note import Seen, subject_of  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from tests.test_removal import AUTHOR, edge, node, proof, rows_of, verdict  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -55,8 +56,8 @@ class _KB(unittest.TestCase):
         self.clock = FixedClock(NOW)
         self.codec, self.dumps = self.new_kb("sqldump-4")
 
-    def new_kb(self, form: str) -> tuple[SqlDumpCodec, str]:
-        codec, kb = SqlDumpCodec(form, clock=self.clock), self.tmp / form
+    def new_kb(self, form: str) -> tuple[WikiCodec, str]:
+        codec, kb = WikiCodec(clock=self.clock), self.tmp / form
         init_kb(
             LocalFS(ROOT), TomlPackLoader(), codec, self.clock, kb_dir=str(kb), pack_rel="packs/code-repo",
             pack_abs=str(ROOT / "packs" / "code-repo"), codec_name=form)

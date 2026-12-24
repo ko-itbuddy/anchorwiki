@@ -12,12 +12,12 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters import log_rows
 from kagkit.adapters.log_rows import AT_ONCE, LogRows, not_seen
 from kagkit.application import log_index_uc
 from scripts import log
 from tests import test_log_ask
+from tests.test_files_opened import reading
 
 QUESTIONS = (
     ("ask", "--type", "todo", "--open"),
@@ -45,14 +45,12 @@ class TestWhatAQuestionReads(test_log_ask.AskCase):
     def test_no_question_reads_a_dump_whole_or_opens_a_day_that_the_index_saw(self) -> None:
         for question in QUESTIONS:
             self.said(*question)  # keeps the checked view
-        whole = AssertionError("a question read all dumps")
         for question in QUESTIONS:
             with (
-                self.subTest(question=question), self._days_read() as days,
-                mock.patch.object(SqlDumpCodec, "read", side_effect=whole), mock.patch.object(SqlDumpCodec, "load", side_effect=whole),
+                self.subTest(question=question), self._days_read() as days, reading(self.kb) as opened,
             ):
                 self.said(*question)
-                self.assertEqual(days, [])
+                self.assertEqual((days, dict(opened)), ([], {}))
 
     def test_only_a_changed_day_is_read_and_its_new_line_is_told(self) -> None:
         day = self.kb / "log" / "2026-12-17.md"

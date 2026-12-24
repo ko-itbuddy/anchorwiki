@@ -22,7 +22,7 @@ import test_leads  # noqa: E402
 from hosted import accept_places  # noqa: E402
 from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.query_uc import NOTHING, QueryOutcome, execute_query  # noqa: E402
@@ -72,7 +72,7 @@ class SearchFiltersTest(unittest.TestCase):
         store.rebuild(rows, WORK, "x", discard=True)
         return execute_query(
             decisions=decisions_in(store, WORK),
-            fs=LocalFS(), codec=SqlDumpCodec(), store=store, clock=SystemClock(), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
+            fs=LocalFS(), codec=WikiCodec(), store=store, clock=SystemClock(), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, question=text, plan=plan, where=where,
         )
 
@@ -151,7 +151,7 @@ class SearchFiltersTest(unittest.TestCase):
         stands = standing(rows, WORK, changed={"node:rule.a": QUOTE_CHANGED})
         for given, wanted in (({"state": "valid"}, ["rule.a", "rule.b"]), ({"in_force": True}, ["rule.b"])):
             done = execute_query(
-                fs=LocalFS(), codec=SqlDumpCodec(), store=store, clock=SystemClock(), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
+                fs=LocalFS(), codec=WikiCodec(), store=store, clock=SystemClock(), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
                 dump_dir=str(self.folder), check_store_fresh=False, question="gizmo", where=read_where(WORK, **given), decisions=stands,
             )
             self.assertEqual(sorted(n["id"] for n in done.bundle["s1"]["items"]), wanted)

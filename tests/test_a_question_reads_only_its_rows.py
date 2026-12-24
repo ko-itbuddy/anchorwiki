@@ -19,11 +19,12 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from scripts import answer, query  # noqa: E402
 from scripts._wiring import close_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
+from tests.test_files_opened import reading  # noqa: E402
 from test_fresh_read import CODE_V2, DOC_V2, GitKBCase, commit_push  # noqa: E402
 from test_view_reuse import timeless  # noqa: E402
 
@@ -65,7 +66,7 @@ class AQuestionReadsItsRows(GitKBCase):
         for src in (NEW, OTHER):
             self.ok("record", "edge", "--json", relation(src, OLD), *quote)
         self.ok("review", "add", "--row-key", f"edge:{OTHER}|replaces|{OLD}", "--verdict", "refuted", "--reason", "it says nothing of ten days")
-        codec, dumps = SqlDumpCodec("sqldump-4"), str(self.kb / "dumps")
+        codec, dumps = WikiCodec(), str(self.kb / "dumps")
         rows = codec.read(dumps)
         rows.upsert("node", dict(rows.get("node", (NEW,)), confidence="confirmed"))  # no review backs it
         codec.write(dumps, rows)
@@ -85,17 +86,9 @@ class AQuestionReadsItsRows(GitKBCase):
     def test_a_kept_view_answers_without_the_stored_files(self) -> None:
         commands = [(command, asked) for command in (query, answer) for asked in ASKED]
         wanted = [self.said(command, *asked) for command, asked in commands]
-        part = SqlDumpCodec.part
-
-        def source_part_only(codec: SqlDumpCodec, dump_dir: str, tables: tuple[str, ...]) -> object:
-            if set(tables) != {"source"}:
-                raise AssertionError(f"the stored tables {tables!r} were read")
-            return part(codec, dump_dir, tables)
-
-        refused = {name: mock.Mock(side_effect=AssertionError(f"the stored files were read: {name}")) for name in ("load", "read", "record_dates")}
-        with mock.patch.multiple(SqlDumpCodec, part=source_part_only, **refused):
+        with reading(self.kb) as opened:
             self.assertEqual([self.said(command, *asked) for command, asked in commands], wanted)
-        self.assertEqual([name for name, asked in refused.items() if asked.called], [])
+        self.assertEqual(dict(opened), {})
 
     def test_a_new_view_and_the_kept_one_say_the_same(self) -> None:
         for command in (query, answer):

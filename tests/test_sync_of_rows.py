@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.store.rows import Writing  # noqa: E402
@@ -140,7 +140,7 @@ class SyncOfRows(unittest.TestCase):
     def setUp(self) -> None:
         self.maxDiff = 2000
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.rows = SqlDumpCodec().read(str(SHOP))
+        self.rows = WikiCodec().read(str(SHOP))
         self.uids = numbers_for(self.rows, {})
 
     def build(self, name: str, dates: RowTimes) -> Path:

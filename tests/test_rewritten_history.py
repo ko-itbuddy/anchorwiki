@@ -15,7 +15,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.evidence import code_adapter  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source  # noqa: E402
@@ -113,7 +113,7 @@ class AdapterTest(unittest.TestCase):
 
 class UpdateTest(GitKBCase):
     def confidence(self) -> str:
-        rows = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
+        rows = WikiCodec().read(str(self.kb / "dumps"))
         return next(row["confidence"] for row in rows.table("node") if f"node:{row['id']}" == KEY)
 
     def push(self, text: str) -> None:

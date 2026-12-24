@@ -25,6 +25,7 @@ from kagkit.domain.model import Rows  # noqa: E402
 from scripts import add_source, answer, build, check, init, log, peers, record, update  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
+from tests.living_codec import read_rows  # noqa: E402
 
 DAY, NEXT = "2026-12-14.md", "2026-12-15.md"
 FULL = """# 2026-12-14
@@ -79,7 +80,7 @@ class LogCase(unittest.TestCase):
 
     def rows(self) -> Rows:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir))
+        return read_rows(ctx.codec, str(ctx.dump_dir))
 
     def nodes(self) -> dict[str, dict]:
         """By the id of the line, without its day."""
@@ -441,7 +442,7 @@ class TestStopping(LogCase):
         code, out = self.call(log, "index", "--kb", str(kb))
         self.assertEqual(code, 1)
         self.assertIn("private", out)
-        self.assertEqual(load_kb_context(str(kb), sources="skip").codec.read(str(kb / "dumps")).table("node"), [])
+        self.assertEqual(read_rows(load_kb_context(str(kb), sources="skip").codec, str(kb / "dumps")).table("node"), [])
 
     def test_no_log_or_another_pack(self) -> None:
         self.assertIn("no day", self.index(1))

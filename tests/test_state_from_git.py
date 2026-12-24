@@ -18,7 +18,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, git  # noqa: E402
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.vcs import state_folder  # noqa: E402
 from kagkit.adapters.vcs.git_facts import forget  # noqa: E402
 from kagkit.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
@@ -31,7 +31,7 @@ PLANTED = "planted by a stranger"
 class Case(GitKBCase):
     def setUp(self) -> None:
         super().setUp()
-        self.codec = SqlDumpCodec()
+        self.codec = WikiCodec()
         self.at = str(self.kb / "dumps")
         self.codec.write(self.at, self.rows("as reviewed"))
         self.state = self.kb / ".state"

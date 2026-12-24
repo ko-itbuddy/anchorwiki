@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
@@ -26,13 +26,13 @@ from kagkit.domain.model import normalize_row  # noqa: E402
 
 
 class TestMigrations(unittest.TestCase):
-    def _init_temp(self, tmp: Path) -> tuple[Path, Path, TomlPackLoader, SqlDumpCodec, FixedClock]:
+    def _init_temp(self, tmp: Path) -> tuple[Path, Path, TomlPackLoader, WikiCodec, FixedClock]:
         pack_dir = tmp / "pack"
         shutil.copytree(ROOT / "packs" / "policy-docs", pack_dir)
         kb_dir = tmp / "kb"
         fs = LocalFS(ROOT)
         loader = TomlPackLoader()
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         clock = FixedClock(datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc))
         init_kb(
             fs, loader, codec, clock,
@@ -63,7 +63,10 @@ class TestMigrations(unittest.TestCase):
                 '[[steps]]\nop = "rename_type"\nfrom = "obligation"\nto = "duty"\n',
                 encoding="utf-8",
             )
+            with (pack_dir / "types.toml").open("a", encoding="utf-8") as types:
+                types.write('\n[types.duty]\nlabel_ko = "책무"\nfields = { priority = "text" }\n')
             pack = loader.load(str(pack_dir))
+            codec = WikiCodec(pack=pack)
             res = apply_pending_migrations(codec, clock, str(kb_dir / "dumps"), pack)
             self.assertTrue(res.ok, res.errors)
             node = codec.read(str(kb_dir / "dumps")).get("node", ("ob.1",))

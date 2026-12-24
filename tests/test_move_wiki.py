@@ -18,6 +18,7 @@ from scripts._wiring import load_kb_context
 from scripts.move_wiki import new_place
 from tests import sourced
 from tests.test_map_kb import commit, git, run
+from tests.living_codec import read_rows
 
 PRIVATE_SERVER, PUBLIC_SERVER = Seen(status=401), Seen(status=200, kind="application/x-git-upload-pack-advertisement")
 
@@ -92,7 +93,7 @@ class Moving(unittest.TestCase):
         self.assertEqual(files(self.old), before)
         self.assertEqual(self.said(new), self.said(self.old))
         ctx = load_kb_context(str(new), sources="skip")
-        places = {str(s["name"]): (new / str(s["location"])).resolve() for s in ctx.codec.read(str(ctx.dump_dir)).table("source")}
+        places = {str(s["name"]): (new / str(s["location"])).resolve() for s in read_rows(ctx.codec, str(ctx.dump_dir)).table("source")}
         self.assertEqual(places, {"shop": self.project, "said": Path(f"{self.old}-said")})
         self.assertEqual(list_file().read_bytes(), listed)
         for told in ("your list", "peers.py add", str(self.old)):

@@ -22,7 +22,7 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
@@ -260,7 +260,7 @@ class HonestEmptyTest(unittest.TestCase):
         self.assertIn("**[weak", self.ask(answer, "주문 점심 메뉴 추천"))
 
     def test_an_undecided_row_says_so(self) -> None:
-        codec, folder = SqlDumpCodec(), str(self.kb / "dumps")
+        codec, folder = WikiCodec(), str(self.kb / "dumps")
         rows, done = apply_gateway_changes(codec.read(folder), [
             Change("upsert", "node", {
                 "id": GIFT, "type": "decision", "label": "선물 포장비 미정", "summary": "", "origin": "agent", "confidence": "heuristic",

@@ -14,6 +14,7 @@ from kagkit.domain.model import Rows
 from scripts import build, check, init, record
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
+from tests.living_codec import read_rows, write_rows
 
 ROW = "node:function.shop/a.py#pay"
 
@@ -70,7 +71,7 @@ class TwoBranches(unittest.TestCase):
 
     def phrases(self) -> list[tuple[str, str]]:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return [(c["key"], c["phrase"]) for c in ctx.codec.read(str(ctx.dump_dir)).table("concept") if c["key"] > "x"]
+        return [(c["key"], c["phrase"]) for c in read_rows(ctx.codec, str(ctx.dump_dir)).table("concept") if c["key"] > "x"]
 
     def test_what_both_wrote_alike_is_there_once(self) -> None:
         self.join({"yak_a": "a", "zebra": "zebra", "zoo_a": "a"}, {"yak_b": "b", "zebra": "zebra", "zoo_b": "b"})
@@ -97,12 +98,12 @@ class TwoBranches(unittest.TestCase):
 
     def add(self, table: str, *new: dict) -> None:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        rows = ctx.codec.read(str(ctx.dump_dir))
-        ctx.codec.write(str(ctx.dump_dir), Rows({**{t: rows.table(t) for t in rows.to_dict()}, table: [*rows.table(table), *new]}))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
+        write_rows(ctx.codec, str(ctx.dump_dir), Rows({**{t: rows.table(t) for t in rows.to_dict()}, table: [*rows.table(table), *new]}))
 
     def table(self, name: str) -> list[dict]:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir)).table(name)
+        return read_rows(ctx.codec, str(ctx.dump_dir)).table(name)
 
     def join_rows(self, table: str, one: dict, two: dict) -> None:
         for name, row in (("one", one), ("two", two)):

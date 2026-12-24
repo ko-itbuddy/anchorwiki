@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
-import tomllib
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,11 +31,12 @@ from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapCall, MapGap,
 from kagkit.domain.row_hash import confirmed_problems, latest_verdicts  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
 from scripts import add_source, check, init, promote, review, update  # noqa: E402
-from scripts._wiring import make_codec, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.test_lsp import HAS_PARSERS  # noqa: E402
 from tests.test_map_write import PACK, commit, git  # noqa: E402
 from tests.test_peers import run  # noqa: E402
 from tests.hashes import read_of, sha_of  # noqa: E402
+from tests.living_codec import WikiCodec, read_rows, whole_state  # noqa: E402
 
 FILE = "src/Card.tsx"
 CARD = """import { memo } from 'react'
@@ -93,7 +93,7 @@ class RenamedCase(unittest.TestCase):
         git(self.web, "init", "-b", "main")
         commit(self.web, {FILE: CARD})
         self.fs, self.clock = LocalFS(ROOT), FixedClock(EARLY)
-        self.codec = make_codec("sqldump-4", clock=self.clock)
+        self.codec = WikiCodec(clock=self.clock)
         init_kb(self.fs, TomlPackLoader(), self.codec, self.clock, kb_dir=str(self.kb), pack_rel="packs/code-repo",
                 pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
         self.record("source", {"name": "web", "kind": "code", "location": "../web", "main_branch": "main", "settings_json": "{}"})
@@ -121,7 +121,7 @@ class RenamedCase(unittest.TestCase):
             self.assertTrue(done.ok, done.error)
 
     def rows(self):
-        return self.codec.read(self.dumps)
+        return read_rows(self.codec, self.dumps)
 
     def grade(self, key: str) -> str | None:
         table, _, rest = key.partition(":")
@@ -129,7 +129,7 @@ class RenamedCase(unittest.TestCase):
         return row["confidence"] if row else None
 
     def times(self) -> dict[str, str]:
-        state = self.codec.load(self.dumps)
+        state = whole_state(self.codec, self.dumps)
         return {k: t["created_at"][:10] for k, t in times_of(state.rows, state.times).items()}
 
 
@@ -257,7 +257,7 @@ class TestWholeUpdate(unittest.TestCase):
         done(review, "add", "--row-key", f"node:{old}", *read_of(root / "kb", f"node:{old}"), "--verdict", "pass", "--reason", "read it")
         done(promote, f"node:{old}")
         self.assertIn(f"renamed {old} -> {new}", done(update))
-        rows = make_codec(tomllib.loads(config.read_text(encoding="utf-8"))["codec"]).read(str(root / "kb" / "dumps"))
+        rows = WikiCodec().read(str(root / "kb" / "dumps"))
         self.assertIsNone(rows.get("node", (old,)))
         self.assertEqual(rows.get("node", (new,))["confidence"], "confirmed")
         self.assertIn("C9_confirmed_reviewed 1", done(check))

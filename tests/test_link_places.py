@@ -20,6 +20,7 @@ from scripts import answer, build, check, delete, init, link, peers, restore
 from scripts._wiring import load_kb_context
 from tests.test_links import API, POLICY, LinkCase
 from tests.test_peers import run
+from tests.living_codec import read_rows, write_rows
 
 OTHER = "rule.other"
 
@@ -31,7 +32,7 @@ def words(rows: Rows) -> str:
 class PlaceCase(LinkCase):
     def rows(self, kb: Path | None = None) -> Rows:
         ctx = load_kb_context(str(kb or self.plan), sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir))
+        return read_rows(ctx.codec, str(ctx.dump_dir))
 
     def places(self, kb: Path | None = None) -> dict[str, dict]:
         return {s["name"]: json.loads(s["settings_json"]) for s in self.rows(kb).table("source") if s["kind"] == "ext.kb"}
@@ -76,7 +77,7 @@ class TestNames(PlaceCase):
         rows = self.rows()
         ctx = load_kb_context(str(self.plan), sources="skip")
         rows.upsert("source", {"name": "kb.shop", "kind": "doc", "location": "docs", "main_branch": None, "settings_json": "{}"})
-        self.assertFalse(ctx.codec.write(str(ctx.dump_dir), rows))
+        self.assertFalse(write_rows(ctx.codec, str(ctx.dump_dir), rows))
         self.assertIn("--as", self.add(POLICY, "shop", API)[1])
         self.assertEqual(self.rows().get("source", ("kb.shop",))["kind"], "doc")
 
@@ -87,7 +88,7 @@ class TestNames(PlaceCase):
         rows, ctx = self.rows(), load_kb_context(str(self.plan), sources="skip")
         row = rows.get("source", ("kb.shop",))
         rows.upsert("source", {**row, "settings_json": json.dumps({**json.loads(row["settings_json"]), "id": read_identity(other).id})})
-        self.assertFalse(ctx.codec.write(str(ctx.dump_dir), rows))
+        self.assertFalse(write_rows(ctx.codec, str(ctx.dump_dir), rows))
         self.ok(build, "--kb", str(self.plan))
 
     def test_where_two_were_mixed_up_check_fails_and_says_the_repair(self) -> None:
@@ -373,9 +374,9 @@ class TestMovedIds(PlaceCase):
         self.link()
         self.put(self.shop, self.NOW, "환불 API", "POST /refunds 가 환불을 처리한다")
         ctx = load_kb_context(str(self.shop), sources="skip")
-        rows = leave_out(ctx.codec.read(str(ctx.dump_dir)), [("node", (API,))])
+        rows = leave_out(read_rows(ctx.codec, str(ctx.dump_dir)), [("node", (API,))])
         rows.set_table("evidence", [e for e in rows.table("evidence") if e["row_key"] != f"node:{API}"])
-        self.assertFalse(ctx.codec.write(str(ctx.dump_dir), rows))
+        self.assertFalse(write_rows(ctx.codec, str(ctx.dump_dir), rows))
 
     def test_the_new_id_is_named_and_never_followed(self) -> None:
         self.moved()

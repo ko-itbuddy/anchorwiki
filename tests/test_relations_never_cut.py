@@ -12,9 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.application import answer_uc
-from kagkit.domain.model import DUMP_FORMATS
 from kagkit.domain.relation_catalogue import read_catalogue
 from kagkit.domain.table_access import MARKS, RESTORES, UNKNOWN_VALUE
 from kagkit.domain.answer_schema import grade_badge
@@ -165,7 +164,7 @@ class RelationsNeverCutTest(unittest.TestCase):
             cls.do(add_source, name, str(top / name), "--kind", "code", "--branch", "main")
         for command in (fetch, ingest, extract):
             cls.do(command)
-        codec, dumps = SqlDumpCodec(list(DUMP_FORMATS)[-1]), str(top / "kb" / "dumps")
+        codec, dumps = WikiCodec(), str(top / "kb" / "dumps")
         rows = codec.read(dumps)
         cls.ids = {str(n["label"]): str(n["id"]) for n in rows.table("node") if n["type"] == "function"}
         proof = {str(e["row_key"]): e for e in rows.table("evidence")}

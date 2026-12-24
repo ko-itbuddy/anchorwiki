@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests.asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -38,7 +38,7 @@ execute_query = command_scope()(execute_query)  # as every command runs: git is 
 def _shop_kb_copy(case: unittest.TestCase) -> tuple[Path, SqliteStore, dict]:
     """Temporary copy of the shop KB with its own build and fetch record."""
     fs = LocalFS(ROOT)
-    codec = SqlDumpCodec()
+    codec = WikiCodec()
     clock = FixedClock(datetime.now(timezone.utc))
     pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
     # The example lives in this repository: read the local checkout, no network.
@@ -102,7 +102,7 @@ class TestQueryAlignment(unittest.TestCase):
     def test_query_all_operators_and_stale_exit_codes(self) -> None:
         kb_dir, store, adapters = _shop_kb_copy(self)
         fs = LocalFS(ROOT)
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 
         plan = parse_plan(
@@ -157,7 +157,7 @@ class TestQueryAlignment(unittest.TestCase):
     def test_path_accepts_literal_node_ids_and_default_source_includes_confirmed(self) -> None:
         kb_dir, store, adapters = _shop_kb_copy(self)
         fs = LocalFS(ROOT)
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 
         # Literal node IDs directly in Path (no intermediate Seed needed for endpoints).
@@ -221,7 +221,7 @@ class TestQueryAlignment(unittest.TestCase):
 
         fs = LocalFS(ROOT)
         loader = TomlPackLoader()
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         clock = FixedClock(datetime.now(timezone.utc))
         pack_path = ROOT / "packs" / "code-repo"
         pack = loader.load(str(pack_path))

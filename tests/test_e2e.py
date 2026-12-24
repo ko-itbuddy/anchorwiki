@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests.asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
@@ -34,7 +34,7 @@ from kagkit.application.query_uc import execute_query  # noqa: E402
 class TestE2E(unittest.TestCase):
     def _run_example(self, example: str, pack_name: str, question: str, expected_substrs: list[str]) -> None:
         fs = LocalFS(ROOT)
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         pack = TomlPackLoader().load(str(ROOT / "packs" / pack_name))
         clock = FixedClock(datetime.now(timezone.utc))
         vcs_map = {

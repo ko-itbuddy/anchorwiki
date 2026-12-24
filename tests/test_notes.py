@@ -26,6 +26,7 @@ from kagkit.domain.model import Locator, Rows, Source  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, init, migrate, record, refresh  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters  # noqa: E402
 from test_source_dates import git  # noqa: E402
+from tests.living_codec import read_rows, write_rows  # noqa: E402
 
 RULE = "The fee is 3000."
 
@@ -70,7 +71,7 @@ class NoteCase(unittest.TestCase):
         git(self.kb.parent, "commit", "-qm", "c", at=at)
 
     def rows(self) -> Rows:
-        return load_kb_context(str(self.kb), sources="skip").codec.read(str(self.kb / "dumps"))
+        return read_rows(load_kb_context(str(self.kb), sources="skip").codec, str(self.kb / "dumps"))
 
     def notes(self) -> dict[str, str]:
         with load_kb_context(str(self.kb), sources="skip").codec.look(str(self.kb / "dumps")) as unit:
@@ -146,14 +147,14 @@ class RefreshNotesTest(NoteCase):
         self.ok(refresh)
         noted = self.notes()
         ctx, dumps = load_kb_context(str(self.kb), sources="skip"), str(self.kb / "dumps")
-        rows = ctx.codec.read(dumps)
+        rows = read_rows(ctx.codec, dumps)
         rows.set_table("evidence", [{**e, "seq": 4} for e in rows.table("evidence")])
-        ctx.codec.write(dumps, rows)
+        write_rows(ctx.codec, dumps, rows)
         self.ok(refresh)
         self.assertEqual(self.notes(), noted)
-        rows = ctx.codec.read(dumps)
+        rows = read_rows(ctx.codec, dumps)
         rows.set_table("evidence", [])
-        ctx.codec.write(dumps, rows)
+        write_rows(ctx.codec, dumps, rows)
         self.ok(refresh)
         self.assertEqual(self.notes(), {}, "nothing cites the text any more")
 

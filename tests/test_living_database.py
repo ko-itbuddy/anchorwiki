@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store import living  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase, NotLiving, rows_in  # noqa: E402
@@ -55,7 +55,7 @@ database.bring_up("another state", lambda: loaded(living.Path(sys.argv[3])))
 
 
 def loaded(files: Path):
-    state = SqlDumpCodec().load(str(files))
+    state = WikiCodec().load(str(files))
     return state.rows, state.fingerprint, state.uids, all_times(state.rows, state.times)
 
 
@@ -109,7 +109,7 @@ def parts_of(data: bytes, words: set[str]) -> int:
 
 def work(kind: str, name: str, home: Path) -> dict:
     """What one process does, `ROUNDS` times."""
-    codec, database = SqlDumpCodec(), LivingDatabase(home / "cache", PACK)
+    codec, database = WikiCodec(), LivingDatabase(home / "cache", PACK)
     files, done = home / "kb" / "dumps", 0
     seen: list = []
     while done < ROUNDS:
@@ -135,7 +135,7 @@ class LivingDatabaseTest(unittest.TestCase):
         self.files = self.home / "kb" / "dumps"
         shutil.copytree(ROOT / "examples" / "shop" / "kb", self.home / "kb")
         self.database = LivingDatabase(self.home / "cache", PACK)
-        self.codec = SqlDumpCodec()
+        self.codec = WikiCodec()
 
     def bring_up(self) -> str:
         return self.database.bring_up(self.codec.fingerprint(str(self.files)), lambda: loaded(self.files))

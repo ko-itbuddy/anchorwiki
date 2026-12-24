@@ -30,6 +30,7 @@ from hosted import hosted_at  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 from tests.hashes import read_of  # noqa: E402
 from tests.shell_lines import words_of  # noqa: E402
+from tests.living_codec import read_rows  # noqa: E402
 
 THIRTY = "The refund window is thirty days."
 FOURTEEN = "The refund window is fourteen days."
@@ -109,7 +110,7 @@ class WikiCase(GitKBCase):
 
     def stored(self) -> Rows:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir))
+        return read_rows(ctx.codec, str(ctx.dump_dir))
 
     def evidence_of(self, key: str) -> list[dict]:
         return [ev for ev in self.stored().table("evidence") if ev["row_key"] == key]

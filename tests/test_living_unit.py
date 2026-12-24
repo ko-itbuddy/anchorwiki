@@ -17,7 +17,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store import look as looks, opened, unit as units  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E402
@@ -27,16 +26,16 @@ from kagkit.ports.rows import FINDABLE  # noqa: E402
 from tests.living_codec import LivingCodec  # noqa: E402
 from tests.rows_contract import A, AB, B, CLOCK, D, PACK, SEED, RowsContract, node  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
-from tests.test_rows_contract import TestRowsFromFiles  # noqa: E402
+from tests.test_rows_contract import TestRowsInMemory  # noqa: E402
 
 THEN = 1_700_000_000_000_000_000  # long before a test runs, so a stamp of such a file is trusted
 
 
 class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
-    today = TestRowsFromFiles.codec
-    new_kb = TestRowsFromFiles.new_kb
-    stored = TestRowsFromFiles.stored
-    test_a_fault_of_the_form_is_told = TestRowsFromFiles.test_a_fault_of_the_form_is_told
+    today = TestRowsInMemory.today
+    new_kb = TestRowsInMemory.new_kb
+    stored = TestRowsInMemory.stored
+    test_a_fault_of_the_form_is_told = TestRowsInMemory.test_a_fault_of_the_form_is_told
 
     def codec(self) -> Any:
         return LivingCodec()
@@ -161,10 +160,6 @@ class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
 
     # A change
 
-    def over_the_files(self) -> Any:
-        """Whether a change went over the files."""
-        return mock.patch.object(SqlDumpCodec, "write", autospec=True, side_effect=SqlDumpCodec.write)
-
     def merged(self) -> None:
         """As a merge leaves it: a row is gone, and the other side brought a former name of it."""
         self.seed()
@@ -173,16 +168,6 @@ class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
             path.write_bytes(b"".join(line for line in path.read_bytes().splitlines(True) if D.encode() not in line))
         path = Path(self.dir) / "former_name.sql"
         path.write_bytes(path.read_bytes().replace(f", '{A}'".encode(), f", '{D}'".encode()))
-
-    def test_an_ordinary_change_goes_through_the_database(self) -> None:
-        self.seed()
-        with self.over_the_files() as write:
-            with self.change() as unit:
-                unit.put("node", [node(A, summary="one"), node("fn.app/new.py::run")])
-                unit.take("review", [(f"node:{B}", 1)])
-                self.assertEqual(unit.keep(), ())
-            delete_rows(self.codec(), self.dir, PACK, CLOCK, [f"node:{D}"], reason="nothing calls it", apply=True)
-        self.assertEqual(write.call_count, 0)
 
     def test_a_wiki_that_a_merge_broke_can_be_repaired(self) -> None:
         self.merged()
@@ -196,7 +181,7 @@ class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
             self.assertEqual((unit.find("former_name"), unit.get("node", (A,))["summary"]), ([], "repaired"))
             self.assertEqual((unit.everything().to_dict(), unit.uids(), unit.times()), (files.everything().to_dict(), files.uids(), files.times()))
 
-    def test_a_wiki_of_a_newer_program_is_refused_as_over_the_files(self) -> None:
+    def test_a_wiki_of_a_newer_program_is_refused_with_and_without_a_place(self) -> None:
         self.seed()
         path = Path(self.dir) / "node.sql"
         path.write_bytes(path.read_bytes().replace(b"'function'", b"'ext.newer'", 1))
@@ -237,7 +222,7 @@ class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
         self.assertEqual(self.got("node", (A,))["summary"], "them")
 
     def test_after_a_merge_that_left_another_order(self) -> None:
-        """A write puts the lines in order, as the one over the files does."""
+        """A write puts the lines in order."""
         twin = self.twin()
         for folder in (self.dir, twin):
             path = Path(folder) / "concept.sql"
@@ -277,7 +262,7 @@ class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
             self.assertEqual((unit.find("node"), unit.deletions().keys()), (files.find("node"), files.deletions().keys()))
 
 
-del RowsContract, TestRowsFromFiles  # else this file runs them once more
+del RowsContract, TestRowsInMemory  # else this file runs them once more
 
 
 if __name__ == "__main__":

@@ -35,10 +35,11 @@ from kagkit.domain.row_time import times_of  # noqa: E402
 from kagkit.domain.stale_note import Seen, subject_of  # noqa: E402
 from scripts import add_source, build, delete, extract, fetch, init, migrate, query, record, restore  # noqa: E402
 from scripts import map as map_script  # noqa: E402
-from scripts._wiring import load_kb_context, make_codec, make_records, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import load_kb_context, make_records, make_vcs_by_kind  # noqa: E402
 from tests.test_map_kb import commit, git, run  # noqa: E402
 from tests.test_removal import edge, ends, key_of, node, proof, rows_of, verdict  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
+from tests.living_codec import WikiCodec, read_rows, whole_state, write_rows  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 START = datetime(2026, 12, 2, 3, 4, 5, tzinfo=timezone.utc)
@@ -61,7 +62,7 @@ class _KB(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.kb = self.tmp / "kb"
         self.clock = Clock()
-        self.codec = make_codec("sqldump-4", clock=self.clock)
+        self.codec = WikiCodec(clock=self.clock)
         init_kb(
             LocalFS(ROOT), TomlPackLoader(), self.codec, FixedClock(START), kb_dir=str(self.kb), pack_rel="packs/code-repo",
             pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
@@ -72,20 +73,20 @@ class _KB(unittest.TestCase):
 
     def put(self, wanted: Rows, by_hand: tuple = ()) -> None:
         """Writes these rows as a tool does that read the KB before."""
-        rows = self.codec.read(self.dumps)
+        rows = read_rows(self.codec, self.dumps)
         for table in ("source", "node", "edge", "evidence", "review"):
             rows.set_table(table, wanted.table(table))
-        self.assertEqual(self.codec.write(self.dumps, rows, by_hand), ())
+        self.assertEqual(write_rows(self.codec, self.dumps, rows, by_hand), ())
 
     def draw(self, *nodes: dict[str, Any], edges: str = "", without: str = "") -> None:
-        rows = self.codec.read(self.dumps)
+        rows = read_rows(self.codec, self.dumps)
         for one in nodes:
             rows.upsert("node", one)
         for one in edges.split():
             rows.upsert("edge", edge(one))
         if without:
             rows.set_table("node", [n for n in rows.table("node") if n["id"] != without])
-        self.codec.write(self.dumps, rows)
+        write_rows(self.codec, self.dumps, rows)
 
     def done(self, out: Removal) -> Removal:
         self.assertTrue(out.ok, out.error)
@@ -101,10 +102,10 @@ class _KB(unittest.TestCase):
         return self.done(purge_rows(self.codec, self.dumps, self.clock, keys, apply=True))
 
     def nodes(self) -> str:
-        return " ".join(n["id"] for n in self.codec.read(self.dumps).table("node"))
+        return " ".join(n["id"] for n in read_rows(self.codec, self.dumps).table("node"))
 
     def edges(self) -> str:
-        return ends(self.codec.read(self.dumps))
+        return ends(read_rows(self.codec, self.dumps))
 
     def files(self) -> dict[str, bytes]:
         return {p.name: p.read_bytes() for p in sorted(Path(self.dumps).iterdir()) if p.is_file()}
@@ -114,7 +115,7 @@ class TestCommands(_KB):
     def test_a_deletion_and_a_restore_give_the_rows_and_their_times_back(self) -> None:
         self.start(edges="a>x x>m", evidence=[proof(X), proof(key_of("a>x"))])
         self.draw(node("x", "changed"))
-        before = self.codec.load(self.dumps)
+        before = whole_state(self.codec, self.dumps)
         told = times_of(before.rows, before.times)
         self.assertNotEqual(told[X]["created_at"], told[X]["updated_at"])
         done = self.delete(X)
@@ -123,7 +124,7 @@ class TestCommands(_KB):
         self.assertNotIn(b"changed", self.files()["node.sql"])
         self.draw(node("a", "another write"))
         self.assertEqual(self.restore(X).with_them, done.with_them)
-        after = self.codec.load(self.dumps)
+        after = whole_state(self.codec, self.dumps)
         now = times_of(after.rows, after.times)
         for key in (X, *done.with_them):
             self.assertEqual(now[key], told[key])
@@ -145,7 +146,7 @@ class TestCommands(_KB):
         self.start()
         self.delete(X)
         lines = self.files()["deleted_row.sql"]
-        self.codec.write(self.dumps, Rows({"source": rows_of().table("source")}))
+        write_rows(self.codec, self.dumps, Rows({"source": rows_of().table("source")}))
         self.assertEqual((self.nodes(), self.files()["deleted_row.sql"]), ("", lines))
         self.draw(node("a"), node("x"), edges="a>x")  # and none draws the row again
         self.assertEqual((self.nodes(), self.edges(), self.files()["deleted_row.sql"]), ("a", "", lines))
@@ -175,22 +176,22 @@ class TestCommands(_KB):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("the row itself stays", out)
         self.assertFalse([name for name, data in self.files().items() if b"oldwords" in data])
-        self.assertEqual((self.nodes(), self.codec.load(self.dumps).deletions.status(X)), ("a g m x z", "live"))
+        self.assertEqual((self.nodes(), whole_state(self.codec, self.dumps).deletions.status(X)), ("a g m x z", "live"))
 
     def test_a_tool_that_takes_a_restored_row_leaves_no_complaint(self) -> None:
         def lost() -> list[str]:
-            state = self.codec.load(self.dumps)
+            state = whole_state(self.codec, self.dumps)
             return state.deletions.lost(state.rows)
 
         self.start(edges="a>x")
         self.delete(key_of("a>x"))
         self.restore(key_of("a>x"))
-        rows = self.codec.read(self.dumps)
+        rows = read_rows(self.codec, self.dumps)
         rows.set_table("edge", [])
-        self.codec.write(self.dumps, rows)
+        write_rows(self.codec, self.dumps, rows)
         self.assertEqual(lost(), [])
         before = self.files()
-        self.codec.write(self.dumps, rows)
+        write_rows(self.codec, self.dumps, rows)
         self.assertEqual(self.files(), before)
         self.draw(edges="a>x")  # the code is back
         self.assertEqual((self.edges(), lost()), ("a>x", []))
@@ -250,10 +251,10 @@ class TestCommands(_KB):
     def test_the_note_of_a_cited_text_goes_with_its_last_reader(self) -> None:
         """A note has no text and is worked out anew by the next refresh, so a deletion does not keep it."""
         self.start(evidence=[proof(X), proof("node:m")])
-        rows = self.codec.read(self.dumps)
+        rows = read_rows(self.codec, self.dumps)
         cited = {subject_of(e) for e in rows.table("evidence")}
         self.assertEqual(len(cited), 1)  # both rows cite the same text
-        self.codec.write(self.dumps, rows, seen=Seen(differs=frozenset(cited)))
+        write_rows(self.codec, self.dumps, rows, seen=Seen(differs=frozenset(cited)))
         noted = self.notes()
         self.assertEqual(set(noted), cited)
         self.delete(X)
@@ -262,7 +263,7 @@ class TestCommands(_KB):
         self.assertEqual(self.notes(), {})
         self.restore(X)
         self.assertEqual(self.notes(), {})
-        self.codec.write(self.dumps, self.codec.read(self.dumps), seen=Seen(differs=frozenset(cited)))
+        write_rows(self.codec, self.dumps, read_rows(self.codec, self.dumps), seen=Seen(differs=frozenset(cited)))
         self.assertEqual(set(self.notes()), cited)
 
     def test_a_restored_row_keeps_its_first_date(self) -> None:
@@ -274,7 +275,7 @@ class TestCommands(_KB):
 
     def test_the_state_of_a_key_and_since_when(self) -> None:
         def state(key: str) -> tuple[str, str | None]:
-            return self.codec.load(self.dumps).deletions.state_of(key)
+            return whole_state(self.codec, self.dumps).deletions.state_of(key)
 
         self.start(edges="a>x a>m")
         self.assertEqual((state(X), state("node:nobody")), (("live", None), ("live", None)))
@@ -297,12 +298,12 @@ class TestCommands(_KB):
             return add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, expected_sha256=sha_of(self.dumps, key), verdict=said, reason="looked").ok
 
         def confirmed() -> list[str]:
-            return [n["id"] for n in self.codec.read(self.dumps).table("node") if n["confidence"] == "confirmed"]
+            return [n["id"] for n in read_rows(self.codec, self.dumps).table("node") if n["confidence"] == "confirmed"]
 
         self.start()
         for n in "mx":  # drawn anew: unconfirmed, so that only a review can confirm it
             self.draw({**node(n), "confidence": "heuristic"})
-            self.codec.write(self.dumps, self.with_proof(n))
+            write_rows(self.codec, self.dumps, self.with_proof(n))
             self.assertTrue(judge(f"node:{n}", "pass"))
             self.assertTrue(promote_row(self.codec, self.dumps, PACK, faults_of, f"node:{n}").ok)
         self.assertTrue({"m", "x"} <= set(confirmed()))
@@ -314,15 +315,15 @@ class TestCommands(_KB):
             self.assertTrue(judge(X, "refuted"))
         self.delete(X)
         self.restore(X)
-        self.assertEqual([r["verdict"] for r in self.codec.read(self.dumps).table("review") if r["row_key"] == X], ["refuted"] * 2)
+        self.assertEqual([r["verdict"] for r in read_rows(self.codec, self.dumps).table("review") if r["row_key"] == X], ["refuted"] * 2)
         self.assertFalse(judge(X, "pass"))  # it says what was refuted
         self.draw({**node("x"), "confidence": "heuristic", "label": "said in another way"})
-        self.codec.write(self.dumps, self.with_proof("x"))
+        write_rows(self.codec, self.dumps, self.with_proof("x"))
         self.assertTrue(judge(X, "pass"))
         self.assertTrue(promote_row(self.codec, self.dumps, PACK, faults_of, X).ok)
 
     def with_proof(self, n: str) -> Rows:
-        rows = self.codec.read(self.dumps)
+        rows = read_rows(self.codec, self.dumps)
         rows.upsert("evidence", proof(f"node:{n}"))
         return rows
 
@@ -399,7 +400,7 @@ class TestCommands(_KB):
                 self.assertIn(old, good)
                 path.write_text(good.replace(old, new), encoding="utf-8", newline="\n")
                 with self.assertRaisesRegex(ValueError, r"deleted_row\.sql:1: ") as caught:
-                    self.codec.read(self.dumps)
+                    read_rows(self.codec, self.dumps)
                 self.assertNotIn("text of", str(caught.exception))
 
 
@@ -441,14 +442,14 @@ class TestTools(_KB):
         return next(r for r in results if r.name.startswith("C19"))
 
     def test_a_deleted_row_is_not_drawn_again_and_nothing_else_changes(self) -> None:
-        before = self.codec.read(self.dumps)
+        before = read_rows(self.codec, self.dumps)
         self.assertTrue([e for e in before.table("edge") if e["rel"] == "calls"])
         self.ok(delete, self.refund, "--reason", "why", "--apply")
         after = self.files()
         self.assertNotIn("looks like", self.draw_all())
         self.assertEqual(self.files(), after)
         self.ok(restore, self.refund, "--apply")
-        now = self.codec.read(self.dumps)
+        now = read_rows(self.codec, self.dumps)
         for table in ("node", "edge", "evidence"):
             self.assertEqual(*([{k: v for k, v in r.items() if k != "confidence"} for r in rows.table(table)] for rows in (now, before)))
 
@@ -665,7 +666,7 @@ class TestMerges(_KB):
                 self.git("merge", "-q", "--no-edit", theirs, code=None)
                 stops = self.git("diff", "--name-only", "--diff-filter=U").split()
                 self.assertEqual(" ".join(sorted(stops)), tree)
-                state = None if stops else self.codec.load(self.dumps)
+                state = None if stops else whole_state(self.codec, self.dumps)
                 if stops:
                     self.git("merge", "--abort")  # first, so that a failure below leaves no half merge behind
                 self.on_a_server(mine, theirs, tree, server, state)
@@ -691,7 +692,7 @@ class TestMerges(_KB):
             data = subprocess.run(["git", "-C", str(bare), "archive", tree], capture_output=True, check=True).stdout
             with tarfile.open(fileobj=io.BytesIO(data)) as packed:
                 packed.extractall(out, filter="data")
-            there = self.codec.load(str(out / "dumps"))
+            there = whole_state(self.codec, str(out / "dumps"))
             self.assertEqual((there.rows.to_dict(), there.deletions.lines()), (state.rows.to_dict(), state.deletions.lines()))
 
     def two(self, edges: str = "") -> None:
@@ -712,11 +713,11 @@ class TestMerges(_KB):
         self.two()
         self.delete(X)
         self.branch("two")
-        rows = self.codec.read(self.dumps)
+        rows = read_rows(self.codec, self.dumps)
         rows.set_table("node", [{**n, "id": "c2"} if n["id"] == "x" else n for n in rows.table("node")])
         (self.kb / "id-migration-1.json").write_text(json.dumps(
             {"outcomes": [{"table": "node", "key": ["x"], "outcome": "mapped", "to": "node:c2"}], "held": {}}), encoding="utf-8")
-        self.codec.write(self.dumps, rows, moved={"node:c2": [X]})
+        write_rows(self.codec, self.dumps, rows, moved={"node:c2": [X]})
         for known in self.both():
             self.assertEqual((self.nodes(), known.status("node:c2")), ("a g m z", "deleted"))
             self.draw(node("m", "another write"))
@@ -743,7 +744,7 @@ class TestMerges(_KB):
         self.branch("two")
         self.delete(X)
         for known in self.both(server=self.LINES):
-            self.assertEqual((self.nodes(), known.lost(self.codec.read(self.dumps))), ("a g m z", [X]))
+            self.assertEqual((self.nodes(), known.lost(read_rows(self.codec, self.dumps))), ("a g m z", [X]))
             self.restore(X)
             self.assertEqual(self.nodes(), "a g m x z")
 
@@ -760,7 +761,7 @@ class TestMerges(_KB):
         self.assertEqual(self.nodes(), "a g m z")
         self.draw(node("a", "another write"))
         self.restore(X)
-        self.assertEqual(self.codec.read(self.dumps).get("node", ("x",))["summary"], "text of the other")
+        self.assertEqual(read_rows(self.codec, self.dumps).get("node", ("x",))["summary"], "text of the other")
 
     def test_a_restore_beside_the_deletion_of_another_row(self) -> None:  # r7
         self.start()
@@ -786,7 +787,7 @@ class TestMerges(_KB):
             self.assertFalse([n for n, data in self.files().items() if b"text of x" in data or b"text of the other" in data])
 
     def c19(self) -> str:
-        ok, said, warning = times_and_deletions(LocalFS(self.kb), self.codec, self.codec.load(self.dumps), self.dumps, None)
+        ok, said, warning = times_and_deletions(LocalFS(self.kb), self.codec, whole_state(self.codec, self.dumps), self.dumps, None)
         return "" if ok else said
 
     def test_a_deletion_against_a_tool_that_takes_the_row(self) -> None:
@@ -822,7 +823,7 @@ class TestMerges(_KB):
             self.restore(X)
             self.assertIn(f"delete.py --purge {X} --apply", self.c19())
             self.purge(X)
-            self.assertEqual((self.codec.read(self.dumps).get("node", ("x",))["summary"], self.c19()), ("clean", ""))
+            self.assertEqual((read_rows(self.codec, self.dumps).get("node", ("x",))["summary"], self.c19()), ("clean", ""))
             self.assertFalse([n for n, data in self.files().items() if b"oldwords" in data])
 
     def test_both_delete_the_row(self) -> None:  # r11
@@ -842,9 +843,9 @@ class TestMerges(_KB):
         self.branch("two")
         self.draw(edges="a>x")
         for _ in self.both():
-            self.assertEqual((self.edges(), list(self.codec.load(self.dumps).beside)), ("", [X]))
+            self.assertEqual((self.edges(), list(whole_state(self.codec, self.dumps).beside)), ("", [X]))
             self.draw(node("m", "another write"))
-            self.assertEqual((self.edges(), self.codec.load(self.dumps).beside), ("", {}))
+            self.assertEqual((self.edges(), whole_state(self.codec, self.dumps).beside), ("", {}))
             self.assertNotIn(b"INSERT", self.files()["edge.sql"])
             self.restore(X)
             self.assertEqual(self.edges(), "a>x")
@@ -858,7 +859,7 @@ class TestMerges(_KB):
         self.delete("node:a")
         self.commit()
         self.git("revert", "--no-edit", "HEAD~1")
-        self.assertEqual((self.nodes(), self.codec.load(self.dumps).deletions.status(X)), ("g m z", "deleted"))
+        self.assertEqual((self.nodes(), whole_state(self.codec, self.dumps).deletions.status(X)), ("g m z", "deleted"))
         self.restore(X)
         self.assertEqual(self.nodes(), "g m x z")
 

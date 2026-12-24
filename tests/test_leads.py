@@ -24,7 +24,7 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from asking import decisions_in  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec, plant_rows  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
@@ -150,7 +150,7 @@ class LeadsTest(unittest.TestCase):
         """(the outcome, the packet as JSON, the table)."""
         done = execute_query(
             decisions=decisions_in(store, PACK),
-            fs=LocalFS(), codec=SqlDumpCodec(), store=store, clock=SystemClock(), pack=PACK, evidence_adapters={},
+            fs=LocalFS(), codec=WikiCodec(), store=store, clock=SystemClock(), pack=PACK, evidence_adapters={},
             kb_dir=str(self.folder), dump_dir=str(self.folder), check_store_fresh=False, question=question, superseded=superseded,
             plan=QueryPlan(question=question, steps=steps) if steps else None,
         )
@@ -196,10 +196,10 @@ class LeadsTest(unittest.TestCase):
             kb, _, _ = _shop_kb_copy(self)
             accept_places(self, kb, ROOT / "examples" / "shop" / "code", ROOT / "examples" / "shop" / "docs")
             dumps = str(kb / "dumps")
-            rows = SqlDumpCodec().read(dumps)  # its words were reviewed: take the verdicts back
+            rows = WikiCodec().read(dumps)  # its words were reviewed: take the verdicts back
             rows.set_table("review", [r for r in rows.table("review") if "|say." not in r["row_key"]])
             rows.set_table("term", [{**t, "confidence": "heuristic"} if t["concept"].startswith("say.") else t for t in rows.table("term")])
-            SqlDumpCodec().write(dumps, rows if keep else bare(rows))
+            WikiCodec().write(dumps, rows if keep else bare(rows))
             packets = []
             for question in ("환불 기간이 어떻게 돼?", "돈 돌려받기", "주문 점심 메뉴 추천"):
                 out = io.StringIO()
@@ -259,9 +259,9 @@ class LeadsTest(unittest.TestCase):
     def test_an_excerpt_of_an_undecided_row_says_so(self) -> None:
         kb, _, _ = _shop_kb_copy(self)
         accept_places(self, kb, ROOT / "examples" / "shop" / "code", ROOT / "examples" / "shop" / "docs")
-        rows = SqlDumpCodec().read(str(kb / "dumps"))
+        rows = WikiCodec().read(str(kb / "dumps"))
         undecided(rows, "rule.refund_window")
-        SqlDumpCodec().write(str(kb / "dumps"), rows)
+        WikiCodec().write(str(kb / "dumps"), rows)
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
             self.assertEqual(query.main(["환불 가능 기간", "--kb", str(kb)]), 0)
@@ -282,7 +282,7 @@ class LeadsTest(unittest.TestCase):
         dumps.mkdir(parents=True)
         (dumps.parent / "kb.toml").write_text(
             'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "sqlite-cache"\n', encoding="utf-8")
-        SqlDumpCodec().write(str(dumps), rows)
+        plant_rows(str(dumps), rows)  # one word has capital letters, which no write takes
         for word, code, says in (("드론  택배", 1, "refuted"), ("drone mail", 1, "refuted"), ("다른말", 0, "new=0"), ("새 말;새말", 0, "new=1")):
             out = io.StringIO()
             with redirect_stdout(out), redirect_stderr(out):

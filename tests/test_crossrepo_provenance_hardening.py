@@ -19,7 +19,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from kagkit.adapters.cache.image_cache import DesignImageCache  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.connectors._http import filter_headers_for_url, safe_get_bytes  # noqa: E402
 from kagkit.adapters.connectors.figma import FigmaConnector  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
@@ -112,7 +112,7 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
             _git_init_commit(order, {"common.py": "def check(x):\n    return x < 10\n"}, "order init")
 
             fs = LocalFS(ROOT)
-            codec = SqlDumpCodec()
+            codec = WikiCodec()
             clock = FixedClock(datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc))
             pack_loader = TomlPackLoader()
             pack_abs = str(ROOT / "packs" / "code-repo")
@@ -250,7 +250,7 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
             shutil.copytree(ROOT / "examples" / "town-library", lib_copy)
             lib_kb = lib_copy / "kb"
             fs = LocalFS(ROOT)
-            codec = SqlDumpCodec()
+            codec = WikiCodec()
             store = SqliteStore(str(lib_kb / "kb.db"))
             pack = TomlPackLoader().load(str(ROOT / "packs" / "policy-docs"))
             ans = produce_answer(

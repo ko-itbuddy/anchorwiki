@@ -20,7 +20,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
 from kagkit.application.record_dates_uc import dates_of_all  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
@@ -53,7 +53,7 @@ class RecordDatesTest(unittest.TestCase):
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")
         self.kb = self.repo / "my kb"
-        self.codec = SqlDumpCodec()
+        self.codec = WikiCodec()
         (self.kb / "dumps").mkdir(parents=True)
         (self.kb / "dumps" / ".gitattributes").write_text(MERGE_ATTRIBUTES, encoding="utf-8", newline="\n")
         self.write([], [], "2020-01-01")  # an empty KB comes first
@@ -253,14 +253,15 @@ class StoredDatesTest(unittest.TestCase):
     def setUp(self) -> None:
         self.dumps = str(Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "dumps")
         self.clock = FixedClock(self.NOW)
-        self.codec = SqlDumpCodec("sqldump-4", clock=self.clock)
+        self.codec = WikiCodec(clock=self.clock)
         self.write(node(), node("b"))
 
     def write(self, *nodes: dict) -> None:
         rows = Rows.empty()
         rows.set_table("source", [{"name": "s", "kind": "code", "location": "../s", "main_branch": "main", "settings_json": "{}"}])
         rows.set_table("node", list(nodes))
-        rows.set_table("edge", [{"src": n["id"], "rel": "calls", "dst": n["id"], "origin": "map", "confidence": "heuristic"} for n in nodes])
+        rows.set_table("edge", [{"src": n["id"], "rel": "calls", "dst": other["id"], "origin": "agent", "confidence": "heuristic"}
+                               for n, other in zip(nodes, reversed(nodes)) if n is not other])
         rows.set_table("evidence", [proof(n["label"]) for n in nodes])
         self.codec.write(self.dumps, rows)
 
@@ -272,7 +273,7 @@ class StoredDatesTest(unittest.TestCase):
     def test_nodes_and_relations_have_their_own(self) -> None:
         self.clock.set(self.NOW + timedelta(days=1))
         self.write(node(summary="two"), node("b"))
-        edge = f"edge:{node()['id']}|calls|{node()['id']}"
+        edge = f"edge:{node()['id']}|calls|{node('b')['id']}"
         self.assertEqual(self.dates(key(), key("b"), edge, key("none"), days=1), [
             ("2026-05-02", "2026-05-01", ""), ("2026-05-01", "2026-05-01", ""), ("2026-05-01", "2026-05-01", ""), ("", "", NO_LINE),
         ])
@@ -341,7 +342,7 @@ class ShownTest(GitKBCase):
 
     def test_a_lead_has_its_dates_too(self) -> None:
         self.dated_kb()
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         rows = codec.read(str(self.kb / "dumps"))
         led_to = next(n["id"] for n in rows.table("node") if n["label"] == "apply_refund")
         said(rows, led_to, "sprocket")

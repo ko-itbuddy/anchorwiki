@@ -25,7 +25,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec import journal, old_dumps  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, parse_line  # noqa: E402
+from kagkit.adapters.codec.sqldump import parse_line  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import move_format_uc  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict  # noqa: E402
@@ -38,6 +38,7 @@ from folders import remove_tree  # noqa: E402
 from test_map_kb import run  # noqa: E402
 from test_source_dates import git  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 
 TABLES = (*(t for t in TABLE_ORDER if t != "former_name"), "row_time", "note", "deleted_row")
 SIDE = ("row_time", "note", "deleted_row")
@@ -201,7 +202,7 @@ class MoveTest(_Wiki):
         self.moved(before, out)
         self.assertIn('codec = "sqldump-4"', self.settings())
         self.assertIn("row_time.sql merge=union", (self.kb / "dumps" / ".gitattributes").read_text(encoding="utf-8"))
-        state = SqlDumpCodec("sqldump-4").load(str(self.kb / "dumps"))
+        state = WikiCodec().load(str(self.kb / "dumps"))
         self.assertEqual(set(latest_verdicts(state.rows)), valid)
         self.assertEqual(len([e for e in state.rows.table("evidence") if e["row_key"] == "node:code:shop:src/orders.py#place"]), 2)
         self.assertEqual(state.deletions.status("node:rule:old"), "deleted")
@@ -231,7 +232,7 @@ class MoveTest(_Wiki):
 
         self.assertEqual((code, err), (0, ""), out)
         self.moved(before, out, kb)
-        state = SqlDumpCodec("sqldump-4").load(str(kb / "dumps"))
+        state = WikiCodec().load(str(kb / "dumps"))
         self.assertEqual(state.times, {})
         self.assertFalse((kb / "dumps" / "row_time.sql").exists())
 
@@ -528,12 +529,12 @@ class RenamedFileTest(unittest.TestCase):
 
     def carried(self, path: str) -> list[tuple[str, str]]:
         """Row key and verdict of each review of a row of this file of the source."""
-        rows = SqlDumpCodec().read(str(self.kb / "dumps"))
+        rows = WikiCodec().read(str(self.kb / "dumps"))
         return sorted((str(r["row_key"]), str(r["verdict"])) for r in rows.table("review") if path in str(r["row_key"]))
 
     def test_the_rows_of_a_renamed_file_are_carried_along(self) -> None:
         self.ok(migrate, "--format")
-        codec, clock = SqlDumpCodec(), SystemClock()
+        codec, clock = WikiCodec(), SystemClock()
         pack = load_kb_context(str(self.kb), sources="skip").pack
         said = add_review_verdict(codec, clock, str(self.kb / "dumps"), pack, faults_of, row_key="node:fn.s/a.py::refund", expected_sha256=sha_of(str(self.kb / "dumps"), "node:fn.s/a.py::refund"), verdict="pass", reason="looked")
         self.assertTrue(said.ok, said)

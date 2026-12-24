@@ -22,7 +22,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.vcs import git_env  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
@@ -130,7 +130,7 @@ WRITTEN = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 class Repositories:
     def __init__(self, top: Path) -> None:
-        self.src, self.kb, self.codec = top / "src", top / "kb repo" / "my 위키", SqlDumpCodec(clock=FixedClock(WRITTEN))
+        self.src, self.kb, self.codec = top / "src", top / "kb repo" / "my 위키", WikiCodec(clock=FixedClock(WRITTEN))
         self.source = Source("s", "code", str(self.src), "main")
         self._sources()
         self._records()

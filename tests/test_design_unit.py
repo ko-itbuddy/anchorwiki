@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.evidence.design_adapter import (  # noqa: E402
     DesignEvidenceAdapter,
     DesignImageCache,
@@ -416,7 +416,7 @@ class TestDesignUnit(unittest.TestCase):
             ui_src = root / "ui-src"
             ui_src.mkdir()
             fs = LocalFS(ROOT)
-            codec = SqlDumpCodec()
+            codec = WikiCodec()
             pack = TomlPackLoader().load(str(ROOT / "packs" / "ui-design"))
             now = datetime(2026, 6, 1, 0, 0, tzinfo=timezone.utc)
             clock = FixedClock(now)
@@ -585,7 +585,7 @@ class TestDesignUnit(unittest.TestCase):
             self.assertIn("figma:ShopUI/12:34", q.stdout)
 
             # Verify parent->child contains edge and extracted keyword schema exist in dump
-            rows = SqlDumpCodec("sqldump-4").read(str(kb / "dumps"))
+            rows = WikiCodec().read(str(kb / "dumps"))
             self.assertTrue(
                 any(
                     e["src"] == "screen.checkout-screen" and e["rel"] == "contains" and e["dst"] == "component.refund-modal"

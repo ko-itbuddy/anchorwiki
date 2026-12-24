@@ -27,6 +27,7 @@ from kagkit.domain.model import Rows  # noqa: E402
 from scripts import init, log, peers  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.test_peers import run  # noqa: E402
+from tests.living_codec import read_rows  # noqa: E402
 
 DAY = "2026-12-14"
 
@@ -68,7 +69,7 @@ class WriteCase(unittest.TestCase):
 
     def rows(self) -> Rows:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir))
+        return read_rows(ctx.codec, str(ctx.dump_dir))
 
     def grades(self) -> dict[str, str]:
         return {n["id"].rpartition(".")[2]: n["confidence"] for n in self.rows().table("node") if n["id"].startswith("log.")}
@@ -460,7 +461,7 @@ class TestShare(WriteCase):
         for private in ("SHOP-1", "1a2b3c4", "a1", "by:", "비밀"):
             self.assertNotIn(private, said)
         ctx = load_kb_context(str(self.team), sources="skip")
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         found = [n for n in rows.table("node") if n["type"] == "lesson"]
         self.assertEqual([(n["confidence"], n["label"]) for n in found], [("heuristic", "더한다")])
         self.assertTrue([e for e in rows.table("evidence") if e["row_key"] == f"node:{found[0]['id']}"])

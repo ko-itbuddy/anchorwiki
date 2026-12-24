@@ -16,7 +16,8 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec, pack_that_takes, plant_rows, read_rows, write_rows
+from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.own_source import _whole
 from kagkit.adapters.peers import list_file, read_identity, read_list
@@ -272,12 +273,13 @@ class NamingCase(PeersCase):
     def write(self, kb: Path, rows: Rows) -> tuple[Rows, str]:
         """What arrived of `rows` besides what `init` wrote, and what was refused."""
         ctx = load_kb_context(str(kb), sources="skip")
-        stored = ctx.codec.read(str(ctx.dump_dir))
+        stored = read_rows(ctx.codec, str(ctx.dump_dir))
         for table in TABLE_ORDER:
             for row in rows.table(table):
                 stored.upsert(table, row)
-        refused = ctx.codec.write(str(ctx.dump_dir), stored)
-        return ctx.codec.read(str(ctx.dump_dir)), "\n".join(r.format() for r in refused)
+        codec = ctx.codec.checked_by(RowsFirst(lambda: None, pack_that_takes(stored, ctx.pack)))  # what is refused is refused for what it names
+        refused = write_rows(codec, str(ctx.dump_dir), stored)
+        return read_rows(ctx.codec, str(ctx.dump_dir)), "\n".join(r.format() for r in refused)
 
 
 class TestNamingAnotherKB(NamingCase):
@@ -342,7 +344,7 @@ class TestNamingAnotherKB(NamingCase):
         self.assertEqual(self.write(kb, linked)[1], "")
         self.assertIn("ext.kb.shop/refund", self.ok(query, "refund", "--include-stale", "--kb", str(kb)))
         private = load_kb_context(str(kb), sources="skip")
-        rows = private.codec.read(str(private.dump_dir))
+        rows = read_rows(private.codec, str(private.dump_dir))
         self.assertEqual(len(private.peers.readable(rows).table("node")), 2)
         self.ok(peers, "name", "--visibility", "public", "--kb", str(kb))
         public = load_kb_context(str(kb), sources="skip")
@@ -570,10 +572,10 @@ class TestTellingOfAPrivateKB(NamingCase):
             with self.subTest(more=more):
                 home, evidence = self.given(**more)
                 ctx = load_kb_context(str(home), sources="skip")
-                rows = ctx.codec.read(str(ctx.dump_dir))
+                rows = read_rows(ctx.codec, str(ctx.dump_dir))
                 rows.upsert("concept", {"key": "k", "phrase": "one", "confidence": "heuristic"})
                 rows.upsert("evidence", {**evidence, "row_key": "concept:k", "seq": 1})
-                SqlDumpCodec("sqldump-4").write(str(ctx.dump_dir), rows)
+                WikiCodec().write(str(ctx.dump_dir), rows)
                 line = next(line for line in run(check, "--kb", str(home))[1].splitlines() if "C18_other_kbs" in line)
                 self.assertIn("evidence:concept:k|1 tells", line)
                 told = f"as in app/refunds.py at {PRIVATE_COMMIT[:8]}"
@@ -586,9 +588,9 @@ class TestTellingOfAPrivateKB(NamingCase):
         rows = Rows.empty()
         rows.upsert("evidence", {**evidence, "row_key": "node:order", "seq": 2, "source": "store-api"})
         ctx = load_kb_context(str(self.shop), sources="skip")
-        stored = ctx.codec.read(str(ctx.dump_dir))
+        stored = read_rows(ctx.codec, str(ctx.dump_dir))
         stored.upsert("evidence", rows.table("evidence")[0])
-        ctx.codec.write(str(ctx.dump_dir), stored)
+        write_rows(ctx.codec, str(ctx.dump_dir), stored)
         self.before = {p: p.read_bytes() for p in self.shop.rglob("*") if p.is_file()}
         other = self.new_kb("other")
         self.assertIn("lib/quartz.py", self.write(other, self.one(summary=f"lib/quartz.py@{head[:9]}"))[1])
@@ -626,7 +628,7 @@ class TestTellingOfAPrivateKB(NamingCase):
         home = self.new_kb("home", "--visibility", "public")
         rows = Rows.empty()
         rows.upsert("node", a_node("fn.store-api/x::plain", label="approve_refund_now", origin="extract"))
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         merged = codec.read(str(home / "dumps"))
         merged.upsert("node", rows.table("node")[0])
         self.assertFalse(codec.write(str(home / "dumps"), merged))  # no guard there
@@ -759,7 +761,7 @@ class TestOlderKB(NamingCase):
         self.assertEqual((refused, len(kept.table("evidence"))), ("", 1))
         self.ok(ingest, "--kb", str(kb))
         ctx = load_kb_context(str(kb), sources="skip")
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         self.assertTrue(rows.table("chunk"))
         left = ctx.peers.readable(rows)
         for table in TABLE_ORDER:
@@ -796,11 +798,11 @@ class TestCheck(NamingCase):
         return line.startswith("ok"), line
 
     def stored(self, kb: Path) -> Rows:
-        return load_kb_context(str(kb), sources="skip").codec.read(str(kb / "dumps"))
+        return read_rows(load_kb_context(str(kb), sources="skip").codec, str(kb / "dumps"))
 
     def replace_rows(self, rows: Rows) -> None:
         """As an editor or a merge does it: no guard."""
-        SqlDumpCodec(load_kb_context(str(self.home), sources="skip").cfg.codec).write(str(self.home / "dumps"), rows)
+        plant_rows(str(self.home / "dumps"), rows)
 
     def listed_shop(self, visibility: str = "private") -> str:
         shop = self.new_kb("shop", "--name", "shop", "--visibility", visibility)
@@ -934,7 +936,7 @@ class TestCheck(NamingCase):
 
     def test_a_private_name_in_the_history_fails(self) -> None:
         shop_id = self.listed_shop()
-        clean = SqlDumpCodec("sqldump-4").read(str(self.home / "dumps"))
+        clean = WikiCodec().read(str(self.home / "dumps"))
         self.replace_rows(self.link("private", shop_id))
         bad = self.save()
         self.replace_rows(clean)
@@ -958,7 +960,7 @@ class TestCheck(NamingCase):
         self.assertIn("git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", line)
 
     def test_a_name_that_only_a_merge_brought_is_found(self) -> None:
-        clean = SqlDumpCodec("sqldump-4").read(str(self.home / "dumps"))
+        clean = WikiCodec().read(str(self.home / "dumps"))
         self.git("checkout", "-q", "-b", "other")
         self.save()
         self.git("checkout", "-q", "main")
@@ -972,7 +974,7 @@ class TestCheck(NamingCase):
         self.assertIn("names the knowledge base shop", self.c18()[1])
 
     def test_a_public_kb_that_was_linked_once_and_common_words_pass(self) -> None:
-        clean = SqlDumpCodec("sqldump-4").read(str(self.home / "dumps"))
+        clean = WikiCodec().read(str(self.home / "dumps"))
         self.replace_rows(self.link("public"))
         self.save()
         rows = self.rule("rule.mine", "see ext.kb.<name>/ and kb.toml of app")

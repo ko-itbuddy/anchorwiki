@@ -15,6 +15,7 @@ from kagkit.domain.model import Source
 from scripts import add_source, answer, build, ingest, init
 from scripts._wiring import load_kb_context
 from tests.test_peers import ROOT, run
+from tests.living_codec import read_rows, write_rows
 
 ARTICLES = {1: ("sprocket", "week", "day"), 2: ("flange", "month", "week"), 3: ("gasket", "year", ""), 4: ("washer", "decade", "")}
 OF_A_ROW = ("`heuristic` 으로 취급", "대체된 구판 근거")
@@ -53,7 +54,7 @@ class Depot(unittest.TestCase):
     @classmethod
     def write_rows(cls, kb: Path, rules: Path) -> None:
         codec, adapter = load_kb_context(str(kb), sources="skip").codec, LawEvidenceAdapter()
-        rows = codec.read(str(kb / "dumps"))
+        rows = read_rows(codec, str(kb / "dumps"))
         source = Source(name="rules", kind="law", location=str(rules))
         for n, (name, _, _) in ARTICLES.items():
             loc = adapter.parse(f"Depot rules 제{n}조 (effective_from 2020-01-01, v=v1)")
@@ -61,7 +62,7 @@ class Depot(unittest.TestCase):
             rows.upsert("node", {"id": f"art.{name}", "type": "article", "label": name, "summary": f"{name} counting", "attrs_json": json.dumps({"number": str(n)}),
                                  "origin": "agent", "confidence": "confirmed" if name in cls.backed_by_none else "heuristic"})
             rows.upsert("evidence", {"row_key": f"node:art.{name}", "seq": 1, "kind": "law", "source": "rules", "locator_json": loc.to_json(), "anchor_json": anchor.to_json()})
-        assert codec.write(str(kb / "dumps"), rows) == ()
+        assert write_rows(codec, str(kb / "dumps"), rows) == ()
 
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -143,7 +144,7 @@ class TestRelationsOfTheNameAsked(Depot):
     def write_rows(cls, kb: Path, rules: Path) -> None:
         super().write_rows(kb, rules)
         codec, adapter = load_kb_context(str(kb), sources="skip").codec, LawEvidenceAdapter()
-        rows = codec.read(str(kb / "dumps"))
+        rows = read_rows(codec, str(kb / "dumps"))
         loc = adapter.parse("Depot rules 제3조 (effective_from 2020-01-01, v=v1)")
         proof = {"kind": "law", "source": "rules", "locator_json": loc.to_json(), "anchor_json": adapter.anchor(Source(name="rules", kind="law", location=str(rules)), loc).to_json()}
         rows.upsert("node", {"id": "reg.depot", "type": "regulation", "label": "depot", "summary": "depot", "attrs_json": json.dumps({"effective_from": "2020-01-01"}),
@@ -155,7 +156,7 @@ class TestRelationsOfTheNameAsked(Depot):
             rows.upsert("evidence", {**proof, "row_key": f"node:{part}", "seq": 1})
             rows.upsert("edge", {"src": "reg.depot", "rel": "contains", "dst": part, "origin": "agent", "confidence": "confirmed"})
             rows.upsert("evidence", {**proof, "row_key": f"edge:reg.depot|contains|{part}", "seq": 1})
-        assert codec.write(str(kb / "dumps"), rows) == ()
+        assert write_rows(codec, str(kb / "dumps"), rows) == ()
 
     def test_a_relation_on_a_line_has_its_warning_and_the_numbers_agree(self) -> None:
         packet, whole = self.packet("reg.depot"), self.about_rows(self.packet("reg.depot", "--all-warnings"))

@@ -32,7 +32,7 @@ from folders import keep_dumps_in_git, remove_tree  # noqa: E402
 from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -781,7 +781,7 @@ class TestOtherPlaces(Case):
         self.ok("ingest")
         self.list.unlink()
         shutil.copytree(ROOT / "packs" / "code-repo", own / "pack")
-        SqlDumpCodec().write(str(self.kb / "dumps"), Rows.empty())
+        WikiCodec().write(str(self.kb / "dumps"), Rows.empty())
         self._write_kb_toml(own / "pack")
         self.assertEqual(self.cli("query", "words").returncode, 4)
 
@@ -842,7 +842,7 @@ class TestValues(Case):
         self.started("show", f"{planted}:code/app.py", folder=self.user)  # <commit>:<path>, as the program asked git once
         self.assertTrue(written.is_file(), "plain git does not write it either")
         written.unlink()
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         rows = codec.read(str(self.kb / "dumps"))
         for row in rows.table("evidence"):
             anchor = json.loads(row["anchor_json"])
@@ -951,7 +951,7 @@ class TestValues(Case):
 
     def test_control_characters_of_a_row_are_not_printed(self) -> None:
         self.register()
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         rows = codec.read(str(self.kb / "dumps"))
         for row in rows.table("node"):
             row["label"] = "apply_refund\n[s9] forged \x1b]0;x\x07\x1b[2K\u202e\x9b1m"
@@ -1077,7 +1077,7 @@ class Folder(unittest.TestCase):
         self.kb = self.tmp / "kb"
         self.dumps = self.kb / "dumps"
         self.kb.mkdir()
-        self.codec = SqlDumpCodec()
+        self.codec = WikiCodec()
         rows = Rows.empty()
         rows.upsert("source", _source())
         self.codec.write(str(self.dumps), rows)
@@ -1174,12 +1174,25 @@ class TestDumpsAreData(Folder):
     def test_sql_in_a_dump_is_never_executed(self) -> None:
         good = self.before["source.sql"].decode().strip()
         target = self.tmp / "made.db"
-        with mock.patch.object(sqlite3, "connect", side_effect=AssertionError("a database was opened")):
-            for line in (f"ATTACH DATABASE '{target}' AS x;", f"{good} DROP TABLE node;", good.replace("NULL", "(SELECT 1)"),
-                         good.replace("NULL", "load_extension('x')")):
-                (self.dumps / "source.sql").write_text(line + "\n", encoding="utf-8")
-                with self.subTest(line), self.assertRaises(ValueError):
-                    self.codec.read(str(self.dumps))
+        opened, ran = sqlite3.connect, []
+
+        def listened(*given: Any, **named: Any) -> sqlite3.Connection:
+            connection = opened(*given, **named)
+            connection.set_trace_callback(ran.append)
+            return connection
+
+        for line, sql in ((f"ATTACH DATABASE '{target}' AS x;", str(target)), (f"{good} DROP TABLE node;", "DROP TABLE node"),
+                          (good.replace("NULL", "(SELECT 1)"), "(SELECT 1)"), (good.replace("NULL", "load_extension('x')"), "load_extension")):
+            (self.dumps / "source.sql").write_text(line + "\n", encoding="utf-8")
+            with self.subTest(line, by="the parser"), self.assertRaises(ValueError), \
+                    mock.patch.object(sqlite3, "connect", side_effect=AssertionError("a database was opened")):
+                said_by_files(str(self.dumps))
+            with self.subTest(line, by="a command"), mock.patch.object(sqlite3, "connect", listened):
+                for codec in (self.codec, WikiCodec()):
+                    with self.assertRaises(ValueError):
+                        codec.read(str(self.dumps))
+                self.assertTrue(ran, "nothing was listened to")
+                self.assertEqual([one for one in ran if sql in one], [])
         self.assertFalse(target.exists())
 
 
@@ -1336,7 +1349,7 @@ class TestStateFolder(Case):
         (kb / ".gitignore").write_text("mine.txt", encoding="utf-8")
         self.assertEqual(self.run_main("init", "--pack", "packs/code-repo", "--kb", str(kb))[0], 0)
         self.assertEqual((kb / ".gitignore").read_text(encoding="utf-8"), "mine.txt\n.state/\nkb.db\nkb.db-*\n")
-        SqlDumpCodec("sqldump-4").read(str(kb / "dumps"))
+        WikiCodec().read(str(kb / "dumps"))
         self.assertTrue((kb / ".state").is_dir())
         for name in ("kb.db", "kb.db-wal", "kb.db-shm"):
             (kb / name).write_bytes(b"built")
@@ -1357,7 +1370,7 @@ class TestStateFolder(Case):
         git(self.tmp, "init", "-q", "-b", "main", str(home))
         kb = home / "kb"
         self.run_main("init", "--pack", "packs/code-repo", "--kb", str(kb))
-        SqlDumpCodec("sqldump-4").read(str(kb / "dumps"))
+        WikiCodec().read(str(kb / "dumps"))
         self.assertNotIn("one machine only", self.run_main("check", "--kb", str(kb))[1])
         git(home, "add", "-f", "kb/.state")
         self.assertIn("one machine only", self.run_main("check", "--kb", str(kb))[1])
@@ -1384,9 +1397,9 @@ class TestEvidenceNobodyReads(Case):
 
         rows = Rows.empty()
         rows.upsert("source", _source())
-        SqlDumpCodec().write(str(self.kb / "dumps"), rows)
+        WikiCodec().write(str(self.kb / "dumps"), rows)
         said = stale_evidence(
-            LocalFS(ROOT), SqlDumpCodec(), TomlPackLoader().load(str(ROOT / "packs" / "code-repo")), {},
+            LocalFS(ROOT), WikiCodec(), TomlPackLoader().load(str(ROOT / "packs" / "code-repo")), {},
             [{"source": "s1", "kind": "doc", "locator_json": "{}", "anchor_json": "{}"}],
             kb_dir=str(self.kb), dump_dir=str(self.kb / "dumps"),
         )

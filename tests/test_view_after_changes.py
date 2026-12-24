@@ -21,7 +21,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402,F401
 from kagkit.adapters.cache import view_cache  # noqa: E402
 from kagkit.adapters.store import following, living  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec, read_rows, whole_state  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
@@ -61,7 +61,7 @@ class ViewAfterChanges(_KeptCase):
             cfg = ctx.cfg if kept else replace(ctx.cfg, cache="null")
             stores, cache, notes = make_view(cfg, ctx.kb_dir, Path(work))
             view, errors = view_uc.open_view(
-                ctx.fs, ctx.codec if kept else SqlDumpCodec(cfg.codec), ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
+                ctx.fs, ctx.codec if kept else WikiCodec(), ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
                 kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache, history=make_history(), peers=ctx.peers)
             self.assertEqual(errors, [])
             with closing(sqlite3.connect(notes.path)) as conn:
@@ -84,7 +84,7 @@ class ViewAfterChanges(_KeptCase):
 
     def written(self) -> list[str]:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return [n["id"] for n in ctx.codec.read(str(ctx.dump_dir)).table("node") if n["id"].startswith("rule.")]
+        return [n["id"] for n in read_rows(ctx.codec, str(ctx.dump_dir)).table("node") if n["id"].startswith("rule.")]
 
     def step(self, r: random.Random) -> str:
         kind = r.choice(["row", "row", "row", "delete", "review", "doc", "doc", "code", "rename", "gone", "program", "build"])
@@ -128,7 +128,7 @@ class ViewAfterChanges(_KeptCase):
         ctx = load_kb_context(str(self.kb), sources="skip")
 
         def same() -> None:
-            read, held = ctx.codec.load(str(ctx.dump_dir)), ctx.codec.state(str(ctx.dump_dir))
+            read, held = whole_state(ctx.codec, str(ctx.dump_dir)), ctx.codec.state(str(ctx.dump_dir))
             self.assertEqual(held.rows.to_dict(), read.rows.to_dict())
             self.assertEqual((held.uids, held.fingerprint, held.notes), (read.uids, read.fingerprint, read.notes))
             self.assertEqual(held.dates, all_times(read.rows, read.times))

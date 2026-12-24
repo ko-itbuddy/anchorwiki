@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.check_uc import CheckResult, run_checks  # noqa: E402
@@ -34,13 +34,13 @@ class _AllChanged:
 
 class CheckLookupTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.rows = SqlDumpCodec().load(str(KB / "dumps")).rows
+        self.rows = WikiCodec().load(str(KB / "dumps")).rows
 
     def evidence_check(self) -> CheckResult:
         pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
         names = {spec.adapter for spec in pack.evidence_kinds.values()} | set(pack.evidence_kinds)
         results = run_checks(
-            fs=LocalFS(ROOT), codec=SqlDumpCodec(), store=None, pack=pack, check_rows=faults_of, kb_dir=str(KB), dump_dir=str(KB / "dumps"),
+            fs=LocalFS(ROOT), codec=WikiCodec(), store=None, pack=pack, check_rows=faults_of, kb_dir=str(KB), dump_dir=str(KB / "dumps"),
             evidence_adapters=dict.fromkeys(names, _AllChanged()), enable_evidence_checks=True,
         )
         return next(r for r in results if r.name == "C7_evidence_current")

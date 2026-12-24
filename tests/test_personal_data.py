@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.domain.personal_data import find_personal, values_of  # noqa: E402
 
 # Invented values. No top-level domain `zz` exists, and no number with 0000 in its middle is given out.
@@ -129,7 +129,7 @@ class KnowledgeBase(unittest.TestCase):
         return self.run_script("ingest", code=code)
 
     def pieces(self) -> list[str]:
-        rows = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("chunk")
+        rows = WikiCodec().read(str(self.kb / "dumps")).table("chunk")
         return sorted(str(chunk["text"]) for chunk in rows)
 
     def assert_nowhere(self, output: str, *values: str) -> None:

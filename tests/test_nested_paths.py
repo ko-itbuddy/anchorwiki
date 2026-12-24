@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
@@ -50,7 +50,7 @@ class NestedCase(GitKBCase):
         return commit_push(self.author, {"code/app.py": outer, "code/code/app.py": inner}, "both")
 
     def rows(self):
-        return SqlDumpCodec().read(str(self.kb / "dumps"))
+        return WikiCodec().read(str(self.kb / "dumps"))
 
     def run_here(self, command, *args: str) -> str:
         out, err = io.StringIO(), io.StringIO()

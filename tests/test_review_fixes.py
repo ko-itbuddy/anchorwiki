@@ -17,9 +17,11 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from old_form import commit, git, old_extract  # noqa: E402
+from tests.living_codec import plant_rows  # noqa: E402
 from test_id_migration import _KB, _Case, evidence, reviews, sha, snapshot  # noqa: E402
 
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
+from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 
 TOOLS = (
@@ -57,8 +59,7 @@ class MergedBackRowsTest(_Case):
         return kb, repo, before
 
     def merge_in(self, kb: _KB, rows) -> None:
-        with mock.patch("kagkit.adapters.codec.sqldump.check_referential_integrity", return_value=[]):
-            kb.codec._write_locked(Path(kb.dumps), rows)
+        plant_rows(kb.dumps, rows)
 
     def test_links_and_reviews_on_absent_old_ids_are_translated(self) -> None:
         kb, repo, _ = self.migrated()
@@ -185,7 +186,7 @@ class WriteFailureTest(_Case):
         kb = self.two_sources()
         config = (kb.dir / "kb.toml").read_bytes()
         files = kb.files()
-        with mock.patch.object(kb.codec, "write", side_effect=ValueError("refusing to write inconsistent dumps")):
+        with mock.patch.object(LivingChange, "keep", side_effect=ValueError("refusing to write inconsistent dumps")):
             result = kb.migrate()
         self.assertFalse(result.ok)
         self.assertIn("refusing to write", result.errors[0])

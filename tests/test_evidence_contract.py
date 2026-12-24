@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
@@ -285,7 +285,7 @@ class TestEvidenceContract(unittest.TestCase):
             doc_ad = DocEvidenceAdapter(revision_port=fixture, cache=cache)
             fs = LocalFS(ROOT)
             loader = TomlPackLoader()
-            codec = SqlDumpCodec()
+            codec = WikiCodec()
             clock = FixedClock(datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc))
             pack_path = ROOT / "packs" / "code-repo"
 

@@ -18,7 +18,6 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store import living  # noqa: E402
 from kagkit.adapters.store.file_tables import FILE_TABLES, GONE, TIME_LINE, DumpFile  # noqa: E402
 from kagkit.adapters.store.following import FollowingStore  # noqa: E402
@@ -32,7 +31,7 @@ from kagkit.domain.links import link_rows, without_links  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
 from kagkit.domain.peer_items import PeerItem, PeerReading  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
-from tests.living_codec import LivingCodec  # noqa: E402
+from tests.living_codec import LivingCodec, plant_rows  # noqa: E402
 from tests.test_living_database import PACK, parts_of  # noqa: E402
 from tests.test_sync_of_rows import told  # noqa: E402
 
@@ -58,10 +57,13 @@ class FileTablesTest(unittest.TestCase):
         self.database = LivingDatabase(self.cache, PACK)
         self.codec = LivingCodec(self.cache)
 
-    def write(self, change, codec: SqlDumpCodec | None = None) -> Rows:
+    def write(self, change, planted: bool = False) -> Rows:
         rows = self.codec.load(self.files).rows
         change(rows)
-        (codec or self.codec).write(self.files, rows)
+        if planted:
+            plant_rows(self.files, rows)
+        else:
+            self.codec.write(self.files, rows)
         return self.codec.load(self.files).rows
 
     def build(self, store: SqliteStore | None = None):
@@ -115,7 +117,7 @@ class FileTablesTest(unittest.TestCase):
             edge = next(e for e in rows.table("edge") if e["rel"] == "ext.refers_to")
             rows.upsert("edge", {**edge, "confidence": "tool-checked"})
 
-        self.write(broken, SqlDumpCodec())
+        self.write(broken, planted=True)
         found = self.build()
         self.assertFalse(found.ok)
         self.assertEqual(len(found.errors), 1, found.errors)

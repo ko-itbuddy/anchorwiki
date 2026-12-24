@@ -14,6 +14,7 @@ from scripts._wiring import load_kb_context
 from tests.test_peers import PeersCase, a_node, run
 from tests import sourced  # noqa: E402
 from tests.hashes import read_of  # noqa: E402
+from tests.living_codec import read_rows, write_rows  # noqa: E402
 
 SITE = "https://jira.example.org/browse/"
 WIKI = "https://wiki.example.org"
@@ -125,7 +126,7 @@ class ScanCase(PeersCase):
 
     def rows(self, kb: Path | None = None) -> Rows:
         ctx = load_kb_context(str(kb or self.plan), sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir))
+        return read_rows(ctx.codec, str(ctx.dump_dir))
 
     def links(self) -> dict[tuple[str, str], tuple[str, str]]:
         return {(e["src"], e["dst"].removeprefix("ext.kb.dev/")): (e["origin"], e["confidence"]) for e in self.rows().table("edge") if e["rel"].startswith("ext.")}
@@ -362,12 +363,12 @@ class TestScan(ScanCase):
         for n in range(1, 26):
             self.ticket(self.plan, f"a{n}", f"PAY-{n}")
         dev = load_kb_context(str(self.dev), sources="skip")
-        rows = dev.codec.read(str(dev.dump_dir))
+        rows = read_rows(dev.codec, str(dev.dump_dir))
         for n in range(1, 26):
             for copy in "xy":
                 attrs = {"unit_id": f"{copy}{n}", "ticket_key": f"PAY-{n}", "origin_url": f"{SITE}PAY-{n}"}
                 rows.upsert("node", a_node(f"ticket.{copy}{n}", type="ticket", attrs_json=json.dumps(attrs)))
-        self.assertFalse(dev.codec.write(str(dev.dump_dir), rows))
+        self.assertFalse(write_rows(dev.codec, str(dev.dump_dir), rows))
         said = self.scan()
         self.assertEqual(sum(1 for line in said.splitlines() if line.startswith("gap ")), 20)
         self.assertIn("5 more", said)

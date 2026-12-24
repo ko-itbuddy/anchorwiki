@@ -21,7 +21,7 @@ import test_leads  # noqa: E402
 from hosted import accept_places  # noqa: E402
 from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.query_uc import QueryOutcome, execute_query  # noqa: E402
 from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
@@ -55,7 +55,7 @@ class PlanFieldsTest(unittest.TestCase):
         plan = QueryPlan(text, (PlanStep("Seed", {}, "s"), *steps, PlanStep("Output", {"vars": [steps[-1].out]}, "o")))
         return execute_query(
             decisions=decisions_in(self.store, PACK),
-            fs=LocalFS(), codec=SqlDumpCodec(), store=self.store, clock=SystemClock(), pack=PACK, evidence_adapters={},
+            fs=LocalFS(), codec=WikiCodec(), store=self.store, clock=SystemClock(), pack=PACK, evidence_adapters={},
             kb_dir=str(self.folder), dump_dir=str(self.folder), check_store_fresh=False, plan=plan,
         )
 

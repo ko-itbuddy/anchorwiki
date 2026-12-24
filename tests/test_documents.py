@@ -15,6 +15,7 @@ from kagkit.domain.pack_schema import lint_pack
 from scripts import add_source, answer, init, record, restore, update
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
+from tests.living_codec import read_rows, whole_state, write_rows
 
 GUIDE = "# 반품 안내\n\n반품은 7일 안에 받는다. [배송](ship/fees.md)을 본다.\n\n## 예외\n\n식품은 받지 않는다.\n"
 FEES = "# 배송비\n\n기본은 3,000원이다.\n"
@@ -87,7 +88,7 @@ class Wiki(unittest.TestCase):
 
     def state(self):
         ctx = load_kb_context(self.kb, sources="skip")
-        return ctx.codec.load(str(ctx.dump_dir))
+        return whole_state(ctx.codec, str(ctx.dump_dir))
 
     def documents(self) -> dict[str, dict]:
         return {n["id"].removeprefix("document.docs/"): n for n in self.state().rows.table("node") if n["type"] == "document"}
@@ -234,9 +235,9 @@ class InGit(Wiki):
         (self.docs / "ship/fees.md").unlink()
         self.commit()
         ctx = load_kb_context(self.kb, sources="skip")
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         rows.set_table("edge", [{**e, "origin": "owner"} for e in rows.table("edge")])
-        ctx.codec.write(str(ctx.dump_dir), rows)
+        write_rows(ctx.codec, str(ctx.dump_dir), rows)
         self.assertIn("1 gone and kept", self.update())
         self.assertIn("ship/fees.md", self.documents())
 

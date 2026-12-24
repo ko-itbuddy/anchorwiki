@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401
 from tests import in_program  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
+from tests.living_codec import read_rows  # noqa: E402
 
 CODE = "def settle_chargeback(amount):\n    return amount\n\n\ndef print_label(parcel):\n    return parcel\n"
 FOUND = "fn.app/pay.py::settle_chargeback"
@@ -56,7 +57,7 @@ class WordsFindCodeTest(unittest.TestCase):
             script("build.py")
             self.assertIn(FOUND, script("query.py", "이의", "--quick"))
             ctx = load_kb_context(str(kb), sources="skip")
-            self.assertEqual(ctx.codec.read(str(ctx.dump_dir)).table("node_concept"), [])
+            self.assertEqual(read_rows(ctx.codec, str(ctx.dump_dir)).table("node_concept"), [])
 
 
 if __name__ == "__main__":

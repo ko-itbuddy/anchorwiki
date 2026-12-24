@@ -19,6 +19,7 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.review_uc import count_review_items  # noqa: E402
 from kagkit.domain.alignment import expand  # noqa: E402
@@ -48,11 +49,11 @@ class RowWordsTest(unittest.TestCase):
         for table, column in (("term", "concept"), ("node_concept", "concept"), ("concept", "key")):
             rows.set_table(table, [r for r in rows.table(table) if not r[column].startswith("say.")])
         rows.set_table("review", [r for r in rows.table("review") if "|say." not in r["row_key"]])
-        SqlDumpCodec().write(self.dumps, rows)
+        WikiCodec().write(self.dumps, rows)
         self.file = Path(self.enterContext(tempfile.TemporaryDirectory())) / "words.json"
 
     def rows(self):
-        return SqlDumpCodec().read(self.dumps)
+        return WikiCodec().read(self.dumps)
 
     def words(self, *args: str, code: int = 0) -> str:
         done = run(words, "--kb", self.kb, *args)

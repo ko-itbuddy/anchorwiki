@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 
 NOTHING = "source 'empty': no text was found in it"
 LOST = "source 'docs' gave 1 piece(s) before and gives none now"
@@ -44,7 +44,7 @@ class IngestWithoutTextTest(unittest.TestCase):
 
     def pieces(self) -> dict[str, int]:
         found: dict[str, int] = {}
-        for chunk in SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("chunk"):
+        for chunk in WikiCodec().read(str(self.kb / "dumps")).table("chunk"):
             found[str(chunk["source"])] = found.get(str(chunk["source"]), 0) + 1
         return found
 

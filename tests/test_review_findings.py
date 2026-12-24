@@ -22,7 +22,7 @@ for _path in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from tests.folders import keep_dumps_in_git  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
@@ -69,7 +69,7 @@ class RemoteFindingsTest(GitKBCase):
         self.register()
         commit_push(self.author, {"code/app.py": "# moved\n" + CODE_V1}, "v2")
         self.ok("fetch")
-        codec, pack = SqlDumpCodec(), TomlPackLoader().load(str(PACK))
+        codec, pack = WikiCodec(), TomlPackLoader().load(str(PACK))
         dumps = str(self.kb / "dumps")
         said = next({k: c[k] for k in ("source", "locator_json", "anchor_json")} | {"kind": "doc"}
                     for c in codec.read(dumps).table("chunk") if c["source"] == "guide")
@@ -87,7 +87,7 @@ class RemoteFindingsTest(GitKBCase):
 
     def test_04_rechunking_keeps_reviewed_links_and_numbers_duplicate_sections(self) -> None:
         self.register()
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         chunk = next(c for c in codec.read(str(self.kb / "dumps")).table("chunk") if c["source"] == "guide")
         link = {"chunk_id": chunk["chunk_id"], "node_id": "fn.rule", "origin": "agent", "confidence": "heuristic"}
         evidence = {k: chunk[k] for k in ("source", "locator_json", "anchor_json")} | {"kind": "doc"}
@@ -126,7 +126,7 @@ class RemoteFindingsTest(GitKBCase):
         (self.tmp / "outside.md").write_text(DOC_V1, encoding="utf-8")
         before = self.dumps()
         real = next(
-            c for c in SqlDumpCodec().read(str(self.kb / "dumps")).table("chunk") if c["source"] == "guide"
+            c for c in WikiCodec().read(str(self.kb / "dumps")).table("chunk") if c["source"] == "guide"
         )
         invented = dict(real, chunk_id="chk.invented", text="Refunds are unlimited.")
         cp = self.cli("record", "chunk", "--json", json.dumps(invented))
@@ -193,7 +193,7 @@ class LocalFindingsTest(unittest.TestCase):
         return adapter, loc, adapter.anchor(self.src, loc)
 
     def test_02_odd_characters_round_trip(self) -> None:
-        codec, folder = SqlDumpCodec(), str(self.tmp / "kb" / "dumps")
+        codec, folder = WikiCodec(), str(self.tmp / "kb" / "dumps")
         rows = Rows.empty()
         rows.upsert("node", node("fn.odd", summary=ODD_TEXT))
         codec.write(folder, rows)
@@ -254,7 +254,7 @@ class DumpSafetyTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.kb = Path(tmp.name).resolve()
         self.folder = str(self.kb / "dumps")
-        self.codec, self.pack = SqlDumpCodec(), TomlPackLoader().load(str(PACK))
+        self.codec, self.pack = WikiCodec(), TomlPackLoader().load(str(PACK))
         self.store = SqliteStore(str(self.kb / "kb.db"))
         rows = Rows.empty()
         for mig in self.pack.migrations:
@@ -282,7 +282,7 @@ class DumpSafetyTest(unittest.TestCase):
         rows.upsert("source", {"name": "app", "kind": "code", "location": "../app", "main_branch": "main", "settings_json": "{}"})
         self.codec.write(self.folder, rows)
         self.assertTrue(self.build().ok)
-        with mock.patch.object(SqlDumpCodec, "write", side_effect=OSError("disk full")):
+        with mock.patch("kagkit.adapters.store.unit._replace", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 record_row(self.codec, self.folder, self.pack, faults_of, "node", node("fn.b", "b"), [{
                     "kind": "code", "source": "app", "locator_json": {"path": "app.py", "line": 1, "line_end": 1},

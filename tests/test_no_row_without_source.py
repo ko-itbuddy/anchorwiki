@@ -13,6 +13,7 @@ import tests  # noqa: F401 - settings of its own
 from scripts import add_source, answer, build, check, init, record, update
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
+from tests.living_codec import read_rows, write_rows
 
 ADVICE = ("document in a git folder", "commit", "add_source.py", "--evidence")
 
@@ -63,16 +64,16 @@ class NoRowWithoutASource(unittest.TestCase):
 
     def rows(self):
         ctx = load_kb_context(self.kb, sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir))
+        return read_rows(ctx.codec, str(ctx.dump_dir))
 
     def stored_earlier(self, *names: str) -> None:
         """Rows that an older version wrote without evidence."""
         ctx = load_kb_context(self.kb, sources="skip")
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         for name in names:
             row = json.loads(fn(name))
             rows.upsert("node", {**row, "attrs_json": json.dumps(row["attrs_json"])})
-        self.assertFalse(ctx.codec.write(str(ctx.dump_dir), rows))
+        self.assertFalse(write_rows(ctx.codec, str(ctx.dump_dir), rows))
 
     def test_a_new_row_without_evidence_is_refused_with_the_way_to_give_one(self) -> None:
         self.refused("node", "--json", fn("cancel"))

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.model import MODEL, PERSON, normalize_row  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_without_evidence, parse_row_key  # noqa: E402
@@ -39,7 +39,7 @@ class TestConfirmNeedsEvidence(unittest.TestCase):
         rows = self.rows()  # stored earlier, without evidence: the gateway refuses such a row now
         rows.upsert("node", normalize_row("node", rule))
         rows.upsert("edge", {"src": WRAP, "rel": "implements", "dst": GIFT, "origin": "agent", "confidence": "heuristic"})
-        self.assertFalse(SqlDumpCodec().write(str(self.kb / "dumps"), rows))
+        self.assertFalse(WikiCodec().write(str(self.kb / "dumps"), rows))
 
     def rows(self):
         return test_refuted.stored(self.kb)
@@ -62,7 +62,7 @@ class TestConfirmNeedsEvidence(unittest.TestCase):
             "row_key": key, "round": 1, "verdict": "pass", "row_sha256": compute_row_sha256(table, row, []), "reason": "read it",
             "reviewer_checklist_version": by, "reviewed_at": "2026-12-01T00:00:00+00:00"})
         rows.upsert(table, dict(row, confidence="confirmed"))
-        SqlDumpCodec().write(str(self.kb / "dumps"), rows)
+        WikiCodec().write(str(self.kb / "dumps"), rows)
 
     def graph(self) -> str:
         return self.plan(("Seed", {"text": "gift wrapping", "limit": 1}, "s"), ("Expand", {"var": "s"}, "g"))
@@ -97,7 +97,7 @@ class TestConfirmNeedsEvidence(unittest.TestCase):
                 rows = self.rows()
                 table, pk = parse_row_key(key)
                 rows.upsert(table, dict(rows.get(table, pk), confidence="heuristic"))
-                SqlDumpCodec().write(str(self.kb / "dumps"), rows)
+                WikiCodec().write(str(self.kb / "dumps"), rows)
                 code, _, err = run(promote.main, key, "--kb", str(self.kb))
                 self.assertEqual((code, REFUSED in err), (1, True), err)
                 self.assertEqual(self.grade(key), "heuristic")

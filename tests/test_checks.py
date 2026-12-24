@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.checks import Fault, RowChecks  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
@@ -174,7 +174,7 @@ class TestVerdicts(unittest.TestCase):
     def test_every_row_of_the_examples_is_taken_as_it_is(self) -> None:
         for kb, pack in (("shop", "code-repo"), ("town-library", "policy-docs")):
             with self.subTest(kb):
-                rows = SqlDumpCodec().read(str(ROOT / "examples" / kb / "kb" / "dumps"))
+                rows = WikiCodec().read(str(ROOT / "examples" / kb / "kb" / "dumps"))
                 tables = {t: rows.table(t) for t in TABLE_ORDER}
                 self.assertGreater(sum(map(len, tables.values())), 150)
                 used = TomlPackLoader().load(str(ROOT / "packs" / pack))

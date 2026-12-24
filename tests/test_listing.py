@@ -19,7 +19,7 @@ import test_leads  # noqa: E402
 import test_search_filters as shared  # noqa: E402
 from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.query_uc import NOTHING, QueryOutcome, execute_query  # noqa: E402
@@ -52,7 +52,7 @@ class ListingTest(unittest.TestCase):
         wanted = {"sort": None, "desc": False, "limit": None, "after": None, **page}
         return execute_query(
             decisions=decisions_in(store, WORK),
-            fs=LocalFS(), codec=SqlDumpCodec(), store=store, clock=SystemClock(), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
+            fs=LocalFS(), codec=WikiCodec(), store=store, clock=SystemClock(), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, question=text or None, where=where, page=read_page(WORK, where, **wanted) if page else None,
         )
 

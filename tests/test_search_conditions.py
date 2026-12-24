@@ -20,7 +20,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from scripts import add_source, answer, build, fetch, ingest, init, query, record  # noqa: E402
 from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
@@ -183,7 +183,7 @@ class StepsTest(unittest.TestCase):
     def ask(self, question: str, where: Where = Where(), steps: tuple[PlanStep, ...] = ()) -> QueryOutcome:
         done = execute_query(
             decisions=decisions_in(self.store, PACK),
-            fs=LocalFS(), codec=SqlDumpCodec(), store=self.store, clock=SystemClock(), pack=PACK, evidence_adapters={}, kb_dir=str(self.folder),
+            fs=LocalFS(), codec=WikiCodec(), store=self.store, clock=SystemClock(), pack=PACK, evidence_adapters={}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, question=question, where=where,
             plan=QueryPlan(question, steps) if steps else None,
         )
@@ -234,7 +234,7 @@ class EverydayTableTest(unittest.TestCase):
     def called(self, question: str) -> dict[str, str]:
         done = execute_query(
             decisions=decisions_in(self.store, PACK),
-            fs=LocalFS(), codec=SqlDumpCodec(), store=self.store, clock=SystemClock(), pack=PACK, evidence_adapters={}, kb_dir=str(self.folder),
+            fs=LocalFS(), codec=WikiCodec(), store=self.store, clock=SystemClock(), pack=PACK, evidence_adapters={}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, question=question,
         )
         self.assertTrue(done.ok, done.errors)

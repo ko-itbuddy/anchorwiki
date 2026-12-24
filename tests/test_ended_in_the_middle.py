@@ -22,13 +22,11 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from kagkit.adapters.codec import journal  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store import unit  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
 from kagkit.adapters.store.sync import compare  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
-from tests.living_codec import LivingCodec  # noqa: E402
+from tests.living_codec import LivingCodec, WikiCodec, said_by_files  # noqa: E402
 from tests.rows_contract import CLOCK, PACK, SEED, evidence, node  # noqa: E402
 
 NEW = "fn.app/ended.py::run"
@@ -113,7 +111,7 @@ class EndedInTheMiddle:
 
     def behind(self) -> int:
         """How many rows of the database differ from what the files say."""
-        state = SqlDumpCodec("sqldump-4").load(self.dir)
+        state = said_by_files(self.dir)
         with LivingDatabase(self.cache, PACK).reading() as conn:
             return len(compare(conn, state.rows, state.uids, all_times(state.rows, state.times)))
 
@@ -192,14 +190,14 @@ class EndedInTheMiddle:
         self.equal_after_a_question("the database has committed")
 
 
-class TestEndedOverTheFiles(EndedInTheMiddle, unittest.TestCase):
-    """The write of a wiki whose files break a rule: it has no database to commit."""
+class TestEndedInMemory(EndedInTheMiddle, unittest.TestCase):
+    """The write of a command that may keep no database: there is none on the disk to commit."""
 
     STEPS = {step: holds for step, holds in EndedInTheMiddle.STEPS.items() if "database" not in step}
     test_stopped_before_the_database_commits = test_stopped_after_the_database_committed = None
 
-    def adapter(self, cache: Path) -> SqlDumpCodec:
-        return SqlDumpCodec("sqldump-4", clock=CLOCK, first=RowsFirst(lambda: cache, PACK))
+    def adapter(self, cache: Path) -> WikiCodec:
+        return WikiCodec(clock=CLOCK)
 
     def bring_up(self) -> None:
         """This adapter leaves the database alone: the next command brings it up."""

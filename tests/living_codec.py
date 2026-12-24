@@ -2,43 +2,166 @@
 
 from __future__ import annotations
 
+import json
+from collections import defaultdict
+from collections.abc import Collection
+from contextlib import AbstractContextManager
+from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.adapters.clock import SystemClock
+from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, state_in
+from kagkit.adapters.fs import LocalFS
+from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.store import living_codec
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.import_files import FileImport
-from kagkit.domain.model import Rows
+from kagkit.domain import tsid
+from kagkit.domain.disclosure import Guard
+from kagkit.domain.model import DUMP_FORMATS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows
+from kagkit.domain.pack_schema import EvidenceKindSpec, FieldSpec, NodeTypeSpec, Pack, RelSpec
 from kagkit.domain.redaction import Refusal
-from kagkit.ports.protocols import Clock
-from kagkit.ports.rows import Why
-from tests.rows_contract import CLOCK, PACK
+from kagkit.domain.row_uids import COLUMN as UID, key_of
+from kagkit.ports.protocols import Attach, Clock
+from kagkit.ports.rows import Change, Key, Look, Why
+from tests.rows_contract import CLOCK, PACK, ROOT
+
+_FIELD_TYPES = {str: "text", bool: "bool", int: "int", float: "float"}
+_OF_THE_FILES = ("name", "tables", "attaches", "screen", "settled", "parse_table")  # asked without a folder
+
+
+def said_by_files(dump_dir: str) -> DumpState:
+    """What the parser of the SQL files reads there, with no database in between."""
+    folder = Path(dump_dir)
+    return state_in(folder, {path.stem: path.read_bytes() for path in folder.glob("*.sql")}, DUMP_FORMATS["sqldump-4"])
+
+
+def read_rows(codec: Any, dump_dir: str) -> Rows:
+    """All rows, as a command sees them that has this codec."""
+    with codec.look(dump_dir) as unit:
+        rows: Rows = unit.everything()
+        return rows
+
+
+def whole_state(codec: Any, dump_dir: str) -> DumpState:
+    with codec.look(dump_dir) as unit:
+        state: DumpState = unit.whole()
+        return state
+
+
+def write_rows(codec: Any, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, Key]] = (), **why: Any) -> tuple[Refusal, ...]:
+    """These rows and no others, through the one way of the commands."""
+    if isinstance(codec, WikiCodec):
+        codec = codec.that_takes(dump_dir, rows)
+    with codec.change(dump_dir) as unit:
+        unit.become(rows, of=unit.mark())
+        refused: tuple[Refusal, ...] = unit.keep(Why(by_hand=by_hand, **why))
+        return refused
+
+
+def plant_rows(dump_dir: str, rows: Rows) -> None:
+    """The files say these rows then, whatever rule they break, as after a merge or an edit by hand. No command writes such rows."""
+    folder, state = Path(dump_dir), said_by_files(dump_dir)
+    new = RowIds(SystemClock(), state.uids.values())
+    for table in TABLE_ORDER:
+        lines = [{**row, UID: tsid.to_text(state.uids.get(key_of(table, row)) or new.new())} for row in rows.table(table)]
+        if lines or (folder / f"{table}.sql").exists():
+            (folder / f"{table}.sql").write_text("".join(f"{line}\n" for line in _encoded(table, (*TABLE_SPECS[table][0], UID), lines)), encoding="utf-8", newline="\n")
+
+
+def pack_that_takes(rows: Rows, pack: Pack = PACK) -> Pack:
+    """`pack`, and every type, field, relation and kind of evidence that these rows have: for a test that is not about the rules of a pack,
+    or whose rows a later pack does not know."""
+    fields: dict[str, dict[str, FieldSpec]] = defaultdict(dict)
+    for row in rows.table("node"):
+        fields[row["type"]] |= {name: FieldSpec(name, _FIELD_TYPES.get(type(value), "text"), False) for name, value in json.loads(row["attrs_json"]).items()}
+    kinds = {row["kind"]: pack.evidence_kinds.get(row["kind"], EvidenceKindSpec(row["kind"], row["kind"]))
+             for table in ("evidence", "source") for row in rows.table(table)}
+    types = pack.node_types | {t: NodeTypeSpec(t, t) for t in fields if t not in pack.node_types}
+    return replace(
+        pack,
+        node_types={t: replace(spec, fields={n: replace(f, required=False) for n, f in spec.fields.items()} | {
+            n: f for n, f in fields.get(t, {}).items() if n not in spec.fields}) for t, spec in types.items()},
+        rels=pack.rels | {rel: RelSpec(rel, rel, tuple(types), tuple(types)) for rel in {row["rel"] for row in rows.table("edge")}},
+        concept_rels=(*pack.concept_rels, *{row["rel"] for row in rows.table("concept_rel")} - set(pack.concept_rels)),
+        evidence_kinds=pack.evidence_kinds | {kind: replace(spec, node_types=()) for kind, spec in kinds.items()},
+    )
 
 
 class LivingCodec:
     """`cache`: the folder of the database, by default one beside each knowledge base."""
 
-    def __init__(self, cache: Path | None = None, clock: Clock = CLOCK) -> None:
-        self._cache, self._clock = cache, clock
+    def __init__(self, cache: Path | None = None, clock: Clock = CLOCK, pack: Pack = PACK) -> None:
+        self._cache, self._clock, self._pack = cache, clock, pack
+
+    def _files(self, first: RowsFirst | None = None) -> SqlDumpCodec:
+        return SqlDumpCodec("sqldump-4", clock=self._clock, first=first)
 
     def _of(self, dump_dir: str) -> living_codec.LivingCodec:
         base = Path(dump_dir)
         folder = self._cache or base.parents[1] / "cache" / base.parent.name
-        first = RowsFirst(lambda: folder, PACK)
-        return living_codec.LivingCodec(SqlDumpCodec("sqldump-4", clock=self._clock, first=first), first, self._clock)
+        first = RowsFirst(lambda: folder, self._pack)
+        return living_codec.LivingCodec(self._files(first), first, self._clock)
 
     def __getattr__(self, name: str) -> Any:
-        if name in ("screen", "settled", "parse_table", "tables"):
-            return getattr(SqlDumpCodec("sqldump-4", clock=CLOCK), name)
+        if name.startswith("__"):  # `copy` asks for these before there is a clock
+            raise AttributeError(name)
+        if name in _OF_THE_FILES:
+            return getattr(self._files(), name)
         return lambda dump_dir, *given, **named: getattr(self._of(dump_dir), name)(dump_dir, *given, **named)
 
-    def write(self, dump_dir: str, rows: Rows, **why: Any) -> tuple[Refusal, ...]:
-        """All rows at once, through the one way of the commands."""
-        with self.change(dump_dir) as unit:
-            unit.become(rows, of=unit.mark())
-            return unit.keep(Why(**why))
+    def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:
+        return self._of(dump_dir).look(dump_dir, *tables)
+
+    def change(self, dump_dir: str) -> AbstractContextManager[Change]:
+        return self._of(dump_dir).change(dump_dir)
+
+    def read(self, dump_dir: str) -> Rows:
+        return read_rows(self, dump_dir)
+
+    def load(self, dump_dir: str) -> DumpState:
+        return whole_state(self, dump_dir)
+
+    def write(self, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, Key]] = (), **why: Any) -> tuple[Refusal, ...]:
+        return write_rows(self, dump_dir, rows, by_hand, **why)
 
     def way(self, dump_dir: str) -> FileImport:
         codec = self._of(dump_dir)
         return codec.way(codec._first.databases()[0], dump_dir)
+
+
+@lru_cache(maxsize=None)
+def _pack_in(kb_dir: Path, settings: bytes) -> Pack:
+    from scripts._wiring import open_packs, resolve_packs
+
+    return open_packs(TomlPackLoader(), resolve_packs(LocalFS(ROOT).read_kb_config(str(kb_dir)), kb_dir))
+
+
+class WikiCodec(LivingCodec):
+    """The same without a file for the database, with the time of now and the pack that the wiki names. `pack` goes before that one. Without
+    it a write of whole rows takes whatever a pack could allow (`pack_that_takes`): the rules that no pack can lift stay."""
+
+    def __init__(self, clock: Clock | None = None, guard: Guard | None = None, attach: Attach | None = None, pack: Pack | None = None) -> None:
+        super().__init__(clock=clock or SystemClock())
+        self._guard, self._attach, self._given = guard, attach, pack
+        self._made: dict[tuple[str, int], living_codec.LivingCodec] = {}
+
+    def _files(self, first: RowsFirst | None = None) -> SqlDumpCodec:
+        return SqlDumpCodec("sqldump-4", self._guard, self._clock, first, self._attach)
+
+    def _named(self, dump_dir: str) -> Pack:
+        settings = Path(dump_dir).parent / "kb.toml"
+        return self._given or (_pack_in(settings.parent, settings.read_bytes()) if settings.is_file() else PACK)
+
+    def _of(self, dump_dir: str) -> living_codec.LivingCodec:
+        pack = self._named(dump_dir)
+        if (key := (str(dump_dir), id(pack))) not in self._made:
+            first = RowsFirst(lambda: None, pack)
+            self._made[key] = living_codec.LivingCodec(self._files(first), first, self._clock)
+        return self._made[key]
+
+    def that_takes(self, dump_dir: str, rows: Rows) -> WikiCodec:
+        return self if self._given else WikiCodec(self._clock, self._guard, self._attach, pack_that_takes(rows, self._named(dump_dir)))

@@ -16,6 +16,7 @@ import tests  # noqa: E402,F401
 from tests import in_program  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
+from tests.living_codec import read_rows, write_rows  # noqa: E402
 
 NODE = "component.cart-modal"
 
@@ -49,7 +50,7 @@ class KeywordsOfUnitsTest(unittest.TestCase):
 
     def rows(self):
         ctx = load_kb_context(str(self.kb))
-        return ctx, ctx.codec.read(str(ctx.dump_dir))
+        return ctx, read_rows(ctx.codec, str(ctx.dump_dir))
 
     def linked(self) -> list[str]:
         return [link["concept"] for link in self.rows()[1].table("node_concept") if link["node_id"] == NODE]
@@ -75,7 +76,7 @@ class KeywordsOfUnitsTest(unittest.TestCase):
             "row_sha256": compute_row_sha256("node_concept", links["kw.payment"], []),
             "reviewer_checklist_version": "1", "reviewed_at": "2000-01-01",
         })
-        self.assertFalse(ctx.codec.write(str(ctx.dump_dir), rows))
+        self.assertFalse(write_rows(ctx.codec, str(ctx.dump_dir), rows))
         self.say("")
         self.assertEqual(self.linked(), ["kw.coupon", "kw.parcel", "kw.payment"])
 

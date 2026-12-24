@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.following import FollowingStore  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase, holds_only  # noqa: E402
@@ -41,7 +41,7 @@ from pathlib import Path
 import tests
 from kagkit.adapters.cache.view_cache import FolderViewCache
 from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.adapters.store.following import FollowingStore
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.application.build_uc import build_kb
@@ -59,7 +59,7 @@ def replace(self, target):
 
 Path.replace = replace
 store = FollowingStore(str(kb / "kb.db"), FolderViewCache(cache / "views", kb, kb).rows_folder) if which == "following" else SqliteStore(str(kb / "kb.db"))
-build_kb(SqlDumpCodec(), store, SystemClock(), str(kb / "dumps"), PACK)
+build_kb(WikiCodec(), store, SystemClock(), str(kb / "dumps"), PACK)
 """
 
 
@@ -69,7 +69,7 @@ class Following(unittest.TestCase):
         self.kb = self.home / "kb"
         shutil.copytree(ROOT / "examples" / "shop" / "kb", self.kb)
         (self.kb / "kb.db").unlink(missing_ok=True)
-        self.codec = SqlDumpCodec()
+        self.codec = WikiCodec()
         self.cache = FolderViewCache(self.home / "cache" / "views", self.kb, self.kb)
         self.store = FollowingStore(str(self.kb / "kb.db"), self.cache.rows_folder)
 
@@ -124,12 +124,12 @@ class Following(unittest.TestCase):
         rows.upsert("node", {**node("fn.new::a"), "label": "qzxwvut", "summary": "about qzxwvut"})
         self.codec.write(str(self.kb / "dumps"), rows)
         self.build(self.store)
+        rows.set_table("node", had)
+        self.codec.write(str(self.kb / "dumps"), rows)
+        state = compute_fingerprint(PACK.raw_fingerprint, self.codec.fingerprint(str(self.kb / "dumps")))
+        folder = self.cache.rows_folder()
+        self.assertFalse(holds_only(folder, state), "it still has the state before")
         with mock.patch.object(SqliteStore, "fill", side_effect=AssertionError("filled anew")):
-            rows.set_table("node", had)
-            self.codec.write(str(self.kb / "dumps"), rows)
-            state = compute_fingerprint(PACK.raw_fingerprint, self.codec.fingerprint(str(self.kb / "dumps")))
-            folder = self.cache.rows_folder()
-            self.assertFalse(holds_only(folder, state), "it still has the state before")
             self.build(self.store)
         (self.cache.kept / "a-view").mkdir()
         self.assertTrue(self.cache.forget(state))

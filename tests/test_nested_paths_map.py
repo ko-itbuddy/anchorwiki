@@ -15,7 +15,7 @@ from test_map_kb import NEEDS_PARSERS, ROOT, KbCase, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
 from test_nested_paths import old_version  # noqa: E402
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from scripts import add_source, check, ddl, extract, fetch, init  # noqa: E402
 
 CALL = "export function {name}(url_{name}: string) {{\n  return fetch(url_{name});\n}}\n"
@@ -91,7 +91,7 @@ class TablesNestedTest(unittest.TestCase):
 
         def draw() -> dict[str, str]:
             self.assertEqual((done := run(ddl.main, "--kb", kb))[0], 0, done)
-            rows = SqlDumpCodec("sqldump-4").read(str(root / "kb" / "dumps"))
+            rows = WikiCodec().read(str(root / "kb" / "dumps"))
             tables = {f"node:{n['id']}": n["label"] for n in rows.table("node") if n["type"] == "table"}
             return {tables[e["row_key"]]: json.loads(e["locator_json"])["path"]
                     for e in rows.table("evidence") if e["row_key"] in tables}

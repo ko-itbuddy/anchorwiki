@@ -31,6 +31,7 @@ from scripts import add_source, build, init, pack as pack_script, review
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
 from tests.test_removal import AUTHOR
+from tests.living_codec import read_rows, write_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = {p.parent.name: p.parent for p in sorted((ROOT / "packs").glob("*/types.toml"))}
@@ -207,7 +208,7 @@ class InAWiki(_Own):
         code, out = run(build.main, "--kb", str(self.kb))
         self.assertEqual(code, 0, out)
         ctx = self.opened()
-        self.assertEqual(check_migrations(ctx.codec.read(str(ctx.dump_dir)), ctx.pack), [])
+        self.assertEqual(check_migrations(read_rows(ctx.codec, str(ctx.dump_dir)), ctx.pack), [])
 
     def test_a_pack_is_added_and_nothing_that_was_stored_changes(self) -> None:
         before = self.dumps()
@@ -216,7 +217,7 @@ class InAWiki(_Own):
         self.assertIn('pack = ["packs/code-repo", "packs/jira-tickets"]', (self.kb / "kb.toml").read_text(encoding="utf-8"))
         for name, text in before.items():
             self.assertLessEqual(set(text.splitlines()), set(self.dumps()[name].splitlines()), name)
-        rows = self.opened().codec.read(str(self.kb / "dumps"))
+        rows = read_rows(self.opened().codec, str(self.kb / "dumps"))
         self.assertEqual({(r["version"], r["pack"]) for r in rows.table("schema_migration")}, {("0001", "code-repo"), ("jira-tickets/0001", "jira-tickets")})
         self.assertIn("pack:jira-tickets/terms.toml", {t["evidence"] for t in rows.table("term")})
         self.works()
@@ -247,7 +248,7 @@ class InAWiki(_Own):
                 with stop, self.assertRaises(KeyboardInterrupt):
                     self.add("packs/jira-tickets")
                 self.works()
-                rows = self.opened().codec.read(str(self.kb / "dumps"))
+                rows = read_rows(self.opened().codec, str(self.kb / "dumps"))
                 there = "pack:jira-tickets/terms.toml" in {t["evidence"] for t in rows.table("term")}
                 self.assertEqual(there, name != "before kb.toml")
 
@@ -260,7 +261,7 @@ class InAWiki(_Own):
     def test_a_relation_across_two_packs_is_taken_and_a_wrong_one_is_not(self) -> None:
         self.add("packs/jira-tickets")
         ctx = self.opened()
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         rows.set_table("node", [
             item("t", "ticket", TICKET), item("u", "ticket", TICKET), item("f", "function", '{"path":"a.py","symbol":"f"}')])
         good, wrong = ({**joined("t", rel, "f"), "confidence": "heuristic"} for rel in ("changes", "blocks"))
@@ -275,19 +276,19 @@ class InAWiki(_Own):
         self.add("packs/jira-tickets")
         ctx = self.opened()
         self.assertEqual(ctx.pack.meaning("relates_to", "ticket", "ticket").way, "two")
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         for name in "abcd":
             rows.upsert("node", {**item(name, "ticket", TICKET), "confidence": "heuristic"})
         rows.upsert("edge", {**joined("d", "relates_to", "c"), "confidence": "heuristic"})  # stored the other way round
         rows.upsert("source", {"name": "app", "kind": "code", "location": "../app", "main_branch": "main", "settings_json": "{}"})
-        ctx.codec.write(str(ctx.dump_dir), rows)
+        write_rows(ctx.codec, str(ctx.dump_dir), rows)
         line = {"kind": "code", "source": "app", "locator_json": {"path": "a.py", "line": 1, "line_end": 1},
                 "anchor_json": {"commit": "0" * 40, "sha256": "0" * 64}}
         for src, rel, dst in (("b", "relates_to", "a"), ("a", "relates_to", "b"), ("c", "relates_to", "d"), ("b", "blocks", "a")):
             row = {**joined(src, rel, dst), "confidence": "heuristic"}
             done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, faults_of, "edge", row, [line])
             self.assertTrue(done.ok, done.error)
-        stored = {(e["src"], e["rel"], e["dst"]) for e in ctx.codec.read(str(ctx.dump_dir)).table("edge")}
+        stored = {(e["src"], e["rel"], e["dst"]) for e in read_rows(ctx.codec, str(ctx.dump_dir)).table("edge")}
         self.assertEqual(stored, {("a", "relates_to", "b"), ("d", "relates_to", "c"), ("b", "blocks", "a")})
 
     def test_the_search_database_refuses_a_pair_that_no_pack_joins(self) -> None:
@@ -316,9 +317,9 @@ class InAWiki(_Own):
             self.git("checkout", "-q", "-b", name, "main")
             self.assertEqual(self.add(f"packs/{name}")[0], 0)
             ctx = self.opened()
-            rows = ctx.codec.read(str(ctx.dump_dir))
+            rows = read_rows(ctx.codec, str(ctx.dump_dir))
             rows.upsert("node", {**node, "confidence": "heuristic"})
-            ctx.codec.write(str(ctx.dump_dir), rows)
+            write_rows(ctx.codec, str(ctx.dump_dir), rows)
             self.git("add", "-A"), self.git("commit", "-qm", name)
         code, out = self.git("merge", "jira-tickets")
         self.assertEqual(code, 1, out)
@@ -338,7 +339,7 @@ class InAWiki(_Own):
     def test_two_branches_that_added_a_pack_each_go_together(self) -> None:
         self.keep(self.two_branches(), "packs/code-repo", "packs/ui-design", "packs/jira-tickets")
         self.works()
-        rows = self.opened().codec.read(str(self.kb / "dumps"))
+        rows = read_rows(self.opened().codec, str(self.kb / "dumps"))
         self.assertEqual(sorted(r["version"] for r in rows.table("schema_migration")), ["0001", "jira-tickets/0001", "ui-design/0001"])
         self.assertLessEqual({"pack:jira-tickets/terms.toml", "pack:ui-design/terms.toml"}, {t["evidence"] for t in rows.table("term")})
         self.assertEqual({n["id"] for n in rows.table("node")}, {"s", "t"})
@@ -356,17 +357,17 @@ class InAWiki(_Own):
         code, out = self.add("packs/jira-tickets")
         self.assertEqual(code, 0, out)
         self.works()
-        self.assertIn("t", {n["id"] for n in self.opened().codec.read(str(self.kb / "dumps")).table("node")})
+        self.assertIn("t", {n["id"] for n in read_rows(self.opened().codec, str(self.kb / "dumps")).table("node")})
 
     def test_a_row_is_reviewed_with_the_checklist_of_its_pack(self) -> None:
         self.add("packs/jira-tickets")
         ctx = self.opened()
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         rows.set_table("node", [
             {**item("t", "ticket", TICKET), "confidence": "heuristic"},
             {**item("f", "function", '{"path":"a.py","symbol":"f"}'), "confidence": "heuristic"}])
         rows.set_table("edge", [{**joined("t", "changes", "f"), "confidence": "heuristic"}])
-        ctx.codec.write(str(ctx.dump_dir), rows)
+        write_rows(ctx.codec, str(ctx.dump_dir), rows)
         for key, folder in (("node:t", "jira-tickets"), ("node:f", "code-repo"), ("edge:t|changes|f", "jira-tickets")):
             code, out = run(review.main, "next", "--kb", str(self.kb), "--row-key", key)
             self.assertEqual(code, 0, out)
@@ -380,9 +381,9 @@ class InAWiki(_Own):
             "sizes", '[types.module]\nlabel_ko = "모듈"\nfields = { path = "text", size = "text?" }\n',
             migrations__0001_size='description = "size"\n[[steps]]\nop = "add_field"\ntype = "module"\nfield = "size"\ndefault = "small"\n')
         ctx = self.opened()
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         rows.set_table("node", [{**item("m", "module", '{"path":"m.py"}'), "confidence": "confirmed"}])
-        ctx.codec.write(str(ctx.dump_dir), rows)
+        write_rows(ctx.codec, str(ctx.dump_dir), rows)
         before = self.dumps(), (self.kb / "kb.toml").read_bytes()
         code, out = self.add(own)
         self.assertEqual(code, 1)
@@ -405,9 +406,9 @@ class InAWiki(_Own):
 
     def test_a_wiki_with_one_pack_names_its_checklist(self) -> None:
         ctx = self.opened()
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         rows.set_table("node", [{**item("m", "module", '{"path":"m.py"}'), "confidence": "heuristic"}])
-        ctx.codec.write(str(ctx.dump_dir), rows)
+        write_rows(ctx.codec, str(ctx.dump_dir), rows)
         told = json.loads(run(review.main, "next", "--kb", str(self.kb))[1])
         self.assertEqual(Path(told["checklist"]), SHIPPED["code-repo"] / "reviewer.md")
 
@@ -424,17 +425,17 @@ class InAWiki(_Own):
     def test_a_pack_goes_only_when_no_fact_needs_it(self) -> None:
         self.add("packs/jira-tickets")
         ctx = self.opened()
-        empty = ctx.codec.read(str(ctx.dump_dir))
+        empty = read_rows(ctx.codec, str(ctx.dump_dir))
         rows = empty.copy()
         rows.upsert("node", {**item("t", "ticket", TICKET), "confidence": "heuristic"})
-        ctx.codec.write(str(ctx.dump_dir), rows)
+        write_rows(ctx.codec, str(ctx.dump_dir), rows)
         before = self.dumps(), (self.kb / "kb.toml").read_bytes()
         code, out = self.remove("jira-tickets")
         self.assertEqual(code, 1)
         self.assertIn("Row t: 'ticket' is no type", out)
         self.assertEqual((self.dumps(), (self.kb / "kb.toml").read_bytes()), before)
         self.assertEqual(self.remove("no-such")[0], 1)
-        ctx.codec.write(str(ctx.dump_dir), empty)
+        write_rows(ctx.codec, str(ctx.dump_dir), empty)
         code, out = self.remove("jira-tickets")
         self.assertEqual(code, 0, out)
         self.assertIn('pack = "packs/code-repo"\n', (self.kb / "kb.toml").read_text(encoding="utf-8"))

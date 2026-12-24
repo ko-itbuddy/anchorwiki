@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.adapters.table_access.java import JavaTableReader
 from kagkit.domain.code_files import without_reader
 from kagkit.domain.table_access import direction
@@ -89,7 +89,7 @@ class WhatAListMayMissTest(unittest.TestCase):
 
     def bind(self) -> None:
         """Says that the connection of the code is the database of the definitions."""
-        nodes = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("node")
+        nodes = WikiCodec().read(str(self.kb / "dumps")).table("node")
         gap = next(str(n["id"]) for n in nodes if n["type"] == "gap" and json.loads(n["attrs_json"]).get("base") == "db:default")
         row = {"id": "bind.api/db%3Adefault", "type": "binding", "label": "db:default", "summary": "", "origin": "agent", "confidence": "heuristic",
                "attrs_json": json.dumps({"client": "api", "base": "db:default", "server": "db"})}
@@ -134,7 +134,7 @@ class WhatAListMayMissTest(unittest.TestCase):
                 self.assertRegex(self.run_it(answer, question)[1], r"정하지 못한 곳이 1곳.*src/CleanupJob\.java:\d+")
 
         def gaps() -> dict[str, dict]:
-            nodes = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("node")
+            nodes = WikiCodec().read(str(self.kb / "dumps")).table("node")
             return {str(n["id"]): a for n in nodes if n["type"] == "gap" and (a := json.loads(n["attrs_json"])).get("reason") == "table-dynamic"}
 
         (gap_id, gap), = gaps().items()

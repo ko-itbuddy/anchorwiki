@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tests  # noqa: E402, F401 - settings of its own
 from first_search_case import FirstSearchCase, checked_view  # noqa: E402
 from kagkit.adapters.cache import view_cache  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.store.following import FollowingStore, SeededStore  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
@@ -40,7 +40,7 @@ class CutCase(FirstSearchCase):
         toml.write_text(toml.read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-4"'), encoding="utf-8")
 
     def index(self) -> None:
-        if not any(s["name"] == "guide" for s in SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("source")):
+        if not any(s["name"] == "guide" for s in WikiCodec().read(str(self.kb / "dumps")).table("source")):
             self.ok("add_source", "guide", str(self.user / "docs"), "--kind", "doc", "--branch", "main")
         super().index()
 
@@ -78,7 +78,7 @@ class CutCase(FirstSearchCase):
         return names
 
     def edit(self, change: Callable[[Rows], None]) -> None:
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         rows = codec.read(str(self.kb / "dumps"))
         change(rows)
         codec.write(str(self.kb / "dumps"), rows)
@@ -148,7 +148,7 @@ class CutTest(CutCase):
         self.assertEqual(self.cut("a line less"), ["app"])
 
     def test_a_chunk_that_was_renamed_by_hand_gets_its_id_back(self) -> None:
-        rows = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
+        rows = WikiCodec().read(str(self.kb / "dumps"))
         old = next(c["chunk_id"] for c in rows.table("chunk") if c["source"] == "app")
         for table in ("chunk", "chunk_node"):
             if any(old in row.values() for row in rows.table(table)):

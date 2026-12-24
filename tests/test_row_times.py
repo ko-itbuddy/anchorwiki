@@ -23,7 +23,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, Rows  # noqa: E402
 from kagkit.domain.row_time import SINCE, as_text, said_by, settle, shown, times_of  # noqa: E402
-from scripts._wiring import make_codec  # noqa: E402
+from tests.living_codec import WikiCodec, read_rows, whole_state, write_rows  # noqa: E402
 
 EARLY, LATE = "2026-12-02T03:04:05Z", "2026-12-02T03:09:00Z"
 A, B = "a" * 16, "b" * 16  # two contents
@@ -47,7 +47,7 @@ class TestShown(unittest.TestCase):
 class _Case(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.codec = make_codec("sqldump-4")
+        self.codec = WikiCodec()
         self.kb = self.tmp / "kb"
         self.init(self.kb, "sqldump-4")
         self.dumps = self.kb / "dumps"
@@ -55,7 +55,7 @@ class _Case(unittest.TestCase):
 
     def init(self, kb: Path, name: str) -> None:
         init_kb(
-            LocalFS(ROOT), TomlPackLoader(), make_codec(name), FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc)),
+            LocalFS(ROOT), TomlPackLoader(), WikiCodec(), FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc)),
             kb_dir=str(kb), pack_rel="packs/code-repo", pack_abs=str(ROOT / "packs" / "code-repo"), codec_name=name,
         )
 
@@ -66,7 +66,7 @@ class _Case(unittest.TestCase):
 class TestLinesBesideTheRows(_Case):
     def test_they_are_read_apart_from_the_rows_in_any_order(self) -> None:
         self.stamp(line("node:b"), line("node:a"), line("node:a", LATE, LATE), line("node:c", None, None))
-        state = self.codec.load(str(self.dumps))
+        state = whole_state(self.codec, str(self.dumps))
         self.assertEqual(state.format_errors, [])
         self.assertEqual({k: [t["created_at"] for t in lines] for k, lines in state.times.items()}, {
             "node:b": [EARLY], "node:a": [EARLY, LATE], "node:c": [None],
@@ -84,21 +84,21 @@ class TestLinesBesideTheRows(_Case):
         bare = self.codec.fingerprint(str(self.dumps))
         self.stamp(line("node:a"))
         self.assertNotEqual(self.codec.fingerprint(str(self.dumps)), bare)
-        self.assertEqual(self.codec.load(str(self.dumps)).fingerprint, self.codec.fingerprint(str(self.dumps)))
+        self.assertEqual(whole_state(self.codec, str(self.dumps)).fingerprint, self.codec.fingerprint(str(self.dumps)))
 
     def test_what_is_no_time_is_named_by_place_and_never_repeated(self) -> None:
         for wrong in ("2026-12-02T03:04:05+09:00", "2026-12-02T03:04:05.5Z", "2026-02-30T03:04:05Z", "2026-12-02", "private words"):
             self.stamp(line("node:a"), line("node:b", wrong))
             with self.assertRaisesRegex(ValueError, r"row_time\.sql:2: created_at is no time like") as caught:
-                self.codec.read(str(self.dumps))
+                read_rows(self.codec, str(self.dumps))
             self.assertNotIn(wrong, str(caught.exception))
             self.assertTrue(any("row_time.sql:2" in e for e in self.codec.check_format(str(self.dumps))))
         self.stamp(line(""))
         with self.assertRaisesRegex(ValueError, "row_key must not be empty"):
-            self.codec.read(str(self.dumps))
+            read_rows(self.codec, str(self.dumps))
         self.stamp(line("node:a").replace('"updated_at"', '"changed_at"'))
         with self.assertRaisesRegex(ValueError, "the columns are not"):
-            self.codec.read(str(self.dumps))
+            read_rows(self.codec, str(self.dumps))
 
     def test_a_moment_is_written_in_utc_and_whole_seconds(self) -> None:
         seoul = datetime(2026, 12, 2, 12, 4, 5, 999, tzinfo=timezone(timedelta(hours=9)))
@@ -147,7 +147,7 @@ class _Stamped(_Case):
     def setUp(self) -> None:
         super().setUp()
         self.clock = FixedClock(self.START)
-        self.codec = make_codec("sqldump-4", clock=self.clock)
+        self.codec = WikiCodec(clock=self.clock)
         self.write(node=[self.node("a"), self.node("b")], edge=[self.edge("a", "b")], evidence=[self.cite("node:a")])
         self.clock.set(self.START + timedelta(minutes=5))
 
@@ -168,16 +168,16 @@ class _Stamped(_Case):
         }
 
     def write(self, moved: dict | None = None, **tables: list) -> None:
-        rows = self.codec.read(str(self.dumps))
+        rows = read_rows(self.codec, str(self.dumps))
         rows.upsert("source", {
             "name": "s", "kind": "code", "location": "../s", "main_branch": "main", "settings_json": "{}",
         })
         for table, items in tables.items():
             rows.set_table(table, items)
-        self.assertEqual(self.codec.write(str(self.dumps), rows, moved=moved), ())
+        self.assertEqual(write_rows(self.codec, str(self.dumps), rows, moved=moved), ())
 
     def told(self, key: str) -> tuple | None:
-        state = self.codec.load(str(self.dumps))
+        state = whole_state(self.codec, str(self.dumps))
         found = times_of(state.rows, state.times, {key}).get(key)
         return found and (found["created_at"], found["updated_at"])
 
@@ -195,7 +195,7 @@ class TestStamp(_Stamped):
             self.assertEqual(self.told(key), (EARLY, EARLY), key)
 
     def test_only_tables_of_facts_have_times(self) -> None:
-        kinds = {key.split(":", 1)[0] for key in self.codec.load(str(self.dumps)).times}
+        kinds = {key.split(":", 1)[0] for key in whole_state(self.codec, str(self.dumps)).times}
         self.assertLessEqual({"source", "node", "edge"}, kinds)
         self.assertFalse(kinds & {"evidence", "review", "chunk", "schema_migration"})
 
@@ -208,7 +208,7 @@ class TestStamp(_Stamped):
         self.write()
         self.assertEqual(self.files(), before)
         self.write(node=[self.node("a"), self.node("b"), self.node("c")])  # the next change leaves one of each
-        self.assertEqual({len(lines) for lines in self.codec.load(str(self.dumps)).times.values()}, {1})
+        self.assertEqual({len(lines) for lines in whole_state(self.codec, str(self.dumps)).times.values()}, {1})
         self.assertEqual(self.told("node:a"), (EARLY, EARLY))
 
     def test_a_row_changed_without_a_write_has_no_date_of_change_until_the_next(self) -> None:
@@ -290,10 +290,10 @@ class TestStamp(_Stamped):
         self.assertEqual((self.told("node:a"), self.told("node:c")), (None, None))
 
     def test_a_row_that_comes_back_has_the_times_it_is_given(self) -> None:
-        rows = self.codec.read(str(self.dumps))
+        rows = read_rows(self.codec, str(self.dumps))
         for key in ("back", "dim", "new"):
             rows.upsert("node", self.node(key))
-        self.codec.write(str(self.dumps), rows, restored={
+        write_rows(self.codec, str(self.dumps), rows, restored={
             "node:back": (EARLY, LATE), "node:dim": (EARLY, None), "node:a": (LATE, LATE), "node:absent": (LATE, LATE),
         })
         self.assertEqual({k: self.told(f"node:{k}") for k in ("back", "dim", "new", "a", "absent")}, {
@@ -301,9 +301,9 @@ class TestStamp(_Stamped):
         })
 
     def test_a_refused_row_gets_no_line(self) -> None:
-        rows = self.codec.read(str(self.dumps))
+        rows = read_rows(self.codec, str(self.dumps))
         rows.upsert("node", self.node("leaky", summary="key ghp_" + "Ab3" * 12))
-        self.assertEqual(len(self.codec.write(str(self.dumps), rows)), 1)
+        self.assertEqual(len(write_rows(self.codec, str(self.dumps), rows)), 1)
         self.assertIsNone(self.told("node:leaky"))
 
     def test_a_quote_in_a_key_is_read_back(self) -> None:
@@ -338,11 +338,11 @@ class TestMerge(_Stamped):
             self.git("checkout", "-q", "--detach", mine)
             done = self.git("merge", "-q", "--no-edit", theirs)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-            state = self.codec.load(str(self.dumps))
+            state = whole_state(self.codec, str(self.dumps))
             self.assertEqual((state.format_errors, max(map(len, state.times.values())) > 1), ([], True))
             told.append({k: (t["created_at"], t["updated_at"]) for k, t in times_of(state.rows, state.times).items()})
             self.write(source=[{"name": "s", "kind": "code", "location": "../t", "main_branch": "main", "settings_json": "{}"}])
-            state = self.codec.load(str(self.dumps))
+            state = whole_state(self.codec, str(self.dumps))
             self.assertEqual({k: len(lines) for k, lines in state.times.items()}, dict.fromkeys([*told[-1], SINCE], 1))
             after = {k: (t["created_at"], t["updated_at"]) for k, t in times_of(state.rows, state.times).items()}
             self.assertEqual({**after, "source:s": None}, {**told[-1], "source:s": None})
@@ -365,7 +365,7 @@ class TestMerge(_Stamped):
         """One takes a relation away, the other gives new evidence to the one whose line stands next to it."""
         gone, stays = self.edge("a", "b"), self.edge("b", "a")
         self.write(edge=[gone, stays])
-        cited = [e for e in self.codec.read(str(self.dumps)).table("evidence") if e["row_key"] != "edge:b|calls|a"]
+        cited = [e for e in read_rows(self.codec, str(self.dumps)).table("evidence") if e["row_key"] != "edge:b|calls|a"]
         told = self.merged_both_ways({"edge": [stays]}, {"evidence": [*cited, self.cite("edge:b|calls|a")]})
         self.assertEqual((told["edge:b|calls|a"], told.get("edge:a|calls|b")), ((self.LATER, self.LATEST), None))
 

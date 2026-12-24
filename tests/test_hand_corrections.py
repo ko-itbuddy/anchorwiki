@@ -13,6 +13,7 @@ import tests  # noqa: F401 - settings of its own
 from scripts import add_source, init, query, record, update
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
+from tests.living_codec import read_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 UNITS = "packs/{}/examples/{}.unit.md"
@@ -31,7 +32,7 @@ class HandCorrections(unittest.TestCase):
 
     def rows(self):
         ctx = load_kb_context(self.kb, sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir))
+        return read_rows(ctx.codec, str(ctx.dump_dir))
 
     def of(self, table: str, key: str) -> list[dict]:
         return [r for r in self.rows().table(table) if r.get("row_key") == key]

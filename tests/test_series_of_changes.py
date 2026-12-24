@@ -1,4 +1,5 @@
-"""Series of changes by chance, over the living database and over the files: after each the same bytes, or the same refusal.
+"""Series of changes by chance, over the living database and over one that is made anew from the files:
+after each the same bytes, or the same refusal, and the rows that the files say.
 The seeds are fixed. All names are invented."""
 
 from __future__ import annotations
@@ -16,12 +17,10 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.ports.rows import Why  # noqa: E402
-from tests.living_codec import LivingCodec  # noqa: E402
-from tests.rows_contract import A, B, CLOCK, D, PACK, chunk, concept, edge, evidence, node, review  # noqa: E402
-from tests.test_rows_contract import TestRowsFromFiles  # noqa: E402
+from tests.living_codec import LivingCodec, WikiCodec, said_by_files  # noqa: E402
+from tests.rows_contract import A, B, CLOCK, D, chunk, concept, edge, evidence, node, review  # noqa: E402
+from tests.test_rows_contract import TestRowsInMemory  # noqa: E402
 
 NODES = [A, B, D, "fn.app/x.py::run", "fn.app/y.py::run"]
 CONCEPTS = ["refund", "money", "spare", "late"]
@@ -81,7 +80,7 @@ def do(unit: Any, step: tuple[Any, ...], why: dict[str, Any]) -> None:
         unit.become(left, of=unit.mark())
 
 
-class SeriesOfChangesTest(TestRowsFromFiles):
+class SeriesOfChangesTest(TestRowsInMemory):
     def codec(self) -> Any:
         return LivingCodec()
 
@@ -100,8 +99,11 @@ class SeriesOfChangesTest(TestRowsFromFiles):
         for hour in range(1, STEPS + 1):
             steps, clock = [some_step(chance) for _ in range(chance.randint(1, 3))], FixedClock(CLOCK.now() + timedelta(hours=hour))
             over_database = self.result(LivingCodec(clock=clock), self.dir, steps)
-            over_files = self.result(SqlDumpCodec("sqldump-4", clock=clock, first=RowsFirst(lambda: None, PACK)), twin, steps)
-            self.assertEqual((over_database, self.stored(self.dir)), (over_files, self.stored(twin)), steps)
+            made_anew = self.result(WikiCodec(clock=clock), twin, steps)
+            self.assertEqual((over_database, self.stored(self.dir)), (made_anew, self.stored(twin)), steps)
+            with LivingCodec(clock=clock).look(self.dir) as unit:
+                files = said_by_files(self.dir)
+                self.assertEqual((unit.everything().to_dict(), unit.uids(), unit.times()), (files.rows.to_dict(), files.uids, files.times), steps)
 
     def test_series_1(self) -> None:
         self.series(1)

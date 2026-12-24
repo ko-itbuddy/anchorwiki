@@ -1,4 +1,4 @@
-"""The port `rows` served from the SQL files: the contract, and what only files can show. All names are invented."""
+"""The port `rows` where no database may be kept on the disk: the contract, and what the SQL files say. All names are invented."""
 
 from __future__ import annotations
 
@@ -7,29 +7,28 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
+from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from tests.rows_contract import CLOCK, D, PACK, RowsContract  # noqa: E402
 
 
-class TestRowsFromFiles(RowsContract, unittest.TestCase):
-    def codec(self) -> SqlDumpCodec:
-        return SqlDumpCodec("sqldump-4", clock=CLOCK, first=RowsFirst(lambda: None, PACK))  # with the rules, as the program writes
+class TestRowsInMemory(RowsContract, unittest.TestCase):
+    def codec(self) -> WikiCodec:
+        return WikiCodec(clock=CLOCK)
 
-    def today(self) -> SqlDumpCodec:
-        return self.codec()
+    def today(self) -> WikiCodec:
+        """A database that is made anew from the files, whole."""
+        return WikiCodec(clock=CLOCK)
 
     def new_kb(self) -> str:
         kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
@@ -43,8 +42,20 @@ class TestRowsFromFiles(RowsContract, unittest.TestCase):
         return {path.name: path.read_bytes() for path in sorted(Path(dump_dir).glob("*.sql"))}
 
     def other_process(self) -> str:
-        return ("from kagkit.adapters.codec.sqldump import SqlDumpCodec\n"
-                "codec = SqlDumpCodec('sqldump-4')")
+        return "from tests.living_codec import WikiCodec\ncodec = WikiCodec()"
+
+    def test_it_gives_what_the_files_say(self) -> None:
+        self.seed()
+        delete_rows(self.codec(), self.dir, PACK, CLOCK, [f"node:{D}"], reason="nothing calls it", apply=True)
+        for spoil in (b"", b"a row that no rule allows"):
+            path = Path(self.dir) / "node.sql"
+            path.write_bytes(path.read_bytes().replace(b"'function'", b"'no-such-type'", 1) if spoil else path.read_bytes())
+            files = said_by_files(self.dir)
+            with self.subTest(spoil), self.look() as unit:
+                self.assertEqual(unit.everything().to_dict(), files.rows.to_dict())
+                self.assertEqual((unit.mark(), unit.uids(), unit.times()), (files.fingerprint, files.uids, files.times))
+                self.assertEqual((unit.notes(), unit.format_errors()), (files.notes, files.format_errors))
+                self.assertEqual((unit.deletions().lines(), bool(unit.refused())), (files.deletions.lines(), bool(spoil)))
 
     def test_a_row_that_a_merge_brought_back_is_hidden(self) -> None:
         self.seed()
@@ -63,7 +74,9 @@ class TestRowsFromFiles(RowsContract, unittest.TestCase):
         with self.look() as unit:
             sources = unit.find("source")
         delete_rows(self.codec(), self.dir, PACK, CLOCK, [f"node:{D}"], reason="nothing calls it", apply=True)
-        with mock.patch.object(SqlDumpCodec, "load", side_effect=AssertionError("all rows were read")), self.look("source") as unit:
+        path = Path(self.dir) / "node.sql"
+        path.write_bytes(path.read_bytes() + b"no line of ours\n")  # who reads all rows stops here
+        with self.look("source") as unit:
             self.assertEqual(unit.find("source"), sources)
             self.assertEqual(unit.deletions().keys(), {f"node:{D}"})
 
