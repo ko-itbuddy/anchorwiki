@@ -189,6 +189,7 @@ class _Translator:
         self.inside: dict[str, CallCount] = {}
         self.defined: dict[tuple[str, str], tuple[CodePlace, ...]] = {}
         self.unplaced: set[str] = set()
+        self.declared: dict[tuple[str, str], tuple[CodePlace, ...]] = {}
         self.called: dict[str, tuple[list[MapCall], list[MapGap]]] = {}
         self.open_calls: dict[str, list[OpenCall]] = {}
         self.failed = dict(plan.failed)
@@ -275,8 +276,10 @@ class _Translator:
         return self.found.read_by.get(name, {}).get(reader.name, 0) or any(
             u.language == reader.server and u.state != "used" for u in self.uses[name])
 
-    def _define(self, name: str, facts: Sequence[FileFacts]) -> dict[tuple[str, str], CodePlace]:
-        """The definitions of these files by (path, name), noted as read this time."""
+    def _define(
+        self, name: str, facts: Sequence[FileFacts], into: dict[tuple[str, str], tuple[CodePlace, ...]]
+    ) -> dict[tuple[str, str], CodePlace]:
+        """The definitions of these files by (path, name), also noted per file in `into`."""
         places: dict[tuple[str, str], CodePlace] = {}
         for item in facts:
             for s in one_per_name(item.symbols):  # a name defined twice (overloads) is one place
@@ -285,14 +288,14 @@ class _Translator:
         by_file: dict[str, list[CodePlace]] = {f.path: [] for f in facts}
         for (path, _), place in places.items():
             by_file[path].append(place)
-        self.defined.update({(name, path): tuple(found) for path, found in by_file.items()})
+        into.update({(name, path): tuple(found) for path, found in by_file.items()})
         return places
 
     def _inside(self, name: str) -> tuple[list[MapCall], list[MapGap]]:
         """The certain calls and implementations of one source, and one gap for the uncertain ones."""
         count = self.inside[name] = CallCount()
         facts = [f for files in self.found.facts[name].values() for f in files if not f.error]
-        places = self._define(name, facts)
+        places = self._define(name, facts, self.defined)
 
         named: dict[str, list[CodePlace]] = {}
         for (_, qualname), place in sorted(places.items()):
@@ -376,7 +379,8 @@ class _Translator:
         """The definition that a reader means by a name without types: the only one of that name, else the one whose lines
         hold the line. None: there are several and no line tells which."""
         given = CodePlace(repo, file, function, *(lines if function else (1, 1)))
-        found = [p for p in self.defined.get((repo, file), ()) if function and without_types(p.qualname) == function]
+        known = self.defined.get((repo, file)) or self.declared.get((repo, file), ())
+        found = [p for p in known if function and without_types(p.qualname) == function]
         if len(found) > 1:
             found = [p for p in found if p.line <= lines[0] <= p.line_end]
             if len(found) != 1:
@@ -569,7 +573,7 @@ class _Translator:
 
     def translate(self) -> Translated:
         for name, facts in self.found.declared.items():  # first: routes and requests are named by these
-            self._define(name, facts)
+            self._define(name, facts, self.declared)
         links, call_gaps = self._calls()
         routes, route_gaps = self._routes()
         gaps = [*call_gaps, *route_gaps, *self._files(), *self._servers()]
@@ -603,7 +607,7 @@ class _Translator:
         accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message"))
         inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
         return Translated(
-            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, self.defined, tuple(sorted(self.unplaced))),
+            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, self.defined, tuple(sorted(self.unplaced)), self.declared),
             self.failed, calls, accounted,
             self.inside,
         )
