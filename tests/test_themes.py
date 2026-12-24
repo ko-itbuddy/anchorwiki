@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -160,6 +161,20 @@ class TestTheCommand(GroupCase):
     def test_the_usual_answer_stays_as_it_was(self) -> None:
         self.ready()
         self.assertNotIn("[places]", self.cli(query_cli, "read")[1])
+
+
+class TestAPackWithoutGroups(GroupCase):
+    def test_the_select_stands_alone(self) -> None:
+        self.kb = self.kb.parent / "library"
+        for part, to in (("kb", self.kb), ("regulations", self.kb.parent / "regulations")):  # by name: a blind set is beside them
+            shutil.copytree(ROOT / "examples" / "town-library" / part, to, ignore=shutil.ignore_patterns("*.db*"))
+        self.assertEqual(self.cli(build_cli)[0], 0)
+        sql = self.kb / "select.sql"
+        sql.write_text("SELECT id FROM node ORDER BY id LIMIT 3", encoding="utf-8")
+        code, said = self.cli(query_cli, "loan", "--global", "--global-sql", str(sql))
+        self.assertEqual(code, 0, said)
+        self.assertIn("only your SELECT was used", said)
+        self.assertIn("your SELECT (3 row(s) of this KB)", said)
 
 
 if __name__ == "__main__":
