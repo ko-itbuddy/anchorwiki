@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from kagkit.domain.model import Rows
@@ -178,6 +178,32 @@ def _ends(tokens: list[Token], at: int, rest: str, whole: str) -> Iterator[tuple
     for form in {word.raw, word.stem}:
         if rest.startswith(form):
             yield from _ends(tokens, at + 1, rest[len(form) :], whole)
+
+
+def names_of_concepts(rows: Rows) -> set[tuple[str, str]]:
+    """(name as `squeeze` writes it, concept) for all that `find_named` can find."""
+    said = [(phrase, str(c["key"])) for c in rows.table("concept") if not c["key"].startswith(OWN_WORDS)
+            for phrase in (str(c["phrase"]), str(c["key"]).replace("_", " "))]
+    said += [(str(t["term"]), str(t["concept"])) for t in rows.table("term")]
+    return {(name, concept) for phrase, concept in said if (name := squeeze(phrase))}
+
+
+def may_be_named(question: str, longest: int) -> set[str]:
+    """Every name of at most `longest` letters that `find_named` could find in the question, whatever names there are."""
+    tokens = _tokens(question)
+    found: set[str] = set()
+    for first in range(len(tokens)):
+        begun = {""}  # the words before this one, joined, each with or without its particle
+        for word in tokens[first:]:
+            for before in begun:
+                found.add(before + word.stem)
+                found.update(before + word.raw[:end] for end in range(1, len(word.raw) + 1) if len(before) + end <= longest)
+            begun = {before + form for before in begun for form in {word.raw, word.stem} if len(before + form) < longest}
+            if not begun:
+                break
+        stem = tokens[first].stem  # the tail of a compound
+        found.update(stem[at:] for at in range(2, len(stem)))
+    return {name for name in found if len(name) <= longest}
 
 
 def find_named(question: str, phrases: dict[str, set[str]], *, every: bool = False) -> list[Named]:
@@ -356,25 +382,48 @@ def letter_pairs(words: list[str]) -> list[str]:
     return list(dict.fromkeys(w[i : i + 2] for word in words for w in _HANGUL_RE.findall(word) for i in range(len(w) - 1)))
 
 
-def nearest(question: str, known: Collection[str], limit: int = 5) -> list[str]:
-    """Known words that look most like the words of the question, by the letter pairs they share."""
+LOOKS_LIKE = 0.3  # the least share of letter pairs in common
 
-    def pairs(text: str) -> set[str]:
-        text = squeeze(text)
-        return {text[i : i + 2] for i in range(len(text) - 1)}
 
-    asked = [p for p in map(pairs, content_words(question)) if p]
+def shared_pairs(text: str) -> set[str]:
+    """Every two neighbouring letters, without spaces, signs or capitals."""
+    text = squeeze(text)
+    return {text[i : i + 2] for i in range(len(text) - 1)}
+
+
+def known_words(rows: Rows) -> set[str]:
+    """Every word a question could name: terms, concepts and the names of rows."""
+    return (
+        {str(t["term"]) for t in rows.table("term") if not t["concept"].startswith(OWN_WORDS)}
+        | {str(c["phrase"]) for c in rows.table("concept") if c["phrase"] and not c["key"].startswith(OWN_WORDS)}
+        | {str(n["label"]) for n in rows.table("node") if n["label"]}
+    )
+
+
+def nearest(question: str, sharing: Callable[[Collection[str], int], Iterable[tuple[str, int, int]]], limit: int = 5) -> list[str]:
+    """Known words that look most like the words of the question, by the letter pairs they share.
+
+    `sharing(pairs, least)` gives the known words with at least that many of the pairs: (word, its pairs, how many it shares).
+    """
     scored: dict[str, float] = {}
-    for word in known:
-        if mine := pairs(word):
-            score = max((2 * len(mine & p) / (len(mine) + len(p)) for p in asked), default=0.0)
-            if score >= 0.3:
-                scored[word] = score
+    for asked in filter(None, map(shared_pairs, content_words(question))):
+        # A word has at least the pairs that it shares, so with fewer than these it stays below the limit.
+        least = math.ceil(LOOKS_LIKE * len(asked) / (2 - LOOKS_LIKE) - 1e-9)
+        for word, pairs, both in sharing(asked, max(1, least)):
+            score = 2 * both / (pairs + len(asked))
+            if score >= LOOKS_LIKE:
+                scored[word] = max(score, scored.get(word, 0.0))
     return sorted(scored, key=lambda w: (-scored[w], len(w), w))[:limit]
 
 
-def expand(question: str, rows: Rows, term_rules: list[dict[str, str]] | None = None) -> Expansion:
-    """The words of a question, the words its concepts add, and the rows the concepts name."""
+TermRules = list[dict[str, str]] | Callable[[Collection[str]], list[dict[str, str]]]  # all of them, or those of the words asked for
+
+
+def expand(question: str, rows: Rows, term_rules: TermRules | None = None) -> Expansion:
+    """The words of a question, the words its concepts add, and the rows the concepts name.
+
+    Of the concepts, `rows` needs only those that the question names and what is joined to them.
+    """
     result = Expansion(tokenize_question(question))
     if not result.typed:
         return result
@@ -447,7 +496,7 @@ def expand(question: str, rows: Rows, term_rules: list[dict[str, str]] | None = 
     for concept, weight in weights.items():
         for node in links[concept]:
             result.nodes[node] = max(weight, result.nodes.get(node, 0.0))
-    for rule in term_rules or ():
+    for rule in term_rules(seen) if callable(term_rules) else term_rules or ():
         if rule["term"].lower() in seen:
             result.nodes.setdefault(rule["node_id"], RULE_WEIGHT)
     return result
@@ -456,7 +505,7 @@ def expand(question: str, rows: Rows, term_rules: list[dict[str, str]] | None = 
 def expand_terms(
     question: str,
     rows: Rows,
-    term_rules: list[dict[str, str]] | None = None,
+    term_rules: TermRules | None = None,
     *,
     use_alignment: bool = True,
 ) -> tuple[list[str], set[str]]:

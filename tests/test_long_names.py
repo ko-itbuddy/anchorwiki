@@ -45,7 +45,7 @@ class LongNamesTest(unittest.TestCase):
         found = store.holding([([name.parts], name.in_text) for typed in (there, other) for name in exact_names(typed)])
         self.assertEqual([set(one) for one in found], [{"text", "path"}, set()])
 
-    def test_the_paths_are_read_once_for_a_question(self) -> None:
+    def test_no_list_of_all_paths_is_read_and_no_lookup_is_repeated(self) -> None:
         said: list[str] = []
         real = SqliteStore._read
 
@@ -61,7 +61,11 @@ class LongNamesTest(unittest.TestCase):
         with mock.patch.object(SqliteStore, "_read", told):
             self.ask(Where(), text="gizmo AB-12 가나다라마바사아자차 카타파하거너더러머버 뭐야?")
         reads = [s for s in said if "chunk_fts_key" in s and "locator_json" in s and "MATCH" not in s]
-        self.assertEqual(len(reads), 1, reads[:3])
+        self.assertEqual(reads, [])
+        paths = [s for s in said if s.startswith("SELECT no, path FROM document")]
+        self.assertTrue(paths)
+        self.assertEqual(len(paths), len(set(paths)))
+        self.assertTrue(all("document_letters WHERE letters IN" in s for s in paths), paths[:3])  # through its key
         self.assertLessEqual(len([s for s in said if s.startswith("SELECT k.docid") and " MATCH " in s]), 6)  # three names in two indexes
 
 
