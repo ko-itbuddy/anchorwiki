@@ -89,8 +89,8 @@ https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone �
 
 | | 読み取るもの |
 |---|---|
-| **公開されている実際のコードで確認済み** | 画面（TypeScript、Angular）のリクエストと Spring・Laravel サーバーとのつながり · リポジトリ内の関数呼び出し（Vue テンプレートと React のイベントを含む） · Java（JDBC、JPA、Spring Data、MyBatis）と Laravel（Eloquent）が読み書きするテーブル · Python コード内の SQL · MySQL と PostgreSQL のテーブル定義 |
-| **架空のサンプルでのみテスト** | Django、Flask-SQLAlchemy、SQLAlchemy、Prisma、TypeORM のテーブル · TypeScript コード内の SQL · Spring と Laravel のサーバーから他のサーバーへの HTTP リクエスト · RabbitMQ、Kafka、Laravel のジョブキュー |
+| **公開されている実際のコードで確認済み** | 画面（TypeScript、Angular）のリクエストと Spring・Laravel サーバーとのつながり · FastAPI、NestJS、Express サーバーの API ルート · リポジトリ内の関数呼び出し（Vue テンプレートと React のイベントを含む） · Java（JDBC、JPA、Spring Data、MyBatis）と Laravel（Eloquent）が読み書きするテーブル · Python コード内の SQL · MySQL と PostgreSQL のテーブル定義 |
+| **架空のサンプルでのみテスト** | Django、Flask-SQLAlchemy、SQLAlchemy、Prisma、TypeORM のテーブル · TypeScript コード内の SQL · Spring と Laravel のサーバーから他のサーバーへの HTTP リクエスト · RabbitMQ、Kafka、Amazon SQS、Laravel のジョブキュー |
 
 **関数とテーブルのつながり:** 公開サンプルで 251 件が見つかりました。AnchorWiki を開発している AI エージェントがコードと照合し、誤ったものはありませんでした。見落としたつながりは数えていません。
 

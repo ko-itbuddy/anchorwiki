@@ -1,4 +1,4 @@
-"""What a Spring service asks of others: HTTP calls, and messages over RabbitMQ and Kafka.
+"""What a Spring service asks of others: HTTP calls, and messages over RabbitMQ, Kafka and Amazon SQS.
 
 Read: `RestTemplate`, `RestClient`, `WebClient`, `@FeignClient` and `@HttpExchange` interfaces.
 A receiver counts only when its type is certain, and a base URL only when the text leads to it;
@@ -51,7 +51,7 @@ _SITE = re.compile(
 
 class SpringClientReader:
     name = "spring-clients"
-    version = f"4+{grammar_version('tree-sitter-java')}"
+    version = f"5+{grammar_version('tree-sitter-java')}"
     side = "call"
     servers: tuple[str, ...] = ("java",)
 
