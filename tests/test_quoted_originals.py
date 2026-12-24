@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -241,7 +241,7 @@ class TestByTheCommands(unittest.TestCase):
                      "evidence": [{"row_key": "node:gap.x", "seq": 1, "source": "app", "kind": "code", "anchor_json": "{}", "locator_json": json.dumps({"path": f"a{end}", "line": 1})}]})
         said = io.StringIO()
         with redirect_stdout(said):
-            map_cli.print_gaps(SimpleNamespace(codec=SimpleNamespace(read=lambda _: rows), dump_dir=self.top, pack=SimpleNamespace(gap_reasons={})), None, False)
+            map_cli.print_gaps(SimpleNamespace(codec=SimpleNamespace(look=lambda _: nullcontext(SimpleNamespace(everything=lambda: rows))), dump_dir=self.top, pack=SimpleNamespace(gap_reasons={})), None, False)
         lines = said.getvalue().splitlines()
         self.assertEqual((len(lines), lines[0]), (3, "open gaps (1)"), lines)
         self.assertEqual((said.getvalue().count("(confirmed:person]"), "[confirmed" in said.getvalue()), (3, False))

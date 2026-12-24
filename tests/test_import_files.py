@@ -198,13 +198,13 @@ class ImportFilesTest(unittest.TestCase):
             "number that another row has": lambda: self.write("node", [*node, more]),
             "a reference to nothing": lambda: self.write("node", node[1:]),
             "node.sql:2": lambda: self.write("node", [node[0], node[1][:-1], *node[2:]]),
-            "JSONDecodeError": lambda: self.write("node", [node[0].replace("""'{"language":""", """'{language:"""), *node[1:]]),
+            "JSONDecodeError|CHECK constraint failed: attrs_json": lambda: self.write("node", [node[0].replace("""'{"language":""", """'{language:"""), *node[1:]]),
             "reference to nothing": lambda: self.write("node", [node[0].replace("'heuristic'", "'sure'"), *node[1:]]),
         }
         for why, change in cases.items():
             with self.subTest(why):
                 change()
-                self.assertIn(why, self.aside())
+                self.assertRegex(self.aside(), why)  # for broken JSON the version of SQLite decides who is first to say it
                 (self.kb / "id-migration-1.json").unlink(missing_ok=True)
                 (self.files / "deleted_row.sql").unlink(missing_ok=True)
                 for path, data in was.items():

@@ -568,10 +568,12 @@ class TestDesignUnit(unittest.TestCase):
                 ("record.py", ["concept", "--kb", str(kb), "--json", '{"key":"modal","phrase":"모달","confidence":"heuristic"}']),
                 ("record.py", ["concept", "--kb", str(kb), "--json", '{"key":"component","phrase":"컴포넌트","confidence":"heuristic"}']),
                 ("record.py", ["concept_rel", "--kb", str(kb), "--json", '{"src":"modal","rel":"isA","dst":"component","evidence":"ui taxonomy","confidence":"heuristic"}']),
-                ("review.py", ["add", "--row-key", "node:component.refund-modal", *read_of(kb, "node:component.refund-modal"), "--verdict", "pass", "--reason", "spec matches unit", "--kb", str(kb)]),
+                ("review.py", ["add", "--row-key", "node:component.refund-modal", "--verdict", "pass", "--reason", "spec matches unit", "--kb", str(kb)]),
                 ("promote.py", ["node:component.refund-modal", "--kb", str(kb)]),
                 ("build.py", ["--kb", str(kb)]),
             ]:
+                if script == "review.py":  # the row is there now, and this is what was read of it
+                    args += read_of(kb, "node:component.refund-modal")
                 cp = _run_script(script, args, env)
                 self.assertEqual(cp.returncode, 0, f"{script} failed: {cp.stdout}\n{cp.stderr}")
 
