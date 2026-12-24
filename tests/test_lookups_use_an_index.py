@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import random
 import re
 import shutil
 import sqlite3
@@ -23,6 +24,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
+from kagkit.application.query_uc import _path_between, _shortest_path  # noqa: E402
 from scripts import answer, build, fetch, migrate, query  # noqa: E402
 from scripts._filters import NodesByKey  # noqa: E402
 
@@ -165,6 +167,30 @@ class LookupsTest(unittest.TestCase):
         self.assertEqual([len(ids) for ids in asked], [200, 200, 51])
         self.assertEqual((nodes["n7"]["label"], nodes.get("gone"), nodes.get("other")), ("N7", None, {"id": "other", "label": "OTHER"}))
         self.assertEqual(asked[3:], [["other"]])
+
+    def test_a_path_is_the_same_as_with_all_relations(self) -> None:
+        class Store:
+            def __init__(self, edges):
+                self.edges = edges
+
+            def neighbours(self, ids, depth):
+                return [], [e for e in self.edges if e["src"] in ids or e["dst"] in ids]
+
+        def edges(*ends: str) -> list[dict[str, str]]:
+            return [{"src": a, "rel": "calls", "dst": b} for a, b in sorted(ends)]
+
+        two_ways = edges("az", "ay", "zb", "yb")  # a-y-b and a-z-b are equally long
+        self.assertEqual([e["src"] + e["dst"] for e in _path_between(Store(two_ways), ["a"], {"b"}, 4, ())], ["ay", "yb"])
+        without = _path_between(Store(two_ways), ["a"], {"b"}, 4, {"edge:a|calls|y"})
+        self.assertEqual([e["src"] + e["dst"] for e in without], ["az", "zb"])
+        rnd, found = random.Random(2), 0
+        for _ in range(400):
+            all_edges = edges(*{a + b for a, b in (rnd.sample("abcdefghij", 2) for _ in range(rnd.randint(4, 16)))})
+            starts, ends, hops = rnd.sample("abcdefghij", rnd.randint(1, 2)), set(rnd.sample("abcdefghij", rnd.randint(1, 2))), rnd.randint(1, 4)
+            path = _path_between(Store(all_edges), starts, ends, hops, ())
+            self.assertEqual(path, _shortest_path(all_edges, starts, ends, hops))
+            found += len(path) > 1
+        self.assertGreater(found, 50)
 
     def test_questions(self) -> None:
         plan = self.kb.parent / "plan.json"
