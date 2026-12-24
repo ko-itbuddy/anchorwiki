@@ -203,7 +203,9 @@ def drop_old_places(rows: dict[str, list[Row]], uids: dict[str, list[int]]) -> l
     key and another review has its number, whose row is there. Without such a twin it stays. Nothing goes while a table is not read."""
     numbers = uids.get("review", [])
     seen: set[int] = set()
-    shared = {uid for uid in numbers if uid in seen or seen.add(uid)}
+    shared: set[int] = set()
+    for uid in numbers:
+        (shared if uid in seen else seen).add(uid)
     if not shared:
         return []
     keys: dict[str, set[tuple[str, ...]]] = {}
