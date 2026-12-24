@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store import stamps  # noqa: E402
@@ -30,7 +31,7 @@ from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
 from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
 from kagkit.application.texts_uc import TextsOutcome, bring_texts  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.not_seen import FOLDER_AWAY, NOT_HELD, OTHER_TEXT, SENSITIVE  # noqa: E402
+from kagkit.domain.not_seen import FILE_GONE, FOLDER_AWAY, NOT_HELD, OTHER_TEXT, SENSITIVE  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
 from tests.test_living_codec import CLOCK  # noqa: E402
 from tests.test_local_text import without_texts  # noqa: E402
@@ -38,6 +39,7 @@ from tests.test_local_text import without_texts  # noqa: E402
 # Kind of the source -> its pack, a file of it and what stands there. Each has two passages or more, but for a unit, which is one.
 KINDS = {
     "code": ("code-repo", "pay/charge.py", 'LIMIT = 3\n\n\ndef charge(amount):\n    """Takes money."""\n    return amount\n\n\nclass Till:\n    def open(self):\n        return LIMIT\n'),
+    "doc": ("code-repo", "guide/leave.md", "# Leave\n\nTwenty five days a year.\n\nAsk your lead.\n\n# Leave\n\nTwenty five days a year.\n"),
 }
 
 
@@ -49,7 +51,7 @@ class TextsComeBackCase(unittest.TestCase):
         git(self.repo, "init", "-q", "-b", "main")
         self.git, folder = GitVersionControl(), NoneVersionControl()
         self.vcs: dict[str, Any] = {"code": self.git, "none": folder}
-        self.adapters: dict[str, Any] = {"code": CodeEvidenceAdapter(self.git)}
+        self.adapters: dict[str, Any] = {"code": CodeEvidenceAdapter(self.git), "doc": DocEvidenceAdapter()}
 
     def write(self, files: dict[str, str]) -> None:
         for name, text in files.items():
@@ -153,6 +155,38 @@ class TextsComeBackTest(TextsComeBackCase):
         self.forget_texts(rows)
         self.assertEqual(self.why(self.bring()), {"s": (SENSITIVE, 1)})
         self.assertIsNone(self.texts()["chk.0000000000000001"])
+
+    def test_a_document_that_changed_gives_its_text_from_history(self) -> None:
+        for how in ("changed", "gone"):
+            with self.subTest(how):
+                self.setUp()
+                self.forget_texts(self.read_first("doc"))
+                _, file, text = KINDS["doc"]
+                for n in range(12):  # more than one question to git takes
+                    self.write({f"doc/{file}": f"# Leave\n\nNumber {n}.\n"})
+                if how == "gone":
+                    (self.repo / "doc" / file).unlink()
+                    self.write({"doc/other.md": "Something else.\n"})
+                self.assertEqual(self.bring(), TextsOutcome(len(self.known), ()))
+                self.assertEqual(self.texts(), self.known)
+
+    def test_a_document_without_a_history_that_says_it(self) -> None:
+        rows = self.read_first("doc")
+        rows.set_table("chunk", [{**c, "chunk_id": f"chk.{n:016}", "anchor_json": '{"sha256":"ab"}'} for n, c in enumerate(rows.table("chunk"))])
+        self.forget_texts(rows)
+        self.assertEqual(self.why(self.bring()), {"s": (OTHER_TEXT, 3)})
+        (self.repo / "doc" / KINDS["doc"][1]).unlink()
+        self.write({"doc/other.md": "Something else.\n"})
+        self.assertEqual(self.why(self.bring()), {"s": (FILE_GONE, 3)})
+
+    def test_a_document_with_personal_data_is_not_kept(self) -> None:
+        text = "# Desk\n\nWrite to min.su@bookshop-hana.co.kr.\n\nOpen from nine.\n"
+        with mock.patch("kagkit.domain.pieces.find_personal", return_value=[]):  # as a program without this screen took it in
+            self.forget_texts(self.read_first("doc", text))
+        self.assertEqual(self.why(self.bring()), {"s": (SENSITIVE, 2)})
+        (self.kb / "kb.toml").write_text(
+            'pack = "packs/code-repo"\n[[personal_data.allowed]]\nsource = "s"\ndocument = "guide/leave.md"\nreason = "the desk"\n', encoding="utf-8")
+        self.assertEqual(self.bring(), TextsOutcome(2, ()))  # the setting is part of the state
 
     def test_an_untrusted_source_gets_no_git_call(self) -> None:
         for kind in KINDS:

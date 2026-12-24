@@ -482,6 +482,10 @@ class SourceContents(Protocol):
         """(the content of each of these ids, those that are not here), from one process however many they are."""
         ...
 
+    def blobs_ever(self, src: Source, paths: Collection[str]) -> dict[str, list[str]]:
+        """File -> the ids of the contents it has had, the newest first. RuntimeError where no git keeps the folder."""
+        ...
+
 
 class SourceCache(Protocol):
     name: str

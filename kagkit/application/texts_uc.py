@@ -11,16 +11,30 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-from kagkit.application.cut_files import SourceAt, StoredPieces, personal_in, rules_for
+from kagkit.application.cut_files import Cutting, SourceAt, StoredPieces, personal_in, rules_for, sha256_text, split_file
 from kagkit.application.sources import resolve_source
 from kagkit.domain.chunking import RawChunk, code_lines, text_of_lines
 from kagkit.domain.model import Rows
-from kagkit.domain.not_seen import FOLDER_AWAY, NO_RULE, NOT_HELD, NOT_REGISTERED, NOT_UTF8, OTHER_TEXT, SENSITIVE, counted
+from kagkit.domain.not_seen import (
+    FILE_GONE,
+    FOLDER_AWAY,
+    NO_RULE,
+    NOT_HELD,
+    NOT_REGISTERED,
+    NOT_UTF8,
+    OTHER_TEXT,
+    SENSITIVE,
+    counted,
+    why_unreadable,
+)
 from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.domain.personal_data import Settings
-from kagkit.domain.pieces import without_sensitive
+from kagkit.domain.pieces import rule_of, without_sensitive
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, SourceContents, VersionControl, WorkspaceFS
 from kagkit.ports.rows import Look, Row, TextKeeper, Tried
+
+FILE_IN = {"doc": "doc_id"}  # kind of a source -> the part of a place that names its file
+VERSIONS, AT_ONCE = 100, 10  # how many versions of a document are looked through, and how many of each in one question to git
 
 
 @dataclass(frozen=True)
@@ -55,7 +69,8 @@ class _Reading:
 
     def keep(self, file: str, strategy: str, text: str, rows: Sequence[Row], same: Mapping[str, RawChunk]) -> None:
         """`same`: id of a passage -> the equal piece of this text. It goes through the screen of the first reading."""
-        self.missed((row for row in rows if self.why.get(row["chunk_id"]) != SENSITIVE), OTHER_TEXT)
+        for row in rows:
+            self.why.setdefault(str(row["chunk_id"]), OTHER_TEXT)  # why the file of today did not give it stays said
         self.why.update(dict.fromkeys(same, SENSITIVE))
         if not same or personal_in(self.stored, self.at, file, strategy, text):
             return
@@ -73,6 +88,61 @@ class _Reading:
                     self.missed(rows, NOT_UTF8)
                 else:
                     self.keep(file, "code_symbols", text, rows, _equal_lines(rows, text))
+
+    def cut_files(self, git: SourceContents) -> None:
+        """Each document as it is now, cut as at the first reading. For what is not in it any more, the versions that git has of it."""
+        strategies: dict[str, str] = {}
+        for file, rows in self.by_file(FILE_IN[self.at.kind]).items():
+            if (rule := rule_of(file, self.rules)) is None:
+                self.missed(rows, NO_RULE)
+                continue
+            strategies[file] = rule.strategy
+            try:
+                self.cut(file, rule.strategy, self.at.text(file), rows)
+            except FileNotFoundError:
+                self.missed(rows, FILE_GONE)
+            except (RuntimeError, OSError, ValueError) as exc:
+                self.missed(rows, why_unreadable(exc))
+        self._cut_history(git, strategies)
+
+    def _cut_history(self, git: SourceContents, strategies: Mapping[str, str]) -> None:
+        def left() -> dict[str, list[Row]]:
+            found = ((file, [row for row in rows if row["chunk_id"] not in self.texts]) for file, rows in files.items())
+            return {file: rows for file, rows in found if rows}
+
+        files = {file: rows for file, rows in self.by_file(FILE_IN[self.at.kind]).items() if file in strategies}
+        if not (files := left()):
+            return
+        try:
+            versions = git.blobs_ever(self.at.src, sorted(files))
+        except (RuntimeError, OSError):
+            return  # no git keeps this folder: there is only what stands in it now
+        for start in range(0, VERSIONS, AT_ONCE):
+            files = left()
+            asked = {file: blobs for file in files if (blobs := versions.get(file, [])[start : start + AT_ONCE])}
+            if not asked:
+                return
+            try:
+                contents, _ = git.contents_here(self.at.src, [blob for blobs in asked.values() for blob in blobs])
+            except (RuntimeError, OSError):
+                return
+            for file, blobs in asked.items():
+                for blob in blobs:
+                    rows = [row for row in files[file] if row["chunk_id"] not in self.texts]
+                    if rows and (text := _as_read(contents.get(blob, b""))):
+                        self.cut(file, strategies[file], text, rows)
+
+    def cut(self, file: str, strategy: str, text: str, rows: Sequence[Row]) -> None:
+        cutting = Cutting()
+        if (pieces := split_file(cutting, self.at, file, strategy, text)) is None:
+            self.missed(rows, next(iter([*cutting.unread.values(), *cutting.errors])))
+            return
+        by_id = {piece.chunk_id: piece for piece in pieces}
+        by_hash = {sha256_text(piece.text): piece for piece in pieces}  # an id with a number, for equal blocks in one place, is not in the pieces
+        same = {
+            str(row["chunk_id"]): piece for row in rows
+            if (piece := by_id.get(str(row["chunk_id"])) or by_hash.get(str(_anchor(row).get("sha256"))))}
+        self.keep(file, strategy, text, rows, same)
 
 
 def bring_texts(
@@ -106,7 +176,9 @@ def bring_texts(
                 readings.append(opened)
         _read_code([one for one in readings if one.at.kind == "code"], git)
         for one in readings:
-            if one.at.kind != "code":
+            if one.at.kind in FILE_IN:
+                one.cut_files(git)
+            elif one.at.kind != "code":
                 one.missed(one.rows, NO_RULE)
     for one in readings:
         if left := [row for row in one.rows if row["chunk_id"] not in one.texts]:
