@@ -12,7 +12,7 @@ Each kind of work has its own folders, so that several people can work at once. 
 | 커넥터 / Connector | `kagkit/adapters/connectors/` | `ConnectorPort` in [protocols.py](../../kagkit/ports/protocols.py) |
 | 읽기 모델 / Reader model | `kagkit/adapters/reader/` | `ReaderPort` in [protocols.py](../../kagkit/ports/protocols.py) |
 | 언어나 프레임워크 분석 / Language or framework | `kagkit/adapters/analyzer/`, `call_graph/`, `route_map/`, `table_access/`, `ddl/`, `lsp/` | [architecture.md](../architecture.md) |
-| 저장소와 저장 형식 / Store and dump format | `kagkit/adapters/store/`, `codec/` | [architecture.md](../architecture.md) |
+| 저장소와 저장 형식 / Store and dump format | `kagkit/adapters/store/`, `codec/` | [architecture.md](../architecture.md), [why-peewee.md](../why-peewee.md) |
 | 도메인 팩 / Domain pack | `packs/<이름 name>/` | [reference.md](../reference.md) |
 | 번역 / Translation | `docs/i18n/` | [README.md](../../README.md) |
 | AI용 안내 / Texts for AI programs | `agent-src/` | [conventions.md](../conventions.md) |
