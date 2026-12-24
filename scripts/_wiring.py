@@ -38,6 +38,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
 from kagkit.adapters.program import kind_of, starter
+from kagkit.adapters.store.following import FollowingStore
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.dump_history import GitDumpHistory
@@ -341,6 +342,13 @@ def make_store(name: str, kb_dir: Path) -> Any:
     if name == "sqlite":
         return SqliteStore(str(kb_dir / "kb.db"))
     raise ValueError(f"unknown store adapter: {name!r} (supported: 'sqlite')")
+
+
+def make_kept_store(cfg: KBConfig, kb_dir: Path) -> Any:
+    """`kb.db`. A KB that sets `cache = "null"` keeps nothing on the machine: its file is made anew by every build."""
+    if cfg.store != "sqlite" or cfg.cache == "null":
+        return make_store(cfg.store, kb_dir)
+    return FollowingStore(str(kb_dir / "kb.db"), FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder)
 
 
 def drawn_again_now(ctx: KBContext) -> list[str]:
@@ -657,7 +665,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
     codec = make_codec(cfg.codec, peers.refuse, clock)
     codec.refuse_newer(str(kb_dir / "dumps"))
-    store = make_store(cfg.store, kb_dir)
+    store = make_kept_store(cfg, kb_dir)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()

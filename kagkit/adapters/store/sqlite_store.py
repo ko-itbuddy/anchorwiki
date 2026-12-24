@@ -419,6 +419,8 @@ class SqliteStore:
         conn.executemany("INSERT INTO document (no, path) VALUES (?, ?)", ((no, path) for path, no in documents.items()))
         conn.executemany("INSERT INTO document_letters (letters, document) VALUES (?, ?)", sorted(
             (piece, no) for path, no in documents.items() for piece in {*path.lower()} | letters_of(path.lower())))
+        conn.executemany("INSERT INTO build_info (key, value) VALUES (?, ?)", (
+            ("node_fts_lines", str(len(searchable))), ("chunk_fts_lines", str(sum(says_something(c["text"]) for c in rows.table("chunk"))))))
         for tr in derive_term_rules(rows, pack):
             conn.execute(
                 "INSERT INTO term_rule (term, node_id, rule_kind) VALUES (?, ?, ?)",
@@ -672,7 +674,7 @@ class SqliteStore:
         with self._read() as conn:
             total = 0
             for name, key, also in (("node_fts", "id", " UNION SELECT rowid FROM said_fts WHERE said_fts MATCH ?" if said else ""), ("chunk_fts", "chunk_id", "")):
-                total += conn.execute(f"SELECT max(docid) FROM {name}_key").fetchone()[0] or 0  # they are numbered from 1 on
+                total += int(conn.execute("SELECT value FROM build_info WHERE key = ?", (f"{name}_lines",)).fetchone()[0])
                 docs = {
                     r[0]: r[1] for r in conn.execute(
                         f"SELECT docid, {key} FROM {name}_key WHERE {key} IN (SELECT value FROM json_each(?))", (wanted,))
@@ -712,7 +714,7 @@ class SqliteStore:
                         if all(p in r[1].lower() for p in parts)}
                 there = {no: said for no, path in paths.items() if (said := written(path))}
                 for chunk_id, no in conn.execute(
-                    "SELECT chunk_id, document FROM chunk_fts_key WHERE document IN (SELECT value FROM json_each(?)) ORDER BY docid", (json.dumps(list(there)),)):
+                    "SELECT chunk_id, document FROM chunk_fts_key WHERE document IN (SELECT value FROM json_each(?)) ORDER BY chunk_id", (json.dumps(list(there)),)):
                     mine.setdefault(chunk_id, there[no])
         return out
 

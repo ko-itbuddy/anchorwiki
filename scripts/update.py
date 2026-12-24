@@ -283,7 +283,7 @@ class Update:
         tell_personal(held)
         for source, document in dict.fromkeys((source, document) for source, document, _, _ in held):
             self.fail("ingest", source, f"{document} holds personal data and was not stored")
-        tell_cleared(ctx, "update", sum(r.gone for r in done), [key for r in done for key in r.held], always=True)
+        tell_cleared(ctx, "update", sum(r.gone for r in done), [key for r in done for key in r.held], always=True, building=True)
         return f"read {self._read(changed)}: chunks={sum(r.chunks_written for r in done)}"
 
     def _read(self, names: Iterable[str]) -> str:
@@ -384,11 +384,15 @@ class Update:
         wanted = compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(self.dump_dir))
         what = "the database is up to date"
         if ctx.store.fingerprint() != wanted:
-            res = build_kb(ctx.codec, ctx.store, ctx.clock, self.dump_dir, ctx.pack)
-            if res.warning:
-                print(f"WARN build {res.warning}", file=sys.stderr)
-            if not res.ok:
-                raise Unsound("; ".join(res.errors or []) or "the database was not built")
+            try:
+                res = build_kb(ctx.codec, ctx.store, ctx.clock, self.dump_dir, ctx.pack)
+                if res.warning:
+                    print(f"WARN build {res.warning}", file=sys.stderr)
+                if not res.ok:
+                    raise Unsound("; ".join(res.errors or []) or "the database was not built")
+            except Exception:
+                tell_cleared(ctx, "build")  # no old text may wait for a build that did not come
+                raise
             what = f"nodes={(res.counts or {}).get('node', 0)} chunks={(res.counts or {}).get('chunk', 0)}"
         tell_cleared(ctx, "build")
         states = self._states({}, "build")

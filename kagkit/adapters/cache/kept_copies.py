@@ -33,11 +33,14 @@ class KeptCopies:
         except (OSError, UnicodeError):
             return False
 
-    def clear(self, state: str) -> tuple[list[str], list[str]]:
-        """(what held something and is empty now, what could not be cleared). Only a whole success is remembered."""
+    def clear(self, state: str, rows: str | None = None, building: bool = False) -> tuple[list[str], list[str]]:
+        """(what held something and is empty now, what could not be cleared). Only a whole success is remembered.
+
+        `rows`: the state of the database that belongs to `state`; a living database that holds only this one stays.
+        `building`: a build follows, and its own clearing is the one that counts."""
         done, left = [], []
         had = self._views.kept.exists()
-        if not (self._views.forget() and KeptFacts(self.base).forget(self.kb_dir)):
+        if not (self._views.forget(rows, building) and KeptFacts(self.base).forget(self.kb_dir)):
             left.append(ANSWERS)
         elif had:
             done.append(ANSWERS)
@@ -49,7 +52,7 @@ class KeptCopies:
             left.append(EXCERPTS)
         if not remove_left():
             left.append(PASSING)
-        if not left:
+        if not left and not building:
             self._remember(state)
         return done, left
 

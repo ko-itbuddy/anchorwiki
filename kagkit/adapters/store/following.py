@@ -1,0 +1,117 @@
+"""Databases that begin as a copy and take in only the rows that differ: `kb.db`, and what a question searches in."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Callable, Collection, Mapping
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving
+from kagkit.adapters.store.sqlite_store import SqliteStore
+from kagkit.adapters.store.sync import apply, compare, write_filter_times
+from kagkit.domain.model import TABLE_ORDER, Rows
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.record_date import RowTimes
+from kagkit.domain.stored_tables import numbers_for
+
+
+class FollowingStore(SqliteStore):
+    """`folder` gives the place of the living database, None where nothing may be kept: then every build makes the file anew."""
+
+    def __init__(self, db_path: str, folder: Callable[[], Path | None]) -> None:
+        super().__init__(db_path)
+        self._folder = folder
+
+    def rebuild(
+        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None,
+        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
+        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
+    ) -> str | None:
+        built = self.db_path.with_name(f"{self.db_path.name}.new")
+        if times or groups or refuted or not self._copied(built, rows, pack, fingerprint, uids or {}, dates):
+            return super().rebuild(rows, pack, fingerprint, discard, times, groups, refuted, uids, dates)
+        try:
+            warning = self._guard_existing(built, discard)
+            built.replace(self.db_path)
+        finally:
+            built.unlink(missing_ok=True)
+        return warning
+
+    def _copied(self, built: Path, rows: Rows, pack: Pack, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None) -> bool:
+        folder = self._folder()
+        if folder is None:
+            return False
+        database = LivingDatabase(folder, pack)
+        try:
+            database.bring_up(fingerprint, lambda: (rows, fingerprint, uids, dates))
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            return database.copy_to(built, fingerprint)
+        except (NotLiving, sqlite3.OperationalError):  # no place for it, or another process holds it for too long
+            return False
+
+
+class SeededStore(SqliteStore):
+    """The database of a checked view, in a folder of one command. `seed` puts a copy to begin with in its place, or returns False."""
+
+    def __init__(self, db_path: str, seed: Callable[[Path, Pack], bool]) -> None:
+        super().__init__(db_path)
+        self._seed = seed
+
+    def rebuild(
+        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None,
+        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
+        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
+    ) -> str | None:
+        try:
+            if self._seed(self.db_path, pack) and self._take_in(rows, pack, fingerprint, times or {}, groups or {}, refuted, uids or {}, dates):
+                return None
+        except (NotLiving, sqlite3.Error):  # a build from nothing says what is wrong with the rows
+            pass
+        self.db_path.unlink(missing_ok=True)
+        return super().rebuild(rows, pack, fingerprint, discard, times, groups, refuted, uids, dates)
+
+    def _take_in(
+        self, rows: Rows, pack: Pack, fingerprint: str, times: Mapping[str, Mapping[str, str]], groups: Mapping[str, Collection[str]],
+        refuted: Collection[str], uids: Mapping[Any, int], dates: RowTimes | None,
+    ) -> bool:
+        with closing(sqlite3.connect(self.db_path, isolation_level=None)) as conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("PRAGMA temp_store = MEMORY")
+            conn.execute("BEGIN IMMEDIATE")
+            change = compare(conn, rows, numbers_for(rows, uids), dates)
+            if len(change) * WHOLE > sum(len(rows.table(t)) for t in TABLE_ORDER):
+                return False
+            apply(conn, pack, change)
+            write_filter_times(conn, times)
+            for table in ("group_member", "group_size", "group_word", "group_row"):
+                conn.execute(f"DELETE FROM {table}")
+            conn.execute("DELETE FROM build_info WHERE key IN ('made_by', 'content_hash', 'fingerprint', 'times_since', 'group_rows', 'groups', 'group_members')")
+            self._insert_groups(conn, rows, pack, groups, refuted)
+            said = {"fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)})
+            conn.executemany("INSERT INTO build_info (key, value) VALUES (?, ?)", said.items())
+            conn.execute("COMMIT")
+        return True
+
+
+def seeded_view(folder: Callable[[], Path | None], work: Path) -> Callable[[str], SeededStore]:
+    """The stores of one checked view: "full" begins as the living database, every other part as "full"."""
+
+    def from_living(place: Path, pack: Pack) -> bool:
+        kept = folder()
+        return kept is not None and LivingDatabase(kept, pack, wait=1.0).copy_to(place)
+
+    def from_full(place: Path, pack: Pack) -> bool:
+        full = work / "full" / place.name
+        if not full.is_file():
+            return False
+        place.write_bytes(full.read_bytes())
+        return True
+
+    def store(part: str) -> SeededStore:
+        (work / part).mkdir(exist_ok=True)
+        return SeededStore(str(work / part / "kb.db"), from_living if part == "full" else from_full)
+
+    return store

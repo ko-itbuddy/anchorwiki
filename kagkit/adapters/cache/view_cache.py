@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
+from kagkit.adapters.store.living import holds_only
 
 _META = "view.json"
 _KB = "kb.path"
@@ -67,7 +68,7 @@ class FolderViewCache:
 
     def last(self) -> dict[str, Any] | None:
         try:
-            folders = [f for f in self.kept.iterdir() if f.is_dir() and not f.name.startswith("new-")]
+            folders = [f for f in self.kept.iterdir() if f.is_dir() and not f.name.startswith(("new-", "."))]
             newest = max(folders, key=lambda f: f.stat().st_mtime_ns, default=None)
             note = self._note(newest) if newest is not None else None
             return dict(note["meta"]) if note is not None else None
@@ -98,12 +99,8 @@ class FolderViewCache:
         """Replace what is kept. A failure only means that the next search checks everything again."""
         fresh: Path | None = None
         try:
-            self.base.parent.parent.mkdir(parents=True, exist_ok=True)
-            for folder in (self.base.parent, self.base, self.kept):
-                folder.mkdir(mode=0o700, exist_ok=True)
-                if not _private(folder):  # not repaired: something may already have been planted
-                    return
-            (self.kept / _KB).write_text(str(self.kb_dir), encoding="utf-8")
+            if not self._made():
+                return
             fresh = Path(tempfile.mkdtemp(prefix="new-", dir=self.kept))
             files: dict[str, str] = {}
             for path in sorted(p for p in self.work.rglob("*") if p.is_file()):
@@ -121,15 +118,40 @@ class FolderViewCache:
             if fresh is not None:
                 shutil.rmtree(fresh, ignore_errors=True)
 
-    def forget(self) -> bool:
-        """Deletes every kept copy of this KB, for text that must be nowhere. False: something could not be deleted."""
-        shutil.rmtree(self.kept, ignore_errors=True)
-        return not self.kept.exists()
+    def _made(self) -> bool:
+        """The folders for this KB are there, and for the user alone."""
+        self.base.parent.parent.mkdir(parents=True, exist_ok=True)
+        for folder in (self.base.parent, self.base, self.kept):
+            folder.mkdir(mode=0o700, exist_ok=True)
+            if not _private(folder):  # not repaired: something may already have been planted
+                return False
+        (self.kept / _KB).write_text(str(self.kb_dir), encoding="utf-8")
+        return True
+
+    def rows_folder(self) -> Path | None:
+        """The place of the living database. It goes with all other copies in `forget`."""
+        try:
+            return self.kept / ".rows" if self._made() else None
+        except OSError:
+            return None
+
+    def forget(self, rows: str | None = None, building: bool = False) -> bool:
+        """Deletes every kept copy of this KB, for text that must be nowhere. False: something could not be deleted.
+
+        `rows`: the living database may stay when it holds this state and nothing older. `building`: the build that takes the old
+        text out of it follows at once."""
+        if not building and (rows is None or not holds_only(self.kept / ".rows", rows)):
+            shutil.rmtree(self.kept, ignore_errors=True)
+            return not self.kept.exists()
+        views = [f for f in self.kept.iterdir() if f.is_dir() and f.name != ".rows"] if self.kept.is_dir() else []
+        for old in views:
+            shutil.rmtree(old, ignore_errors=True)
+        return not any(old.exists() for old in views)
 
     def _tidy(self, key: str) -> None:
         """Drop older copies of this KB, and the copies of KBs that no longer exist."""
         for old in self.kept.iterdir():
-            if not old.is_dir() or old.name == key:
+            if not old.is_dir() or old.name == key or old.name.startswith("."):
                 continue
             # A young `new-*` may belong to a command that still runs.
             if not old.name.startswith("new-") or time.time() - old.stat().st_mtime > _ABANDONED_SECONDS:
