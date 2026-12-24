@@ -81,6 +81,21 @@ def wants_groups(args: argparse.Namespace) -> bool:
     return True
 
 
+def wants_wide(args: argparse.Namespace, ctx: KBContext) -> bool:
+    """Whether `--global` is asked for, with nothing beside it that it would not heed."""
+    if not args.wide:
+        if args.global_words is not None or args.global_sql is not None:
+            raise FilterError("--global-words and --global-sql go with --global")
+        return False
+    if given := _given(args, *(c for c in _CHOOSE if c != "question"), "group_of", "after", "tz"):
+        raise FilterError(f"--global takes a question, --global-words, --global-sql, --limit and --include-stale, and not {', '.join(given)}")
+    if not (args.question or "").strip():
+        raise FilterError("--global needs a question")
+    if args.limit is not None and not 1 <= args.limit <= ctx.pack.max_rows:
+        raise FilterError(f"--limit goes from 1 to {ctx.pack.max_rows}, the row budget of the pack")
+    return True
+
+
 def deleted_of(args: argparse.Namespace, ctx: KBContext) -> DeletedList:
     """What was deleted. Nothing that chooses live rows goes with it."""
     if given := _given(args, *_CHOOSE, "group_of", "include_stale"):
