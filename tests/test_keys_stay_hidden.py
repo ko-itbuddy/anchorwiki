@@ -34,7 +34,7 @@ BOTH = [
 ONLY_ANSWER = [(Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 LEFT_OUT = {
     "--help": "prints no row", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
-    "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--part": "tried with the parts", "--of": "the same", "--read": "the same",
+    "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--part": "tried with the parts", "--as-files": "the same", "--of": "the same", "--read": "the same",
 }
 
 
@@ -108,6 +108,9 @@ class KeysStayHiddenTest(unittest.TestCase):
         self.assertEqual(len(marks), begun["passages"])
         self.assertGreater(begun["of_facts"], 1)
         for form in ((), ("--format", "json")):
+            self.look(answer, Q, "--in-parts", "--as-files", *form, holds_text=False)
+            (written,) = Path(self.kb, ".state", "reading").rglob("part-*.txt")
+            self.assertEqual(written.read_text(encoding="utf-8").strip(), part.strip())  # masked like what is printed
             said = self.look(answer, Q, "--in-parts", "--of", begun["id"], "--read", "1: " + " ".join(f"{m}+" for m in marks), *form)
             self.assertIn(NAME, said)
             self.assertIn(f"The lamp opens with {redaction.MASK}", said)

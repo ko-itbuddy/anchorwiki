@@ -17,6 +17,7 @@ from kagkit.domain.answer_schema import render_answer_markdown
 from kagkit.domain.derived import chunk_title
 from kagkit.domain.filters import FilterError, Where
 from kagkit.domain.reading_parts import Item, Passage, judge
+from kagkit.domain.redaction import mask_output  # a file does not go through the output, which masks
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.told import one_line, told
 from scripts._filters import wants_deleted, wants_groups
@@ -102,7 +103,7 @@ def _as_files(args: argparse.Namespace, ctx: KBContext, got: Collected, as_json:
         if ctx.cfg.cache == "null":
             raise FilterError('this knowledge base keeps nothing beside its dumps (cache = "null" in kb.toml), so there are no files: read each part with --part N')
         try:
-            paths = write_parts(ctx.fs, ctx.clock, str(ctx.kb_dir), r.id, [_part(got, n) for n in range(1, len(r.parts) + 1)])
+            paths = write_parts(ctx.fs, ctx.clock, str(ctx.kb_dir), r.id, [mask_output(_part(got, n)) for n in range(1, len(r.parts) + 1)])
         except OSError as exc:
             return Said(1, error=f"the parts could not be written to files: {one_line(exc)}. Read each with --part N")
     if as_json:
