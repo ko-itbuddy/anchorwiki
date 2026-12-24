@@ -103,11 +103,11 @@ class FilteredPassagesTest(unittest.TestCase):
 
     def test_a_list_without_words_says_that_the_source_has_text(self) -> None:
         found = self.ask("--source", "small")
-        self.assertEqual((found["result"], found["filter"][0]["texts"]), ("weak", 1))
+        self.assertEqual((found["result"], found["filter"][0]["texts"]), ("weak", True))
         self.assertTrue(any("찾을 말" in line for line in found["about"]), found["about"])
         found = self.ask("--updated-since", "2020-01-01")  # outside git: no date is known
-        self.assertEqual((found["result"], found["filter"][0]["passages"]), ("weak", 41))
-        self.assertIn("have no date that is known", run(query, "--updated-since", "2020-01-01", "--kb", self.kb)[1])
+        self.assertEqual((found["result"], found["filter"][0]["texts"]), ("weak", True))
+        self.assertIn("ask with words to see them", run(query, "--updated-since", "2020-01-01", "--kb", self.kb)[1])
 
     def test_every_filter_of_the_command_is_tried_here(self) -> None:
         text = run(answer, "--help")[1]

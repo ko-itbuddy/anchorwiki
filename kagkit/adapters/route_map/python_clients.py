@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from kagkit.adapters.route_map.backend import VERBS, Spot, finished, joined, with_server
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value, lit
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import Call, Gap, MapConfig, Unread
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
@@ -368,7 +369,7 @@ class PythonClientReader:
     def _read(repo: str, files: dict[str, str], server: LanguageServer | None) -> ReadResult:
         result = ReadResult()
         source = _Source(server)
-        for name, content in sorted(files.items()):
+        for name, content in one_by_one(sorted(files.items())):
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", SyntaxWarning)

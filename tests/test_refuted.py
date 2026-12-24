@@ -20,7 +20,7 @@ from kagkit.application import query_uc  # noqa: E402
 from kagkit.domain.model import REVIEWABLE_TABLES, Rows  # noqa: E402
 from kagkit.domain.refuted import refuted_rows, without_refuted  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row  # noqa: E402
-from scripts import answer, build, check, extract, fetch, ingest, query, record, review  # noqa: E402
+from scripts import answer, build, check, extract, fetch, ingest, query, record, refresh, review  # noqa: E402
 from tests.test_map_kb import commit, git, run  # noqa: E402
 
 SHOP = ROOT / "examples" / "shop"
@@ -44,7 +44,7 @@ class TestRefutedRows(unittest.TestCase):
         toml.write_text(toml.read_text(encoding="utf-8").replace("packs/code-repo", pack), encoding="utf-8")
         git(cls.template / "code", "init", "-b", "main")
         commit(cls.template / "code", {})
-        for script in (fetch, ingest, extract):
+        for script in (fetch, ingest, extract, refresh):  # the example is committed anew: refresh takes its evidence over
             done = run(script.main, "--kb", str(cls.template / "kb"))
             assert done[0] == 0, done
         # The example's everyday words were reviewed and lead to rows of their own: take the verdicts back.
