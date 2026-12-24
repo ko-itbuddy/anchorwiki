@@ -46,6 +46,10 @@ def grammar_version(package: str) -> str:
 
 def require_parsers() -> None:
     _parser("java")
+    try:
+        import yaml  # noqa: F401
+    except ImportError as error:
+        raise MissingParsers(f"parsers are not installed ({error.name}); run with `uv run --extra map`") from error
 
 
 def parse(grammar: str, text: str) -> Node:

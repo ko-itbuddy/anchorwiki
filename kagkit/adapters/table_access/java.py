@@ -6,6 +6,7 @@ only when `repository` is declared as a repository of an entity whose `@Table` n
 
 from __future__ import annotations
 
+import functools
 import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
@@ -23,11 +24,12 @@ from kagkit.adapters.table_access.java_types import (
     declared_inside,
     split_generic,
 )
+from kagkit.adapters.table_access.jpql import read_jpql
 from kagkit.adapters.table_access.managed_changes import ManagedChanges
 from kagkit.adapters.table_access.mybatis_xml import Mappers, MapperStatement, Texts, XmlUnread, parse_xml
 from kagkit.adapters.table_access.querydsl import QueryDsl
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
-from kagkit.adapters.table_access.sql import HOLE, holes_are_values
+from kagkit.adapters.table_access.sql import HOLE, filled
 from kagkit.adapters.table_access.sql import UNREADABLE as _UNREADABLE
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
@@ -93,9 +95,6 @@ _MANAGED = {"persist": CREATE, "merge": WRITE, "save": WRITE, "saveOrUpdate": WR
 _NO_TABLE = frozenset({"flush"})
 _DERIVED_READ = re.compile(r"(find|read|get|query|search|stream|count|exists)(?=[A-Z]|$)")
 _DERIVED_WRITE = re.compile(r"(delete|remove)(?=[A-Z]|$)")
-_JPQL_NAME = re.compile(r"\b(?:from|join(?:\s+fetch)?|update|into)\s+([A-Za-z_][\w.]*)|,\s*([A-Z][\w.]*)\s+(?:as\s+)?\w+", re.IGNORECASE)
-_JPQL_ALIAS = re.compile(r"(?:\b(?:from|update|join(?:\s+fetch)?)|,)\s+([A-Za-z_][\w.]*)\s+(?:as\s+)?([A-Za-z_]\w*)", re.IGNORECASE)
-_JPQL_WORDS = frozenset("where join left right inner outer on set order group fetch with having".split())
 _SITES = re.compile(r"extends\s+\w*Repository\b|@(?:Select|Insert|Update|Delete)\s*\(|\bEntityManager\b|\bJdbc(?:Template|Client)\b")
 _SETTINGS = re.compile(r"(^|/)((application|bootstrap)[^/]*\.(properties|ya?ml)|(hibernate|jpa)[^/]*\.properties)$")
 # Who decides about table names. The JSON property naming strategy is another thing.
@@ -134,7 +133,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"9+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"10+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
@@ -411,13 +410,9 @@ class _Source:
             self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
 
     def _jpql_use(self, spot: Spot, value: str, package: str, own: str = "") -> None:
-        plain = re.sub(r"'(?:[^']|'')*'", "''", value.replace("#{#entityName}", "anc_own_entity"))
-        first = re.match(r"\s*(update|delete|insert)\b", plain, re.IGNORECASE)
-        word = first[1].upper() if first else ""
-        rel = {"UPDATE": UPDATE, "DELETE": DELETE, "INSERT": CREATE}.get(word) or (EITHER if re.match(rf"\s*{HOLE}", plain) else READ)
-        aliases = {b.lower(): a for a, b in _JPQL_ALIAS.findall(plain) if b.lower() not in _JPQL_WORDS}
-        names = [a or b for a, b in _JPQL_NAME.findall(re.sub(r"\bdelete\s+(?!from\b)", "delete from ", plain, flags=re.IGNORECASE))]
-        if not holes_are_values(plain):
+        query = read_jpql(value.replace("#{#entityName}", "anc_own_entity"))
+        names, rel, word, aliases = query.names, query.rel, query.word, dict(query.aliases)
+        if query.open_part:
             known = names and HOLE not in names[0]  # then only what is read can be missing
             self.use.unsure.append(Unsure(spot, READ if known else rel, "a part of the query from a variable"))
         if not names:
@@ -434,10 +429,10 @@ class _Source:
             found = [e for e in self.entities if e == name or e.rpartition(".")[2] == name]
             if len(found) == 1:
                 self._entity_use(spot, how, found[0], package, word, in_query=True)
-                if word == "INSERT" and number == 0 and re.search(r"\bdo\s+update\b", plain, re.IGNORECASE):
+                if query.also_updates and number == 0:
                     self._entity_use(spot, UPDATE, found[0], package, "ON CONFLICT DO UPDATE")
             else:  # `o.items` follows a mapping to an entity that the query does not name
-                self.use.unsure.append(Unsure(spot, how, name if re.fullmatch(r"[\w.]+", name) else "unknown entity"))
+                self.use.unsure.append(Unsure(spot, how, name))
 
     # text
 
@@ -611,7 +606,7 @@ class _Source:
                 own = self.entities.get(entity)
                 if "#{#entityName}" in found.value and isinstance(own, TableName):
                     self.use.unsure.append(Unsure(spot, rel_of(found.value, does), "entity name inside native SQL"))
-                self._sql_use(spot, re.sub(r"[:?]?#\{[^}]*\}", "?", found.value), package, does)
+                self._sql_use(spot, functools.reduce(lambda t, opening: filled(t, opening, lambda: "?"), (":#{", "?#{", "#{"), found.value), package, does)
             else:
                 self._jpql_use(spot, found.value, package, entity)
             if (count := argument(query, "countQuery")) is not None:
@@ -646,7 +641,7 @@ class _Source:
 
     def _scripts(self, value: str, namespace: str) -> list[tuple[str, str]]:
         if not value.lstrip().startswith("<script>"):
-            value = re.sub(r"\$\{[^}]*\}", hole(0), re.sub(r"#\{[^}]*\}", "?", value))
+            value = filled(filled(value, "#{", lambda: "?"), "${", lambda: hole(0))
             return [(value, "")]
         try:
             texts = self.mappers.texts(parse_xml(value), namespace)

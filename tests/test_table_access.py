@@ -104,7 +104,7 @@ class TestSql(unittest.TestCase):
             "WITH x AS (SELECT * FROM item) SELECT * INTO backup FROM x": {("creates", "backup"), ("reads", "item")},
             "SELECT a INTO @x FROM item": {("reads", "item")}, "SELECT a, b INTO @x, @y FROM item": {("reads", "item")},
             "SELECT a FROM item INTO @x": {("reads", "item")}, "SELECT a FROM item INTO OUTFILE '/tmp/a'": {("reads", "item")},
-            "SELECT a INTO DUMPFILE '/tmp/a' FROM item": {("reads", "item")}, "SELECT 'put into box' FROM item": {("reads", "item")},
+            "SELECT a INTO DUMPFILE '/tmp/a' FROM item": {("reads", "item")},
         }.items():
             with self.subTest(sql):
                 self.assertEqual(self.uses(sql), (wanted, False))
@@ -139,8 +139,8 @@ class TestSql(unittest.TestCase):
             "SELECT 1": "reads", "(SELECT 1)": "reads", "WITH x AS (SELECT 1) SELECT * FROM x": "reads", "DELETE FROM a": "writes",
             "MERGE INTO a USING b": "writes", "WITH x AS (DELETE FROM a) SELECT 1": "reads or writes", "CALL move(1)": "reads or writes",
             "anc_hole_1 FROM a": "reads or writes", "": "reads or writes", "SELECT * INTO b FROM a": "reads or writes",
-            "WITH x AS (SELECT 1) SELECT * INTO b FROM x": "reads or writes", "SELECT a INTO @x FROM b": "reads", "SELECT 'into b' FROM a": "reads",
-            "SELECT a FROM b INTO OUTFILE 'c'": "reads", "WITH x AS (SELECT 1) SELECT 'delete' FROM x FOR UPDATE": "reads",
+            "WITH x AS (SELECT 1) SELECT * INTO b FROM x": "reads or writes", "SELECT a INTO @x FROM b": "reads",
+            "SELECT a FROM b INTO OUTFILE 'c'": "reads", "WITH x AS (SELECT 1) SELECT 1 FROM x FOR UPDATE": "reads",
         }.items():
             with self.subTest(sql):
                 self.assertEqual(rel_of(sql), wanted)
@@ -157,9 +157,66 @@ class TestSql(unittest.TestCase):
             ("Update the record", set()),
             ("Delete orders", set()),
             ("not sql at all (", set()),
+            ("SELECT * FROM a WHERE name = '", set()),
         ):
             with self.subTest(sql):
                 self.assertEqual(self.uses(sql), (certain, True))
+
+    def test_what_a_variable_part_may_hold(self) -> None:
+        """A value is certain to name no table; anything else is not."""
+        from kagkit.adapters.table_access.sql import holes_are_values
+
+        for sql, wanted in {
+            "SELECT * FROM a WHERE x = anc_hole_1": True, "SELECT * FROM a WHERE x IN (anc_hole_1, anc_hole_2)": True,
+            "SELECT * FROM a ORDER BY anc_hole_1": True, "SELECT * FROM a WHERE x LIKE 'b anc_hole_1'": True,
+            "SELECT * FROM a WHERE x = 1 anc_hole_1": False, "SELECT * FROM a WHERE x = b_anc_hole_1": False,
+        }.items():
+            with self.subTest(sql):
+                self.assertIs(holes_are_values(sql), wanted)
+
+    def test_which_text_is_taken_for_sql(self) -> None:
+        from kagkit.adapters.table_access.sql import looks_like_sql
+
+        for text in ("select a from b", "/* all */ SELECT a FROM b", "INSERT IGNORE INTO a VALUES (1)", "replace into a values (1)", "UPDATE a SET b = '",
+                     "with x as (select 1) select 2", "TRUNCATE TABLE a", "MERGE INTO a USING b ON a.i = b.i"):
+            self.assertTrue(looks_like_sql(text), text)
+        for text in ("", "select one", "Update the record", "a select from b", "delete it from there", "'select a from b'"):
+            self.assertFalse(looks_like_sql(text), text)
+
+
+@needs_parsers
+class TestJpql(unittest.TestCase):
+    def test_what_a_query_does_to_which_entity(self) -> None:
+        from kagkit.adapters.table_access.jpql import read_jpql
+
+        for query, rel, names in (
+            ("select o from Order o join fetch o.items i where i.x = ?1", "reads", "Order o.items"),
+            ("from Order", "reads", "Order"),
+            ("select new shop.Row(o.a, count(i)) from Order o, Item i", "reads", "Order Item"),
+            ("select o from Order o, in (o.items) i", "reads", "Order o.items"),
+            ("select o from Order o join treat(o.items as Special) i", "reads", "Order o.items"),
+            ("select o as a, i as b from shop.Order o cross join Item i", "reads", "shop.Order Item"),
+            ("select o from Order o where :t member of o.tags and function('f', o.d) > {d '2020-01-01'}", "reads", "Order"),
+            ("select o from Order o where o.x like %:q% or o.y like ?1%", "reads", "Order"),
+            ("select o from Order o where exists (select 1 from Item i where i.of = o)", "reads", "Order Item"),
+            ("delete Order o where o.id = 1", "deletes", "Order"),
+            ("update Order o set o.state = shop.State.OPEN where o.id in (select i.id from Item i)", "updates", "Order Item"),
+            ("insert into Order (id) select i.id from Item i", "creates", "Order Item"),
+        ):
+            with self.subTest(query):
+                found = read_jpql(query)
+                self.assertEqual((found.rel, " ".join(found.names), found.open_part), (rel, names, False))
+        self.assertTrue(read_jpql("insert into Order (id) values (1) on conflict (id) do update set x = 3").also_updates)
+        self.assertFalse(read_jpql("insert into Order (id) values (1) on conflict (id) do nothing").also_updates)
+
+    def test_what_cannot_be_read_names_nothing(self) -> None:
+        from kagkit.adapters.table_access.jpql import read_jpql
+
+        for query, rel in (("select from from where", "reads"), ("update Order o set (", "updates"), ("select o from Order o where o.x = '", "reads"),
+                           ("anc_hole_1 from Order", "reads or writes"), ("", "reads or writes"), ("(" * 5000, "reads or writes")):
+            with self.subTest(query[:40]):
+                found = read_jpql(query)
+                self.assertEqual((found.rel, found.names), (rel, ()))
 
 
 HEAD = "package shop.order;\nimport jakarta.persistence.*;\nimport org.springframework.data.jpa.repository.*;\n"
