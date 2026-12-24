@@ -8,7 +8,7 @@ from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from kagkit.application.cut_files import NAMES_FILE, Cutting, StoredPieces, cut_files, cut_snapshots
+from kagkit.application.cut_files import NAMES_FILE, Cutting, StoredPieces, cut_files, cut_snapshots, rules_for
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import chosen_sources, own_sources, resolve_source
@@ -77,7 +77,7 @@ def _cut(
         if vcs is None:
             cutting.errors.append(f"source {src.name!r}: missing VCS adapter")
             continue
-        rules = [rule for rule in pack.chunkers if rule.source_kind in (src.kind, kind)]
+        rules = rules_for(pack, src.kind)
         if not rules:
             continue
         if kind != "code":

@@ -24,7 +24,7 @@ from kagkit.domain.documents import DOCUMENT, FILE_HASH
 from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json
 from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.pack_schema import ChunkerRule
+from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.domain.paper_files import title_and_version
 from kagkit.domain.personal_data import Settings, document_of, find_personal
 from kagkit.domain.pieces import Piece, cut_elsewhere, new_personal_data, rule_of, without_sensitive
@@ -142,6 +142,11 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
             cutting.add(src.name, chunk, canonical_json(chunk.locator), anchor)
 
 
+def rules_for(pack: Pack, kind: str) -> list[ChunkerRule]:
+    """The rules that cut the files of a source of this kind."""
+    return [rule for rule in pack.chunkers if rule.source_kind in (kind, pack.adapter_of(kind))]
+
+
 @dataclass(frozen=True)
 class SourceAt:
     """One source at the commit that is read."""
@@ -210,19 +215,10 @@ def _cut_file(cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, s
     if at.kind == "doc" and strategy == "markdown_sections" and (same := stored.unchanged(source, file, text, lambda: at.blob(file))):
         cutting.pieces += same
         return
-    # As the pieces name it: those of web sections name the place of the source and no file.
-    document = at.src.location if strategy == "web_sections" else file
-    if not is_code_path(file) and (personal := stored.personal(source, document, text)):
+    if personal := personal_in(stored, at, file, strategy, text):
         cutting.personal += personal
         return
-    try:
-        defined = at.definitions.defined(file, text) if strategy == "code_symbols" else ()
-    except RuntimeError as exc:  # a parser is not installed: the words say how to get it
-        cutting.unread[(source, file)] = str(exc)
-        return
-    chunks = _split(strategy, at.src, file, text, defined)
-    if chunks is None:
-        cutting.errors.append(f"unknown chunker strategy: {strategy!r}")
+    if (chunks := split_file(cutting, at, file, strategy, text)) is None:
         return
     if at.kind == "code" and any("path" not in c.locator for c in chunks):
         cutting.errors.append(
@@ -235,6 +231,26 @@ def _cut_file(cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, s
         cutting.add(source, chunk, locator.to_json(), _anchor(at, file, text, chunk, locator))
     if strategy == "code_symbols":
         cutting.moved |= cut_elsewhere(stored.of(source, file), cutting.pieces[before:], text)
+
+
+def personal_in(stored: StoredPieces, at: SourceAt, file: str, strategy: str, text: str) -> list[tuple[str, str, int, str]]:
+    """The personal data that keeps this text of a file from being stored. Code is not looked at."""
+    # As the pieces name it: those of web sections name the place of the source and no file.
+    document = at.src.location if strategy == "web_sections" else file
+    return [] if is_code_path(file) else stored.personal(at.src.name, document, text)
+
+
+def split_file(cutting: Cutting, at: SourceAt, file: str, strategy: str, text: str) -> list[RawChunk] | None:
+    """All pieces of this text of a file, before any is looked through. None: `cutting` says why it cannot be split."""
+    try:
+        defined = at.definitions.defined(file, text) if strategy == "code_symbols" else ()
+    except RuntimeError as exc:  # a parser is not installed: the words say how to get it
+        cutting.unread[(at.src.name, file)] = str(exc)
+        return None
+    chunks = _split(strategy, at.src, file, text, defined)
+    if chunks is None:
+        cutting.errors.append(f"unknown chunker strategy: {strategy!r}")
+    return chunks
 
 
 def _split(strategy: str, src: Source, file: str, text: str, defined: Sequence[Defined]) -> list[RawChunk] | None:

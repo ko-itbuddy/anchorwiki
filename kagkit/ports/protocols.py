@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol, Sequence, runtime_checkable
+from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Iterable, Mapping, Protocol, Sequence, runtime_checkable
 
 from kagkit.domain.chunking import Defined
 from kagkit.domain.left_out import LeftOut
@@ -472,6 +472,14 @@ class SourceSnapshotter(Protocol):
 class SourceHistory(Protocol):
     def versions(self, src: Source, rel_path: str) -> list[str]:
         """Earlier committed contents of one file of a source, newest first."""
+        ...
+
+
+class SourceContents(Protocol):
+    """What the repository of a source holds on this computer. Nothing is fetched for any answer."""
+
+    def contents_here(self, src: Source, blobs: Iterable[str]) -> tuple[dict[str, bytes], list[str]]:
+        """(the content of each of these ids, those that are not here), from one process however many they are."""
         ...
 
 
