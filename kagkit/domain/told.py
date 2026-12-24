@@ -102,6 +102,11 @@ def _one_line(text: str) -> str:
     return re.sub(r"\\*\|", r"\\|", one_line(text)).strip()
 
 
+def joined(rel: str, two_way: object) -> str:
+    """How a relation stands between its two ends in a line of text. `rel` is already made fit for the line."""
+    return f"↔ {rel} ↔" if two_way else f"--{rel}-->"
+
+
 def cell(text: object) -> str:
     """A value of the KB in a cell of a table or in a line."""
     return _one_line(plain(text))

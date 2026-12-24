@@ -7,6 +7,8 @@ from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from kagkit.application.blocked_uc import blocking_of, named_by_key
+from kagkit.domain.asked_words import Asked
+from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.found_rows import QueryOutcome, graded
 from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.decision import describe, is_open, stands_beside
@@ -14,7 +16,7 @@ from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree
-from kagkit.domain.relations import IN, OUT, TABLE_WORDS, asked_for, grouped, names_of, titles_in, without_the_wider
+from kagkit.domain.relations import IN, OUT, RESTORE_WORDS, TABLE_WORDS, asked_for, grouped, names_of, titles_in, without_the_wider
 from kagkit.domain.table_access import RESTORES, UPDATE, WRITE, WRITES, apart
 from kagkit.domain.unit_links import PAGE, SCREEN
 from kagkit.ports.protocols import KnowledgeStore
@@ -50,14 +52,26 @@ def _named_by_title(outcome: QueryOutcome, question: str) -> dict[str, str]:
     return titles_in(question, {str(i["id"]): str(i.get("label") or "") for i in items if i.get("type") in (PAGE, SCREEN)})
 
 
+def words_of_pack(pack: Pack) -> dict[str, Asked]:
+    """Relation -> the words with which a question asks for it."""
+    words = {name: spec.asked for name, spec in pack.rels.items()}
+    return {**words, RESTORES: RESTORE_WORDS} if UPDATE in words else words
+
+
+_SAID_OF_ANY = (WRITE, "reads", "calls", "imports", USES_COMPONENT)  # "none" is said of a thing of any type
+
+
 def _that_it_can_have(asked: Mapping[str, str], pack: Pack, kind: str) -> dict[str, str]:
-    """Only tables have rows that are created, changed or deleted: "who changed this function?" asks for no relation of the map."""
+    """Only tables have rows that are created, changed or deleted: "who changed this function?" asks for no relation of the map.
+    Of another relation that the type of the thing can stand at one end of, that end is meant, however the question words it."""
     out = {}
     for rel, way in asked.items():
         stored = UPDATE if rel == RESTORES else rel
-        if stored not in WRITES or stored == WRITE:
+        if stored in _SAID_OF_ANY:
             out[rel] = way
-        elif ways := [end for end, types in ((IN, pack.rels[stored].dst), (OUT, pack.rels[stored].src)) if kind in types and way in ("", end)]:
+            continue
+        ends = [end for end, types in ((IN, pack.rels[stored].dst), (OUT, pack.rels[stored].src)) if kind in types]
+        if ways := [end for end in ends if way in ("", end)] if stored in WRITES else ends:
             out[rel] = ways[0] if len(ways) == 1 else way
     return out
 
@@ -163,8 +177,8 @@ def _collected(
     listed_once = {nid: without_the_wider(those) for nid, those in entries.items()}
     labels = {rel: spec.label_ko for rel, spec in pack.rels.items()}
     types = [*(word for kind, spec in pack.node_types.items() for word in (kind, spec.label_ko)), *TABLE_WORDS]
-    kinds = [*labels, *([RESTORES] if UPDATE in labels else [])]
-    asked = {nid: _that_it_can_have(asked_for(question, written, called.values(), kinds, types), pack, str(nodes.get(nid, {}).get("type", "")))
+    words = words_of_pack(pack)
+    asked = {nid: _that_it_can_have(asked_for(question, written, called.values(), words, types), pack, str(nodes.get(nid, {}).get("type", "")))
              for nid, written in called.items()}
     if not any(listed_once.values()) and not any(asked.values()):
         return []

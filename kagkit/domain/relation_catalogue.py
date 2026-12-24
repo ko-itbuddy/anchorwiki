@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from kagkit.domain.asked_words import Asked, merged, read_asked
 from kagkit.domain.pack_schema import ANY, RESERVED, ROLES, TWO_WAY, VALID_FIELD_TYPES, VALID_WRITERS, FieldSpec, Names, Pack, RelationMeaning
 
 PURPOSES = ("structure", "execution", "data", "rule", "change", "order", "conflict", "sameness", "undecided")
@@ -50,6 +51,8 @@ def _meaning(relation: str, raw: Mapping[str, Any]) -> RelationMeaning:
             said[end] = _names(relation, end, said[end])
     if said.get("way") == TWO_WAY and "at_src" in said:
         said.setdefault("at_dst", said["at_src"])
+    if "asked" in said:
+        said["asked"] = read_asked(said["asked"])
     if "between" in said:
         said["between"] = tuple((str(a), str(b)) for a, b in said["between"])
     if isinstance(said.get("now"), str):
@@ -134,14 +137,15 @@ def with_meanings(pack: Pack, catalogue: Catalogue) -> Pack:
     """The pack with what the catalogue says of its relations and types."""
     wrong, rels = [], {}
     for name, rel in pack.rels.items():
-        own = None
-        if rel.said:
-            try:
-                own = _meaning(name, rel.said)
+        own, words, shared = None, Asked(), catalogue.of(name)
+        try:  # words alone give a relation no meaning of its own
+            words = read_asked(rel.said.get("asked", {}))
+            if said := {k: v for k, v in rel.said.items() if k != "asked"}:
+                own = _meaning(name, said)
                 wrong += [f"relation {name!r}: {what}" for what in _values(own) if not what.startswith("purpose = ''")]
-            except (TypeError, ValueError) as exc:
-                wrong.append(str(exc))
-        rels[name] = replace(rel, own=own, shared=catalogue.of(name))
+        except (TypeError, ValueError) as exc:
+            wrong.append(str(exc))
+        rels[name] = replace(rel, own=own, shared=shared, asked=merged(words, *(meant.asked for _, meant in shared)))
     types = {name: replace(spec, part=spec.role or catalogue.parts.get(name, "")) for name, spec in pack.node_types.items()}
     made = replace(pack, rels=rels, node_types=types)
     for name, rel in rels.items():

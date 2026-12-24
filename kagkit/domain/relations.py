@@ -11,6 +11,7 @@ from typing import Any
 
 from kagkit.domain.addresses import address_note
 from kagkit.domain.blocking import lines as blocking_lines
+from kagkit.domain.asked_words import Asked, find
 from kagkit.domain.alignment import KOREAN_PARTICLES, strip_korean_particle
 from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.crud_table import COLUMNS, Row, crud_rows, in_table, may_be
@@ -28,28 +29,8 @@ TABLE_WORDS = ("collection", "컬렉션")  # what a table is called beside the w
 OPENED = 10  # of how many things of one name the lists are written out; the others are on a line with their number
 
 
-def _change(korean: str, english: str, done: str) -> re.Pattern[str]:
-    """`삭제된` and `deleted` before a name tell which rows are meant and ask for nothing; `is deleted` and `deleted by` do ask."""
-    return re.compile(rf"(?<![가-힣])(?:{korean})(?!된|됐|되었|진\s)|\b(?:{english})\b"
-                      rf"|\b(?:is|are|was|were|gets?|be|been)\s+(?:\S+\s+){{0,3}}?(?:{done})\b|\b(?:{done})\s+(?:by|from|in|into)\b", re.I)
-
-
-# Words of a question -> the relation of a pack. `쓰이다` says only that a thing is used: of a table that is no kind, of a
-# component it asks who shows it.
-_KINDS = {
-    "writes": re.compile(r"(?<![가-힣])(?:써(?!레)|썼|쓰(?:는|나|니|고|지|기|면|던|려|냐)|쓴|쓸|씁|씀|기록하|기록한|저장하|저장한)|\b(?:writ(?:es?|ing|ten|ers?)|wrote)\b", re.I),
-    "reads": re.compile(r"(?<![가-힣])(?:읽|조회하|조회한)|\bread(?:s|ing|ers?)?\b", re.I),
-    "calls": re.compile(r"(?<![가-힣])(?:불러(?!오|와|온|올)|불렀|부르|부른|부릅|불리|불려|불린|호출)|\bcall(?:s|ed|ing|ers?|ees?)?\b", re.I),
-    # A request to show something ("보여 주세요", "show me") asks for no relation.
-    USES_COMPONENT: re.compile(
-        r"(?<![가-힣])(?:써(?!레)|쓰(?:는|나|이|여)|쓴|사용하|사용되|보여\s?주(?!세|시|십|렴|라)|그리(?:는|나))"
-        r"|\b(?:use[sd]?|using|render(?:s|ed|ing)?|shows|shown)\b|(?<!^)(?<!please )(?<!you )\bshow\b(?!\s+(?:me|us)\b)", re.I),
-    "imports": re.compile(r"(?<![가-힣])임포트|\bimport(?:s|ed|ing|ers?)?\b", re.I),
-    CREATE: _change("넣|만드|만들|추가|생성", "creat(?:es?|ing|ors?)|insert(?:s|ing|ers?)?|adds?|adding", "created|inserted|added"),
-    UPDATE: _change("고치|고쳐|고친|고칠|바꾸|바꿔|바꾼|바꿀|수정|변경|갱신", "updat(?:es?|ing|ers?)|chang(?:es?|ing)|modif(?:y|ies|ying)", "updated|changed|modified"),
-    DELETE: _change("지우|지워|지운|지울|삭제", "delet(?:es?|ing|ers?)|remov(?:es?|ing|ers?)", "deleted|removed"),
-    RESTORES: _change("되살리|되살려|되살린|복구|복원", "restor(?:es?|ing)", "restored"),
-}
+# The words of a question -> the relation of a pack stand in the packs. Restoring is no relation of its own but a part of a change.
+RESTORE_WORDS = Asked(ko=("되살리", "되살려", "되살린", "복구", "복원"), en=("restore", "restores", "restoring"), done=("restored",))
 # Which lists answer who calls, creates, updates, deletes or restores, in their order: (relation, what is apart from a common
 # change). A place where the code does not say what it does may do the thing asked for, so it is named, in a list that says so.
 # A component is "called" by what shows it as a tag; an address by what requests it, so requests count towards the thing only.
@@ -129,7 +110,7 @@ def beside_its_type(question: str, label: str, types: Iterable[str]) -> bool:
     return any(w == name and kinds.intersection(words[max(0, at - 1):at] + words[at + 1:at + 2]) for at, w in enumerate(words))
 
 
-def asked_for(question: str, written: str, names: Iterable[str], known: Iterable[str], types: Iterable[str] = ()) -> dict[str, str]:
+def asked_for(question: str, written: str, names: Iterable[str], words: Mapping[str, Asked], types: Iterable[str] = ()) -> dict[str, str]:
     """Relation -> `in`, `out` or "" (both), for the thing that stands as `written` in the question. Empty: no kind is named.
 
     `names` are all things that the question calls by name: `write_log` says nothing about writing.
@@ -139,8 +120,9 @@ def asked_for(question: str, written: str, names: Iterable[str], known: Iterable
     bare = question
     for name in sorted({*names, written} - {""}, key=len, reverse=True):
         bare = re.sub(re.escape(name), lambda m: "_" * len(m[0]), bare, flags=re.I)
-    known = set(known)
-    found = {rel: m for rel, words in _KINDS.items() if rel in known and (m := words.search(bare))}
+    # Of several changes asked for, the first of `_ANSWERED_BY` names the list of what may do one of them.
+    rels = [*(rel for rel in words if rel not in _ANSWERED_BY), *(rel for rel in _ANSWERED_BY if rel in words)]
+    found = {rel: m for rel in rels if (m := find(words[rel], bare))}
 
     def direction(verb: re.Match[str]) -> str:
         if _WHO.search(bare):
@@ -211,13 +193,14 @@ def grouped(entries: Sequence[Mapping[str, Any]], asked: Mapping[str, str], labe
     may: dict[Place, str] = {}  # a list of what may do the thing asked for -> that thing
     for rel, way in asked.items():
         answers = _ANSWERED_BY.get(rel, ())
+        way = "" if rel in two else way  # neither end of a two-way relation is its source
         for place, wider in places.items():
             if way in ("", place[2]) and _answers(rel, place, wider):
                 rank = answers.index(place[:2]) if place[:2] in answers else 0
                 wanted[place] = min(rank, wanted.get(place, rank))
                 if answers and place[0] == WRITE:
                     may.setdefault(place, rel)
-        first = (*(answers[0] if answers else (rel, "")), way or IN)
+        first = (*(answers[0] if answers else (rel, "")), way or (BOTH if rel in two else IN))
         if rel == "calls":  # nobody calls it: said when no list that answers has a row in this direction
             covered = any(p[2] == first[2] and p[:2] in answers or rel in places[p] for p in wanted)
         else:
@@ -366,7 +349,7 @@ def _arrow(one: Mapping[str, Any], group: Mapping[str, Any], item: Mapping[str, 
     if not (link := item.get("link")):
         return ""
     ends = [code(one["label"]), code(item["label"])]
-    arrow = "↔" if group["rel"] == "relates_to" else "→"
+    arrow = "↔" if group["direction"] == BOTH else "→"
     by = ", ".join(code(b) for b in link["by"])
     clicked = f" ({'누르는 곳' if korean else 'click'}: {by})" if by else ""
     return f" {f' {arrow} '.join(ends if group['direction'] == OUT else ends[::-1])}{clicked}"

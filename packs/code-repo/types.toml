@@ -211,6 +211,7 @@ dst = ["policy_rule"]
 
 [rels.documents]
 label_ko = "설명"
+asked = { ko = ["문서화하", "문서화한", "문서화했", "문서화되", "설명하는"], en = ["documenting"], done = ["documented"] }
 src = ["policy_rule"]
 dst = ["module", "function", "class"]
 
