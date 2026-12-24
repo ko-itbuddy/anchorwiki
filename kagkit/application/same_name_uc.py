@@ -26,6 +26,7 @@ def names_with_several(
     The files are read as the map read them, or as the row cites them when there is no map.
     """
     wanted: dict[tuple[str, str], dict[str, tuple[str, str, str]]] = {}
+    maps: dict[str, dict[str, Any] | None] = {}  # source -> the row of its map; `get` walks all nodes, so once for each source
     for node_id in sorted(set(ids)):
         node = nodes.get(node_id)
         if node is None or node["type"] not in ("function", "class"):
@@ -35,7 +36,9 @@ def names_with_several(
         if cited is None or not attrs.get("path") or not attrs.get("symbol"):
             continue
         name = str(cited["source"])
-        index = rows.get("node", (new_id(INDEX, name, ""),))
+        if name not in maps:
+            maps[name] = rows.get("node", (new_id(INDEX, name, ""),))
+        index = maps[name]
         commit = attrs_of(index).get("commit") if index else json.loads(cited["anchor_json"]).get("commit")
         if name in sources and commit:
             wanted.setdefault((name, str(commit)), {})[node_id] = (str(attrs["path"]), str(node["type"]), str(attrs["symbol"]))

@@ -6,8 +6,13 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from kagkit.domain.disclosure import PEER_KIND
-from kagkit.domain.model import Source
+from kagkit.domain.model import TABLE_ORDER, Source
 from kagkit.ports.protocols import WorkspaceFS
+
+
+def all_but(*needed: str) -> tuple[str, ...]:
+    """For `load_all(without=...)`: every table that is not needed. `source` is the one that does not grow with the wiki."""
+    return tuple(table for table in TABLE_ORDER if table not in needed)
 
 
 def own_sources(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
