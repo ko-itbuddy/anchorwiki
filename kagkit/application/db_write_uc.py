@@ -24,7 +24,7 @@ from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import confirmed_problems, row_key_for_row
-from kagkit.domain.table_access import READ, WRITE, AccessGap, Spot, TableLink, asks_for
+from kagkit.domain.table_access import READ, UNKNOWN, WRITE, AccessGap, CodeTable, Spot, TableLink, asks_for, is_code_row
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -69,6 +69,7 @@ class DbFacts:
     links: Mapping[str, Sequence[TableLink]] = field(default_factory=dict)  # source -> links
     gaps: Mapping[str, Sequence[AccessGap]] = field(default_factory=dict)
     sources: Mapping[str, ReadSource] = field(default_factory=dict)
+    code_tables: Sequence[CodeTable] = ()
 
 
 @dataclass(frozen=True)
@@ -140,6 +141,8 @@ class _Drawer:
             self._has(database_id(group), schema_id(group, schema), proof)
         for table in self.facts.tables:
             self._table(table)
+        for shown in self.facts.code_tables:
+            self._code_table(shown)
         for ref in self.facts.references:
             self._put("edge", {"src": ref.src, "rel": "references", "dst": ref.dst}, [self._at(ref.place)])
 
@@ -160,6 +163,21 @@ class _Drawer:
         self._has(schema_id(table.group, table.schema), table.id, proof[:1])
         for column in table.columns:
             self._column(table, column)
+
+    def _code_table(self, table: CodeTable) -> None:
+        """The name stays bare, so that a search for it finds the table; the description says what was not seen."""
+        group, schema, name = table.ref
+        node_id = table_id(table.ref)
+        said = "코드에 이름이 있고, 정의는 보지 못함"
+        if table.among:
+            said += f"; {', '.join('/'.join(k[:2]) for k in table.among)} 중 어느 쪽인지 모름"
+        proof = [self._evidence(table.source, p.file, p.line, p.line_end) for p in dict.fromkeys(table.places)]
+        self._node(node_id, "table", name, f"Table {name}: {said}", {"database": UNKNOWN, "schema": schema}, proof)
+        for column, at in table.columns.items():
+            proof = [self._evidence(table.source, at.file, at.line, at.line_end)]
+            column_id = new_id("column", group, f"{schema}/{name}", column)
+            self._node(column_id, "column", f"{name}.{column}", f"Column {name}.{column}: {said}", {"type": UNKNOWN}, proof)
+            self._has(node_id, column_id, proof)
 
     def _column(self, table: Table, column: Column) -> None:
         kinds = {k.kind for k in table.keys for c in k.columns if c.casefold() == column.name.casefold()}
@@ -361,7 +379,7 @@ class _Merge:
             key for key, (table, row) in self.stored.items()
             if key not in self.drawn and row["origin"] == "extract"
             and (row["rel"] in DB_RELS if table == "edge" else row["type"] in DB_TYPES)
-            and self._in_scope(key, table == "edge" and row["rel"] in USE_RELS)
+            and self._in_scope(key, is_code_row(row) or table == "edge" and row["rel"] in USE_RELS)
         }
         kept = old & self.reviewed
         used = {
@@ -407,6 +425,7 @@ def write_db(
     for source in facts.sources:
         spots = [x.access.spot for x in facts.links.get(source, ())] + [g.spot for g in facts.gaps.get(source, ())]
         paths = {f for s in spots for f in (s.file, s.at_file) if f} | cited.get(source, set())
+        paths |= {p.file for t in facts.code_tables if t.source == source for p in (*t.places, *t.columns.values())}
         paths |= {x.access.named.file for x in facts.links.get(source, ()) if x.access.named}
         vcs.prefetch(sources[source], facts.sources[source].commit, sorted(paths))
     drawer = _Drawer(sources, facts, adapter)
