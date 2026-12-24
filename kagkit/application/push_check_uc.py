@@ -1,10 +1,14 @@
-"""The check before a push, and keeping its hook in place."""
+"""The check before a push, what it says of copied text, and keeping its hook in place."""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
+from kagkit.domain.copied_text import Looked
+from kagkit.domain.model import local_columns
 from kagkit.domain.publicity import (
     NOT_PUBLIC,
     PUBLIC,
@@ -25,6 +29,7 @@ from kagkit.ports.push_check import NO_ID, NotSeen, Publicity, PushAnswers, Push
 class Judged:
     stop: bool = False
     said: str = ""
+    folders: tuple[str, ...] = ()  # of every KB in a push that goes on to a service
 
 
 def _look(address: Address, publicity: Publicity) -> tuple[str, Seen]:
@@ -49,18 +54,47 @@ def judge_push(
         kbs = pushed_kbs(lines, trees)
     except NotSeen as exc:
         return Judged(UNKNOWN_STOPS, unseen_text(address, str(exc), accept() if exc.line else [], exc.line))
+    pushed = tuple(dict.fromkeys(kb.folder for kb in kbs))
     folders = dict.fromkeys(kb.folder for kb in kbs if not is_declared(kb.config))
     if not folders:
-        return Judged()  # nothing was sent anywhere
+        return Judged(folders=pushed)  # nothing was sent anywhere
     found, seen = _look(address, publicity)
     if found == NOT_PUBLIC:
-        return Judged()
+        return Judged(folders=pushed)
     if found == PUBLIC or UNKNOWN_STOPS and not answers.is_not_public(address.shown):
         return Judged(True, stop_text(address, list(folders), found, seen, commands(list(folders), address)))
-    return Judged(said=(
+    return Judged(folders=pushed, said=(
         f"AnchorWiki: {address.shown} 가 공개 저장소인지 알아내지 못했습니다({seen}). push는 그대로 진행합니다.\n"
         f"AnchorWiki: could not find out whether {address.shown} is a public repository ({seen}); the push goes on."
     ))
+
+
+def passages_in_files(chunks: Iterable[Mapping[str, Any]], dump_format: str) -> dict[str, int]:
+    """Source -> how many of its passages stand with their text in the SQL files of this format."""
+    if "text" in local_columns(dump_format, "chunk"):
+        return {}
+    return dict(sorted(Counter(str(chunk["source"]) for chunk in chunks if chunk.get("text")).items()))
+
+
+def copied_said(folder: str, passages: Mapping[str, int], looked: Looked, move: str, check: str) -> str:
+    """What the KB in `folder` still holds of its originals, and the command for each; "" when there is nothing to say."""
+    said = []
+    if passages:
+        total, each = sum(passages.values()), ", ".join(f"'{name}' {count}" for name, count in passages.items())
+        said += [
+            f"AnchorWiki: {folder}/ 의 SQL 파일에 원문 문단 {total}개가 글째 남아 있습니다(소스 {each}). "
+            f"빼려면 (git 이력에는 남습니다): {move}",
+            f"AnchorWiki: the SQL files of {folder}/ still hold the text of {total} passages (source {each}). "
+            f"To take it out (the git history keeps it): {move}",
+        ]
+    if looked.copies:
+        pages = sum(1 for copy in looked.copies if not copy.part)
+        rows = len({copy.place for copy in looked.copies if copy.part})
+        said += [
+            f"AnchorWiki: {folder}/ 의 행 {rows}개와 위키 페이지 {pages}개가 원문을 그대로 옮겨 적었습니다. 어느 것인지와 대신 가리킬 곳: {check}",
+            f"AnchorWiki: {folder}/ repeats originals in {rows} row(s) and {pages} wiki page(s). Which, and what to cite instead: {check}",
+        ]
+    return "\n".join(said + [f"AnchorWiki: {folder}/: {line}" for line in looked.not_compared()])
 
 
 def open_to_others(addresses: Iterable[str], publicity: Publicity, answers: PushAnswers, windows: bool = False) -> list[str]:

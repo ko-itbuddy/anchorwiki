@@ -24,14 +24,17 @@ stop_if_too_old("check", packages=True)  # before an import that such a Python c
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.vcs.inside import in_same_repository  # noqa: E402
+from kagkit.adapters.vcs.git_env import NotAccepted  # noqa: E402
+from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from kagkit.adapters.vcs.inside import in_same_repository, is_inside  # noqa: E402
+from kagkit.adapters.vcs.trust import shown  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
-from kagkit.application.check_uc import CheckResult, copied_originals, run_checks, stored_personal  # noqa: E402
+from kagkit.application.check_uc import CheckResult, copied_originals, files_not_in_git, run_checks, stored_personal  # noqa: E402
 from kagkit.application.missing_text_uc import missing_in  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.model import Rows, local_columns  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.personal_data import looks_like  # noqa: E402
@@ -115,6 +118,7 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
     for source, document, kind, count in stored_personal(state.rows.table("chunk"), ctx.cfg.personal):
         print(f"NOTE personal data in source {source!r}: {one_line(document)}: {looks_like(kind)}, {count} found")
     _print_copies(ctx, state.rows)
+    _print_not_in_git(ctx, state.rows)
     unseen = ctx.unseen()
     for name, place in ctx.away().items():
         print(f"WARN {ctx.not_checked(name, unseen[name], place)}")
@@ -129,6 +133,26 @@ def _print_copies(ctx: KBContext, rows: Rows) -> None:
         said[COPIES_SHOWN:] = [f"copied text: 그 밖에 {len(said) - COPIES_SHOWN}곳 ({len(said) - COPIES_SHOWN} more)"]
     for line in said + looked.not_compared():
         print(f"WARN {one_line(mask_values(line))}")
+
+
+def _print_not_in_git(ctx: KBContext, rows: Rows) -> None:
+    """Where the files of the wiki hold no text, a passage of an uncommitted file reaches nobody else."""
+    kb = ctx.kb_dir.resolve()
+    if "text" not in local_columns(ctx.cfg.codec, "chunk") or not any((folder / ".git").exists() for folder in (kb, *kb.parents)):
+        return
+
+    def read_in_place(place: str) -> bool:
+        return not place.startswith(("http://", "https://")) and is_inside(kb, Path(place)) and Path(place).is_dir()
+
+    try:
+        found = files_not_in_git(ctx.fs, rows, str(ctx.kb_dir), read_in_place, GitVersionControl().not_committed)
+    except (NotAccepted, RuntimeError, OSError) as exc:
+        print(f"WARN could not see whether git has the files of this wiki's sources: {one_line(shown(exc, 200))}")
+        return
+    for name, count in found:
+        print(one_line(mask_values(
+            f"WARN 소스 '{name}'의 파일 {count}개가 git에 없습니다. 이 위키를 받는 사람에게는 그 글이 없습니다. "
+            f"(source '{name}' lies in this wiki's repository, and {count} of its files are not in git; others will not have their text.)")))
 
 
 def check_kb(ctx: KBContext, gate: str | None = None) -> int:

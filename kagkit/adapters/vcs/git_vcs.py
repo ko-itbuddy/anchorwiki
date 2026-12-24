@@ -830,6 +830,25 @@ class GitVersionControl:
             raise RuntimeError(f"git {args[0]} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
         return cp.stdout
 
+    def not_committed(self, src: Source, files: Collection[str]) -> list[str]:
+        """Those of these files of the source that the commit checked out does not hold as they are here: new, changed
+        or ignored."""
+        repo, prefix = self._repo_and_prefix(src)
+        status = run_git(
+            repo, ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--", prefix or "."],
+            env={"GIT_OPTIONAL_LOCKS": "0"},  # nothing of the user is written, the index neither
+            text=True, encoding="utf-8", errors="replace")
+        if status.returncode:
+            raise RuntimeError(status.stderr.strip())
+        differs, entries = [], iter(status.stdout.split("\0"))
+        for entry in entries:
+            if "R" in entry[:2] or "C" in entry[:2]:
+                next(entries, None)  # the name it had before
+            if entry:
+                differs.append(entry[3:])  # a folder, with "/" at its end, stands for all in it
+        placed = {name: f"{prefix}/{name}" if prefix else name for name in files}
+        return sorted(name for name, path in placed.items() if any(path == one or one.endswith("/") and path.startswith(one) for one in differs))
+
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
         repo_root, prefix = self._repo_and_prefix(src)
         ref = self._ref(repo_root, src, sha)
