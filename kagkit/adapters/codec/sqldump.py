@@ -9,7 +9,7 @@ import re
 import shutil
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.codec import deletions as deleted
+from kagkit.adapters.codec import deletions as deleted, units
 from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.inside import refuse_kb_link
@@ -45,6 +45,7 @@ from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, lines_f
 from kagkit.domain.stale_note import Seen, note_lines, note_problem, noticed, notes_after
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Attach, Clock, RowsFirst
+from kagkit.ports.rows import Change, Look
 
 _INSERT_RE = re.compile(
     r'^INSERT INTO "([a-z_]+)" \(([^)]+)\) VALUES \((.*)\);$'
@@ -590,6 +591,29 @@ class SqlDumpCodec:
             # Their content is not needed, but a table this program does not know must not go unnoticed.
             files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in self.tables}
         return Rows(_parse_files(files, self.tables, strict=True, uids={})[0]).table(table)
+
+    def part(self, dump_dir: str, tables: Collection[str]) -> DumpState:
+        """The rows of these tables alone, from one state of the files, with the fingerprint of the whole state.
+
+        Where a line of a deletion may hide a row, as after two branches were joined, this is `load`.
+        """
+        base = Path(dump_dir)
+        if not base.is_dir():
+            return self.load(dump_dir)
+        with self._reading(dump_dir):
+            files = _files(base)
+            if files.get(deleted.TABLE):
+                return self.load(dump_dir)
+        # A table this program does not know must not go unnoticed; its content is not needed.
+        wanted = {t: data if t in tables else b"" for t, data in files.items() if t in tables or t not in self.tables}
+        rows = Rows(_parse_files(wanted, self.tables, strict=True, uids={})[0])
+        return DumpState(rows, _fingerprint(files, self.tables), [], deletions=Deletions([]))
+
+    def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:
+        return units.look(self, dump_dir, tables)
+
+    def change(self, dump_dir: str) -> AbstractContextManager[Change]:
+        return units.change(self, dump_dir)
 
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
         """Row key -> since when the row exists and says what it says. Reads the lines of these rows alone."""

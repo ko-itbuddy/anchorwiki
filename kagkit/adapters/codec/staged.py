@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 
+from kagkit.adapters.codec import units
 from kagkit.adapters.codec.deletions import not_deleted
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.domain.disclosure import RowKey
 from kagkit.domain.model import Rows
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.stale_note import Seen
+from kagkit.ports.rows import Change, Look
 
 
 class Staged:
@@ -37,6 +39,15 @@ class Staged:
 
     def load(self, dump_dir: str):
         return replace(self._state, rows=self._rows.copy())
+
+    def part(self, dump_dir: str, tables: Collection[str]):
+        return self.load(dump_dir)
+
+    def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:
+        return units.look(self, dump_dir, tables)
+
+    def change(self, dump_dir: str) -> AbstractContextManager[Change]:
+        return units.change(self, dump_dir)
 
     def settled(self, state):
         return self._deletions
