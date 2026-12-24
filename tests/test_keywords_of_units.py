@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
+from tests import in_program  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 
@@ -32,10 +32,7 @@ class KeywordsOfUnitsTest(unittest.TestCase):
         self.run_script("add_source.py", "ui-src", str(self.ui), "--kind", "design", "--kb", str(self.kb))
 
     def run_script(self, script: str, *args: str) -> None:
-        done = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / script), *args],
-            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env=self.env,
-        )
+        done = in_program.start(script, list(args), self.env, cwd=ROOT)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def say(self, keywords: str) -> None:

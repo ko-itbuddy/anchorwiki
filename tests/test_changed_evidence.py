@@ -19,6 +19,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 from invented_keys import github_token  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
@@ -97,7 +98,8 @@ class WikiCase(GitKBCase):
         words = [values.get(word, word) for word in words[2:]]
         self.assertFalse([word for word in words if word.startswith("<")], command)
         env = dict(os.environ, TMPDIR=str(self.scratch), TEMP=str(self.scratch), TMP=str(self.scratch))
-        return subprocess.run([sys.executable, str(ROOT / words[0]), *words[1:]], env=env, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(Path(words[0]).parent, Path("scripts"), command)
+        return in_program.start(Path(words[0]).name, words[1:], env)
 
     def done(self, command: str, **values: str) -> str:
         cp = self.run_printed(command, **values)
