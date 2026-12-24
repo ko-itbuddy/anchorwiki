@@ -430,7 +430,7 @@ def add_kb_option(
 
 
 def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None) -> Any:
-    """With `first` the rows are found and changed in the living database, else in the files."""
+    """With `first` the rows are found and changed in the living database. Without a pack to make one with, the files are only read or moved."""
     if name in DUMP_FORMATS:
         files = SqlDumpCodec(name, guard, clock, first)
         return files if first is None else LivingCodec(files, first, clock or SystemClock())
@@ -446,7 +446,7 @@ def make_store(name: str, kb_dir: Path) -> Any:
 
 
 def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
-    """What checks the rows of a write before the files are written."""
+    """Where the rows are held while commands work with them, and the rules of a write."""
     if cfg.store != "sqlite":
         return None
     return RowsFirst((lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder, pack)

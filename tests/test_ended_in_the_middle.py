@@ -2,8 +2,7 @@
 All names are invented. A stop is an exception at a named step: no process is ended and nothing is waited for.
 
 `EndedInTheMiddle` is mixed into a TestCase that gives `adapter(cache)`, the adapter of the port `rows` with its database
-in the folder `cache`, and `at_the_commit(after)`, which stops just before or just after that database commits. A test
-that today's adapter cannot fulfil carries `not_yet`.
+in the folder `cache`, and `at_the_commit(after)`, which stops just before or just after that database commits.
 """
 
 from __future__ import annotations
@@ -26,13 +25,11 @@ from kagkit.adapters.codec import journal  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store import unit  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from kagkit.adapters.store.living import LivingDatabase, Taken  # noqa: E402
+from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
 from kagkit.adapters.store.sync import compare  # noqa: E402
-from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
 from tests.living_codec import LivingCodec  # noqa: E402
 from tests.rows_contract import CLOCK, PACK, SEED, evidence, node  # noqa: E402
-from tests.test_files_opened import not_yet  # noqa: E402
 
 NEW = "fn.app/ended.py::run"
 
@@ -160,8 +157,7 @@ class EndedInTheMiddle:
 
     def equal_after_a_question(self, step: str) -> None:
         self.end(step)
-        with self.adapter(self.cache).look(self.dir):
-            pass
+        self.bring_up()
         self.assertEqual(self.behind(), 0)
 
     def test_a_file_that_somebody_changed_after_the_stop_is_refused(self) -> None:
@@ -197,37 +193,22 @@ class EndedInTheMiddle:
 
 
 class TestEndedOverTheFiles(EndedInTheMiddle, unittest.TestCase):
+    """The write of a wiki whose files break a rule: it has no database to commit."""
+
+    STEPS = {step: holds for step, holds in EndedInTheMiddle.STEPS.items() if "database" not in step}
+    test_stopped_before_the_database_commits = test_stopped_after_the_database_committed = None
+
     def adapter(self, cache: Path) -> SqlDumpCodec:
         return SqlDumpCodec("sqldump-4", clock=CLOCK, first=RowsFirst(lambda: cache, PACK))
 
-    def at_the_commit(self, after: bool) -> AbstractContextManager[None]:
-        real = LivingDatabase.take
-
-        @contextmanager
-        def ended(transaction: AbstractContextManager[Any]) -> Iterator[None]:
-            with transaction:
-                yield
-                if not after:
-                    raise Ended  # takes everything back, as SQLite does with the transaction of a process that has ended
-            raise Ended
-
-        def take(*given: Any) -> Taken:
-            transaction, done = real(*given)
-            return ended(transaction), done
-
-        return mock.patch.object(LivingDatabase, "take", take)
-
     def bring_up(self) -> None:
-        """A look of this adapter leaves the database alone: it is brought up as a command that asks it does."""
-        state = self.adapter(self.cache).load(self.dir)
-        wanted = compute_fingerprint(PACK.raw_fingerprint, state.fingerprint)
-        LivingDatabase(self.cache, PACK).bring_up(wanted, lambda: (state.rows, wanted, state.uids, all_times(state.rows, state.times)))
+        """This adapter leaves the database alone: the next command brings it up."""
+        with LivingCodec(self.cache).look(self.dir):
+            pass
 
-    # A look of this adapter reads the files and leaves the database behind until a command asks the database.
-    test_stopped_before_the_first_file_moves = not_yet(EndedInTheMiddle.test_stopped_before_the_first_file_moves)
-    test_stopped_with_one_file_moved = not_yet(EndedInTheMiddle.test_stopped_with_one_file_moved)
-    test_stopped_before_the_journal_goes = not_yet(EndedInTheMiddle.test_stopped_before_the_journal_goes)
-    test_stopped_before_the_database_commits = not_yet(EndedInTheMiddle.test_stopped_before_the_database_commits)
+    def behind(self) -> int:
+        self.bring_up()
+        return super().behind()
 
 
 class TestEndedOverTheDatabase(EndedInTheMiddle, unittest.TestCase):

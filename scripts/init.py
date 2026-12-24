@@ -25,7 +25,8 @@ from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, older_format  # noqa: E402
 from kagkit.domain.peers import PUBLIC, VISIBILITIES, Identity, problem_with  # noqa: E402
-from scripts._wiring import add_kb_option, make_codec, pack_as_written, resolve_pack_path  # noqa: E402
+from kagkit.adapters.store.first import RowsFirst  # noqa: E402
+from scripts._wiring import add_kb_option, make_codec, open_packs, pack_as_written, resolve_pack_path  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts.push_check import keep_push_check, may_declare_public, refused_public  # noqa: E402
 
@@ -67,7 +68,6 @@ def main(argv: list[str] | None = None) -> int:
     pack_rel = pack_as_written(pack_abs, kb_dir)
     fs = LocalFS(ROOT)
     loader = TomlPackLoader()
-    codec = make_codec(args.codec)
     clock = SystemClock()
     before = who = Identity()
     if args.force and (kb_dir / "kb.toml").exists():
@@ -86,10 +86,11 @@ def main(argv: list[str] | None = None) -> int:
         who = replace(who, id="")  # often a copy that becomes a KB of its own
     who = replace(who, id=who.id or uuid.uuid4().hex)
     try:
+        in_memory = RowsFirst(lambda: None, open_packs(loader, [pack_abs]))  # no command works with this wiki yet: nothing is kept of it
         init_kb(
             fs,
             loader,
-            codec,
+            make_codec(args.codec, first=in_memory),
             clock,
             kb_dir=str(kb_dir),
             pack_rel=pack_rel,

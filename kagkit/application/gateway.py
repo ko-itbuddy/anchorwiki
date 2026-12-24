@@ -203,13 +203,6 @@ def init_kb(
     fs.mkdir(dump_dir)
     fs.mkdir(fs.join_path(kb_dir, "snapshots"))
 
-    cfg = KBConfig(pack=(pack_rel,), store=store_name, codec=codec_name, cache=cache_name, identity=identity)
-    fs.write_kb_config(kb_dir, cfg)
-    keep_out_of_git(fs, kb_dir)
-
-    attributes = fs.join_path(dump_dir, ".gitattributes")
-    fs.write_text(attributes, with_merge_attributes(fs.read_text(attributes) if fs.exists(attributes) else ""))
-
     rows = Rows.empty()
     now_iso = clock.now().isoformat()
     for number, (part, mig) in numbered(pack, ()).items():
@@ -225,11 +218,19 @@ def init_kb(
     # Seed pack concepts and owner terms.
     for part in pack.parts or (pack,):
         add_seed_words(rows, part)
+    # Before kb.toml: words of a pack that break a rule leave the folder without a wiki, or with the one of before.
     with codec.change(dump_dir) as unit:
         unit.become(rows)
         refused = unit.keep()
     if refused:
         raise ValueError("; ".join(r.format() for r in refused))
+
+    cfg = KBConfig(pack=(pack_rel,), store=store_name, codec=codec_name, cache=cache_name, identity=identity)
+    fs.write_kb_config(kb_dir, cfg)
+    keep_out_of_git(fs, kb_dir)
+
+    attributes = fs.join_path(dump_dir, ".gitattributes")
+    fs.write_text(attributes, with_merge_attributes(fs.read_text(attributes) if fs.exists(attributes) else ""))
 
 
 def same_place(item: Mapping[str, Any]) -> tuple[str, str]:

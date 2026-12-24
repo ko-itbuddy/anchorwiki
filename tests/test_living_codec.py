@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 import sys
 import tempfile
 import unittest
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import AbstractContextManager, closing
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -22,6 +23,7 @@ from kagkit.adapters import peers  # noqa: E402
 from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.codec.sqldump import Apart, SqlDumpCodec, files_apart  # noqa: E402
+from kagkit.adapters.store import unit as unit_  # noqa: E402
 from kagkit.adapters.store.apart import StoredApart, rows_apart  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.living import NAME  # noqa: E402
@@ -124,6 +126,64 @@ class TestWithoutItsDatabase(_Wiki):
                 self.assertEqual(len(unit.find("source")), len(SEED["source"]))
             with self.assertRaisesRegex(ValueError, "node.sql:"), codec.look(self.dir):
                 pass
+
+
+class TestInMemory(_Wiki):
+    """Where the cache does not serve, the same database is made in memory: the codec over the files answers nothing."""
+
+    def not_over_the_files(self) -> AbstractContextManager[Any]:
+        used = AssertionError("the rows went over the files")
+        return mock.patch.multiple(SqlDumpCodec, load=mock.Mock(side_effect=used), look=mock.Mock(side_effect=used), change=mock.Mock(side_effect=used),
+                                   write=mock.Mock(side_effect=used))
+
+    def labels(self, codec: LivingCodec) -> list[Any]:
+        with codec.look(self.dir) as unit:
+            return [row["label"] for row in unit.find("node", id=(A, B))]
+
+    def test_nothing_may_be_kept(self) -> None:
+        shutil.rmtree(self.cache)
+        with self.not_over_the_files():
+            one = self.codec(None)
+            for label, codec in (("one", one), ("two", one), ("three", one), ("four", self.codec(None))):
+                with codec.change(self.dir) as unit:
+                    unit.put("node", [node(A, label=label)])
+                    self.assertEqual(unit.keep(), ())
+                self.assertEqual(self.labels(codec)[0], label)
+        self.assertEqual([path for path in self.home.rglob("*") if path.name.startswith(NAME) or path.name == ":memory:"], [])
+
+    def looked_at_during_a_change(self, folder: Path | None) -> None:
+        with self.not_over_the_files():
+            codec = self.codec(folder)
+            before = self.labels(codec)
+            with codec.change(self.dir) as unit:
+                unit.put("node", [node(A, label="new")])
+                self.assertEqual(self.labels(codec), before)
+                self.assertEqual(unit.keep(), ())
+            self.assertEqual(self.labels(codec), ["new", before[1]])
+
+    def test_a_look_during_a_change_gives_the_stored_rows(self) -> None:
+        self.looked_at_during_a_change(self.cache)
+
+    def test_a_look_during_a_change_in_memory_gives_the_stored_rows(self) -> None:
+        self.looked_at_during_a_change(None)
+
+    def test_a_place_that_fails_during_a_change_loses_no_row_of_it(self) -> None:
+        real, failed = unit_.apply, []
+
+        def full(db: Any, *more: Any) -> None:
+            if not failed:
+                failed.append(real(db, *more))
+                raise sqlite3.OperationalError("database or disk is full")
+            real(db, *more)
+
+        with self.not_over_the_files(), mock.patch.object(unit_, "apply", full), self.codec(self.cache).change(self.dir) as unit:
+            unit.put("node", [node(A, label="kept")])
+            unit.take("edge", [(row["src"], row["rel"], row["dst"]) for row in unit.find("edge", src=B)])
+            self.assertEqual(unit.keep(), ())
+        self.assertEqual(len(failed), 1)
+        for codec in (self.codec(self.cache), self.codec(None), SqlDumpCodec("sqldump-4", clock=CLOCK)):
+            with codec.look(self.dir) as seen:
+                self.assertEqual((seen.get("node", (A,))["label"], seen.find("edge", src=B)), ("kept", []))
 
 
 class TestMovedIds(_Wiki):

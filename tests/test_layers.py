@@ -31,7 +31,6 @@ WHOLE_CALLS = ("read", "load", "write")
 LEFT_WHOLE = {
     "kagkit/application/check_uc.py": 1,
     "kagkit/application/migrate_uc.py": 1,
-    "kagkit/application/view_uc.py": 1,
     "scripts/check.py": 1,
 }
 

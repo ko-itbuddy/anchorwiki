@@ -237,7 +237,7 @@ class LivingDatabase:
         """`take`, where `last` says in the open transaction which state it is. Only what differs is written, where that is little.
         `holds`: a database that says this state has these rows already."""
         uids = numbers_for(rows, uids)
-        with suppress(sqlite3.IntegrityError), ExitStack() as unit:  # filling anew says what is wrong, row by row
+        with suppress(sqlite3.IntegrityError, OverflowError, UnicodeEncodeError), ExitStack() as unit:  # filling anew says what is wrong, row by row
             db = self.begin(unit)
             conn = db.connection()
             made_by, state = self.says(conn)
@@ -308,19 +308,6 @@ class LivingDatabase:
         said = {"made_by": self.made_by, "fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)})
         take(db, BUILD_INFO, {"times_since", SAME, FORM_ERRORS} - said.keys())
         note(db, said)
-
-    def holds(self, fingerprint: str) -> tuple[Rows, dict[Any, int], RowTimes] | None:
-        """The rows of this state, their numbers and their times; None when it holds another one or is damaged."""
-        if not self.path.is_file():
-            return None
-        try:
-            with self.reading() as conn:
-                if self.says(conn) != (self.made_by, fingerprint) or not fits(conn.serialize()):
-                    return None
-                times = times_in(conn)
-                return None if times is None else (*rows_in(conn), times)
-        except (NotLiving, sqlite3.DatabaseError):
-            return None
 
     def copy_to(self, place: Path, fingerprint: str | None = None) -> bool:
         """A plain database file of this state (None: of any), put in place of an old one. False: there is none, nothing is written.

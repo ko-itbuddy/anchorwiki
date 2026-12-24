@@ -62,17 +62,11 @@ class FollowingStore(SqliteStore):
 
 
 class SeededStore(SqliteStore):
-    """The database of a checked view, in a folder of one command. `seed` puts a copy to begin with in its place, or returns False.
-    `living`: the database that it is a copy of."""
+    """The database of a checked view, in a folder of one command. `seed` puts a copy to begin with in its place, or returns False."""
 
-    def __init__(self, db_path: str, seed: Callable[[Path, Pack], bool], living: Callable[[Pack], LivingDatabase | None]) -> None:
+    def __init__(self, db_path: str, seed: Callable[[Path, Pack], bool]) -> None:
         super().__init__(db_path)
-        self._seed, self._living = seed, living
-
-    def rows_of(self, pack: Pack, fingerprint: str) -> tuple[Rows, dict[Any, int], RowTimes] | None:
-        """The rows of the KB as they are stored, their numbers and times, where they are known in the state with this fingerprint."""
-        living = self._living(pack)
-        return None if living is None else living.holds(fingerprint)
+        self._seed = seed
 
     def rebuild(
         self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None,
@@ -120,13 +114,9 @@ class SeededStore(SqliteStore):
 def seeded_view(folder: Callable[[], Path | None], work: Path) -> Callable[[str], SeededStore]:
     """The stores of one checked view: "full" begins as the living database, every other part as "full"."""
 
-    def living(pack: Pack) -> LivingDatabase | None:
-        kept = folder()
-        return None if kept is None else LivingDatabase(kept, pack, wait=1.0)
-
     def from_living(place: Path, pack: Pack) -> bool:
-        kept = living(pack)
-        return kept is not None and kept.copy_to(place) and unharmed(place)
+        kept = folder()
+        return kept is not None and LivingDatabase(kept, pack, wait=1.0).copy_to(place) and unharmed(place)
 
     def from_full(place: Path, pack: Pack) -> bool:
         full = work / "full" / place.name
@@ -137,6 +127,6 @@ def seeded_view(folder: Callable[[], Path | None], work: Path) -> Callable[[str]
 
     def store(part: str) -> SeededStore:
         (work / part).mkdir(exist_ok=True)
-        return SeededStore(str(work / part / "kb.db"), from_living if part == "full" else from_full, living)
+        return SeededStore(str(work / part / "kb.db"), from_living if part == "full" else from_full)
 
     return store

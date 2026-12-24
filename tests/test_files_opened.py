@@ -1,7 +1,7 @@
 """Which SQL files a command opens for reading, counted by an audit hook. All names are invented.
 
 `FilesOpened` is mixed into a TestCase whose `adapter(cache)` gives the adapter of the port `rows` as one command has
-it, with its database in the folder `cache`. A test that today's adapter cannot fulfil carries `not_yet`.
+it, with its database in the folder `cache`.
 git runs as a process of its own and is not seen.
 """
 
@@ -14,7 +14,7 @@ import tempfile
 import threading
 import unittest
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -25,14 +25,13 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.domain.row_time import as_text  # noqa: E402
 from kagkit.ports.rows import Why  # noqa: E402
 from scripts import build, delete, fetch, migrate, query, restore, sync  # noqa: E402
 from tests.living_codec import LivingCodec  # noqa: E402
 from tests.test_deletion import _KB, X  # noqa: E402
 from tests.test_peers import run  # noqa: E402
-from tests.rows_contract import A, B, CLOCK, D, PACK, SEED, node  # noqa: E402
+from tests.rows_contract import A, B, CLOCK, D, SEED, node  # noqa: E402
 
 # A hook cannot be taken away again: it counts only while a test has put a counter here.
 _COUNTING: list[tuple[str, Counter[str]]] = []
@@ -62,14 +61,6 @@ def reading(folder: Path) -> Iterator[Counter[str]]:
         yield counted[1]
     finally:
         _COUNTING.remove(counted)
-
-
-def not_yet(test: Callable[[Any], None]) -> Callable[[Any], None]:
-    """A test that the adapter of this class does not fulfil. The mark is on a copy, not on the test of all adapters."""
-    @unittest.expectedFailure
-    def marked(self: Any) -> None:
-        test(self)
-    return marked
 
 
 class FilesOpened:
@@ -254,23 +245,6 @@ class TestFilesOpenedByCommands(_KB):
         path.write_bytes(path.read_bytes().replace(b"'m'", b"'mm'"))
         self.assertEqual(self.opened(query, "x"), {"node.sql": 1})
         self.assertEqual(self.opened(query, "x"), {})
-
-
-class TestFilesOpenedOverTheFiles(FilesOpened, unittest.TestCase):
-    def adapter(self, cache: Path) -> SqlDumpCodec:
-        return SqlDumpCodec("sqldump-4", clock=CLOCK, first=RowsFirst(lambda: cache, PACK))
-
-    # Every look reads and parses all files, for it has nothing else to answer from.
-    test_a_question_opens_no_file = not_yet(FilesOpened.test_a_question_opens_no_file)
-    test_a_view_opens_no_file = not_yet(FilesOpened.test_a_view_opens_no_file)
-    test_a_status_opens_no_file = not_yet(FilesOpened.test_a_status_opens_no_file)
-    test_a_pull_opens_the_changed_file_alone = not_yet(FilesOpened.test_a_pull_opens_the_changed_file_alone)
-    test_a_touched_file_is_opened_once_and_then_no_more = not_yet(FilesOpened.test_a_touched_file_is_opened_once_and_then_no_more)
-    test_two_commands_after_a_pull_open_the_changed_file_alone = not_yet(FilesOpened.test_two_commands_after_a_pull_open_the_changed_file_alone)
-    # Every write loads all files and compares each with what it is to hold.
-    test_a_write_that_deletes_nothing_opens_no_file = not_yet(FilesOpened.test_a_write_that_deletes_nothing_opens_no_file)
-    test_a_write_and_then_a_question_open_no_file = not_yet(FilesOpened.test_a_write_and_then_a_question_open_no_file)
-    test_a_write_that_deletes_opens_only_the_deleted_rows = not_yet(FilesOpened.test_a_write_that_deletes_opens_only_the_deleted_rows)
 
 
 class TestFilesOpenedByTheDatabase(FilesOpened, unittest.TestCase):

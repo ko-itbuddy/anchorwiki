@@ -1,14 +1,14 @@
 """Rows changed through the living database.
 
 A change puts its rows into SQLite, which refuses what breaks a rule, then the changed files into place, and then it commits. Where
-the living database cannot serve, because the files break a rule or there is no place for it, a change goes over the files: so a
-wiki that a merge has broken can be repaired.
+one place for the database does not serve, the next one does. Only files that break a rule are changed without it: so a wiki that a
+merge has broken can be repaired.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import Any
@@ -43,13 +43,15 @@ from kagkit.ports.rows import Change, Key, Row, Why
 
 
 class LivingChange(Ending, LivingUnit):
-    """`begun`: the one transaction of this change, from its first reading to `keep`. The caller has the lock of the files."""
+    """`begun`: the one transaction of this change, from its first reading to `keep`. `others`: where it can be made if `way` fails.
+    The caller has the lock of the files."""
 
-    def __init__(self, way: FileImport, codec: Any, files: Path, clock: Clock, begun: tuple[ExitStack[bool | None], Writing]) -> None:
-        self._unit = begun[0]
-        self._db = begun[1]
+    def __init__(
+        self, way: FileImport, others: Sequence[FileImport], codec: Any, files: Path, clock: Clock, begun: tuple[ExitStack[bool | None], Writing],
+    ) -> None:
+        self._unit, self._db = begun
         super().__init__(self._db.connection(), files, clock)
-        self._way, self._codec = way, codec
+        self._way, self._others, self._codec = way, others, codec
         self._new: dict[str, dict[Key, Row | None]] = {table: {} for table in TABLE_ORDER}  # None: taken out
 
     @property
@@ -115,9 +117,9 @@ class LivingChange(Ending, LivingUnit):
         self._known, self._tidy = kept(self._conn), self._told(SAME) == WRITTEN
         around, new = self._around()
         self._codec.look_at_new(around.rows, new)
-        if not self._moves_are(self._known):
-            return self._over_the_files(why)  # who moves ids writes that file before this, and the deletions follow it
-        alone = self._is_enough(around, why)
+        if not self._moves_are(self._known):  # who moves ids writes that file before this, and the deletions follow it
+            return self._anew([self._way, *self._others], why)
+        alone, files = self._is_enough(around, why), dict[str, bytes]()
         while True:
             state, rows = (around, new) if alone else (self._state(super().everything(), super().uids(), self.times()), self.everything())
             state = self._with_deletions(state, why)
@@ -129,28 +131,45 @@ class LivingChange(Ending, LivingUnit):
             if refused and why.whole:
                 return refused
             beside = self._codec.beside(state, rows, deletions, why.moved, why.restored, why.seen)
-            if not alone or not numbers_there(self._conn, set(beside.uids.values()) - set(state.uids.values())):
+            if alone and numbers_there(self._conn, set(beside.uids.values()) - set(state.uids.values())):
+                alone = False
+                continue
+            for table in KIND_COLUMNS:
+                for row in rows.table(table):
+                    refuse_newer(table, row)
+            try:
+                with unquoted(self._way.database.path):
+                    files = self._into_sqlite(state, rows, beside, alone)
                 break
-            alone = False
-        for table in KIND_COLUMNS:
-            for row in rows.table(table):
-                refuse_newer(table, row)
-        try:
-            with unquoted(self._way.database.path):
-                files = self._into_sqlite(state, rows, beside, alone)
-        except (sqlite3.Error, NotLiving, OverflowError, ValueError):
-            return self._over_the_files(why)
+            except (sqlite3.IntegrityError, OverflowError, ValueError):
+                if not alone:
+                    raise
+                alone = False  # all rows go in anew then, which tells every one that is refused
+                self._begin_again()
+            except (sqlite3.Error, NotLiving):  # no room, or held for too long
+                return self._anew(self._others, why)
         if files:
             self._write(files)
         return tuple(refused)
 
-    def _over_the_files(self, why: Why) -> tuple[Refusal, ...]:
-        """The same change without this transaction. That way says what is wrong with each row, and it takes a fault that was there."""
+    def _begin_again(self) -> None:
+        self._take_back()
+        self._unit, self._db = self._way.begin()
+        self._opened = self._db.connection()
+        self._known, self._tidy = kept(self._conn), self._told(SAME) == WRITTEN
+        self.__dict__.pop("_all", None)  # the rows that this has read before
+
+    def _anew(self, ways: Sequence[FileImport], why: Why) -> tuple[Refusal, ...]:
+        """The same change of the rows as they stand now, in the first of these places that takes it."""
         self.end()
-        folder = str(self._files)
-        return tuple(self._codec.write(
-            folder, self._changed(self._codec.read(folder)), by_hand=why.by_hand, moved=why.moved, restored=why.restored,
-            deletions=why.deletions, seen=why.seen, whole=why.whole))
+        unit = _begun(ways, self._codec, self._files, self._clock)
+        try:
+            for table, new in self._new.items():
+                unit.put(table, [row for row in new.values() if row is not None])
+                unit.take(table, [key for key, row in new.items() if row is None])
+            return unit.keep(why)
+        finally:
+            unit.end()
 
     # What the rules look at
 
@@ -179,7 +198,10 @@ class LivingChange(Ending, LivingUnit):
             before[table] = _sorted(table, [*others, *(had[key] for key in new if key in had)])
             after[table] = _sorted(table, [*others, *(row for row in new.values() if row is not None)])
         was, now = Rows.in_order(before), Rows.in_order(after)
-        names = {row_key_for_row(table, row) for rows in (was, now) for table in TIMED_TABLES for row in rows.table(table)}
+        names = set()
+        for table, row in ((table, row) for rows in (was, now) for table in TIMED_TABLES for row in rows.table(table)):
+            with suppress(ValueError):  # a name that no row can have: the rules say so
+                names.add(row_key_for_row(table, row))
         uids = {key: self._numbers[key] for table in TABLE_ORDER for key in (key_of(table, row) for row in was.table(table))}
         return self._state(was, uids, self.times({*names, SINCE})), now
 
@@ -267,15 +289,24 @@ def _sorted(table: str, rows: list[Row]) -> list[Row]:
     return sorted(rows, key=lambda row: row_pk_tuple(table, row))
 
 
-@contextmanager
-def change(way: FileImport, codec: Any, files: Path, clock: Clock) -> Iterator[Change]:
-    """`codec`: the one over the files. It has the lock and the rules of a write, and it takes the change where the database cannot."""
-    with changing(codec, str(files)):
-        unit: LivingChange | FileChange
+def _begun(ways: Sequence[FileImport], codec: Any, files: Path, clock: Clock) -> LivingChange | FileChange:
+    """In the first place that serves. Over the files where every place refuses them: they break a rule, and this may be the repair."""
+    for at, way in enumerate(ways):
         try:
-            unit = LivingChange(way, codec, files, clock, way.begin())
-        except (RowsRefused, NotLiving, sqlite3.Error):
-            unit = FileChange(codec, str(files))
+            return LivingChange(way, ways[at + 1:], codec, files, clock, way.begin())
+        except RowsRefused:
+            break
+        except (NotLiving, sqlite3.Error):
+            continue
+    return FileChange(codec, str(files))
+
+
+@contextmanager
+def change(ways: Sequence[FileImport], codec: Any, files: Path, clock: Clock) -> Iterator[Change]:
+    """`ways`: into the databases that can take the rows, the best one first. `codec`: the one over the files, with the lock and the rules
+    of a write."""
+    with changing(codec, str(files)):
+        unit = _begun(ways, codec, files, clock)
         try:
             yield unit
         finally:

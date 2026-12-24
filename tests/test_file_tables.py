@@ -21,7 +21,6 @@ from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store import living  # noqa: E402
 from kagkit.adapters.store.file_tables import FILE_TABLES, GONE, TIME_LINE, DumpFile  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.following import FollowingStore  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase, rows_in  # noqa: E402
 from kagkit.adapters.store.models import MODELS  # noqa: E402
@@ -32,6 +31,8 @@ from kagkit.domain.disclosure import Peer, leave_out  # noqa: E402
 from kagkit.domain.links import link_rows, without_links  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
 from kagkit.domain.peer_items import PeerItem, PeerReading  # noqa: E402
+from kagkit.domain.record_date import all_times  # noqa: E402
+from tests.living_codec import LivingCodec  # noqa: E402
 from tests.test_living_database import PACK, parts_of  # noqa: E402
 from tests.test_sync_of_rows import told  # noqa: E402
 
@@ -55,7 +56,7 @@ class FileTablesTest(unittest.TestCase):
         (self.kb / "kb.db").unlink(missing_ok=True)
         self.files = str(self.kb / "dumps")
         self.database = LivingDatabase(self.cache, PACK)
-        self.codec = SqlDumpCodec(first=RowsFirst(lambda: self.cache, PACK))
+        self.codec = LivingCodec(self.cache)
 
     def write(self, change, codec: SqlDumpCodec | None = None) -> Rows:
         rows = self.codec.load(self.files).rows
@@ -172,7 +173,8 @@ class FileTablesTest(unittest.TestCase):
             with db.atomic():
                 note(db, {living.SAME: "1"})
                 living.put_sum(conn)
-        self.write(lambda rows: rows.upsert("node", {**rows.table("node")[0], "summary": "other words"}))
+        state = self.codec.load(self.files)
+        self.database.bring_up("x", lambda: (state.rows, "x", state.uids, all_times(state.rows, state.times)))
         with self.database.reading() as conn:
             self.assertEqual(conn.execute("SELECT * FROM build_info WHERE key = ?", (living.SAME,)).fetchall(), [])
 
