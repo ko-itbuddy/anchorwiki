@@ -6,10 +6,8 @@ change tables, and a call of a function of the source that does, are gaps.
 
 from __future__ import annotations
 
-from bisect import bisect_right
-
-from kagkit.adapters.ddl.mysql_lexer import RawStatement, Token, closing, inside, line_starts, phrases, split_items, spoken
-from kagkit.adapters.ddl.mysql_sqlglot import _RANK, DDL_PHRASES, Tokens, _name, _Unread, _words
+from kagkit.adapters.ddl.mysql_lexer import Token, closing, inside, line_starts, phrases, split_items, spoken
+from kagkit.adapters.ddl.mysql_sqlglot import _RANK, DDL_PHRASES, StatementBase, Tokens, _name, _Unread, _words
 from kagkit.adapters.ddl.postgres_lexer import pieces, split
 from kagkit.domain.db_schema import (
     POSTGRES,
@@ -24,7 +22,6 @@ from kagkit.domain.db_schema import (
     DropColumn,
     DropConstraint,
     ForeignKey,
-    Gap,
     Inherit,
     Key,
     Place,
@@ -160,36 +157,8 @@ class PostgresDdlReader:
         return FileDdl(tuple(statements), len(made))
 
 
-class _StatementReader:
-    def __init__(self, source: str, file: str, starts: list[int], raw: RawStatement) -> None:
-        self.source, self.file, self.starts, self.raw = source, file, starts, raw
-        self.tokens = raw.tokens
-        self.words = _words(raw.tokens)
-        self.place = self._place(raw.tokens)
-        self.gaps: list[Gap] = []
-        self.table: TableName | None = None
-        self.kind = " ".join(w for w in self.words[:2] if w.isalpha())
-
-    def _place(self, tokens: Tokens) -> Place:
-        first, last = tokens[0], tokens[-1]
-        return Place(self.file, bisect_right(self.starts, first.start), bisect_right(self.starts, last.end - 1), self.source)
-
-    def made(self, action: str, **more: object) -> Statement:
-        values: dict[str, object] = {"table": self.table, "gaps": tuple(self.gaps), "kind": self.kind, "dialect": POSTGRES}
-        return Statement(action, self.place, **{**values, **more})  # type: ignore[arg-type]
-
-    def gap(self, tokens: Tokens, unread: _Unread, name: str = "") -> None:
-        detail = ": ".join(p for p in (self.table.name if self.table else "", unread.detail or name) if p)
-        self.gaps.append(Gap(unread.reason, self._place(tokens or self.tokens), self.kind, detail))
-
-    def read(self) -> list[Statement]:
-        try:
-            if self.raw.broken:
-                raise _Unread("unterminated")
-            return self._dispatch()
-        except _Unread as unread:
-            self.gap(self.tokens, unread)
-            return [self.made("create" if self.kind == "CREATE TABLE" and self.table else "unread")]
+class _StatementReader(StatementBase):
+    extra = {"dialect": POSTGRES}
 
     def _dispatch(self) -> list[Statement]:
         w = self.words
