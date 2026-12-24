@@ -334,7 +334,7 @@ class LivingDatabaseTest(unittest.TestCase):
             del nodes["n7"]
             began = time.monotonic()
             self.assertEqual(bring("b"), "changed")
-            self.assertLess(time.monotonic() - began, 3)
+            self.assertLess(time.monotonic() - began, database._wait / 2, "it waits as long as cleaning may, not as long as a write")
             self.assertFalse(database.copy_to(self.home / "copy.db"), "the mark stays")
         self.assertEqual(bring("b"), "same")
         self.assertTrue(living.holds_only(self.home / "held", "b"))

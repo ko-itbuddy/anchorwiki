@@ -107,7 +107,7 @@ class OtherWaysTest(Case):
 
         def ended(text: str) -> str:
             done = subprocess.CompletedProcess([], 1, stdout="", stderr=text)
-            with (mock.patch.object(installer_module, "on_path", return_value="npm"), mock.patch.object(installer_module, "missing_programs", return_value=()),
+            with (mock.patch.object(installer_module, "on_path", return_value="npm"), mock.patch.object(installer_module, "unmet", return_value=""),
                   mock.patch.object(installer_module.subprocess, "run", return_value=done)):
                 return self.why(server)
 
