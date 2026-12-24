@@ -44,8 +44,7 @@ def date_citations(
         if drift.get(place_of) == DriftStatus.UNCHECKED.value:
             found[place_of] = unknown(NOT_CHECKED)
             continue
-        spec = pack.evidence_kinds.get(str(item["kind"]))
-        name = spec.adapter if spec else str(item["kind"])
+        name = pack.adapter_of(str(item["kind"]))
         place = Locator(name, json.loads(str(item["locator_json"]))), Anchor(name, json.loads(str(item["anchor_json"])))
         groups.setdefault((str(item["source"]), name), {})[place_of] = place
     for (source, name), places in groups.items():

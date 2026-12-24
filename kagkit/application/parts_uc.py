@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
-from kagkit.application.query_uc import CitedEvidence
+from kagkit.application.wiki_reads import CitedEvidence
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.application.stated_links_uc import documents_of, stated_links

@@ -60,17 +60,12 @@ def _source(name: str, rows: Rows) -> dict[str, Any]:
     return raw
 
 
-def _adapter_of(kind: str, pack: Pack) -> str:
-    spec = pack.evidence_kinds.get(kind)
-    return spec.adapter if spec else kind
-
-
 def _lines(value: str, rows: Rows, pack: Pack) -> dict[str, Any] | None:
     """Lines of code in a source that is named: they are cited as they are now."""
     source, _, rest = value.partition(":")
     path, _, where = rest.rpartition(":")
     raw, lines = rows.get("source", (source,)), _LINES.fullmatch(where)
-    if raw is None or not path or lines is None or _adapter_of(str(raw["kind"]), pack) != "code":
+    if raw is None or not path or lines is None or pack.adapter_of(str(raw["kind"])) != "code":
         return None
     first, last = int(lines[1]), int(lines[2] or lines[1])
     if not 1 <= first <= last:
@@ -99,7 +94,7 @@ def _printed(value: str, rows: Rows, pack: Pack, adapters: Mapping[str, Evidence
         found: dict[tuple[str, str, str], tuple[str, str]] = {}
         for row in rows.table(table):
             source, kind = str(row["source"]), str(row.get("kind") or kinds.get(str(row["source"]), ""))
-            if source not in kinds or (name := _adapter_of(kind, pack)) not in adapters:
+            if source not in kinds or (name := pack.adapter_of(kind)) not in adapters:
                 continue
             where, anchor = json.loads(row["locator_json"]), json.loads(row["anchor_json"])
             short, full = extract_version_and_locator(name, where, anchor)[0], adapters[name].format(Locator(name, where), Anchor(name, anchor))
@@ -123,7 +118,7 @@ def _place(value: str, rows: Rows, pack: Pack) -> dict[str, Any]:
     path, _, where = rest.rpartition(":")
     if not (source and rest):
         raise ValueError(f"{value!r} names no place; write {HOW}")
-    adapter = _adapter_of(str(_source(source, rows)["kind"]), pack)
+    adapter = pack.adapter_of(str(_source(source, rows)["kind"]))
     if adapter == "design":
         return {"source": source, "locator_json": _unit(source, rest.strip(), rows)}
     if not (path and where):
@@ -176,7 +171,7 @@ def _anchored(
 ) -> dict[str, Any]:
     raw = _source(str(item["source"]), rows)
     kind = str(item.get("kind") or raw["kind"])
-    name = _adapter_of(kind, pack)
+    name = pack.adapter_of(kind)
     where = item["locator_json"] if isinstance(item["locator_json"], dict) else json.loads(item["locator_json"])
     if name not in adapters:
         raise ValueError(f"evidence of the kind {kind!r} needs its anchor_json")

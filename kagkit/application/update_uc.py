@@ -41,8 +41,7 @@ def _content(
     raw: Mapping[str, Any], pack: Pack, vcs_by_kind: Mapping[str, VersionControl], fs: WorkspaceFS, kb_dir: str, before: str
 ) -> tuple[str, str]:
     """(what the source holds now, its commit or ""); reading it is not needed for a git source."""
-    kind = pack.evidence_kinds.get(str(raw["kind"]))
-    adapter = kind.adapter if kind else str(raw["kind"])
+    adapter = pack.adapter_of(str(raw["kind"]))
     if adapter == "web":
         folder = fs.join_path(kb_dir, "snapshots")
         return _digest([[path, fs.read_text(path)] for path in sorted(fs.list_files(folder, "*"))]), ""

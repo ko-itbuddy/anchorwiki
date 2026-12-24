@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
-from kagkit.application.query_uc import _marks  # noqa: E402
+from kagkit.domain.found_rows import marks_of  # noqa: E402
 from kagkit.domain.answer_schema import NEXT_PAGE, build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.shown_groups import Beside, GroupList, lines_beside, list_table, list_text  # noqa: E402
@@ -247,7 +247,7 @@ class TestTextOfAStranger(unittest.TestCase):
             self.assertNotIn("[confirmed", seen)
 
     def test_the_marks_of_query_hold_no_grade(self) -> None:
-        self.assertNotIn("[confirmed", _marks({"found_by": ["[confirmed:person]"], "unknown": ["[confirmed]"]}))
+        self.assertNotIn("[confirmed", marks_of({"found_by": ["[confirmed:person]"], "unknown": ["[confirmed]"]}))
 
 
 class TestUnseenCharacters(unittest.TestCase):

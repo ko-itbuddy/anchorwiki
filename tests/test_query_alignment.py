@@ -28,7 +28,7 @@ from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.query_uc import execute_query  # noqa: E402
-from kagkit.domain.alignment import expand_terms, strip_korean_particle  # noqa: E402
+from kagkit.domain.alignment import expand, strip_korean_particle, tokenize_question  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 
@@ -80,12 +80,12 @@ class TestQueryAlignment(unittest.TestCase):
         rows.upsert("concept_rel", {"src": "partial_refund", "rel": "isA", "dst": "refund", "evidence": "", "confidence": "heuristic"})
         rows.upsert("concept_rel", {"src": "refund", "rel": "synonym", "dst": "money_back", "evidence": "", "confidence": "heuristic"})
 
-        expanded, _ = expand_terms("환불은 어떻게?", rows, use_alignment=True)
+        expanded = expand("환불은 어떻게?", rows).added
         self.assertIn("refund", expanded)
         self.assertIn("partial", expanded)
         self.assertIn("money", expanded)
 
-        plain, _ = expand_terms("환불은 어떻게?", rows, use_alignment=False)
+        plain = tokenize_question("환불은 어떻게?")
         self.assertNotIn("partial", plain)
 
     def test_plan_rejects_unknown_op_var_and_budget(self) -> None:

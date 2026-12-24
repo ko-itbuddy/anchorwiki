@@ -7,7 +7,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from kagkit.application.blocked_uc import blocking_of, named_by_key
-from kagkit.application.query_uc import QueryOutcome, graded
+from kagkit.domain.found_rows import QueryOutcome, graded
 from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.decision import describe, is_open, stands_beside
 from kagkit.domain.row_hash import format_row_key

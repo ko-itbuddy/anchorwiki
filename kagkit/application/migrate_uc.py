@@ -491,8 +491,7 @@ class _SourceHistory:
         missing: set[str] = set()
         for commit in self.archive.commits_of(kb, name):
             for row in self.codec.parse_table("source", self.vcs.show(kb, commit, name)):
-                spec = self.pack.evidence_kinds.get(row["kind"])
-                if (spec.adapter if spec else row["kind"]) != "code":
+                if self.pack.adapter_of(row["kind"]) != "code":
                     continue
                 if (row["name"], row["location"]) not in self.current_sources:
                     missing.add(f"{row['name']} ({row['location']})")
@@ -616,8 +615,7 @@ def migrate_ids(
         current: set[tuple[str, str]] = set()
         sources: dict[str, Source] = {}
         for raw in own_sources(rows.table("source")):
-            spec = pack.evidence_kinds.get(str(raw["kind"]))
-            if (spec.adapter if spec else raw["kind"]) == "code":
+            if pack.adapter_of(str(raw["kind"])) == "code":
                 current.add((raw["name"], raw["location"]))
                 sources[raw["name"]] = resolve_source(raw, kb_dir, fs)
         stored = rows

@@ -140,44 +140,6 @@ class RowsFirst(Protocol):
     ) -> None: ...
 
 
-class KnowledgeStore(Protocol):
-    name: str
-
-    def load_all(self, without: tuple[str, ...] = ()) -> Rows: ...
-    def evidence(self, row_key: str) -> list[dict[str, Any]]:
-        """The evidence of one row, so that a search reads only what it cites."""
-        ...
-
-    def evidence_of(self, row_keys: Collection[str]) -> dict[str, list[dict[str, Any]]]:
-        """`evidence` for many rows: every key asked for is in the answer, one without evidence with an empty list."""
-        ...
-
-    def rebuild(
-        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False,
-        times: Mapping[str, Mapping[str, str]] | None = None,
-        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
-        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
-    ) -> str | None: ...
-    def row_times(self, keys: Collection[str]) -> RowTimes: ...
-    def search_nodes(
-        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20
-    ) -> list[dict[str, Any]]: ...
-    def search_chunks(
-        self, query_terms: list[str], limit: int = 20
-    ) -> list[dict[str, Any]]: ...
-    def neighbours(
-        self,
-        ids: list[str],
-        rel: str | None = None,
-        direction: str = "both",
-        depth: int = 1,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]: ...
-    def term_rules(self) -> list[dict[str, str]]: ...
-    def chunk_node_rules(self) -> list[dict[str, str]]: ...
-    def fingerprint(self) -> str | None: ...
-    def integrity_check(self) -> list[str]: ...
-
-
 class AsksInSql(Protocol):
     """A store that also answers a SELECT of the caller, read-only; `ValueError` says why it did not."""
 
@@ -185,13 +147,13 @@ class AsksInSql(Protocol):
 
 
 class OpenOnce(Protocol):
-    """Optional for a store that is slow to open: a search makes all its reads inside `reading`."""
+    """A search makes all its reads inside `reading`."""
 
     def reading(self) -> AbstractContextManager[None]: ...
 
 
 class Filters(Protocol):
-    """Optional for a store that can filter. Its searches then take `where` too, and apply it before their limit;
+    """Searches take `where` too, and apply it before their limit;
     `search_chunks` finds the passages that are linked to a matching row, or with `where.passages` those of its sources."""
 
     def matching(self, where: Where) -> set[str]:
@@ -200,6 +162,10 @@ class Filters(Protocol):
 
     def unknown(self, where: Where) -> dict[str, int]:
         """Field of a condition -> the nodes that match all the rest and have no value for it."""
+        ...
+
+    def values(self, field: str, ids: Collection[str] | None = None) -> dict[str, Any]:
+        """Row -> its value for a field that rows are filtered by; of the rows `ids`, or of every row that has one."""
         ...
 
     def list_nodes(self, where: Where, page: Page, start: tuple[Any, str] | None = None) -> list[str]:
@@ -232,7 +198,7 @@ class GroupWords(Protocol):
 
 
 class WordHolders(Protocol):
-    """Optional for a store that can tell how common a word is; without it no minimum applies."""
+    """How common a word is, and what a question reads by the words, names and ids in it."""
 
     def holders(self, words: list[str], ids: list[str], said: bool = False, whole: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
         """(rows and chunks in all, word -> (how many hold it, which of the node and chunk `ids` do)).
@@ -289,9 +255,46 @@ class WordHolders(Protocol):
         """These passages, in the form of `search_chunks`."""
         ...
 
-    def search_said(self, query_terms: list[str], types: list[str] | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    def search_said(self, query_terms: list[str], types: list[str] | None = None, limit: int = 20, where: Where = ...) -> list[dict[str, Any]]:
         """Like `search_nodes`, in the unreviewed everyday words only."""
         ...
+
+
+class KnowledgeStore(OpenOnce, Filters, WordHolders, Protocol):
+    name: str
+
+    def load_all(self, without: tuple[str, ...] = ()) -> Rows: ...
+    def evidence(self, row_key: str) -> list[dict[str, Any]]:
+        """The evidence of one row, so that a search reads only what it cites."""
+        ...
+
+    def evidence_of(self, row_keys: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        """`evidence` for many rows: every key asked for is in the answer, one without evidence with an empty list."""
+        ...
+
+    def rebuild(
+        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False,
+        times: Mapping[str, Mapping[str, str]] | None = None,
+        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
+        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
+    ) -> str | None: ...
+    def row_times(self, keys: Collection[str]) -> RowTimes: ...
+    def search_nodes(
+        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20, where: Where = ...,
+        page: Page | None = None, start: tuple[Any, str] | None = None,
+    ) -> list[dict[str, Any]]: ...
+    def search_chunks(self, query_terms: list[str], limit: int = 20, where: Where = ...) -> list[dict[str, Any]]: ...
+    def neighbours(
+        self,
+        ids: list[str],
+        rel: str | None = None,
+        direction: str = "both",
+        depth: int = 1,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]: ...
+    def term_rules(self, words: Collection[str] | None = None) -> list[dict[str, str]]: ...
+    def chunk_node_rules(self) -> list[dict[str, str]]: ...
+    def fingerprint(self) -> str | None: ...
+    def integrity_check(self) -> list[str]: ...
 
 
 class EvidenceAdapter(Protocol):

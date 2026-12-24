@@ -371,8 +371,7 @@ def run_checks(
             for ev in ev_rows:
                 if ev["source"] in unreached:
                     continue
-                kind_spec = pack.evidence_kinds.get(ev["kind"])
-                adapter_name = kind_spec.adapter if kind_spec else ev["kind"]
+                adapter_name = pack.adapter_of(ev["kind"])
                 adapter = adapters.get(adapter_name)
                 src = src_map.get(ev["source"])
                 if adapter is None:

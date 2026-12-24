@@ -14,8 +14,6 @@ from kagkit.domain.same_name import describe_definitions
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.protocols import EvidenceAdapter
 
-SEVERAL = "several_definitions"
-
 
 def names_with_several(
     ids: Collection[str], nodes: Mapping[str, Mapping[str, Any]], pack: Pack, sources: Mapping[str, Source],

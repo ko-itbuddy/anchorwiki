@@ -32,7 +32,6 @@ LEFT_LONG = {
     "kagkit/application/map_uc.py:build_route_map": 120,
     "kagkit/application/map_write_uc.py:write_map": 121,
     "kagkit/application/migrate_uc.py:migrate_ids": 181,
-    "kagkit/application/query_uc.py:execute_query": 1257,
     "kagkit/application/refresh_uc.py:refresh_evidence": 174,
     "kagkit/application/relations_uc.py:_collected": 122,
     "kagkit/application/sync_uc.py:sync_kb": 126,
