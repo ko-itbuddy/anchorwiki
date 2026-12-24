@@ -112,6 +112,30 @@ class TestInit(WriteCase):
         for place in (self.kb.parent, self.kb, *self.kb.rglob("*")):
             self.assertEqual(place.stat().st_mode & 0o077, 0, place)
 
+    def test_a_repository_made_later_gets_the_push_check(self) -> None:
+        def hook() -> Path:
+            return self.kb / ".git" / "hooks" / "pre-push"
+
+        def fresh() -> None:
+            hook().unlink()
+
+        self.run_as(0, "init", typed="y\n")
+        self.add("done", "[shop] 고침 ^a1")
+        self.run_as(0, "index")
+        self.assertNotIn("push check", self.run_as(0, "ask", "고침"))  # no repository, nothing to say
+        subprocess.run(["git", "init", "-q", str(self.kb)], check=True)
+        self.assertIn("WARN push check", self.run_as(0, "ask", "고침"))
+        self.assertFalse(hook().exists())  # asking writes nothing
+        for verb in (("index",), ("add", "done", "[shop] 또 고침", "--day", DAY), ("init",)):
+            with self.subTest(verb=verb):
+                self.run_as(0, *verb, typed="y\n" if verb == ("init",) else None)
+                self.assertIn("AnchorWiki push check", hook().read_text(encoding="utf-8"))
+                self.assertNotIn("push check", self.run_as(0, "ask", "고침"))
+                fresh()
+        subprocess.run(["git", "-C", str(self.kb), "remote", "add", "origin", "https://example.com/x.git"], check=True)
+        self.run_as(4, "index")  # nobody agreed to the remote, and yet a push is looked at from here on
+        self.assertIn("AnchorWiki push check", hook().read_text(encoding="utf-8"))
+
     def test_a_repository_with_a_remote_is_asked_about(self) -> None:
         repository = self.tmp / "repository"
         subprocess.run(["git", "init", "-q", str(repository)], check=True)

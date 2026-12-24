@@ -68,7 +68,7 @@ from scripts._wiring import (  # noqa: E402
     make_evidence_adapters,
     make_vcs_by_kind,
 )
-from scripts.push_check import agrees  # noqa: E402
+from scripts.push_check import agrees, keep_push_check, missing_push_check  # noqa: E402
 
 ONLY_A_PERSON, PARTLY = 4, 5
 SHOWN = 3  # lessons at once: they are read in the middle of other work
@@ -158,6 +158,8 @@ def _init(kb: str | None, name: str | None) -> int:
             place.chmod(place.stat().st_mode & 0o700)
     if code := peers_script.main(["add", str(folder)]):
         return code
+    if there and remotes.repository:
+        _look_at_pushes(folder, asks=False)
     write_own_log(replace(read_own_log(), kb=name, remotes=remotes.mark))
     print(f'ok log init {folder} as {name}; next: {_command("add", "done", "[project] what you did")}')
     return 0
@@ -166,7 +168,7 @@ def _init(kb: str | None, name: str | None) -> int:
 # ---- the KB of the other verbs ------------------------------------------------------------------
 
 
-def _open(kb: str | None) -> KBContext:
+def _open(kb: str | None, asks: bool = False) -> KBContext:
     own = read_own_log()
     if kb is None:
         if not own.kb:
@@ -177,11 +179,21 @@ def _open(kb: str | None) -> KBContext:
         raise CannotIndex(
             "a work log goes only into a knowledge base that says it is private: uv run scripts/peers.py name --visibility private --kb <dir>")
     remotes = remotes_around(Path(ctx.kb_dir))
+    if remotes.repository:  # which may have been made after the log, and before anybody is asked about its remote
+        _look_at_pushes(Path(ctx.kb_dir), asks)
     if remotes.names and remotes.mark != own.remotes:
         raise AskAPerson(
             f"{ctx.kb_dir} lies in a git repository with a remote ({spelled(', '.join(remotes.names))}), and whoever reads that reads the log. "
             f"Ask the user to say yes to it themselves in a terminal window{in_powershell(str(ctx.kb_dir))}: {_command('init', *['--kb', str(ctx.kb_dir)])}")
     return ctx
+
+
+def _look_at_pushes(folder: Path, asks: bool) -> None:
+    """Asking writes nothing, so it only says that the push check is missing; every other verb puts it in."""
+    if not asks:
+        keep_push_check(folder)
+    elif (said := missing_push_check(folder)).startswith("WARN"):
+        print(said, file=sys.stderr)
 
 
 def _clones() -> list[OwnClone]:
@@ -747,9 +759,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.verb == "repos":
                 _open(None)
                 return _repos(args)
-            ctx = _open(args.kb)
+            asks = {"ask": _ask, "report": _report, "lessons": _lessons}.get(args.verb)
+            ctx = _open(args.kb, asks=asks is not None)
             kb = str(args.kb) if args.kb else f"@{read_own_log().kb}"
-            if asks := {"ask": _ask, "report": _report, "lessons": _lessons}.get(args.verb):
+            if asks:
                 return asks(ctx, kb, args)
             if args.verb == "add":
                 return _add(ctx, kb, args.type, args.lines, args.day)
