@@ -459,10 +459,11 @@ def _evidence_ddl(pack: Pack) -> list[str]:
     return [
         "CREATE TABLE vocab_evidence_type (kind TEXT, node_type TEXT, PRIMARY KEY (kind, node_type)) STRICT, WITHOUT ROWID",
         f"INSERT INTO vocab_evidence_type VALUES {listed}",
-        "CREATE TRIGGER trg_evidence_type BEFORE INSERT ON evidence_row\n"
+        *(f"CREATE TRIGGER trg_evidence_type_{timing.lower()} BEFORE {timing} ON evidence_row\n"
         "WHEN EXISTS (SELECT 1 FROM vocab_evidence_type WHERE kind = NEW.kind)\nBEGIN\n"
         "  SELECT RAISE(ABORT, 'evidence_kind') FROM node n JOIN vocab_node_type t ON t.key = n.type WHERE n.uid = NEW.item\n"
-        "    AND NOT EXISTS (SELECT 1 FROM vocab_evidence_type WHERE kind = NEW.kind AND node_type = n.type);\nEND",
+        "    AND NOT EXISTS (SELECT 1 FROM vocab_evidence_type WHERE kind = NEW.kind AND node_type = n.type);\nEND"
+          for timing in ("INSERT", "UPDATE")),
     ]
 
 
@@ -579,6 +580,8 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             PRIMARY KEY (chunk_id, node_id)
         ) WITHOUT ROWID, STRICT""",
         "CREATE INDEX node_by_type ON node (type, confidence)",
+        "CREATE INDEX node_by_label ON node (label)",
+        "CREATE INDEX concept_by_phrase ON concept (phrase)",
         # The primary key serves lookups by passage; this one serves lookups by row.
         "CREATE INDEX chunk_node_rule_by_node ON chunk_node_rule (node_id, chunk_id)",
         # By what a row can be called (`keys_of_row`), in small letters as Python makes them.
@@ -647,13 +650,18 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             content = '',
             tokenize = 'unicode61'
         )""",
+        "CREATE INDEX concept_name_by_length ON concept_name (length(name))",
+        "CREATE UNIQUE INDEX document_by_path ON document (path)",
+        "CREATE UNIQUE INDEX known_word_by_word ON known_word (word)",
+        # Holds a line only inside the transaction that brings the database up to the files: the files may take a review back, nobody else.
+        "CREATE TABLE syncing (n INTEGER PRIMARY KEY) STRICT",
         """CREATE TRIGGER trg_review_no_update
-        BEFORE UPDATE ON review_row
+        BEFORE UPDATE ON review_row WHEN NOT EXISTS (SELECT 1 FROM syncing)
         BEGIN
           SELECT RAISE(ABORT, 'review_stays');
         END""",
         """CREATE TRIGGER trg_review_no_delete
-        BEFORE DELETE ON review_row
+        BEFORE DELETE ON review_row WHEN NOT EXISTS (SELECT 1 FROM syncing)
         BEGIN
           SELECT RAISE(ABORT, 'review_stays');
         END""",

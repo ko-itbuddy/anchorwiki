@@ -150,7 +150,7 @@ class LookupsTest(unittest.TestCase):
         conn = sqlite3.connect(self.kb / "kb.db")
         self.addCleanup(conn.close)
         for sql, tables in (
-            ('SELECT "id" FROM "node"', ["node"]), ("SELECT count(*) FROM edge", ["edge"]), ("SELECT n.id FROM node n WHERE n.label = 'x'", ["node"]),
+            ('SELECT "id" FROM "node"', ["node"]), ("SELECT count(*) FROM edge", ["edge"]), ("SELECT n.id FROM node n WHERE n.summary = 'x'", ["node"]),
             ("SELECT l.node_id FROM chunk_node l UNION ALL SELECT l.node_id FROM chunk_node_rule l", ["chunk_node", "chunk_node_rule"]),
             ("SELECT rowid FROM node_fts", ["node_fts"]), ("SELECT id FROM node WHERE id = 'x'", []), ("SELECT src FROM edge WHERE dst = 'x'", []),
             ("SELECT rowid FROM node_fts WHERE node_fts MATCH 'x'", []), ("SELECT id FROM node WHERE id IN (SELECT value FROM json_each('[1]'))", []),

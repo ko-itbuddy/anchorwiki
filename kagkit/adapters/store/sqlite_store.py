@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.store.bigram import alone, index_text, match_expr, side_by_side
+from kagkit.adapters.store.bigram import alone, index_text, letters_of, match_expr, side_by_side
 from kagkit.domain import faults
 from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, known_words, may_be_named, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
@@ -136,11 +136,6 @@ def _where_sql(where: Where) -> tuple[str, list[Any]]:
         parts.append(f"AND {one} ")
         given.extend(values)
     return "".join(parts), given
-
-
-def _letters(text: str) -> set[str]:
-    """What finds a piece of text inside a longer one: its pairs of letters, or the only letter that it has."""
-    return {text[at:at + 2] for at in range(len(text) - 1)} or {*text}
 
 
 FIRST_PARTS = 20  # of a joined name go into a search; more make its expression too deep
@@ -402,7 +397,7 @@ class SqliteStore:
                 )
             conn.executemany("INSERT INTO document (no, path) VALUES (?, ?)", ((no, path) for path, no in documents.items()))
             conn.executemany("INSERT INTO document_letters (letters, document) VALUES (?, ?)", sorted(
-                (piece, no) for path, no in documents.items() for piece in {*path.lower()} | _letters(path.lower())))
+                (piece, no) for path, no in documents.items() for piece in {*path.lower()} | letters_of(path.lower())))
             for tr in derive_term_rules(rows, pack):
                 conn.execute(
                     "INSERT INTO term_rule (term, node_id, rule_kind) VALUES (?, ?, ?)",
@@ -702,7 +697,7 @@ class SqliteStore:
             for (ways, written), mine in zip(asked, out):
                 paths: dict[int, str] = {}
                 for parts in ways:
-                    letters = set().union(*map(_letters, parts))
+                    letters = set().union(*map(letters_of, parts))
                     paths |= {r[0]: r[1] for r in conn.execute(
                         "SELECT no, path FROM document WHERE no IN (SELECT document FROM document_letters WHERE letters IN (SELECT value FROM json_each(?))"
                         " GROUP BY document HAVING count(*) = ?)", (json.dumps(sorted(letters)), len(letters)))

@@ -56,3 +56,8 @@ def alone(syllable: str, endings: Collection[str]) -> re.Pattern[str]:
     A one-syllable word is a part of too many others: `비` of `배송비`, `문` of `전문`.
     """
     return re.compile(f"(?<![가-힣]){syllable}(?:{'|'.join(map(re.escape, sorted(endings)))})?(?![가-힣])")
+
+
+def letters_of(text: str) -> set[str]:
+    """What finds a piece of text inside a longer one: its pairs of letters, or the only letter that it has."""
+    return {text[at:at + 2] for at in range(len(text) - 1)} or {*text}
