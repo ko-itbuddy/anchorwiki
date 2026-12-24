@@ -42,7 +42,7 @@ class MovedAwayTest(unittest.TestCase):
         cls.top = Path(tmp.name).resolve()
         cls.kb = cls.top / "kb"
         (cls.kb / "dumps").mkdir(parents=True)
-        (cls.kb / "kb.toml").write_text(f'pack = "{(ROOT / "packs" / "code-repo").as_posix()}"\nstore = "sqlite"\ncodec = "sqldump"\ncache = "null"\n', encoding="utf-8")
+        (cls.kb / "kb.toml").write_text(f'pack = "{(ROOT / "packs" / "code-repo").as_posix()}"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "null"\n', encoding="utf-8")
         for name, file, text in (("code", "app.py", "def apply_refund(amount):\n    return amount\n"), ("notes", "refund.md", "# Refund\n\nA refund is possible for thirty days.\n")):
             (cls.top / name).mkdir()
             (cls.top / name / file).write_text(text, encoding="utf-8", newline="\n")

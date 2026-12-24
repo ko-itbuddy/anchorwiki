@@ -85,15 +85,13 @@ class WiringTest(unittest.TestCase):
             code = init.main(list(args))
         return code, out.getvalue()
 
-    def test_the_format_of_the_kb_decides_about_service_dates(self) -> None:
+    def test_a_kb_keeps_service_dates_and_a_folder_without_one_does_not(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            for name, dates in (("sqldump-2", False), ("sqldump-3", True)):
-                kb = Path(tmp) / name
-                self.assertEqual(self.init("--pack", "packs/ui-design", "--codec", name, "--kb", str(kb))[0], 0)
-                self.assertIs(make_evidence_adapters(kb)["design"].service_dates, dates)
+            kb = Path(tmp) / "kb"
+            self.assertEqual(self.init("--pack", "packs/ui-design", "--kb", str(kb))[0], 0)
+            self.assertIs(make_evidence_adapters(kb)["design"].service_dates, True)
             shutil.rmtree(kb)
             self.assertIs(make_evidence_adapters(kb)["design"].service_dates, False)
-
 
 if __name__ == "__main__":
     unittest.main()

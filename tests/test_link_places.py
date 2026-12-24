@@ -127,17 +127,6 @@ class TestNames(PlaceCase):
         self.ok(restore, f"edge:{POLICY}|ext.refers_to|ext.kb.shop/{API}", "--apply", "--kb", str(self.plan))
 
 
-class TestOlderFormats(PlaceCase):
-    def test_each_gets_the_commands_it_needs(self) -> None:
-        for codec, first in (("sqldump", "--ids"), ("sqldump-2", "--times")):
-            kb = self.tmp / f"old-{codec}"
-            self.ok(init, "--pack", "packs/code-repo", "--kb", str(kb), "--codec", codec, "--visibility", "private")
-            said = self.refused(link, "add", POLICY, "shop", API, "--kb", str(kb))
-            self.assertIn(f"migrate.py {first} --apply", said)
-            self.assertIn("migrate.py --times --apply", said)
-            self.assertEqual("--ids" in said, codec == "sqldump")
-
-
 class TestAddress(unittest.TestCase):
     def test_what_is_stored_of_an_address(self) -> None:
         for given, kept in {

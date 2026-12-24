@@ -109,21 +109,20 @@ SIDE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("row_key", "n"),
     ),
 }
-DUMP_FORMATS: dict[str, tuple[str, ...]] = {
-    "sqldump": _TABLES_2, "sqldump-2": _TABLES_2,
-    # It can be read and written; no command moves a wiki to it. So it stands before the newest form, which is the last entry.
-    "sqldump-4": (*_TABLES_2, *SIDE_SPECS),
-    "sqldump-3": (*_TABLES_2, *SIDE_SPECS),
-}
-# In these every stored row but those of `row_time` has a number of its own, `uid`, the last column of its line. It is no column of
-# TABLE_SPECS: `Rows` never hold it (`domain/row_uids.py`).
-UID_FORMATS: frozenset[str] = frozenset({"sqldump-4"})
+DUMP_FORMATS: dict[str, tuple[str, ...]] = {"sqldump-4": (*_TABLES_2, *SIDE_SPECS)}
+# No command reads these; `migrate.py --format` moves a wiki of them. `sqldump` is also the one of a kb.toml that names none.
+# In DUMP_FORMATS every stored row but those of `row_time` has a number of its own, `uid`, the last column of its line. It is no
+# column of TABLE_SPECS: `Rows` never hold it (`domain/row_uids.py`).
+OLD_FORMATS: tuple[str, ...] = ("sqldump", "sqldump-2", "sqldump-3")
 
 
-def way_to_times(stored_as: str) -> str:
-    """The commands that bring a KB of an older format to the one with times, in their order."""
-    ids = "uv run --extra map scripts/migrate.py --ids --apply --kb <dir>, then commit the KB, " if stored_as == "sqldump" else "commit the KB, "
-    return f"in this order: {ids}then uv run scripts/migrate.py --times --apply --kb <dir>, and commit again"
+def older_format(name: str) -> str:
+    """What to do about a KB of one of OLD_FORMATS, on one line."""
+    if name == "sqldump":
+        return ("this knowledge base is from before version 0.2.0. Move it with AnchorWiki 0.5.0 first: "
+                "uv run --extra map scripts/migrate.py --ids --apply --kb <dir>")
+    return (f"this knowledge base has an older format ({name}). Move it once, a backup is made first: "
+            "uv run scripts/migrate.py --format --kb <dir>")
 
 
 # Tables that carry a confidence column and can be reviewed/promoted.
@@ -235,7 +234,7 @@ class CachePolicy:
 class KBConfig:
     pack: tuple[str, ...]  # one or several; `kb.toml` writes one as a plain string
     store: str = "sqlite"
-    codec: str = "sqldump"
+    codec: str = "sqldump-4"
     cache: str = "sqlite-cache"
     grouper: str = "none"
     # source -> why it may be read by parsing alone, without a language server
@@ -592,7 +591,18 @@ class DumpState:
     notes: dict[str, str] = field(default_factory=dict)  # cited text -> when its change was first noticed
     deletions: Any = None  # `domain.removal.Deletions`; what they hide is in no reader's rows
     beside: dict[str, Any] = field(default_factory=dict)  # deleted key -> what a merge brought beside it
-    uids: dict[Any, int] = field(default_factory=dict)  # (table, primary key) -> the number of the row, in UID_FORMATS
+    uids: dict[Any, int] = field(default_factory=dict)  # (table, primary key) -> the number of the row
+
+
+@dataclass(frozen=True)
+class DumpLine:
+    """One line of a dump file as `migrate.py --format` reads it: the row without its number, or why nobody can read it."""
+
+    table: str
+    number: int  # its place in the file, from 1
+    row: dict[str, Any] | None  # None where `problem` says why
+    uid: str | None = None  # the number that the line has, as its text
+    problem: str = ""  # never a word of what stands in the line
 
 
 @dataclass(frozen=True)

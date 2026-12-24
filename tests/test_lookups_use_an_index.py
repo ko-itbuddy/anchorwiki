@@ -25,7 +25,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
 from kagkit.application.query_uc import _path_between, _shortest_path  # noqa: E402
-from scripts import answer, build, fetch, migrate, query  # noqa: E402
+from scripts import answer, build, fetch, query  # noqa: E402
 from scripts._filters import NodesByKey  # noqa: E402
 
 LIBRARY = ROOT / "examples" / "town-library"
@@ -126,7 +126,7 @@ class LookupsTest(unittest.TestCase):
         shutil.copytree(LIBRARY, home, ignore=shutil.ignore_patterns("kb.db*", ".state"))
         self.kb = home / "kb"
         accept_places(self, self.kb, home)
-        for command, *more in ((migrate, "--times", "--apply"), (fetch,), (build,)):
+        for command, *more in ((fetch,), (build,)):
             code, said = self.run_command(command, *more)
             self.assertEqual(code, 0, said)
 

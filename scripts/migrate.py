@@ -1,5 +1,7 @@
-"""CLI: uv run [--extra map] scripts/migrate.py [--kb DIR] [--ids [--apply] [--resolve ...] | --times [--apply]]
+"""CLI: uv run [--extra map] scripts/migrate.py [--kb DIR] [--format | --ids [--apply] [--resolve ...]]
 
+`--format` writes a KB of an older format in the newest one; it makes a backup first and compares every row before it exchanges.
+`--ids` carries rows along when the ids of code nodes change, as after a file has moved.
 `--extra map` brings the parsers that find the new ids of hand-written rows about Java, PHP and
 TypeScript code; without it those rows are held and the output says so.
 """
@@ -18,11 +20,14 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("migrate")  # before an import that such a Python cannot do
 
+from kagkit.adapters.codec.old_dumps import OldWiki  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.row_ids import RowIds  # noqa: E402
 from kagkit.adapters.vcs.state_folder import tracked_store  # noqa: E402
 from kagkit.application.gateway import keep_out_of_git  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
-from kagkit.application.times_uc import WITH_TIMES, migrate_times  # noqa: E402
+from kagkit.application.move_format_uc import move_format  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -30,10 +35,8 @@ from scripts._wiring import (  # noqa: E402
     closes_snapshots,
     load_kb_context,
     make_code_analyzers,
-    make_codec,
     make_definition_reader,
     make_evidence_adapters,
-    make_records,
     make_vcs_by_kind,
     report_refused,
 )
@@ -58,6 +61,21 @@ def _parse_paths(values: list[str]) -> tuple[tuple[str, str, str], ...]:
             raise ValueError(f"--resolve-path wants <source>:<old path>=<new path>, got {value!r}")
         moves.append((source, old, new))
     return tuple(moves)
+
+
+def _move_format(kb: str) -> int:
+    folder = str(Path(kb).resolve())
+    again = f"then run this{in_powershell(folder)}: uv run scripts/migrate.py --format --kb {quoted(folder)}"
+    try:
+        ctx = load_kb_context(kb, sources="skip", moving=True)
+        wiki = OldWiki(ctx.kb_dir, ctx.codec)
+        for line in move_format(wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec):
+            print(one_line(line))
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL migrate format: {exc}".replace("<dir>", quoted(folder)), file=sys.stderr)
+        print(again, file=sys.stderr)
+        return 1
+    return 0
 
 
 def _tidy(ctx: KBContext) -> None:
@@ -117,33 +135,13 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
     return 0
 
 
-def _migrate_times(ctx: KBContext, args: argparse.Namespace) -> int:
-    done = migrate_times(
-        LocalFS(ROOT), make_codec(WITH_TIMES, clock=ctx.clock), make_records(ctx.dump_dir), ctx.clock,
-        kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stored_as=ctx.cfg.codec, apply=args.apply, unknown=args.unknown,
-    )
-    if done.error:
-        print(f"FAIL migrate --times {done.error}", file=sys.stderr)
-        return 1
-    if done.why_unknown:
-        print(f"note no dates from the history: {done.why_unknown}")
-    if done.already:
-        print("ok migrate --times nothing to do: this KB stores the times of its rows")
-        return 0
-    counts = " ".join(f"{name}={done.counts.get(name, 0)}" for name in ("both", "one", "unknown"))
-    print(f"{'ok migrate --times applied' if args.apply else 'preview migrate --times'} {counts} (dates of commits; a later change of a row gets its exact time)")
-    print("run build.py, then commit kb.toml and dumps/" if args.apply else "nothing written; rerun with --apply")
-    return 0
-
-
 @closes_snapshots("migrate")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Apply pending pack migrations, or re-key old code node ids.")
+    parser = argparse.ArgumentParser(description="Apply pending pack migrations, move the format, or re-key code node ids.")
     add_kb_option(parser)
-    parser.add_argument("--ids", action="store_true", help="Move pre-0.2.0 code node ids (preview by default)")
-    parser.add_argument("--times", action="store_true", help="Move the KB to the format with a time for each row (preview by default)")
-    parser.add_argument("--unknown", action="store_true", help="With --times: do not read the history; all dates stay unknown")
-    parser.add_argument("--apply", action="store_true", help="With --ids or --times: write the result")
+    parser.add_argument("--format", action="store_true", help="Write a KB of an older format in the newest one (makes a backup first)")
+    parser.add_argument("--ids", action="store_true", help="Move code node ids, as after a file has moved (preview by default)")
+    parser.add_argument("--apply", action="store_true", help="With --ids: write the result")
     parser.add_argument("--resolve", action="append", default=[], metavar="ROW_KEY=NEW_ID", help="Choose for a held row")
     parser.add_argument("--resolve-path", action="append", default=[], metavar="SOURCE:OLD=NEW", help="A file moved")
     parser.add_argument(
@@ -154,8 +152,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep rows of commits that are gone for good under the old id",
     )
     args = parser.parse_args(argv)
-    if args.ids and args.times:
-        parser.error("--ids first, commit, then --times")
+    if args.format:
+        return _move_format(args.kb)
 
     try:
         ctx = load_kb_context(args.kb, sources="read" if args.ids else "skip")
@@ -163,8 +161,6 @@ def main(argv: list[str] | None = None) -> int:
             _tidy(ctx)
         if args.ids:
             return _migrate_ids(ctx, args)
-        if args.times:
-            return _migrate_times(ctx, args)
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL migrate {exc}", file=sys.stderr)
         return 1

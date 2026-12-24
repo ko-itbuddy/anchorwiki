@@ -417,7 +417,7 @@ class TestDesignUnit(unittest.TestCase):
                 pack_rel="packs/ui-design",
                 pack_abs=str(ROOT / "packs" / "ui-design"),
                 store_name="sqlite",
-                codec_name="sqldump",
+                codec_name="sqldump-4",
                 cache_name="null",
             )
             store = SqliteStore(str(kb / "kb.db"))
@@ -573,7 +573,7 @@ class TestDesignUnit(unittest.TestCase):
             self.assertIn("figma:ShopUI/12:34", q.stdout)
 
             # Verify parent->child contains edge and extracted keyword schema exist in dump
-            rows = SqlDumpCodec("sqldump-3").read(str(kb / "dumps"))
+            rows = SqlDumpCodec("sqldump-4").read(str(kb / "dumps"))
             self.assertTrue(
                 any(
                     e["src"] == "screen.checkout-screen" and e["rel"] == "contains" and e["dst"] == "component.refund-modal"

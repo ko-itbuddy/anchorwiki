@@ -71,6 +71,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     # The last option empties the user's list of commits to skip.
     "blame": (("--porcelain", "--no-textconv", "--ignore-revs-file="), frozenset()),
     "cat-file": ((), frozenset({"-e", "blob", "--batch", "--batch-check=%(objecttype) %(objectname)"})),
+    "check-ignore": ((), frozenset({"-q"})),
     "config": ((), frozenset({"--get", "--get-all", "--type=path"})),
     "diff-tree": (
         ("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--text"),

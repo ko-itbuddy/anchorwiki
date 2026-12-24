@@ -485,7 +485,7 @@ WHERE node_fts MATCH '(refund* OR cancel*) AND (order OR payment)' ORDER BY bm25
 
 ## 행을 지우고 되살리기
 
-노드나 관계를 지우면 거기에 딸린 관계, 근거, 검토, 일상어도 함께 빠집니다. 지운 내용은 `dumps/deleted_row.sql`에 남아 있어서 되살릴 수 있습니다. 행의 시각을 저장하는 형식(`sqldump-3`)의 KB에서만 됩니다. 새로 만든 KB는 이 형식이고, 0.2.0 전에 만든 KB는 `uv run scripts/migrate.py --times --apply`로 바꿉니다.
+노드나 관계를 지우면 거기에 딸린 관계, 근거, 검토, 일상어도 함께 빠집니다. 지운 내용은 `dumps/deleted_row.sql`에 남아 있어서 되살릴 수 있습니다. 이전 형식의 KB는 먼저 `uv run scripts/migrate.py --format --kb <dir>`로 옮깁니다.
 
 ```bash
 # 무엇이 함께 지워지는지 먼저 보여 줍니다. 아무것도 쓰지 않습니다.
@@ -517,7 +517,7 @@ uv run scripts/restore.py 'node:<id>' --apply
 
 저장하는 테이블은 모두 15개입니다. 처음 보는 분은 [README의 작은 그림](../README.md#어떻게-저장되나)부터 보세요.
 
-- **원본은 SQL 텍스트 파일입니다.** 테이블마다 `dumps/<테이블>.sql` 파일이 하나씩 있습니다. 검색에 쓰는 SQLite 파일(`kb.db`)은 여기서 만들어 내며, 지워도 `build.py`로 다시 만듭니다. `row_time`, `note`, `deleted_row`는 텍스트 파일에만 있고, `sqldump-3` 형식의 KB에만 있습니다.
+- **원본은 SQL 텍스트 파일입니다.** 테이블마다 `dumps/<테이블>.sql` 파일이 하나씩 있습니다. 검색에 쓰는 SQLite 파일(`kb.db`)은 여기서 만들어 내며, 지워도 `build.py`로 다시 만듭니다. `row_time`, `note`, `deleted_row`는 텍스트 파일에만 있습니다. 형식은 `sqldump-4` 하나이며, `row_time`을 뺀 모든 줄의 마지막 값은 그 행만의 번호(`uid`)입니다. 이전 형식의 KB는 `migrate.py --format`으로 한 번 옮깁니다. 백업을 `.state/backup/`에 만들고, 새 파일이 옛 파일과 같은지 줄마다 비교한 뒤에만 바꿉니다.
 - **실선**은 데이터베이스가 지키는 외래 키입니다. 선에 적힌 말은 그 열의 이름입니다.
 - **점선**은 외래 키가 아닙니다. `row_key` 열에 `node:<id>`처럼 테이블 이름과 기본 키를 함께 적어 여러 테이블의 행을 가리킵니다. 있는 행을 가리키는지는 AnchorWiki가 검사합니다. `deleted_row`는 지워서 이제 없는 행을 가리킵니다.
 - `PK`는 기본 키, `FK`는 외래 키입니다.

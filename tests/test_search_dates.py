@@ -102,7 +102,7 @@ class SearchDatesTest(unittest.TestCase):
         self.store = SqliteStore(str(self.folder / "index.sqlite"))
         self.store.rebuild(self.rows, WORK, "x", discard=True, times=self.TIMES)
 
-    def ask(self, text: str = "", codec: str = "sqldump-3", page: dict | None = None, **given: object) -> QueryOutcome:
+    def ask(self, text: str = "", codec: str = "sqldump-4", page: dict | None = None, **given: object) -> QueryOutcome:
         times = {k: given.pop(k) for k in list(given) if k.endswith(("_since", "_until"))}
         where = read_where(WORK, calendar=calendar_of("+00:00", "", NOW), times=times, **given)
         wanted = {"sort": None, "desc": False, "limit": None, "after": None, **(page or {})}
@@ -144,7 +144,7 @@ class SearchDatesTest(unittest.TestCase):
                 with self.subTest(text=text, **page):
                     self.assertEqual(got, wanted)
 
-    def step(self, codec: str = "sqldump-3", **args: object) -> QueryOutcome:
+    def step(self, codec: str = "sqldump-4", **args: object) -> QueryOutcome:
         steps = (PlanStep("Seed", {"types": ["option"]}, "s1"), PlanStep(args.pop("do", "Filter"), {"var": "s1", **args}, "s2"), PlanStep("Output", {"vars": ["s2"]}, "out"))
         return execute_query(
             decisions=decisions_in(self.store, WORK),
@@ -164,25 +164,18 @@ class SearchDatesTest(unittest.TestCase):
         self.assertEqual([n["id"][-1] for n in self.step(do="Sort", field="first_recorded_at", desc=True).bundle["s2"]["items"]], list("543210"))
         for args, message in (
             ({"field": "recorded_at", "op": "==", "value": "today"}, "recorded_at is a moment; compare it by"), ({"field": "recorded_at", "op": ">", "value": "soon"}, "give a date"),
-            ({"field": "recorded", "op": ">", "value": "7d"}, "no row in hand has the field 'recorded'"), ({"field": "recorded_at", "op": ">", "value": "7d", "codec": "sqldump-2"}, "stores no dates of its rows yet"),
+            ({"field": "recorded", "op": ">", "value": "7d"}, "no row in hand has the field 'recorded'"),
         ):
             with self.subTest(args):
                 done = self.step(**args)
                 self.assertFalse(done.ok)
                 self.assertIn(message, " ".join(done.errors))
 
-    def test_a_kb_without_stored_dates_says_so(self) -> None:
-        for more in ({"created_since": "7d"}, {"types": "option", "page": {"sort": "updated"}}):
-            done = self.ask(codec="sqldump-2", **more)
-            self.assertEqual((done.ok, done.exit_code), (False, 2))
-            self.assertRegex(" ".join(done.errors), "stores no dates of its rows yet.*migrate.py --times")
-        self.assertEqual(self.found(self.ask(codec="sqldump-2", types="option")), "012345")
-
 
 class DateCommandsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "kb"
-        clock, codec = FixedClock(datetime(2026, 11, 3, tzinfo=timezone.utc)), "sqldump-3"
+        clock, codec = FixedClock(datetime(2026, 11, 3, tzinfo=timezone.utc)), "sqldump-4"
         init_kb(LocalFS(ROOT), TomlPackLoader(), make_codec(codec), clock, kb_dir=str(self.kb), pack_rel="packs/code-repo",
                 pack_abs=str(ROOT / "packs" / "code-repo"), codec_name=codec)
         rows = small_kb([("fn.old", "gizmo", "gizmo old"), ("fn.changed", "gizmo", "gizmo before")])
@@ -213,14 +206,14 @@ class DateCommandsTest(unittest.TestCase):
         self.assertIn("updated >= 2026-12-16T00:00:00+09:00 (asked 7d); now 2026-12-23T10:02:00+09:00", out)
 
     def test_deletions_are_a_list_of_their_own(self) -> None:
-        codec, pack = make_codec("sqldump-3", clock=FixedClock(datetime(2026, 11, 3, tzinfo=timezone.utc))), TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+        codec, pack = make_codec("sqldump-4", clock=FixedClock(datetime(2026, 11, 3, tzinfo=timezone.utc))), TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
         dumps = str(self.kb / "dumps")
         rows = codec.read(dumps)
         rows.upsert("node", {**rows.get("node", ("fn.old",)), "id": "fn.gone", "label": "gone gizmo"})
         codec.write(dumps, rows)
         for name, day, why in (("fn.old", 20, "no longer | used\n- fn.fake"), ("fn.gone", 2, "copied twice")):
             at = FixedClock(datetime(2026, 12, day, tzinfo=timezone.utc))
-            done = delete_rows(make_codec("sqldump-3", clock=at), dumps, pack, at, [f"node:{name}"], reason=why, apply=True)
+            done = delete_rows(make_codec("sqldump-4", clock=at), dumps, pack, at, [f"node:{name}"], reason=why, apply=True)
             self.assertTrue(done.ok, done.error)
         for args, wanted in (
             (("--deleted",), ["node:fn.old", "node:fn.gone"]), (("--deleted-since", "7d"), ["node:fn.old"]),

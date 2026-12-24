@@ -203,7 +203,7 @@ class OnlyAPersonTest(LinkCase):
             ("delete", (BARE, "--reason", "x", "--apply"), 0),
             ("restore", (BARE, "--apply"), 0),
             ("group", (), None), ("ingest", (), None), ("extract", (), None), ("refresh", (), None), ("sync", ("once",), None),
-            ("map", (), None), ("ddl", (), None), ("migrate", ("--ids", "--apply"), None), ("migrate", ("--times", "--apply"), None),
+            ("map", (), None), ("ddl", (), None), ("migrate", ("--ids", "--apply"), None), ("migrate", ("--format",), None),
             ("update", ("--full",), None),
             ("init", ("--pack", "packs/policy-docs"), 1),
             ("log", ("confirm", "k3f9"), None), ("log", ("index",), None),  # with days in it: tests/test_log_write.py

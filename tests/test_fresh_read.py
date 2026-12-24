@@ -69,7 +69,7 @@ class GitKBCase(unittest.TestCase):
 
     def _write_kb_toml(self, pack: Path) -> None:
         (self.kb / "kb.toml").write_text(
-            f'pack = "{pack.as_posix()}"\nstore = "sqlite"\ncodec = "sqldump"\ncache = "null"\n',
+            f'pack = "{pack.as_posix()}"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "null"\n',
             encoding="utf-8",
         )
 

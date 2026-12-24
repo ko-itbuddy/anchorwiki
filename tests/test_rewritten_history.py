@@ -112,7 +112,7 @@ class AdapterTest(unittest.TestCase):
 
 class UpdateTest(GitKBCase):
     def confidence(self) -> str:
-        rows = SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
+        rows = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
         return next(row["confidence"] for row in rows.table("node") if f"node:{row['id']}" == KEY)
 
     def push(self, text: str) -> None:

@@ -33,7 +33,7 @@ class ReviewsStayValid(unittest.TestCase):
     def test_every_review_of_the_examples_counts(self) -> None:
         for name in ("shop", "town-library"):
             with self.subTest(name):
-                rows = make_codec("sqldump", clock=SystemClock()).read(str(EXAMPLES / name / "kb" / "dumps"))
+                rows = make_codec("sqldump-4", clock=SystemClock()).read(str(EXAMPLES / name / "kb" / "dumps"))
                 reviewed = {str(r["row_key"]) for r in rows.table("review")}
                 self.assertGreater(len(reviewed), 50)
                 self.assertEqual(reviewed - set(latest_verdicts(rows)), set())

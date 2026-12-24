@@ -1,0 +1,211 @@
+"""`migrate.py --format`: a wiki of an older format becomes `sqldump-4` in one step, and the command proves it.
+
+All under the write lock of the new format. The old files are copied below `.state/backup/`, every line of them is read, each row
+gets its number, the new files are staged, read back from the disk and compared with the old ones line by line, table by table, and
+only then are they exchanged. kb.toml is written last.
+
+Where it can be stopped: before COMMIT the old files are untouched, and the next command throws the staged ones away. After COMMIT
+the next run finishes the exchange from the staged files. Between the exchange and kb.toml, the next run finds every line numbered
+and writes kb.toml. The backup is needed for none of these; it is for the user.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Mapping
+from datetime import datetime
+from typing import Any, ContextManager, Protocol
+
+from kagkit.application.migrate_uc import set_codec
+from kagkit.domain import tsid
+from kagkit.domain.model import TABLE_ORDER, DumpLine, Rows, canonical_json, normalize_row
+from kagkit.domain.row_hash import latest_verdicts
+from kagkit.domain.row_time import with_merge_attributes
+from kagkit.domain.row_uids import COLUMN as UID
+from kagkit.domain.row_uids import Maker, first_key, key_of
+from kagkit.domain.validator import check_referential_integrity
+from kagkit.ports.protocols import Clock, WorkspaceFS
+
+NEW_FORMAT = "sqldump-4"
+_TIMES, _NOTE, _DELETED = "row_time", "note", "deleted_row"
+_ALL = (*TABLE_ORDER, _TIMES, _NOTE, _DELETED)
+Key = tuple[str, tuple[Any, ...]]
+
+
+class MovableWiki(Protocol):
+    def locked(self) -> ContextManager[None]: ...
+    def strangers(self, old: str) -> list[str]: ...
+    def files(self) -> dict[str, bytes]: ...
+    def lines(self, old: str, files: Mapping[str, bytes]) -> list[DumpLine]: ...
+    def rows(self, old: str, files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]: ...
+    def new_rows(self, files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]: ...
+    def encode(self, table: str, rows: list[dict[str, Any]]) -> bytes: ...
+    def exchange(self, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None: ...
+    def back_up(self, old: str, now: datetime) -> object: ...
+    def last_backup(self, old: str) -> tuple[object, dict[str, bytes]] | None: ...
+
+
+def _key(line: DumpLine) -> Key:
+    """What one number belongs to: two equal lines of one row share it."""
+    assert line.row is not None
+    if line.table == _NOTE:
+        return _NOTE, (line.row["kind"], line.row["subject"])
+    if line.table == _DELETED:
+        return _DELETED, (canonical_json(line.row),)
+    return key_of(line.table, normalize_row(line.table, line.row))
+
+
+def _numbers(lines: list[DumpLine], ids: Maker) -> dict[Key, str]:
+    """The number of every row of these lines, as a write of the new format would first give it."""
+    rows: dict[Key, dict[str, Any]] = {}
+    for line in lines:
+        if line.table != _TIMES and line.row is not None:
+            rows.setdefault(_key(line), line.row)
+    numbers: dict[Key, str] = {}
+    for table in (*TABLE_ORDER, _DELETED, _NOTE):
+        for key in sorted(k for k in rows if k[0] == table):
+            if table == _NOTE:  # the key of a note never changes, so its number is worked out each time
+                number = tsid.from_key(table, key[1])
+            elif table == _DELETED:
+                number = ids.from_key(table, [str(key[1][0])])
+            else:
+                number = ids.from_key(table, first_key(table, normalize_row(table, rows[key])))
+            numbers[key] = tsid.to_text(number)
+    return numbers
+
+
+def _unread(lines: list[DumpLine]) -> list[str]:
+    """Each line that cannot be moved, by file and number, and why."""
+    said = []
+    first: dict[Key, DumpLine] = {}
+    for line in lines:
+        problem = line.problem
+        if not problem and line.uid is not None:
+            problem = "it has a number already, which no line of an older format has"
+        elif not problem and line.table in TABLE_ORDER:
+            assert line.row is not None
+            other = first.setdefault(_key(line), line)
+            packs = line.table == "term" and str(line.row["evidence"]).startswith("pack:") and str((other.row or {})["evidence"]).startswith("pack:")
+            if other.row != line.row and not packs:  # one word that two packs begin with is one word
+                problem = f"it has the key of line {other.number} and says something else, as after a merge that kept both sides"
+        if problem:
+            said.append(f"dumps/{line.table}.sql line {line.number}: {problem}")
+    return said
+
+
+def _content(line: DumpLine) -> str:
+    return canonical_json(line.row)
+
+
+def _differences(old: list[DumpLine], new: list[DumpLine]) -> list[str]:
+    """What the new files do not hold exactly as the old ones: each row, each column, as often as it stands there."""
+    said = [f"dumps/{line.table}.sql line {line.number} of the new file: {line.problem}" for line in new if line.problem]
+    for table in _ALL:
+        had, has = (Counter(_content(x) for x in lines if x.table == table and x.row is not None) for lines in (old, new))
+        if gone := sum((had - has).values()):
+            said.append(f"{table}: {gone} line(s) of the old file are not in the new one as they were")
+        if more := sum((has - had).values()):
+            said.append(f"{table}: {more} line(s) of the new file are not in the old one")
+    return said
+
+
+def _misnumbered(new: list[DumpLine]) -> list[str]:
+    """Every line but those of the times has a number, one row one number and no two rows the same."""
+    owner: dict[str, Key] = {}
+    number: dict[Key, str] = {}
+    said = []
+    for line in new:
+        if line.table == _TIMES or line.row is None:
+            continue
+        try:
+            tsid.from_text(line.uid or "")
+        except ValueError:
+            said.append(f"dumps/{line.table}.sql line {line.number} of the new file has no number")
+            continue
+        key = _key(line)
+        if number.setdefault(key, line.uid) != line.uid or owner.setdefault(str(line.uid), key) != key:
+            said.append(f"dumps/{line.table}.sql line {line.number} of the new file: two rows share a number, or one row has two")
+    return said
+
+
+def _moved(old: list[DumpLine], new: list[DumpLine], backup: object) -> list[str]:
+    before, after = (Counter(line.table for line in lines) for lines in (old, new))
+    return [
+        "ok migrate --format every row has a number of its own now",
+        *(f"{table}: before {before[table]}, after {after[table]}" for table in _ALL),
+        f"the old files are in {backup}; to go back, put its dumps/ and kb.toml in their old place and use the version of AnchorWiki you had",
+        "next: commit kb.toml and dumps/",
+        f"all {len(old)} rows moved",
+    ]
+
+
+def move_format(wiki: MovableWiki, ids: Maker, fs: WorkspaceFS, clock: Clock, *, kb_dir: str, stored_as: str) -> list[str]:
+    """The lines to print. ValueError, without a word of what stands in a row, when nothing was exchanged."""
+    if stored_as == NEW_FORMAT:
+        return ["ok migrate --format nothing to do"]
+
+    def switch() -> None:
+        attributes = fs.join_path(kb_dir, "dumps", ".gitattributes")
+        fs.write_text(attributes, with_merge_attributes(fs.read_text(attributes) if fs.exists(attributes) else ""))
+        set_codec(fs, kb_dir, NEW_FORMAT)  # last: until here every other command says that the KB has to be moved
+
+    with wiki.locked():
+        if strange := wiki.strangers(stored_as):
+            raise ValueError(
+                f"nothing was changed: dumps/ holds what is no file of the format {stored_as}: {', '.join(strange)}. "
+                "Move it out of dumps/ (row_time.sql, note.sql and deleted_row.sql belong to sqldump-3: then take kb.toml from git)"
+            )
+        files = wiki.files()
+        old = wiki.lines(stored_as, files)
+        numbered = [line for line in old if line.table != _TIMES]
+        if numbered and all(line.uid is not None and not line.problem for line in numbered):
+            found = wiki.last_backup(stored_as)  # an earlier run was stopped after the exchange
+            as_before = wiki.lines(stored_as, found[1]) if found else []
+            compared = bool(found) and not _differences(as_before, old) and not _misnumbered(old)
+            switch()
+            if compared:
+                assert found
+                return _moved(as_before, old, found[0])
+            return ["ok migrate --format kb.toml now names the format of the files, which were moved before",
+                    "note: no backup holds the same rows, so they were not compared with the old files now"]
+        backup = wiki.back_up(stored_as, clock.now())
+        if unread := _unread(old):
+            raise ValueError("\n".join([
+                f"nothing was changed: {len(unread)} of {len(old)} lines cannot be moved.", *unread,
+                "Put these lines right in the files (the version of AnchorWiki you had reads them as before; git keeps what they were).",
+            ]))
+        rows_before = Rows(wiki.rows(stored_as, files))
+        numbers = _numbers(old, ids)
+        changed = {
+            f"{table}.sql": wiki.encode(table, [{**(x.row or {}), UID: numbers[_key(x)]} for x in old if x.table == table])
+            for table in dict.fromkeys(line.table for line in numbered)
+        }
+        new: list[DumpLine] = []
+
+        def check(as_new: dict[str, bytes], strange: list[str]) -> None:
+            now = wiki.files()
+            said = [f"a file that nobody wrote here waits to be moved in: {name}" for name in strange]
+            said += [f"dumps/ holds what is no file of this format: {name}" for name in wiki.strangers(stored_as)]
+            if now != files:
+                said.append("the files in dumps/ changed while they were moved")
+            new[:] = wiki.lines(stored_as, as_new)
+            said += _differences(old, new) or _misnumbered(new)
+            if not said:
+                try:
+                    rows_after = Rows(wiki.new_rows(as_new))
+                except ValueError:  # its message can name a row
+                    said.append("the new files cannot be read by the new format")
+                else:
+                    if check_referential_integrity(rows_before) != check_referential_integrity(rows_after):
+                        said.append("the rows refer to each other differently than before")
+                    if latest_verdicts(rows_before) != latest_verdicts(rows_after):
+                        said.append("not the same reviews count as before")
+            if said:
+                raise ValueError("\n".join([
+                    "nothing was exchanged, the old files are as they were: the new files are not the old ones with numbers.", *said,
+                    f"Run the command again. If it says the same, stay with your version of AnchorWiki and report it; a copy is in {backup}.",
+                ]))
+
+        wiki.exchange(changed, check)
+        switch()
+    return _moved(old, new, backup)

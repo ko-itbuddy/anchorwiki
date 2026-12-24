@@ -40,7 +40,7 @@ def run(command, *args: str) -> tuple[int, str]:
 class NoteCase(unittest.TestCase):
     """A KB in git whose source is a folder outside git."""
 
-    codec_name = "sqldump-3"
+    codec_name = "sqldump-4"
 
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
@@ -243,7 +243,7 @@ class OtherWaysTest(NoteCase):
     def test_a_kb_of_the_older_format_gets_none(self) -> None:
         old = self.root / "old" / "kb"
         self.kb = old
-        self.ok(init, "--pack", "packs/code-repo", "--codec", "sqldump-2")
+        self.ok(init, "--pack", "packs/code-repo", "--codec", "sqldump-4")
         self.ok(add_source, "docs", str(self.docs), "--kind", "doc")
         self.ok(fetch)
         self.cite("fee", "fee.md")
@@ -259,7 +259,7 @@ class OtherWaysTest(NoteCase):
         self.assertEqual(len(noted), 1)
         self.ok(migrate, "--ids", "--apply")
         self.assertEqual(self.notes(), noted)
-        self.assertIn('"sqldump-3"', (self.kb / "kb.toml").read_text(encoding="utf-8"))
+        self.assertIn('"sqldump-4"', (self.kb / "kb.toml").read_text(encoding="utf-8"))
 
     def test_only_what_this_program_writes_is_read(self) -> None:
         self.write("fee.md", "The fee is 5000.")

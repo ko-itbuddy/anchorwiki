@@ -249,7 +249,7 @@ class TestPluginCommands(unittest.TestCase):
         shutil.copytree(ROOT / "agent-src", self.plugin / "agent-src", ignore=shutil.ignore_patterns("__pycache__"))
         self.kb = self.top / "팀 위키"
         (self.kb / "dumps").mkdir(parents=True)
-        (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-3"\n', encoding="utf-8")
+        (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-4"\n', encoding="utf-8")
         self.work = _planted(self.top)
 
     def lines(self, kind: int, root: Path) -> Iterator[tuple[str, Line, Path]]:

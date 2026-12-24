@@ -265,7 +265,7 @@ class FormatTest(unittest.TestCase):
         self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     def test_the_codec_is_never_lowered(self) -> None:
-        for before, after in (("sqldump", "sqldump-2"), ("sqldump-2", "sqldump-2"), ("sqldump-3", "sqldump-3")):
+        for before, after in (("sqldump", "sqldump-2"), ("sqldump-2", "sqldump-2"), ("sqldump-3", "sqldump-3"), ("sqldump-4", "sqldump-4")):
             with self.subTest(before):
                 (self.dir / "kb.toml").write_text(f'pack = "p"\ncodec = "{before}"\n', encoding="utf-8")
                 set_codec(LocalFS(ROOT), str(self.dir))

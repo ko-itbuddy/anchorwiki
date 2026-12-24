@@ -164,7 +164,7 @@ class TestBinding(KbCase):
         return json.loads(self.ok(map_cli.main, "--kb", str(self.kb), "--gaps", "--fillable", *args))["gaps"]
 
     def rows(self):  # noqa: ANN201
-        return SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
+        return SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
 
     def updated(self) -> list[str]:
         return [e["dst"] for e in self.rows().table("edge") if e["rel"] == "updates"]

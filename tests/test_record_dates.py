@@ -26,7 +26,7 @@ from kagkit.application.record_dates_uc import dates_of_all  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.source_date import IN_FUTURE, day_of  # noqa: E402
-from kagkit.domain.record_date import ELSEWHERE, NO_TIMES, NOT_STORED as NO_LINE, RecordDate, RowTimes, Seen, all_times, describe_record, describe_record_korean  # noqa: E402
+from kagkit.domain.record_date import ELSEWHERE, NOT_STORED as NO_LINE, RecordDate, RowTimes, Seen, all_times, describe_record, describe_record_korean  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
 from test_leads import said  # noqa: E402
 from test_source_dates import git, rezone  # noqa: E402
@@ -250,7 +250,7 @@ class StoredDatesTest(unittest.TestCase):
     def setUp(self) -> None:
         self.dumps = str(Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "dumps")
         self.clock = FixedClock(self.NOW)
-        self.codec = SqlDumpCodec("sqldump-3", clock=self.clock)
+        self.codec = SqlDumpCodec("sqldump-4", clock=self.clock)
         self.write(node(), node("b"))
 
     def write(self, *nodes: dict) -> None:
@@ -304,18 +304,10 @@ class StoredDatesTest(unittest.TestCase):
             seen |= {when.recorded_unknown_reason for when in told.values()}
         self.assertEqual(seen, {"", ELSEWHERE, IN_FUTURE, NO_LINE})
 
-    def test_a_kb_of_the_older_format_says_why(self) -> None:
-        old = str(Path(self.dumps).parent / "old")
-        codec = SqlDumpCodec()
-        codec.write(old, Rows.empty())
-        self.assertEqual(codec.record_dates(old, [key()], self.NOW)[key()], RecordDate(recorded_unknown_reason=NO_TIMES))
-
 
 class ShownTest(GitKBCase):
     def dated_kb(self) -> None:
         self._write_kb_toml(ROOT / "packs" / "code-repo")
-        config = self.kb / "kb.toml"
-        config.write_text(config.read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-3"'), encoding="utf-8")
         self.register()
 
     def test_query_and_answer_show_it(self) -> None:
@@ -344,15 +336,9 @@ class ShownTest(GitKBCase):
         for line in relations:
             self.assertRegex(line, r"위키에 \d{4}-\d\d-\d\d 기록")
 
-    def test_a_kb_without_dates_says_so(self) -> None:
-        self._write_kb_toml(ROOT / "packs" / "code-repo")
-        self.register()
-        self.assertIn(f"; in this KB: date unknown ({NO_TIMES})", self.ok("query", "apply_refund"))
-        self.assertIn("위키에 날짜 알 수 없음 (이 위키는 아직 날짜를 저장하지 않음)", self.ok("answer", "apply_refund"))
-
     def test_a_lead_has_its_dates_too(self) -> None:
         self.dated_kb()
-        codec = SqlDumpCodec("sqldump-3")
+        codec = SqlDumpCodec("sqldump-4")
         rows = codec.read(str(self.kb / "dumps"))
         led_to = next(n["id"] for n in rows.table("node") if n["label"] == "apply_refund")
         said(rows, led_to, "sprocket")

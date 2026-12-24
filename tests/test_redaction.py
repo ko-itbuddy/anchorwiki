@@ -305,7 +305,7 @@ class TestWritePaths(unittest.TestCase):
         with codec.locked(str(dump)):
             codec._write_locked(dump, rows)
         (self.kb / "kb.toml").write_text(
-            'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump"\ncache = "sqlite-cache"\n',
+            'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "sqlite-cache"\n',
             encoding="utf-8",
         )
         done = _run("check.py", "--kb", str(self.kb))

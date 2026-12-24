@@ -31,7 +31,7 @@ NOW = datetime(2100, 1, 1, tzinfo=timezone.utc)
 
 
 class _DatedCase(GitKBCase):
-    codec_name = "sqldump-3"
+    codec_name = "sqldump-4"
 
     def setUp(self) -> None:
         super().setUp()

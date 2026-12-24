@@ -150,7 +150,7 @@ class MixedTest(unittest.TestCase):
         plan = QueryPlan(text, (PlanStep("Seed", {}, "s1"), PlanStep("Output", {"vars": ["s1"]}, "o")))
         done = execute_query(
             decisions=decisions_in(store, filters_of.WORK),
-            fs=LocalFS(), codec=SqlDumpCodec("sqldump-3"), store=store, clock=SystemClock(), pack=filters_of.WORK, evidence_adapters={adapter: Dates(**dates)}, kb_dir=str(self.folder),
+            fs=LocalFS(), codec=SqlDumpCodec("sqldump-4"), store=store, clock=SystemClock(), pack=filters_of.WORK, evidence_adapters={adapter: Dates(**dates)}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, plan=plan, where=where,
         )
         self.assertTrue(done.ok, done.errors)

@@ -38,7 +38,7 @@ class _Folders(unittest.TestCase):
         self.kb, self.work = self.top / "team" / "wiki", self.top / "work"
         for folder in (self.kb / "dumps", self.kb / ".state", self.work / "dumps", self.work / "scripts", self.top / "settings", self.top / "home", self.top / "bin"):
             folder.mkdir(parents=True)
-        (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-3"\n', encoding="utf-8")
+        (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-4"\n', encoding="utf-8")
         for file in (self.kb / "dumps/node.sql", self.kb / "kb.db", self.work / "dumps/node.sql", self.work / "kb.db", self.work / "scripts/trust.py", self.work / "notes.md",
                      self.top / "settings/knowledge-bases.toml", self.top / "settings/trusted-folders.txt"):
             file.write_text("x\n", encoding="utf-8")
@@ -193,7 +193,7 @@ class WorkLogTest(_Folders):
         for folder in (self.mine / "log", self.work / "log", self.kb / "log"):
             folder.mkdir(parents=True)
             (folder / "2026-12-14.md").write_text("# 2026-12-14\n", encoding="utf-8")
-        (self.mine / "kb.toml").write_text('pack = "packs/work-log"\ncodec = "sqldump-3"\n', encoding="utf-8")
+        (self.mine / "kb.toml").write_text('pack = "packs/work-log"\ncodec = "sqldump-4"\n', encoding="utf-8")
         (self.top / "bin" / "anc").write_text("#!/bin/sh\n# anchorwiki shim, written by scripts/anc.py setup\n", encoding="utf-8")
 
     def test_only_a_person_makes_and_confirms_it(self) -> None:

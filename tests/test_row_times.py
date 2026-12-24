@@ -26,7 +26,7 @@ from kagkit.domain.model import DUMP_FORMATS, SIDE_SPECS, TABLE_SPECS, Rows  # n
 from kagkit.domain.row_time import SINCE, as_text, said_by, settle, shown, times_of  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
 
-EARLY, LATE = "2026-01-02T03:04:05Z", "2026-01-02T03:09:00Z"
+EARLY, LATE = "2026-12-02T03:04:05Z", "2026-12-02T03:09:00Z"
 A, B = "a" * 16, "b" * 16  # two contents
 
 
@@ -48,9 +48,9 @@ class TestShown(unittest.TestCase):
 class _Case(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.codec = make_codec("sqldump-3")
+        self.codec = make_codec("sqldump-4")
         self.kb = self.tmp / "kb"
-        self.init(self.kb, "sqldump-3")
+        self.init(self.kb, "sqldump-4")
         self.dumps = self.kb / "dumps"
         self.times = self.dumps / "row_time.sql"
 
@@ -88,7 +88,7 @@ class TestLinesBesideTheRows(_Case):
         self.assertEqual(self.codec.load(str(self.dumps)).fingerprint, self.codec.fingerprint(str(self.dumps)))
 
     def test_what_is_no_time_is_named_by_place_and_never_repeated(self) -> None:
-        for wrong in ("2026-01-02T03:04:05+09:00", "2026-01-02T03:04:05.5Z", "2026-02-30T03:04:05Z", "2026-01-02", "private words"):
+        for wrong in ("2026-12-02T03:04:05+09:00", "2026-12-02T03:04:05.5Z", "2026-02-30T03:04:05Z", "2026-12-02", "private words"):
             self.stamp(line("node:a"), line("node:b", wrong))
             with self.assertRaisesRegex(ValueError, r"row_time\.sql:2: created_at is no time like") as caught:
                 self.codec.read(str(self.dumps))
@@ -102,33 +102,14 @@ class TestLinesBesideTheRows(_Case):
             self.codec.read(str(self.dumps))
 
     def test_a_moment_is_written_in_utc_and_whole_seconds(self) -> None:
-        seoul = datetime(2026, 1, 2, 12, 4, 5, 999, tzinfo=timezone(timedelta(hours=9)))
+        seoul = datetime(2026, 12, 2, 12, 4, 5, 999, tzinfo=timezone(timedelta(hours=9)))
         self.assertEqual(as_text(seoul), EARLY)
-
-    def test_an_interrupted_write_with_times_is_finished_by_this_format_only(self) -> None:
-        keep_dumps_in_git(self.kb)
-        journal = self.kb / ".state" / "dumps-journal"
-        journal.mkdir(parents=True)
-        (journal / "row_time.sql").write_text(line("node:a"), encoding="utf-8")
-        (journal / "COMMIT").write_text("row_time.sql", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "not what this program writes"):
-            make_codec("sqldump-2").read(str(self.dumps))
-        self.assertTrue((journal / "row_time.sql").exists())
-        self.assertEqual(len(self.codec.load(str(self.dumps)).times), 1)
-
-    def test_an_older_format_gets_none_of_it(self) -> None:
-        old = self.tmp / "old"
-        self.init(old, "sqldump-2")
-        self.assertEqual({p.name for p in (old / "dumps").iterdir()}, {f"{t}.sql" for t in DUMP_FORMATS["sqldump-2"]})
-        self.stamp(line("node:a"))
-        with self.assertRaisesRegex(ValueError, "row_time.sql: it belongs to the format sqldump-3 .* take this file away"):
-            make_codec("sqldump-2").read(str(self.dumps))
 
 
 class TestSettle(unittest.TestCase):
     def test_neither_order_nor_repeats_nor_steps_matter(self) -> None:
         dice = random.Random(7)
-        moments = [None, *(f"2026-01-02T03:04:0{n}Z" for n in range(4))]
+        moments = [None, *(f"2026-12-02T03:04:0{n}Z" for n in range(4))]
         for _ in range(3000):
             lines = [
                 {"row_key": "node:a", "created_at": dice.choice(moments), "updated_at": dice.choice(moments), "said": dice.choice((A, B, None))}
@@ -161,13 +142,13 @@ class TestSettle(unittest.TestCase):
 
 
 class _Stamped(_Case):
-    START = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
-    LATER = "2026-01-02T03:09:05Z"
+    START = datetime(2026, 12, 2, 3, 4, 5, tzinfo=timezone.utc)
+    LATER = "2026-12-02T03:09:05Z"
 
     def setUp(self) -> None:
         super().setUp()
         self.clock = FixedClock(self.START)
-        self.codec = make_codec("sqldump-3", clock=self.clock)
+        self.codec = make_codec("sqldump-4", clock=self.clock)
         self.write(node=[self.node("a"), self.node("b")], edge=[self.edge("a", "b")], evidence=[self.cite("node:a")])
         self.clock.set(self.START + timedelta(minutes=5))
 
@@ -263,7 +244,7 @@ class TestStamp(_Stamped):
             ("renumbered", False, {"evidence": [self.cite("node:a", 4)]}),
             ("a review", False, {"review": [{
                 "row_key": "node:a", "round": 1, "verdict": "pass", "row_sha256": "0" * 64, "reason": "r",
-                "reviewer_checklist_version": "1", "reviewed_at": "2026-01-02T03:09:05+00:00",
+                "reviewer_checklist_version": "1", "reviewed_at": "2026-12-02T03:09:05+00:00",
             }]}),
         ):
             kept = self.files()
@@ -279,7 +260,7 @@ class TestStamp(_Stamped):
         self.write(evidence=[self.cite("node:a", sha=None)])
         self.clock.set(self.START + timedelta(hours=1))
         self.write(evidence=[self.cite("node:a", sha=None, commit="c2")])
-        self.assertEqual(self.told("node:a"), (EARLY, "2026-01-02T04:04:05Z"))
+        self.assertEqual(self.told("node:a"), (EARLY, "2026-12-02T04:04:05Z"))
 
     def test_a_row_that_goes_takes_its_line_along_and_comes_back_as_new(self) -> None:
         kept = self.times.read_bytes()
@@ -330,15 +311,6 @@ class TestStamp(_Stamped):
         self.write(node=[self.node("a"), self.node("b"), self.node("it's")])
         self.assertEqual(self.told("node:it's"), (self.LATER, self.LATER))
 
-    def test_a_write_in_an_older_format_makes_no_times(self) -> None:
-        old = self.tmp / "old"
-        self.init(old, "sqldump-2")
-        codec = make_codec("sqldump-2", clock=self.clock)
-        rows = codec.read(str(old / "dumps"))
-        rows.upsert("node", self.node("a"))
-        codec.write(str(old / "dumps"), rows)
-        self.assertEqual({p.name for p in (old / "dumps").iterdir()}, {f"{t}.sql" for t in DUMP_FORMATS["sqldump-2"]})
-
 
 class TestMerge(_Stamped):
     """Two people write into clones of one KB at two moments, and git joins them."""
@@ -379,7 +351,7 @@ class TestMerge(_Stamped):
         self.assertEqual(told[0], told[1])
         return told[0]
 
-    LATEST = "2026-01-02T03:14:05Z"
+    LATEST = "2026-12-02T03:14:05Z"
 
     def test_both_drew_the_same_row(self) -> None:
         both = {"node": [self.node("a"), self.node("b"), self.node("m")]}

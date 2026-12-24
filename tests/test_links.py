@@ -21,7 +21,7 @@ from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import lint_pack
 from kagkit.domain.row_time import times_of
 from kagkit.domain.peer_items import PeerItem, PeerReading
-from scripts import add_source, answer, build, check, delete, fetch, link, migrate, peers, promote, query, record, restore, review
+from scripts import add_source, answer, build, check, delete, fetch, link, peers, promote, query, record, restore, review
 from scripts._wiring import load_kb_context
 from tests.test_peers import NamingCase, a_node, run
 
@@ -144,7 +144,6 @@ class LinkCase(NamingCase):
         self.new_kb("shop", "--name", "shop", "--visibility", "private")
         self.put(self.plan, POLICY, "환불 정책", "결제 후 7일 안에는 전액 환불한다")
         self.put(self.shop, API, "환불 API", "POST /refunds 가 환불을 처리한다")
-        self.ok(migrate, "--times", "--apply", "--kb", str(self.plan))
         self.ok(peers, "add", str(self.shop), "--trust")
         self.ok(build, "--kb", str(self.plan))
 
@@ -322,7 +321,6 @@ class TestLinks(LinkCase):
 
     def test_deleted_and_restored_over_there(self) -> None:
         """The deletion is the newest thing that KB says: its copy is not older than the link."""
-        self.ok(migrate, "--times", "--apply", "--kb", str(self.shop))
         self.put(self.shop, "rule.newest", "환불 창구", "환불 창구는 1층에 있다")
         self.ok(link, "add", POLICY, "shop", "rule.newest", "--kb", str(self.plan))
         self.ok(build, "--kb", str(self.plan))
@@ -352,7 +350,6 @@ class TestLinks(LinkCase):
         self.assertEqual(self.one()["status"], "unchecked")
 
     def test_what_a_merge_brought_back_beside_its_deletion_is_not_there(self) -> None:
-        self.ok(migrate, "--times", "--apply", "--kb", str(self.shop))
         self.link()
         dumps = self.shop / "dumps"
         before = {name: (dumps / name).read_bytes() for name in ("node.sql", "evidence.sql", "review.sql")}
@@ -369,7 +366,6 @@ class TestLinks(LinkCase):
         self.assertNotIn("both knowledge bases", said)
         public = self.new_kb("open", "--visibility", "public")
         self.put(public, POLICY, "환불 정책", "7일 안에 환불")
-        self.ok(migrate, "--times", "--apply", "--kb", str(public))
         self.assertIn("shop", self.refused(link, *args[:-1], str(public)))
         self.assertEqual(without_links(Rows.empty()).table("node"), [])
 

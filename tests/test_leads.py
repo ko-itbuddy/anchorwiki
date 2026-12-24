@@ -281,7 +281,7 @@ class LeadsTest(unittest.TestCase):
         dumps = self.folder / "kb" / "dumps"
         dumps.mkdir(parents=True)
         (dumps.parent / "kb.toml").write_text(
-            'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-2"\ncache = "sqlite-cache"\n', encoding="utf-8")
+            'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "sqlite-cache"\n', encoding="utf-8")
         SqlDumpCodec().write(str(dumps), rows)
         for word, code, says in (("드론  택배", 1, "refuted"), ("drone mail", 1, "refuted"), ("다른말", 0, "new=0"), ("새 말;새말", 0, "new=1")):
             out = io.StringIO()
