@@ -53,7 +53,7 @@ class WithoutTextsTest(unittest.TestCase):
         said = done.stdout + done.stderr
         self.assertIn(done.returncode, codes, said)
         self.assertNotIn("Traceback", said)
-        self.assertNotRegex(said.replace("str | None = None", "").replace("str | None", ""), r"\bNone\b")
+        self.assertNotRegex(" ".join(said.split()).replace("str | None = None", "").replace("str | None", ""), r"\bNone\b")  # the code of the shop has these
         return done.stdout if done.returncode == 0 and script in ("answer", "query") else said
 
     def test_no_command_that_reads_stops_or_says_none(self) -> None:
@@ -96,7 +96,8 @@ class WithoutTextsTest(unittest.TestCase):
     def test_doctor_says_it_and_names_the_command(self) -> None:
         self.run_on(self.kb, ("query", FOUND))
         said = start("doctor", [], self.env, cwd=self.kb.parent, own_process=True).stdout
-        self.assertIn(f"{SAID}, so nothing here searches or checks what they say: shop-code 10, shop-docs 6", said)
+        self.assertIn(f"{SAID}, so nothing here searches or checks what they say: shop-code 10 (its repository on this computer does not hold", said)
+        self.assertIn("shop-docs 6 (the text there is another one now)", said)
         self.assertIn(" ingest --kb ", said)
 
     def test_only_the_sources_that_are_asked_count(self) -> None:

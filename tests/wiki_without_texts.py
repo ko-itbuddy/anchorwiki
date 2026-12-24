@@ -1,4 +1,5 @@
-"""A copy of the shop example as a clone of it has it: the files say no text, and this computer has none yet."""
+"""A copy of the shop example whose files say no text, on a computer that has none and cannot read them again: each line of an original
+is another one now, and no git here holds the version that was read."""
 
 from __future__ import annotations
 
@@ -37,5 +38,7 @@ def shop(home: Path, *, texts: bool = False) -> Path:
         with make_codec(FORM, first=first).change(str(kb / "dumps")) as unit:
             unit.become(rows, of=unit.mark())
             assert unit.keep() == ()
+    for original in (f for folder in ("code", "docs") for f in (home / "shop" / folder).rglob("*") if f.is_file()):
+        original.write_text(original.read_text(encoding="utf-8").replace(" ", "  "), encoding="utf-8")
     commit(home, {".gitignore": ".state/\nkb.db*\n"})
     return kb
