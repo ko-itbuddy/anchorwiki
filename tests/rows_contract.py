@@ -1,7 +1,7 @@
 """What every adapter of the port `rows` promises. All names are invented.
 
 `RowsContract` is mixed into a TestCase. The class of an adapter gives:
-`codec()` the adapter under test, `today()` a codec whose `read` and `write` are the reference, `new_kb()` the name of a new
+`codec()` the adapter under test (`units()` adds what stands in for it), `today()` a codec whose `read` and `write` are the reference, `new_kb()` the name of a new
 empty knowledge base, `stored(name)` its bytes (compared, never read), and `other_process()` Python code that binds `codec`
 to the adapter in another process.
 """
@@ -12,7 +12,7 @@ import json
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -131,6 +131,10 @@ class RowsContract:
                 unit.put(table, rows)
             self.assertEqual(unit.keep(), ())
 
+    def units(self) -> Iterator[tuple[str, Any]]:
+        """Those whose units are held to the rules of their use: the adapter, and whatever stands in for it for a while."""
+        yield "adapter", self.codec()
+
     def look(self, *tables: str) -> Any:
         return self.codec().look(self.dir, *tables)
 
@@ -225,8 +229,64 @@ class RowsContract:
         with self.change():  # the lock was given back
             pass
 
+    def test_an_ended_unit_takes_nothing(self) -> None:
+        self.seed()
+        before = self.stored(self.dir)
+        for name, codec in self.units():
+            with codec.change(self.dir) as kept:
+                kept.keep()
+            with codec.change(self.dir) as left:
+                pass
+            for how, unit in (("kept", kept), ("left", left)):
+                for act in (lambda: unit.put("node", [node(A, summary="late")]), lambda: unit.take("edge", [AB]),
+                            lambda: unit.become(unit.everything()), unit.keep):
+                    with self.subTest(codec=name, unit=how), self.assertRaisesRegex(RuntimeError, "has ended"):
+                        act()
+        self.assertEqual(self.stored(self.dir), before)
+
+    def test_no_change_inside_a_look(self) -> None:
+        self.seed()
+        for name, codec in self.units():
+            for tables in ((), ("source",)):
+                with self.subTest(codec=name, tables=tables), codec.look(self.dir, *tables):
+                    with codec.look(self.dir):  # looks may nest
+                        pass
+                    with self.assertRaisesRegex(RuntimeError, "look"), codec.change(self.dir):
+                        pass
+            with self.assertRaises(KeyError), codec.look(self.dir):
+                raise KeyError("stop")
+            with codec.locked(self.dir):  # the look has ended: then a change
+                with codec.look(self.dir) as seen:
+                    self.assertEqual(seen.get("node", (A,)), node(A))
+                with codec.change(self.dir) as unit:
+                    self.assertEqual(unit.keep(), ())
+
+    def test_a_moved_key_is_carried(self) -> None:
+        twin, new = self.twin(), "fn.app/moved.py::run"
+        moved = {f"node:{new}": [f"node:{D}"]}
+
+        def rename(u: Any) -> None:
+            u.take("node", [(D,)])
+            u.take("evidence", [(f"node:{D}", 1)])
+            u.put("node", [node(new)])
+            u.put("evidence", [evidence(f"node:{new}")])
+
+        with self.change() as unit:
+            rename(unit)
+            self.assertEqual(unit.keep(Why(moved=moved)), ())
+        rows = self.today().read(twin).copy()
+        rename(_Plain(rows))
+        self.assertEqual(self.today().write(twin, rows, moved=moved, whole=True), ())
+        self.assertEqual(self.stored(self.dir), self.stored(twin))
+        with self.look() as unit:
+            self.assertIn(D, [r["name"] for r in unit.find("former_name", node=new)])
+
     def test_no_unit_in_a_unit(self) -> None:
         self.seed()
+        for name, codec in self.units():
+            with self.subTest(codec=name), codec.change(self.dir):
+                with self.assertRaisesRegex(RuntimeError, "open already"), codec.change(self.dir):
+                    pass
         with self.change() as unit:
             with self.assertRaises(RuntimeError), self.change():
                 pass

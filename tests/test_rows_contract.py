@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,8 @@ from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
+from kagkit.domain.removal import Deletions  # noqa: E402
+from kagkit.ports.rows import Why  # noqa: E402
 from tests.rows_contract import CLOCK, D, PACK, RowsContract, concept, node  # noqa: E402
 
 
@@ -45,6 +48,25 @@ class TestRowsFromFiles(RowsContract, unittest.TestCase):
     def other_process(self) -> str:
         return ("from kagkit.adapters.codec.sqldump import SqlDumpCodec\n"
                 "codec = SqlDumpCodec('sqldump-4')")
+
+    def units(self) -> Iterator[tuple[str, Any]]:
+        yield "files", self.codec()
+        yield "batch", Staged(self.codec(), self.dir)
+
+    def test_a_batch_refuses_what_it_cannot_carry(self) -> None:
+        self.seed()
+        before, codec, key = self.stored(self.dir), self.codec(), f"node:{D}"
+        with codec.locked(self.dir):
+            batch = Staged(codec, self.dir)
+            for why in (Why(moved={key: [key]}), Why(restored={key: (None, None)}), Why(deletions=Deletions([]))):
+                with batch.change(self.dir) as unit:
+                    unit.put("node", [node("fn.app/batch.py::run")])
+                    with self.assertRaisesRegex(RuntimeError, "a batch cannot carry"):
+                        unit.keep(why)
+            with batch.change(self.dir) as unit:  # nothing that moved: nothing to carry
+                self.assertEqual(unit.keep(Why(moved={})), ())
+            self.assertEqual(batch.commit(), ())
+        self.assertEqual(self.stored(self.dir), before)
 
     def test_a_row_that_a_merge_brought_back_is_hidden(self) -> None:
         self.seed()
