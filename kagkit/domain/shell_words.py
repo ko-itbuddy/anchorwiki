@@ -14,9 +14,15 @@ _BARE = re.compile(r"\+?[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*|--[a-z]+(?:-[a-z]+)
 # Between double quotes PowerShell, cmd.exe and Git Bash hand on the same text if it is made of these alone. What is left out:
 # $ ` " % ! and the curly quotes mean something in one of them, Git Bash makes one backslash of two and takes one at the end
 # for a part of the quote, and it puts its own folder before a / that begins a text or follows a =.
-_IN_ALL_SHELLS = re.compile(r"(?![/-])(?:[\w '()\[\]{}<>&|;,#@~*?^+.:/-]|=(?!/)|\\(?!\\|\Z))+")
+_PLAIN_IN_ALL_SHELLS = frozenset(" _'()[]{}<>&|;,#@~*?^+.:/-")
 WITHHELD = "<holds a key, not shown>"  # in quotes no shell takes it for a file, and no row, source or KB has this name
 on_windows = False  # this layer does not ask the system: kagkit/adapters/vcs/ sets it when it is loaded
+
+
+def _same_in_all_shells(text: str) -> bool:
+    return bool(text) and text[0] not in "/-" and all(
+        one.isalnum() or one in _PLAIN_IN_ALL_SHELLS or (one == "=" and after != "/") or (one == "\\" and after not in ("", "\\"))
+        for one, after in zip(text, [*text[1:], ""]))
 
 
 def quoted(text: str, windows: bool | None = None) -> str:
@@ -31,7 +37,7 @@ def quoted(text: str, windows: bool | None = None) -> str:
         return quote(text)
     if _BARE.fullmatch(text) and "\\" not in text:
         return text
-    if _IN_ALL_SHELLS.fullmatch(text):
+    if _same_in_all_shells(text):
         return f'"{text}"'
     if _BARE.fullmatch(text):
         return text
@@ -41,4 +47,4 @@ def quoted(text: str, windows: bool | None = None) -> str:
 
 def in_powershell(*texts: str, windows: bool | None = None) -> str:
     needed = on_windows if windows is None else windows
-    return " (in PowerShell)" if needed and not all(_BARE.fullmatch(text) or _IN_ALL_SHELLS.fullmatch(text) for text in texts) else ""
+    return " (in PowerShell)" if needed and not all(_BARE.fullmatch(text) or _same_in_all_shells(text) for text in texts) else ""

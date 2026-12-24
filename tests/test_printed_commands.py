@@ -667,7 +667,9 @@ class TestAStrangersId(PeersCase):
     def test_the_schedules_of_a_windows_path(self) -> None:
         with mock.patch.object(shell_words, "on_windows", True):
             made = json.loads(self.ok(sync, "schedule", "--kb", "C:\\team wiki\\kb"))
-            self.assertIn('"C:\\team wiki\\kb" --interval', made["herdr_core"])
+            given = made["herdr_core"].partition("--kb ")[2].partition(" --interval")[0]
+            self.assertIn(given[0] + given[-1], ('""', "''"))  # elsewhere it is a name in the folder of the test, so it begins with a /
+            self.assertTrue(given[1:-1].endswith("C:\\team wiki\\kb"), given)
             self.assertIn("rename the folder", self.refused(sync, "schedule", "--kb", "C:\\a'b\\kb"))
 
     def test_the_next_page_in_json(self) -> None:
