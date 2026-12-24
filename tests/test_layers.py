@@ -41,6 +41,65 @@ LEFT_LONG = {
     "scripts/sync.py:main": 130,
 }
 
+# The calls that still read or write the whole knowledge base through the codec, outside the adapters. A file takes rows from
+# `codec.look` and `codec.change` instead; then its number goes down, and at 0 its line goes. No number goes up.
+WHOLE_CALLS = ("read", "read_table", "load", "write")
+LEFT_WHOLE = {
+    "kagkit/application/build_uc.py": 2,
+    "kagkit/application/cache_uc.py": 1,
+    "kagkit/application/check_uc.py": 1,
+    "kagkit/application/cite_uc.py": 1,
+    "kagkit/application/db_kb_uc.py": 1,
+    "kagkit/application/db_write_uc.py": 1,
+    "kagkit/application/documents_uc.py": 4,
+    "kagkit/application/draws_uc.py": 2,
+    "kagkit/application/eval_uc.py": 1,
+    "kagkit/application/evidence_gate_uc.py": 1,
+    "kagkit/application/extract_uc.py": 3,
+    "kagkit/application/fetch_uc.py": 2,
+    "kagkit/application/follow_renames_uc.py": 2,
+    "kagkit/application/gateway.py": 7,
+    "kagkit/application/group_uc.py": 3,
+    "kagkit/application/ingest_uc.py": 2,
+    "kagkit/application/kb_packs_uc.py": 3,
+    "kagkit/application/keywords_uc.py": 6,
+    "kagkit/application/link_scan_uc.py": 5,
+    "kagkit/application/links_uc.py": 3,
+    "kagkit/application/log_add_uc.py": 4,
+    "kagkit/application/log_index_uc.py": 3,
+    "kagkit/application/map_kb_uc.py": 1,
+    "kagkit/application/map_write_uc.py": 1,
+    "kagkit/application/migrate_uc.py": 6,
+    "kagkit/application/read_from_uc.py": 2,
+    "kagkit/application/refresh_uc.py": 4,
+    "kagkit/application/removal_uc.py": 7,
+    "kagkit/application/review_uc.py": 2,
+    "kagkit/application/snapshot_uc.py": 1,
+    "kagkit/application/sync_uc.py": 3,
+    "kagkit/application/times_uc.py": 1,
+    "kagkit/application/unit_uc.py": 2,
+    "kagkit/application/view_uc.py": 7,
+    "kagkit/application/words_uc.py": 3,
+    "scripts/_wiring.py": 10,
+    "scripts/add_source.py": 2,
+    "scripts/answer.py": 2,
+    "scripts/check.py": 2,
+    "scripts/ddl.py": 3,
+    "scripts/design_unit.py": 1,
+    "scripts/eval.py": 2,
+    "scripts/group.py": 2,
+    "scripts/link.py": 5,
+    "scripts/log.py": 1,
+    "scripts/map.py": 6,
+    "scripts/promote.py": 2,
+    "scripts/record.py": 12,
+    "scripts/refresh.py": 1,
+    "scripts/review.py": 3,
+    "scripts/sync.py": 1,
+    "scripts/update.py": 10,
+    "scripts/words.py": 5,
+}
+
 # How a statement begins. The words of a statement stand in a string; a message that only names one does not begin with it, or stands below.
 STATEMENTS = {
     "SELECT": None, "PRAGMA": None, "WITH": None, "SAVEPOINT": None, "UPDATE": None, "ATTACH": None,
@@ -81,6 +140,12 @@ def _long_functions() -> dict[str, int]:
                 name = f"{path.relative_to(ROOT).as_posix()}:{node.name}"
                 found[name] = max(found.get(name, 0), node.end_lineno - node.lineno + 1)
     return found
+
+
+def _whole_calls(source: str) -> int:
+    """How often a codec is asked for all rows or given them: a call of one of WHOLE_CALLS on a name with `codec` in it."""
+    return sum(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in WHOLE_CALLS
+               and "codec" in ast.unparse(node.func.value) for node in ast.walk(ast.parse(source)))
 
 
 class TestLayers(unittest.TestCase):
@@ -129,6 +194,14 @@ class TestLayers(unittest.TestCase):
         grown = {name: size for name, size in found.items() if size > LEFT_LONG.get(name, LONG)}
         self.assertEqual(grown, {}, f"take these apart: a function has at most {LONG} lines")
         self.assertEqual(sorted(set(LEFT_LONG) - set(found)), [], "these are short now: take them off LEFT_LONG")
+
+    def test_whole_reads_and_writes_only_become_fewer(self) -> None:
+        shown = "codec.read(d); ctx.codec.checked_by(x).write(d, r); self.codec.load(d); make_codec(n).read_table(d, t)"
+        self.assertEqual(_whole_calls(shown + "; codec.look(d); loader.load(p); handle.write(b)"), 4)
+        paths = (path for folder in ("kagkit", "scripts") for path in sorted((ROOT / folder).rglob("*.py")))
+        found = {path.relative_to(ROOT).as_posix(): count for path in paths
+                 if not path.is_relative_to(ROOT / "kagkit" / "adapters") and (count := _whole_calls(path.read_text(encoding="utf-8")))}
+        self.assertEqual(found, LEFT_WHOLE, "a lower number is written into LEFT_WHOLE; a new call takes `codec.look` or `codec.change`")
 
     def test_empty_layer_fails(self) -> None:
         valid_min = {layer: {"dummy.py": "x = 1\n"} for layer in REQUIRED_LAYERS}
