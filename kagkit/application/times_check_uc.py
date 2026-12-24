@@ -18,7 +18,7 @@ _SLOW_CLOCK = timedelta(minutes=5)  # two computers never agree to the second
 def unusable_keys(codec: DumpCodec, rows: Rows) -> list[str]:
     """Rows whose name no key can hold, so that nothing can be said about their times. Our own writer refuses them."""
     found = []
-    for table in TIMED_TABLES if "row_time" in codec.tables else ():
+    for table in TIMED_TABLES:
         for row in rows.table(table):
             try:
                 row_key_for_row(table, row)
@@ -73,8 +73,6 @@ def times_and_deletions(
     fs: WorkspaceFS, codec: DumpCodec, state: DumpState, dump_dir: str, now: datetime | None, again: Sequence[str] = ()
 ) -> tuple[bool, str, bool]:
     """(whether it holds, what is wrong or was counted, whether it is a warning). `again`: from `drawn_again`."""
-    if "row_time" not in codec.tables:
-        return True, "0 (this format keeps no times)", False
     wrong = _wrong(state)
     path = fs.join_path(dump_dir, ".gitattributes")
     lines = fs.read_text(path).splitlines() if fs.exists(path) else []

@@ -310,7 +310,7 @@ def open_view(
     if errors:
         return None, errors
     full = current = stores("full")
-    known_times = node_times(dump.rows, dump.times) if "row_time" in codec.tables else None
+    known_times = node_times(dump.rows, dump.times)
     times = filter_times(known_times, clock.now()) if known_times else {}
     with step("index"):
         full.rebuild(view.rows, pack, fingerprint, times=times)
@@ -578,8 +578,8 @@ def _with_outdated_since(
 
 
 def _noticed(entries: list[dict[str, str]], found: list[dict[str, str]], codec: DumpCodec, dump_dir: str, now: datetime) -> list[dict[str, str]]:
-    """Where git has no date: when `refresh` first noticed the change. In a KB that stores no such notes nothing is added."""
-    if "note" not in codec.tables or not entries:
+    """Where git has no date: when `refresh` first noticed the change."""
+    if not entries:
         return entries
     notes = codec.notes(dump_dir)
     subjects = [

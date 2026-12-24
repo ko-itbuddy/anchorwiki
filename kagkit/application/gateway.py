@@ -10,7 +10,6 @@ from kagkit.application.locking import locks_dumps
 from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.grouping import drop_memberships, hand_problem
 from kagkit.domain.model import (
-    DUMP_FORMATS,
     REVIEWABLE_TABLES,
     TABLE_SPECS,
     TOOL_CHECKED,
@@ -164,9 +163,8 @@ def init_kb(
     fs.write_kb_config(kb_dir, cfg)
     keep_out_of_git(fs, kb_dir)
 
-    if "row_time" in DUMP_FORMATS.get(codec_name, ()):
-        attributes = fs.join_path(dump_dir, ".gitattributes")
-        fs.write_text(attributes, with_merge_attributes(fs.read_text(attributes) if fs.exists(attributes) else ""))
+    attributes = fs.join_path(dump_dir, ".gitattributes")
+    fs.write_text(attributes, with_merge_attributes(fs.read_text(attributes) if fs.exists(attributes) else ""))
 
     rows = Rows.empty()
     now_iso = clock.now().isoformat()

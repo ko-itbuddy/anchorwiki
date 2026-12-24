@@ -116,7 +116,7 @@ def refresh_evidence(
 
     src_map = {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}
     working = rows.copy()
-    compared = _Compared(codec.notes(dump_dir)) if "note" in codec.tables else None
+    compared = _Compared(codec.notes(dump_dir))
     moved = 0
     downgraded: list[str] = []
     superseded: list[str] = []

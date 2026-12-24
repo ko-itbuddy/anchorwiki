@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from kagkit.application.deleted_list_uc import DeletedList, page_of_deleted
 from kagkit.application.view_uc import CheckedView
-from kagkit.application.removal_uc import TABLE as DELETIONS, list_deletions
+from kagkit.application.removal_uc import list_deletions
 from kagkit.domain.asked_dates import Calendar
 from kagkit.domain.filters import REVIEWED, STATES, FilterError, Page, Where, read_page, read_where
 from kagkit.domain.model import CONFIDENCE_VALUES
@@ -134,8 +134,6 @@ def deleted_of(args: argparse.Namespace, ctx: KBContext) -> DeletedList:
     """What was deleted. Nothing that chooses live rows goes with it."""
     if given := _given(args, *_CHOOSE, "group_of", "include_stale"):
         raise FilterError(f"--deleted lists deletions, not rows; it takes --deleted-since, --deleted-until, --tz, --limit and --after, and not {', '.join(given)}")
-    if DELETIONS not in ctx.codec.tables:
-        raise FilterError("this KB has an older format without a place for deletions; `uv run scripts/migrate.py --times --apply` adds it")
     return page_of_deleted(
         list_deletions(ctx.codec, str(ctx.dump_dir), make_records(ctx.dump_dir)), calendar_of(args.tz, ctx.cfg.timezone, ctx.clock.now()),
         {"since": args.deleted_since, "until": args.deleted_until}, args.limit, args.after, ctx.pack.max_rows)

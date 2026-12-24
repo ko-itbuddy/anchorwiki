@@ -208,7 +208,6 @@ def graded(
     return marked
 
 
-NO_TIMES = "this KB stores no dates of its rows yet; `uv run scripts/migrate.py --times` gives it those that its history tells"
 
 
 def _marks(item: Mapping[str, Any], said: set[str] | None = None) -> str:
@@ -439,10 +438,7 @@ def execute_query(
     listing = plan is None and not (question or "").strip() and bool(where)  # without a question: all that the filter leaves
     active_plan = plan or (list_plan() if listing else default_plan(question or ""))
     page = page or (Page() if where and plan is None else None)
-    has_times = "row_time" in getattr(codec, "tables", ())
-    if (where.times or page and page.by in TIMES.values()) and not has_times:
-        raise FilterError(NO_TIMES)
-    if listing and page and not page.by and has_times:
+    if listing and page and not page.by:
         page = replace(page, by=TIMES["updated"], desc=True)
     if page and plan is not None:
         raise FilterError("--sort, --limit and --after work without --plan: a plan has its own Sort step and limit")
@@ -521,7 +517,7 @@ def execute_query(
 
     def value(row: dict[str, Any], name: str) -> Any:
         """A field as it stands now: a plan that asks for valid decisions must not get replaced ones."""
-        if name in STEP_TIMES and has_times and "attrs_json" in row:
+        if name in STEP_TIMES and "attrs_json" in row:
             return moments(STEP_TIMES[name]).get(str(row.get("id")))
         item = known.get(str(row.get("id")))
         return (not_in_force(item) or item["state"]) if item and name == "state" else fields_of(row).get(name)
@@ -1134,8 +1130,6 @@ def execute_query(
             named_step = f"{op} {step.out!r}"
             field_name = str(args.get("by") or "") if op == "Count" else str(argument(op, step.out, args, "field"))
             of_time = field_name in STEP_TIMES and any("attrs_json" in r for r in items)
-            if of_time and not has_times:
-                raise FilterError(NO_TIMES)
             if field_name and known_fields and not of_time:
                 check_field(named_step, items, field_name, value, pack)
             if op == "Filter":
