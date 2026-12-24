@@ -1,4 +1,5 @@
-"""`query.py --quick`: the places that the words of a question lead to, with the words that the word tables of the wiki add.
+"""`query.py --quick`: the places that the words of a question lead to, with the words that the word tables of the wiki add,
+and after them the passages of documents that hold these words.
 
 Every read goes through an index, no model takes part, and no calculated groups are needed. With `--global` beside it the
 places of the wide search (`wide_uc`) stand in the same list; that search has answered by then and knows nothing of this.
@@ -7,6 +8,7 @@ places of the wide search (`wide_uc`) stand in the same list; that search has an
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -17,6 +19,7 @@ from kagkit.domain.alignment import content_words, expand, rank, tokenize_questi
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import KIND_PREFIX
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.passages import document_of, one_for_each_heading, place_of
 from kagkit.domain.peer_items import BOOKKEEPING
 from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.themes import Place, file_of
@@ -26,7 +29,10 @@ from kagkit.ports.protocols import KnowledgeStore
 MOST_ROWS = 100  # looked up for the words of the question, for the added words, and of the rows the tables name
 MOST_WORDS = 30  # in the printed full-text expression
 LONG_ENOUGH = 3  # letters of a Latin word that may go on: `is*` would find too much
+PASSAGES_BESIDE = 3  # shown after places
+PASSAGES_ALONE = 5  # shown when no place was found
 _ROWS = 3  # shown for each place
+_LINE = 120  # letters shown of the line of a passage
 _MODULE = KIND_PREFIX["module"] + "."
 _ENDINGS = (("ies", "y"), ("es", ""), ("s", ""), ("ed", ""), ("ed", "e"), ("ing", ""), ("ing", "e"))
 
@@ -38,6 +44,8 @@ class Quick:
     status: Mapping[str, str]  # of rows whose original has changed
     added: tuple[str, ...]  # by the word tables
     match: str  # all words as a full-text expression
+    passages: tuple[Mapping[str, Any], ...] = ()  # best first; `status` has theirs too
+    words: tuple[str, ...] = ()  # typed and added
 
 
 def _with_plain_forms(words: Sequence[str], known: Callable[[Collection[str]], Mapping[str, bool]]) -> list[str]:
@@ -90,9 +98,12 @@ def search_words(
     for node_id in sorted(score, key=lambda i: (-score[i], i)):
         places.setdefault(_file(file_of(node_id)), []).append(node_id)
     status = {i: view.stale[f"node:{i}"][0]["status"] for i in rows if f"node:{i}" in view.stale}
+    found = one_for_each_heading(store.search_chunks([*typed, *known.added], limit=MOST_ROWS))[0]
+    status.update({c["chunk_id"]: view.stale[c["chunk_id"]][0]["status"] for c in found if c["chunk_id"] in view.stale})
     return Quick(
         tuple((p, tuple(ids)) for p, ids in places.items()), rows, status, marked_words(known.added, said),
-        match_expr([*typed, *known.added][:MOST_WORDS], longer_from=LONG_ENOUGH))
+        match_expr([*typed, *known.added][:MOST_WORDS], longer_from=LONG_ENOUGH),
+        tuple(found), (*typed, *known.added))
 
 
 def _by_id(store: KnowledgeStore, ids: list[str]) -> list[dict[str, Any]]:
@@ -127,9 +138,15 @@ def quick_text(store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | Non
     rows = {**(wide.rows if wide else {}), **quick.rows}
     status = {**(wide.status if wide else {}), **quick.status}
 
+    cited: set[tuple[str, str]] = set()  # by the rows shown: source and place
+    documents: set[str] = set()  # that these rows stand in
+
     def row(node_id: str) -> str:
         old = f" [{status[node_id]}]" if node_id in status else ""
-        at = _place_of(store, node_id) or (wide.at.get(node_id, "") if wide else "")
+        evidence = store.evidence(f"node:{node_id}")
+        at = _place_of(evidence) or (wide.at.get(node_id, "") if wide else "")
+        cited.update((e["source"], e["locator_json"]) for e in evidence)
+        documents.add(re.sub(r":\d+$", "", mask_tree(at)))
         return f"[{rows[node_id]['confidence']}]{old} {in_text(mask_tree(node_id))}" + (f" ({in_text(mask_tree(at))})" if at else "")
 
     lines = ["[words] added by the word tables of this wiki: " + in_text(mask_values(", ".join(quick.added))) if quick.added
@@ -138,19 +155,40 @@ def quick_text(store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | Non
         lines.append("[match] all words, for node_fts MATCH in a SELECT: " + in_text(mask_values(quick.match)))
     lines += [f"[note] {in_text(mask_values(why))}" for why in [note, *(wide.notes if wide else ())] if why]
     lines.append(f"[places] {min(limit, len(places))} of {len(places)} place(s); they are no evidence: ask for one by its id before you cite it" if places
-                 else "[places] none; it does not mean that this wiki has nothing: go on with " + ("the usual search" if wide or note else "--global and a SELECT, or with the usual search"))
+                 else "[places] none: no row was found by these words")
     for n, (name, ids, how) in enumerate(places[:limit], 1):
         lines.append(f"{n}. {in_text(mask_tree(name))} ({how})")
         lines += [f"   - {row(i)}" for i in ids[:_ROWS]]
+    others = [c for c in quick.passages if (c["source"], c["locator_json"]) not in cited
+              and mask_tree(f"{c['source']}:{document_of(c['locator_json'])}") not in documents]
+    if others := others[:min(limit, PASSAGES_BESIDE if places else PASSAGES_ALONE)]:
+        lines.append(f"[passages] {len(others)}{' of other documents' if places else ''}; to cite one, ask without --quick")
+        lines += [f"{n}. {_passage(c, quick)}" for n, c in enumerate(others, 1)]
     if wide:
         said = wide_text(wide).splitlines()
         lines += [line for line in said[next(n for n, line in enumerate(said) if line.startswith("[themes]")):] if not line.startswith("RESULT: ")]
-    lines.append("RESULT: " + ("places found" if places else "nothing found"))
+    lines.append("RESULT: " + (
+        "places found" if places else "passages found" if others
+        else "nothing found by these words, which does not mean that this wiki has nothing: go on with other words, "
+        + ("" if wide or note else "with --global and a SELECT, ") + "or with the usual search (without --quick)"))
     return "\n".join(lines)
 
 
-def _place_of(store: KnowledgeStore, node_id: str) -> str:
-    for one in store.evidence(f"node:{node_id}"):
+def _passage(hit: Mapping[str, Any], quick: Quick) -> str:
+    """Document, line when it is known, and heading, with the line of the text that holds most of the words."""
+    place = json.loads(hit["locator_json"])
+    where = place_of(hit).split("#", 1) if document_of(hit["locator_json"]) else ["", place_of(hit)]
+    at = f"{hit['source']}:{where[0]}".rstrip(":") + (f":{place['line']}" if place.get("line") else "")
+    texts = [line.strip() for line in str(hit["text"]).splitlines() if line.strip()]
+    best = max(texts, key=lambda line: (sum(w.lower() in line.lower() for w in quick.words), not line.startswith("#")), default="")
+    old = f"[{quick.status[hit['chunk_id']]}] " if hit["chunk_id"] in quick.status else ""
+    shown = in_text(mask_values(best))  # before it is cut: half a key is not known as one
+    head = f" # {in_text(mask_values(where[1]))}" if len(where) > 1 and where[1] else ""
+    return f"{old}{in_text(mask_tree(at))}{head}: {shown[:_LINE]}{'…' if len(shown) > _LINE else ''}"
+
+
+def _place_of(evidence: Sequence[Mapping[str, Any]]) -> str:
+    for one in evidence:
         place = json.loads(one["locator_json"])
         if where := place.get("path") or place.get("doc_id"):
             return f"{one['source']}:{where}" + (f":{place['line']}" if place.get("line") else "")

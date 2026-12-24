@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import sqlite3
 import sys
+import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -21,9 +24,14 @@ from kagkit.application import wide_uc, words_first_uc  # noqa: E402
 from kagkit.domain.alignment import Expansion  # noqa: E402
 from kagkit.domain.themes import Place  # noqa: E402
 from kagkit.domain.grouping import Group  # noqa: E402
+from scripts import add_source as add_source_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
+from scripts import fetch as fetch_cli  # noqa: E402
+from scripts import ingest as ingest_cli  # noqa: E402
+from scripts import init as init_cli  # noqa: E402
 from scripts import query as query_cli  # noqa: E402
 from tests.test_groups_store import A, B, C, D, GroupCase, node  # noqa: E402
+from tests.test_peers import run  # noqa: E402
 
 
 class ExpressionTest(unittest.TestCase):
@@ -65,7 +73,7 @@ class QuickTest(GroupCase):
         said = self.quick("재고")
         self.assertIn("added nothing; the skill `build-terms` fills them", said.splitlines()[0])
         self.assertIn("RESULT: nothing found", said)
-        self.assertRegex(said, r"(?m)^\[places\] none; .* go on with --global and a SELECT, or with the usual search$")
+        self.assertRegex(said, r"(?m)^RESULT: nothing found .* go on with .*without --quick")
 
     def test_a_plural_finds_what_the_plain_word_finds(self) -> None:
         plain, plural = self.quick("where is an order handled?"), self.quick("where are orders handled?")
@@ -191,6 +199,67 @@ class QuickTest(GroupCase):
         said = self.quick("orders")
         self.assertNotIn(A, said)
         self.assertIn(B, said)
+
+
+class PassagesTest(unittest.TestCase):
+    """The quick search of wikis whose documents hold what no row says."""
+
+    def wiki(self, pack: str, **texts: str) -> str:
+        top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        docs = top / "docs"
+        docs.mkdir()
+        for name, text in texts.items():
+            (docs / f"{name}.md").write_text(text, encoding="utf-8")
+        kb = str(top / "kb")
+        for command, *args in ((init_cli, "--pack", str(ROOT / "packs" / pack)), (add_source_cli, "notes", str(docs), "--kind", "doc"), (fetch_cli,), (ingest_cli,), (build_cli,)):
+            code, said = run(command, *args, "--kb", kb)[:2]
+            self.assertEqual(code, 0, said)
+        return kb
+
+    def quick(self, kb: str, question: str, *more: str) -> str:
+        code, said = run(query_cli, question, "--quick", *more, "--kb", kb)[:2]
+        self.assertEqual(code, 0, said)
+        return said
+
+    def test_a_wiki_of_texts_alone_names_document_heading_and_line(self) -> None:
+        many = "# Yard\n\n" + "\n".join(f"## Bay {i}\n\nLamp number {i} hangs here.\n" for i in range(12))
+        kb = self.wiki("policy-docs", shed="# Shed\n\n## Winter\n\nClose the door.\nThe kettle freezes in January.\n", yard=many)
+        said = self.quick(kb, "Where does the kettle freeze?")
+        self.assertRegex(said, r"(?m)^1\. notes:shed\.md # .*Winter.*: The kettle freezes in January\.$")
+        self.assertIn("RESULT: passages found", said)
+        self.assertNotIn("nothing found", said)
+        few = re.findall(r"(?m)^\d+\. notes:yard\.md", self.quick(kb, "lamp"))
+        self.assertEqual(len(few), words_first_uc.PASSAGES_ALONE)
+        self.assertEqual(len(re.findall(r"(?m)^\d+\. notes:", self.quick(kb, "lamp", "--limit", "2"))), 2)
+        said = self.quick(kb, "zeppelin")
+        self.assertRegex(said, r"(?m)^RESULT: nothing found .* go on with .*without --quick")
+        self.assertNotIn("[passages]", said)
+
+    def test_a_key_in_a_passage_is_masked_before_its_line_is_cut(self) -> None:
+        key = "Zq7" * 9
+        store = mock.Mock()
+        store.evidence.return_value = []
+        for before in range(60, 140, 7):
+            hit = {"chunk_id": "chk.1", "source": "notes", "locator_json": json.dumps({"doc_id": f"a token={key}.md", "section": f"token={key}"}), "text": "x" * before + f" token={key}"}
+            said = words_first_uc.quick_text(store, words_first_uc.Quick(places=(), rows={}, status={}, added=(), match="", passages=(hit,)), 5)
+            self.assertIn("[passages]", said)
+            self.assertNotIn("Zq7Zq7", said)
+
+    def test_passages_stand_after_the_places_and_only_of_other_documents(self) -> None:
+        def hit(n: int, doc: str) -> dict[str, str]:
+            return {"chunk_id": f"chk.{n}", "source": "notes", "locator_json": json.dumps({"doc_id": doc, "section": "Lamps"}), "text": f"Lamp {n}"}
+
+        store = mock.Mock()
+        store.evidence.return_value = [{"source": "notes", "locator_json": json.dumps({"doc_id": "rules.md", "section": "Oil"})}]
+        quick = words_first_uc.Quick(
+            places=tuple((f"rule.{n}", (f"rule.{n}",)) for n in range(4)), rows={f"rule.{n}": {"id": f"rule.{n}", "confidence": "heuristic"} for n in range(4)},
+            status={"chk.2": "changed"}, added=(), match="", passages=(hit(1, "rules.md"), *(hit(n, "other.md") for n in range(2, 9))))
+        said = words_first_uc.quick_text(store, quick, 20)
+        places, passages = said.split("[passages]")
+        self.assertEqual(len(re.findall(r"(?m)^\d+\. rule\.\d \(words\)", places)), 4)
+        self.assertEqual(re.findall(r"(?m)^\d+\. (.*)$", passages), [f"{old}notes:other.md # Lamps: Lamp {n}" for n, old in ((2, "[changed] "), (3, ""), (4, ""))])
+        self.assertIn("RESULT: places found", passages)
 
 
 if __name__ == "__main__":
