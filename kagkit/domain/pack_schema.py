@@ -8,6 +8,7 @@ from typing import Any
 
 from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND, RESERVED
 from kagkit.domain.model import CORE_CONCEPT_RELS, PERSON, says_person
+from kagkit.domain.path_pattern import fault_in
 
 VALID_FIELD_TYPES: frozenset[str] = frozenset({"text", "int", "float", "bool", "date"})
 VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "doc_lines", "law", "paper", "web", "design"})
@@ -341,6 +342,11 @@ def lint_pack(pack: Pack) -> list[str]:
             errors.append(
                 f"chunker {rule.name!r}: the strategy 'list_lines' and the evidence adapter 'doc_lines' go together; "
                 f"{rule.source_kind!r} has {rule.strategy!r} with {', '.join(sorted(adapters))}")
+
+    for what, pattern in [(f"{part} {rule.name!r}", g) for part, rules in (("chunker", pack.chunkers), ("extractor", pack.extractors))
+                          for rule in rules for g in rule.globs]:
+        if fault := fault_in(pattern):
+            errors.append(f"{what}: the file pattern {pattern!r} cannot be used: {fault}")
 
     for ex in pack.extractors:
         _check_type_ref(f"extractor {ex.name!r}", ex.node_type, known_types, errors)

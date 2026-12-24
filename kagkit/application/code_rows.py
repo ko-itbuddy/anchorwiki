@@ -6,12 +6,12 @@ import json
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from kagkit.domain.chunking import glob_matches
 from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.extraction import Candidate, code_candidates
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.node_id import evidence_by_key, is_code_evidence
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.path_pattern import path_matches
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key, row_key_for_row
 from kagkit.domain.signatures import carried
 from kagkit.domain.writer_rules import attrs_of
@@ -139,7 +139,7 @@ def extract_code_rows(
         sha = vcs.head(src)
         files = vcs.list_files(src, sha)
         present[src.name] = set(files)
-        matched = [f for f in files if any(glob_matches(f, g) for g in globs)]
+        matched = [f for f in files if any(path_matches(f, g) for g in globs)]
         facts = analyze_source(src, sha, matched, analyzers)
         found = code_candidates(src.name, facts, pack)
         result.parsed += sum(1 for f in facts if not f.error)

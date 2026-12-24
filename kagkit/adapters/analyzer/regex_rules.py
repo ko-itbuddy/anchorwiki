@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import re
 
-from kagkit.domain.chunking import glob_matches
 from kagkit.domain.code_facts import FileFacts, RefFact, SymbolFact
 from kagkit.domain.extraction import _PY_KEYWORDS, _first_doc_line, _symbol_block_end
 from kagkit.domain.model import Source
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import ExtractorRule
+from kagkit.domain.path_pattern import path_matches
 from kagkit.ports.protocols import VersionControl
 
 _NO_TARGET = "a regex rule cannot confirm a target"
@@ -77,7 +77,7 @@ class RegexRulesAnalyzer:
         return [self._facts(src, sha, path) for path in one_by_one(files, src.name)]
 
     def _facts(self, src: Source, sha: str, path: str) -> FileFacts:
-        rules = [r for r in self.rules if any(glob_matches(path, g) for g in r.globs)]
+        rules = [r for r in self.rules if any(path_matches(path, g) for g in r.globs)]
         try:
             lines = self.vcs.show(src, sha, path).replace("\r\n", "\n").split("\n")
             symbols = _definitions(lines, rules)

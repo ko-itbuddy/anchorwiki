@@ -6,11 +6,11 @@ import ast
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.domain.chunking import glob_matches
 from kagkit.domain.code_facts import FileFacts, SymbolFact
 from kagkit.domain.model import canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.path_pattern import path_matches
 from kagkit.domain.qualified_name import around
 from kagkit.domain.row_hash import SIGNATURE
 from kagkit.domain.signatures import one_per_name, stores
@@ -123,7 +123,7 @@ def rule_relation(pack: Pack, path: str, kind: str) -> str:
         (
             r.rel
             for r in pack.extractors
-            if r.source_kind == "code" and r.kind == kind and r.rel and any(glob_matches(path, g) for g in r.globs)
+            if r.source_kind == "code" and r.kind == kind and r.rel and any(path_matches(path, g) for g in r.globs)
         ),
         "",
     )
