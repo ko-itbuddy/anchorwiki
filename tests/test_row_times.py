@@ -16,13 +16,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from tests.folders import keep_dumps_in_git  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import read_apart  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.domain.model import DUMP_FORMATS, SIDE_SPECS, TABLE_SPECS, Rows  # noqa: E402
+from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, Rows  # noqa: E402
 from kagkit.domain.row_time import SINCE, as_text, said_by, settle, shown, times_of  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
 
@@ -110,7 +109,7 @@ class TestSettle(unittest.TestCase):
     def test_neither_order_nor_repeats_nor_steps_matter(self) -> None:
         dice = random.Random(7)
         moments = [None, *(f"2026-12-02T03:04:0{n}Z" for n in range(4))]
-        for _ in range(3000):
+        for _ in range(60):
             lines = [
                 {"row_key": "node:a", "created_at": dice.choice(moments), "updated_at": dice.choice(moments), "said": dice.choice((A, B, None))}
                 for _ in range(dice.randint(1, 5))

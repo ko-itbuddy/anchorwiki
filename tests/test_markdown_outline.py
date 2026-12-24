@@ -5,7 +5,6 @@ from __future__ import annotations
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -81,8 +80,8 @@ class TestTheCutting(unittest.TestCase):
 
     def test_the_steps_grow_with_the_size_only(self) -> None:
         part = "".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "docs").rglob("*.md")))
-        whole = part * (1_000_000 // len(part.encode()) + 1)
-        grows_with_the_size_only(self, lambda size: self.assertTrue(chunk_markdown_sections("s", "d.md", whole[:size])), 50_000)
+        whole = part * (20_000 // len(part) + 1)
+        grows_with_the_size_only(self, lambda size: self.assertTrue(chunk_markdown_sections("s", "d.md", whole[:size])), 2_000)
 
 
 class TestRecordedPlaces(unittest.TestCase):

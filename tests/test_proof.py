@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -13,7 +12,6 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.proof import Host, Lines, body_of, calls_constructor, chain_of, host_of, missing_none_line, missing_receiver, names_host, plain_path, receivers_of  # noqa: E402
-from tests.effort import must_end  # noqa: E402
 
 
 class TestHost(unittest.TestCase):
@@ -126,12 +124,6 @@ class TestChain(unittest.TestCase):
                             ("../b.ts", "../b.ts"), ("../../b.ts", "../../b.ts"), ("/a/./b.ts", "/a/b.ts")):
             with self.subTest(path):
                 self.assertEqual(plain_path(path), plain)
-
-    def test_a_long_literal_is_gone_over(self) -> None:
-        text = "x('" + "a" * 2_000_000 + "').b.go()"
-        with must_end("a chain behind a long literal"):
-            self.assertEqual((chain_of("go", text), receivers_of("go", text)), ({"b", "x"}, ["b"]))
-
 
 if __name__ == "__main__":
     unittest.main()

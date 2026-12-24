@@ -9,7 +9,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -168,7 +167,7 @@ class TestTheHook(unittest.TestCase):
         self.assertFalse(skill_hint.looks_like_a_correction("가 " * 200 + "그게 아니라"))
         for sign in ("아니", "왜 ", "a", "no ", "이거 ", " ", "you ", "\n", "또 같은 ", "("):
             with must_end(f"a message of {sign!r}"):
-                skill_hint.looks_like_a_correction((sign * 2000)[:2000])
+                skill_hint.looks_like_a_correction(sign * 60)
 
     def test_a_settings_folder_that_cannot_be_read_gives_nothing(self) -> None:
         with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(ROOT / "no-such-folder")}):

@@ -46,8 +46,8 @@ def must_end(what: str, seconds: int = HUNG_AFTER, by_signal: bool = True) -> It
         raise AssertionError(f"hung: {what} did not end within {seconds} s")
 
     if not by_signal or not hasattr(signal, "SIGALRM"):
-        print(f"watched, ends the run if it hangs: {what}", file=sys.stderr, flush=True)
-        faulthandler.dump_traceback_later(seconds, exit=True)
+        print(f"watched, ends the run if it hangs: {what}", file=sys.__stderr__, flush=True)
+        faulthandler.dump_traceback_later(seconds, exit=True, file=sys.__stderr__)
         try:
             yield
         finally:

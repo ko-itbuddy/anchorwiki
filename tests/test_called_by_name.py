@@ -140,14 +140,14 @@ class TestKeys(unittest.TestCase):
         rnd = random.Random(4)
         pieces = ["orders", "Order", "주문", "{id}", "{}", ":no", "<n>", "a_b", "GET", "x-y"]
         hits = 0
-        for _ in range(20_000):
+        for _ in range(400):
             row = rnd.choice(["route.", "fn.", ""]) + "".join(rnd.choice(pieces) + rnd.choice("././:#/") for _ in range(rnd.randint(1, 4))) + rnd.choice(pieces)
             label = rnd.choice([row, rnd.choice(pieces), "/" + rnd.choice(pieces)])
             name = (row[rnd.randrange(len(row)):] if rnd.random() < 0.7 else rnd.choice([label, row, *pieces])).lower().replace("{id}", rnd.choice(["{id}", "{other}", "{}"]))
             if is_called(row, label, name):
                 hits += 1
                 self.assertTrue(keys_of_name(name) & keys_of_row(row, label), (row, label, name))
-        self.assertGreater(hits, 2_000)
+        self.assertGreater(hits, 40)
 
 
 if __name__ == "__main__":

@@ -190,7 +190,7 @@ class RelationsNeverCutTest(unittest.TestCase):
         for n in range(13):
             table("same_name_log", [f"month_step_{k}" for k in range(n + 1)], schema=f"s{n:02}")
         # Everyday words nearly everywhere, and short rows, which a search of words prefers.
-        for n in range(1500):
+        for n in range(201):  # more than one answer takes
             node(f"fn.x/{n}.py::order_save_{n}", "function", f"order_save_{n}",
                  ["테이블에 써 넣는 order 값", "누가 테이블에 쓰는지", "daily info 를 불러 쓰는 함수"][n % 3], path=f"{n}.py", symbol=f"order_save_{n}")
         codec.write(dumps, rows)

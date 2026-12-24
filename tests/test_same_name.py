@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import time
 import unittest
 from importlib.util import find_spec
 from unittest import mock
@@ -205,9 +204,8 @@ class TestReading(unittest.TestCase):
             ("a.ts", "function a(){/*}*/", ""), ("a.ts", "function a(){`}`;", ""), ("a.php", "function a(){#}\n", "<?php "),
         ):
             with self.subTest(path=path, start=start):
-                many = 199_000 // (len(start) + 1)
-                grows_with_the_size_only(self, lambda size: definitions.definitions_in(path, begin + start * size + "}" * size), many // 10)
-                self.assertIsNone(definitions.definitions_in(path, begin + start * many + "}" * many))
+                grows_with_the_size_only(self, lambda size: definitions.definitions_in(path, begin + start * size + "}" * size), 9)
+                self.assertIsNone(definitions.definitions_in(path, begin + start * 101 + "}" * 101))  # past the depth that is read
                 self.assertEqual(len(definitions.definitions_in(path, begin + start * 90 + "}" * 90)), 90)
 
     def test_a_line_without_a_body(self) -> None:

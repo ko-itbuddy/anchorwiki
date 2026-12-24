@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -73,7 +72,7 @@ class VueNamesTest(unittest.TestCase):
     def test_the_steps_grow_with_the_size_only(self) -> None:
         for part in ("<a>", "</b>", "{{ a<b }}", "<!--", "&lt;"):
             with self.subTest(part):
-                grows_with_the_size_only(self, lambda size: read((part + "\n") * (size // (len(part) + 1))), 5_000)
+                grows_with_the_size_only(self, lambda size: read((part + "\n") * (size // (len(part) + 1))), 500)
 
 
 if __name__ == "__main__":

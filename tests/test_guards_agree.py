@@ -7,7 +7,6 @@ one of them can tell is no part of this: the plugin reads files and follows vari
 from __future__ import annotations
 
 import os
-import time
 import unittest
 from unittest import mock
 

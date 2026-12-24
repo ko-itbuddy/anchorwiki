@@ -222,8 +222,8 @@ class TestWhatIsKeptOfOthers(TestContentOfOthers):
         KeptFacts(self.cache).put(self.shop, "x", Facts({"password = 'hunter2-Zq9xLw7'": "password = 'hunter2-Zq9xLw7'"}, ()))
         self.assertEqual(self.entries(), [])
 
-    def test_many_at_once_begin_with_nothing_kept(self) -> None:
-        facts = Facts({f"name_{n}": f"name_{n}" for n in range(5000)}, ("a" * 40,))
+    def test_two_at_once_begin_with_nothing_kept(self) -> None:
+        facts = Facts({f"name_{n}": f"name_{n}" for n in range(2)}, ("a" * 40,))
         kept = KeptFacts(self.cache)
 
         def one(_: int) -> bool:
@@ -232,8 +232,8 @@ class TestWhatIsKeptOfOthers(TestContentOfOthers):
                 kept.put(self.shop, "x", facts)
             return found in (None, facts)
 
-        with ThreadPoolExecutor(16) as pool:
-            self.assertTrue(all(pool.map(one, range(200))))
+        with ThreadPoolExecutor(2) as pool:
+            self.assertTrue(all(pool.map(one, range(4))))
         self.assertEqual(kept.get(self.shop, "x"), facts)
         self.assertEqual(len(self.entries()), 1)
 

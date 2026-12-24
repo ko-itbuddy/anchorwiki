@@ -6,7 +6,6 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -22,7 +21,6 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec, read_apart  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
-from tests.effort import must_end  # noqa: E402
 
 SOON = 120  # seconds: only what hangs waits so long
 
@@ -60,27 +58,23 @@ class Case(unittest.TestCase):
 
 
 class TestTheTurnOfAWrite(Case):
-    def test_readers_without_a_pause_do_not_hold_it_off(self) -> None:
-        had, reading = threading.Event(), threading.Barrier(7)
+    def test_a_reader_that_comes_later_does_not_pass_a_waiting_writer(self) -> None:
+        order: list[str] = []
 
-        def reads() -> None:  # until the writer has had its turn: a writer that is held off never gets it
-            reading.wait(SOON)
-            while not had.is_set():
-                with state_lock(self.kb, shared=True):
-                    time.sleep(0.015)
+        def take(shared: bool, who: str) -> None:
+            with state_lock(self.kb, shared=shared):
+                order.append(who)
 
-        readers = [threading.Thread(target=reads, daemon=True) for _ in range(6)]
-        for reader in readers:
-            reader.start()
-        try:
-            reading.wait(SOON)
-            time.sleep(0.1)
-            with must_end("a writer among readers that never pause"), state_lock(self.kb):
-                had.set()
-        finally:
-            had.set()
-        for reader in readers:
-            reader.join(SOON)
+        writer, later = threading.Thread(target=take, args=(False, "writer")), threading.Thread(target=take, args=(True, "reader"))
+        with state_lock(self.kb, shared=True):
+            writer.start()
+            writer.join(0.3)
+            later.start()
+            later.join(0.3)
+            self.assertEqual(order, [], "readers that keep coming would hold the writer off for ever")
+        writer.join(SOON)
+        later.join(SOON)
+        self.assertEqual(order, ["writer", "reader"])
 
     def test_a_link_in_its_place_is_refused(self) -> None:
         turn, elsewhere = self.kb / ".state" / "dumps.turn", self.kb.parent / "elsewhere"
@@ -150,15 +144,15 @@ class TestWhileAnotherSessionWrites(Case):
 
 class TestTheLock(Case):
     def test_readers_are_inside_together(self) -> None:
-        together = threading.Barrier(3, timeout=SOON)
+        together = threading.Barrier(2, timeout=SOON)
         real = sqldump._files
 
         def files(base: Path) -> dict[str, bytes]:
             together.wait()
             return real(base)
 
-        with mock.patch.object(sqldump, "_files", files), ThreadPoolExecutor(3) as pool:
-            marks = {f.result() for f in [pool.submit(self.codec.fingerprint, str(self.dumps)) for _ in range(3)]}
+        with mock.patch.object(sqldump, "_files", files), ThreadPoolExecutor(2) as pool:
+            marks = {f.result() for f in [pool.submit(self.codec.fingerprint, str(self.dumps)) for _ in range(2)]}
         self.assertEqual(len(marks), 1)
 
     def test_a_write_waits_for_a_reader_and_a_reader_for_a_write(self) -> None:
@@ -187,20 +181,23 @@ class TestTheLock(Case):
             self.assertEqual(set(self.codec.read(str(self.dumps)).by_key("node")), {("n.old",), ("n.new",)})
         self.assertFalse(self.journal.exists())
 
-    def test_every_add_of_many_is_stored(self) -> None:
-        def add(number: int) -> None:
+    def test_an_add_that_comes_during_another_is_stored_too(self) -> None:
+        def add(number: int, meanwhile: threading.Thread | None = None) -> None:
             codec = SqlDumpCodec()
             self.assertIsNone(journal_question(self.kb))
             with codec.locked(str(self.dumps)):
                 now = codec.read(str(self.dumps))
+                if meanwhile:
+                    meanwhile.start()
+                    meanwhile.join(0.3)  # it waits for the lock; without one it is done by now, and then lost
                 now.upsert("node", rows(f"m{number}").table("node")[0])
                 codec.write(str(self.dumps), now)
             read_apart(self.kb)
 
-        with ThreadPoolExecutor(8) as pool:
-            for done in [pool.submit(add, n) for n in range(80)]:
-                done.result()
-        self.assertEqual(len(self.codec.read(str(self.dumps)).table("node")), 81)
+        other = threading.Thread(target=add, args=(2,))
+        add(1, other)
+        other.join(SOON)
+        self.assertEqual(len(self.codec.read(str(self.dumps)).table("node")), 3)
 
 
 if __name__ == "__main__":

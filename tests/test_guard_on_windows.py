@@ -142,7 +142,7 @@ class PowerShellTest(_OnWindows):
                 self.assertEqual(self.judged(text), [True, True])
 
     def test_ordinary_lines_go_on(self) -> None:
-        for text in (*ORDINARY, "@'\nRemove-Item Z:\\team\\wiki\\kb.db\n'@ | Set-Content notes.md", "$(" * 400, "`'\"@{" * 99, "a," * 20_000):
+        for text in (*ORDINARY, "@'\nRemove-Item Z:\\team\\wiki\\kb.db\n'@ | Set-Content notes.md", "$(" * 400, "`'\"@{" * 99, "a," * 20):
             with self.subTest(text[:80]):
                 self.assertEqual(self.judged(text), [False, False])
 

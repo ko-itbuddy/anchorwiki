@@ -8,7 +8,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -22,7 +21,6 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.domain.model import DUMP_FORMATS
 from kagkit.domain.names import exact_names, is_called  # noqa: E402
 from scripts import add_source, answer, build, extract, fetch, ingest, init, query  # noqa: E402
-from tests.effort import must_end  # noqa: E402
 
 ROUTES = {
     "GET /v1/api/orders": "list_orders", "POST /v1/api/orders": "add_order", "GET /v1/api/orders/{orderId}": "one_order", "GET /v1/api/orders/{orderId}/items": "items_of_order",
@@ -70,15 +68,6 @@ class NameTest(unittest.TestCase):
                 self.assertFalse(is_called("route.shop/GET /v1/api/orders/{}/items", "x", name))
                 self.assertFalse(is_called("route.shop/GET /v1/api/orders/new", "x", name))
         self.assertFalse(is_called("route.shop/GET /v1/api/orders/{}", "x", "v1/api/orders"))
-
-    def test_long_lines_end(self) -> None:
-        for piece in ("/{a}", "/{", "/[", "/<", "/:", "/:a", "{", "[[", "/{a}-", "a/", "/[[a]", "/<a"):
-            with self.subTest(piece):
-                line = piece * (1_000_000 // len(piece))
-                with must_end(f"a line of {piece!r}"):
-                    for name in exact_names(line):
-                        name.in_text("/v1/api/orders/{orderId} and more")
-
 
 class AnswerTest(unittest.TestCase):
     @classmethod

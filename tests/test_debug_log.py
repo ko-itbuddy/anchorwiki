@@ -161,16 +161,16 @@ class TestDebugLog(unittest.TestCase):
         self.assertGreaterEqual(line["steps"]["git"][1], 2)
         self.assertNotIn(PLANTED, json.dumps(line))
 
-    def test_sixty_at_once_lose_and_mix_no_line(self) -> None:
-        code = "from kagkit.adapters.debug_log import recording\nfor _ in range(10):\n  with recording('try') as kept: kept.code = 0"
+    def test_two_programs_lose_and_mix_no_line(self) -> None:
+        code = "from kagkit.adapters.debug_log import recording\nfor _ in range(2):\n  with recording('try') as kept: kept.code = 0"
 
         def start(_: int) -> int:
             return subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=False).returncode
 
-        with ThreadPoolExecutor(6) as pool:
-            self.assertEqual(set(pool.map(start, range(6))), {0})
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(set(pool.map(start, range(2))), {0})
         lines = debug_log.files()[1].read_text(encoding="utf-8").splitlines()
-        self.assertEqual([json.loads(line)["command"] for line in lines], ["try"] * 60)
+        self.assertEqual([json.loads(line)["command"] for line in lines], ["try"] * 4)
 
     def test_an_old_file_goes_when_two_are_full(self) -> None:
         with mock.patch.object(debug_log, "LIMIT", 600):

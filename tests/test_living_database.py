@@ -32,7 +32,7 @@ from kagkit.domain.record_date import all_times  # noqa: E402
 from tests.test_sync_of_rows import told  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
-SECONDS, READERS, WRITERS = 4.0, 4, 2
+ROUNDS, READERS, WRITERS = 12, 1, 2  # two that write are enough to lose a row
 # A process that is ended with all its work done and nothing committed; its small cache has written pages into the side file by then.
 ENDED = """
 import os, sys
@@ -108,11 +108,11 @@ def parts_of(data: bytes, words: set[str]) -> int:
 
 
 def work(kind: str, name: str, home: Path) -> dict:
-    """What one process does until the time is over."""
+    """What one process does, `ROUNDS` times."""
     codec, database = SqlDumpCodec(), LivingDatabase(home / "cache", PACK)
-    files, until, done = home / "kb" / "dumps", time.monotonic() + SECONDS, 0
+    files, done = home / "kb" / "dumps", 0
     seen: list = []
-    while time.monotonic() < until:
+    while done < ROUNDS:
         if kind == "write":
             with codec.locked(str(files)):  # the outer lock; it is given back before the database is asked
                 rows = codec.load(str(files)).rows
@@ -389,7 +389,7 @@ class LivingDatabaseTest(unittest.TestCase):
         with self.database.reading() as conn:
             self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
-    def test_four_read_while_two_write(self) -> None:
+    def test_one_reads_while_two_write(self) -> None:
         self.bring_up()
         start = len(self.codec.load(str(self.files)).rows.table("node"))
         jobs = [("read", str(n)) for n in range(READERS)] + [("write", str(n)) for n in range(WRITERS)]
@@ -398,7 +398,7 @@ class LivingDatabaseTest(unittest.TestCase):
         self.assertEqual([(p.returncode, err) for p, (_, err) in zip(running, ended)], [(0, "")] * len(jobs), "nobody is refused")
         told = [json.loads(out) for out, _ in ended]
         written = sum(t["done"] for t in told if t["kind"] == "write")
-        self.assertGreater(written, WRITERS)
+        self.assertEqual(written, WRITERS * ROUNDS)
         self.bring_up()
         with self.database.reading() as conn:
             self.assertEqual(conn.execute("SELECT count(*) FROM node").fetchone()[0], start + written, "no row is lost")

@@ -103,8 +103,8 @@ class SlowFilesTest(unittest.TestCase):
                     raise Spoke
                 return written
 
-        with redirect_stderr(Told()), mock.patch.object(slow_files, "AFTER", 0.1), self.assertRaises(Spoke):
-            with must_end("an expression that never ends, while it should be told", by_signal=False):
+        with must_end("an expression that never ends, while it should be told", by_signal=False):
+            with redirect_stderr(Told()), mock.patch.object(slow_files, "AFTER", 0.1), self.assertRaises(Spoke):
                 with slow_files.telling_slow_files("ingest"):
                     for _ in one_by_one(["a.md"], "docs"):
                         re.search(r"(a+)+$", "a" * 64 + "b")

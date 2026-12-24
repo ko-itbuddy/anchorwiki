@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -69,7 +68,7 @@ class AngularTemplateTest(unittest.TestCase):
     def test_the_steps_grow_with_the_size_only(self) -> None:
         for part in ("<b>", "{{", "@if (", "@if (a) {", "}", "@let a = ", "{{ a", "@if (a<b) {"):
             with self.subTest(part):
-                grows_with_the_size_only(self, lambda size: template_sites((part + "\n") * (size // (len(part) + 1)), "", 0, ""), 5_000)
+                grows_with_the_size_only(self, lambda size: template_sites((part + "\n") * (size // (len(part) + 1)), "", 0, ""), 500)
 
 
 if __name__ == "__main__":

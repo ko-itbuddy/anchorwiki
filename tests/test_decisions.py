@@ -7,7 +7,6 @@ import os
 import shutil
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -149,13 +148,13 @@ class StandingTest(unittest.TestCase):
         self.assertEqual((known[x]["state"], known[x]["replaced_by"], known[a]["replaced_by"]), ("replaced", c, c))
 
     def test_a_long_chain_ends_at_its_newest(self) -> None:
-        names = [f"decision.n{i:04}" for i in range(1500)]
+        names = [f"decision.n{i:04}" for i in range(1001)]  # more than Python calls itself
         rows = Rows.empty()
         rows.set_table("node", [valid(n, "2026-01-05") for n in names])
         rows.set_table("edge", [link(b, a) for a, b in zip(names, names[1:])])
-        with must_end("a chain of 1500 decisions"):
+        with must_end("a chain of 1001 decisions"):
             known = standing(rows, PACK)
-        self.assertEqual((known[names[0]]["replaced_by"], len(known[names[0]]["way"])), (names[-1], 1499))
+        self.assertEqual((known[names[0]]["replaced_by"], len(known[names[0]]["way"])), (names[-1], 1000))
 
     def test_rows_from_before_have_no_state(self) -> None:
         rows = self.rows(decision(OLD))
