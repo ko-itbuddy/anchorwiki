@@ -497,6 +497,33 @@ class TestCollectionsInAKnowledgeBase(unittest.TestCase):
         return {(e["src"].split("::")[-1], e["rel"], e["dst"]) for e in self.rows().table("edge")
                 if e["rel"] in ("reads", "writes", "creates", "updates", "deletes")}
 
+    def test_a_collection_is_asked_for_as_a_table_is(self) -> None:
+        self.source("api", {"src/order.ts": MODEL, "src/service.ts": SERVICE})
+        self.draw()
+        for command in (fetch.main, build.main):
+            self.assertEqual(run(command, "--kb", str(self.kb))[0], 0)
+        for command, table, collections in (
+            (answer.main, "orders 테이블은 누가 바꾸나?", ("orders 컬렉션은 누가 바꾸나?", "orders collection 은 누가 바꾸나?")),
+            (query.main, "who changes the orders table?", ("who changes the orders collection?",)),
+            (query.main, "what is written to the orders table?", ("what is written to the orders collection?",)),
+        ):
+            expected = self.relations(command, table)
+            self.assertTrue(any("sweep" in line for line in expected), expected)
+            for question in collections:
+                with self.subTest(question):
+                    self.assertEqual(self.relations(command, question), expected)
+
+    def relations(self, command, question: str) -> list[str]:  # noqa: ANN001
+        """The lines of the list of relations in the answer."""
+        done = run(command, question, "--kb", str(self.kb))
+        self.assertEqual(done[0], 0, done)
+        lines = done[1].splitlines()
+        start = next((at for at, line in enumerate(lines) if f"`{MONGO}`** " in line or f"{MONGO} (table)" in line and "relation(s)" in line), None)
+        if start is None:
+            return []
+        end = next((at for at in range(start + 1, len(lines)) if not lines[at].startswith("  " if command is answer.main else "    ")), len(lines))
+        return lines[start:end]
+
     def test_who_changes_a_collection(self) -> None:
         self.source("api", {"src/order.ts": MODEL, "src/service.ts": SERVICE})
         self.draw()

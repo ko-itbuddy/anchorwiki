@@ -11,18 +11,20 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import counted, without_reader
 from kagkit.domain.filters import Condition, Where
 from kagkit.domain.model import Rows, SourceUnreachableError
+from kagkit.domain.node_id import source_of
 from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
-from kagkit.domain.relations import IN, OPENED
-from kagkit.domain.table_access import EITHER, READ, WRITE, WRITES, asks_for
-from kagkit.domain.writer_rules import GAP, OPEN
+from kagkit.domain.relations import IN, OPENED, OUT
+from kagkit.domain.table_access import EITHER, READ, UNBOUND, WRITE, WRITES, asks_for
+from kagkit.domain.writer_rules import GAP, MAX_CANDIDATES, OPEN
 from kagkit.ports.protocols import KnowledgeStore, VersionControl, WorkspaceFS
 
 FROM_CODE = frozenset({READ, *WRITES, "requests", "calls", USES_COMPONENT})  # what the map draws from code to another thing
 # A list of one of these, towards a part of the code, is where a person reads who uses a component.
 _USERS = (USES_COMPONENT, "calls", WRITE)
 _PARTS_OF_CODE = ("function", "class")
+_CODE = (*_PARTS_OF_CODE, "module")  # what relations are drawn from
 _FILES_WITH_TAGS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")  # what a `<X/>` can name is in one
 # The name or the address is only known when the program runs, or the file was not read: it may be any.
 _MAY_BE_ANY = frozenset({"table-dynamic", "base-unbound", "base-ambiguous", "url-dynamic", "path-not-literal", "parse-error"})
@@ -38,7 +40,8 @@ def _place(store: KnowledgeStore, gap: str) -> str:
     return f"{rows[0]['source']}:{where.get('path', '')}{f':{line}' if line else ''}"
 
 
-def _open_places(store: KnowledgeStore, rel: str, node: str) -> list[str]:
+def _open_places(store: KnowledgeStore, rel: str, node: str, direction: str = IN) -> list[str]:
+    """`in`: open places that may mean `node`. `out`: open places that stand in it."""
     rels = tuple(asked for asked in (READ, WRITE, EITHER) if asks_for(asked, rel)) or (rel,)
     where = Where(types=(GAP,), conditions=(Condition("rel", "in", rels, (GAP,)), Condition("state", "=", (OPEN,), (GAP,))))
     found = store.matching(where)
@@ -46,9 +49,56 @@ def _open_places(store: KnowledgeStore, rel: str, node: str) -> list[str]:
     for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
         attrs = json.loads(gap.get("attrs_json") or "{}")
         candidates = json.loads(attrs.get("candidates") or "[]")
-        if node in candidates or not candidates and attrs.get("reason") in _MAY_BE_ANY or attrs.get("kind") == "db":
+        if direction == OUT:
+            meant = attrs.get("from") == node
+        else:
+            meant = node in candidates or not candidates and attrs.get("reason") in _MAY_BE_ANY or attrs.get("kind") == "db"
+        if meant:
             places.add(_place(store, str(gap["id"])))
     return sorted(places)
+
+
+def _declared_at(store: KnowledgeStore, route: str, candidate: str) -> bool:
+    """Whether `source:file:line`, as a call names the routes that fit it, stands in the lines that declare `route`."""
+    where, _, line = candidate.rpartition(":")
+    for row in store.evidence(f"node:{route}"):
+        at = json.loads(row["locator_json"])
+        start = at.get("line_start") or at.get("line") or 0
+        if where == f"{row['source']}:{at.get('path', '')}" and line.isdigit() and start <= int(line) <= (at.get("line_end") or start):
+            return True
+    return False
+
+
+def _untied_places(store: KnowledgeStore, rel: str, one: Mapping[str, Any], direction: str) -> tuple[str, list[str]]:
+    """(what `one` is to them, one place for each open connection or address that nobody has tied and that may hold a relation
+    of it). Towards a table or a route: its schema or itself is a candidate, or the candidates do not rule that out. From a part
+    of the code: they stand in its source."""
+    node, kind = str(one["id"]), str(one["type"])
+    if direction == IN and (kind == "table" and rel in (READ, *WRITES) or kind == "route" and rel in ("requests", "calls")):
+        of, database = kind, kind == "table"
+    elif direction == OUT and kind in _CODE and rel in (READ, *WRITES, "requests"):
+        database = rel != "requests"
+        of = "database of source" if database else "address of source"
+    else:
+        return "", []
+    meant = "schema." + node.removeprefix("table.").rpartition("/")[0] if of == "table" else node
+    where = Where(types=(GAP,), conditions=(Condition("rel", "in", ("binding",), (GAP,)), Condition("state", "=", (OPEN,), (GAP,))))
+    found = store.matching(where)
+    places = []
+    for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
+        attrs = json.loads(gap.get("attrs_json") or "{}")
+        base = str(attrs.get("base") or "")
+        if attrs.get("reason") != UNBOUND or not (base.startswith("db:") if database else not base.startswith(("db:", "mq:"))):
+            continue
+        if direction == OUT:
+            holds = source_of(str(gap["id"])) == source_of(node)
+        else:
+            candidates = json.loads(attrs.get("candidates") or "[]")
+            holds = (not candidates or meant in candidates or len(candidates) >= MAX_CANDIDATES  # a list that was cut rules nothing out
+                     or of == "route" and any(_declared_at(store, node, c) for c in candidates))
+        if holds:
+            places.append(_place(store, str(gap["id"])))
+    return of, sorted(places)
 
 
 def _open_tags(store: KnowledgeStore) -> tuple[int, list[str]]:
@@ -86,32 +136,41 @@ def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pa
         return
     files: Mapping[str, str] | None = None
     for one in relations[:OPENED]:
-        changes_told = tags_told = False
+        changes_told: set[str] = set()  # the directions whose first list of changes has its open places
+        tags_told = False
         in_code = one["type"] in _PARTS_OF_CODE
         component = in_code and str(one["id"]).partition("::")[0].endswith(_FILES_WITH_TAGS) \
             and str(one["label"]).rpartition(".")[2][:1].isupper()  # as React writes a component
         calls_listed = any(g["rel"] == "calls" and g["direction"] == IN for g in one["groups"])
         for group in one["groups"]:
-            if group["direction"] != IN or group["rel"] not in FROM_CODE or group["rel"] in WRITES and changes_told:
+            direction = group["direction"]
+            if direction != IN and one["type"] not in _CODE or group["rel"] not in FROM_CODE \
+                    or group["rel"] in WRITES and direction in changes_told:
                 continue
             if group["rel"] == USES_COMPONENT and not in_code:
                 continue  # a design uses the components of a design: the map draws none of those
-            changes_told |= group["rel"] in WRITES
+            if group["rel"] in WRITES:
+                changes_told.add(direction)
             if files is None:
                 files = not_read()
-            places = _open_places(store, group["rel"], one["id"])
-            if group["rel"] == USES_COMPONENT and not calls_listed:  # "nobody calls it" is not said beside its users
+            places = _open_places(store, group["rel"], one["id"], direction)
+            if direction == IN and group["rel"] == USES_COMPONENT and not calls_listed:  # "nobody calls it" is not said beside its users
                 places = sorted({*places, *_open_places(store, "calls", one["id"])})
+            if direction == IN and group["rel"] == "calls" and one["type"] == "route":  # an address is called by what requests it
+                places = sorted({*places, *_open_places(store, "requests", one["id"])})
             total = len(places)
-            if not tags_told and group["rel"] in _USERS and (component or group["rel"] == USES_COMPONENT):
+            if direction == IN and not tags_told and group["rel"] in _USERS and (component or group["rel"] == USES_COMPONENT):
                 tags_told = True
                 waits, tags = _open_tags(store)
                 total, places = total + waits, sorted({*places, *tags})
             if places:
                 group["open"] = {"total": total, "places": places[:_NAMED]}
-            if files:
+            of, untied = _untied_places(store, group["rel"], one, direction)
+            if untied:
+                group["untied"] = {"of": of, "total": len(untied), "places": untied[:_NAMED]}
+            if files and direction == IN:
                 group["not_read"] = {"total": len(files), "languages": counted(files.values()), "places": list(files)[:_NAMED]}
-            for key in ("open", "not_read"):
+            for key in ("open", "untied", "not_read"):
                 if key in group:
                     group[key] = mask_tree(group[key])
 

@@ -31,7 +31,7 @@ from kagkit.domain.qualified_name import around as above, last, without_types
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig, show_path
-from kagkit.domain.writer_rules import attrs_of
+from kagkit.domain.writer_rules import MAX_CANDIDATES, attrs_of
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
@@ -39,7 +39,6 @@ from kagkit.ports.route_map import Readings, RouteMapReader, SourceTree
 
 Pinned = Mapping[str, tuple[Source, str]]  # source name -> (source, the one commit this run reads)
 
-_MAX_CANDIDATES = 20
 _KIND_OF_SIDE = {"call": "requests", "route": "routes"}
 _CALLS = "calls"
 _COMPONENTS = "components"  # the kind of the gap of the open uses of components
@@ -389,7 +388,7 @@ class _Translator:
 
     def _stored(self, candidates: Iterable[str]) -> tuple[str, ...]:
         """Without the routes of failed sources (`source:file:line`): nothing found there is stored."""
-        return tuple(c for c in candidates if c.partition(":")[0] not in self.failed)[:_MAX_CANDIDATES]
+        return tuple(c for c in candidates if c.partition(":")[0] not in self.failed)[:MAX_CANDIDATES]
 
     def _hold(self, leads_to: Mapping[str, set[str]]) -> None:
         """Links into a source that was not read would be lost: their own source stays as it is too."""
@@ -483,7 +482,7 @@ class _Translator:
             first, key = declared[0], CallKey(verb, template)
             start, end = first.lines if first.lines[0] else (first.line, first.line)
             if len(declared) > 1:
-                where = tuple(f"{r.repo}:{r.file}:{r.line}" for r in declared[:_MAX_CANDIDATES])
+                where = tuple(f"{r.repo}:{r.file}:{r.line}" for r in declared[:MAX_CANDIDATES])
                 gaps.append(self._route_gap(repo, first.file, start, "route-ambiguous", line_end=end, key=key, candidates=where))
                 continue
             handler = None

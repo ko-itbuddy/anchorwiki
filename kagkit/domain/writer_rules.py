@@ -18,6 +18,7 @@ from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
 from kagkit.domain.table_access import asks_for, direction
 
 GAP = "gap"
+MAX_CANDIDATES = 20  # as many are stored with a gap
 OPEN, FILLED, CONTRADICTED, VOID = "open", "filled", "contradicted", "void"
 FILLS_NO_GAP = "no gap was filled by it"
 NONE = "none"  # a model read the call: it means none of the candidates that are listed in the row

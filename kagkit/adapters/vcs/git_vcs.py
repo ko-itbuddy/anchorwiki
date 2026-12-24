@@ -16,6 +16,7 @@ from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
 from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.model import Source, SourceUnreachableError, unsafe_relpath
+from kagkit.domain.shell_words import quoted
 from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
 
 
@@ -104,6 +105,25 @@ class GitVersionControl:
             return None
         return git_facts.once(("pinned", repo_root), lambda: ask(str(repo_root)))
 
+    def _holds_the_kb(self, repo_root: Path) -> bool:
+        return self._is_kb_repo is not None and self._is_kb_repo(str(repo_root))
+
+    def _branch(self, repo_root: Path, src: Source, name: str) -> str:
+        """`name` as git is asked for it. A clone made by tag has no local branch: in the repository of the knowledge base
+        itself the source's branch is then the one fetched from origin."""
+        if name != src.main_branch or name == "HEAD" or not self._holds_the_kb(repo_root):
+            return name
+        local, fetched = f"refs/heads/{name}", f"refs/remotes/origin/{name}"
+        if self._run(repo_root, ["rev-parse", f"{local}^{{commit}}"]).returncode == 0:
+            return name
+        return fetched if self._run(repo_root, ["rev-parse", f"{fetched}^{{commit}}"]).returncode == 0 else name
+
+    def _how_to_get(self, repo_root: Path, src: Source, name: str) -> str:
+        """What to run when the repository of the knowledge base has the source's branch in neither place."""
+        if name != src.main_branch or name == "HEAD" or not self._holds_the_kb(repo_root):
+            return ""
+        return f"; run: git -C {quoted(str(repo_root))} fetch origin {quoted(f'+refs/heads/{name}:refs/remotes/origin/{name}')}"
+
     def _ref(self, repo_root: Path, src: Source, ref: str | None = None) -> str:
         """Resolve a ref name; in a snapshot the source branch means the fetched remote commit.
 
@@ -113,14 +133,14 @@ class GitVersionControl:
         pinned = self._pinned(repo_root)
         if pinned and ref in (None, "", "HEAD", src.main_branch):
             return pinned
-        return plain_ref(ref or src.main_branch or "HEAD")
+        return self._branch(repo_root, src, plain_ref(ref or src.main_branch or "HEAD"))
 
     def _at(self, src: Source, sha: str) -> str:
         """A recorded commit is an id (old rows may hold a short one), or the name the source is read at."""
         if re.fullmatch(r"[0-9a-f]{7,64}", sha):
             return sha
         if sha in ("HEAD", src.main_branch):
-            return plain_ref(sha)
+            return self._branch(self._repo_and_prefix(src)[0], src, plain_ref(sha))
         raise RuntimeError(f"{shown(sha)!r} is not a commit id")
 
     def _run(self, cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -236,7 +256,7 @@ class GitVersionControl:
         if pinned:
             return True, pinned  # already fetched when the snapshot was made
         # The KB's own repository is read from its working tree and needs no network.
-        local = self._is_kb_repo is not None and self._is_kb_repo(str(repo_root))
+        local = self._holds_the_kb(repo_root)
         remotes = None if local else self._run(repo_root, ["remote"])
         if remotes and remotes.returncode == 0 and remotes.stdout.strip():
             # Best-effort fetch from origin if configured.
@@ -247,10 +267,11 @@ class GitVersionControl:
             branch = plain_ref(src.main_branch or "HEAD")
         except RuntimeError as exc:
             return False, str(exc)
-        self._commit(repo_root, f"{branch}^{{commit}}")  # `settled_head` asks for it next, and whether the clone is shallow
-        rev = self._run(repo_root, ["rev-parse", f"{branch}^{{commit}}"])
+        ref = self._branch(repo_root, src, branch)
+        self._commit(repo_root, f"{ref}^{{commit}}")  # `settled_head` asks for it next, and whether the clone is shallow
+        rev = self._run(repo_root, ["rev-parse", f"{ref}^{{commit}}"])
         if rev.returncode != 0:
-            return False, f"branch/commit {branch!r} not found in {repo_root}"
+            return False, f"branch/commit {branch!r} not found in {repo_root}{self._how_to_get(repo_root, src, branch)}"
         return True, rev.stdout.strip()
 
     def prefix(self, src: Source) -> str:
@@ -267,7 +288,7 @@ class GitVersionControl:
         ref = self._ref(repo_root, src, branch)
         cp = self._run(repo_root, ["rev-parse", f"{ref}^{{commit}}"])
         if cp.returncode != 0:
-            raise RuntimeError(f"cannot resolve {ref!r}: {cp.stderr.strip()}")
+            raise RuntimeError(f"cannot resolve {ref!r}: {cp.stderr.strip()}{self._how_to_get(repo_root, src, ref)}")
         return cp.stdout.strip()
 
     def settled_head(self, src: Source) -> str | None:
