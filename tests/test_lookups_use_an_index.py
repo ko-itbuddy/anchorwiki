@@ -113,7 +113,8 @@ class Watch:
         if any(f.name == "rebuild" for f in stack):
             return  # writes the database; answers nothing yet
         self.statements += 1
-        in_store = [f.name for f in stack if of_store(f) and f.name.isidentifier() and not f.name.startswith("_")]
+        in_store = [f.name for f in stack if of_store(f) and Path(f.filename).name != "opened.py"  # it hands on the queries of the methods
+                    and f.name.isidentifier() and not f.name.startswith("_")]
         caller = next((f for f in stack if not of_store(f)), None)
         who = f"{Path(caller.filename).name} {caller.name}" if caller else "?"
         try:

@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 
 from kagkit.adapters.projection._frontmatter import (
+    READERS,
     diff_trees,
     is_skill_ignored,
+    model_key,
     normalize_skill_frontmatter,
     parse_frontmatter,
     parse_models_toml_text,
@@ -22,12 +24,9 @@ def agent_head(rel: str, meta: dict[str, str], models: dict[str, str]) -> str:
         tools = "Read, Grep, Glob" if meta.get("may_search") == "true" else "Read"
     else:
         tools = "Read, Grep, Glob, Bash" if meta.get("may_write", "false") in ("false", "gateway") else "Read, Grep, Glob, Bash, Edit, Write"
-    if name in ("kb-reader", "kb-part-reader", "kb-finder"):
-        model = models["reader_model"]
-    else:
-        model = models["strong_model" if meta.get("model_tier", "fast") == "strong" else "fast_model"]
+    model = models[model_key(name, meta)]
     model_line = "" if model == "main" else f"model: {model}\n"
-    omit_line = "omitClaudeMd: true\n" if model_line and name in ("kb-reader", "kb-part-reader", "kb-finder", "kb-reviewer") else ""
+    omit_line = "omitClaudeMd: true\n" if model_line and name in (*READERS, "kb-reviewer") else ""
     return f"---\nname: {name}\ndescription: {meta.get('description', '')}\ntools: {tools}\n{model_line}{omit_line}---\n\n"
 
 

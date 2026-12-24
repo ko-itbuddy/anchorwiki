@@ -43,7 +43,7 @@ flowchart TB
   subgraph PORTS["Ports — Protocols (kagkit/ports/protocols.py)"]
     P1["KnowledgeStore / DumpCodec / SourceCache / BinaryAssetCachePort"]
     P2["EvidenceAdapter / RevisionedDocPort / ConnectorPort"]
-    P3["ReaderPort / WorkspaceCollabPort / Projection / VersionControl / WorkspaceFS"]
+    P3["ReaderPort / Projection / VersionControl / WorkspaceFS"]
   end
 
   subgraph ADAPTERS["Adapters — Swappable Parts (kagkit/adapters/)"]
@@ -76,7 +76,7 @@ flowchart TB
 | `Grouper` (`kagkit/ports/grouper.py`) | `NoGrouper` (묶지 않음) | 새 어댑터를 `make_grouper()`에 등록하고 `kb.toml`에 `grouper = "<이름>"` ([방법](grouper.md)) |
 | `ConnectorPort` | `FigmaConnector`, `ConfluenceConnector`, `JiraConnector` | 새 커넥터 구현 후 `scripts/_wiring.py`의 `make_connector()`에 추가 |
 | `ReaderPort` | `HaikuCliReaderAdapter` (`haiku`) | `KAG_READER_BACKEND=ollama` 환경 변수, `kag.yaml` `models.reader_backend`, 또는 `agent-src/models.toml` `[reader] backend` 변경 (`ollama`·`haiku`·`codex`·`agy`·`gemini`·`rule`) |
-| `WorkspaceCollabPort` | 자동 감지 (`herdr-core` → `herdr-cli` → `orca`) | `scripts/collab.py --runtime herdr-core\|herdr-cli\|orca` 지정 |
+| 협업 어댑터 (`kagkit/adapters/collab/`) | 자동 감지 (`herdr-core` → `herdr-cli` → `orca`) | `scripts/collab.py --runtime herdr-core\|herdr-cli\|orca` 지정 |
 | `Projection` | `ClaudeProjection`, `CodexProjection`, `AgyProjection`, `GeminiProjection`, `PluginProjection` | `scripts/_wiring.py`의 `make_projections()`에 새 투영 어댑터 추가 |
 
 ### 코드 추출과 노드 id
@@ -183,7 +183,7 @@ uv run scripts/collab.py send <target> "상태 요약 보고해줘" --wait
 
 - `herdr-core`: 앱 창이 열려 있으면 `--focus false`로 탭/스페이스를 열고, 창이 닫혀 있으면(`rc 2`) `hc run --bg` 헤드리스 코어로 폴백합니다.
 - `herdr` CLI: `ORCA_*` 환경 변수를 정리한 뒤 `--no-focus`로 워크스페이스를 생성합니다.
-- `orca`: 동일한 `WorkspaceCollabPort` 인터페이스로 워크스페이스 생성·전송·상태 조회를 수행합니다.
+- `orca`: 같은 메서드로 워크스페이스 생성·전송·상태 조회를 수행합니다.
 
 ---
 

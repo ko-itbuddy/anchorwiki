@@ -357,22 +357,6 @@ class Chunk:
 
 
 @dataclass(frozen=True)
-class ChunkNode:
-    chunk_id: str
-    node_id: str
-    origin: str = "extract"
-    confidence: str = "heuristic"
-
-    def to_row(self) -> dict[str, Any]:
-        return {
-            "chunk_id": self.chunk_id,
-            "node_id": self.node_id,
-            "origin": self.origin,
-            "confidence": self.confidence,
-        }
-
-
-@dataclass(frozen=True)
 class Concept:
     key: str
     phrase: str
@@ -382,58 +366,6 @@ class Concept:
         return {
             "key": self.key,
             "phrase": self.phrase,
-            "confidence": self.confidence,
-        }
-
-
-@dataclass(frozen=True)
-class ConceptRel:
-    src: str
-    rel: str
-    dst: str
-    evidence: str = ""
-    confidence: str = "heuristic"
-
-    def to_row(self) -> dict[str, Any]:
-        return {
-            "src": self.src,
-            "rel": self.rel,
-            "dst": self.dst,
-            "evidence": self.evidence,
-            "confidence": self.confidence,
-        }
-
-
-@dataclass(frozen=True)
-class Term:
-    term: str
-    concept: str
-    origin: str = "owner"
-    evidence: str = ""
-    confidence: str = "heuristic"
-
-    def to_row(self) -> dict[str, Any]:
-        return {
-            "term": self.term,
-            "concept": self.concept,
-            "origin": self.origin,
-            "evidence": self.evidence,
-            "confidence": self.confidence,
-        }
-
-
-@dataclass(frozen=True)
-class NodeConcept:
-    node_id: str
-    concept: str
-    evidence: str = ""
-    confidence: str = "heuristic"
-
-    def to_row(self) -> dict[str, Any]:
-        return {
-            "node_id": self.node_id,
-            "concept": self.concept,
-            "evidence": self.evidence,
             "confidence": self.confidence,
         }
 
@@ -457,22 +389,6 @@ class Review:
             "reason": self.reason,
             "reviewer_checklist_version": self.reviewer_checklist_version,
             "reviewed_at": self.reviewed_at,
-        }
-
-
-@dataclass(frozen=True)
-class SchemaMigration:
-    version: str
-    pack: str
-    applied_at: str
-    sha256: str
-
-    def to_row(self) -> dict[str, Any]:
-        return {
-            "version": self.version,
-            "pack": self.pack,
-            "applied_at": self.applied_at,
-            "sha256": self.sha256,
         }
 
 

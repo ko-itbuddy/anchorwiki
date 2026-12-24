@@ -274,7 +274,10 @@ class MySqlDdlReader:
         return FileDdl(tuple(statements), sum(words[at - 1] != "SHOW" for at in phrases(words, "CREATE TABLE")))
 
 
-class _StatementReader:
+class StatementBase:
+    """One statement as it is read: its place, what could not be read of it, and what is made of it."""
+
+    extra: dict[str, object] = {}  # what a dialect adds to every statement it makes
     def __init__(self, source: str, file: str, starts: list[int], raw: RawStatement) -> None:
         self.source, self.file, self.starts, self.raw = source, file, starts, raw
         self.tokens = raw.tokens
@@ -290,11 +293,11 @@ class _StatementReader:
             self.file, bisect_right(self.starts, first.start), bisect_right(self.starts, last.end - 1), self.source
         )
 
-    def _made(self, action: str, **more: object) -> Statement:
-        values: dict[str, object] = {"table": self.table, "gaps": tuple(self.gaps), "kind": self.kind}
+    def made(self, action: str, **more: object) -> Statement:
+        values: dict[str, object] = {"table": self.table, "gaps": tuple(self.gaps), "kind": self.kind, **self.extra}
         return Statement(action, self.place, **{**values, **more})  # type: ignore[arg-type]
 
-    def _gap(self, tokens: Tokens, unread: _Unread, name: str = "") -> None:
+    def gap(self, tokens: Tokens, unread: _Unread, name: str = "") -> None:
         detail = ": ".join(p for p in (self.table.name if self.table else "", unread.detail or name) if p)
         self.gaps.append(Gap(unread.reason, self._place(tokens or self.tokens), self.kind, detail))
 
@@ -304,9 +307,14 @@ class _StatementReader:
                 raise _Unread("unterminated")
             return self._dispatch()
         except _Unread as unread:
-            self._gap(self.tokens, unread)
-            return [self._made("create" if self.kind == "CREATE TABLE" and self.table else "unread")]
+            self.gap(self.tokens, unread)
+            return [self.made("create" if self.kind == "CREATE TABLE" and self.table else "unread")]
 
+    def _dispatch(self) -> list[Statement]:
+        raise NotImplementedError
+
+
+class _StatementReader(StatementBase):
     def _after_exists(self, index: int) -> tuple[int, bool]:
         for words in (("IF", "NOT", "EXISTS"), ("IF", "EXISTS")):
             if self.words[index : index + len(words)] == words:
@@ -317,10 +325,10 @@ class _StatementReader:
         w = self.words
         if w[0] == "USE":
             self.kind = "USE"
-            return [self._made("use", name=_only(self.tokens, 1))]
+            return [self.made("use", name=_only(self.tokens, 1))]
         if w[:1] in (("CREATE",), ("DROP",)) and w[1:2] in (("DATABASE",), ("SCHEMA",)):
             index, exists = self._after_exists(2)
-            return [self._made(f"{w[0].lower()}-schema", name=_name(self.tokens, index), if_exists=exists)]
+            return [self.made(f"{w[0].lower()}-schema", name=_name(self.tokens, index), if_exists=exists)]
         if w[:2] == ("CREATE", "TABLE"):
             return self._create()
         if w[:2] in (("DROP", "TABLE"), ("DROP", "TABLES")):
@@ -336,7 +344,7 @@ class _StatementReader:
             if w[3:4] != ("ON",):
                 raise _Unread("unsupported-syntax")
             self.table, _ = _table_name(self.tokens, 4)
-            return [self._made("alter", changes=(DropKey(_name(self.tokens, 2)),))]
+            return [self.made("alter", changes=(DropKey(_name(self.tokens, 2)),))]
         if w[0] == "CREATE" and "INDEX" in w[1:3]:
             return self._create_index()
         return self._not_structure()
@@ -345,9 +353,9 @@ class _StatementReader:
         w = self.words
         if w[0] in _DATA:
             self.kind = w[0]
-            return [self._made("skipped")]
+            return [self.made("skipped")]
         if w[:2] in (("CREATE", "TEMPORARY"), ("DROP", "TEMPORARY")):
-            return [self._made("skipped")]
+            return [self.made("skipped")]
         if w[0] == "SOURCE":  # client command that runs another file
             raise _Unread("includes-file")
         if w[0] in ("CREATE", "ALTER", "DROP"):
@@ -362,9 +370,9 @@ class _StatementReader:
             raise _Unread("unsupported-statement")
         said = list(inside(self.tokens[1:], pieces))
         if phrases([t.upper for t in said], *DDL_PHRASES):
-            self._gap(self.tokens, _Unread("dynamic-ddl"))
-            return [self._made("unread", mentions=frozenset(t.value for t in said if t.kind in ("word", "name")))]
-        return [self._made("skipped")]
+            self.gap(self.tokens, _Unread("dynamic-ddl"))
+            return [self.made("unread", mentions=frozenset(t.value for t in said if t.kind in ("word", "name")))]
+        return [self.made("skipped")]
 
     def _each(self, index: int, action: str, **more: object) -> list[Statement]:
         found = []
@@ -377,7 +385,7 @@ class _StatementReader:
                 more["target"] = target
             if any(x not in ("RESTRICT", "CASCADE") for x in _words(item[after:])):
                 raise _Unread("unsupported-syntax")
-            found.append(self._made(action, **more))
+            found.append(self.made(action, **more))
         return found
 
     # CREATE
@@ -389,7 +397,7 @@ class _StatementReader:
         words = _words(rest)
         if words[:1] == ("LIKE",) or words[:2] == ("(", "LIKE"):
             target, _ = _table_name(rest, 1 if words[0] == "LIKE" else 2)
-            return [self._made("like", target=target, if_exists=exists)]
+            return [self.made("like", target=target, if_exists=exists)]
         end = closing(rest, 0) if words[:1] == ("(",) else None
         changes: list[Action] = []
         tail = rest
@@ -403,9 +411,9 @@ class _StatementReader:
         changes.append(SetOptions(_options(tail)))
         if {"SELECT", "AS", "WITH", "VALUES"} & set(_words(tail)) or not changes[:-1]:
             if not self.gaps:
-                self._gap(self.tokens, _Unread("columns-from-query"))
+                self.gap(self.tokens, _Unread("columns-from-query"))
         changes.sort(key=lambda c: _RANK.get(type(c), 2))
-        return [self._made("create", changes=tuple(changes), if_exists=exists)]
+        return [self.made("create", changes=tuple(changes), if_exists=exists)]
 
     def _definition(self, item: Tokens, after_allowed: bool = False) -> list[Action]:
         """One column or key; what cannot be read is recorded as a gap and left out."""
@@ -416,7 +424,7 @@ class _StatementReader:
             column, extra = self._column(item)
             return [AddColumn(column, after), *extra]
         except _Unread as unread:
-            self._gap(item, unread, item[0].value if item and item[0].kind == "name" else "")
+            self.gap(item, unread, item[0].value if item and item[0].kind == "name" else "")
             return []
 
     def _column(self, item: Tokens) -> tuple[Column, list[Action]]:
@@ -459,7 +467,7 @@ class _StatementReader:
                 extra.append(AddKey(Key("unique", "", (name,), place)))
             elif isinstance(kind, exp.Reference):
                 # Ignored by the server before 9.0 and enforced since: the version decides.
-                self._gap(item, _Unread("inline-reference", name))
+                self.gap(item, _Unread("inline-reference", name))
             elif not isinstance(kind, _IGNORED_CONSTRAINTS):
                 raise _Unread("unsupported-syntax", name)
         return Column(name, type_text, place, **facts), extra  # type: ignore[arg-type]
@@ -521,7 +529,7 @@ class _StatementReader:
             raise _Unread("unsupported-syntax")
         on = self.words.index("ON", index + 2)
         self.table, after = _table_name(self.tokens, on + 1)
-        return [self._made("alter", changes=tuple(self._key(self.tokens[1 : index + 1] + name + self.tokens[after:])))]
+        return [self.made("alter", changes=tuple(self._key(self.tokens[1 : index + 1] + name + self.tokens[after:])))]
 
     # ALTER
 
@@ -532,9 +540,9 @@ class _StatementReader:
             try:
                 changes += self._action(item)
             except _Unread as unread:
-                self._gap(item, unread)
+                self.gap(item, unread)
         changes.sort(key=lambda c: _RANK.get(type(c), 2))
-        return [self._made("alter", changes=tuple(changes))]
+        return [self.made("alter", changes=tuple(changes))]
 
     def _action(self, item: Tokens) -> list[Action]:
         w = _words(item)

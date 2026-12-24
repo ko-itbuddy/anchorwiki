@@ -70,6 +70,7 @@ def group(keyed: Iterable[tuple[Key, dict[str, Any]]], source_rows: dict[str, di
 def _part_states(
     adapter: EvidenceAdapter | None, src: Source, parts: dict[str, list[dict[str, Any]]], since: str | None
 ) -> dict[str, str]:
+    """A value per part, from an adapter whose `is_current` reads one part (a file); a part it cannot vouch for is left out."""
     tell = getattr(adapter, "part_states", None)
     return tell(src, parts, since) if tell and parts else {}
 

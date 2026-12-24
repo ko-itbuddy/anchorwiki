@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-import base64
 import os
 import urllib.parse
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Iterator
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
-from kagkit.adapters.connectors._cloud import CloudDoor, is_cloud
-from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused, safe_get_bytes, safe_get_json, same_origin
+from kagkit.adapters.connectors._atlassian import AtlassianConnector
+from kagkit.adapters.connectors._cloud import is_cloud
+from kagkit.adapters.connectors._http import ServiceRefused, same_origin
 from kagkit.adapters.connectors._unit import refuse, stored_images, written
 from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url
 from kagkit.domain.design_unit import (
@@ -23,19 +23,6 @@ from kagkit.domain.design_unit import (
 from kagkit.domain.model import Source
 from kagkit.domain.source_date import moment_of
 from kagkit.domain.unit_links import UnitLink, page_at
-from kagkit.ports.protocols import BinaryAssetCachePort
-
-
-JsonGetter = Callable[[str, dict[str, str]], dict[str, Any]]
-BytesGetter = Callable[[str, dict[str, str]], bytes]
-
-
-def _default_get_json(url: str, headers: dict[str, str]) -> dict[str, Any]:
-    return safe_get_json(url, headers, allowed_origin_url=url)
-
-
-def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
-    return safe_get_bytes(url, headers, allowed_origin_url=None)
 
 
 def _parent(page: dict[str, Any]) -> UnitLink | None:
@@ -55,57 +42,14 @@ def _space_of(page: dict[str, Any], origin_url: str) -> str:
         if before in ("spaces", "display") and key), "")
 
 
-class ConfluenceConnector:
+class ConfluenceConnector(AtlassianConnector):
     kind = "confluence"
+    holds = "Confluence pages"
     reader = "3"  # raise it when the same answer is stored as another text
 
-    def __init__(
-        self,
-        *,
-        base_url: str | None = None,
-        token: str | None = None,
-        email: str | None = None,
-        http_get_json: JsonGetter | None = None,
-        http_get_bytes: BytesGetter | None = None,
-        image_cache: BinaryAssetCachePort | None = None,
-    ) -> None:
-        self._base_url = base_url
-        self._token = token
-        self._email = email
-        self._get_json = http_get_json or _default_get_json
-        self._get_bytes = http_get_bytes or _default_get_bytes
-        self._door = CloudDoor("confluence", self._get_json, self._get_bytes)
-        self._cache = image_cache
-        self.left_out: tuple[str, ...] = ()
-        self.answer: dict[str, Any] = {}
-
     def _resolve_base_url(self) -> str:
-        raw = self._base_url if self._base_url is not None else os.environ.get("CONFLUENCE_BASE_URL", "")
-        if not raw and self._get_json is _default_get_json:
-            raise NotSetUp(
-                "CONFLUENCE_BASE_URL environment variable is not set; export CONFLUENCE_BASE_URL "
-                "and CONFLUENCE_TOKEN in a terminal window of your own before syncing Confluence pages."
-            )
-        base = raw.rstrip("/")
+        base = super()._resolve_base_url()
         return f"{base}/wiki" if is_cloud(base) and not urllib.parse.urlsplit(base).path else base
-
-    def keep_images_in(self, folder: Path) -> None:
-        self._cache = DesignImageCache(folder)
-
-    def _headers(self) -> dict[str, str]:
-        tok = self._token if self._token is not None else os.environ.get("CONFLUENCE_TOKEN", "")
-        email = self._email if self._email is not None else os.environ.get("CONFLUENCE_EMAIL", "")
-        if not tok and self._get_json is _default_get_json:
-            raise NotSetUp(
-                "CONFLUENCE_TOKEN environment variable is not set; export CONFLUENCE_TOKEN "
-                "(and CONFLUENCE_EMAIL for Cloud Basic auth) in a terminal window of your own."
-            )
-        if not tok:
-            return {}
-        if email:
-            b64 = base64.b64encode(f"{email}:{tok}".encode("utf-8")).decode("ascii")
-            return {"Authorization": f"Basic {b64}"}
-        return {"Authorization": f"Bearer {tok}"}
 
     def parse_target(self, target: str) -> dict[str, Any]:
         info = parse_confluence_url(target)

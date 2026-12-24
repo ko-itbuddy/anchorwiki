@@ -367,6 +367,17 @@ class _Source:
         return False, None
 
 
+def parse_modules(repo: str, files: dict[str, str], source: _Source, result: ReadResult) -> None:
+    """Every file as a module of `source`; one that cannot be parsed is told as unread."""
+    for name, content in one_by_one(sorted(files.items())):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)
+                source.modules[name] = _Module(ast.parse(content))
+        except (SyntaxError, ValueError, RecursionError):
+            result.unread.append(Unread(repo, name, "parse_error: syntax error"))
+
+
 class PythonClientReader:
     name = "python-clients"
     version = "1"
@@ -392,13 +403,7 @@ class PythonClientReader:
     def _read(repo: str, files: dict[str, str], server: LanguageServer | None) -> ReadResult:
         result = ReadResult()
         source = _Source(server)
-        for name, content in one_by_one(sorted(files.items())):
-            try:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", SyntaxWarning)
-                    source.modules[name] = _Module(ast.parse(content))
-            except (SyntaxError, ValueError, RecursionError):
-                result.unread.append(Unread(repo, name, "parse_error: syntax error"))
+        parse_modules(repo, files, source, result)
         for name, module in source.modules.items():
             if not any(isinstance(b, _Import) and b.module.split(".")[0] in _LIBRARIES
                        for s in {id(x): x for x in module.scope_of.values()}.values() for v in s.names.values() for b in v):

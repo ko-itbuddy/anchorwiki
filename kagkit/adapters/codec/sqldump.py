@@ -526,8 +526,8 @@ class SqlDumpCodec:
             refuse_gone(base, self.tables)
             return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"], deletions=Deletions([]))
         with self._reading(dump_dir):
-            refuse_gone(base, self.tables)
             files = _files(base)
+            refuse_gone(base, self.tables, files)
         if known is not None and _tells_all(base, files) and (held := known(_fingerprint(files, self.tables))) is not None:
             side = {table: data if table == "note" else b"" for table, data in files.items()}
             told = noticed(_parse_files(side, self.tables, strict=True, uids={})[0].get("note", ()))
@@ -559,8 +559,8 @@ class SqlDumpCodec:
         if not base.is_dir():
             return self.load(dump_dir)
         with self._reading(dump_dir):
-            refuse_gone(base, self.tables)
             files = _files(base)
+            refuse_gone(base, self.tables, files)
             if files.get(deleted.TABLE):
                 return self.load(dump_dir)
         # A table this program does not know must not go unnoticed; its content is not needed.
@@ -715,5 +715,6 @@ class SqlDumpCodec:
             refuse_gone(base, self.tables)
             return _fingerprint({}, self.tables)
         with self._reading(dump_dir):
-            refuse_gone(base, self.tables)
-            return _fingerprint(_files(base), self.tables)
+            files = _files(base)
+            refuse_gone(base, self.tables, files)
+            return _fingerprint(files, self.tables)

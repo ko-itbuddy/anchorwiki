@@ -71,8 +71,3 @@ def find_in_key(rows: Rows, row_key: str) -> Found:
     ids = tuple(k for k, other in made if not other)
     also = tuple(k for k, other in made if other)
     return Found(ids, former, also) if ids else Found(also)
-
-
-def find_key(rows: Rows, row_key: str) -> list[str]:
-    """The row keys that a key with old names in it can mean; the same key when nothing in it is an old name."""
-    return list(find_in_key(rows, row_key).ids)

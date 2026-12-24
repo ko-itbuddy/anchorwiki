@@ -8,16 +8,14 @@ of a field in a settings class counts as its value; the path then says that it i
 from __future__ import annotations
 
 import ast
-import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 from kagkit.adapters.route_map.backend import with_server
-from kagkit.adapters.route_map.python_clients import _Import, _Module, _Scope, _Source, code_lines
+from kagkit.adapters.route_map.python_clients import _Import, _Scope, _Source, code_lines, parse_modules
 from kagkit.adapters.route_map.spring_settings import is_private
 from kagkit.adapters.route_map.ts_values import literal_text
-from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.route_map import DEFAULT_ENVIRONMENT, PARAM, Gap, Lines, MapConfig, Path, Route, Unread, split_path
+from kagkit.domain.route_map import DEFAULT_ENVIRONMENT, PARAM, Gap, Lines, MapConfig, Path, Route, split_path
 from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
@@ -101,13 +99,7 @@ class FastApiRouteReader:
     @staticmethod
     def _read(repo: str, files: dict[str, str], config: MapConfig, server: LanguageServer | None) -> ReadResult:
         result, source = ReadResult(), _Source(server)
-        for name, content in one_by_one(sorted(files.items())):
-            try:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", SyntaxWarning)
-                    source.modules[name] = _Module(ast.parse(content))
-            except (SyntaxError, ValueError, RecursionError):
-                result.unread.append(Unread(repo, name, "parse_error: syntax error"))
+        parse_modules(repo, files, source, result)
         _Reading(repo, source, config, server, result).run()
         return result
 

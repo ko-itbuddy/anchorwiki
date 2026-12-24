@@ -4,31 +4,15 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 from typing import Any, Callable
 
+from kagkit.adapters.collab.command import Runner, run_command
 from kagkit.adapters.on_path import on_path
-
-Runner = Callable[[list[str], dict[str, str]], tuple[int, str, str]]
 
 
 def _default_runner(argv: list[str], env: dict[str, str]) -> tuple[int, str, str]:
-    exe = on_path(argv[0])
-    if exe is None:
-        return 127, "", f"{argv[0]} is not on PATH"
     is_wait = len(argv) >= 2 and argv[1] == "wait"
-    try:
-        cp = subprocess.run(
-            [exe, *argv[1:]],
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=None if is_wait else 30,
-        )
-        return cp.returncode, cp.stdout, cp.stderr
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return 127, "", str(exc)
+    return run_command(argv, env, None if is_wait else 30)
 
 
 class HerdrCoreCollabAdapter:

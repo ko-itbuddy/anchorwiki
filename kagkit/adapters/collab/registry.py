@@ -1,4 +1,4 @@
-"""Factory and auto-detection registry for WorkspaceCollabPort adapters."""
+"""Factory and auto-detection registry for the collaboration adapters."""
 
 from __future__ import annotations
 
