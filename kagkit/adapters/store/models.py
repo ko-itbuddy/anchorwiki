@@ -23,7 +23,7 @@ _NULLABLE = {
 }
 _COUNTED = ("seq", "round")
 _VOCABULARY = {"type": "node_type", "kind": "evidence_kind", "rel": "rel", "origin": "origin", "confidence": "confidence", "verdict": "verdict"}
-_KEY_IS_A_TEXT = ("source", "node", "chunk", "concept", "term", "schema_migration")  # it stands in row keys: no `|`, no line end
+_KEY_IS_A_TEXT = ("source", "node", "chunk", "concept", "term", "schema_migration", "former_name")  # it stands in row keys: no `|`, no line end
 # Indexes over plain columns; the two of `chunk` are below. A foreign key needs an index at its own end too: without one, deleting a
 # row reads the whole table that refers to it. The natural keys serve the first column of each; these serve the others.
 _INDEXES: dict[str, tuple[tuple[str, ...], ...]] = {

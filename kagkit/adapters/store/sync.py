@@ -23,11 +23,10 @@ from kagkit.domain.names import keys_of_row
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.passages import document_of
 from kagkit.domain.record_date import RowTimes
-from kagkit.domain.row_hash import node_verdicts, row_key_for_row
+from kagkit.domain.row_hash import key_as_said, node_verdicts
 from kagkit.domain.row_time import TIMED_TABLES
 from kagkit.domain.row_uids import key_of
 from kagkit.domain.stored_tables import REFERENCES
-from kagkit.domain.validator import faults_without_sqlite
 
 Row = dict[str, Any]
 STORED = {t: f"{t}_row" if t in REFERENCES else t for t in TABLE_ORDER}
@@ -62,7 +61,7 @@ def compare(conn: sqlite3.Connection, rows: Rows, uids: Mapping[Any, int], dates
         change.takes_out = change.takes_out or bool(change.gone[table]) or not had.keys().isdisjoint(change.rows[table])
     if dates is not None:
         said = {r[0]: [r[1], r[2], bool(r[3])] for r in conn.execute("SELECT uid, created_at, updated_at, elsewhere FROM row_time")}
-        now = {uids[key_of(t, row)]: dates.rows.get(row_key_for_row(t, row)) for t in TIMED_TABLES for row in rows.table(t)}
+        now = {uids[key_of(t, row)]: dates.rows.get(key_as_said(t, row)) for t in TIMED_TABLES for row in rows.table(t)}
         change.dates = {uid: line and list(line) for uid, line in now.items() if said.get(uid) != (line and list(line))}
     return change
 
@@ -179,11 +178,6 @@ def _held(conn: sqlite3.Connection, table: str, uid: int) -> tuple[Any, ...]:
 def apply(db: Writing, pack: Pack, change: Change) -> None:
     """The caller has opened the transaction and ends it, whatever comes of this."""
     conn = db.connection()
-    new = Rows.empty()
-    for table, coming in change.rows.items():
-        new.set_table(table, list(coming.values()))
-    if faults := faults_without_sqlite(new):
-        raise sqlite3.IntegrityError(faults[0][2])
     conn.execute("PRAGMA defer_foreign_keys = ON")
     add(db, built.SYNCING, [(1,)])
     _pointing_at(conn, change)

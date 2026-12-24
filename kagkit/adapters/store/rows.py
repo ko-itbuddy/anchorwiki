@@ -19,12 +19,18 @@ BATCH = 1000
 Line = Sequence[Any]  # one value for each column of a table, in its order
 
 
+def know_small_letters(conn: sqlite3.Connection) -> None:
+    """`lower` in the rules of the tables means the small letters of every script; SQLite itself knows those of A to Z only."""
+    conn.create_function("lower", 1, lambda value: value.lower() if isinstance(value, str) else value, deterministic=True)
+
+
 class Writing(pw.SqliteDatabase):
     """The writing side of a connection that is open. What SQLite refuses keeps the error that SQLite gave, with its number and name,
     and no statement passes the logger of Peewee, which would show values of rows."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._given = conn
+        know_small_letters(conn)
         super().__init__(":memory:", autoconnect=False)
         self.connect()
 

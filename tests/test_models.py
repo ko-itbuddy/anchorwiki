@@ -55,7 +55,7 @@ WRONG: tuple[tuple[str, dict[str, Any], str], ...] = (
     ("node_concept_row", {"confidence": "tool-checked"}, "tool_checked_by_tool"),
     ("review_row", {"round": 0}, "count_from_one"), ("review_row", {"row_sha256": "0" * 63}, "review_hash"),
     ("review_row", {"row_sha256": "Z" * 64}, "review_hash"), ("review_row", {"row_sha256": "0" * 64 + "\0"}, "review_hash"),
-    ("schema_migration", {"version": "a|b"}, "key_form"),
+    ("schema_migration", {"version": "a|b"}, "key_form"), ("former_name_row", {"name": "a|b"}, "key_form"),
     ("row_time", {"elsewhere": 2}, "elsewhere IN (0, 1)"),
 )
 

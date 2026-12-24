@@ -9,7 +9,7 @@ from functools import lru_cache
 from typing import Any
 
 from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, Rows
-from kagkit.domain.row_hash import content_key, row_key_for_row
+from kagkit.domain.row_hash import content_key, key_as_said, row_key_for_row
 from kagkit.domain.signs import is_hex, is_number
 from kagkit.domain.source_date import EXACT, UNKNOWN
 
@@ -133,7 +133,7 @@ def times_of(rows: Rows, times: Lines, keys: Collection[str] | None = None) -> d
     return {
         key: settle(key, times[key], said_by(table, row, evidence.get(key, ())))
         for table in TIMED_TABLES for row in rows.table(table)
-        if (key := row_key_for_row(table, row)) in times and (keys is None or key in keys)
+        if (key := key_as_said(table, row)) in times and (keys is None or key in keys)
     }
 
 

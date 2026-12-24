@@ -366,6 +366,35 @@ class LivingDatabaseTest(unittest.TestCase):
         with mock.patch.object(sqlite3, "sqlite_version", "3.0.0"):
             self.assertEqual(bring_up(), "whole")
 
+    def test_tables_with_other_rules_are_made_anew(self) -> None:
+        def rules(database: LivingDatabase) -> str:
+            with database.reading() as conn:
+                return str(conn.execute("SELECT sql FROM sqlite_schema WHERE name = 'former_name_row'").fetchone()[0])
+
+        with mock.patch.object(living, "_program", return_value="with a rule less"):
+            before = LivingDatabase(self.home / "cache", PACK)
+            before.bring_up(self.codec.fingerprint(str(self.files)), lambda: loaded(self.files))
+        with closing(sqlite3.connect(before.path)) as conn:
+            conn.execute("DROP VIEW former_name")
+            conn.execute("DROP TABLE former_name_row")
+            conn.execute("CREATE TABLE former_name_row (uid INTEGER PRIMARY KEY, name TEXT NOT NULL, node INTEGER NOT NULL) STRICT")
+            conn.commit()
+        self.assertNotIn("key_form", rules(before))
+        after = LivingDatabase(self.home / "cache", PACK)
+        self.assertEqual(after.bring_up(self.codec.fingerprint(str(self.files)), lambda: loaded(self.files)), "whole")
+        self.assertIn("key_form", rules(after))
+
+    def test_names_that_cannot_stand_are_told_with_every_other_fault(self) -> None:
+        """Also when the database is brought up by the changed rows alone, with the times of all rows."""
+        self.bring_up()
+        state = self.codec.load(str(self.files))
+        rows = state.rows
+        rows.set_table("node", [*rows.table("node"), node("fn.a|b"), {**node("fn.c"), "origin": "guess"}])
+        with self.assertRaises(RowsRefused) as caught:
+            self.database.bring_up("other", lambda: (rows, "other", state.uids, all_times(rows, state.times)))
+        self.assertEqual([said.partition(":")[0] for said in caught.exception.every], ["Row fn.a|b", "Row fn.c"])
+        self.assertEqual(self.bring_up(), "same")
+
     def test_every_file_that_makes_the_tables_is_looked_at(self) -> None:
         seen, waiting = set(), ["kagkit/adapters/store/sqlite_store.py", "kagkit/adapters/store/sync.py"]
         while waiting:

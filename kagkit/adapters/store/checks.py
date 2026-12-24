@@ -18,6 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, 
 from pydantic_core import ErrorDetails, PydanticCustomError
 
 from kagkit.adapters.store.models import Rule, may_be_empty, named_model
+from kagkit.adapters.store.rows import know_small_letters
 from kagkit.domain.faults import say, unknown_word
 from kagkit.domain.model import CONFIDENCE_VALUES, JSON_COLUMNS, ORIGIN_VALUES, TABLE_SPECS, VERDICT_VALUES, canonical_json, unsafe_relpath
 from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack
@@ -101,7 +102,7 @@ class RowChecks:
     def __init__(self, pack: Pack) -> None:
         self.pack = pack
         self._conn = sqlite3.connect(":memory:")
-        self._conn.create_function("lower", 1, str.lower, deterministic=True)  # SQLite itself knows the small letters of A to Z only
+        know_small_letters(self._conn)
         self._words: dict[str, tuple[str, ...]] = {
             "type": tuple(pack.node_types), "kind": tuple(pack.evidence_kinds), "rel": tuple(pack.rels), "origin": ORIGIN_VALUES,
             "confidence": CONFIDENCE_VALUES, "verdict": VERDICT_VALUES}

@@ -1,22 +1,18 @@
 """The rules for rows that a pack and the rows themselves tell. The store holds most of them too, as constraints of its tables.
 
-Here stands what a store cannot know (`faults_without_sqlite`), the words for the fields of a type (`validate_attrs`) and which types may
-stand together (`supported_types`, `joined_types`)."""
+Here stand the words for the fields of a type (`validate_attrs`) and which types may stand together (`supported_types`, `joined_types`)."""
 
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from kagkit.domain.faults import say
 from kagkit.domain.model import (
-    INT_COLUMNS,
     REVIEWABLE_TABLES,
-    TABLE_SPECS,
     Rows,
 )
 from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack
-from kagkit.domain.row_hash import KEY_SEP, row_key_for_row
+from kagkit.domain.row_hash import row_key_for_row
 
 
 def _check_field_value(value: Any, fspec: FieldSpec) -> str | None:
@@ -68,20 +64,6 @@ def validate_attrs(node_type: NodeTypeSpec, attrs_json: str) -> list[str]:
         if err:
             errors.append(f"field {fname!r} on {node_type.key!r}: {err}")
     return errors
-
-
-def faults_without_sqlite(rows: Rows) -> list[tuple[str, dict[str, Any], str]]:
-    """Table, row and sentence of what has to be known before SQLite is asked: a name with '|' makes no row key, and SQLite knows the
-    small letters of A to Z only."""
-    found = []
-    for table, (_, key) in TABLE_SPECS.items():
-        names = [c for c in key if c not in ("row_key", *INT_COLUMNS)]  # a row key is taken apart, never made of other names
-        found += [(table, row, say("key_form", table, row)) for row in rows.table(table)
-                  if any(c in str(row[n]) for n in names for c in (KEY_SEP, "\n", "\r"))]
-    return found + [
-        ("term", t, say("word_small", "term", t, small=t["term"].lower()))
-        for t in rows.table("term") if not t["term"].isascii() and t["term"] != t["term"].lower() and not any(t is row for _, row, _ in found)
-    ]
 
 
 def check_referential_integrity(rows: Rows) -> list[str]:
