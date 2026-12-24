@@ -134,7 +134,7 @@ def restore_rows(
     try:
         named = _known(keys)
         done = codec.settled(state).restore(
-            state.rows, named, as_text(clock.now()), pack, lambda rows, applied: upgraded_rows(rows, pack, applied))
+            state.rows, named, as_text(clock.now()), pack, lambda rows, applied: upgraded_rows(rows, pack, applied, state.rows.table("schema_migration")))
         refused = codec.screen(done.rows, state.rows)[1]  # the guard may have learned of a KB since
         if not refused and apply:
             refused = codec.write(dump_dir, done.rows, deletions=done.deletions, restored=done.times)

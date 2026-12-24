@@ -179,7 +179,7 @@ def extract_code_rows(
             ends = working.get("node", (edge["src"],)), working.get("node", (edge["dst"],))
             if edge["rel"] == "calls" and src.name in mapped:
                 continue
-            if spec is None or None in ends or ends[0]["type"] not in spec.src or ends[1]["type"] not in spec.dst:
+            if spec is None or None in ends or not spec.allows(ends[0]["type"], ends[1]["type"]):
                 continue
             key = format_row_key("edge", (edge["src"], edge["rel"], edge["dst"]))
             writer.put(src, "edge", edge, evidence_row(key, candidate))

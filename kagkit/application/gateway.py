@@ -25,6 +25,7 @@ from kagkit.domain.model import (
     unsafe_relpath,
 )
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.pack_steps import add_seed_words, numbered
 from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, deciding, row_key_for_row
 from kagkit.domain.row_time import with_merge_attributes
@@ -164,36 +165,19 @@ def init_kb(
 
     rows = Rows.empty()
     now_iso = clock.now().isoformat()
-    for mig in pack.migrations:
+    for number, (part, mig) in numbered(pack, ()).items():
         rows.upsert(
             "schema_migration",
             {
-                "version": mig.version,
-                "pack": pack.name,
+                "version": number,
+                "pack": part.name,
                 "applied_at": now_iso,
                 "sha256": mig.sha256,
             },
         )
     # Seed pack concepts and owner terms.
-    for seed in pack.term_seeds:
-        rows.upsert(
-            "concept",
-            {
-                "key": seed.concept,
-                "phrase": seed.phrase or seed.term,
-                "confidence": "heuristic",
-            },
-        )
-        rows.upsert(
-            "term",
-            {
-                "term": seed.term.lower(),
-                "concept": seed.concept,
-                "origin": "owner",
-                "evidence": f"pack:{pack.name}/terms.toml",
-                "confidence": "heuristic",
-            },
-        )
+    for part in pack.parts or (pack,):
+        add_seed_words(rows, part)
     refused = codec.write(dump_dir, rows)
     if refused:
         raise ValueError("; ".join(r.format() for r in refused))
@@ -295,6 +279,10 @@ def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
         for end, allowed in (("src", rel.src), ("dst", rel.dst)) if rel else ():
             if edge[end] == row["id"] and row["type"] not in allowed:
                 return f"{row['id']!r} cannot become {row['type']!r}: {row_key_for_row('edge', edge)} needs {', '.join(allowed)} there"
+        if rel and row["id"] in (edge["src"], edge["dst"]):
+            ends = [row if edge[end] == row["id"] else rows.get("node", (edge[end],)) for end in ("src", "dst")]
+            if None not in ends and not rel.allows(ends[0]["type"], ends[1]["type"]):
+                return f"{row['id']!r} cannot become {row['type']!r}: no pack joins the ends of {row_key_for_row('edge', edge)} then"
     for item in rows.table("evidence"):
         kind = pack.evidence_kinds.get(item["kind"])
         if kind and item["row_key"] == row_key_for_row("node", row) and kind.node_types and not {"*", row["type"]} & set(kind.node_types):

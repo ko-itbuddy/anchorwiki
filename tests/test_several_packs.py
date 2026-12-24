@@ -1,0 +1,302 @@
+"""One wiki with the packs of several domains."""
+
+from __future__ import annotations
+
+import shutil
+import sqlite3
+import tempfile
+import unittest
+from itertools import combinations, permutations
+from pathlib import Path
+from unittest import mock
+
+import tests  # noqa: F401  (settings of the test run)
+from kagkit.adapters.fs import LocalFS, pack_line, with_packs
+from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.application import pack_add_uc
+from kagkit.application.gateway import apply_gateway_changes
+from kagkit.application.migrate_uc import apply_pending_migrations, check_migrations
+from kagkit.domain.model import Change, KBConfig
+from kagkit.domain.pack_merge import merge_packs
+from kagkit.domain.pack_schema import lint_pack
+from kagkit.domain.pack_steps import numbered
+from kagkit.domain.validator import generate_sqlite_ddl, validate_rows
+from kagkit.domain.writer_rules import writer_of
+from scripts import build, init, pack as pack_script
+from scripts._wiring import load_kb_context
+from tests.test_map_kb import run as run_script
+from tests.test_removal import AUTHOR
+
+ROOT = Path(__file__).resolve().parents[1]
+SHIPPED = {p.parent.name: p.parent for p in sorted((ROOT / "packs").glob("*/types.toml"))}
+LOADER = TomlPackLoader()
+
+
+def shipped(*names: str):
+    return merge_packs([LOADER.load(str(SHIPPED[n])) for n in names], LOADER.catalogue())
+
+
+def run(main, *args: str) -> tuple[int, str]:
+    code, out, err = run_script(main, *args)
+    return code, out + err
+
+
+def item(name: str, kind: str, attrs: str = "{}") -> dict:
+    return {"id": name, "type": kind, "label": name, "summary": "", "attrs_json": attrs, **AUTHOR}
+
+
+def joined(src: str, rel: str, dst: str) -> dict:
+    return {"src": src, "rel": rel, "dst": dst, **AUTHOR}
+
+
+class Merging(unittest.TestCase):
+    def test_one_pack_is_the_same_pack(self) -> None:
+        for name in SHIPPED:
+            one = LOADER.load(str(SHIPPED[name]))
+            self.assertIs(merge_packs([one], LOADER.catalogue()), one)
+            self.assertTrue(all(rel.pairs is None for rel in one.rels.values()))
+            self.assertNotIn("vocab_rel_pair", "".join(generate_sqlite_ddl(one)))
+
+    def test_every_pair_of_shipped_packs_and_all_five_go_together(self) -> None:
+        for names in (*combinations(SHIPPED, 2), tuple(SHIPPED)):
+            with self.subTest(names):
+                self.assertEqual(lint_pack(shipped(*names)), [])
+
+    def test_inside_one_pack_only_its_own_pairs_count(self) -> None:
+        both = shipped(*SHIPPED)
+        for name in SHIPPED:
+            one = LOADER.load(str(SHIPPED[name]))
+            known = [t for t in one.node_types if not t.startswith("ext.")]
+            others = [LOADER.load(str(p)) for n, p in SHIPPED.items() if n != name]
+            for rel, spec in both.rels.items():
+                if rel.startswith("ext."):
+                    continue
+                for pair in ((a, b) for a in known for b in known if spec.allows(a, b)):
+                    here = rel in one.rels and one.rels[rel].allows(*pair)
+                    there = any(rel in o.rels and o.rels[rel].allows(*pair) for o in others)
+                    self.assertTrue(here or there, (name, rel, pair))
+
+    def test_relations_of_two_packs_are_not_mixed(self) -> None:
+        references = shipped("code-repo", "confluence-wiki").rels["references"]
+        self.assertTrue(references.allows("column", "column") and references.allows("page", "page"))
+        self.assertFalse(references.allows("column", "page") or references.allows("page", "column"))
+
+    def test_roles_join_types_of_two_packs(self) -> None:
+        all_five = shipped(*SHIPPED)
+        for src, rel, dst in (
+            ("ticket", "changes", "function"), ("ticket", "changes", "column"), ("screen", "requests", "route"),
+            ("function", "implements", "article"), ("requirement", "specifies", "table"), ("decision", "decides", "screen"),
+        ):
+            with self.subTest(rel):
+                self.assertTrue(all_five.rels[rel].allows(src, dst))
+                self.assertEqual(all_five.meaning(rel, src, dst).name, rel)
+        self.assertFalse(all_five.rels["blocks"].allows("ticket", "function"))
+
+    def test_only_decisions_replace_each_other_as_decisions(self) -> None:
+        self.assertEqual(set(shipped(*SHIPPED).rels["replaces"].pairs), {("decision", "decision")})
+
+    def test_the_order_of_the_list_changes_no_rule(self) -> None:
+        names = ("code-repo", "jira-tickets", "ui-design")
+        first, *rest = [shipped(*order) for order in permutations(names)]
+        for other in rest:
+            self.assertEqual({n: r.pairs for n, r in first.rels.items()}, {n: r.pairs for n, r in other.rels.items()})
+            self.assertEqual({n: t.fields for n, t in first.node_types.items()}, {n: t.fields for n, t in other.node_types.items()})
+            self.assertEqual({n: k.authority for n, k in first.evidence_kinds.items()}, {n: k.authority for n, k in other.evidence_kinds.items()})
+
+
+class _Own(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def own(self, name: str, types: str, **files: str) -> Path:
+        folder = self.tmp / name
+        folder.mkdir()
+        (folder / "pack.toml").write_text(f'name = "{name}"\nversion = "1"\n', encoding="utf-8")
+        (folder / "types.toml").write_text(types, encoding="utf-8")
+        for file, text in files.items():
+            place = folder / file.replace("__", "/")
+            place = place.with_name(place.name + ".toml")
+            place.parent.mkdir(exist_ok=True)
+            place.write_text(text, encoding="utf-8")
+        return folder
+
+
+class Clashes(_Own):
+    def refused(self, *folders: Path) -> str:
+        with self.assertRaises(ValueError) as caught:
+            merge_packs([LOADER.load(str(f), beside=True) for f in folders], LOADER.catalogue())
+        return str(caught.exception)
+
+    def test_what_two_packs_say_differently_is_refused_with_both_names(self) -> None:
+        start = '[types.thing]\nlabel_ko = "것"\nfields = { size = "int?" }\n[rels.carries]\nlabel_ko = "나름"\nsrc = ["thing"]\ndst = ["thing"]\n'
+        for change, said in (
+            (('"int?"', '"text?"'), "type 'thing', field 'size'"),
+            (("fields =", 'role = "work"\nfields ='), ""),
+            (("fields =", 'writer = "tool"\nfields ='), "type 'thing', writer"),
+            (('"나름"', '"옮김"'), "relation 'carries', label_ko"),
+            (("src =", 'writer = "tool"\nsrc ='), "relation 'carries', thing -> thing, writer"),
+            (("src =", 'way = "two"\nat_src = { ko = "함께", en = "with" }\nsrc ='), "relation 'carries', meaning"),
+        ):
+            with self.subTest(said or "a role that only one says"):
+                for old in ("one", "two"):
+                    shutil.rmtree(self.tmp / old, True)
+                packs = self.own("one", start), self.own("two", start.replace(*change))
+                if said:
+                    told = self.refused(*packs)
+                    self.assertIn(said, told)
+                    self.assertIn("two says", told)
+                else:
+                    merge_packs([LOADER.load(str(f), beside=True) for f in packs], LOADER.catalogue())
+
+    def test_a_pack_is_named_once(self) -> None:
+        self.assertIn("named once", self.refused(SHIPPED["code-repo"], SHIPPED["code-repo"]))
+
+
+class InAWiki(_Own):
+    def setUp(self) -> None:
+        super().setUp()
+        self.kb = self.tmp / "kb"
+        self.assertEqual(run(init.main, "--kb", str(self.kb), "--pack", "packs/code-repo")[0], 0)
+
+    def dumps(self) -> dict[str, bytes]:
+        return {p.name: p.read_bytes() for p in (self.kb / "dumps").iterdir() if p.is_file()}
+
+    def add(self, folder: Path | str, *more: str) -> tuple[int, str]:
+        return run(pack_script.main, "add", str(folder), "--kb", str(self.kb), *more)
+
+    def opened(self):
+        return load_kb_context(str(self.kb), sources="skip")
+
+    def works(self) -> None:
+        code, out = run(build.main, "--kb", str(self.kb))
+        self.assertEqual(code, 0, out)
+        ctx = self.opened()
+        self.assertEqual(check_migrations(ctx.codec.read(str(ctx.dump_dir)), ctx.pack), [])
+
+    def test_a_pack_is_added_and_nothing_that_was_stored_changes(self) -> None:
+        before = self.dumps()
+        code, out = self.add("packs/jira-tickets")
+        self.assertEqual(code, 0, out)
+        self.assertIn('pack = ["packs/code-repo", "packs/jira-tickets"]', (self.kb / "kb.toml").read_text(encoding="utf-8"))
+        for name, text in before.items():
+            self.assertLessEqual(set(text.splitlines()), set(self.dumps()[name].splitlines()), name)
+        rows = self.opened().codec.read(str(self.kb / "dumps"))
+        self.assertEqual({(r["version"], r["pack"]) for r in rows.table("schema_migration")}, {("0001", "code-repo"), ("jira-tickets/0001", "jira-tickets")})
+        self.assertIn("pack:jira-tickets/terms.toml", {t["evidence"] for t in rows.table("term")})
+        self.works()
+        self.assertEqual(self.add("packs/jira-tickets")[0], 1)
+
+    def test_the_list_may_be_turned_round(self) -> None:
+        self.add("packs/jira-tickets")
+        config = self.kb / "kb.toml"
+        config.write_text(with_packs(config.read_text(encoding="utf-8"), ["packs/jira-tickets", "packs/code-repo"]), encoding="utf-8")
+        self.works()
+
+    def test_a_stop_at_each_point_leaves_a_wiki_that_opens(self) -> None:
+        real = LocalFS.write_text
+
+        def half(fs, path, text):  # the file is written, and then the computer goes off
+            real(fs, path, text)
+            raise KeyboardInterrupt
+
+        stops = {
+            "before kb.toml": mock.patch.object(LocalFS, "write_text", side_effect=KeyboardInterrupt),
+            "after kb.toml": mock.patch.object(LocalFS, "write_text", half),
+            "before the dumps": mock.patch.object(pack_add_uc, "apply_pending_migrations", side_effect=KeyboardInterrupt),
+        }
+        for name, stop in stops.items():
+            with self.subTest(name):
+                shutil.rmtree(self.kb)
+                run(init.main, "--kb", str(self.kb), "--pack", "packs/code-repo")
+                with stop, self.assertRaises(KeyboardInterrupt):
+                    self.add("packs/jira-tickets")
+                self.works()
+                rows = self.opened().codec.read(str(self.kb / "dumps"))
+                there = "pack:jira-tickets/terms.toml" in {t["evidence"] for t in rows.table("term")}
+                self.assertEqual(there, name != "before kb.toml")
+
+    def test_a_relation_across_two_packs_is_taken_and_a_wrong_one_is_not(self) -> None:
+        self.add("packs/jira-tickets")
+        ctx = self.opened()
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows.set_table("node", [
+            item("t", "ticket", '{"key":"SHOP-1"}'), item("u", "ticket", '{"key":"SHOP-2"}'), item("f", "function", '{"path":"a.py","symbol":"f"}')])
+        good, wrong = ({**joined("t", rel, "f"), "confidence": "heuristic"} for rel in ("changes", "blocks"))
+        self.assertEqual([e for e in validate_rows(_with(rows, good), ctx.pack) if "edge" in e], [])
+        self.assertIn("edge rel 'blocks'", "".join(validate_rows(_with(rows, wrong), ctx.pack)))
+        self.assertEqual(writer_of(rows, ctx.pack, "edge", good), "")
+        out, result = apply_gateway_changes(rows, [Change("upsert", "edge", good)], ctx.pack)
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(len(out.table("edge")), 1)
+
+    def test_the_search_database_refuses_a_pair_that_no_pack_joins(self) -> None:
+        merged = shipped("code-repo", "confluence-wiki")
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        for statement in generate_sqlite_ddl(merged):
+            db.execute(statement)
+        self.assertGreater(db.execute("SELECT count(*) FROM vocab_rel_pair WHERE rel = 'references'").fetchone()[0], 1)
+        self.assertEqual(db.execute("SELECT count(*) FROM vocab_rel_pair WHERE rel = 'references' AND src = 'column' AND dst = 'page'").fetchone()[0], 0)
+
+    def test_confirmed_facts_are_named_before_a_pack_lowers_them(self) -> None:
+        own = self.own(
+            "sizes", '[types.module]\nlabel_ko = "모듈"\nfields = { path = "text", size = "text?" }\n',
+            migrations__0001_size='description = "size"\n[[steps]]\nop = "add_field"\ntype = "module"\nfield = "size"\ndefault = "small"\n')
+        ctx = self.opened()
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows.set_table("node", [{**item("m", "module", '{"path":"m.py"}'), "confidence": "confirmed"}])
+        ctx.codec.write(str(ctx.dump_dir), rows)
+        before = self.dumps(), (self.kb / "kb.toml").read_bytes()
+        code, out = self.add(own)
+        self.assertEqual(code, 1)
+        self.assertIn("module (1)", out)
+        self.assertIn("--apply", out)
+        self.assertEqual((self.dumps(), (self.kb / "kb.toml").read_bytes()), before)
+        code, out = self.add(own, "--apply")
+        self.assertEqual(code, 0, out)
+        self.works()
+
+    def test_a_small_pack_needs_two_files(self) -> None:
+        own = self.own("places", '[types.shelf]\nlabel_ko = "선반"\nrole = "data"\n')
+        code, out = self.add(own)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.opened().pack.rels["reads"].allows("function", "shelf"))
+        self.works()
+
+    def test_nothing_is_written_when_packs_clash(self) -> None:
+        own = self.own("other", '[types.module]\nlabel_ko = "모듈"\nfields = { path = "int" }\n')
+        before = self.dumps(), (self.kb / "kb.toml").read_bytes()
+        code, out = self.add(own)
+        self.assertEqual(code, 1)
+        self.assertIn("type 'module', field 'path'", out)
+        self.assertNotIn("Traceback", out)
+        self.assertEqual((self.dumps(), (self.kb / "kb.toml").read_bytes()), before)
+
+
+def _with(rows, edge):
+    made = rows.copy()
+    made.upsert("edge", edge)
+    return made
+
+
+class Settings(unittest.TestCase):
+    def test_kb_toml_keeps_every_other_character(self) -> None:
+        text = '# mine\npack = "packs/code-repo"   # the first\nstore = "sqlite"\n\n[kb]\nname = "pack = 1"\n'
+        self.assertEqual(with_packs(text, ["a", "b"]), text.replace('"packs/code-repo"', '["a", "b"]'))
+        with self.assertRaisesRegex(ValueError, "write this yourself"):
+            with_packs('"pack" = "a"\n', ["a", "b"])
+
+    def test_one_pack_is_written_as_every_version_reads_it(self) -> None:
+        self.assertEqual(pack_line(KBConfig(pack="packs/code-repo").pack), 'pack = "packs/code-repo"')
+
+    def test_the_numbers_belong_to_the_pack_that_was_recorded(self) -> None:
+        both = shipped("jira-tickets", "code-repo")
+        self.assertEqual(list(numbered(both, ())), ["0001", "code-repo/0001"])
+        self.assertEqual(list(numbered(both, [{"version": "0001", "pack": "code-repo", "sha256": ""}])), ["jira-tickets/0001", "0001"])
+        code = both.parts[1].migrations[0]  # recorded under a name that the pack no longer has
+        self.assertEqual(list(numbered(both, [{"version": "0001", "pack": "old-name", "sha256": code.sha256}])), ["jira-tickets/0001", "0001"])
+
+
+if __name__ == "__main__":
+    unittest.main()

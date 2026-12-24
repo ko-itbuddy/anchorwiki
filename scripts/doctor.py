@@ -41,6 +41,7 @@ from kagkit.adapters.vcs.questions import linked_folders  # noqa: E402
 from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
 from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
+from kagkit.domain.pack_steps import numbered  # noqa: E402
 from kagkit.domain.versions_fit import (  # noqa: E402
     FITS,
     NOTE,
@@ -56,7 +57,7 @@ from kagkit.domain.versions_fit import (  # noqa: E402
 )
 from scripts import lsp  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
-from scripts._wiring import _open, make_codec, resolve_pack_path  # noqa: E402
+from scripts._wiring import _open, make_codec, open_packs, resolve_packs  # noqa: E402
 
 _MANIFESTS = (
     ".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "gemini-extension.json",
@@ -166,12 +167,13 @@ class Doctor:
             return judge_kb(label, name, shown(cfg.codec, 40), {}, (), self.anc, self.update)
         if _open(folder, cfg, False):
             return self._not_accepted(folder, label)
-        pack_folder = resolve_pack_path(cfg.pack)
-        if not pack_folder.is_dir():
-            return Finding(f"kb {label}", WRONG, f"{label} uses the pack {shown(cfg.pack)}, which is not here", f"{self.update}, or put that pack in its place")
-        pack = TomlPackLoader().load(str(pack_folder))
+        folders = resolve_packs(cfg)
+        if missing := [ref for ref, place in zip(cfg.pack, folders) if not place.is_dir()]:
+            return Finding(f"kb {label}", WRONG, f"{label} uses the pack {shown(', '.join(missing))}, which is not here", f"{self.update}, or put that pack in its place")
+        pack = open_packs(TomlPackLoader(), folders)
+        recorded = [{"version": v, "sha256": sha, "pack": ""} for v, sha in make_codec(cfg.codec).steps(str(folder / "dumps")).items()]
         steps = {shown(number, 40): sha for number, sha in make_codec(cfg.codec).steps(str(folder / "dumps")).items()}
-        return judge_kb(label, name, cfg.codec, steps, [(m.version, m.sha256) for m in pack.migrations], self.anc, self.update)
+        return judge_kb(label, name, cfg.codec, steps, [(number, m.sha256) for number, (_, m) in numbered(pack, recorded).items()], self.anc, self.update)
 
     @staticmethod
     def _not_accepted(folder: Path, label: str) -> Finding:

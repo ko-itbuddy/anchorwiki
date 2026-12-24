@@ -43,7 +43,7 @@ class TestPackBesideKB(PeersCase):
         found = set()
         for start in (ROOT, self.tmp / "elsewhere", kb):
             with contextlib.chdir(start):
-                found.add(_wiring.load_kb_context(str(kb), sources="skip").pack_path)
+                found.add(_wiring.load_kb_context(str(kb), sources="skip").pack_paths[0])
         self.assertEqual(len(found), 1, found)
         return found.pop()
 

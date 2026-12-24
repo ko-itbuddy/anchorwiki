@@ -1,4 +1,4 @@
-"""CLI: uv run scripts/pack.py new NAME | lint PATH"""
+"""CLI: uv run scripts/pack.py new NAME | lint PATH | add PATH --kb DIR"""
 
 from __future__ import annotations
 
@@ -15,7 +15,11 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("pack")  # before an import that such a Python cannot do
 
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
+from kagkit.application.pack_add_uc import add_pack  # noqa: E402
+from kagkit.domain.pack_merge import merge_packs  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
+from scripts._wiring import add_kb_option, load_kb_context, pack_as_written, resolve_pack_path  # noqa: E402
 from kagkit.application.pack_service import create_pack, lint_pack_at, pack_warnings_at  # noqa: E402
 
 
@@ -30,6 +34,11 @@ def main(argv: list[str] | None = None) -> int:
 
     p_lint = sub.add_parser("lint", help="Lint a domain pack")
     p_lint.add_argument("path", help="Path to pack directory")
+
+    p_add = sub.add_parser("add", help="Add a pack to a KB that exists; no stored fact changes unless you are told so first")
+    p_add.add_argument("path", help="Pack folder, e.g. packs/jira-tickets")
+    p_add.add_argument("--apply", action="store_true", help="Go on although confirmed facts will need a new review")
+    add_kb_option(p_add)
 
     args = parser.parse_args(argv)
     loader = TomlPackLoader()
@@ -55,7 +64,36 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ok pack lint {args.path}")
         return 0
 
+    if args.cmd == "add":
+        return _add(loader, args)
+
     return 2
+
+
+def _add(loader: TomlPackLoader, args: argparse.Namespace) -> int:
+    try:
+        ctx = load_kb_context(args.kb, sources="skip")
+        kb_dir, place = Path(ctx.kb_dir), resolve_pack_path(args.path, Path(ctx.kb_dir))
+        parts, new = ctx.pack.parts or (ctx.pack,), loader.load(str(place), beside=True)
+        if new.name in {p.name for p in parts}:
+            raise ValueError(f"the KB has the pack {new.name!r} already")
+        fs = LocalFS(ROOT)
+        named = (*fs.read_kb_config(str(kb_dir)).pack, pack_as_written(place, kb_dir))
+        done = add_pack(
+            fs, ctx.codec, ctx.clock, kb_dir=str(kb_dir), dump_dir=str(ctx.dump_dir), now=ctx.pack,
+            merged=merge_packs([*parts, new], loader.catalogue()), renamed=lambda text: with_packs(text, named), apply=args.apply)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL pack add {exc}", file=sys.stderr)
+        return 1
+    lowered = ", ".join(f"{kind} ({count})" for kind, count in sorted(done.lowered.items()))
+    if done.error:
+        print(f"FAIL pack add {done.error}", file=sys.stderr)
+        return 1
+    if not done.written:
+        print(f"nothing written: the changes of {new.name} make these confirmed facts unconfirmed: {lowered}. Go on with --apply")
+        return 1
+    print(f"ok pack add {new.name} recorded={len(done.applied)}" + (f" to review again: {lowered}" if lowered else ""))
+    return 0
 
 
 if __name__ == "__main__":
