@@ -24,6 +24,16 @@ def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     return meta, body
 
 
+READERS = ("kb-reader", "kb-part-reader", "kb-finder")
+
+
+def model_key(name: str, meta: dict[str, str]) -> str:
+    """Which model of `models.toml` runs an agent: the readers theirs, the others by their tier."""
+    if name in READERS:
+        return "reader_model"
+    return "strong_model" if meta.get("model_tier", "fast") == "strong" else "fast_model"
+
+
 def only_reads(meta: dict[str, str]) -> str:
     """The `tools` of an agent that may run nothing, for Gemini CLI: without them it has every tool of the session."""
     if meta.get("may_run") != "false":

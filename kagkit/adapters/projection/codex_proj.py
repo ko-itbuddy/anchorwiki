@@ -7,6 +7,7 @@ import json
 from kagkit.adapters.projection._frontmatter import (
     diff_trees,
     is_skill_ignored,
+    model_key,
     normalize_skill_frontmatter,
     parse_frontmatter,
     parse_models_toml_text,
@@ -52,16 +53,9 @@ class CodexProjection:
                 meta, body = parse_frontmatter(content)
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
                 desc = meta.get("description", "").replace('"', '\\"')
-                tier = meta.get("model_tier", "fast")
-                if name in ("kb-reader", "kb-part-reader", "kb-finder"):
-                    model = models["reader_model"]
-                    effort = "low"
-                elif tier == "strong":
-                    model = models["strong_model"]
-                    effort = "high"
-                else:
-                    model = models["fast_model"]
-                    effort = "medium"
+                key = model_key(name, meta)
+                model = models[key]
+                effort = {"reader_model": "low", "strong_model": "high", "fast_model": "medium"}[key]
                 out[f".codex/agents/{name}.toml"] = (
                     f'name = "{name}"\n'
                     f'description = "{desc}"\n'
