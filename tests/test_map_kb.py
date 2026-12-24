@@ -271,8 +271,8 @@ class TestCallsInsideASource(KbCase):
         def c16() -> str:
             return next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if "C16" in x)
 
-        real = reader._look_up
-        with mock.patch.object(reader, "_look_up", lambda *a: None if a[2].name == "save" else real(*a)):
+        real = reader._resolve
+        with mock.patch.object(reader, "_resolve", lambda *a: None if a[2].name == "save" else real(*a)):
             err = self.map()[1]
         said = r"src/Store\.java: \d+ calls read but not accounted for"
         self.assertRegex(err, rf"WARN map api: {said}")
