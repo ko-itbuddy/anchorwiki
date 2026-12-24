@@ -372,7 +372,7 @@ def _judged(search: Search, words: Expansion, names: _Names, scale: _Scale, rows
     """(all that was found, what is an answer, what is weak -> the words it holds, the two sides of `by_name_first`). What the filter cannot judge is noted."""
     offered, by_added = {*rows.typed, *rows.added, *rows.named, *(c["chunk_id"] for c in hits)}, rows.by_added
     if search.free and words.added:
-        by_added |= {c["chunk_id"] for c in search.wiki.store.search_chunks(words.added, limit=search.limit, where=Where(sources=search.where.sources, passages=True))} & offered
+        by_added = by_added | {c["chunk_id"] for c in search.wiki.store.search_chunks(words.added, limit=search.limit, where=Where(sources=search.where.sources, passages=True)) if c["chunk_id"] in offered}
     strong, faint = scale.fit(offered, {*rows.named, *rows.added, *by_added})
     strong, faint, halves = by_name_first(strong, faint, scale.holding, scale.subject, offered, names=names.known, longer=names.longer, called=rows.called, led_to=rows.named)
     if withheld:
