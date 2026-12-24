@@ -120,7 +120,8 @@ class KeysStayHiddenTest(unittest.TestCase):
         store = mock.Mock()
         store.evidence.return_value = [{"source": SOURCE, "locator_json": json.dumps({"path": f"docs {key}"})}]
         quick = words_first_uc.Quick(places=((f"file {key}", (i,)),), rows={i: {"id": i, "confidence": "heuristic"}}, status={}, added=(key,), match=key)
-        said = words_first_uc.quick_text(store, quick, 5)
+        said = words_first_uc.quick_text(store, quick, 5, note=f"why: {key}")
+        self.assertIn("[note] why: ", said)
         self.assertIn(redaction.MASK, said)
         self.assertNotIn(LOOSE, said)
 
