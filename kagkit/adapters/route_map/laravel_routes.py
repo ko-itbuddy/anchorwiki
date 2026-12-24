@@ -373,8 +373,8 @@ class _Walker:
             body = args[-1] if args else None
             if body is not None and body.type in _BODIES:
                 self.walk(child(body, "body"), context)
-            elif body is not None and _file_named(body, self.file):
-                self.mounted(_file_named(body, self.file), context, number)
+            elif body is not None and (included := _file_named(body, self.file)):
+                self.mounted(included, context, number)
             else:
                 self.gap("dynamic_registration", number, "Route::group")
             return
