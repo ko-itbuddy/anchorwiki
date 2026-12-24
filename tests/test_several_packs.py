@@ -154,6 +154,13 @@ class Clashes(_Own):
                 else:
                     merge_packs([LOADER.load(str(f), beside=True) for f in packs], LOADER.catalogue())
 
+    def test_a_word_rule_for_every_type_means_the_types_of_its_pack(self) -> None:
+        rule = '[[rules]]\nkind = "title_words"\nnode_types = ["*"]\n'
+        one = self.own("one", '[types.thing]\nlabel_ko = "것"\n', terms=rule)
+        two = self.own("two", '[types.shelf]\nlabel_ko = "선반"\n')
+        both = merge_packs([LOADER.load(str(f), beside=True) for f in (one, two)], LOADER.catalogue())
+        self.assertEqual([r.node_types for r in both.term_rules], [("thing",)])
+
     def test_a_pack_is_named_once(self) -> None:
         self.assertIn("named once", self.refused(SHIPPED["code-repo"], SHIPPED["code-repo"]))
 
