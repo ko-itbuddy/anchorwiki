@@ -215,6 +215,8 @@ class _Reading:
                 settings.append((method, call))
         done: dict[tuple[int, str], int] = {}
         for method, call in settings:
+            if self._of_another_app(call, apps):
+                continue
             app = self._app_of(call, apps)
             if app is None:
                 for one, _ in apps:  # it may be the app of any of them
@@ -228,6 +230,14 @@ class _Reading:
             except _Unsure:
                 app.problem = "unmapped_route_prefix"
         return [app for app, _ in apps]
+
+    def _of_another_app(self, call: Ref, apps: list[tuple[_App, Ref]]) -> bool:
+        """An app made in a way that is not read, as in compiled files that lie beside the source."""
+        holder = child(_function(call.node), "object")
+        found = self.project.lookup(text(holder), call.at(holder)) if holder.type == "identifier" else None
+        return found is not None and found.ref is not None and found.kind == "var" \
+            and "NestFactory" in text(found.ref.node) and not any(
+                call.file == made.file and found.ref.node.start_byte <= made.node.start_byte < found.ref.node.end_byte for _, made in apps)
 
     def _app_of(self, call: Ref, apps: list[tuple[_App, Ref]]) -> _App | None:
         holder = child(_function(call.node), "object")

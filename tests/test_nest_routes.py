@@ -149,6 +149,11 @@ class TestNestRoutes(unittest.TestCase):
         self.assertEqual(self.shown(self.read(desk=desk, second=main)), ({
             "GET /api/orders/{} OrdersController.findOne", "POST /api/orders OrdersController.create", "GET /inner/desk Desk.all"}, []))
 
+    def test_compiled_files_beside_the_source_change_nothing(self) -> None:
+        built = 'const core_1 = require("@nestjs/core");\nfunction bootstrap() {\n  return __awaiter(this, void 0, void 0, function* () {\n' \
+                '    const app = yield core_1.NestFactory.create(app_module_1.AppModule);\n    app.setGlobalPrefix("api");\n  });\n}\n'
+        self.assertEqual(self.shown(self.read(built=built)), self.shown(self.read()))
+
     def test_marks_of_the_same_name_from_elsewhere(self) -> None:
         code = ORDERS.replace("@nestjs/common", "kites")
         self.assertEqual(self.shown(self.read(orders_controller=code)), (set(), []))
