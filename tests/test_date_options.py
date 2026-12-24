@@ -21,6 +21,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.vcs import git_env  # noqa: E402
@@ -29,7 +30,6 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.source_files import sha256_text  # noqa: E402
 from kagkit.application.record_dates_uc import dates_of_all  # noqa: E402
 from kagkit.domain.model import Anchor, Locator, Rows, Source, UntrustedRepositoryError  # noqa: E402
-from kagkit.domain.source_date import IGNORE_LIST  # noqa: E402
 from test_record_dates import key, node, proof  # noqa: E402
 from test_source_dates import git  # noqa: E402
 
@@ -124,10 +124,13 @@ SAFE_WITHOUT = {
     ("setting", "submodule.recurse=false"): _NOT_READ,
 }
 
+# Two branches that write the same rows must write the same bytes, however slow the machine is.
+WRITTEN = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
 
 class Repositories:
     def __init__(self, top: Path) -> None:
-        self.src, self.kb, self.codec = top / "src", top / "kb repo" / "my 위키", SqlDumpCodec()
+        self.src, self.kb, self.codec = top / "src", top / "kb repo" / "my 위키", SqlDumpCodec(clock=FixedClock(WRITTEN))
         self.source = Source("s", "code", str(self.src), "main")
         self._sources()
         self._records()
