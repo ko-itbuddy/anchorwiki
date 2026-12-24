@@ -79,7 +79,7 @@ class PassingFolderTest(unittest.TestCase):
     def aged(self, folder: Path, mode: int) -> Path:
         folder.mkdir(exist_ok=True)
         (folder / "mine.txt").write_text("work", encoding="utf-8")
-        folder.chmod(mode)
+        os.name == "nt" or folder.chmod(mode)
         os.utime(folder, (time.time() - 2 * 86_400,) * 2)
         return folder
 

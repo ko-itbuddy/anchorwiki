@@ -19,6 +19,7 @@ from kagkit.adapters.table_access.python_models import DJANGO, LIBRARY, SQLALCHE
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.table_access import DEFAULT_BASE, EITHER, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
 
 _SITES = re.compile(r"\.execute(?:many|script)?\(|\.objects\.|\b(?:select|insert|update|delete)\([A-Z]|\.query\(|__tablename__")
@@ -99,7 +100,7 @@ class PythonTableReader:
 
     def read(self, files: dict[str, str]) -> TableUse:
         use, modules = TableUse(), {}
-        for name, content in sorted(files.items()):
+        for name, content in one_by_one(sorted(files.items())):
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", SyntaxWarning)

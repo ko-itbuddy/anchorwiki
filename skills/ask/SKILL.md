@@ -1,6 +1,6 @@
 ---
 name: ask
-description: Answer from the KB with citations. "어디서 처리해?", "근거가 뭐야?", "지난주 결정", "where is this handled?".
+description: Questions on code, rules, decisions. "어디서 처리해?", "근거가 뭐야?", "지난주 결정", "where is this handled?".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
@@ -14,13 +14,22 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 1. Run the DB-first static sync + standardized answer script:
    ```bash
-   anc answer --kb <dir> '<question>'
+   anc answer --kb <dir> --max-bytes 3800 '<question>'
    ```
-   (`anc answer` automatically runs static sync first so Git commit hashes and document revisions are fresh before querying SQLite.)
-   **Read in parts** when the user wants all of something, a list or a number of cases ("모두", "빠짐없이", "어떤 경우에", "everything about X"), when the answer says `read in parts` (`not_shown_with_every_word` above 0 in JSON), or when it stays weak after you asked again with other words:
-   - Add `--in-parts` to the same command. It tells how many passages and written facts hold a word of the question and into how many parts they go. For everything of one source or time add `--every-passage` and `--source '<name>'` or the date. One part: read it yourself. More than 12: give the answer you have, say how many wait, and ask before you read on.
-   - Give each part to a `kb-reader` of its own, at most four at a time (Claude Code: with the model `haiku`): the question, the whole command with `--part N --of ID`, nothing else. No such agent in your tool: read the parts yourself, one after the other.
-   - Then the same command with `--of ID` and `--read 'N: MARKS'` for each part, the marks as they came back. Never add or guess one. A part that is not read goes to one new reader; after that it stays unread.
+   It checks the originals by itself. Looking for code without a name: 2 comes first. Otherwise one call is enough: do not ask again with other words, and open no original, dump or script yourself.
+   - `--max-bytes` keeps the answer below what tools cut off. The best rows come with their excerpts, others in one line, and the whole answer lies in the file that it names. Need the text of a row: `[34, 8]` is the offset and limit to read in that file, `[place]` means `--place` with the place as printed. Never read the whole file.
+   - Read the excerpts first. One states what was asked: give the answer now, by the rules from 5 on, also when the answer says `look in the originals`; that line only means that the program is not sure. `left out: ... --all-rows` matters only when the user wants every row.
+   - No excerpt states what was asked: start ONE `kb-finder` with the question, the words that no row holds and the folders as printed behind `look in the originals` (`name=/folder`; not printed: the `location` of each source), nothing else. Put its lines, up to 30, into one command, each in single quotes:
+     ```bash
+     anc answer --kb <dir> --place 'code:src/a.py:12-30' --place 'docs:b.md:4'
+     ```
+     It prints the lines as they stand at the commit that answers are read from. Answer from these and from the rows. Give each with its file, lines, commit and `[heuristic:미확인]`, and say that an AI found it just now and nobody reviewed it. Say how many places were left out and why. No second search.
+   - `nothing found`, or every place left out: the answer is that it was not found, with the words that were searched. Never fill it from what you know in general.
+   - No such agent in your tool: look yourself, by the same limits, and say so in the answer.
+   **Read in parts** when the answer says `read in parts` (`not_shown_with_every_word` above 0 in JSON), or when the user wants all of something ("모두", "빠짐없이", "어떤 경우에", "everything about X") and the answer left rows out. Section `1a` is complete and needs no parts:
+   - Add `--in-parts --as-files` to the same command. It tells how many passages and written facts hold a word of the question and into how many parts they go. For everything of one source or time add `--every-passage` and `--source '<name>'` or the date. It writes each part to a file and prints the paths; do not open them. More than 12 parts: no file yet; give the answer you have, say how many wait, and ask before you read on.
+   - Give each file to a `kb-part-reader` of its own, at most four at a time: its path, nothing else. No such agent in your tool, or no files can be written: read the parts yourself with `--part N --of ID`, one after the other.
+   - Then the same command with `--of ID` and `--read 'N: MARKS'` for each part, the marks as they came back. Never add or guess one. This deletes the files. A part that is not read: `--of ID --as-files` once more, one new reader for it, then `--read` for all parts; after that it stays unread.
    - It prints what was chosen. Read each, drop what does not answer, and cite the rest as printed. Say in the answer how much was given to a reader ("조각 12개 중 12개를 빠짐없이 읽혔습니다. 하나하나 바르게 골랐다는 뜻은 아닙니다"), which part was not, and that text without a word of the question was not looked at.
 2. **Looking for code** ("어디서 해?", "어디어디서 처리해?") and the question names no function, file or id: first the question alone. The word tables of the wiki turn everyday words into those of the code; do not guess synonyms.
    ```bash
