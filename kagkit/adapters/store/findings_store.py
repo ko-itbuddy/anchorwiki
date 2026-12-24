@@ -40,12 +40,18 @@ class FindingsStore:
 
     def findings(self, kind: str, keys: Collection[str] | None = None) -> dict[str, Any]:
         """Key -> what was found of this kind; `keys` None: all of them."""
-        sql, given = "SELECT key, said FROM finding WHERE kind = ?", [kind]
-        if keys is not None:
-            sql += " AND key IN (SELECT value FROM json_each(?))"
-            given.append(json.dumps(sorted(set(keys)), ensure_ascii=False))
+        import peewee as pw
+
+        from kagkit.adapters.store.built_tables import FINDING
+        from kagkit.adapters.store.rows import Writing
+
+        finding: Any = FINDING  # its columns are made from a list, so no type checker knows them
+        query = finding.select(finding.key, finding.said).where(finding.kind == kind).order_by(finding.key)
+        if keys is not None:  # one value for all of them: SQLite takes only so many in one statement
+            names = pw.fn.json_each(json.dumps(sorted(set(keys)), ensure_ascii=False))
+            query = query.where(finding.key.in_(pw.Select([names], [pw.SQL("value")])))
         with unquoted(self.path):
-            return {key: json.loads(said) for key, said in self._in_memory().execute(sql + " ORDER BY key", given)}
+            return {key: json.loads(said) for key, said in Writing(self._in_memory()).execute(query)}
 
     def _in_memory(self) -> sqlite3.Connection:
         """The file is read once and not kept open: a question asks key by key, and Windows deletes no folder with an open file."""

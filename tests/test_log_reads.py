@@ -80,13 +80,22 @@ class TestWhatAQuestionReads(test_log_ask.AskCase):
             self.assertEqual(len(not_seen(self.kb, folder, rows)[0]), 2, text)
 
     def test_every_statement_uses_an_index(self) -> None:
-        statements = {k: v for k, v in vars(LogRows).items() if k.isupper()}
-        self.assertEqual(len(statements), 6)
+        ran: list[str] = []
+        connect = sqlite3.connect
+
+        def watched(*args: object, **options: object) -> sqlite3.Connection:
+            conn = connect(*args, **options)
+            conn.set_trace_callback(ran.append)
+            return conn
+
         with log._rows(log._open(str(self.kb), asks=True)) as rows, closing(sqlite3.connect(rows._path)) as conn:
-            for name, statement in statements.items():
-                asked = statement.format("?, ?")
-                steps = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + asked, ["x"] * asked.count("?"))]
-                with self.subTest(name=name):
+            with mock.patch("sqlite3.connect", watched):
+                rows.nodes(["a", "b"]), rows.reviews(["a"]), rows.corrections(["a"]), rows.holding("area"), rows.named("area", "x")
+            statements = [said for said in ran if said.startswith("SELECT")]
+            self.assertEqual(len(statements), 6)
+            for asked in statements:
+                steps = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + asked)]
+                with self.subTest(asked=asked):
                     self.assertTrue(steps)
                     self.assertEqual([s for s in steps if not s.startswith("SEARCH") or "USING" not in s], [])
 
