@@ -921,6 +921,11 @@ def execute_query(
             just_so = under(everyday)
             called_so |= {nid for nid, node in just_so.items() if str(node["label"]).lower() in everyday and may(nid) and beside_its_type(
                 words_alone, str(node["label"]), (str(node["type"]), pack.node_types[node["type"]].label_ko if node["type"] in pack.node_types else ""))}
+            # A table with such a name, which its label does not say alone: only beside the word of its kind, or asked by the word alone.
+            tables = {nid: word for word in everyday for nid, node in just_so.items() if node["type"] == "table" and may(nid)
+                      and is_called(nid, str(node["label"]), word)
+                      and (word == alone_asked or beside_its_type(words_alone, word, ("table", pack.node_types["table"].label_ko)))}
+            called_so |= set(tables)
             if len(whole_id := {nid for nid in called_so if nid.lower() == alone_asked}) == 1 and any(sign in alone_asked for sign in "./:#"):
                 called_so = whole_id  # who asks for one of several by its full id wants that one
             called |= called_so
@@ -978,7 +983,7 @@ def execute_query(
                 weak.pop(key, None)
             order = sorted((nid for nid in scored if nid in node_by_id), key=lambda nid: (nid not in called_so, nid not in strong, -scored[nid], nid))
             for nid in (i for i in order if i in called_so):
-                called_as[nid] = next((kept[key].typed for key in kept if is_called(nid, str(node_by_id[nid]["label"]), key)), str(node_by_id[nid]["label"]))
+                called_as[nid] = next((kept[key].typed for key in kept if is_called(nid, str(node_by_id[nid]["label"]), key)), tables.get(nid) or str(node_by_id[nid]["label"]))
             shown = [nid for nid in order if nid in strong]
             sides = faint if len(subject) < LONGER else {}
             shown += all_sides([nid for nid in order if nid not in strong], sides, max(0, WEAK_ROWS - len(shown)))

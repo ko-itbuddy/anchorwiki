@@ -213,5 +213,39 @@ class StepsTest(unittest.TestCase):
         self.assertEqual(done.filtered[0].passages, 1)
 
 
+class EverydayTableTest(unittest.TestCase):
+    """Two tables are called `order`, a word of everyday talk; their labels say more than the word."""
+
+    def setUp(self) -> None:
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        rows = Rows.empty()
+        for schema in ("shop", "crm"):
+            rows.upsert("node", {"id": f"table.{schema}/order", "type": "table", "label": f"order ({schema})", "summary": "one row for each purchase",
+                                 "attrs_json": json.dumps({"database": "main", "schema": schema}), "origin": "agent", "confidence": "heuristic"})
+        rows.upsert("node", {"id": "fn.order", "type": "function", "label": "send (letters)", "summary": "", "attrs_json": json.dumps({"path": "x.py", "symbol": "send"}),
+                             "origin": "agent", "confidence": "heuristic"})
+        self.store = SqliteStore(str(self.folder / "index.sqlite"))
+        self.store.rebuild(rows, PACK, "x")
+
+    def called(self, question: str) -> dict[str, str]:
+        done = execute_query(
+            fs=LocalFS(), codec=SqlDumpCodec(), store=self.store, clock=SystemClock(), pack=PACK, evidence_adapters={}, kb_dir=str(self.folder),
+            dump_dir=str(self.folder), check_store_fresh=False, question=question,
+        )
+        self.assertTrue(done.ok, done.errors)
+        return done.called
+
+    def test_the_word_beside_the_word_of_its_kind_or_alone_calls_every_table_of_that_name(self) -> None:
+        both = {"table.shop/order": "order", "table.crm/order": "order"}  # written as the question writes it
+        for question in ("order 테이블에 누가 써?", "order 테이블", "order", "Order", "who writes to the order table?"):
+            with self.subTest(question):
+                self.assertEqual(self.called(question), both)
+
+    def test_the_word_in_a_sentence_calls_no_table(self) -> None:
+        for question in ("in order to open the shop", "please order it", "order it for the table by the door"):
+            with self.subTest(question):
+                self.assertEqual(self.called(question), {})
+
+
 if __name__ == "__main__":
     unittest.main()
