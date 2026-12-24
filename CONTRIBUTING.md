@@ -98,3 +98,7 @@ uv run python tests/verify.py --files test_version test_guard
 2. **투영 파일 직접 수정 금지**: 에이전트 규칙·스킬·플러그인은 `agent-src/`만 편집하고 `uv run scripts/project.py`로 재생성합니다.
 3. **보안·프라이버시**: 실제 회사 데이터·내부 호스트·API 토큰·바이너리 이미지는 절대 커밋하지 않습니다(`security_audit.py` 통과 필수).
 4. **기여 라이선스**: PR 제출 시 본 저장소 [`LICENSE`](LICENSE) 조건에 따라 배포되는 데 동의하는 것으로 간주합니다.
+
+### 주석에는 지금 하는 일만
+
+주석과 docstring에는 코드가 지금 무엇을 하고 왜 그런지만 적습니다. 예전에 어땠는지, 언제 바꿨는지, 어느 이슈에서 나왔는지는 PR 설명에 적으면 메인테이너가 `CHANGELOG.md`로 옮깁니다. 앞으로 없앨 기능의 `deprecated` 표시만 예외입니다. 대신 쓸 것과 없앨 버전을 함께 적습니다. 새 주석에 이슈나 버전 번호가 있으면 `ready_for_pr.py`가 그 줄을 `note`로 알려 줍니다.
