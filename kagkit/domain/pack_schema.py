@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Container, Iterable
 
+from kagkit.domain.asked_words import Asked
 from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND, RESERVED
 from kagkit.domain.model import CORE_CONCEPT_RELS, PERSON, says_person
 from kagkit.domain.path_pattern import fault_in
@@ -98,6 +99,7 @@ class RelationMeaning:
     waits: str = ""  # the end that waits while the other one is not done
     follows: str = ""  # the end to look at when the other one changes
     under: str = ""  # the wider relation it belongs to
+    asked: Asked = Asked()  # the words with which a question asks for it
     weak: bool = False  # says only that there is something
     now: dict[str, str] = field(default_factory=dict)  # role of the source, or ANY -> the name that is used instead
     fields: dict[str, FieldSpec] = field(default_factory=dict)
@@ -116,6 +118,7 @@ class RelSpec:
     role: str = ""  # REPLACES or SAME_SUBJECT, between decisions
     said: dict[str, Any] = field(default_factory=dict)  # what the pack itself says about the meaning
     own: RelationMeaning | None = None  # read from `said`
+    asked: Asked = Asked()  # its words here: what the pack says and what the catalogue says of its name
     # What the catalogue says of this name, each for a role of the source or ANY. Ask `Pack.meaning`, never this.
     shared: tuple[tuple[str, RelationMeaning], ...] = ()
     # Of several packs read as one: the pairs of types that it joins, and who writes each. None: every `src` with every `dst`.
@@ -324,6 +327,20 @@ def _rel_errors(pack: Pack) -> list[str]:
         errors += [f"relation {rkey!r} has empty {end} types" for end, named in (("src", rspec.src), ("dst", rspec.dst)) if not named]
         errors += _unknown_types(f"relation {rkey!r} src", rspec.src, pack.node_types)
         errors += _unknown_types(f"relation {rkey!r} dst", rspec.dst, pack.node_types)
+    return errors + _word_errors(pack)
+
+
+def _word_errors(pack: Pack) -> list[str]:
+    """A word of a question that two relations of one pack claim would list both, whichever was meant."""
+    errors: list[str] = []
+    for part in pack.parts or (pack,):
+        holders: dict[str, tuple[str, set[str]]] = {}
+        for name, spec in sorted(part.rels.items()):
+            one = {meant.name for _, meant in spec.shared} or {name}  # a retired name is the one in use
+            for word in sorted(spec.asked.claimed()):
+                first, theirs = holders.setdefault(word, (name, one))
+                if not theirs & one:
+                    errors.append(f"relations {first!r} and {name!r} both claim {word!r} in asked: take it from one, or list it in its shared")
     return errors
 
 

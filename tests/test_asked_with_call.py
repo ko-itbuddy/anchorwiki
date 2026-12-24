@@ -36,9 +36,14 @@ def entry(rel: str, way: str, name: str, **more) -> dict:
     return {"rel": rel, "direction": way, "why": "", "item": {"id": name}, **more}
 
 
+def words(labels: dict) -> dict:
+    meant = read_catalogue(tomllib.loads(CATALOGUE.read_text(encoding="utf-8"))).relations
+    return {rel: meant[rel].asked for rel in labels if rel in meant}
+
+
 def listed(question: str, name: str, entries: list, labels: dict = LABELS) -> list[tuple[str, str, bool, list[str]]]:
     """(relation, direction, asked for, names) of each list of the answer."""
-    asked = asked_for(question, name, [name], labels)
+    asked = asked_for(question, name, [name], words(labels))
     return [(g["rel"], g["direction"], g["asked"], [i["id"] for i in g["items"]]) for g in grouped(entries, asked, labels)]
 
 
@@ -114,7 +119,7 @@ class Uses(unittest.TestCase):
     def test_a_request_to_show_is_no_question_about_components(self) -> None:
         for question in ("CartList 보여 주세요", "show me CartList", "show CartList"):
             with self.subTest(question):
-                self.assertNotIn("uses_component", asked_for(question, "CartList", ["CartList"], LABELS))
+                self.assertNotIn("uses_component", asked_for(question, "CartList", ["CartList"], words(LABELS)))
 
 
 class TheNameOfAnAddress(unittest.TestCase):

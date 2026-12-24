@@ -50,6 +50,7 @@ at_dst = { ko = "여기에 적힌 일지 줄", en = "journal lines" }
 
 [rels.follows]
 label_ko = "이어서"
+asked = { ko = ["이어받"], en = ["follows", "followed by"], unless = ["as follows"] }
 src = ["done", "decision", "todo", "waiting"]
 dst = ["done", "decision", "todo", "waiting", "lesson"]
 writer = "tool"
@@ -61,6 +62,7 @@ at_dst = { ko = "여기서 이어진 줄", en = "followed by" }
 
 [rels.learned_from]
 label_ko = "얻은 곳"
+asked = { ko = ["배웠", "배운"], en = ["learned from", "learnt from"] }
 src = ["lesson"]
 dst = ["done", "decision", "todo", "waiting", "lesson"]
 writer = "tool"
@@ -79,6 +81,7 @@ writer = "tool"
 
 [rels.corrects]
 label_ko = "바로잡음"
+asked = { ko = ["바로잡"], en = ["corrects", "correcting"], done = ["corrected"] }
 src = ["lesson"]
 dst = ["lesson"]
 writer = "tool"

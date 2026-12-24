@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,9 +15,10 @@ from unittest import mock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.application import answer_uc
 from kagkit.domain.model import DUMP_FORMATS
+from kagkit.domain.relation_catalogue import read_catalogue
 from kagkit.domain.table_access import MARKS, RESTORES, UNKNOWN_VALUE
 from kagkit.domain.answer_schema import grade_badge
-from kagkit.domain.relations import asked_for, beside_its_type, grouped, lines_of_relations, without_the_wider
+from kagkit.domain.relations import RESTORE_WORDS, asked_for, beside_its_type, grouped, lines_of_relations, without_the_wider
 from scripts import add_source, answer, build, delete, extract, fetch, ingest, init, query, review
 from tests.test_peers import run
 
@@ -34,6 +36,11 @@ def functions(names: list[str]) -> str:
     return "\n".join(f"def {name}(rows):\n    return rows\n" for name in names)
 
 
+def words(known: tuple[str, ...]) -> dict:
+    meant = read_catalogue(tomllib.loads((Path(__file__).resolve().parents[1] / "packs" / "relations.toml").read_text(encoding="utf-8"))).relations
+    return {rel: RESTORE_WORDS if rel == RESTORES else meant[rel].asked for rel in known}
+
+
 class AskedForTest(unittest.TestCase):
     KNOWN = ("writes", "reads", "calls", "contains")
 
@@ -45,7 +52,7 @@ class AskedForTest(unittest.TestCase):
             ("a_b 를 누가 읽고 써?", {"reads": "in", "writes": "in"}), ("a_b", {}), ("a_b 는 어디에 쓰여?", {}), ("a_b 를 불러오는 화면", {}), ("a_b 스레드", {}), ("a_b 쓰레드", {}),
         ):
             with self.subTest(question):
-                self.assertEqual(asked_for(question, "a_b", ["a_b"], self.KNOWN, ["function", "함수"]), right)
+                self.assertEqual(asked_for(question, "a_b", ["a_b"], words(self.KNOWN), ["function", "함수"]), right)
 
     @staticmethod
     def entry(rel: str, name: str, under: str = "", grade: str = "tool-checked", **more: str) -> dict:
@@ -75,7 +82,7 @@ class AskedForTest(unittest.TestCase):
             ("삭제된 a_b 를 누가 읽어?", {"reads": "in"}), ("who reads deleted a_b?", {"reads": "in"}), ("who calls the changed a_b?", {"calls": "in"}),
         ):
             with self.subTest(question):
-                self.assertEqual(asked_for(question, "a_b", ["a_b"], known, ["table", "테이블"]), right)
+                self.assertEqual(asked_for(question, "a_b", ["a_b"], words(known), ["table", "테이블"]), right)
 
     def test_who_deletes_keeps_marks_and_unknown_kinds_in_lists_of_their_own(self) -> None:
         close = [self.entry("deletes", "f.a", "writes"), self.entry("updates", "f.b", "writes"), {**self.entry("updates", "f.c", "writes"), "apart": MARKS},
@@ -116,9 +123,9 @@ class AskedForTest(unittest.TestCase):
         self.assertEqual([("2026-12-20" in x, "2026-12-21" in x) for x in lines("2026-12-20", "2026-12-21")], [(False, False), (True, False), (False, True)])
 
     def test_a_name_says_nothing_about_the_kind(self) -> None:
-        self.assertEqual(asked_for("write_log 를 누가 불러?", "write_log", ["write_log"], self.KNOWN), {"calls": "in"})
-        self.assertEqual(asked_for("read_all 과 write_log", "write_log", ["write_log", "read_all"], self.KNOWN), {})
-        self.assertEqual(asked_for("누가 a_b 를 불러?", "a_b", ["a_b"], ["contains"]), {})  # a pack without calls
+        self.assertEqual(asked_for("write_log 를 누가 불러?", "write_log", ["write_log"], words(self.KNOWN)), {"calls": "in"})
+        self.assertEqual(asked_for("read_all 과 write_log", "write_log", ["write_log", "read_all"], words(self.KNOWN)), {})
+        self.assertEqual(asked_for("누가 a_b 를 불러?", "a_b", ["a_b"], words(("contains",))), {})  # a pack without calls
 
     def test_the_word_of_its_type_stands_beside_it(self) -> None:
         for question, right in (("order 테이블에 누가 써?", True), ("테이블 order", True), ("the Order table", True), ("order 값을 테이블에 써", False), ("in which order?", False)):

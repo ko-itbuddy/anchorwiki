@@ -12,6 +12,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 
+from kagkit.domain.asked_words import merged
 from kagkit.domain.disclosure import RESERVED
 from kagkit.domain.documents import NAMES, with_documents
 from kagkit.domain.index_type import with_index
@@ -118,12 +119,13 @@ def _relations(packs: Sequence[Pack], types: dict[str, NodeTypeSpec], catalogue:
         else:  # a name is one of a pack or of the catalogue
             continue
         if not shared:
-            for part in ("label_ko", "said"):
-                clash.one_of(f"relation {name!r}, {'meaning' if part == 'said' else 'label_ko'}", [(p, getattr(s, part)) for p, s in said], None)
+            clash.one_of(f"relation {name!r}, label_ko", [(p, s.label_ko) for p, s in said], None)
+            clash.one_of(f"relation {name!r}, meaning", [(p, {k: v for k, v in s.said.items() if k != "asked"}) for p, s in said], None)
         made[name] = replace(
             first, src=tuple(dict.fromkeys(a for a, _ in pairs)), dst=tuple(dict.fromkeys(b for _, b in pairs)), pairs=pairs,
             role=clash.one_of(f"relation {name!r}, role", [(p, s.role) for p, s in said], ""),
-            own=next((s.own for _, s in said if s.own), None))
+            own=next((s.own for _, s in said if s.own), None),
+            asked=merged(*(s.asked for _, s in said), *(meant.asked for _, meant in catalogue.of(name))))
     return made
 
 

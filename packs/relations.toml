@@ -5,6 +5,9 @@
 # `between` holds pairs of roles. A pair of types gets the meaning only when its roles stand there.
 # `follows` is the end to look at when the other one changes, `waits` the end that cannot go on.
 
+# `asked` holds the words with which a question asks for the relation: `ko` how a Korean word begins, `en` whole words,
+# `done` participles ("is blocked", "blocked by"), `unless` phrases that ask for nothing, `not_first` orders such as "show",
+# `shared` the words that another relation of a pack has too. A pack may say `asked` of its own relations.
 # `now` says that a name is retired and which one is used instead; with a role, only from sources of that role.
 
 # For types that do not say a role; the `role` of the type itself wins.
@@ -31,6 +34,7 @@ option = ["option"]
 [contains]
 purpose = "structure"
 means = "dst is a part of src"
+asked = { ko = ["포함하는", "포함하나", "포함하고 있", "포함되어 있", "포함돼 있", "들어 있", "들어있"], en = ["contains", "containing"] }
 way = "one"
 at_src = { ko = "이것 안에 든 부분", en = "contains" }
 at_dst = { ko = "이것이 속한 상위 항목", en = "is in" }
@@ -57,6 +61,7 @@ writer = "tool-only"
 [calls]
 purpose = "execution"
 means = "src calls dst"
+asked = { ko = ["불러", "불렀", "부르", "부른", "부릅", "불리", "불려", "불린", "호출"], en = ["call", "calls", "called", "calling", "caller", "callers", "callee", "callees"], unless = ["불러오", "불러와", "불러온", "불러올"] }
 way = "one"
 at_src = { ko = "이것이 부르는 대상", en = "calls" }
 at_dst = { ko = "이것을 부르는 곳", en = "called by" }
@@ -67,6 +72,7 @@ follows = "src"
 [imports]
 purpose = "execution"
 means = "src loads dst to use it"
+asked = { ko = ["임포트"], en = ["import", "imports", "imported", "importing", "importer", "importers"] }
 way = "one"
 at_src = { ko = "이것이 가져다 쓰는 대상", en = "imports" }
 at_dst = { ko = "이것을 가져다 쓰는 곳", en = "imported by" }
@@ -77,6 +83,7 @@ follows = "src"
 [overrides]
 purpose = "execution"
 means = "src is the method that runs in place of the declared method dst"
+asked = { ko = ["재정의하", "재정의한", "재정의했", "오버라이드"], en = ["overrides", "overriding"], done = ["overridden"] }
 way = "one"
 at_src = { ko = "이것이 구현하는 상위 메서드", en = "overrides" }
 at_dst = { ko = "이것을 구현한 하위 메서드", en = "overridden by" }
@@ -87,6 +94,7 @@ follows = "src"
 [runs_at]
 purpose = "execution"
 means = "the clock starts src at the time dst"
+asked = { ko = ["예약 실행", "예약되", "예약된", "스케줄되", "스케줄된"], en = ["runs at"], done = ["scheduled"] }
 way = "one"
 at_src = { ko = "이것이 시작되는 시각", en = "runs at" }
 at_dst = { ko = "이 시각에 시작되는 것", en = "starts" }
@@ -96,6 +104,7 @@ follows = "src"
 [requests]
 purpose = "execution"
 means = "src sends a request to the API dst"
+asked = { ko = ["요청하는", "요청하나", "요청을 보내"], en = ["requesting"], done = ["requested"] }
 way = "one"
 at_src = { ko = "이것이 요청하는 API", en = "requests" }
 at_dst = { ko = "이 API를 요청하는 곳", en = "requested by" }
@@ -105,6 +114,7 @@ follows = "src"
 [routes]
 purpose = "execution"
 means = "a request to the API src is handled by the code dst"
+asked = { ko = ["라우팅하", "라우팅되"], en = ["routes to"], done = ["routed"] }
 way = "one"
 at_src = { ko = "이 API를 처리하는 코드", en = "handled by" }
 at_dst = { ko = "이 코드가 처리하는 API", en = "handles" }
@@ -115,6 +125,7 @@ follows = "src"
 [publishes]
 purpose = "execution"
 means = "src sends messages to the queue dst"
+asked = { ko = ["발행하", "발행한", "발행했", "발행되"], en = ["publishes", "publishing"], done = ["published"] }
 way = "one"
 at_src = { ko = "이것이 메시지를 보내는 큐", en = "sends to" }
 at_dst = { ko = "이 큐에 메시지를 보내는 곳", en = "sent by" }
@@ -125,6 +136,7 @@ follows = "dst"
 [consumes]
 purpose = "execution"
 means = "src takes messages out of the queue dst"
+asked = { ko = ["소비하", "소비한", "구독하", "구독한"], en = ["consumes", "consuming", "subscribes", "subscribers"] }
 way = "one"
 at_src = { ko = "이것이 메시지를 꺼내 오는 큐", en = "receives from" }
 at_dst = { ko = "이 큐에서 메시지를 꺼내 가는 곳", en = "received by" }
@@ -135,6 +147,7 @@ follows = "src"
 [uses_component]
 purpose = "execution"
 means = "src shows the component dst inside itself"
+asked = { ko = ["써", "쓰는", "쓰나", "쓰이", "쓰여", "쓴", "사용하", "사용되", "보여주", "보여 주", "그리는", "그리나"], en = ["use", "uses", "used", "using", "render", "renders", "rendered", "rendering", "shows", "shown"], unless = ["써레", "보여주세", "보여주시", "보여주십", "보여주렴", "보여주라", "보여 주세", "보여 주시", "보여 주십", "보여 주렴", "보여 주라", "please show", "you show", "show me", "show us"], not_first = ["show"], shared = ["써", "쓰는", "쓰나", "쓴"] }
 way = "one"
 at_src = { ko = "이것이 사용하는 부품", en = "uses" }
 at_dst = { ko = "이 부품을 사용하는 곳", en = "used by" }
@@ -144,6 +157,7 @@ follows = "src"
 [navigates_to]
 purpose = "execution"
 means = "a person can go from src to the screen dst"
+asked = { ko = ["이동하는", "이동하나", "넘어가는", "넘어가나"], en = ["navigates"] }
 way = "one"
 at_src = { ko = "여기서 갈 수 있는 다음 화면", en = "goes to" }
 at_dst = { ko = "여기로 넘어오는 이전 화면", en = "reached from" }
@@ -152,6 +166,7 @@ between = [["view", "view"]]
 [draws]
 purpose = "execution"
 means = "the code src draws the screen or component dst"
+asked = { ko = ["그리는", "그리나"], en = ["draws"], done = ["drawn"], shared = ["그리는", "그리나"] }
 way = "one"
 at_src = { ko = "이 코드가 그리는 화면", en = "draws" }
 at_dst = { ko = "이 화면을 그리는 코드", en = "drawn by" }
@@ -164,6 +179,7 @@ follows = "both"
 [creates]
 purpose = "data"
 means = "src puts new rows into the table dst"
+asked = { ko = ["넣", "만드", "만들", "추가", "생성"], en = ["create", "creates", "creating", "creator", "creators", "insert", "inserts", "inserting", "inserter", "inserters", "add", "adds", "adding"], done = ["created", "inserted", "added"] }
 way = "one"
 at_src = { ko = "이 코드가 행을 넣는 테이블", en = "creates" }
 at_dst = { ko = "이 테이블에 행을 넣는 코드", en = "created by" }
@@ -175,6 +191,7 @@ under = "writes"
 [reads]
 purpose = "data"
 means = "src reads rows of the table dst"
+asked = { ko = ["읽", "조회하", "조회한"], en = ["read", "reads", "reading", "reader", "readers"] }
 way = "one"
 at_src = { ko = "이 코드가 읽는 테이블", en = "reads" }
 at_dst = { ko = "이 테이블을 읽는 코드", en = "read by" }
@@ -185,6 +202,7 @@ follows = "src"
 [updates]
 purpose = "data"
 means = "src changes rows that are in the table dst"
+asked = { ko = ["고치", "고쳐", "고친", "고칠", "바꾸", "바꿔", "바꾼", "바꿀", "수정", "변경", "갱신"], en = ["update", "updates", "updating", "updater", "updaters", "change", "changes", "changing", "modify", "modifies", "modifying"], done = ["updated", "changed", "modified"] }
 way = "one"
 at_src = { ko = "이 코드가 행을 고치는 테이블", en = "updates" }
 at_dst = { ko = "이 테이블의 행을 고치는 코드", en = "updated by" }
@@ -196,6 +214,7 @@ under = "writes"
 [deletes]
 purpose = "data"
 means = "src takes rows out of the table dst"
+asked = { ko = ["지우", "지워", "지운", "지울", "삭제"], en = ["delete", "deletes", "deleting", "deleter", "deleters", "remove", "removes", "removing", "remover", "removers"], done = ["deleted", "removed"] }
 way = "one"
 at_src = { ko = "이 코드가 행을 지우는 테이블", en = "deletes from" }
 at_dst = { ko = "이 테이블의 행을 지우는 코드", en = "deleted by" }
@@ -207,6 +226,7 @@ under = "writes"
 [writes]
 purpose = "data"
 means = "src changes the content of the table dst; whether it creates, updates or deletes is not decided"
+asked = { ko = ["써", "썼", "쓰는", "쓰나", "쓰니", "쓰고", "쓰지", "쓰기", "쓰면", "쓰던", "쓰려", "쓰냐", "쓴", "쓸", "씁", "씀", "기록하", "기록한", "저장하", "저장한"], en = ["write", "writes", "writing", "written", "writer", "writers", "wrote"], unless = ["써레"] }
 way = "one"
 at_src = { ko = "이 코드가 내용을 바꾸는 테이블", en = "writes" }
 at_dst = { ko = "이 테이블의 내용을 바꾸는 코드", en = "written by" }
@@ -217,6 +237,7 @@ follows = "src"
 [references]
 purpose = "data"
 means = "src points to dst: a foreign key, or a text that names another one"
+asked = { ko = ["참조하", "참조한", "참조했", "참조해", "참조되", "참조됐"], en = ["references", "referencing"], done = ["referenced"] }
 way = "one"
 at_src = { ko = "이것이 참조하는 대상", en = "refers to" }
 at_dst = { ko = "이것을 참조하는 곳", en = "referred to by" }
@@ -230,6 +251,7 @@ follows = "src"
 [specifies]
 purpose = "rule"
 means = "the rule src says how dst has to be"
+asked = { ko = ["명시하", "명시한", "명시했", "규정하", "규정한", "규정했"], en = ["specifies", "specifying"], done = ["specified"] }
 now = { decision = "decides" }
 way = "one"
 at_src = { ko = "이 규칙이 정하는 대상", en = "specifies" }
@@ -246,6 +268,7 @@ now = "specifies"
 [implements]
 purpose = "rule"
 means = "src does what the rule dst says"
+asked = { ko = ["구현하", "구현한", "구현했", "구현해", "구현되", "구현됐"], en = ["implements", "implementing", "implementers"], done = ["implemented"], unless = ["구현해줘", "구현해 줘", "구현해주", "구현해 주"] }
 way = "one"
 at_src = { ko = "이것이 구현하는 규칙", en = "implements" }
 at_dst = { ko = "이 규칙을 구현하는 곳", en = "implemented in" }
@@ -255,6 +278,7 @@ follows = "src"
 [violates]
 purpose = "rule"
 means = "src does or says something that the rule dst forbids"
+asked = { ko = ["위반하", "위반한", "위반했", "위반해", "위반되", "어기", "어긴", "어겼"], en = ["violates", "violating"], done = ["violated"] }
 way = "one"
 at_src = { ko = "이것이 어기는 규칙", en = "violates" }
 at_dst = { ko = "이 규칙을 어기는 곳", en = "violated by" }
@@ -265,6 +289,7 @@ follows = "src"
 [decides]
 purpose = "rule"
 means = "the decision src says how dst has to be"
+asked = { ko = ["결정하", "결정한", "결정했", "결정해"], en = ["decides", "deciding"], done = ["decided"], unless = ["결정해줘", "결정해 줘", "결정해주", "결정해 주"] }
 way = "one"
 at_src = { ko = "이 결정이 정한 대상", en = "decides" }
 at_dst = { ko = "이것을 정한 결정", en = "decided by" }
@@ -277,6 +302,7 @@ follows = "dst"
 [requires]
 purpose = "rule"
 means = "the article src lays the obligation dst on somebody"
+asked = { ko = ["요구하", "요구한", "요구했", "요구해"], en = ["requires", "requiring"], done = ["required"] }
 way = "one"
 at_src = { ko = "이 조항이 부과하는 의무", en = "requires" }
 at_dst = { ko = "이 의무를 부과하는 조항", en = "required by" }
@@ -286,6 +312,7 @@ follows = "dst"
 [penalises]
 purpose = "rule"
 means = "the article src sets the penalty dst"
+asked = { ko = ["제재하", "제재받", "처벌하", "처벌받"], en = ["penalises", "penalizes"], done = ["penalised", "penalized"] }
 way = "one"
 at_src = { ko = "이 조항이 정한 제재", en = "penalises with" }
 at_dst = { ko = "이 제재를 정한 조항", en = "penalised by" }
@@ -295,6 +322,7 @@ follows = "dst"
 [option_of]
 purpose = "rule"
 means = "src is one of the choices for the decision dst"
+asked = { ko = ["선택지", "대안"], en = ["alternatives", "options for", "options of"] }
 way = "one"
 at_src = { ko = "이 선택지가 걸린 결정", en = "option of" }
 at_dst = { ko = "이 결정에서 고를 수 있는 선택지", en = "options" }
@@ -305,6 +333,7 @@ between = [["option", "decision"]]
 [replaces]
 purpose = "change"
 means = "src holds now in place of dst, which no longer holds"
+asked = { ko = ["대체하", "대체한", "대체했", "대체할", "대체해", "대체되", "대체됐", "대신하", "대신한", "대신했", "교체하", "교체한", "교체했"], en = ["replaces", "replacing", "replacement"], done = ["replaced", "superseded"], unless = ["대체해줘", "대체해 줘"] }
 way = "one"
 at_src = { ko = "이것으로 바뀌기 전의 옛것", en = "replaces" }
 at_dst = { ko = "이것을 대신하는 새것", en = "replaced by" }
@@ -313,6 +342,7 @@ between = [["decision", "decision"], ["rule", "rule"], ["text", "text"]]
 [amends]
 purpose = "change"
 means = "src changes a part of the regulation dst; the rest of dst still holds"
+asked = { ko = ["개정하", "개정한", "개정했", "개정되", "개정됐"], en = ["amends", "amending"], done = ["amended"] }
 way = "one"
 at_src = { ko = "이 개정이 고친 규정", en = "amends" }
 at_dst = { ko = "이 규정을 고친 개정", en = "amended by" }
@@ -332,6 +362,7 @@ between = [
 [causes]
 purpose = "change"
 means = "dst came up because of src"
+asked = { ko = ["일으키", "일으킨", "일으켰", "유발하", "유발한", "유발했"], en = ["causes", "causing"], done = ["caused"] }
 way = "one"
 at_src = { ko = "이것 때문에 생긴 일", en = "causes" }
 at_dst = { ko = "이것의 원인", en = "caused by" }
@@ -342,6 +373,7 @@ between = [["work", "work"]]
 [blocks]
 purpose = "order"
 means = "dst cannot go on until src is done"
+asked = { ko = ["막고", "막는", "막은", "막았", "막아", "막을", "막힌", "막혀", "막혔", "차단하", "차단한", "차단했", "차단되", "차단됐"], en = ["blocks", "blocking", "blocker", "blockers"], done = ["blocked"], unless = ["code blocks", "code block"] }
 way = "one"
 at_src = { ko = "이것 때문에 기다리는 일", en = "blocks" }
 at_dst = { ko = "이것을 막고 있는 일", en = "blocked by" }
@@ -353,6 +385,7 @@ waits = "dst"
 [contradicts]
 purpose = "conflict"
 means = "src and dst cannot both hold"
+asked = { ko = ["어긋나", "모순", "충돌하", "충돌한", "충돌되"], en = ["contradicts", "contradicting", "conflicts with"], done = ["contradicted"] }
 way = "two"
 at_src = { ko = "이것과 어긋나는 것", en = "contradicts" }
 between = [
@@ -364,6 +397,7 @@ proof = "both"
 [same_subject]
 purpose = "sameness"
 means = "src and dst decide about the same subject"
+asked = { ko = ["같은 주제"], en = ["same subject"] }
 way = "two"
 at_src = { ko = "이것과 같은 주제인 결정", en = "same subject" }
 between = [["decision", "decision"]]
@@ -371,6 +405,7 @@ between = [["decision", "decision"]]
 [duplicates]
 purpose = "sameness"
 means = "src is a copy of the original dst"
+asked = { ko = ["중복되", "중복된", "중복됐", "중복이"], en = ["duplicates", "duplicate of"], done = ["duplicated"] }
 way = "one"
 at_src = { ko = "이것의 원본", en = "duplicate of" }
 at_dst = { ko = "이것의 중복본", en = "duplicated by" }
@@ -382,6 +417,7 @@ between = [["work", "work"]]
 [links_to]
 purpose = "undecided"
 means = "a service links src to dst with a word of its own that no other relation covers"
+asked = { ko = ["링크하", "링크한", "링크했"], en = ["links to"], done = ["linked to"] }
 way = "one"
 at_src = { ko = "이것에 적힌 링크 대상", en = "links to" }
 at_dst = { ko = "이것을 링크로 적은 항목", en = "linked from" }
