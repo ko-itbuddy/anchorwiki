@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol, Sequence
+from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol, Sequence, runtime_checkable
 
+from kagkit.domain.chunking import Defined
 from kagkit.domain.left_out import LeftOut
 from kagkit.domain.code_facts import FileFacts, SymbolFact
 from kagkit.domain.design_unit import DesignUnitSpec
@@ -321,6 +322,19 @@ class EvidenceAdapter(Protocol):
     def state(self, src: Source) -> str | None:
         """A value that differs whenever `is_current` could answer differently for any evidence
         of `src`. None when that cannot be told: then nothing checked is kept for later."""
+        ...
+
+
+@runtime_checkable
+class CodeDefinitions(Protocol):
+    """What the adapter for code can say beside the evidence: where the pieces of a file begin."""
+
+    def defined(self, path: str, text: str) -> Sequence[Defined]:
+        """Empty for a file with an error. Raises RuntimeError that says which parsers to install."""
+        ...
+
+    def confirm(self, source: str, files: dict[str, str]) -> list[str]:
+        """Ask the language servers about all files (path -> text) that `defined` is asked about next. Returns what a person should know."""
         ...
 
 

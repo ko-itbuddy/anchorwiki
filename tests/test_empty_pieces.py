@@ -19,7 +19,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
-from kagkit.application import ingest_uc  # noqa: E402
+from kagkit.application import cut_files, ingest_uc  # noqa: E402
 from kagkit.domain.chunking import chunk_markdown_sections, says_something  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
 from kagkit.domain.pack_schema import ChunkerRule  # noqa: E402
@@ -58,7 +58,7 @@ class EmptyPiecesTest(unittest.TestCase):
         self.assertEqual([line for line in failed if "C10_" not in line], [])  # C10 waits for the first isA relation of a new KB
 
     def ingest_as_before(self) -> None:
-        with mock.patch.object(ingest_uc, "says_something", lambda text: True):
+        with mock.patch.object(cut_files, "says_something", lambda text: True):
             self.run_ok(ingest)
 
     def rows(self) -> Rows:
@@ -70,7 +70,7 @@ class EmptyPiecesTest(unittest.TestCase):
         row = {"id": f"rule.{name}", "type": "policy_rule", "label": name, "summary": f"about {name}", "origin": "agent",
                "attrs_json": json.dumps({"doc_id": "crawler.md", "section": section}), "confidence": "heuristic"}
         place = {"source": "docs", "kind": "doc", "locator_json": json.dumps({"doc_id": "crawler.md", "section": section, "paragraph": paragraph}),
-                 "anchor_json": json.dumps({"sha256": ingest_uc._sha256_text(text)})}
+                 "anchor_json": json.dumps({"sha256": cut_files.sha256_text(text)})}
         self.run_ok(record, "node", "--json", json.dumps(row), "--evidence", json.dumps(place))
         for _ in range(3):
             self.run_ok(review, "add", "--row-key", f"node:rule.{name}", *read_of(self.kb, f"node:rule.{name}"), "--verdict", "pass", "--reason", "it says so")
