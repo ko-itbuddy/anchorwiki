@@ -904,7 +904,8 @@ _VERSION_PIN_RE = re.compile(
 _LOCATOR_RE = re.compile(
     r"(?<=[A-Za-z0-9_./-])\.[A-Za-z0-9]+:\d"  # path/file.py:12
     r"|(?<![^\s`:])(?:(?<=:)|[^\s`:])[^\s`:#]*#[^\s`:]+:\d"  # file#name:12
-    r"|figma:[^/\s`]+/[^\s`]|confluence:\d|jira:[A-Z][A-Z0-9_]*-\d|unit:[A-Za-z0-9_.-]|제\d+조"
+    r"|figma:(?:(?!figma:)[^/\s`])*(?:(?<!figma:)|figma:)/[^\s`]"  # figma:key/node, begun at the last figma: that has a key
+    r"|confluence:\d|jira:[A-Z][A-Z0-9_]*-\d|unit:[A-Za-z0-9_.-]|제\d+조"
 )
 _EXTERNAL_FIGMA_RE = re.compile(r"\bfigma:([A-Za-z0-9_-]+)/[^\s`|)]+", re.IGNORECASE)
 _EXTERNAL_JIRA_RE = re.compile(r"\bjira:([A-Za-z][A-Za-z0-9_]*-\d+)(?![A-Za-z0-9_])", re.IGNORECASE)

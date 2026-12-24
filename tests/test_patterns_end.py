@@ -164,14 +164,14 @@ class PatternsEndTest(unittest.TestCase):
 
 class PlaceInAnAnswerTest(unittest.TestCase):
     def test_long_rows_of_signs_are_looked_through_at_once(self) -> None:
-        for row in ("#" * 5000, "a" * 20_000, "a." * 10_000, "#a" * 5000, ":#" * 5000, "a:" * 10_000):
+        for row in ("#" * 5000, "a" * 20_000, "a." * 10_000, "#a" * 5000, ":#" * 5000, "a:" * 10_000, "figma:" * 16_667, "figma:a" * 14_286):
             begun = time.perf_counter()
             self.assertIsNone(answer_schema._LOCATOR_RE.search(row), row[:4])
             self.assertLess(time.perf_counter() - begun, 0.1, row[:4])
             self.assertTrue(answer_schema._LOCATOR_RE.search(f"{row} src/a.py:3"), row[:4])
 
     def test_what_is_a_place(self) -> None:
-        for text in ("src/a.py:12", "..py:1", "a.py#run:12", "a#b#c:1", "##x:1", ":#x:1", "`a#가:3`", "x:y#z:2", "figma:Key/1-2",
+        for text in ("src/a.py:12", "..py:1", "a.py#run:12", "a#b#c:1", "##x:1", ":#x:1", "`a#가:3`", "x:y#z:2", "figma:Key/1-2", "figma:figma:/1", "figma:afigma:/1",
                      "confluence:12", "jira:AB_1-7", "unit:pay-1", "제12조"):
             self.assertTrue(answer_schema._LOCATOR_RE.search(f"see {text} there"), text)
         for text in (".py:1", "a.py", "a.py:x", "#x:1", "a#:1", "a# x:1", "a#b", "figma:/1", "figma:Key/", "jira:ab-1", "jira:A-", "제조", "10:30"):
