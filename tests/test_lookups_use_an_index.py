@@ -50,13 +50,10 @@ ON_PURPOSE = {
 }
 # The same for faults. This may only get shorter: what is gone has to leave it.
 KNOWN = {
-    "answer_uc.py produce_answer > load_all": {"chunk"},  # the passages of the documents that are cited
-    "parts_uc.py as_answer > load_all": {"chunk"},
-    "query_uc.py execute_query > chunk_node_rules": {"chunk_node_rule"},
     "query_uc.py execute_query > holders": {"chunk_fts_key", "node_fts_key"},
     "query_uc.py execute_query > holding": {"chunk_fts_key", "node_fts_key", "term"},
-    "query_uc.py execute_query > load_all": EVERYTHING,
     "query_uc.py execute_query > matching": {"node"},
+    "query_uc.py execute_query > passages": {"chunk"},  # without words and without a row: how many passages have such a date
     "query_uc.py execute_query > unknown": {"node"},
     "query_uc.py weigh > holders": {"chunk_fts_key", "node_fts_key"},
 }

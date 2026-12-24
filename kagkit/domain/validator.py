@@ -598,6 +598,10 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         ) WITHOUT ROWID, STRICT""",
         # The primary key serves lookups by `src`; this one serves lookups by `dst`.
         "CREATE INDEX edge_by_dst ON edge (dst, rel)",
+        "CREATE INDEX chunk_by_doc ON chunk (source, json_extract(locator_json, '$.doc_id'))",
+        # The primary keys serve lookups by passage; these serve lookups by row.
+        "CREATE INDEX chunk_node_by_node ON chunk_node (node_id, chunk_id)",
+        "CREATE INDEX chunk_node_rule_by_node ON chunk_node_rule (node_id, chunk_id)",
         # By what a row can be called (`keys_of_row`), in small letters as Python makes them.
         """CREATE TABLE node_name (
             name TEXT NOT NULL,

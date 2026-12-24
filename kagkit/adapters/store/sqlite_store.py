@@ -680,6 +680,45 @@ class SqliteStore:
                 rows.set_table(table, [dict(r) for r in conn.execute(f"SELECT {cols} FROM {table} WHERE {key} {among}", (json.dumps(sorted(reached)),))])
         return rows
 
+    def _rows(self, table: str, rest: str, given: Sequence[Any] = ()) -> list[dict[str, Any]]:
+        if not self.db_path.is_file():
+            return []
+        cols = ", ".join(f'"{c}"' for c in TABLE_SPECS[table][0])
+        with self._read() as conn:
+            return [dict(r) for r in conn.execute(f"SELECT {cols} FROM {table} {rest}", given)]
+
+    def by_id(self, table: str, ids: Collection[str]) -> list[dict[str, Any]]:
+        key = {"node": "id", "chunk": "chunk_id"}[table]
+        return self._rows(table, f"WHERE {key} IN (SELECT value FROM json_each(?)) ORDER BY {key}", (json.dumps(sorted(ids)),)) if ids else []
+
+    def passages_in(self, documents: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
+        of_source: dict[str, list[str]] = {}
+        for source, document in sorted(documents):
+            of_source.setdefault(source, []).append(document)
+        return [row for source, names in of_source.items() for row in self._rows(
+            "chunk", "WHERE source = ? AND json_extract(locator_json, '$.doc_id') IN (SELECT value FROM json_each(?)) ORDER BY chunk_id",
+            (source, json.dumps(names)))]
+
+    def passages(self, sources: Collection[str] = ()) -> list[dict[str, Any]]:
+        return self._rows("chunk", ("WHERE source IN (SELECT value FROM json_each(?)) " if sources else "") + "ORDER BY chunk_id",
+                          (json.dumps(sorted(sources)),) if sources else ())
+
+    def sources_read(self) -> list[dict[str, Any]]:
+        if not self.db_path.is_file():
+            return []
+        with self._read() as conn:
+            return [dict(r) for r in conn.execute(
+                "SELECT s.name AS source FROM source s WHERE EXISTS (SELECT 1 FROM chunk c WHERE c.source = s.name) ORDER BY s.name")]
+
+    def links_of(self, end: str, ids: Collection[str]) -> list[tuple[str, str, bool]]:
+        if end not in ("chunk_id", "node_id"):
+            raise ValueError(f"no end of a link: {end!r}")
+        if not ids or not self.db_path.is_file():
+            return []
+        with self._read() as conn:
+            return [(r["chunk_id"], r["node_id"], table == "chunk_node") for table in ("chunk_node", "chunk_node_rule") for r in conn.execute(
+                f"SELECT chunk_id, node_id FROM {table} WHERE {end} IN (SELECT value FROM json_each(?)) ORDER BY chunk_id, node_id", (json.dumps(sorted(ids)),))]
+
     def under_names(self, names: Collection[str]) -> list[dict[str, Any]]:
         if not names or not self.db_path.is_file():
             return []

@@ -9,7 +9,7 @@ from typing import Any
 from kagkit.application.parts_uc import waiting
 from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
-from kagkit.application.stated_links_uc import stated_links
+from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.application.view_uc import dates_of, drift_of, open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.links_uc import OpenOriginals, ONLY_THERE, links_for
@@ -132,7 +132,7 @@ def produce_answer(
     if not qres.ok:
         return AnswerOutcome(False, qres.exit_code, errors=tuple(qres.errors))
 
-    rows = result.store.load_all(without=all_but("source", "chunk"))
+    rows = result.store.load_all(without=all_but("source"))
     src_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     source_kind_by_name = {str(s["name"]): str(s["kind"]) for s in own_sources(rows.table("source"))}
     ev_by_key = CitedEvidence(result.store)
@@ -219,7 +219,7 @@ def produce_answer(
     packet = build_answer_packet(
         kbs=[itself] if itself else [],
         record_by_key=dates_of(view, codec, dump_dir, said, now),
-        stated_by_ev=stated_links(cited, rows.table("chunk"), drift_of(view)),
+        stated_by_ev=stated_links(cited, result.store.passages_in(documents_of(cited)), drift_of(view)),
         date_by_ev=date_citations(cited, pack, src_map, evidence_adapters, now, drift_of(view)),
         answered_at=now.isoformat(),
         decisions=view.decisions,

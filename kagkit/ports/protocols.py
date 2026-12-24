@@ -206,6 +206,29 @@ class WordHolders(Protocol):
         """What `expand` needs for this question: the concepts it names, those joined to them, their terms and rows."""
         ...
 
+    def by_id(self, table: str, ids: Collection[str]) -> list[dict[str, Any]]:
+        """The rows of "node" or "chunk" with these ids, in the order of their ids."""
+        ...
+
+    def passages_in(self, documents: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
+        """All passages of these documents: (source, document)."""
+        ...
+
+    def passages(self, sources: Collection[str] = ()) -> list[dict[str, Any]]:
+        """Every passage, or every one of these sources."""
+        ...
+
+    def sources_read(self) -> list[dict[str, Any]]:
+        """The sources that have a passage, each as {"source": name}."""
+        ...
+
+    def links_of(self, end: str, ids: Collection[str]) -> list[tuple[str, str, bool]]:
+        """(passage, row, whether it is recorded) for the links with one of `ids` at this end: "chunk_id" or "node_id".
+
+        What is recorded comes before what the text only names, each by passage and row.
+        """
+        ...
+
     def under_names(self, names: Collection[str]) -> list[dict[str, Any]]:
         """The rows that `keys_of_row` puts under one of these names, by id."""
         ...
