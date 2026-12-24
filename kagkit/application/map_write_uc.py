@@ -24,13 +24,34 @@ from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VO
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 # Rows of these kinds with origin `extract` belong to the map: what is not drawn again goes away.
-_MAP_RELS = frozenset({"requests", "routes", "publishes", "consumes"})
+_MAP_RELS = frozenset({"requests", "routes", "publishes", "consumes", "runs_at"})
 _ALWAYS_DRAWN = frozenset({"requests", "routes"})  # a pack without them cannot hold a map
-_THINGS = frozenset({"route", "queue"})  # drawn only by the map
+_THINGS = frozenset({"route", "queue", "schedule"})  # drawn only by the map
 _CALL_RELS = frozenset({"calls", "overrides"})
 _MAP_TYPES = frozenset({*_THINGS, GAP})
 _OTHER_GAPS = frozenset({"ddl", "table", "db"})  # gap kinds that another command draws and settles
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
+
+
+CODE_GONE = "its code was deleted or changed"
+READ_ANEW = "its code still stands; AnchorWiki reads code in another way now"
+OTHER_CODE = "its code still stands; other code it depends on was deleted or changed"
+EITHER = "its code still stands; other code changed, and AnchorWiki reads code in another way now"
+SETTINGS = "its code still stands; the settings of the map changed"
+
+
+@dataclass(frozen=True)
+class Vanishing:
+    """A stored item that the next run takes away, or keeps only because it was reviewed."""
+
+    row_key: str
+    kind: str  # type of a node, name of a relation
+    name: str
+    file: str
+    reason: str
+    reviewed: bool = False
+    stays: bool = False  # as `heuristic`
+    goes_with: str = ""  # the vanishing node this relation hangs on
 
 
 @dataclass(frozen=True)
@@ -46,7 +67,15 @@ class MapOutcome:
     lowered: tuple[str, ...] = ()  # kept because reviewed or used by other rows, now `heuristic`
     contradicted: tuple[str, ...] = ()  # hand-written relations the tools now disagree with
     refused: tuple[Refusal, ...] = ()
+    schedules_left_out: int = 0  # the pack has no place for them
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
+    vanishing: tuple[Vanishing, ...] = ()  # only of a dry run; reviewed items first, then nodes, then relations
+
+
+def holds_schedules(pack: Pack) -> bool:
+    """A pack that people keep themselves may not have this kind; the rest of the map does not need it."""
+    kinds = [k for k in pack.evidence_kinds.values() if k.adapter == "code" and k.node_types]
+    return "schedule" in pack.node_types and "runs_at" in pack.rels and all({"*", "schedule"} & set(k.node_types) for k in kinds)
 
 
 class _MapError(ValueError):
@@ -90,9 +119,10 @@ class _Drawer:
             self.drawn.rows[key] = (table, row, evidence)
         return key
 
-    def _node(self, node_id: str, kind: str, label: str, summary: str, attrs: dict[str, Any], ev: dict[str, Any], exact: bool) -> str:
+    def _node(self, node_id: str, kind: str, label: str, summary: str, attrs: dict[str, Any], ev: dict[str, Any], exact: bool,
+              more: list[dict[str, Any]] | None = None) -> str:
         row = {"id": node_id, "type": kind, "label": label, "summary": summary, "attrs_json": canonical_json(attrs)}
-        self._put("node", row, [ev], exact)
+        self._put("node", row, [ev, *(more or [])], exact)
         return node_id
 
     def place(self, at: CodePlace, exact: bool) -> str:
@@ -110,7 +140,9 @@ class _Drawer:
         if f"node:{node_id}" in self.drawn.rows:
             raise _MapError(f"route {name!r} of {route.source!r} is drawn twice; report it as a gap instead")
         attrs = {"method": route.method, "path": route.template}
-        self._node(node_id, "route", name, f"{name} in {route.path}", attrs, evidence, route.exact)
+        summary = f"{name} in {route.path}" + (f" ({route.environment})" if route.environment else "")
+        settings = [self._evidence(route.source, file, line, line, "") for file, line in route.settings]
+        self._node(node_id, "route", name, summary, attrs, evidence, route.exact, settings)
         if route.handler is not None:
             edge = {"src": node_id, "rel": "routes", "dst": self.place(route.handler, route.exact)}
             self._put("edge", edge, [evidence], route.exact)
@@ -351,6 +383,25 @@ class _Merge:
     def _calls_kept(self, key: str) -> bool:
         return all(self.called[e["source"]] is None for e in self.evidence[key])
 
+    def vanishing(self, still_there: str) -> tuple[Vanishing, ...]:
+        """`still_there`: the reason for what vanishes although its own lines stand."""
+        lowered = {key for key in self.lowered if key in self.reviewed and key not in self.drawn.rows}
+        gone = {self.stored[key][1]["id"] for key in self.deleted if self.stored[key][0] == "node"}
+        items = []
+        for key in (*self.deleted, *lowered):
+            table, row = self.stored[key]
+            cited = self.evidence.get(key, [])
+            ends = [str(row[c]) for c in ("src", "dst")] if table == "edge" else []
+            items.append(Vanishing(
+                key, str(row["rel"] if ends else row["type"]), " -> ".join(ends) or str(row["label"]),
+                str(json.loads(cited[0]["locator_json"]).get("path", "")) if cited else "",
+                still_there if self._current(key) else CODE_GONE, key in self.reviewed, key in lowered,
+                next((end for end in ends if end in gone), ""),
+            ))
+        return tuple(sorted(items, key=lambda v: (
+            not v.reviewed, bool(v.goes_with), v.row_key.startswith("edge:"), v.kind == GAP, v.file, v.row_key,
+        )))
+
     def _used_by_others(self) -> set[str]:
         """Definitions that relations and gaps of other tools rest on; those tools look after them."""
         used = {
@@ -447,6 +498,10 @@ def write_map(
     rows = codec.read(dump_dir)
     if not found.indexes:
         return MapOutcome(ok=False, errors=("empty input: no source was indexed",))
+    left_out = 0
+    if not holds_schedules(pack):
+        kept = tuple(u for u in found.uses if u.type != "schedule")
+        left_out, found = len(found.uses) - len(kept), replace(found, uses=kept)
     types = {INDEX, "route", GAP, *(u.type for u in found.uses)}
     rels = {*_ALWAYS_DRAWN, *(x.rel for x in (*found.calls, *found.uses))}
     missing = sorted(types - set(pack.node_types)) + sorted(rels - set(pack.rels))
@@ -508,11 +563,26 @@ def write_map(
         return MapOutcome(ok=False, errors=(f"planned {len(merge.deleted)} deletions, the result does not match",))
     updated = keep_stored_anchors(rows, updated, sources, vcs)
     refused = () if dry_run else codec.write(dump_dir, updated)
+    vanishing = merge.vanishing(_still_there(rows, indexes)) if dry_run else ()
     return replace(
         stored_counts(updated),
+        schedules_left_out=left_out,
         deleted=tuple(merge.deleted),
         lowered=tuple(merge.lowered),
         contradicted=tuple(merge.contradicted),
         refused=refused,
         open_calls=open_calls,
+        vanishing=vanishing,
     )
+
+
+def _still_there(rows: Rows, indexes: list[dict[str, Any]]) -> str:
+    """Why an item can vanish although its own lines stand: what else changed since the last run."""
+    code = tools = False
+    for row in indexes:
+        old, new = rows.get("node", (row["id"],)), attrs_of(row)
+        was = attrs_of(old) if old else {}
+        code |= was.get("tree") != new.get("tree")
+        before, now = (dict(p.rsplit("@", 1) for p in str(a.get("analyzers", "")).split()) for a in (was, new))
+        tools |= any(before[name] != now[name] for name in before.keys() & now.keys())
+    return EITHER if code and tools else OTHER_CODE if code else READ_ANEW if tools else SETTINGS

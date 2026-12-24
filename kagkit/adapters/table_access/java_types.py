@@ -23,6 +23,7 @@ class JavaFile:
     imports: dict[str, str] = field(default_factory=dict)  # simple name -> full name
     wildcards: list[str] = field(default_factory=list)
     static_imports: dict[str, str] = field(default_factory=dict)  # member -> full name of its type
+    static_wildcards: list[str] = field(default_factory=list)  # full names of types whose members are all imported
 
 
 @dataclass
@@ -111,8 +112,7 @@ class JavaTypes:
                 name = text(next(n for n in named(node) if n.type in ("scoped_identifier", "identifier")))
                 static = any(c.type == "static" for c in node.children)
                 if any(c.type == "asterisk" for c in node.named_children):
-                    if not static:
-                        file.wildcards.append(name)
+                    (file.static_wildcards if static else file.wildcards).append(name)
                 elif static:
                     file.static_imports[name.rpartition(".")[2]] = name.rpartition(".")[0]
                 else:

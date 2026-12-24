@@ -137,11 +137,17 @@ def _make_readers():
     return DefinitionReader(), (JavaTableReader(), PhpTableReader(), PythonTableReader(), TypeScriptTableReader())
 
 
+def _names_tables(files: Mapping[str, str]) -> bool:
+    from kagkit.adapters.table_access.java_names import names_tables
+
+    return names_tables(files)
+
+
 def draw_tables_into_kb(
     ctx: KBContext, only: list[str], dry_run: bool, full: bool, leave: Mapping[str, str] | None = None,
     failed: list[tuple[str, str]] | None = None,
 ) -> int:
-    """Store tables and their use; silent when no source holds definitions. Also run by map.py.
+    """Store tables and their use, and say which definitions are not set up. Also run by map.py.
 
     `leave`: sources not to open, with the reason. `failed` receives (source or "", why) of what went wrong.
     """
@@ -154,12 +160,18 @@ def draw_tables_into_kb(
         run = draw_tables(
             ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
             lambda pinned: CommitSourceTree(vcs, pinned), _make_readers,
+            names_tables=_names_tables,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run, leave=leave,
         )
     except (ImportError, MissingParsers) as error:
+        registered = code_sources(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir))
+        if not any(ddl_setting(source) for source in registered.values()):  # nobody asked for tables
+            print("NOTE tables that classes name in the code are not shown without the parsers: uv run --extra map --extra ddl ...")
+            return 0
         print(one_line(f"FAIL tables {error}. Run with: uv run --extra map --extra ddl ..."), file=sys.stderr)
         failed.append(("", f"tables: {error}"))
         return 1
+    _hint_unset(ctx, leave or {})
     if not run.configured:
         return 0
     failed += [(name, f"tables: {why}") for name, why in run.failed.items()]
@@ -185,11 +197,17 @@ def draw_tables_into_kb(
     return max(report_refused(run.written.refused), 1 if run.failed else 0)
 
 
-def _hint_unset(ctx: KBContext) -> None:
-    """Name the sources that hold CREATE TABLE and are not set up as definitions."""
+def _hint_unset(ctx: KBContext, leave: Mapping[str, str]) -> None:
+    """Name the sources that hold CREATE TABLE and are not set up as definitions; with no such source and no definitions, say that."""
     vcs = make_vcs_by_kind()["code"]
-    for name, src in sorted(code_sources(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir)).items()):
-        if ddl_setting(src) is not None:
+    sources = code_sources(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir))
+    try:
+        unset = {name: src for name, src in sources.items() if ddl_setting(src) is None}
+    except ValueError:
+        return  # the run itself reports a setting that cannot be read
+    named = False
+    for name, src in sorted(unset.items()):
+        if name in leave:
             continue
         try:
             sha = vcs.head(src)
@@ -198,7 +216,10 @@ def _hint_unset(ctx: KBContext) -> None:
         except (RuntimeError, OSError):
             continue  # the run itself reports a source that cannot be read
         if count:
+            named = True
             print(one_line(f"note: {count} .sql files of {name} hold CREATE TABLE, but its settings have no \"ddl\"; they were not read"))
+    if not named and len(unset) == len(sources):
+        print("tables not read: no definitions registered (docs/guide/connect-repositories.md)")
 
 
 def _as_path_text(found: TouchReport) -> str:
@@ -233,9 +254,7 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     try:
         ctx = load_kb_context(args.kb)
         if not args.touched_by:
-            code = draw_tables_into_kb(ctx, args.source, args.dry_run, args.full)
-            _hint_unset(ctx)
-            return code
+            return draw_tables_into_kb(ctx, args.source, args.dry_run, args.full)
     except (OSError, ValueError, KeyError) as error:
         print(f"FAIL ddl {error}", file=sys.stderr)
         return 1

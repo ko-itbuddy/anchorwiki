@@ -14,6 +14,7 @@ import random
 import re
 import subprocess
 import sys
+import time
 import unittest
 from collections.abc import Callable, Iterator
 from itertools import combinations, islice, product
@@ -24,7 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.domain import redaction  # noqa: E402
+from kagkit.domain import answer_schema, redaction  # noqa: E402
 from tests.test_redaction import KEY, VALUE  # noqa: E402
 
 LIMIT = 120  # seconds for all patterns together; they need a few
@@ -252,6 +253,22 @@ class PatternsEndTest(unittest.TestCase):
         self.assertEqual(tried[-1], "all ended")
         self.assertGreater(len(tried), 300)  # the walk still finds the patterns
         self.assertTrue(any(one.startswith("kagkit.domain.redaction:") for one in tried))
+
+
+class PlaceInAnAnswerTest(unittest.TestCase):
+    def test_long_rows_of_signs_are_looked_through_at_once(self) -> None:
+        for row in ("#" * 5000, "a" * 20_000, "a." * 10_000, "#a" * 5000, ":#" * 5000, "a:" * 10_000, "figma:" * 16_667, "figma:a" * 14_286):
+            begun = time.perf_counter()
+            self.assertIsNone(answer_schema._LOCATOR_RE.search(row), row[:4])
+            self.assertLess(time.perf_counter() - begun, 0.1, row[:4])
+            self.assertTrue(answer_schema._LOCATOR_RE.search(f"{row} src/a.py:3"), row[:4])
+
+    def test_what_is_a_place(self) -> None:
+        for text in ("src/a.py:12", "..py:1", "a.py#run:12", "a#b#c:1", "##x:1", ":#x:1", "`a#가:3`", "x:y#z:2", "figma:Key/1-2", "figma:figma:/1", "figma:afigma:/1",
+                     "confluence:12", "jira:AB_1-7", "unit:pay-1", "제12조"):
+            self.assertTrue(answer_schema._LOCATOR_RE.search(f"see {text} there"), text)
+        for text in (".py:1", "a.py", "a.py:x", "#x:1", "a#:1", "a# x:1", "a#b", "figma:/1", "figma:Key/", "jira:ab-1", "jira:A-", "제조", "10:30"):
+            self.assertIsNone(answer_schema._LOCATOR_RE.search(f"see {text} there"), text)
 
 
 if __name__ == "__main__":

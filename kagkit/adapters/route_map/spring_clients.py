@@ -22,10 +22,12 @@ from kagkit.adapters.route_map.java_code import (
 )
 from kagkit.adapters.route_map.messages import uses_of
 from kagkit.adapters.route_map.spring_queues import SpringQueues, is_settings
+from kagkit.adapters.route_map.spring_schedules import schedules
 from kagkit.adapters.route_map.spring_routes import _SHORTCUTS, _arguments, _Mark
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value, lit, literal_text
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import Call, Gap, MapConfig, Unread
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
@@ -49,7 +51,7 @@ _SITE = re.compile(
 
 class SpringClientReader:
     name = "spring-clients"
-    version = f"3+{grammar_version('tree-sitter-java')}"
+    version = f"4+{grammar_version('tree-sitter-java')}"
     side = "call"
     servers: tuple[str, ...] = ("java",)
 
@@ -72,7 +74,7 @@ class SpringClientReader:
     ) -> ReadResult:
         result = ReadResult()
         java = JavaCode(server)
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             if is_settings(name):
                 continue
             try:
@@ -91,7 +93,7 @@ class SpringClientReader:
         for item in dict.fromkeys(found):
             (result.calls if isinstance(item, Call) else result.gaps).append(item)
         uses, gaps = uses_of(SpringQueues(repo, java, files).result, config)
-        result.uses += uses
+        result.uses += [*uses, *schedules(repo, java)]
         result.gaps += gaps
         return result
 

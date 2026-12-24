@@ -1,7 +1,8 @@
 """Read the table definitions and the table use of the sources registered in a KB, then store them.
 
 A source holds definitions when its settings say so: `{"ddl": {"group": "...", "schema": "...",
-"paths": ["..."], "dialect": "mysql"|"postgres"}}`, all optional. Without such a source nothing is read and nothing changes.
+"paths": ["..."], "dialect": "mysql"|"postgres"}}`, all optional. Without such a source only the code is read whose
+classes name their tables; without such a class nothing changes.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.table_access import READ, AccessGap, Spot, TableLink, Target, join
+from kagkit.domain.table_access import READ, AccessGap, CodeTable, OwnTables, Spot, TableLink, Target, join, own_tables
 from kagkit.domain.writer_rules import GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
@@ -50,6 +51,13 @@ class DbRun:
     unchanged: bool = False
     failed: dict[str, str] = field(default_factory=dict)
     low: dict[str, int] = field(default_factory=dict)  # source -> sites in the text, none of them read
+
+
+class JavaFiles:
+    """The code in which a class may name its table."""
+
+    def language(self, rel_path: str) -> str | None:
+        return "java" if rel_path.endswith(".java") else None
 
 
 class SqlFiles:
@@ -128,6 +136,7 @@ def draw_tables(
     tree_at: Callable[[Pinned], SourceTree],
     make_readers: Callable[[], tuple[DdlReader, tuple[TableReader, ...]]],
     *,
+    names_tables: Callable[[Mapping[str, str]], bool],
     kb_dir: str,
     dump_dir: str,
     only: Sequence[str] = (),
@@ -137,7 +146,7 @@ def draw_tables(
 ) -> DbRun:
     """Store tables and their use. Definitions are always read together, since one source may change
     a table of another; `only` limits the sources whose code is read. `make_readers` is called
-    only when there is something to read, so a KB without definitions needs no parser. `leave`: sources
+    only when there is something to read: a definition, or a class that names its table (`names_tables`). `leave`: sources
     not to open, with the reason."""
     rows = codec.read(dump_dir)
     registered = code_sources(rows, pack, fs, kb_dir)
@@ -147,9 +156,6 @@ def draw_tables(
         settings = {n: s for n, src in registered.items() if (s := ddl_setting(src)) is not None}
     except ValueError as exc:
         return DbRun(DbOutcome(False, (str(exc),)))
-    if not settings and not _has_rows(rows):
-        return DbRun(DbOutcome(True), configured=False)
-
     pinned: dict[str, tuple[Source, str]] = {}
     trees: dict[str, str] = {}
     failed: dict[str, str] = {}
@@ -167,6 +173,11 @@ def draw_tables(
         # Without all definitions a table that is only not read would look deleted.
         return DbRun(DbOutcome(False, (f"definitions of {', '.join(lost)} cannot be read; nothing was written",)), failed=failed)
 
+    tree = tree_at(pinned)
+    naming = set() if settings else {n for n in pinned if names_tables(tree.load(n, "", (JavaFiles(),)).files)}
+    if not settings and not naming and not _has_rows(rows):
+        return DbRun(DbOutcome(True), configured=False)
+
     ddl_reader, readers = make_readers()
     bindings = _bindings(rows)
     ddl_input = _digest(ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths, s.dialect] for n, s in settings.items()})
@@ -176,7 +187,7 @@ def draw_tables(
         inputs[name][DDL_KIND] = ddl_input
     same = {n for n in pinned if not full and _is_read(rows, n, trees[n], inputs[n], vcs.has_nested(*pinned[n]))}
     wanted = [n for n in pinned if n not in same and (not only or n in only or n in settings)]
-    if settings and not wanted:
+    if not wanted:
         return DbRun(DbOutcome(True, counts=stored_counts(rows)), unchanged=True, failed=failed)
 
     facts, targets_of = _read_ddl(pinned, settings, tree_at, ddl_reader)
@@ -185,7 +196,7 @@ def draw_tables(
     gaps: dict[str, Sequence[AccessGap]] = {}
     sources: dict[str, ReadSource] = {}
     low: dict[str, int] = {}
-    tree = tree_at(pinned)
+    code_tables: list[CodeTable] = []
     definitions = dict(facts.sources)
     for name in pinned:
         # Every source may hold rows of definitions it no longer has a setting for.
@@ -199,8 +210,8 @@ def draw_tables(
             coverage |= read.coverage
             given[DDL_KIND] = ddl_input
             unread |= read.unread
-        uses = name in wanted or not settings
-        if uses and settings:
+        uses = name in wanted
+        if uses and (settings or name in naming):
             found_links, found_gaps, seen = [], [], []
             unread_code: set[str] = set()
             sites, other_code = 0, False
@@ -210,7 +221,9 @@ def draw_tables(
                 targets = {
                     base: targets_of(server, schema, exact) for base, (server, schema, exact) in bindings.get(name, {}).items()
                 }
-                made, missed = join(use, targets, tables)
+                own = OwnTables() if targets else own_tables(name, use.named, tables)
+                code_tables += own.shown.values()
+                made, missed = join(use, targets, tables, own)
                 found_links += made
                 found_gaps += missed
                 analyzers[reader.name] = reader.version if use.files else ""
@@ -231,7 +244,7 @@ def draw_tables(
         elif uses:
             coverage[USE_KIND], given[USE_KIND] = "none", inputs[name][USE_KIND]
         sources[name] = ReadSource(pinned[name][1], analyzers, coverage, given, ddl=True, uses=uses, unread=frozenset(unread))
-    facts.links, facts.gaps, facts.sources = links, gaps, sources
+    facts.links, facts.gaps, facts.sources, facts.code_tables = links, gaps, sources, code_tables
     written = write_db(fs, codec, pack, vcs, adapter, facts, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run)
     return DbRun(written, failed=failed, low=low)
 

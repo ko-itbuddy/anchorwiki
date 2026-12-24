@@ -22,9 +22,10 @@ from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, Locator, Source, canonical_json
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.not_seen import why_unreadable
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
-from kagkit.domain.row_hash import format_row_key
+from kagkit.domain.row_hash import row_key_for_row
 from kagkit.ports.protocols import (
     Clock,
     CodeAnalyzer,
@@ -52,6 +53,21 @@ class ExtractOutcome:
     unread: tuple[tuple[str, str, str], ...] = ()  # source, file and why it cannot be read; its rows stay
     parts_not_stored: tuple[tuple[str, str], ...] = ()  # (screen, "<file>/<node>") of a component that it shows
     nothing_matched: bool = False  # no rule of the pack reads anything in these sources
+
+
+def _draw(working: Rows, table: str, row: dict[str, Any], kind: str, source: str, where: Locator, anchor: Anchor) -> None:
+    """A row that the tool read, with the place it stands on.
+
+    A row that a hand wrote stays, and so does its evidence: with the new hash, a sentence about the old
+    original would look as if it told of the new one.
+    """
+    key = row_key_for_row(table, row)
+    stored = working.get(table, tuple(key.split(":", 1)[1].split("|")))
+    if stored is not None and stored["origin"] != "extract":
+        return
+    working.upsert(table, {**row, "origin": "extract", "confidence": stored["confidence"] if stored else "heuristic"})
+    working.upsert("evidence", {
+        "row_key": key, "seq": 1, "kind": kind, "source": source, "locator_json": where.to_json(), "anchor_json": anchor.to_json()})
 
 
 @locks_dumps
@@ -138,7 +154,7 @@ def extract_sources(
             ad_law = evidence_adapters.get("law")
             if vcs_law is None or ad_law is None:
                 continue
-            for rel in vcs_law.list_files(src):
+            for rel in one_by_one(vcs_law.list_files(src), src.name):
                 if not rel.endswith((".md", ".txt")):
                     continue
                 if (full := text_of(vcs_law, src, rel)) is None:
@@ -156,29 +172,10 @@ def extract_sources(
                 first_loc = Locator(kind="law", data=dict(lchunks[0].locator))
                 first_anc = ad_law.anchor(src, first_loc)
                 if "regulation" in pack.node_types:
-                    ex_reg = working.get("node", (reg_id,))
-                    working.upsert(
-                        "node",
-                        {
-                            "id": reg_id,
-                            "type": "regulation",
-                            "label": act,
-                            "summary": f"{act} (effective_from {eff}, {ver})",
-                            "attrs_json": canonical_json({"effective_from": eff, "owner_team": None}),
-                            "origin": ex_reg["origin"] if ex_reg else "extract",
-                            "confidence": ex_reg["confidence"] if ex_reg else "heuristic",
-                        },
-                    )
-                    working.upsert(
-                        "evidence",
-                        {
-                            "row_key": format_row_key("node", (reg_id,)),
-                            "seq": 1,
-                            "kind": src.kind,
-                            "source": src.name,
-                            "locator_json": first_loc.to_json(),
-                            "anchor_json": first_anc.to_json(),
-                        },
+                    _draw(
+                        working, "node",
+                        {"id": reg_id, "type": "regulation", "label": act, "summary": f"{act} (effective_from {eff}, {ver})", "attrs_json": canonical_json({"effective_from": eff, "owner_team": None})},
+                        src.kind, src.name, first_loc, first_anc,
                     )
                     nodes_added += 1
 
@@ -193,33 +190,14 @@ def extract_sources(
                     aloc = Locator(kind="law", data=dict(ch.locator))
                     aanc = ad_law.anchor(src, aloc)
                     if "article" in pack.node_types:
-                        ex_art = working.get("node", (art_id,))
                         first_body_line = next(
                             (ln.strip() for ln in ch.text.splitlines()[1:] if ln.strip()),
                             title,
                         )
-                        working.upsert(
-                            "node",
-                            {
-                                "id": art_id,
-                                "type": "article",
-                                "label": f"{art} {title}".strip(),
-                                "summary": f"{first_body_line} (effective_from {eff})",
-                                "attrs_json": canonical_json({"number": art}),
-                                "origin": ex_art["origin"] if ex_art else "extract",
-                                "confidence": ex_art["confidence"] if ex_art else "heuristic",
-                            },
-                        )
-                        working.upsert(
-                            "evidence",
-                            {
-                                "row_key": format_row_key("node", (art_id,)),
-                                "seq": 1,
-                                "kind": src.kind,
-                                "source": src.name,
-                                "locator_json": aloc.to_json(),
-                                "anchor_json": aanc.to_json(),
-                            },
+                        _draw(
+                            working, "node",
+                            {"id": art_id, "type": "article", "label": f"{art} {title}".strip(), "summary": f"{first_body_line} (effective_from {eff})", "attrs_json": canonical_json({"number": art})},
+                            src.kind, src.name, aloc, aanc,
                         )
                         working.upsert(
                             "chunk_node",
@@ -231,27 +209,10 @@ def extract_sources(
                             },
                         )
                         if "contains" in pack.rels and "regulation" in pack.node_types:
-                            ex_e = working.get("edge", (reg_id, "contains", art_id))
-                            working.upsert(
-                                "edge",
-                                {
-                                    "src": reg_id,
-                                    "rel": "contains",
-                                    "dst": art_id,
-                                    "origin": ex_e["origin"] if ex_e else "extract",
-                                    "confidence": ex_e["confidence"] if ex_e else "heuristic",
-                                },
-                            )
-                            working.upsert(
-                                "evidence",
-                                {
-                                    "row_key": format_row_key("edge", (reg_id, "contains", art_id)),
-                                    "seq": 1,
-                                    "kind": src.kind,
-                                    "source": src.name,
-                                    "locator_json": aloc.to_json(),
-                                    "anchor_json": aanc.to_json(),
-                                },
+                            _draw(
+                                working, "edge",
+                                {"src": reg_id, "rel": "contains", "dst": art_id},
+                                src.kind, src.name, aloc, aanc,
                             )
                             edges_added += 1
                         nodes_added += 1
@@ -263,7 +224,7 @@ def extract_sources(
                 continue
             unit_to_node_id: dict[str, str] = {}
             pending_parent_edges: list[tuple[str, str, str, str, Locator, Anchor]] = []
-            for rel in vcs_des.list_files(src):
+            for rel in one_by_one(vcs_des.list_files(src), src.name):
                 if not rel.endswith(".unit.md"):
                     continue
                 if (full := text_of(vcs_des, src, rel)) is None:
@@ -323,29 +284,10 @@ def extract_sources(
                     (ln.strip() for ln in spec.body.splitlines() if ln.strip()),
                     spec.title,
                 )
-                ex_node = working.get("node", (nid,))
-                working.upsert(
-                    "node",
-                    {
-                        "id": nid,
-                        "type": ntype,
-                        "label": spec.title,
-                        "summary": first_body_line,
-                        "attrs_json": canonical_json(attrs),
-                        "origin": ex_node["origin"] if ex_node else "extract",
-                        "confidence": ex_node["confidence"] if ex_node else "heuristic",
-                    },
-                )
-                working.upsert(
-                    "evidence",
-                    {
-                        "row_key": format_row_key("node", (nid,)),
-                        "seq": 1,
-                        "kind": src.kind,
-                        "source": src.name,
-                        "locator_json": loc.to_json(),
-                        "anchor_json": anc.to_json(),
-                    },
+                _draw(
+                    working, "node",
+                    {"id": nid, "type": ntype, "label": spec.title, "summary": first_body_line, "attrs_json": canonical_json(attrs)},
+                    src.kind, src.name, loc, anc,
                 )
                 working.upsert(
                     "chunk_node",
@@ -425,27 +367,10 @@ def extract_sources(
                         break
                 if not chosen_rel:
                     continue
-                ex_e = working.get("edge", (parent_nid, chosen_rel, child_nid))
-                working.upsert(
-                    "edge",
-                    {
-                        "src": parent_nid,
-                        "rel": chosen_rel,
-                        "dst": child_nid,
-                        "origin": ex_e["origin"] if ex_e else "extract",
-                        "confidence": ex_e["confidence"] if ex_e else "heuristic",
-                    },
-                )
-                working.upsert(
-                    "evidence",
-                    {
-                        "row_key": format_row_key("edge", (parent_nid, chosen_rel, child_nid)),
-                        "seq": 1,
-                        "kind": src.kind,
-                        "source": sname,
-                        "locator_json": eloc.to_json(),
-                        "anchor_json": eanc.to_json(),
-                    },
+                _draw(
+                    working, "edge",
+                    {"src": parent_nid, "rel": chosen_rel, "dst": child_nid},
+                    src.kind, sname, eloc, eanc,
                 )
                 edges_added += 1
             continue
@@ -485,27 +410,10 @@ def extract_sources(
     for src_reg, target_act, sname, skind, aloc, aanc in law_pending_amends:
         dst_reg = law_reg_by_act.get(target_act)
         if dst_reg and dst_reg != src_reg and "amends" in pack.rels:
-            ex_e = working.get("edge", (src_reg, "amends", dst_reg))
-            working.upsert(
-                "edge",
-                {
-                    "src": src_reg,
-                    "rel": "amends",
-                    "dst": dst_reg,
-                    "origin": ex_e["origin"] if ex_e else "extract",
-                    "confidence": ex_e["confidence"] if ex_e else "heuristic",
-                },
-            )
-            working.upsert(
-                "evidence",
-                {
-                    "row_key": format_row_key("edge", (src_reg, "amends", dst_reg)),
-                    "seq": 1,
-                    "kind": skind,
-                    "source": sname,
-                    "locator_json": aloc.to_json(),
-                    "anchor_json": aanc.to_json(),
-                },
+            _draw(
+                working, "edge",
+                {"src": src_reg, "rel": "amends", "dst": dst_reg},
+                skind, sname, aloc, aanc,
             )
             edges_added += 1
 

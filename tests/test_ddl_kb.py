@@ -25,7 +25,7 @@ from kagkit.domain.table_paths import reach  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from scripts import add_source, answer, build, check, ddl, fetch, init, query, record, review  # noqa: E402
+from scripts import add_source, answer, build, check, ddl, fetch, init, query, record, review, update  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import CLOCK, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
@@ -358,6 +358,38 @@ COMMENT ON TABLE orders IS 'what was sold';
         self.assertLessEqual({"Tag", "Ghost"}, {a.get("raw") for a in self.gaps().values() if a["reason"] == "no-table"})
         self.assertIn("api:prisma/schema.prisma:1", self.ddl("--touched-by", "fn.api/web/tag.ts::tags"))
 
+    def test_each_command_says_once_that_no_definitions_are_registered(self) -> None:
+        line, hint = "tables not read: no definitions registered (docs/guide/connect-repositories.md)\n", "hold CREATE TABLE, but its settings have no"
+        kb = self.root / "other"
+        self.assertEqual(run(init.main, "--kb", str(kb), "--pack", str(ROOT / "packs" / "code-repo"))[0], 0)
+
+        with (kb / "kb.toml").open("a", encoding="utf-8") as config:
+            config.write('\n[fallback_ok]\napi = "test"\n')
+
+        def add(name: str, settings: dict) -> None:
+            done = run(add_source.main, name, f"../{name}", "--kb", str(kb), "--kind", "code", "--branch", "main", "--settings", json.dumps(settings))
+            self.assertEqual(done[0], 0, done)
+
+        def counts() -> list[tuple[int, int]]:
+            found = []
+            for main, *more in ((ddl.main,), (map_cli.main, "--servers", "off"), (update.main,)):
+                code, out, err = run(main, "--kb", str(kb), *more)
+                self.assertEqual(code, 0, out + err)
+                found.append(((out + err).count(line), (out + err).count(hint)))
+            return found
+
+        add("api", {})
+        self.assertEqual(counts(), [(1, 0)] * 3)
+        commit(self.root / "api", {"src/Changed.java": "class Changed {}\n"})
+        code, out, err = run(update.main, "--kb", str(kb), "--no-map")
+        self.assertEqual((code, line in out + err), (0, False), out + err)
+        shutil.copytree(self.root / "db", self.root / "later")
+        add("later", {})
+        self.assertEqual(counts(), [(0, 1)] * 3)
+        commit(self.root / "later", {"V1__start.sql": "SELECT 1;\n"})
+        add("db", {"ddl": {"schema": "shop"}})
+        self.assertEqual(counts(), [(0, 0)] * 3)
+
     def test_without_definitions_nothing_happens(self) -> None:
         kb = self.root / "other"
         self.assertEqual(run(init.main, "--kb", str(kb), "--pack", str(ROOT / "packs" / "code-repo"))[0], 0)
@@ -462,6 +494,70 @@ COMMENT ON TABLE orders IS 'what was sold';
         commit(self.root / "api", {"res/OrderMapper.xml": XML.replace("SELECT *", "SELECT id")})
         self.assertRegex(self.ddl("--touched-by", "showOrder"), re.compile(r"-reads->.*CHANGED since it was read"))
         self.ddl("--touched-by", "nobody", code=1)
+
+    def test_querydsl_code_leads_to_the_table_of_the_binding(self) -> None:
+        commit(self.root / "api", {
+            "src/Basket.java": 'package shop;\nimport jakarta.persistence.*;\n@Entity @Table(name = "orders")\nclass Basket { @Id Long id; }\n',
+            "src/Shelf.java": """package shop;
+import com.querydsl.jpa.impl.JPAQueryFactory;
+import static shop.QBasket.basket;
+class Shelf {
+  private JPAQueryFactory queryFactory;
+  Object all() { return queryFactory.selectFrom(basket).fetch(); }
+  void empty() { queryFactory.delete(basket).execute(); }
+}
+"""})
+        self.ddl()
+        self.bind()
+        self.ddl()
+        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges("reads", "writes") if "Shelf" in src}
+        self.assertEqual(found, {("Shelf.all", "reads", ORDERS), ("Shelf.empty", "writes", ORDERS)})
+
+    def test_two_connections_lead_to_two_tables_of_one_name(self) -> None:
+        files = {"src/Desk.java": """package app;
+import jakarta.persistence.EntityManager;
+class Desk {
+  private EntityManager em;
+  void sell(now.Sale given) { em.persist(given); }
+  void look(Long id) { em.find(past.Sale.class, id); }
+  void lost(Long id) { em.find(other.Sale.class, id); }
+}
+"""}
+        for package in ("now", "past", "other"):
+            files[f"src/{package}/Sale.java"] = (
+                f'package {package};\nimport jakarta.persistence.*;\n@Entity @Table(name = "orders")\npublic class Sale {{ @Id Long id; }}\n')
+        for name, package in (("NowDb", "now"), ("PastDb", "past")):
+            files[f"src/{name}.java"] = (
+                "package app;\nimport org.springframework.data.jpa.repository.config.EnableJpaRepositories;\n"
+                f'@EnableJpaRepositories(basePackages = "{package}")\nclass {name} {{\n'
+                f'  Object factory(Builder builder) {{ return builder.packages("{package}").build(); }}\n}}\n')
+        commit(self.root / "api", files)
+        self.ddl()
+        self.bind("db:NowDb", schema="shop")
+        self.bind("db:PastDb", schema="old")
+        self.ddl()
+        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges("reads", "writes") if "Desk" in src}
+        self.assertEqual(found, {("Desk.sell", "writes", ORDERS), ("Desk.look", "reads", "table.db/old/orders")})
+        waiting = [a for a in self.gaps().values() if str(a.get("from")).endswith("Desk.lost") and a["state"] == "open"]
+        self.assertEqual([a["raw"] for a in waiting], ["one of several connections"])
+
+    def test_who_changes_a_table_names_the_job_and_the_job_its_time(self) -> None:
+        commit(self.root / "api", {"src/Nightly.java": """import org.springframework.scheduling.annotation.Scheduled;
+class Nightly {
+  private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+  @Scheduled(cron = "0 0 2 * * *")
+  void close() { jdbc.update("UPDATE orders SET id = 1"); }
+}
+"""})
+        self.ddl()
+        self.bind()
+        self.ddl()
+        for command, *more in ((map_cli.main, "--servers", "off"), (fetch.main,), (build.main,)):
+            done = run(command, "--kb", str(self.kb), *more)
+            self.assertEqual(done[0], 0, done)
+        for command in (query.main, answer.main):
+            self.assertIn("Nightly.close", run(command, "--kb", str(self.kb), "orders 테이블은 누가 바꿔?")[1])
+            self.assertIn("cron=0 0 2 * * *", run(command, "--kb", str(self.kb), "Nightly.close")[1])
 
     def test_every_command_marks_an_address_that_only_a_model_reviewed(self) -> None:
         controller, _ = self.join_screen_and_table(confirmed=True)

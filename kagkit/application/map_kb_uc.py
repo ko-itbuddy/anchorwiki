@@ -17,7 +17,7 @@ from kagkit.application.gap_uc import OpenCalls, save_open_calls
 from kagkit.application.index_uc import SERVER, indexed_tree, up_to_date
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
 from kagkit.application.readings_uc import Shelf
-from kagkit.application.map_write_uc import MapOutcome, stored_counts, write_map
+from kagkit.application.map_write_uc import MapOutcome, holds_schedules, stored_counts, write_map
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import language_without_reader
 from kagkit.domain.code_map import (
@@ -45,7 +45,7 @@ _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a li
 _NOTHING_TO_OFFER = ("not a function of this source", "its class shows no such member")
 _REL_OF_FACT = {"calls": "calls", "implements": "overrides"}
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
-_NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name"})
+NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name", "generated_file"})
 # Reader reason -> gap reason of the pack. Every other call reason is `url-dynamic`, every other
 # route reason `path-not-literal`.
 _ROUTE_REASONS = {
@@ -186,7 +186,7 @@ class _Translator:
         self.methods: dict[str, dict[str, str]] = {}
         self.unread: dict[str, dict[str, str]] = {name: {} for name in plan.sources}  # file -> reason
         for item in found.unread:
-            if item.reason in _NOT_READ or item.reason.startswith("parse_error"):
+            if item.reason in NOT_READ or item.reason.startswith("parse_error"):
                 self.unread[item.repo][item.file] = item.reason
         for health in found.health:
             if health.status == "empty":
@@ -256,7 +256,7 @@ class _Translator:
             for r in self.callers for u in self.uses[name] if u.language == r.server and self._read(name, r)
         }
         seen = any(f.refs or f.symbols for files in facts.values() for f in files)
-        broken = any(f.error.startswith("parse_error") for files in facts.values() for f in files)
+        broken = any(f.error for files in facts.values() for f in files)
         partial = name in self.other_code or broken or "parse" in ways or bool(self.inside[name].uncertain)
         self.coverage[name][_CALLS] = "partial" if partial else "full" if seen else "none"
         self.methods[name][_CALLS] = "mixed" if len(ways) == 2 else next(iter(ways), "none")
@@ -443,7 +443,8 @@ class _Translator:
             handler = None
             if first.handler_file:
                 handler = CodePlace(repo, first.handler_file, first.handler, *first.handler_lines)
-            routes.append(MapRoute(repo, verb, template, first.file, start, end, handler))
+            routes.append(MapRoute(repo, verb, template, first.file, start, end, handler,
+                                   environment=first.environment, settings=first.settings))
             if handler is None and first.handler != "closure":
                 gaps.append(self._route_gap(
                     repo, first.file, start, "handler-unresolved", line_end=end, key=key, raw=first.handler,
@@ -458,13 +459,15 @@ class _Translator:
         return routes, gaps
 
     def _files(self) -> Iterable[MapGap]:
-        """One gap per source and kind for the files that could not be read."""
+        """One gap per source and kind for the files that could not be read; a file is told once."""
         for name, files in self.unread.items():
             if name in self.failed:
                 continue
+            told: set[str] = set()
             for side, kind in _KIND_OF_SIDE.items():
                 # A sensitive file is never opened, not even to cite it.
-                lost = sorted(f for f, why in files.items() if side in self._sides(f) and why != "sensitive_name")
+                lost = sorted(f for f, why in files.items() if side in self._sides(f) and why != "sensitive_name" and f not in told)
+                told.update(lost)
                 if lost:
                     yield MapGap(
                         self._place(name, lost[0]), 1, 1, f"files-{side}", "parse-error",
@@ -577,7 +580,7 @@ def stored_targets(rows: Rows) -> dict[str, set[str]]:
 
 def _inputs(
     plan: MapPlan, trees: Mapping[str, str], readers: Sequence[RouteMapReader], callers: Sequence[CallReader],
-    pinned: Mapping[str, str],
+    pinned: Mapping[str, str], pack: Pack,
 ) -> dict[str, dict[str, str]]:
     """For each source a hash of everything besides its own files that its rows depend on.
 
@@ -595,7 +598,7 @@ def _inputs(
         name: [c.prefix, dict(c.file_prefixes), {b: [t.server, t.prefix, (name, b) in plan.reviewed] for b, t in c.bindings.items()}]
         for name, c in plan.config.sources.items()
     }
-    routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config)
+    routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]))
     calls = digest(tools((r.name, r.version, (r.server,)) for r in callers))
     return {name: {"map": routes, **({_CALLS: calls} if callers else {})} for name in plan.sources}
 
@@ -630,11 +633,11 @@ def draw_map(
     except ValueError as exc:
         return DrawOutcome(MapOutcome(ok=False, errors=(str(exc),)))
     trees = {name: vcs.blob_sha(src, commit, "") for name, (src, commit) in plan.sources.items()}
-    inputs = _inputs(plan, trees, readers, callers, pinned or {})
+    inputs = _inputs(plan, trees, readers, callers, pinned or {}, pack)
     nested = {name: vcs.has_nested(src, commit) for name, (src, commit) in plan.sources.items()}
     # A source that cannot be read now is no change for the others: they were joined to what it held last.
     last = {n: tree for n in plan.failed if (tree := indexed_tree(rows, n))}
-    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}) if last else inputs
+    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}, pack) if last else inputs
     same = {n for n in trees if not full and any(up_to_date(rows, n, trees[n], i[n], nested[n]) for i in (inputs, before))}
     if trees and same == set(trees):
         return DrawOutcome(stored_counts(rows), plan.failed, unchanged=tuple(sorted(same)))
