@@ -49,7 +49,7 @@ class LivingCodec:
     def way(self, database: LivingDatabase, dump_dir: str) -> FileImport:
         from kagkit.adapters.store.import_files import FileImport
 
-        return FileImport(database, Path(dump_dir), lambda: self._files.reading(dump_dir))
+        return FileImport(database, Path(dump_dir), lambda: self._files.reading(dump_dir), self._files.dump_format)
 
     def _up_to_date(self, database: LivingDatabase, dump_dir: str) -> AbstractContextManager[sqlite3.Connection]:
         return database.up_to_date(Path(dump_dir), lambda: self._files.reading(dump_dir), lambda: self.way(database, dump_dir).bring_up())
@@ -63,7 +63,7 @@ class LivingCodec:
             places = self._first.databases(units.is_changing(dump_dir)) if Path(dump_dir).is_dir() else []
             for database in places:
                 try:
-                    unit = held.enter_context(look(self._up_to_date(database, dump_dir), Path(dump_dir), self._clock, tables))
+                    unit = held.enter_context(look(self._up_to_date(database, dump_dir), Path(dump_dir), self._clock, tables, self._files.dump_format))
                     break
                 except (BeingChanged, RowsGone):
                     raise

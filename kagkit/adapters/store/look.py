@@ -41,8 +41,9 @@ ALL: Where = {}
 class LivingUnit(Asked):
     """`conn`: a transaction that sees one state of the rows, also those of links to other wikis."""
 
-    def __init__(self, conn: sqlite3.Connection, files: Path, clock: Clock, only: tuple[str, ...] = ()) -> None:
+    def __init__(self, conn: sqlite3.Connection, files: Path, clock: Clock, only: tuple[str, ...] = (), dump_format: str = "sqldump-4") -> None:
         super().__init__(only)
+        self._format = dump_format
         self._opened, self._files, self._clock = conn, files, clock
         self._numbers: dict[tuple[str, Key], int] = {}  # of the rows that were asked for
 
@@ -155,7 +156,7 @@ class LivingUnit(Asked):
         with suppress(FileNotFoundError):
             files = {name: path.read_bytes() for name, path in paths.items()}
             if all(blob_of(data) == known[name].blob for name, data in files.items()):
-                state = state_in(self._files, files, tuple(COLUMNS))
+                state = state_in(self._files, files, tuple(COLUMNS), self._format)
         if state is None or not self._moves_are(known):
             raise ValueError(f"the files in {self._files} were changed while this was read; run this again")
         return state
@@ -197,7 +198,9 @@ def _asked(view: Any, name: str, values: Collection[Any]) -> Any:
 
 
 @contextmanager
-def look(opened: AbstractContextManager[sqlite3.Connection], files: Path, clock: Clock, tables: tuple[str, ...]) -> Iterator[LivingUnit]:
+def look(
+    opened: AbstractContextManager[sqlite3.Connection], files: Path, clock: Clock, tables: tuple[str, ...], dump_format: str = "sqldump-4",
+) -> Iterator[LivingUnit]:
     """`opened`: `LivingDatabase.up_to_date`."""
     with looking(str(files)), opened as conn:
-        yield LivingUnit(conn, files, clock, tables)
+        yield LivingUnit(conn, files, clock, tables, dump_format)

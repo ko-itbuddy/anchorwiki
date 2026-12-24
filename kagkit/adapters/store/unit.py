@@ -50,7 +50,7 @@ class LivingChange(Ending, LivingUnit):
         self, way: FileImport, others: Sequence[FileImport], codec: Any, files: Path, clock: Clock, begun: tuple[ExitStack[bool | None], Writing],
     ) -> None:
         self._unit, self._db = begun
-        super().__init__(self._db.connection(), files, clock)
+        super().__init__(self._db.connection(), files, clock, dump_format=way.dump_format)
         self._refused = any_refused(self._opened)
         self._way, self._others, self._codec = way, others, codec
         self._new: dict[str, dict[Key, Row | None]] = {table: {} for table in TABLE_ORDER}  # None: taken out
@@ -255,7 +255,7 @@ class LivingChange(Ending, LivingUnit):
 
     def _if_other(self, table: str) -> dict[str, bytes]:
         """The file of this table as SQLite writes it, unless it stands there already. No file of former names until there is one."""
-        data, known = file_of(lines_in_database(self._db.connection(), table)), self._known.get(table)
+        data, known = file_of(lines_in_database(self._db.connection(), table, self._way.dump_format)), self._known.get(table)
         other = known.blob != blob_of(data) if known else bool(data) or table != former_names.TABLE
         return {f"{table}.sql": data} if other else {}
 
