@@ -95,8 +95,10 @@ class GitVersionControl:
         self,
         pinned_commit: Callable[[str], str | None] | None = None,
         is_kb_repo: Callable[[str], bool] | None = None,
+        pinned_branch: Callable[[str], str | None] | None = None,
     ) -> None:
         self._pinned_commit = pinned_commit
+        self._pinned_branch = pinned_branch
         self._is_kb_repo = is_kb_repo
 
     def _pinned(self, repo_root: Path) -> str | None:
@@ -290,6 +292,21 @@ class GitVersionControl:
         if cp.returncode != 0:
             raise RuntimeError(f"cannot resolve {ref!r}: {cp.stderr.strip()}{self._how_to_get(repo_root, src, ref)}")
         return cp.stdout.strip()
+
+    def branch_read(self, src: Source) -> str:
+        """The branch whose newest commit `head` gives, "" when it is not known.
+
+        The repository of the KB is read as it is checked out unless the source names a branch. That one is not told: each
+        branch somebody works on would write itself into all evidence.
+        """
+        repo_root, _ = self._repo_and_prefix(src)
+        if self._pinned(repo_root):
+            return (self._pinned_branch(str(repo_root)) or "") if self._pinned_branch else ""
+        if src.main_branch not in (None, "", "HEAD"):
+            return src.main_branch.removeprefix("refs/heads/").removeprefix("origin/")
+        if self._holds_the_kb(repo_root):
+            return ""
+        return self._run(repo_root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).stdout.strip()
 
     def settled_head(self, src: Source) -> str | None:
         """The commit `head` names and the subfolder read from it (`<commit>[:<folder>]`).

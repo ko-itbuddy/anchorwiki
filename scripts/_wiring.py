@@ -165,6 +165,10 @@ def _pinned_commit(repo_root: str) -> str | None:
     return next((c for s in _SNAPSHOTTERS if (c := s.pinned_commit(repo_root))), None)
 
 
+def _pinned_branch(repo_root: str) -> str | None:
+    return next((b for s in _SNAPSHOTTERS if (b := s.pinned_branch(repo_root))), None)
+
+
 def _is_kb_repo(repo_root: str) -> bool:
     return any(s.is_kb_repo(repo_root) for s in _SNAPSHOTTERS)
 
@@ -478,7 +482,7 @@ def make_grouper(name: str) -> Any:
 
 
 def make_vcs_by_kind() -> dict[str, Any]:
-    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo)
+    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch)
     none_vcs = NoneVersionControl()
     return {
         "code": git_vcs,
@@ -528,7 +532,7 @@ def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | 
     from kagkit.adapters.evidence.folder_first import folder_first
     from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
 
-    git_vcs = vcs or GitVersionControl(_pinned_commit, _is_kb_repo)
+    git_vcs = vcs or GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch)
     adapters: dict[str, Any] = {
         "kb": KbItemEvidence(PeerFolders()),
         "code": CodeEvidenceAdapter(git_vcs),
@@ -570,7 +574,7 @@ def make_code_analyzers(pack: Pack) -> dict[str, Any]:
     from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
     from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
 
-    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo)
+    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch)
     return {
         "python": PythonAstAnalyzer(git_vcs),
         "rules": RegexRulesAnalyzer(git_vcs, pack.extractors),
@@ -581,7 +585,7 @@ def make_definition_reader() -> Any:
     """What the map would define, for hand-written rows about code `extract.py` does not read."""
     from kagkit.adapters.analyzer.map_definitions import MapDefinitions
 
-    return MapDefinitions(GitVersionControl(_pinned_commit, _is_kb_repo))
+    return MapDefinitions(GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch))
 
 
 def make_projections() -> list[Any]:

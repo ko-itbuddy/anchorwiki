@@ -69,7 +69,7 @@ class AdapterTest(unittest.TestCase):
                     self.assertEqual(drift.status, DriftStatus.MOVED, drift.detail)
                     self.assertEqual((drift.new_locator.data["line"], drift.new_locator.data["line_end"]), (line, line + 1))
                     told = drift.new_anchor.data
-                    self.assertEqual((told["commit"], told["sha256"], told["revision"]), (tip, anc.data["sha256"], f"taken over from {anc.data['commit']} on 2026-01-02"))
+                    self.assertEqual((told["commit"], told["sha256"], told["revision"]), (tip, anc.data["sha256"], f"branch main; taken over from {anc.data['commit']} on 2026-01-02"))
                     self.assertEqual(self.now(drift.new_locator, drift.new_anchor).status, DriftStatus.SAME)
 
     def test_another_text_or_place_is_changed(self) -> None:
@@ -107,7 +107,7 @@ class AdapterTest(unittest.TestCase):
         self.write("# header\n" + CODE)
         self.commit("a header")
         later = self.now(first.new_locator, first.new_anchor)
-        self.assertEqual((later.status, later.new_anchor.data["revision"]), (DriftStatus.MOVED, f"taken over from {anc.data['commit']} on 2026-01-02"))
+        self.assertEqual((later.status, later.new_anchor.data["revision"]), (DriftStatus.MOVED, f"branch main; taken over from {anc.data['commit']} on 2026-01-02"))
 
 
 class UpdateTest(GitKBCase):
@@ -134,7 +134,7 @@ class UpdateTest(GitKBCase):
         self.push(CODE)
         self.ok("update", "--no-map")
         self.assertEqual(self.confidence(), "confirmed")
-        self.assertIn(f'"revision":"taken over from {old} on 20', self.dumps())
+        self.assertIn(f'"revision":"branch main; taken over from {old} on 20', self.dumps())
         self.ok("check")
         self.push("# header\n" + CODE)
         self.ok("update", "--no-map")

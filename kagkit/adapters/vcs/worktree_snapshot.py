@@ -407,6 +407,10 @@ class GitWorktreeSnapshotter:
     def pinned_commit(self, repo_root: str) -> str | None:
         return self._pinned.get(git_facts.once(("resolved", repo_root), Path(repo_root).resolve))
 
+    def pinned_branch(self, repo_root: str) -> str | None:
+        root = git_facts.once(("resolved", repo_root), Path(repo_root).resolve)
+        return next((branch for tree, _, branch in self._trees.values() if tree == root), None)
+
     def close(self) -> None:
         from concurrent.futures import ThreadPoolExecutor
 

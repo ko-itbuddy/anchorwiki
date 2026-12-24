@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from kagkit.domain.model import Rows, Source, canonical_json, row_pk_tuple
+from kagkit.domain.read_from import branch_in, with_branch
 from kagkit.ports.protocols import VersionControl
 
 _TABLES = ("evidence", "chunk")
@@ -81,6 +82,10 @@ def keep_stored_anchors(
             if holds(places[path], commit, now):
                 changed_at[places[path], now] = commit
 
+    # Which branch evidence came from that did not say so stays open, unless it cites the very commit that is read now.
+    silent = {
+        (table, row_pk_tuple(table, row)) for table in _TABLES for row in stored.table(table)
+        if own.get((table, row_pk_tuple(table, row))) and not branch_in(json.loads(str(row["anchor_json"])))}
     result = written.copy()
     for table in _TABLES:
         rows, changed = [], False
@@ -88,7 +93,9 @@ def keep_stored_anchors(
             if at := _place(row):
                 commit = chosen.get((table, row_pk_tuple(table, row))) or changed_at.get(at, at[1])
                 if commit != at[1]:
-                    anchor = {**json.loads(str(row["anchor_json"])), "commit": commit}
+                    anchor, key = {**json.loads(str(row["anchor_json"])), "commit": commit}, (table, row_pk_tuple(table, row))
+                    if key in silent and own[key] == (at[0], commit):
+                        anchor = with_branch(anchor, "")
                     row, changed = {**row, "anchor_json": canonical_json(anchor)}, True
             rows.append(row)
         if changed:

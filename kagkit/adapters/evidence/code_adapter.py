@@ -27,6 +27,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.read_from import taken_over_in, with_branch
 from kagkit.domain.source_date import CHANGED_SINCE, NO_GIT, NOT_CHECKED, NOT_ON_BRANCH, SHALLOW, SourceDate, since_missing, unknown
 
 _AT_ONCE = 4
@@ -191,14 +192,10 @@ class CodeEvidenceAdapter:
         line_end = int(loc.data.get("line_end", line))
         snippet = _slice_lines(full, line, line_end)
         blob = self.vcs.blob_sha(src, commit, rel_path)
-        return Anchor(
-            kind=self.kind,
-            data={
-                "commit": commit,
-                "blob_sha": blob,
-                "sha256": _sha256_text(snippet),
-            },
-        )
+        data = {"commit": commit, "blob_sha": blob, "sha256": _sha256_text(snippet)}
+        # Of an older commit that somebody names, only the commit is known.
+        branch = self.vcs.branch_read(src) if not requested or commit == self.vcs.head(src) else ""
+        return Anchor(kind=self.kind, data=with_branch(data, branch))
 
     def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift:
         if "path" not in loc.data:
@@ -237,15 +234,15 @@ class CodeEvidenceAdapter:
             # the hash of a review, in every version that reads this KB. A key of its own would undo each review there.
             rewritten = bool(commit) and self.vcs.ancestry(src, commit, tip) is False
             untouched = untouched or rewritten and old is None and bool(blob) and blob == self.vcs.blob_sha(src, tip, rel_path)
-            first = anc.data.get("revision") or (f"taken over from {commit} on {_today()}" if rewritten else "")
-            taken = {"revision": first} if first else {}
+            first = taken_over_in(anc.data) or (f"taken over from {commit} on {_today()}" if rewritten else "")
 
             def moved_to(idx: int, span: int, detail: str) -> Drift:
                 return Drift(
                     status=DriftStatus.MOVED,
                     detail=detail,
                     new_locator=Locator(kind=self.kind, data={**loc.data, "line": idx + 1, "line_end": idx + span}),
-                    new_anchor=Anchor(kind=self.kind, data={"commit": tip, "blob_sha": self.vcs.blob_sha(src, tip, rel_path), "sha256": expected_sha, **taken}),
+                    new_anchor=Anchor(kind=self.kind, data=with_branch(
+                        {"commit": tip, "blob_sha": self.vcs.blob_sha(src, tip, rel_path), "sha256": expected_sha}, self.vcs.branch_read(src), first)),
                 )
 
             def stands() -> Drift:

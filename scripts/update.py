@@ -54,10 +54,13 @@ stop_if_too_old("update")  # before an import that such a Python cannot do
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.own_source import folders_of  # noqa: E402
+from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_items  # noqa: E402
-from kagkit.application.sources import own_sources  # noqa: E402
+from kagkit.application.read_from_uc import fill_read_from  # noqa: E402
+from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
@@ -71,12 +74,14 @@ from kagkit.application.keywords_uc import waiting_line  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.application.update_uc import (  # noqa: E402
     corrected_by_hand,
+    first_time,
     load_states,
     map_reason,
     save_states,
     source_states,
     what_is_left,
 )
+from kagkit.domain.repository import READ_FROM_A_FOLDER  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
@@ -231,7 +236,28 @@ class Update:
             ctx.fs, ctx.codec, ctx.clock, self.vcs, kb_dir=self.kb_dir, dump_dir=self.dump_dir, go_on=True, leave=self.out)
         for name, why in res.failed.items():
             self.fail("fetch", name, f"not checked: {why}", out=True)
+        self._fill_read_from()
         return f"{len(res.fetched)} sources, to read again: {', '.join(self._changed('fetch')) or 'none'}"
+
+    def _fill_read_from(self) -> None:
+        """The repository and the branch that sources and old evidence do not name yet."""
+        ctx = self.ctx
+        rows = [s for s in own_sources(ctx.codec.read_table(self.dump_dir, "source")) if s["name"] not in self.out]
+        code = {str(s["name"]): resolve_source(s, self.kb_dir, ctx.fs) for s in rows if self._adapter(str(s["kind"])) == "code"}
+
+        def address(row: Any) -> tuple[str, str | None] | None:
+            folder = folders_of(ctx.kb_dir, [row]).get(str(row["name"])) if self._adapter(str(row["kind"])) in READ_FROM_A_FOLDER else None
+            return repository_of(folder) if folder else None
+
+        done = fill_read_from(ctx.codec, self.dump_dir, ctx.cfg.identity, code, self.vcs["code"], dict(ctx.branches), address)
+        if done.evidence:
+            print(f"  the branch was added to {done.evidence} line(s) of evidence and passages")
+        if done.sources:
+            print(one_line(f"  repository or branch added to: {', '.join(done.sources)}"))
+        for name, why in done.kept_out.items():
+            if first_time(self.readings, f"no address of {name}"):
+                print(one_line(f"  note: the address of the repository of {name} is not stored: {why}. This looks, and keeps it if it may: "
+                               f"uv run scripts/add_source.py {quoted(name)} --address --kb {quoted(self.kb_dir)}"))
 
     def evidence(self) -> str:
         ctx, changed = self.ctx, self._changed("evidence")

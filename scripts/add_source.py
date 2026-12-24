@@ -34,7 +34,7 @@ from kagkit.application.definition_files_uc import Found, definition_files  # no
 from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.application.source_address_uc import place_to_keep  # noqa: E402
 from kagkit.application.sources import resolve_source  # noqa: E402
-from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
+from kagkit.domain.repository import READ_FROM_A_FOLDER, REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.source_state import ENDED, RUNNING  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -48,7 +48,6 @@ from scripts._wiring import (  # noqa: E402
 
 # An address of a repository or page: https://host/x, ssh://host/x, git@host:x. Not a drive (C:/x).
 _ADDRESS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+://|[^/\\\s]+@[^/\\\s]+:")
-_READ_FROM_A_FOLDER = ("code", "doc", "doc_lines")
 _TO_FILL = {"schema": "<schema>", "dialect": "<mysql or postgres>"}  # a person knows them; they are not guessed
 
 
@@ -81,7 +80,7 @@ def _address(ctx: KBContext, name: str) -> int:
     if row is None:
         print(f"FAIL add_source this knowledge base has no source {name!r}", file=sys.stderr)
         return 1
-    if ctx.pack.evidence_kinds[row["kind"]].adapter not in _READ_FROM_A_FOLDER:
+    if ctx.pack.evidence_kinds[row["kind"]].adapter not in READ_FROM_A_FOLDER:
         print(f"FAIL add_source {name!r} is not read from a repository", file=sys.stderr)
         return 1
     folder = folders_of(ctx.kb_dir, [row]).get(name)
@@ -141,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    if ctx.pack.evidence_kinds[args.kind].adapter in _READ_FROM_A_FOLDER and _ADDRESS.match(args.location.strip(" '\"")):
+    if ctx.pack.evidence_kinds[args.kind].adapter in READ_FROM_A_FOLDER and _ADDRESS.match(args.location.strip(" '\"")):
         # The address is not repeated: it can hold a token.
         print(
             f"FAIL add_source {args.name!r}: a {args.kind} source is read from a folder on this machine, not from an address. "
@@ -180,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
     known = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == args.name), {})
     before = json.loads(known.get("settings_json") or "{}")
     given = dict(settings_obj) if isinstance(settings_obj, dict) else {}
-    if ctx.pack.evidence_kinds[args.kind].adapter in _READ_FROM_A_FOLDER and isinstance(settings_obj, dict):
+    if ctx.pack.evidence_kinds[args.kind].adapter in READ_FROM_A_FOLDER and isinstance(settings_obj, dict):
         address, folder = repository_of(resolved)
         place, why = place_to_keep(ctx.cfg.identity, address, folder, repository_in(known), None)
         why = why if address else ""
