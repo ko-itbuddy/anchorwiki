@@ -30,7 +30,7 @@ from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.record_date import RowTimes  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from scripts import answer, build, record  # noqa: E402
-from tests.test_living_database import node  # noqa: E402
+from tests.test_living_database import node, one_file, with_a_changed_letter  # noqa: E402
 from tests.test_peers import run  # noqa: E402
 from tests.test_sync_of_rows import SHOP, told  # noqa: E402
 
@@ -92,6 +92,20 @@ class SeededView(unittest.TestCase):
         rows, more = self.checked()
         self.stores("full").rebuild(rows, PACK, "x", **more)
         self.assertEqual(told(self.living.path), before)
+
+    def test_a_damaged_living_database_gives_no_view(self) -> None:
+        rows, more = self.checked()
+        plain = SqliteStore(str(self.home / "plain.db"))
+        plain.rebuild(rows, PACK, "x", **more)
+        anew, whole = self.says(plain.db_path), one_file(self.living.path)
+        for name in ("node_fts_key", "node_fts_key_by_id", "sqlite_autoindex_node_1"):
+            with self.subTest(name):
+                self.living.path.write_bytes(with_a_changed_letter(whole, name))
+                store = self.stores("full")
+                store.rebuild(rows, PACK, "x", **more)
+                self.assertEqual(self.says(store.db_path), anew)
+                with closing(sqlite3.connect(store.db_path)) as conn:
+                    self.assertEqual(conn.execute("PRAGMA integrity_check(1)").fetchall(), [("ok",)])
 
     def test_without_a_living_database_it_is_built_from_nothing(self) -> None:
         rows, more = self.checked()

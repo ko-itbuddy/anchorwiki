@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -56,6 +57,30 @@ database.bring_up("another state", lambda: loaded(living.Path(sys.argv[3])))
 def loaded(files: Path):
     state = SqlDumpCodec().load(str(files))
     return state.rows, state.fingerprint, state.uids, all_times(state.rows, state.times)
+
+
+def one_file(path: Path) -> bytes:
+    """The database with nothing left in its side file."""
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    conn.close()
+    return path.read_bytes()
+
+
+def with_a_changed_letter(whole: bytes, name: str) -> bytes:
+    """The database as a disk gives it that changed one letter in a page of this table or index."""
+    with tempfile.TemporaryDirectory() as home:
+        place = Path(home) / "x.db"
+        place.write_bytes(whole)
+        conn = sqlite3.connect(place)
+        size = conn.execute("PRAGMA page_size").fetchone()[0]
+        pages = [no for (no,) in conn.execute("SELECT pageno FROM dbstat WHERE name = ? AND pagetype = 'leaf'", (name,))]
+        conn.close()
+    for no in pages:
+        if found := re.search(rb"[a-z]{4}", whole[(no - 1) * size:no * size]):
+            at = (no - 1) * size + found.start()
+            return whole[:at] + bytes([whole[at] ^ 1]) + whole[at + 1:]
+    raise AssertionError(f"no letter in {name}")
 
 
 def node(name: str) -> dict:
@@ -227,6 +252,55 @@ class LivingDatabaseTest(unittest.TestCase):
                 nodes[name] = (mark(), mark())
             add(250 // 15)
 
+    def test_no_damaged_page_reaches_a_copy(self) -> None:
+        """One changed letter in every table and index that has letters: the build finds it, and a small write does not take it for good."""
+        self.bring_up()
+        whole = one_file(self.database.path)
+        good = told(self.database.path)
+        with closing(sqlite3.connect(self.database.path)) as conn:
+            names = [n for (n,) in conn.execute("SELECT DISTINCT name FROM dbstat WHERE pagetype = 'leaf' ORDER BY name")]
+        tried = 0
+        for name in names:
+            try:
+                damaged = with_a_changed_letter(whole, name)
+            except AssertionError:
+                continue
+            tried += 1
+            with self.subTest(name):
+                self.database.path.write_bytes(damaged)
+                self.assertTrue(name == "build_info" or not self.copied())
+                self.bring_up_and_change()
+                self.assertTrue(self.copied())
+                self.assertEqual(told(self.home / "copy.db"), self.after_the_change)
+        self.assertGreater(tried, 30)
+        self.assertNotEqual(good, self.after_the_change)
+
+    def copied(self) -> bool:
+        return self.copied_from(self.database)
+
+    def copied_from(self, database: LivingDatabase) -> bool:
+        return database.copy_to(self.home / "copy.db") and living.sound(self.home / "copy.db")
+
+    def bring_up_and_change(self) -> None:
+        """One small write, always the same, into a database that holds the files as they are."""
+        rows, state, uids, dates = loaded(self.files)
+        rows.upsert("node", node("fn.new::after"))
+        self.database.bring_up("after", lambda: (rows, "after", uids, dates))
+        if not hasattr(self, "after_the_change"):
+            anew = LivingDatabase(self.home / "anew", PACK)
+            anew.bring_up("after", lambda: (rows, "after", uids, dates))
+            self.after_the_change = told(anew.path)
+
+    def test_every_way_to_write_leaves_a_database_that_is_found_whole(self) -> None:
+        self.assertEqual((self.bring_up(), self.copied()), ("whole", True))
+        self.add("fn.new::a")
+        self.assertEqual((self.bring_up(), self.copied()), ("changed", True))
+        self.add("fn.new::a", label="another label")  # a row is replaced: the file is written anew
+        self.assertEqual((self.bring_up(), self.copied()), ("changed", True))
+        self.assertEqual((self.bring_up(), self.copied()), ("same", True))
+        fingerprint = self.codec.fingerprint(str(self.files))
+        self.assertEqual((self.database.bring_up(fingerprint, lambda: loaded(self.files), anew=True), self.copied()), ("whole", True))
+
     def test_until_the_words_are_gone_the_database_says_so(self) -> None:
         database = LivingDatabase(self.home / "held", PACK, wait=0.2)
         nodes = {f"n{i}": (f"label {i}", "") for i in range(30)}
@@ -248,6 +322,23 @@ class LivingDatabaseTest(unittest.TestCase):
         self.assertTrue(database.copy_to(self.home / "kb.db", "b"))
         for place in [self.home / "kb.db", *(p for p in (self.home / "held").iterdir() if p.is_file())]:
             self.assertNotIn(b"zxvjword", place.read_bytes(), place.name)
+
+    def test_a_reader_does_not_hold_up_who_takes_text_out(self) -> None:
+        database = LivingDatabase(self.home / "held", PACK)  # with the waiting time of a command
+        nodes = {f"n{i}": (f"label {i}", "") for i in range(30)}
+        bring = lambda state: database.bring_up(state, lambda: (invented(nodes, {}), state, {}, None))
+        bring("a")
+        with closing(sqlite3.connect(database.path, isolation_level=None)) as reader:
+            reader.execute("BEGIN")
+            reader.execute("SELECT count(*) FROM node").fetchall()
+            del nodes["n7"]
+            began = time.monotonic()
+            self.assertEqual(bring("b"), "changed")
+            self.assertLess(time.monotonic() - began, 3)
+            self.assertFalse(database.copy_to(self.home / "copy.db"), "the mark stays")
+        self.assertEqual(bring("b"), "same")
+        self.assertTrue(living.holds_only(self.home / "held", "b"))
+        self.assertTrue(self.copied_from(database))
 
     def test_a_program_that_makes_the_tables_otherwise_fills_it_anew(self) -> None:
         def bring_up() -> str:  # as a new run of the program does
