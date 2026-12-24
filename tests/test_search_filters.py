@@ -201,7 +201,7 @@ class SearchFiltersTest(unittest.TestCase):
             ({"confidence": "sure"}, "unknown confidence 'sure'; there are: heuristic, tool-checked, confirmed"),
             ({"reviewed": "yes"}, "there are: no, pass, person, refuted, unresolved"), ({"state": "closed"}, "there are: open, valid, replaced"),
             ({"types": "function", "state": "open"}, "a state belongs to decisions"),
-            ({"types": "function", "conditions": ("size = 1",)}, "unknown field 'size'; there are: language, path, symbol"),
+            ({"types": "function", "conditions": ("size = 1",)}, "unknown field 'size'; there are: language, path, signature, symbol"),
         ):
             with self.subTest(given), self.assertRaises(FilterError) as caught:
                 read_where(WORK, **given)
