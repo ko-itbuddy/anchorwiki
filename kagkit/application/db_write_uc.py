@@ -23,7 +23,7 @@ from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import confirmed_problems, row_key_for_row
-from kagkit.domain.table_access import READ, WRITE, AccessGap, Spot, TableLink
+from kagkit.domain.table_access import READ, WRITE, AccessGap, Spot, TableLink, asks_for
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -323,9 +323,9 @@ class _Merge:
             table, filler = self.stored[by]
             if table != "edge":
                 continue  # a binding stays in force; its gap is the proof of why it was written
-            statement = (str(attrs.get("from")), str(attrs["rel"]), _hash(self.evidence[key][0]))
-            joined = self.drawer.joined.get(statement, set())
-            state = FILLED if filler["dst"] in joined else CONTRADICTED if joined or attrs["state"] == CONTRADICTED else VOID
+            place, sha = str(attrs.get("from")), _hash(self.evidence[key][0])
+            joined = {(rel, dst) for rel in (READ, WRITE) if asks_for(attrs["rel"], rel) for dst in self.drawer.joined.get((place, rel, sha), ())}
+            state = FILLED if (filler["rel"], filler["dst"]) in joined else CONTRADICTED if joined or attrs["state"] == CONTRADICTED else VOID
             if joined and state == CONTRADICTED:
                 self._lower(by)
                 self.contradicted.append(by)

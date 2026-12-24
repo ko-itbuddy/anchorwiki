@@ -12,19 +12,21 @@ from sqlglot.errors import SqlglotError
 
 from kagkit.adapters.ddl.mysql_sqlglot import PINNED
 from kagkit.domain.db_schema import TableName
-from kagkit.domain.table_access import READ, WRITE
+from kagkit.domain.table_access import EITHER, READ, WRITE
 
 if sqlglot.__version__ != PINNED:
     raise ImportError(f"sqlglot {PINNED} is required, found {sqlglot.__version__}")
 logging.getLogger("sqlglot").setLevel(logging.CRITICAL)  # its warnings quote the statement
 
-VERSION = f"3+{PINNED}"
+VERSION = f"4+{PINNED}"
 HOLE = "anc_hole_"  # stands for a part of the text that is not a literal
 _LOOKS = re.compile(
     r"\s*(?:select\b.+\bfrom\b|insert\s+(?:ignore\s+|or\s+\w+\s+)?into\b|replace\s+into\b|update\b.+\bset\b|delete\s+from\b"
-    r"|with\b.+\bas\s*\(|truncate\s+table\b)",
+    r"|with\b.+\bas\s*\(|truncate\s+table\b|merge\s+into\b.+\busing\b)",
     re.IGNORECASE | re.DOTALL,
 )
+_FIRST = re.compile(r"[\s(]*(select|with|insert|update|delete|replace|truncate|merge)\b", re.IGNORECASE)
+_CHANGES = re.compile(r"\b(?:insert|update|delete|merge)\b", re.IGNORECASE)
 UNREADABLE = "unreadable SQL"
 Use = tuple[str, TableName]
 
@@ -47,9 +49,16 @@ def looks_like_sql(text: str) -> bool:
     return _LOOKS.match(text) is not None
 
 
-def rel_of(text: str) -> str:
-    """What the first word of a statement does to its table."""
-    return READ if re.match(r"\s*(?:\(|select\b|with\b)", text, re.IGNORECASE) else WRITE
+def rel_of(text: str, given: str = EITHER) -> str:
+    """What a statement does to its table. `given` is what the call around it says; it counts where the text is silent."""
+    word = _FIRST.match(text)
+    if word is None:
+        return given
+    if word[1].lower() not in ("select", "with"):
+        return WRITE
+    if word[1].lower() == "select" or given != WRITE and not _CHANGES.search(text) and holes_are_values(text):
+        return READ
+    return WRITE if given == WRITE else EITHER
 
 
 def hole(number: int) -> str:
@@ -67,6 +76,8 @@ def _written(statement: exp.Expression, tables: list[exp.Table]) -> list[exp.Tab
         return [target] if isinstance(target, exp.Table) else None
     if isinstance(statement, exp.TruncateTable):
         return tables
+    if isinstance(statement, exp.Merge):
+        return [statement.this] if isinstance(statement.this, exp.Table) else None
     if isinstance(statement, exp.Update):
         if not statement.this.args.get("joins"):
             return [statement.this]
@@ -77,6 +88,8 @@ def _written(statement: exp.Expression, tables: list[exp.Table]) -> list[exp.Tab
             return [statement.this]
         names = {t.name for t in listed or [statement.this]}
         tables = [t for t in tables if not any(t is x for x in listed or [statement.this])]
+        if not listed and not any(t.alias_or_name in names for t in tables):
+            return [statement.this]  # PostgreSQL: `DELETE FROM a USING b`; MySQL names `a` once more after USING
     else:
         return []
     found = [t for t in tables if t.alias_or_name in names]
@@ -105,7 +118,7 @@ def _read(text: str, dialect: str) -> SqlUse:
     uses: dict[Use, None] = {}
     unsure = ""
     for statement in parsed:
-        if not isinstance(statement, (exp.Query, exp.Insert, exp.Update, exp.Delete, exp.TruncateTable)):
+        if not isinstance(statement, (exp.Query, exp.Insert, exp.Update, exp.Delete, exp.Merge, exp.TruncateTable)):
             unsure = "unsupported SQL"
             continue
         if isinstance(statement, (exp.Update, exp.Delete)) and (
@@ -120,9 +133,13 @@ def _read(text: str, dialect: str) -> SqlUse:
             if not recursive and any(not t.db and t.name == cte.alias for t in cte.this.find_all(exp.Table)):
                 unsure = "a WITH name hides a table"
         tables = [t for t in statement.find_all(exp.Table) if t.name and (t.db or t.name not in local)]
-        written = _written(statement, tables)
-        if written is None:
-            unsure, written = "which table is written", []
+        written: list[exp.Table] = []
+        for part in (statement, *(c.this for c in statement.find_all(exp.CTE))):  # PostgreSQL: `WITH a AS (DELETE ..)`
+            inside = tables if part is statement else [t for t in tables if any(t is x for x in part.find_all(exp.Table))]
+            changed = _written(part, inside)
+            if changed is None:
+                unsure = "which table is written"
+            written += changed or []
         listed = statement.args.get("tables") if isinstance(statement, exp.Delete) else None
         for table in tables:
             if any(table is x for x in listed or ()):

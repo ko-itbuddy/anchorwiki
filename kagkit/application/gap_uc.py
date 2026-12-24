@@ -22,6 +22,7 @@ from kagkit.domain.model import Change, Rows, Source, canonical_json
 from kagkit.domain.node_id import evidence_by_key, new_id, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key, latest_verdicts, parse_row_key
+from kagkit.domain.table_access import EITHER, READ, WRITE
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
 from kagkit.ports.protocols import EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -102,8 +103,8 @@ def usable_calls(rows: Rows, known: Mapping[str, OpenCalls]) -> tuple[dict[str, 
 def _empty_row(rel: str, pack: Pack, attrs: Mapping[str, Any], gap_id: str) -> dict[str, Any]:
     """The row that would fill the gap; the writer sets what is empty."""
     by = {"origin": "agent", "confidence": "heuristic"}
-    if rel in pack.rels:
-        return {"table": "edge", "row": {"src": attrs.get("from", ""), "rel": rel, "dst": "", **by}}
+    if rel in pack.rels or rel == EITHER:
+        return {"table": "edge", "row": {"src": attrs.get("from", ""), "rel": "" if rel == EITHER else rel, "dst": "", **by}}
     if rel == "binding":
         client, base = source_of(gap_id), str(attrs.get("base", ""))
         node_id, label = new_id("binding", client, base), base
@@ -144,7 +145,7 @@ def fillable_gaps(
     moved = {s.source for s in statuses if s.problem or s.lag}
 
     def add(gap_id: str, source: str, where: Mapping[str, Any], commit: str, attrs: Mapping[str, Any], among: list[dict[str, str]]) -> None:
-        refuted = wrong.get((attrs.get("from", ""), attrs["rel"]), set())
+        refuted = set().union(*(wrong.get((attrs.get("from", ""), rel), set()) for rel in ((READ, WRITE) if attrs["rel"] == EITHER else (attrs["rel"],))))
         among = [c for c in among if c.get("id") not in refuted]
         if attrs["reason"] == "call-ambiguous" and not among:
             return
