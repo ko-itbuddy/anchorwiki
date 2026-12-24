@@ -24,6 +24,7 @@ class CodePlace:
     line_end: int
     kind: str = "function"  # function | class; a place without a name is a module
     comment: str = field(default="", compare=False)  # what the comment above it says
+    signature: str = field(default="", compare=False)  # as `signatures.encode` writes it; "" when not read
 
     @property
     def node_id(self) -> str:

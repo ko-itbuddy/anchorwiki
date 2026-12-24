@@ -1,11 +1,13 @@
-"""Parameter names, their types and the return type of every function: read from the code."""
+"""Parameter names, their types and the return type of every function: read from the code and stored."""
 
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for entry in (str(ROOT), str(ROOT / "scripts"), str(ROOT / "tests")):
@@ -16,7 +18,15 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer  # noqa: E402
 from kagkit.adapters.call_graph.reader import _Given, _Named  # noqa: E402
 from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.application import map_kb_uc  # noqa: E402
+from kagkit.application.gateway import record_row  # noqa: E402
+from kagkit.domain import signatures  # noqa: E402
+from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
 from kagkit.domain.signatures import one_per_name  # noqa: E402
+from scripts import add_source, promote, review  # noqa: E402
+from test_map_kb import KbCase, run  # noqa: E402
+from test_map_write import PACK, commit, git  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
 HIDDEN = "not-to-be-stored"
@@ -135,6 +145,87 @@ class OtherLanguages(unittest.TestCase):
             param("$text", "?string", optional=True), param("$sum", "int|float", optional=True),
             param("$more", variadic=True)], "returns": "?Price"})
         self.assertNotIn(HIDDEN, json.dumps(found))
+
+
+@NEEDS_PARSERS
+class Stored(KbCase):
+    TOOL = "def price_of(cents: int, password: str = '" + HIDDEN + "') -> int:\n    return cents\ndef total():\n    return price_of(1)\n"
+    OF = "fn.tool/money.py::price_of"
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.root / "tool").mkdir()
+        git(self.root / "tool", "init", "-b", "main")
+        commit(self.root / "tool", {"money.py": self.TOOL})
+        done = run(add_source.main, "tool", "../tool", "--kb", str(self.kb), "--kind", "code", "--branch", "main", "--settings", "{}")
+        self.assertEqual(done[0], 0, done)
+
+    def rows(self):
+        return SqlDumpCodec().read(self.dumps)
+
+    def stored(self, node_id: str) -> dict[str, object] | None:
+        said = json.loads(self.rows().get("node", (node_id,))["attrs_json"]).get("signature")
+        return json.loads(said) if said else None
+
+    def dumped(self) -> str:
+        return "".join(p.read_text(encoding="utf-8") for p in sorted(Path(self.dumps).rglob("*.sql")))
+
+    def map_without_the_field(self) -> None:
+        """The wiki as a program that knows no signature leaves it."""
+        with mock.patch.object(map_kb_uc, "stores", lambda _: False), mock.patch.object(signatures, "stores", lambda _: False):
+            self.map()
+
+    def time_lines(self) -> list[str]:
+        return [line for line in (Path(self.dumps) / "row_time.sql").read_text(encoding="utf-8").splitlines() if self.OF in line]
+
+    def age(self) -> None:
+        """Every time set far back, so that a new one shows."""
+        times = Path(self.dumps) / "row_time.sql"
+        text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "2020-01-01T00:00:00Z", times.read_text(encoding="utf-8"))
+        times.write_text(text, encoding="utf-8", newline="\n")
+
+    def test_a_map_stores_it(self) -> None:
+        self.map()
+        self.assertEqual(self.stored(self.OF), {"params": [param("cents", "int"), param("password", "str", optional=True)], "returns": "int"})
+        self.assertEqual(self.stored("fn.tool/money.py::total"), {"params": []})
+        self.assertNotIn(HIDDEN, self.dumped())
+
+    def test_a_confirmed_function_stays_confirmed_and_keeps_its_times(self) -> None:
+        self.map_without_the_field()
+        key = f"node:{self.OF}"
+        for command, args in ((review.main, ("add", "--row", key, "--verdict", "pass", "--reason", "read")),
+                              (promote.main, (key,))):
+            done = run(command, *args, "--kb", str(self.kb))
+            self.assertEqual(done[0], 0, done)
+        self.age()
+        self.assertNotIn("signature", self.dumped())
+        before = self.time_lines()
+        self.assertTrue(before)
+        self.map()
+        row = self.rows().get("node", (self.OF,))
+        self.assertEqual(row["confidence"], "confirmed")
+        self.assertIsNotNone(self.stored(self.OF))
+        self.assertEqual(self.time_lines(), before)
+        rows = self.rows()
+        evidence = [e for e in rows.table("evidence") if e["row_key"] == key]
+        self.assertIn(compute_row_sha256("node", row, evidence), {r["row_sha256"] for r in rows.table("review") if r["row_key"] == key})
+
+    def test_a_hand_cannot_write_it(self) -> None:
+        self.map()
+        codec = SqlDumpCodec()
+        row = dict(self.rows().get("node", (self.OF,)), origin="agent", confidence="heuristic", summary="The price in cents")
+        row.pop("uid", None)
+        had = json.loads(row["attrs_json"])
+        other = json.dumps({**had, "signature": '{"params":[]}'})
+        done = record_row(codec, self.dumps, PACK, "node", {**row, "attrs_json": other})
+        self.assertFalse(done.ok)
+        self.assertIn("signature", done.error)
+        new = {**row, "id": "fn.tool/money.py::made_up", "attrs_json": json.dumps({**had, "symbol": "made_up"})}
+        self.assertFalse(record_row(codec, self.dumps, PACK, "node", new).ok)
+        without = json.dumps({k: v for k, v in had.items() if k != "signature"})
+        done = record_row(codec, self.dumps, PACK, "node", {**row, "attrs_json": without})
+        self.assertTrue(done.ok, done.error)
+        self.assertEqual(json.dumps(self.stored(self.OF)), json.dumps(json.loads(had["signature"])))
 
 
 if __name__ == "__main__":

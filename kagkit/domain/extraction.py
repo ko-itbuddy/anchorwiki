@@ -12,6 +12,8 @@ from kagkit.domain.model import canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import around
+from kagkit.domain.row_hash import SIGNATURE
+from kagkit.domain.signatures import one_per_name, stores
 
 _PY_KEYWORDS = frozenset(
     {
@@ -168,13 +170,10 @@ def code_candidates(source: str, files: list[FileFacts], pack: Pack) -> CodeCand
                 {"path": path, "language": language},
                 {"path": path, "line": 1, "line_end": max(1, facts.line_count), "symbol": stem},
             )
-        seen: set[tuple[str, str]] = set()
         symbols: list[SymbolFact] = []
-        for symbol in facts.symbols:
-            if (symbol.kind, symbol.qualname) in seen:
-                redefined += 1
-                continue
-            seen.add((symbol.kind, symbol.qualname))
+        chosen = one_per_name(facts.symbols)
+        redefined += len(facts.symbols) - len(chosen)
+        for symbol in chosen:
             if symbol.kind not in pack.node_types:
                 continue
             symbols.append(symbol)
@@ -186,7 +185,8 @@ def code_candidates(source: str, files: list[FileFacts], pack: Pack) -> CodeCand
                 symbol.kind,
                 symbol.qualname,
                 symbol.doc or f"{symbol.kind} {symbol.qualname} in {path}",
-                {"path": path, "symbol": symbol.qualname, "language": language},
+                {"path": path, "symbol": symbol.qualname, "language": language,
+                 **({SIGNATURE: symbol.signature} if symbol.signature and symbol.kind == "function" and stores(pack) else {})},
                 {"path": path, "line": symbol.line, "line_end": symbol.line_end, "symbol": symbol.qualname},
             )
         contains = pack.rels.get("contains")

@@ -13,6 +13,8 @@ from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.node_id import evidence_by_key, is_code_evidence
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key, row_key_for_row
+from kagkit.domain.signatures import carried
+from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.screen_titles import titles_of, with_titles
 from kagkit.ports.protocols import CodeAnalyzer, EvidenceAdapter, VersionControl
 
@@ -100,6 +102,8 @@ class _Writer:
                 self.result.downgraded.append(key)
         if current is not None and row.get("type") == "module":
             row = with_titles(row, titles_of(current))  # the map reads them
+        if current is not None and table == "node" and not str(attrs_of(row).get("path", "")).endswith(".py"):
+            row = carried(row, current)  # only the map reads the signature of this language
         self.rows.upsert(table, row)
         if evidence is not None:
             self.rows.upsert("evidence", evidence)

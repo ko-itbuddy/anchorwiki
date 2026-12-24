@@ -6,7 +6,8 @@ fields = { path = "text", language = "text?", titles = "text?" }
 
 [types.function]
 label_ko = "함수"
-fields = { path = "text", symbol = "text", language = "text?" }
+# `signature`: parameters and return type as the code says them; the map and the extraction alone write it.
+fields = { path = "text", symbol = "text", language = "text?", signature = "text?" }
 
 [types.class]
 label_ko = "클래스"
