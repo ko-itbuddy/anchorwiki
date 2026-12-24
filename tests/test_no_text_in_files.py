@@ -40,7 +40,7 @@ class Computer:
 
     def become(self, rows: Rows) -> None:
         with self.codec.change(self.files) as unit:
-            unit.become(rows)
+            unit.become(rows, of=unit.mark())
             assert unit.keep() == ()
 
     def rows(self) -> Rows:
