@@ -25,6 +25,6 @@ def a_line(kb: object) -> tuple[str, str]:
         folder.mkdir()
         git(folder, "init", "-b", "main")
         commit(folder, {"said.md": "# Said\n\nWhat the test writes down.\n"})
-        done = run(add_source.main, "said", str(folder), "--kind", "doc", "--kb", str(kb))
+        done = run(add_source.main, "said", str(folder), "--kind", "doc", "--move", "--kb", str(kb))  # a copied wiki names the folder of the first
         assert done[0] == 0, done
     return "--evidence", "said:said.md:Said"

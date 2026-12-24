@@ -84,7 +84,7 @@ WRONG: list[Wrong] = [
     *(("review", {"row_sha256": text}, "row_sha256") for text in ("", "0" * 63, "Z" * 64, "A" * 64, "0" * 64 + "\0", "0" * 65)),
     # columns
     *((table, {column: GONE}, column) for table in RIGHT for column in RIGHT[table]),
-    *((table, {column: None}, column) for table in RIGHT for column in RIGHT[table] if column not in ("main_branch", "parent_id")),
+    *((table, {column: None}, column) for table in RIGHT for column in RIGHT[table] if column not in ("main_branch", "parent_id", "text")),
     *((table, {"more": "x"}, "more") for table in RIGHT), ("node", {"uid": 5}, "uid"),
     ("node", {"label": b"x"}, "label"), ("node", {"label": "\ud800"}, "label"), ("node", {"id": "\ud800"}, "id"), ("node", {"label": ["x"]}, "label"), ("chunk", {"text": {}}, "text"),
     # JSON
@@ -115,7 +115,8 @@ FINE: list[tuple[str, ROW]] = [
     }.items() for value in values),
 ]
 # Refused by the checks alone. STRICT turns a number for a text into its digits; a text column is for texts.
-STRICTER: list[Wrong] = [("node", {"label": 5}, "label"), ("node", {"label": 1.5}, "label"), ("node", {"label": True}, "label"), ("source", {"main_branch": 5}, "main_branch")]
+STRICTER: list[Wrong] = [("node", {"label": 5}, "label"), ("node", {"label": 1.5}, "label"), ("node", {"label": True}, "label"), ("source", {"main_branch": 5}, "main_branch"),
+    ("chunk", {"text": None}, "text")]  # the database holds a passage whose text is not here; a command brings the text
 # A place that is no object: from a file the database takes it, a command ends with AttributeError.
 NO_PLACE: list[Wrong] = [(table, {"locator_json": text}, "locator_json") for table in ("evidence", "chunk") for text in ("[]", "null", "5", '"x"')]
 # Columns whose fault is told in other words: a build says how the table calls the column of a name, or that `attrs_json` must be an

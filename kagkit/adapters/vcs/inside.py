@@ -44,7 +44,10 @@ def in_same_repository(kb_dir: Path, place: str) -> bool:
         return next((folder for folder in (path, *path.parents) if (folder / ".git").exists()), None)
 
     real = Path(place)
-    if not real.exists():  # also an address of the web
+    try:
+        if not real.exists():  # also an address of the web
+            return False
+    except OSError:  # a folder above is closed
         return False
     kb, real = kb_dir.resolve(), real.resolve()
     return is_inside(kb, real) or (repository := top(kb)) is not None and top(real) == repository
