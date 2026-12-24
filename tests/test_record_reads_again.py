@@ -58,6 +58,21 @@ class ALocalFolder(Folder):
         self.assertIn("환불 문장", self.stored())
         self.assertIn("policy_rule:x", self.stored())
 
+    def test_a_line_that_names_the_row_of_such_a_line_is_written_too(self) -> None:
+        self.grow()
+        self.commit()
+        said = json.dumps({"state": "valid", "decided_on": "2026-12-01", "decided_by": "product owner"})
+        lines = [{"table": "node", "row": {**ROW, "id": name, "type": "decision", "label": name, "attrs_json": said}, "evidence": ["docs:a.md:환불"]}
+                 for name in ("decision:old", "decision:new")]
+        lines.append({"table": "edge", "row": {"src": "decision:new", "rel": "replaces", "dst": "decision:old", "origin": "owner", "confidence": "heuristic"},
+                      "evidence": ["docs:a.md:환불"]})
+        given = self.top / "rows.jsonl"
+        given.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        code, out, err = run_script(record.main, "many", "--file", str(given), "--kb", self.kb)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(out.count("was read again"), 1, out)
+        self.assertIn("ok record many rows=3", out)
+
 
 class ASourceWithAnOrigin(GitKBCase):
     def record(self):

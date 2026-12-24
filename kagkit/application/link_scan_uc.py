@@ -195,54 +195,55 @@ def answer_none(
     """
     if problem := _why_not(reading, me):
         return Answered(problem)
-    state = codec.load(dump_dir)
-    rows = state.rows
-    here, problem = name_here(rows, reading, name, "")
-    if problem := problem or ("" if ask_again else reason_problem(codec, rows, reason)):
-        return Answered(problem)
-    gaps = [g for g in _plan(rows, state.deletions, reading, here, answered_too=ask_again).gaps if g.value in (value, value.upper())]
-    sites = {s for g in gaps if g.why == OTHER_SITE for s in _sites(g)}
-    if ask_again:
-        sites &= _answered_sites(rows, here)
-    if not (sites if ask_again else gaps):
-        what = "answer about two sites" if ask_again else "open gap"
-        return Answered(f"there is no {what} for {value}; link.py scan {quoted(reading.peer.name)} shows the gaps")
-    reviewed = {str(r["row_key"]) for r in rows.table("review")}
+    with codec.change(dump_dir) as unit:
+        rows, known = unit.everything(), unit.deletions()
+        here, problem = name_here(rows, reading, name, "")
+        if problem := problem or ("" if ask_again else reason_problem(codec, rows, reason)):
+            return Answered(problem)
+        gaps = [g for g in _plan(rows, known, reading, here, answered_too=ask_again).gaps if g.value in (value, value.upper())]
+        sites = {s for g in gaps if g.why == OTHER_SITE for s in _sites(g)}
+        if ask_again:
+            sites &= _answered_sites(rows, here)
+        if not (sites if ask_again else gaps):
+            what = "answer about two sites" if ask_again else "open gap"
+            return Answered(f"there is no {what} for {value}; link.py scan {quoted(reading.peer.name)} shows the gaps")
+        reviewed = {str(r["row_key"]) for r in rows.table("review")}
 
-    def is_open(mine: Keyed, theirs: Keyed) -> bool:
-        there = stand_in(here, theirs.id)
-        row_key = f"edge:{mine.id}|{SAME_AS}|{there}"
-        if rows.get("edge", (mine.id, REFERS_TO, there)) or state.deletions.state_of(row_key)[0] != LIVE:
-            return False
-        edge = rows.get("edge", (mine.id, SAME_AS, there))
-        return edge is None or edge["origin"] == "extract" and edge["confidence"] != "confirmed" and row_key not in reviewed
+        def is_open(mine: Keyed, theirs: Keyed) -> bool:
+            there = stand_in(here, theirs.id)
+            row_key = f"edge:{mine.id}|{SAME_AS}|{there}"
+            if rows.get("edge", (mine.id, REFERS_TO, there)) or known.state_of(row_key)[0] != LIVE:
+                return False
+            edge = rows.get("edge", (mine.id, SAME_AS, there))
+            return edge is None or edge["origin"] == "extract" and edge["confidence"] != "confirmed" and row_key not in reviewed
 
-    pairs = [] if ask_again else [(m, t) for g in gaps if g.why != OTHER_SITE for m in g.mine for t in g.theirs if is_open(m, t)]
-    made = _rows_of(pairs or [(gaps[0].mine[0], gaps[0].theirs[0])], rows, reading, here, kept, by_tool=False)
-    if not pairs:  # only the row of the other KB, which holds what is said of its sites
-        made = {k: row for k, row in made.items() if k[0] == "source"}
-    if sites:
-        said = [x for x in two_systems(rows, here) if (x.get("kind"), x.get("here"), x.get("there")) not in sites]
-        said += [] if ask_again else [{"kind": kind, "here": a, "there": b, "reason": reason} for kind, a, b in sorted(sites)]
-        for (table, _), row in made.items():
-            if table == "source":
-                row["settings_json"] = canonical_json({**json.loads(row["settings_json"]), OTHER_SYSTEMS: said})
-    after, done = apply_gateway_changes(rows, [Change("upsert", table, row) for (table, _), row in made.items()], pack, check_rows, by_tool=True)
-    if not done.ok:
-        return Answered(done.error)
-    if refused := codec.screen(after, rows, set(made))[1]:
-        return Answered("; ".join(r.format() for r in refused))
-    named = tuple(f"edge:{m.id}|{SAME_AS}|{stand_in(here, t.id)}" for m, t in pairs)
-    try:
-        deletions = None
-        if named:
-            times = {k: (t["created_at"], t["updated_at"]) for k, t in times_of(after, state.times, named).items()}
-            applied = [str(m["version"]) for m in after.table("schema_migration")]
-            after, deletions = codec.settled(state).delete(after, named, as_text(clock.now()), reason, times, applied)
-        if refused := codec.write(dump_dir, after, {k for k in made if after.get(*k)}, deletions=deletions):
+        pairs = [] if ask_again else [(m, t) for g in gaps if g.why != OTHER_SITE for m in g.mine for t in g.theirs if is_open(m, t)]
+        made = _rows_of(pairs or [(gaps[0].mine[0], gaps[0].theirs[0])], rows, reading, here, kept, by_tool=False)
+        if not pairs:  # only the row of the other KB, which holds what is said of its sites
+            made = {k: row for k, row in made.items() if k[0] == "source"}
+        if sites:
+            said = [x for x in two_systems(rows, here) if (x.get("kind"), x.get("here"), x.get("there")) not in sites]
+            said += [] if ask_again else [{"kind": kind, "here": a, "there": b, "reason": reason} for kind, a, b in sorted(sites)]
+            for (table, _), row in made.items():
+                if table == "source":
+                    row["settings_json"] = canonical_json({**json.loads(row["settings_json"]), OTHER_SYSTEMS: said})
+        after, done = apply_gateway_changes(rows, [Change("upsert", table, row) for (table, _), row in made.items()], pack, check_rows, by_tool=True)
+        if not done.ok:
+            return Answered(done.error)
+        if refused := codec.screen(after, rows, set(made))[1]:
             return Answered("; ".join(r.format() for r in refused))
-    except ValueError as exc:
-        return Answered(str(exc))
+        named = tuple(f"edge:{m.id}|{SAME_AS}|{stand_in(here, t.id)}" for m, t in pairs)
+        try:
+            deletions = None
+            if named:
+                times = {k: (t["created_at"], t["updated_at"]) for k, t in times_of(after, unit.times(named), named).items()}
+                applied = [str(m["version"]) for m in after.table("schema_migration")]
+                after, deletions = known.delete(after, named, as_text(clock.now()), reason, times, applied)
+            unit.become(after)
+            if refused := unit.keep(Why(by_hand={k for k in made if after.get(*k)}, deletions=deletions)):
+                return Answered("; ".join(r.format() for r in refused))
+        except ValueError as exc:
+            return Answered(str(exc))
     with codec.look(dump_dir) as seen:
         left = _plan(seen.everything(), seen.deletions(), reading, here).gaps
     _keep_gaps(fs, kb_dir, reading, left)

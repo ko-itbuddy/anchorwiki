@@ -8,10 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.domain.model import DumpState, Rows
-from kagkit.domain.removal import PURGED, Content, Deletions, Move, take_out
-from kagkit.domain.row_hash import format_row_key, parse_row_key
-from kagkit.domain.row_time import as_text, shown, times_of
-from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.removal import Content, Deletions, Move, take_out
+from kagkit.domain.row_hash import parse_row_key
+from kagkit.domain.row_time import as_text, times_of
 from kagkit.ports.protocols import Clock
 
 TABLE = "deleted_row"
@@ -77,18 +76,3 @@ def moved_in(state: DumpState, clock: Clock, more: Mapping[str, Content] | None 
         times = {key: (line["created_at"], line["updated_at"]) for key, line in times_of(rows, state.times).items()}
         deletions = deletions.move_in(beside, now, times, applied)
     return deletions
-
-
-def not_deleted(rows: Rows, deletions: Deletions, by_hand: Collection[tuple[str, tuple[Any, ...]]]) -> Rows:
-    """`rows` without what is or hangs on a deleted key: a tool draws it in vain, a person is told."""
-    left, dropped = take_out(rows, deletions.keys())
-    # Evidence and a review are written for the row whose key they begin with.
-    written = {str(pk[0]) if table in ("evidence", "review") else format_row_key(table, pk) for table, pk in by_hand}
-    for key, content in sorted(dropped.items()):
-        if written.isdisjoint([*content.keys(), *(str(r["row_key"]) for t in ("evidence", "review") for r in content.rows.get(t, ()))]):
-            continue
-        if deletions.status(key) == PURGED:
-            raise ValueError(f"{key} was deleted for good (delete.py --purge); nothing on it can be written")
-        since = max(str(e.line["deleted_at"] or "") for e in deletions.entries[key])
-        raise ValueError(f"{key} was deleted at {shown(since)}; bring it back first{in_powershell(key)}: uv run scripts/restore.py {quoted(key)}")
-    return left

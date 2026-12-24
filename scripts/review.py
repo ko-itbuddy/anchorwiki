@@ -31,6 +31,7 @@ from kagkit.application.review_uc import (  # noqa: E402
     add_review_verdict,
     gap_fillers,
     next_review_item,
+    partly_shown,
     why_not_offered,
 )
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
@@ -175,14 +176,20 @@ def _print_changed(facts: ChangedFacts, kb: str, limit: int) -> None:
     print(json.dumps(mask_tree(payload), ensure_ascii=False, indent=2, sort_keys=True))
 
 
-def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows) -> int:
+def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows, cut: frozenset[str]) -> int:
+    """`cut`: rows with evidence that may not be shown."""
     if args.sample:
         print(json.dumps(draw_sample(rows), ensure_ascii=False, indent=2))
         return 0
     only = gap_fillers(rows) if args.filled else {args.row_key} if args.row_key else None
-    item = next_review_item(rows, only, also_confirmed=bool(args.row_key))
+    item = next_review_item(rows, only, also_confirmed=bool(args.row_key), but=cut)
     if item is None:
         print("ok review next none")
+        if waiting := len(cut if only is None else cut.intersection(only)):
+            print(f"{waiting} row(s) wait: a part of their evidence tells of another knowledge base and is not shown, and a verdict counts for all of it. "
+                  f"Repair what C18_other_kbs says first: uv run scripts/check.py --kb {quoted(args.kb)}{in_powershell(args.kb)}")
+            if args.row_key:
+                return 0
         if args.row_key and (why := why_not_offered(rows, args.row_key)):
             print(why)
         if args.row_key and _changed_in(ctx, rows, {args.row_key}).rows:
@@ -269,10 +276,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "next":
         with ctx.codec.look(str(ctx.dump_dir)) as unit:
-            rows = unit.everything()
+            rows = stored = unit.everything()
             if ctx.peers:  # nothing of a KB that this one may not name any more; C18 of check.py says which rows do
-                rows = ctx.peers.readable(rows)
-            return _next(ctx, args, rows)
+                rows = ctx.peers.readable(stored)
+            return _next(ctx, args, rows, partly_shown(stored, rows))
 
     if args.cmd == "add":
         if args.verdict == "pass":

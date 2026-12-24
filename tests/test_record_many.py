@@ -124,6 +124,24 @@ class RecordManyTest(WikiCase):
         self.assertIn("restore.py", cp.stderr)
         self.assertEqual(self.dumps(), before)
 
+    def test_a_value_that_may_not_be_stored_is_refused_by_line_and_the_next_do_not_see_its_row(self) -> None:
+        before = self.dumps()
+        value = "AKIA" + "ABCDEFGHIJKLMNOP"
+        function = {"id": "fn.rate", "type": "function", "label": "rate", "summary": "gives the rate back", "origin": "agent",
+                    "confidence": "heuristic", "attrs_json": json.dumps({"path": "rates.py", "symbol": "rate"})}
+        edge = {"src": "rule.b", "rel": "documents", "dst": "fn.rate", "origin": "agent", "confidence": "heuristic"}
+
+        cp = self.many({"table": "node", "row": function, "evidence": [CODE]}, node("rule.b", summary=f"the key is {value}"),
+                       {"table": "edge", "row": edge, "evidence": [PLACE]})
+
+        self.assertEqual(cp.returncode, 1, cp.stdout + cp.stderr)
+        self.assertRegex(cp.stderr, "line 3: .*rule[.]b")
+        self.assertIn("nothing was written; 2 of 3", cp.stderr)
+        for line in (2, 3):
+            self.assertIn(f"FAIL record line {line}: ", cp.stderr)
+        self.assertNotIn(value, cp.stdout + cp.stderr)
+        self.assertEqual(self.dumps(), before)
+
 
 del WikiCase  # its cases run in its own file
 

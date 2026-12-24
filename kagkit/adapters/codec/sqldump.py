@@ -37,7 +37,7 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.record_date import RecordDate, RowTimes, all_times, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
-from kagkit.domain.removal import Content, Deletions
+from kagkit.domain.removal import Content, Deletions, not_deleted
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
 from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, stamp
@@ -553,7 +553,7 @@ class SqlDumpCodec:
     def part(self, dump_dir: str, tables: Collection[str]) -> DumpState:
         """The rows of these tables alone, from one state of the files, with the fingerprint of the whole state.
 
-        Where a line of a deletion may hide a row, as after two branches were joined, this is `load`.
+        Where a line of a deletion may hide one of them, as after two branches were joined, this is `load`. It never hides a source.
         """
         base = Path(dump_dir)
         if not base.is_dir():
@@ -561,12 +561,15 @@ class SqlDumpCodec:
         with self._reading(dump_dir):
             files = _files(base)
             refuse_gone(base, self.tables, files)
-            if files.get(deleted.TABLE):
+            if files.get(deleted.TABLE) and set(tables) != {"source"}:
                 return self.load(dump_dir)
         # A table this program does not know must not go unnoticed; its content is not needed.
-        wanted = {t: data if t in tables else b"" for t, data in files.items() if t in tables or t not in self.tables}
-        rows = Rows(_parse_files(wanted, self.tables, strict=True, uids={})[0])
-        return DumpState(rows, _fingerprint(files, self.tables), [], deletions=Deletions([]))
+        read = (*tables, deleted.TABLE)
+        wanted = {t: data if t in read else b"" for t, data in files.items() if t in read or t not in self.tables}
+        found = _parse_files(wanted, self.tables, strict=True, uids={})[0]
+        lines = found.pop(deleted.TABLE, ())
+        rows, hidden = deleted.without_deleted(base, Rows(found), lines)
+        return DumpState(rows, _fingerprint(files, self.tables), [], **hidden)
 
     def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:
         return units.look(self, dump_dir, tables)
@@ -626,7 +629,7 @@ class SqlDumpCodec:
                 deletions = self.settled(state)
             if self._attach is not None:  # before the deletions are looked at: what a person deleted is not attached again
                 rows = self._attach(state.rows, rows, _new_or_changed(state.rows, rows))
-            rows, refused = self.screen(deleted.not_deleted(rows, deletions, by_hand), state.rows, by_hand)
+            rows, refused = self.screen(not_deleted(rows, deletions, by_hand), state.rows, by_hand)
             if refused and whole:
                 return refused
             if former_names.TABLE in self.tables:  # after the screen: only the nodes that are written have former names

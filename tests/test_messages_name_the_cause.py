@@ -75,7 +75,7 @@ class MessagesTest(unittest.TestCase):
         self.do(update, None)
         line = next(line for line in self.do(check, 1).splitlines() if "C9_confirmed_reviewed" in line)
         self.assertNotIn("new KB", line)
-        for part in ("FAIL", "no fact is confirmed now", key, "scripts/review.py add", "scripts/promote.py"):
+        for part in ("FAIL", "no fact is confirmed now", key, "scripts/review.py next", "scripts/promote.py"):
             self.assertIn(part, line)
 
     def test_a_server_that_does_not_answer_is_no_missing_folder(self) -> None:

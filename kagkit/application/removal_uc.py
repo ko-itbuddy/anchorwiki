@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from kagkit.application.migrate_uc import upgraded_rows
 from kagkit.domain.decision import back_in_force, refuted_directly, standing
@@ -183,12 +184,18 @@ class Gone:
     state: str  # what can be done with it
 
 
+def _said(line: Mapping[str, Any]) -> tuple[Any, ...]:
+    """What makes a line this one deletion or purge, also where the text that it held is gone since."""
+    return line["row_key"], line["deleted_at"], line["purged_at"], line["reason"]
+
+
 def list_deletions(codec: DumpCodec, dump_dir: str, history: RecordHistory) -> list[Gone]:
     """What is deleted now, the newest first. The date only sorts the list; it decides nothing."""
-    known = codec.load(dump_dir).deletions
+    with codec.look(dump_dir) as seen:
+        known = seen.deletions()
     if not known.keys():
         return []
-    committed = [(codec.parse_table(TABLE, line)[0], who) for line, who in history.authors(TABLE).items()]
+    committed = {_said(codec.parse_table(TABLE, line)[0]): who for line, who in history.authors(TABLE).items()}
     found = []
     for key in known.keys():
         told = [e for e in known.entries[key] if e.n % 2 and (e.line["purged_at"] or e.n == known.top(key) and e.line["moved_at"] is None)]
@@ -197,7 +204,7 @@ def list_deletions(codec: DumpCodec, dump_dir: str, history: RecordHistory) -> l
         own = [row for e in held for row in e.content.own(key)]
         took = "; a tool took it too" if any(e.went and e.n == known.top(key) - 1 for e in known.entries[key]) else ""
         found.append(Gone(
-            key, str(last.line["purged_at"] or last.line["deleted_at"] or ""), next((who for line, who in committed if line == last.line), ""),
+            key, str(last.line["purged_at"] or last.line["deleted_at"] or ""), committed.get(_said(last.line), ""),
             str(last.line["reason"] or ""), str(own[-1].get("label", "")) if own else "",
             len({k for e in held for k in e.content.keys()} - {key}), "purged" if purged else "restorable" + took if own else "its text is in no line"))
     return sorted(sorted(found, key=lambda g: g.key), key=lambda g: g.at, reverse=True)

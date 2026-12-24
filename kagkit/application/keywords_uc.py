@@ -294,13 +294,11 @@ def ask_outside(
 
 def decisions(codec: DumpCodec, dump_dir: str, last: int = 20) -> list[dict[str, str]]:
     """The latest words that a chooser gave a place, from the rows of the words and their dates."""
-    state = codec.load(dump_dir)
-    chosen = {
-        row_key_for_row("term", t): t for t in state.rows.table("term")
-        if str(t["evidence"]).startswith(("chosen by ", "made by "))
-    }
-    times = times_of(state.rows, state.times, set(chosen))
-    refuted = refuted_rows(state.rows)
+    with codec.look(dump_dir) as seen:
+        rows = seen.everything()
+        chosen = {row_key_for_row("term", t): t for t in rows.table("term") if str(t["evidence"]).startswith(("chosen by ", "made by "))}
+        times = times_of(rows, seen.times(chosen), chosen)
+    refuted = refuted_rows(rows)
     found = [
         {
             "word": t["term"], "keyword": t["concept"],
