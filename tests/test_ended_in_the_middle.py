@@ -12,7 +12,7 @@ import sys
 import tempfile
 import unittest
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -24,11 +24,13 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401
 from kagkit.adapters.codec import journal  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.store import unit  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase, Taken  # noqa: E402
 from kagkit.adapters.store.sync import compare  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
+from tests.living_codec import LivingCodec  # noqa: E402
 from tests.rows_contract import CLOCK, PACK, SEED, evidence, node  # noqa: E402
 from tests.test_files_opened import not_yet  # noqa: E402
 
@@ -216,6 +218,46 @@ class TestEndedOverTheFiles(EndedInTheMiddle, unittest.TestCase):
     test_stopped_with_one_file_moved = not_yet(EndedInTheMiddle.test_stopped_with_one_file_moved)
     test_stopped_before_the_journal_goes = not_yet(EndedInTheMiddle.test_stopped_before_the_journal_goes)
     test_stopped_before_the_database_commits = not_yet(EndedInTheMiddle.test_stopped_before_the_database_commits)
+
+
+class TestEndedOverTheDatabase(EndedInTheMiddle, unittest.TestCase):
+    STEPS = {"the rows are in SQLite": False, "the files are looked at again": False, **EndedInTheMiddle.STEPS, "the stamps are taken": True}
+
+    def adapter(self, cache: Path) -> Any:
+        return LivingCodec(cache)
+
+    def stop(self, step: str) -> AbstractContextManager[None]:
+        names = {"the rows are in SQLite": "side_files", "the files are looked at again": "untouched", "the stamps are taken": "placed"}
+        return stopped_at(unit, names[step], lambda *_: True) if step in names else super().stop(step)
+
+    def at_the_commit(self, after: bool) -> AbstractContextManager[None]:
+        real = LivingDatabase.ready
+
+        def ready(self: LivingDatabase, begun: Any, db: Any) -> Any:
+            transaction = real(self, begun, db)
+
+            @contextmanager
+            def ended() -> Iterator[None]:
+                with transaction:
+                    yield
+                    if not after:
+                        raise Ended
+                raise Ended
+
+            given = ExitStack()
+            given.enter_context(ended())
+            return given
+
+        return mock.patch.object(LivingDatabase, "ready", ready)
+
+    def test_stopped_with_the_rows_in_the_database(self) -> None:
+        self.equal_after_a_question("the rows are in SQLite")
+
+    def test_stopped_before_the_mark_and_after_the_look(self) -> None:
+        self.equal_after_a_question("the files are looked at again")
+
+    def test_stopped_before_the_stamps(self) -> None:
+        self.equal_after_a_question("the stamps are taken")
 
 
 if __name__ == "__main__":

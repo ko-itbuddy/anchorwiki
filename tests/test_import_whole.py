@@ -25,7 +25,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.row_ids import RowIds  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.store import import_files  # noqa: E402
-from kagkit.adapters.store.import_files import FileImport, deleted_keys  # noqa: E402
+from kagkit.adapters.store.import_files import FileImport, deletions_in  # noqa: E402
 from kagkit.adapters.store.living import FORM_ERRORS, SAME, LivingDatabase, rows_in  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import removal_uc  # noqa: E402
@@ -121,7 +121,7 @@ class ImportWholeTest(unittest.TestCase):
     def held(self, database: LivingDatabase | None = None) -> dict[str, Any]:
         with (database or self.database).reading() as conn:
             rows, uids = rows_in(conn)
-            found: dict[str, Any] = {t: rows.table(t) for t in TABLE_ORDER} | {"uids": uids, "hidden": deleted_keys(conn)}
+            found: dict[str, Any] = {t: rows.table(t) for t in TABLE_ORDER} | {"uids": uids, "hidden": deletions_in(conn).keys()}
             for name in ("note", "time_line", "gone", "row_time", "item"):
                 found[name] = sorted(conn.execute(f"SELECT * FROM {name}"), key=repr)
             found["said"] = conn.execute("SELECT key, value FROM build_info WHERE key <> 'not_clean' ORDER BY key").fetchall()

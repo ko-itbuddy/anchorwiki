@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import stat
+import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -110,6 +111,36 @@ def unchanged(path: Path, known: Stamp) -> bool:
     """Whether a file holds what it held when its stamp was taken. It is opened only where the stamp cannot tell."""
     here = _look_at(path, 0)
     return here is not None and (known.trusted and known.same_file(here) or blob_of(path.read_bytes()) == known.blob)
+
+
+def untouched(folder: Path, known: Mapping[str, Stamp], beside: Iterable[Path]) -> bool:
+    """`still`, where the same content under other times is no change either."""
+    there = {name: path for name, path in _files(folder, beside).items() if path.is_file()}
+    return there.keys() == known.keys() and all(unchanged(path, known[name]) for name, path in there.items())
+
+
+def staged(folder: Path, blobs: Mapping[str, str], now: Callable[[], int]) -> dict[str, Stamp]:
+    """The stamps of files that we have just written there. Waits until a change after this must show in their times, where the times
+    are fine enough for that to be soon."""
+    seen_ns, found = now(), {name: here for name in blobs if (here := _look_at(folder / f"{name}.sql", 0)) is not None}
+    newest = max((here.mtime_ns for here in found.values()), default=0)
+    if newest % _SECOND and 0 < (left := newest + _STEP - seen_ns) <= _STEP and seen_ns:
+        time.sleep(left / _SECOND)
+        seen_ns = now()
+    return {name: here._replace(blob=blobs[name], seen_ns=seen_ns) for name, here in found.items()}
+
+
+def placed(folder: Path, staged: Mapping[str, Stamp]) -> tuple[dict[str, Stamp], list[str]]:
+    """The stamps of these files in their place, and the names of those that somebody else has replaced since. Such a file keeps the
+    stamp of ours, which no longer fits it: whoever looks next reads it."""
+    stamps, others = {}, []
+    for name, ours in staged.items():
+        here = _look_at(folder / f"{name}.sql", ours.seen_ns)
+        same = here is not None and (here.size, here.mtime_ns, here.inode) == (ours.size, ours.mtime_ns, ours.inode)
+        stamps[name] = ours._replace(ctime_ns=here.ctime_ns) if same and here is not None else ours._replace(seen_ns=0)
+        if not same:
+            others.append(name)
+    return stamps, others
 
 
 def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int], beside: Iterable[Path] = ()) -> Found:

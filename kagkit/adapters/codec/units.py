@@ -22,7 +22,7 @@ def _open(kind: str) -> list[Path]:
     return _OPEN.__dict__.setdefault(kind, [])
 
 
-def _checked(table: str, row: Row) -> Row:
+def checked(table: str, row: Row) -> Row:
     """The row in canonical form. ValueError names a column that is missing, unknown or of a wrong type."""
     new = normalize_row(table, row)
     for column, value in new.items():
@@ -60,10 +60,23 @@ class Asked:
             raise ValueError("only some tables were asked for")
 
 
+class Ending:
+    """A unit of work takes nothing more once it was kept or left."""
+
+    _over = False
+
+    def end(self) -> None:
+        self._over = True
+
+    def _going_on(self) -> None:
+        if self._over:
+            raise RuntimeError("this unit of work has ended: what it is given now would be lost")
+
+
 class FileUnit(Asked):
     def __init__(self, codec: Any, dump_dir: str, only: tuple[str, ...]) -> None:
         super().__init__(only)
-        self._codec, self._dir, self._over = codec, dump_dir, False
+        self._codec, self._dir = codec, dump_dir
         self._state = codec.part(dump_dir, only) if only else codec.load(dump_dir)
         self._rows: Rows = self._state.rows
 
@@ -109,23 +122,16 @@ class FileUnit(Asked):
         return list(self._state.format_errors)
 
 
-class FileChange(FileUnit):
+class FileChange(Ending, FileUnit):
     def __init__(self, codec: Any, dump_dir: str) -> None:
         super().__init__(codec, dump_dir, ())
         self._rows = self._rows.copy()
-
-    def end(self) -> None:
-        self._over = True
-
-    def _going_on(self) -> None:
-        if self._over:
-            raise RuntimeError("this unit of work has ended: what it is given now would be lost")
 
     def put(self, table: str, rows: Iterable[Row]) -> None:
         self._going_on()
         held = {row_pk_tuple(table, r): r for r in self._table(table)}
         for row in rows:
-            new = _checked(table, row)
+            new = checked(table, row)
             held[row_pk_tuple(table, new)] = new
         self._replace(table, [held[key] for key in sorted(held)])
 
@@ -170,17 +176,26 @@ def look(codec: Any, dump_dir: str, tables: tuple[str, ...]) -> Iterator[FileUni
 
 
 @contextmanager
-def change(codec: Any, dump_dir: str) -> Iterator[FileChange]:
+def changing(codec: Any, dump_dir: str) -> Iterator[None]:
+    """The one unit of work of this knowledge base, alone with it."""
     changes, base = _open("changes"), Path(dump_dir).resolve()
     if base in changes:
         raise RuntimeError("a unit of work is open already: hand it on")
     if base in _open("looks"):
         raise RuntimeError("a look at this knowledge base is open: end it before a change")
     with codec.locked(dump_dir):
-        unit = FileChange(codec, dump_dir)
         changes.append(base)
+        try:
+            yield
+        finally:
+            changes.remove(base)
+
+
+@contextmanager
+def change(codec: Any, dump_dir: str) -> Iterator[FileChange]:
+    with changing(codec, dump_dir):
+        unit = FileChange(codec, dump_dir)
         try:
             yield unit
         finally:
-            changes.remove(base)
             unit.end()
