@@ -226,6 +226,7 @@ def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) 
     from kagkit.application.evidence_gate_uc import stale_items
     from kagkit.application.gap_uc import prepare_none
     from kagkit.application.gateway import record_none
+    from kagkit.application.screen_gaps_uc import prepare_no_screen, screen_of
 
     try:
         ctx = load_kb_context(kb, sources="read")
@@ -237,7 +238,7 @@ def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) 
             rows = seen.everything()
             if stale := stale_items(ctx.fs, rows, ctx.pack, adapters, evidence, kb_dir=str(ctx.kb_dir)):
                 raise ValueError("; ".join(said for _, said in stale))
-            among, found, problem = prepare_none(
+            among, found, problem = prepare_no_screen(rows, ctx.pack, gap_id, evidence) if screen_of(gap_id) else prepare_none(
                 ctx.fs, rows, ctx.pack, make_vcs_by_kind()["code"], adapters["code"], str(ctx.kb_dir), gap_id, evidence)
         if not problem:
             done = record_none(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, gap_id, among, found)
@@ -622,6 +623,7 @@ def _ready(
 ) -> _Ready:
     """The row checked against the originals and `rows`, the stored ones. Writes nothing; `_Refused` says why it may not be written."""
     from kagkit.application.evidence_gate_uc import stale_items
+    from kagkit.application.screen_gaps_uc import prepare_screen_fill, screen_of
 
     found: list[Change] = []
     unproven = ""
@@ -629,7 +631,13 @@ def _ready(
         if (now := named_row(ctx, gap, ("record.py", argv), rows=rows)) is None:
             raise _Refused(code=2)
         gap = now
-        cited, found, unproven = _fills(ctx, rows, table, row_data, cited, gap)
+        if screen_of(gap):  # `draws` is no relation of tools alone, so the gateway is not told of a gap
+            cited, found, problem = prepare_screen_fill(rows, ctx.pack, gap, row_data if table == "edge" else {}, cited)
+            if problem:
+                raise _Refused(problem)
+            gap = ""
+        else:
+            cited, found, unproven = _fills(ctx, rows, table, row_data, cited, gap)
     elif table == "edge" and cited and row_data.get("rel") == "calls" and row_data.get("origin") == "agent":
         found = _of_a_call(ctx, rows, row_data, cited)
 

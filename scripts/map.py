@@ -83,6 +83,7 @@ from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.base_uc import offered_prefixes  # noqa: E402
 from kagkit.application.db_kb_uc import code_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls, offered_places  # noqa: E402
+from kagkit.application.screen_gaps_uc import open_screens  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.not_seen import NOT_UTF8  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
@@ -442,6 +443,7 @@ def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: i
         return 2
     statuses = source_status(rows, ctx.pack, make_vcs_by_kind()["code"], ctx.fs, str(ctx.kb_dir))
     gaps, skipped = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, str(ctx.kb_dir)), statuses)
+    gaps = sorted([*gaps, *open_screens(rows, ctx.pack, skipped)], key=lambda g: str(g["id"]))
     if only:
         gaps = [g for g in gaps if g["at"].partition(":")[0] in only]
         skipped = {name: why for name, why in skipped.items() if name in only}
