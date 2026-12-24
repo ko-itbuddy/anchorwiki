@@ -1,0 +1,123 @@
+"""The signature of a TypeScript, JavaScript, Java or PHP function, from its syntax tree.
+
+Only names and types are taken: what stands behind `=` is never looked at, and annotations and comments are cut out."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+from kagkit.adapters.route_map.syntax import Node, named, text, walk
+from kagkit.adapters.route_map.syntax import field as child
+from kagkit.domain.signatures import encode, param
+
+_NOT_PART = frozenset({"comment", "line_comment", "block_comment", "marker_annotation", "annotation", "attribute_list", "decorator"})
+_PATTERNS = frozenset({"object_pattern", "array_pattern"})
+
+
+def _written(node: Node | None) -> str:
+    """The text as it stands, without comments and annotations and on one line."""
+    if node is None:
+        return ""
+    whole, start = node.text, node.start_byte
+    kept, at = [], start
+    for part in walk(node):
+        if part.type in _NOT_PART and part.start_byte >= at:
+            kept.append(whole[at - start:part.start_byte - start])
+            at = part.end_byte
+    kept.append(whole[at - start:])
+    return " ".join(b"".join(kept).decode("utf-8", "replace").split()).replace("< ", "<")
+
+
+def _typed(node: Node | None) -> str:
+    """A type of TypeScript, without the colon before it."""
+    return _written(node).removeprefix(":").strip()
+
+
+def _bound(node: Node) -> Iterator[str]:
+    """The names a pattern gives, without any default."""
+    if node.type in ("identifier", "shorthand_property_identifier_pattern"):
+        yield text(node)
+    elif node.type in ("assignment_pattern", "object_assignment_pattern"):
+        yield from _bound(child(node, "left"))
+    elif node.type == "pair_pattern":
+        yield from _bound(child(node, "value"))
+    else:
+        for part in named(node):
+            yield from _bound(part)
+
+
+def _pattern(node: Node) -> str:
+    """`{id, text}`: of a pattern its names alone."""
+    if node.type not in _PATTERNS:
+        return next(_bound(node), "")
+    opened, closed = "{}" if node.type == "object_pattern" else "[]"
+    return opened + ", ".join(_bound(node)) + closed
+
+
+def _script_param(node: Node) -> dict[str, Any] | None:
+    value, optional, kind = None, node.type == "optional_parameter", ""
+    if node.type in ("required_parameter", "optional_parameter"):
+        value, kind = child(node, "value"), _typed(child(node, "type"))
+        node = child(node, "pattern")
+    elif node.type == "assignment_pattern":
+        value, node = child(node, "right"), child(node, "left")
+    if node is None or node.type == "this":
+        return None
+    variadic = node.type == "rest_pattern"
+    if variadic:
+        node = named(node)[0]
+    name = _pattern(node)
+    return param(name, kind, optional=optional or value is not None, variadic=variadic) if name else None
+
+
+def _script(node: Node) -> tuple[list[dict[str, Any]], str] | None:
+    listed, alone = child(node, "parameters"), child(node, "parameter")
+    if listed is None and alone is None:
+        return None
+    items = named(listed) if listed is not None else [alone]
+    params = [p for item in items if item.type not in _NOT_PART and (p := _script_param(item))]
+    return params, _typed(child(node, "return_type"))
+
+
+def _java(node: Node) -> tuple[list[dict[str, Any]], str] | None:
+    holder = node
+    if node.type == "compact_constructor_declaration":
+        while holder is not None and holder.type != "record_declaration":
+            holder = holder.parent
+    listed = child(holder, "parameters") if holder is not None else None
+    if listed is None:
+        return None
+    params = []
+    for item in named(listed):
+        if item.type == "formal_parameter":
+            dimensions = _written(child(item, "dimensions"))
+            params.append(param(text(child(item, "name")), _written(child(item, "type")) + dimensions))
+        elif item.type == "spread_parameter":
+            kind = next(n for n in named(item) if n.type not in ("modifiers", "variable_declarator"))
+            name = next(n for n in named(item) if n.type == "variable_declarator")
+            params.append(param(text(child(name, "name")), _written(kind), variadic=True))
+    returns = _written(child(node, "type")) + _written(child(node, "dimensions")) if node.type == "method_declaration" else ""
+    return params, returns
+
+
+def _php(node: Node) -> tuple[list[dict[str, Any]], str] | None:
+    listed = child(node, "parameters")
+    if listed is None:
+        return None
+    params = []
+    for item in named(listed):
+        if item.type not in ("simple_parameter", "variadic_parameter", "property_promotion_parameter"):
+            continue
+        name = next((n for n in walk(child(item, "name")) if n.type == "variable_name"), None)
+        if name is not None:
+            params.append(param(text(name), _written(child(item, "type")), optional=child(item, "default_value") is not None,
+                                variadic=item.type == "variadic_parameter"))
+    return params, _written(child(node, "return_type"))
+
+
+def signature(node: Node, grammar: str) -> str:
+    """"" when the function has no list of parameters that could be read. A file with a syntax error is not read at all."""
+    read = _java if grammar == "java" else _php if grammar == "php" else _script
+    found = read(node)
+    return encode(*found) if found is not None else ""

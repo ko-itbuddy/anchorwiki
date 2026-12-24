@@ -21,6 +21,8 @@ from kagkit.domain.model import (
 
 KEY_SEP = "|"
 OMITTED_HASH_FIELDS: frozenset[str] = frozenset({"confidence", "origin"})
+# A field of a function that the map reads from the cited text itself. That text is what a review holds for.
+SIGNATURE = "signature"
 # The tables whose rows state a fact, which a source has to back. A word or a concept only leads to such a row.
 FACT_TABLES: tuple[str, ...] = ("node", "edge")
 _VOLATILE_ANCHOR_KEYS: frozenset[str] = frozenset({"revision", "commit", "blob_sha", "changed_at"})
@@ -62,10 +64,13 @@ def parse_row_key(row_key: str) -> tuple[str, tuple[str, ...]]:
 
 def _said_by_row(row: dict[str, Any]) -> dict[str, Any]:
     """What a row says: not who wrote it, nor how sure it is."""
-    return {
+    said = {
         k: json.loads(canonical_json(v)) if k in JSON_COLUMNS and v is not None else v
         for k, v in row.items() if k not in OMITTED_HASH_FIELDS
     }
+    if row.get("type") == "function" and isinstance(said.get("attrs_json"), dict):
+        said["attrs_json"].pop(SIGNATURE, None)
+    return said
 
 
 def _said_by_evidence(ev: dict[str, Any]) -> dict[str, Any]:

@@ -8,7 +8,9 @@ import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
+from kagkit.adapters.analyzer.python_signature import is_overload, python_signature
 from kagkit.adapters.call_graph.java_parameters import java_types
+from kagkit.adapters.call_graph.signatures import signature
 from kagkit.adapters.call_graph.comments import comment_of, described, joined
 from kagkit.adapters.route_map.react import ReactNames, react_names, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text, walk
@@ -98,7 +100,7 @@ def _unwrap(node: Node) -> Node:
 
 
 def _definition(
-    node: Node, around: _Around, types: Callable[[Node], str] | None = None
+    node: Node, around: _Around, types: Callable[[Node], str] | None = None, grammar: str = ""
 ) -> tuple[Definition, _Around] | None:
     kind, name, abstract = node.type, child(node, "name"), False
     if kind in _HOLDERS:
@@ -117,7 +119,9 @@ def _definition(
     first, last = lines(node)
     body = child(node, "body")
     header = max(first, body.start_point.row + 1) if body is not None else first
-    symbol = SymbolFact("class" if kind in _TYPES else "function", inner.caller, first, last, comment_of(node), header)
+    routine = None if kind in _TYPES else child(node, "value") if kind in _HOLDERS else node
+    symbol = SymbolFact("class" if kind in _TYPES else "function", inner.caller, first, last, comment_of(node), header,
+                        signature(routine, grammar) if routine is not None else "", abstract)
     return Definition(symbol, *name.start_point, abstract), inner
 
 
@@ -138,7 +142,7 @@ def _wrapped(node: Node, around: _Around, react: ReactNames) -> tuple[Definition
     inner = around.inside(text(name))
     first, last = lines(inside if is_default else node)
     symbol = SymbolFact("function", inner.caller, first, last, comment_of(node),
-                        signature_end=max(first, child(inside, "body").start_point.row + 1))
+                        signature_end=max(first, child(inside, "body").start_point.row + 1), signature=signature(inside, "tsx"))
     # A server ends at the statement of a default export, and at the name inside for a call from within.
     places = [("", inside), *([("", node)] if is_default else [])]
     if (own := child(inside, "name")) is not None and not is_default:
@@ -168,7 +172,8 @@ def _assigned(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
     first, last = lines(node)
     inside = child(value, "body")
     header = max(first, inside.start_point.row + 1) if inside is not None else first
-    return Definition(SymbolFact("function", inner.caller, first, last, comment_of(node), header), *name.start_point), inner
+    symbol = SymbolFact("function", inner.caller, first, last, comment_of(node), header, signature(value, "tsx"))
+    return Definition(symbol, *name.start_point), inner
 
 
 def _called(node: Node) -> tuple[Node, str] | None:
@@ -259,7 +264,7 @@ def _component(node: Node) -> Site | None:
 MOST_NAMES = 100  # names within names: each name holds all around it, so a file with thousands takes minutes
 
 
-def syntax_code(root: Node, types: Callable[[Node], str] | None = None) -> FileCode:
+def syntax_code(root: Node, types: Callable[[Node], str] | None = None, grammar: str = "") -> FileCode:
     """Definitions and calls of a TypeScript, JavaScript, Java or PHP tree. `types`: what a routine carries behind its name."""
     code = FileCode()
     react = react_names(root)
@@ -286,7 +291,7 @@ def syntax_code(root: Node, types: Callable[[Node], str] | None = None) -> FileC
             code.sites.append(Site(
                 text(name), *name.start_point, name.start_point.row + 1, name.end_point.row + 1, around.caller,
                 around.owner, "other" if form == "self" and around.rebound else form, unsure))
-        if (found := _definition(node, around, types) or _assigned(node, around)) is not None:
+        if (found := _definition(node, around, types, grammar) or _assigned(node, around)) is not None:
             code.definitions.append(found[0])
             around = found[1]
         elif (made := _wrapped(node, around, react)) is not None:
@@ -331,7 +336,8 @@ def python_code(source: str) -> FileCode:
             column = head.index(node.name.encode("utf-8"), head.index(word.encode(), node.col_offset) + len(word))
             symbol = SymbolFact("class" if is_class else "function", around.caller, node.lineno,
                                 node.end_lineno or node.lineno, joined([described(ast.get_docstring(node) or "")]),
-                                signature_end=max(node.lineno, node.body[0].lineno - 1))
+                                signature_end=max(node.lineno, node.body[0].lineno - 1),
+                                signature=python_signature(node), bodyless=is_overload(node))
             code.definitions.append(Definition(symbol, node.lineno - 1, column))
             parts = node.body
         else:
@@ -369,4 +375,4 @@ def _python_site(call: ast.Call, around: _Around) -> Site | None:
 
 
 def parse_code(name: str, source: str, grammar: str) -> FileCode:
-    return python_code(source) if name.endswith(".py") else syntax_code(parse(grammar, source), java_types if grammar == "java" else None)
+    return python_code(source) if name.endswith(".py") else syntax_code(parse(grammar, source), java_types if grammar == "java" else None, grammar)

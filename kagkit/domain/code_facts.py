@@ -21,6 +21,8 @@ class SymbolFact:
     line_end: int
     doc: str = ""
     signature_end: int = 0  # last line of the header; 0 means `line`
+    signature: str = ""  # parameters and return type, as `signatures.encode` writes them; "" when not read
+    bodyless: bool = False  # a header without a body: of an overload, of an interface
 
 
 @dataclass(frozen=True)
