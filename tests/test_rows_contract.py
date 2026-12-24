@@ -80,6 +80,13 @@ class TestRowsFromFiles(RowsContract, unittest.TestCase):
                 for table in tables or ("node", "evidence"):
                     self.assertFalse([row for row in unit.find(table) if D in str(row)], table)
 
+    def test_a_fault_of_the_form_is_told(self) -> None:
+        self.seed()
+        path = Path(self.dir) / "node.sql"
+        path.write_bytes(path.read_bytes().rstrip(b"\n"))
+        with self.look() as unit:
+            self.assertEqual(unit.format_errors(), ["node.sql: missing trailing newline"])
+
     def test_no_change_while_the_files_are_held_for_reading(self) -> None:
         with state_lock(Path(self.dir).resolve().parent, shared=True):
             with self.assertRaises(RuntimeError), self.change():

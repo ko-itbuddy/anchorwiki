@@ -44,6 +44,20 @@ class Look(Protocol):
     def deletions(self) -> Deletions: ...
     def mark(self) -> str: ...
 
+    # What is stored beside the rows, of the whole knowledge base: a unit of named tables refuses these three. `put` changes none.
+    def times(self, keys: Collection[str] | None = None) -> dict[str, list[Row]]:
+        """Row key -> its lines of `row_time` (created_at, updated_at, said): one, or more after a merge, for `row_time.times_of`
+        to settle. Of these rows, of those that have one; without `keys` all lines, that of the knowledge base itself too."""
+        ...
+
+    def uids(self) -> dict[tuple[str, Key], int]:
+        """(table, key) -> the number that the row is stored under."""
+        ...
+
+    def format_errors(self) -> list[str]:
+        """What is wrong with the form of what is stored; ["empty input"] where there is no row."""
+        ...
+
 
 class Change(Look, Protocol):
     """One unit of work. `put`, `take` and `become` collect; what is read sees them. Only `keep` writes."""

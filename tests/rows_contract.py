@@ -28,6 +28,8 @@ from kagkit.adapters.row_ids import RowIds  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, canonical_json, row_pk_tuple  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from kagkit.domain.row_time import times_of  # noqa: E402
+from kagkit.domain.row_uids import key_of  # noqa: E402
 from kagkit.ports.rows import FINDABLE, Why  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -398,6 +400,47 @@ class RowsContract:
             unit.put("node", [node(A, summary="other")])
             unit.keep()
         self.assertNotEqual(mark(), first)
+
+    # Beside the rows
+
+    def test_times(self) -> None:
+        self.seed()
+        key, when = f"node:{A}", "2026-12-25T00:00:00Z"
+        with self.look() as unit:
+            found = unit.times([key, "node:fn.app/none.py::run"])
+            self.assertEqual((list(found), [(x["created_at"], x["updated_at"]) for x in found[key]]), ([key], [(when, when)]))
+            found[key][0]["created_at"] = "a copy"
+            settled = times_of(unit.everything(), unit.times({key}), {key})
+            self.assertEqual((settled[key]["created_at"], unit.times([])), (when, {}))
+            self.assertEqual(unit.times(), self.today().load(self.dir).times)
+        with self.change() as unit:
+            before = unit.times()
+            unit.put("node", [node("fn.app/new.py::run")])
+            unit.take("node", [(D,)])
+            self.assertEqual(unit.times(), before, "only what is kept has times")
+
+    def test_uids(self) -> None:
+        self.seed()
+        with self.look() as unit:
+            found = unit.uids()
+            self.assertEqual(set(found), {key_of(table, row) for table in TABLE_ORDER for row in unit.find(table)})
+            self.assertEqual((len(set(found.values())), found), (len(found), self.today().load(self.dir).uids))
+            found.clear()
+            self.assertTrue(unit.uids())
+
+    def test_format_errors(self) -> None:
+        with self.look() as unit:
+            self.assertEqual(unit.format_errors(), ["empty input"])
+        self.seed()
+        with self.look() as unit:
+            self.assertEqual(unit.format_errors(), [])
+
+    def test_what_is_beside_the_rows_is_of_the_whole(self) -> None:
+        self.seed()
+        with self.look("node") as unit:
+            for ask in (unit.times, unit.uids, unit.format_errors):
+                with self.assertRaisesRegex(ValueError, "only some tables"):
+                    ask()
 
     # Changing
 
