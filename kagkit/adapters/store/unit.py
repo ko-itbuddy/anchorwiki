@@ -24,7 +24,7 @@ from kagkit.adapters.store.import_files import (
     FileImport, deletions_in, keep_gone, lines_in_database, lines_of_times, numbers_there, says_same, settle, settle_times,
 )
 from kagkit.adapters.store.living import SAME, WRITTEN, NotLiving, end_rows, put_sum
-from kagkit.adapters.store.look import ALL, LivingUnit, Where, moves_in, rows_about
+from kagkit.adapters.store.look import ALL, LivingUnit, Where, rows_about
 from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, placed, staged, untouched
 from kagkit.adapters.store.stored_text import unquoted
@@ -115,7 +115,7 @@ class LivingChange(Ending, LivingUnit):
         self._known, self._tidy = kept(self._conn), self._told(SAME) == WRITTEN
         around, new = self._around()
         self._codec.look_at_new(around.rows, new)
-        if {path.name for path in migrations(self._files)} != moves_in(self._known):
+        if not self._moves_are(self._known):
             return self._over_the_files(why)  # who moves ids writes that file before this, and the deletions follow it
         alone = self._is_enough(around, why)
         while True:

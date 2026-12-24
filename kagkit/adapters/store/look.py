@@ -138,14 +138,14 @@ class LivingUnit(Asked):
             files = {name: path.read_bytes() for name, path in paths.items()}
             if all(blob_of(data) == known[name].blob for name, data in files.items()):
                 state = state_in(self._files, files, tuple(COLUMNS))
-        moved = {path.name: path for path in migrations(self._files)}
-        if state is None or moved.keys() != moves_in(known) or not all(unchanged(path, known[name]) for name, path in moved.items()):
+        if state is None or not self._moves_are(known):
             raise ValueError(f"the files in {self._files} were changed while this was read; run this again")
         return state
 
-
-def moves_in(known: Mapping[str, Stamp]) -> set[str]:
-    return {name for name in known if name.endswith(".json")}
+    def _moves_are(self, known: Mapping[str, Stamp]) -> bool:
+        """Whether the tables of moved ids are those that the database knows."""
+        moved = {path.name: path for path in migrations(self._files)}
+        return moved.keys() == {name for name in known if name.endswith(".json")} and all(unchanged(path, known[name]) for name, path in moved.items())
 
 
 def rows_about(rows: Any, keys: Collection[tuple[str, Key]]) -> Rows:

@@ -22,6 +22,8 @@ from kagkit.adapters.store.apart import StoredApart, rows_apart  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.living import NAME  # noqa: E402
 from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.application.follow_renames_uc import write_renamed  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, D, PACK, SEED, node  # noqa: E402
@@ -118,6 +120,27 @@ class TestWithoutItsDatabase(_Wiki):
                 self.assertEqual(len(unit.find("source")), len(SEED["source"]))
             with self.assertRaisesRegex(ValueError, "node.sql:"), codec.look(self.dir):
                 pass
+
+
+class TestMovedIds(_Wiki):
+    def renamed(self, new: str, **wrong: Any) -> None:
+        with self.codec(self.cache).look(self.dir) as unit:
+            rows = unit.everything().copy()
+        rows.upsert("node", node(new, **wrong))
+        write_renamed(LocalFS(ROOT), self.codec(self.cache), str(self.kb), self.dir, rows, {D: new}, {})
+
+    def test_the_table_of_ids_that_a_change_writes(self) -> None:
+        """A deletion follows it, by the files and by the database."""
+        self.assertTrue(delete_rows(self.codec(self.cache), self.dir, PACK, CLOCK, [f"node:{D}"], reason="nothing calls it", apply=True).ok)
+        with self.assertRaises(ValueError):
+            self.renamed("fn.app/first.py::run", attrs_json='{"no_field": "x"}')
+        self.renamed("fn.app/moved.py::run")
+        said = []
+        for codec in (self.codec(self.cache), SqlDumpCodec("sqldump-4", clock=CLOCK)):
+            with codec.look(self.dir) as unit:
+                said.append((unit.find("node"), unit.mark(), unit.deletions().keys(), unit.deletions().moves))
+        self.assertEqual(*said)
+        self.assertEqual(len(list(self.kb.glob("id-migration-*.json"))), 1, "the refused one gave its name to the next")
 
 
 class TestAnotherWiki(_Wiki):
