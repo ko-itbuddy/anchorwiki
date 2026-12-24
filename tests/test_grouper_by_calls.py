@@ -6,12 +6,14 @@ import sys
 import unittest
 from itertools import combinations
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
+from kagkit.adapters.grouper import by_calls  # noqa: E402
 from kagkit.adapters.grouper.by_calls import ByCalls  # noqa: E402
 from kagkit.domain.grouping import GroupEdge, GroupNode  # noqa: E402
 from scripts._wiring import make_grouper  # noqa: E402
@@ -80,6 +82,24 @@ class TestByCalls(GrouperContract, unittest.TestCase):
         edges += calls(*((a[0], b[1]) for a, b in zip(parts, parts[1:])))
         found = ByCalls().group(nodes(*(n for part in parts for n in part)), edges)
         self.assertEqual(members(found), members_of(*parts))
+
+    def test_a_part_that_is_too_large_is_divided_again(self) -> None:
+        # Twelve tight parts of five in a ring: judged by the whole graph some of them belong together.
+        parts = [[f"r{i:02}_{j}" for j in range(5)] for i in range(12)]
+        edges = calls(*(pair for part in parts for pair in combinations(part, 2)))
+        edges += calls(*((a[j], b[j + 1]) for a, b in zip(parts, parts[1:] + parts[:1]) for j in range(3)))
+        given = nodes(*(n for part in parts for n in part))
+        with mock.patch.object(by_calls, "MOST", 10**6):
+            self.assertGreater(max(len(g.members) for g in ByCalls().group(given, edges)), 7)
+        with mock.patch.object(by_calls, "MOST", 7):
+            found = ByCalls().group(given, edges)
+        self.assertLessEqual(max(len(g.members) for g in found), 7)
+        self.assertEqual(sorted(m for g in found for m in g.members), sorted(n.id for n in given))
+
+    def test_a_large_part_without_a_seam_stays_whole(self) -> None:
+        names = [f"n{i}" for i in range(by_calls.MOST + 5)]
+        (one,) = ByCalls().group(nodes(*names), calls(*combinations(names, 2)))
+        self.assertEqual(len(one.members), len(names))
 
     def test_it_can_be_chosen_by_name(self) -> None:
         self.assertIsInstance(make_grouper("by-calls"), ByCalls)
