@@ -8,10 +8,11 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
+from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, Settings, SettingUnsure, is_application_file
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
-from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, MapConfig, Prefix, Route, Unread, split_path
+from kagkit.domain.route_map import ANY_VERB, DEFAULT_ENVIRONMENT, PARAM, Gap, MapConfig, Path, Prefix, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -211,7 +212,7 @@ class _Inherited:
     own: _Mapping
     mapping: _Mapping
     lines: tuple[int, int]
-    gap: Callable[[str], None]
+    gap: Callable[..., None]
 
 
 def _pattern(source: str) -> tuple[str, ...]:
@@ -234,6 +235,60 @@ def _pattern(source: str) -> tuple[str, ...]:
 
 def _module_of(path: str) -> str:
     return path[: path.index("src/main/")] if "src/main/" in path else ""
+
+
+@dataclass(frozen=True)
+class _Address:
+    """One path of a mapping, and where it holds when settings files decide it."""
+
+    path: Path
+    environment: str = ""
+    settings: tuple[tuple[str, int], ...] = ()
+
+
+class _Addresses:
+    """The paths a written path stands for: one, or one for each value its settings have."""
+
+    def __init__(self, files: dict[str, str], context_of: Callable[[str], str]) -> None:
+        self.context_of = context_of
+        self.settings: dict[str, Settings] = {}
+        for name, source in sorted(files.items()):
+            if is_application_file(name):
+                self.settings.setdefault(_module_of(name), Settings()).add(name, source)
+
+    def of(self, file: str, rest: str, gap: Callable[..., None]) -> list[_Address]:
+        try:
+            written = f"{self.context_of(file)}/{rest}"
+            if "${" not in written:
+                return [_Address(_pattern(written))]
+        except ValueError as reason:
+            gap(str(reason))
+            return []
+        settings = self.settings.get(_module_of(file), Settings())
+        found: dict[Path, dict[str, tuple[Setting, ...]]] = {}
+        lost: dict[tuple[str, str], bool] = {}  # (reason, setting) -> an environment with a name lacks it
+        for environment in sorted(settings.environments):
+            try:
+                text, used = settings.fill(written, environment)
+                found.setdefault(_pattern(text), {})[environment] = used
+            except (SettingMissing, SettingUnsure) as error:
+                key = error.reason, str(error)
+                lost[key] = lost.get(key, False) or bool(environment) or isinstance(error, SettingUnsure)
+            except ValueError as error:
+                lost[str(error), ""] = True
+        for (reason, name), counts in lost.items():
+            if counts or not found:  # a server may have a value in each environment and no default
+                gap(reason, name)
+        everywhere = len(found) == 1 and not lost
+        return [self._address(path, by, everywhere) for path, by in found.items()]
+
+    @staticmethod
+    def _address(path: Path, by: dict[str, tuple[Setting, ...]], everywhere: bool) -> _Address:
+        """Named are the default and the environments that set a value themselves, not those that follow it."""
+        own = {e: used for e, used in by.items() if not e or any(s.environment == e for s in used)}
+        spots = dict.fromkeys((s.file, s.line) for used in own.values() for s in used)
+        label = "" if everywhere else ", ".join(e or DEFAULT_ENVIRONMENT for e in own)
+        return _Address(path, label, tuple(spots))
 
 
 def _context_path(name: str, source: str) -> list[tuple[str, int]]:
@@ -306,7 +361,7 @@ def _generators(files: dict[str, str]) -> list[tuple[str, str, bool]]:
 
 class SpringRouteReader:
     name = "spring-routes"
-    version = f"3+{grammar_version('tree-sitter-java')}"
+    version = f"4+{grammar_version('tree-sitter-java')}"
     side = "route"
     servers: tuple[str, ...] = ("java", "spring")
 
@@ -316,7 +371,7 @@ class SpringRouteReader:
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
             return "java"
-        if _SETTINGS.search(rel_path) or _BUILD.search(rel_path) or _SPEC.search(rel_path):
+        if is_application_file(rel_path) or _BUILD.search(rel_path) or _SPEC.search(rel_path):
             return "spring-config"
         return None
 
@@ -355,6 +410,7 @@ class SpringRouteReader:
                 raise ValueError("ambiguous_context_path")
             return next(iter(values), "")
 
+        addresses = _Addresses(files, context_of)
         declared: set[str] = set()
         implementers: dict[str, list[_Implementer]] = {}
         java = _Java(server)
@@ -367,14 +423,14 @@ class SpringRouteReader:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
         inherited: list[_Inherited] = []
         for name in java.roots:
-            self._file(repo, name, java, context_of, declared, implementers, inherited, result)
+            self._file(repo, name, java, addresses, declared, implementers, inherited, result)
         for item in inherited:
-            self._implemented(repo, item, java, context_of, result)
-        self._generated(repo, files, context_of, declared, implementers, result)
+            self._implemented(repo, item, java, addresses, result)
+        self._generated(repo, files, addresses, declared, implementers, result)
         self._compared(repo, java, result)
         return result
 
-    def _file(self, repo, name, java, context_of, declared, implementers, inherited, result) -> None:
+    def _file(self, repo, name, java, addresses, declared, implementers, inherited, result) -> None:
         root = java.roots[name]
         for node in walk(root):
             if node.type == "interface_declaration":
@@ -402,9 +458,10 @@ class SpringRouteReader:
                     verbs = mapping.verbs or own.verbs or [ANY_VERB]
                     handler = f"{owner}.{text(method)}"
 
-                    def gap(reason: str, verbs=verbs, handler=handler, at=line(method)) -> None:
+                    def gap(reason: str, setting: str = "", verbs=verbs, handler=handler, at=line(method)) -> None:
+                        detail = f"{handler} ${{{setting}}}" if setting else handler
                         result.gaps.append(
-                            Gap("route", reason, repo, name, at, ",".join(verbs), "", handler))
+                            Gap("route", reason, repo, name, at, ",".join(verbs), "", detail))
 
                     if "FeignClient" in annotations:
                         continue  # a request, not a route: see `spring_clients`
@@ -416,14 +473,11 @@ class SpringRouteReader:
                         routes = []
                         for head in own.paths or [""]:
                             for tail in mapping.paths or [""]:
-                                try:
-                                    path = _pattern(f"{context_of(name)}/{head}/{tail}")
-                                except ValueError as reason:
-                                    gap(str(reason))
-                                    continue
                                 routes += [
-                                    Route(repo, name, line(method), v, path, handler, lines=declared_at,
-                                          handler_file=name, handler_lines=(first, last)) for v in verbs
+                                    Route(repo, name, line(method), v, to.path, handler, lines=declared_at,
+                                          handler_file=name, handler_lines=(first, last),
+                                          environment=to.environment, settings=to.settings)
+                                    for to in addresses.of(name, f"{head}/{tail}", gap) for v in verbs
                                 ]
                         result.routes += dict.fromkeys(routes)
                 if not mapped:
@@ -454,7 +508,7 @@ class SpringRouteReader:
                 result.gaps.append(Gap("route", "framework_route_not_read", repo, route.file, number, route.verb,
                                        detail=name))
 
-    def _implemented(self, repo, item, java, context_of, result) -> None:
+    def _implemented(self, repo, item, java, addresses, result) -> None:
         """Routes of controllers that the server says implement a mapped interface method."""
         row, column = item.method.start_point
         places = java.server.implementations(item.file, row, column) if java.server is not None else []
@@ -479,20 +533,17 @@ class SpringRouteReader:
             handler = f"{text(child(holder, 'name'))}.{text(child(method, 'name'))}"
             for head in base.paths or [""]:
                 for tail in item.mapping.paths or [""]:
-                    try:
-                        path = _pattern(f"{context_of(place.file)}/{head}/{tail}")
-                    except ValueError as reason:
-                        item.gap(str(reason))
-                        continue
                     result.routes += [
-                        Route(repo, item.file, row + 1, verb, path, handler, f"{place.file}:{place.row + 1}",
-                              lines=item.lines, handler_file=place.file, handler_lines=lines(method))
+                        Route(repo, item.file, row + 1, verb, to.path, handler, f"{place.file}:{place.row + 1}",
+                              lines=item.lines, handler_file=place.file, handler_lines=lines(method),
+                              environment=to.environment, settings=to.settings)
+                        for to in addresses.of(place.file, f"{head}/{tail}", item.gap)
                         for verb in item.mapping.verbs or base.verbs or [ANY_VERB]
                     ]
         if not found:
             item.gap("not_a_controller")
 
-    def _generated(self, repo, files, context_of, declared, implementers, result) -> None:
+    def _generated(self, repo, files, addresses, declared, implementers, result) -> None:
         """Routes the server takes from its OpenAPI file through generated interfaces."""
         for build, spec, by_tag in _generators(files):
             if spec not in files:
@@ -510,8 +561,9 @@ class SpringRouteReader:
                     if interface not in declared and operation in i.methods
                 ]
 
-                def gap(reason: str) -> None:
-                    result.gaps.append(Gap("route", reason, repo, spec, number, verb, path, operation))
+                def gap(reason: str, setting: str = "") -> None:
+                    detail = f"{operation} ${{{setting}}}" if setting else operation
+                    result.gaps.append(Gap("route", reason, repo, spec, number, verb, path, detail))
 
                 if not verb:
                     gap("unreadable_path_item")
@@ -528,12 +580,9 @@ class SpringRouteReader:
                     gap(target.mapping.error)
                     continue
                 for head in target.mapping.paths or [""]:
-                    try:
-                        route = _pattern(f"{context_of(target.file)}/{head}/{path}")
-                    except ValueError as reason:
-                        gap(str(reason))
-                        continue
-                    result.routes.append(Route(
-                        repo, spec, number, verb, route, f"{target.name}.{operation}",
-                        f"{target.file}:{at}", lines=(number, number), handler_file=target.file,
-                        handler_lines=whole))
+                    result.routes += [
+                        Route(repo, spec, number, verb, to.path, f"{target.name}.{operation}",
+                              f"{target.file}:{at}", lines=(number, number), handler_file=target.file,
+                              handler_lines=whole, environment=to.environment, settings=to.settings)
+                        for to in addresses.of(target.file, f"{head}/{path}", gap)
+                    ]

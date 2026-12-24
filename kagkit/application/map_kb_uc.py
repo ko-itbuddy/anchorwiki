@@ -440,7 +440,8 @@ class _Translator:
             handler = None
             if first.handler_file:
                 handler = CodePlace(repo, first.handler_file, first.handler, *first.handler_lines)
-            routes.append(MapRoute(repo, verb, template, first.file, start, end, handler))
+            routes.append(MapRoute(repo, verb, template, first.file, start, end, handler,
+                                   environment=first.environment, settings=first.settings))
             if handler is None and first.handler != "closure":
                 gaps.append(self._route_gap(
                     repo, first.file, start, "handler-unresolved", line_end=end, key=key, raw=first.handler,

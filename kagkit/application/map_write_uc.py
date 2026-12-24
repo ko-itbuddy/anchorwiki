@@ -90,9 +90,10 @@ class _Drawer:
             self.drawn.rows[key] = (table, row, evidence)
         return key
 
-    def _node(self, node_id: str, kind: str, label: str, summary: str, attrs: dict[str, Any], ev: dict[str, Any], exact: bool) -> str:
+    def _node(self, node_id: str, kind: str, label: str, summary: str, attrs: dict[str, Any], ev: dict[str, Any], exact: bool,
+              more: list[dict[str, Any]] | None = None) -> str:
         row = {"id": node_id, "type": kind, "label": label, "summary": summary, "attrs_json": canonical_json(attrs)}
-        self._put("node", row, [ev], exact)
+        self._put("node", row, [ev, *(more or [])], exact)
         return node_id
 
     def place(self, at: CodePlace, exact: bool) -> str:
@@ -110,7 +111,9 @@ class _Drawer:
         if f"node:{node_id}" in self.drawn.rows:
             raise _MapError(f"route {name!r} of {route.source!r} is drawn twice; report it as a gap instead")
         attrs = {"method": route.method, "path": route.template}
-        self._node(node_id, "route", name, f"{name} in {route.path}", attrs, evidence, route.exact)
+        summary = f"{name} in {route.path}" + (f" ({route.environment})" if route.environment else "")
+        settings = [self._evidence(route.source, file, line, line, "") for file, line in route.settings]
+        self._node(node_id, "route", name, summary, attrs, evidence, route.exact, settings)
         if route.handler is not None:
             edge = {"src": node_id, "rel": "routes", "dst": self.place(route.handler, route.exact)}
             self._put("edge", edge, [evidence], route.exact)

@@ -19,6 +19,7 @@ from kagkit.adapters.route_map.messages import (
     message_gap,
 )
 from kagkit.adapters.route_map.spring_routes import _annotation_nodes, _arguments, _simple
+from kagkit.adapters.route_map.spring_settings import same_key
 from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import Value
@@ -49,7 +50,7 @@ class _Settings:
     values: dict[str, set[str]] = field(default_factory=dict)
 
     def add(self, key: str, value: str) -> None:
-        self.values.setdefault(_same(key), set()).add(value)
+        self.values.setdefault(same_key(key), set()).add(value)
 
     def text(self, written: str, depth: int = 0) -> str:
         """`written` with its `${..}` filled in from the settings files."""
@@ -57,7 +58,7 @@ class _Settings:
             raise _Unsure("name_from_expression")
 
         def one(hole: re.Match[str]) -> str:
-            found = self.values.get(_same(hole.group(1)), set())
+            found = self.values.get(same_key(hole.group(1)), set())
             if len(found) > 1:
                 raise _Unsure("setting_has_several_values")
             if found:
@@ -70,11 +71,6 @@ class _Settings:
         if "${" in filled:
             raise _Unsure("name_from_expression")
         return filled
-
-
-def _same(key: str) -> str:
-    """Spring reads `orderQueue`, `order-queue` and `order_queue` as one key."""
-    return re.sub(r"[-_]", "", key.strip()).lower()
 
 
 def _read_settings(settings: _Settings, name: str, source: str) -> None:
