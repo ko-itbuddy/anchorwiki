@@ -6,29 +6,9 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
-### 고친 점
-
-- **읽을 수 없는 파일:** 열 권한이 없거나 UTF-8이 아닌 파일이 하나 있어도 `ingest.py`, `extract.py`, `refresh.py`가 멈추지 않습니다. 파일 이름과 까닭을 알리고 나머지는 저장합니다. 전에는 오류로 끝나고 다른 소스도 저장하지 않았습니다([#82](https://github.com/ko-itbuddy/anchorwiki/issues/82)).
-- **문서만 있는 지식 베이스:** `extract.py`가 할 일이 없다고 알리고 종료 코드 0으로 끝납니다([#63](https://github.com/ko-itbuddy/anchorwiki/issues/63)).
-- **아직 읽지 않은 소스:** 읽은 기록이 없는 소스의 이름을 모두 알리고, 그대로 복사해 실행할 명령을 보여 줍니다([#44](https://github.com/ko-itbuddy/anchorwiki/issues/44)).
-- **확인하지 못한 근거:** `refresh.py`가 확인하지 못한 소스를 `WARN` 줄로 알립니다. `update.py`는 바뀐 근거와 확인하지 못한 근거의 수를 따로 적습니다([#53](https://github.com/ko-itbuddy/anchorwiki/issues/53)).
-- **종료 코드 4의 까닭:** 소스를 읽지 못했으면 `exit 4: source_not_read`, 아직 믿지 않는 폴더면 `exit 4: not_trusted`가 나옵니다([#88](https://github.com/ko-itbuddy/anchorwiki/issues/88)).
-- **읽지 못하는 언어의 코드:** 저장소에 Kotlin, Go, C#처럼 읽지 못하는 언어의 파일이 있으면 `map.py`와 `map.py --status`가 그 수와 이름을 보여 주고, 모두 읽었다(`full`)고 하지 않습니다([#118](https://github.com/ko-itbuddy/anchorwiki/issues/118)).
-- **더 있을 수 있는 관계:** "이 테이블에 누가 써?"에 답할 때, 테이블 이름을 실행 중에 정하는 코드나 읽지 못하는 언어의 파일이 있으면 개수 아래에 그 수와 위치를 적습니다([#119](https://github.com/ko-itbuddy/anchorwiki/issues/119)).
-
 ### 0.4.3 in English
 
 This version is not released yet. Changes are written here as they are merged.
-
-#### Fixed
-
-- **Files that cannot be read:** one file that is closed or not saved as UTF-8 no longer stops `ingest.py`, `extract.py` and `refresh.py`. They name the file and the reason and store the rest. Before, they ended with an error and stored no other source either ([#82](https://github.com/ko-itbuddy/anchorwiki/issues/82)).
-- **A knowledge base of documents only:** `extract.py` says that there is nothing to do and ends with exit code 0([#63](https://github.com/ko-itbuddy/anchorwiki/issues/63)).
-- **Sources that were never read:** all of them are named, with the command to copy ([#44](https://github.com/ko-itbuddy/anchorwiki/issues/44)).
-- **Evidence that could not be checked:** `refresh.py` names such a source in a `WARN` line, and `update.py` counts it apart from evidence that changed ([#53](https://github.com/ko-itbuddy/anchorwiki/issues/53)).
-- **The reason for exit code 4:** `exit 4: source_not_read` when a source could not be read, `exit 4: not_trusted` for a folder that is not trusted yet ([#88](https://github.com/ko-itbuddy/anchorwiki/issues/88)).
-- **Code in a language that is not read:** when a repository holds files in Kotlin, Go, C# or another such language, `map.py` and `map.py --status` show how many and which, and no longer call the source `full` ([#118](https://github.com/ko-itbuddy/anchorwiki/issues/118)).
-- **Relations that may be missing:** the answer to "who writes this table?" names below the count the places where the table is only known at run time, and the files in a language that is not read ([#119](https://github.com/ko-itbuddy/anchorwiki/issues/119)).
 
 ## 0.4.2
 
