@@ -133,6 +133,44 @@ def plan_sync_kb(
     }
 
 
+@dataclass
+class _Changed:
+    """What fetching, refreshing and re-chunking have done so far in one run."""
+
+    fetched: list[str] = field(default_factory=list)
+    moved: int = 0
+    downgraded: list[str] = field(default_factory=list)
+    superseded: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    refused: list[Refusal] = field(default_factory=list)
+    personal: list[tuple[str, str, int, str]] = field(default_factory=list)
+
+
+def _synced_at(now: datetime, changed: bool, stamp: Mapping[str, str] | None, mode: str) -> str:
+    """Since when what is stored holds."""
+    if changed:
+        return now.isoformat()
+    if stamp:
+        return max(stamp.values())
+    return "manual(not-synced)" if mode == "manual" else "never"
+
+
+def _chunk_again(
+    done: _Changed, fs: WorkspaceFS, codec: DumpCodec, pack: Pack, vcs_by_kind: dict[str, VersionControl],
+    evidence_adapters: dict[str, EvidenceAdapter], *, kb_dir: str, dump_dir: str, sources: frozenset[str],
+) -> None:
+    """Stored chunk text of a remote source is a copy: chunk it again, so that old text is never served."""
+    chunked = {str(c["source"]) for c in stored_table(codec, dump_dir, "chunk")}
+    for name in sorted(sources & chunked):
+        ires = ingest_sources(
+            fs, codec, pack, vcs_by_kind, evidence_adapters,
+            kb_dir=kb_dir, dump_dir=dump_dir, source_filter=name, only_if_changed=True,
+        )
+        done.errors.extend(ires.errors)
+        done.refused.extend(ires.refused)
+        done.personal.extend(ires.personal)
+
+
 def sync_kb(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -156,15 +194,7 @@ def sync_kb(
     source_names = [str(s["name"]) for s in own_sources(rows.table("source"))]
     stamp = load_fetch_stamp(fs, kb_dir, now)
 
-    fetched_list: list[str] = []
-    errors: list[str] = []
-    refused: list[Refusal] = []
-    personal: list[tuple[str, str, int, str]] = []
-    moved = 0
-    downgraded: list[str] = []
-    superseded: list[str] = []
-    rebuilt = False
-
+    done = _Changed()
     if needs_fetch(source_names, stamp, now, mode, ttl_seconds):
         fres = fetch_sources(
             fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir
@@ -177,7 +207,7 @@ def sync_kb(
                 synced_at=now.isoformat(),
                 errors=list(fres.errors),
             )
-        fetched_list = sorted(fres.fetched.keys())
+        done.fetched = sorted(fres.fetched.keys())
         if (auto_refresh or latest_sources) and rows.table("evidence"):
             rres = refresh_evidence(
                 fs,
@@ -189,33 +219,18 @@ def sync_kb(
                 dump_dir=dump_dir,
             )
             if not rres.ok:
-                errors.extend(rres.errors)
+                done.errors.extend(rres.errors)
             else:
-                refused.extend(rres.refused)
-                moved = rres.moved
-                downgraded = list(rres.downgraded)
-                superseded = list(rres.superseded)
+                done.refused.extend(rres.refused)
+                done.moved = rres.moved
+                done.downgraded = list(rres.downgraded)
+                done.superseded = list(rres.superseded)
 
-    # Stored chunk text of a remote source is a copy: re-chunk it so old text is never served.
-    chunked = {str(c["source"]) for c in stored_table(codec, dump_dir, "chunk")}
-    for name in sorted(latest_sources & chunked):
-        ires = ingest_sources(
-            fs,
-            codec,
-            pack,
-            vcs_by_kind,
-            evidence_adapters,
-            kb_dir=kb_dir,
-            dump_dir=dump_dir,
-            source_filter=name,
-            only_if_changed=True,
-        )
-        errors.extend(ires.errors)
-        refused.extend(ires.refused)
-        personal.extend(ires.personal)
+    _chunk_again(done, fs, codec, pack, vcs_by_kind, evidence_adapters, kb_dir=kb_dir, dump_dir=dump_dir, sources=latest_sources)
 
     expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
     actual_fp = store.fingerprint()
+    rebuilt = False
     if (auto_rebuild or latest_sources) and (actual_fp is None or actual_fp != expected_fp):
         bres = build_kb(codec, store, clock, dump_dir, pack)
         if not bres.ok:
@@ -223,39 +238,31 @@ def sync_kb(
                 ok=False,
                 exit_code=1,
                 mode=mode,
-                fetched_sources=fetched_list,
-                moved=moved,
-                downgraded=downgraded,
-                superseded=superseded,
+                fetched_sources=done.fetched,
+                moved=done.moved,
+                downgraded=done.downgraded,
+                superseded=done.superseded,
                 synced_at=now.isoformat(),
-                errors=list(bres.errors) + errors,
-                refused=tuple(refused),
-                personal=personal,
+                errors=list(bres.errors or []) + done.errors,
+                refused=tuple(done.refused),
+                personal=done.personal,
             )
         rebuilt = True
         actual_fp = bres.fingerprint or store.fingerprint() or expected_fp
 
-    if fetched_list or rebuilt:
-        synced_at = now.isoformat()
-    elif stamp:
-        synced_at = max(stamp.values())
-    elif mode == "manual":
-        synced_at = "manual(not-synced)"
-    else:
-        synced_at = "never"
-
+    failed = bool(done.errors or done.refused or done.personal)
     return SyncOutcome(
-        ok=not errors and not refused and not personal,
-        exit_code=1 if errors or refused or personal else 0,
+        ok=not failed,
+        exit_code=1 if failed else 0,
         mode=mode,
-        fetched_sources=fetched_list,
-        moved=moved,
-        downgraded=downgraded,
-        superseded=superseded,
+        fetched_sources=done.fetched,
+        moved=done.moved,
+        downgraded=done.downgraded,
+        superseded=done.superseded,
         rebuilt=rebuilt,
-        synced_at=synced_at,
+        synced_at=_synced_at(now, bool(done.fetched) or rebuilt, stamp, mode),
         store_fingerprint=(actual_fp or "")[:12],
-        errors=errors,
-        refused=tuple(refused),
-        personal=personal,
+        errors=done.errors,
+        refused=tuple(done.refused),
+        personal=done.personal,
     )
