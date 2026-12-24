@@ -112,6 +112,20 @@ class NumberTest(AskedTest):
                 if missing:
                     self.assertIn(f"not in this knowledge base: {', '.join(missing)}\n", out)
 
+    def test_a_text_with_one_asked_number_is_not_another_number(self) -> None:
+        out, _, marked = self.ask("BAKE-101 BAKE-202")
+        self.assertEqual([line for line in marked if "not the one asked for: BAKE-101]" in line or "not the one asked for: BAKE-202]" in line], [], out)
+
+    def test_a_number_that_is_nowhere_brings_no_text_of_another(self) -> None:
+        for question in ("BAKE-99999", "BAKE-99999 있어?", "#4411"):
+            with self.subTest(question):
+                out, sound, marked = self.ask(question)
+                self.assertEqual(sound + marked, [], out)
+                self.assertIn("RESULT nothing", out)
+                self.assertNotIn("left out:", out)
+        out, _, marked = self.ask("BAKE-99999 반죽")  # what holds another word of the question is still shown, marked
+        self.assertTrue(any("BAKE-101 " in line for line in marked), out)
+
 
 if __name__ == "__main__":
     unittest.main()

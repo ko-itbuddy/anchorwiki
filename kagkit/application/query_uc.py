@@ -30,6 +30,7 @@ from kagkit.domain.found_rows import NOTHING, UNDECIDED, QueryOutcome, graded, s
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan, list_plan
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
+from kagkit.domain.names import another_number
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.record_date import RecordDate
@@ -225,7 +226,7 @@ def _say_what_is_known(wiki: Wiki, so_far: SoFar, where: Where) -> None:
         if say and say is not undecided:
             for item in data["items"]:
                 key, text = str(item.get("chunk_id") or item.get("id")), str(item.get("text") or item.get("label") or "")
-                if key not in so_far.exactly and (other := so_far.another.get(key) or next(filter(None, (n.other_number(text) for n in so_far.numbers.values())), "")):
+                if key not in so_far.exactly and (other := so_far.another.get(key) or another_number(so_far.numbers.values(), text)):
                     item.update(weak=True, another=other)
 
 

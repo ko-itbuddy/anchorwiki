@@ -247,6 +247,7 @@ class _Scale:
         self.subject = words_with(heard, list(known.values())) if known else content_words(heard)
         self._numbers = [key for key, name in known.items() if key in self.subject and name.is_number]
         self._nameless = len(names.lost) > len(gone) or bool(gone) and not self._numbers  # it names something that this KB does not have
+        self.none_there = bool(gone) and not self._numbers  # no number that it asks for is here
         if (tell := telling(self.subject)) and tell != self.subject:
             others = [w for w in tell if w not in known]
             if len(others) < len(tell) or any(n for n, _ in wiki.store.holders(others, [])[1].values()) or any(standing_for(others, group.words) for group in words.means):
@@ -294,7 +295,11 @@ class _Scale:
         else:
             self.holding = held_words(subject, total, ways) | self.holding
         strong, weak = judge_each(self._numbers, subject, total, ways, ids, named, both=not said)
-        return ({}, {**{i: list(self.holding.get(i, ())) for i in strong}, **weak}) if self._nameless and not said else (strong, weak)
+        if not self._nameless or said:
+            return strong, weak
+        faint = {**{i: list(self.holding.get(i, ())) for i in strong}, **weak}
+        # A text that shares only the front of a number that is nowhere holds nothing of the question.
+        return {}, {i: held for i, held in faint.items() if self.holding.get(i) or not self.none_there}
 
     def much_of(self, one: str) -> float:
         return sum(self.holding.get(one, {}).values())
@@ -486,7 +491,7 @@ def seed(wiki: Wiki, so_far: SoFar, question: Question, args: Mapping[str, Any],
         so_far.parts.setdefault(key, ([w for w in scale.subject if w in mine], [*(w for w in scale.subject if w not in mine), *(n.typed for n in names.lost)]))
     seen_here = {i for c in passages for i in (c["chunk_id"], *so_far.same_heading.get(c["chunk_id"], ()))} | {c for found in wiki.links.passages_of(shown[:limit]).values() for c in found}
     so_far.same_file.update(more_in_file(passages, ordered, strong, seen_here))
-    so_far.left_out |= offered - set(shown) - seen_here
+    so_far.left_out |= {i for i in offered - set(shown) - seen_here if not scale.none_there or i in scale.holding}
     so_far.no_place |= {c["chunk_id"] for c in ordered if c["chunk_id"] in strong} - seen_here
     elsewhere: set[str] = set()  # they have a place on another page
     if page:
