@@ -12,7 +12,7 @@ Invented examples to try [AnchorWiki](https://github.com/ko-itbuddy/anchorwiki) 
 
 ## Try it
 
-1. Install AnchorWiki; the [AnchorWiki README](https://github.com/ko-itbuddy/anchorwiki#readme) says how. It gives you the command `anc`.
+1. Install AnchorWiki; the [AnchorWiki README](https://github.com/ko-itbuddy/anchorwiki#readme) says how. It gives you the command `anc`. The example wikis can be read from version 0.8.0 on; `anc --version` tells yours.
 
 2. Get this repository and go into it. Leave out `--depth`: the evidence in the wikis names earlier commits.
 
