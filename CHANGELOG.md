@@ -16,6 +16,9 @@
 - **회사 네트워크에서 언어 서버 설치:** `anc install`이 인증서 때문에 실패하면 어느 환경 변수에 회사 인증서 파일을 지정할지 알려 줍니다([#37](https://github.com/ko-itbuddy/anchorwiki/issues/37)).
 - **겹이 깊은 코드 파일:** 이름 안에 이름이 100겹 넘게 든 파일은 읽지 않고 바로 넘어가며, `map.py`와 `update.py`가 그 파일의 이름을 적습니다([#58](https://github.com/ko-itbuddy/anchorwiki/issues/58)).
 - **기호가 많은 답:** `#` 같은 기호가 수천 개 이어진 답도 바로 검사합니다([#78](https://github.com/ko-itbuddy/anchorwiki/issues/78)).
+- **커밋만 바뀌면 확인한 사실을 지킴:** 강제로 푸시해 커밋이 바뀌어도 근거가 된 줄이 그대로면 확인됨으로 남습니다. 원래 커밋과 옮긴 날짜도 적어 둡니다([#21](https://github.com/ko-itbuddy/anchorwiki/issues/21)).
+- **지도에서 사라질 항목 미리 보기:** `map.py --dry-run`이 사라질 항목의 이름, 파일, 이유를 보여 줍니다. `--json`을 붙이면 모두 나옵니다([#24](https://github.com/ko-itbuddy/anchorwiki/issues/24)).
+- **설명을 코드와 대조하는 검토:** 이름과 주석은 근거로 보지 않고, 부르는 곳을 찾지 못한 함수는 미확인으로 남깁니다. `review.py next --sample`은 먼저 검토할 설명 50개를 고릅니다([#27](https://github.com/ko-itbuddy/anchorwiki/issues/27)).
 
 ### 0.5.1 in English
 
@@ -31,6 +34,9 @@
 - **Language servers on a company network:** when `anc install` fails because of a certificate, it says which environment variable has to name your company's certificate file ([#37](https://github.com/ko-itbuddy/anchorwiki/issues/37)).
 - **Deeply nested code files:** a file with more than 100 names within names is passed over at once, and `map.py` and `update.py` name it ([#58](https://github.com/ko-itbuddy/anchorwiki/issues/58)).
 - **Answers with many signs:** an answer with thousands of signs such as `#` in a row is checked at once ([#78](https://github.com/ko-itbuddy/anchorwiki/issues/78)).
+- **Checked facts survive rewritten commits:** when a forced push only changes the commits and the cited lines are the same, a fact stays confirmed. The original commit and the day of the move are kept ([#21](https://github.com/ko-itbuddy/anchorwiki/issues/21)).
+- **See what would vanish from the map:** `map.py --dry-run` lists each item with its file and the reason; `--json` gives the whole list ([#24](https://github.com/ko-itbuddy/anchorwiki/issues/24)).
+- **Descriptions are checked against the code:** names and comments are no evidence, and a function without a known caller stays unconfirmed. `review.py next --sample` draws 50 descriptions to review first ([#27](https://github.com/ko-itbuddy/anchorwiki/issues/27)).
 
 ## 0.4.2
 
