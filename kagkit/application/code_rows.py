@@ -13,6 +13,7 @@ from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.node_id import evidence_by_key, is_code_evidence
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key, row_key_for_row
+from kagkit.domain.screen_titles import titles_of, with_titles
 from kagkit.ports.protocols import CodeAnalyzer, EvidenceAdapter, VersionControl
 
 _BUILT_IN_KINDS = frozenset({"function", "class", "module"})
@@ -97,6 +98,8 @@ class _Writer:
                 if evidence is None or not self._outdated(src, key):
                     return
                 self.result.downgraded.append(key)
+        if current is not None and row.get("type") == "module":
+            row = with_titles(row, titles_of(current))  # the map reads them
         self.rows.upsert(table, row)
         if evidence is not None:
             self.rows.upsert("evidence", evidence)

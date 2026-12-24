@@ -18,7 +18,8 @@ from unittest import mock
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters import slow_files
 from kagkit.application import ingest_uc
-from kagkit.domain.now_reading import one_by_one
+from kagkit.domain.now_reading import one_by_one, unwatch, watch
+from kagkit.domain.route_map import MapConfig
 from scripts import add_source, extract, fetch, ingest, init, update
 from scripts import map as map_command
 from tests.test_peers import run
@@ -97,6 +98,32 @@ class SlowFilesTest(unittest.TestCase):
                 re.search(r"(a+)+$", "a" * 23 + "b")
                 self.assertGreater(time.perf_counter() - begun, 0.15)
                 self.assertIn(f"still reading docs:{name}", told.getvalue())
+
+    def test_every_reader_of_the_map_says_which_file_it_reads(self) -> None:
+        class Names:
+            def __init__(self) -> None:
+                self.read: list[str] = []
+
+            def begins(self, name: str) -> None:
+                self.read.append(name)
+
+            def ends(self) -> None:
+                pass
+
+        files = {
+            "a.py": "from fastapi import FastAPI\napp = FastAPI()\nimport requests\nrequests.get('/x')\n",
+            "a.ts": "import { Controller } from '@nestjs/common';\nimport express from 'express';\nconst app = express();\nfetch('/x');\n",
+            "a.java": "@RestController class A { RestTemplate t; }\n", "routes/a.php": "<?php Route::get('x', 'X@y'); Http::get('/x');\n",
+        }
+        for reader in map_command.make_readers():
+            mine = {name: text for name, text in files.items() if reader.language(name)}
+            names = Names()
+            self.assertTrue(mine and watch(names), reader.name)
+            try:
+                reader.read("api", mine, MapConfig())
+            finally:
+                unwatch()
+            self.assertEqual(set(names.read), set(mine), reader.name)
 
     def test_nothing_is_said_or_left_when_files_are_read_quickly(self) -> None:
         told, before = io.StringIO(), threading.active_count()
