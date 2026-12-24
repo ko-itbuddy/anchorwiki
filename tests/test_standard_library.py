@@ -22,7 +22,7 @@ from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.domain.jira_md import parse_jira_url  # noqa: E402
 from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
 from kagkit.domain.route_map import PARAM  # noqa: E402
-from kagkit.domain.yaml_config import parse_simple_yaml  # noqa: E402
+from kagkit.adapters.yaml_text import read_kag_yaml  # noqa: E402
 
 COLON = ":"  # apart from the rest, as scripts/security_audit.py stops at a login in an address
 
@@ -30,39 +30,50 @@ COLON = ":"  # apart from the rest, as scripts/security_audit.py stops at a logi
 class TestShapesOfKagYamlThatWouldBeReadWrongly(unittest.TestCase):
     def assert_refused(self, text: str, line: int, advice: str) -> None:
         with self.assertRaises(ValueError) as caught:
-            parse_simple_yaml(text, "kb/kag.yaml")
+            read_kag_yaml(text, "kb/kag.yaml")
         message = str(caught.exception)
         self.assertTrue(message.startswith(f"kb/kag.yaml line {line}: "), message)
         self.assertIn(advice, message)
         self.assertNotIn("invented", message)
 
-    def test_two_quotes_inside_single_quotes(self) -> None:
-        for text, line in (("a:\n  b: 'invented''s'\n", 2), ("a:\n  - 'invented''s'\n", 2), ("a: [x, 'invented''s']\n", 1)):
-            self.assert_refused(text, line, "double quotes")
+    def test_a_backslash_in_double_quotes(self) -> None:
+        # `\d` is refused by PyYAML itself; `\b` it would read as a sign of its own
+        for text, line in (('a: "^invented\\d+$"\n', 1), ('a:\n  b: "\\binvented\\b"\n', 2), ('a: [x, "invented\\/"]\n', 1)):
+            self.assert_refused(text, line, "single quotes")
 
-    def test_a_mapping_in_braces(self) -> None:
-        for text, line in (("# c\n\na: {invented: 1, c: 2}\n", 3), ("a: [{invented: 1}]\n", 1), ("a:\n  - {invented: 1}\n", 2), ("a: {}\n", 1)):
-            self.assert_refused(text, line, "one 'name: value' per line")
-
-    def test_a_quoted_name_with_a_colon(self) -> None:
-        for text, line in (("a:\n  'invented:b': 1\n", 2), ('"invented: b": 1\n', 1), ("':invented': 1\n", 1)):
-            self.assert_refused(text, line, "without quotes and without ':'")
-
-    def test_an_alias(self) -> None:
-        for text, line in (("a: *invented\n", 1), ("a:\n  - *invented\n", 2), ("a: [x, *invented]\n", 1)):
+    def test_an_alias_an_anchor_and_a_tag(self) -> None:
+        for text, line in (("a: *invented\n", 1), ("a:\n  - &invented x\n", 2), ("a: [x, !invented y]\n", 1), ("a: !!str invented\n", 1)):
             self.assert_refused(text, line, "Write the value itself")
 
-    def test_the_same_signs_as_text_are_read(self) -> None:
-        text = "a: '{x}'\nb: \"*x\"\nc: \"it''s\"\nd: it''s\ne: ''\nf: x{2}\ng: 5 * 3\n'h': 1\n"
-        self.assertEqual(
-            parse_simple_yaml(text),
-            {"a": "{x}", "b": "*x", "c": "it''s", "d": "it''s", "e": "", "f": "x{2}", "g": "5 * 3", "'h'": 1},
-        )
+    def test_what_would_be_read_as_something_else(self) -> None:
+        for text, line, advice in (
+            ("a:\n  - invented: b\n", 2, "put it in quotes"),
+            ("a: [invented: b]\n", 1, "put it in quotes"),
+            ("a:\n  invented:b\n", 2, "with a space"),
+            ("a:invented: b\n", 1, "with a space"),
+            ("a: it's # invented\n", 1, "put the value in quotes"),
+            ('a: "invented"#c\n', 1, "write a space before a comment"),
+            ("a: |\n", 1, "nothing follows"),
+            ("a: 1\na: invented\n", 2, "duplicate"),
+        ):
+            with self.subTest(text):
+                self.assert_refused(text, line, advice)
 
-    def test_a_quoted_value_is_read_as_it_stands(self) -> None:
-        data = {"a": "{x}", "b": "*x", "c": "it''s", "d": ["{y}", "*y"]}
-        written = 'a: "{x}"\nb: "*x"\nc: "it\'\'s"\nd: ["{y}", "*y"]\n'
-        self.assertEqual(parse_simple_yaml(written), data)
+    def test_what_is_no_yaml_names_its_line(self) -> None:
+        for text, line, advice in (("a: b: invented\n", 1, "in quotes"), ("a:\n  b: @invented\n", 2, "in quotes"),
+                                   ("a: 1\n\tb: invented\n", 2, "spaces"), ("a: 1\n  b: invented\n", 2, "in quotes"),
+                                   ("- invented\na: 1\n", 2, "in quotes"), ("a: 1\nb: inv\x07ented\n", 2, "special characters")):
+            with self.subTest(text):
+                self.assert_refused(text, line, advice)
+
+    def test_how_values_are_read(self) -> None:
+        text = ("a: 010\nb: -1.5\nc: True\nd: ~\ne:\nf: ''\ng: [no, on, 1:30, 2026-01-02, 1e5, +5]\nh: 'it''s'\ni: it''s\n"
+                "j: '^\\d+$'\nk: \"a\\\\b\\n\"\nl: x#y  # a comment\n")
+        self.assertEqual(read_kag_yaml(text, "kag.yaml"), {
+            "a": 10, "b": -1.5, "c": True, "d": None, "e": {}, "f": "", "g": ["no", "on", "1:30", "2026-01-02", "1e5", "+5"],
+            "h": "it's", "i": "it''s", "j": "^\\d+$", "k": "a\\b\n", "l": "x#y",
+        })
+        self.assertEqual(read_kag_yaml("# nothing\n", "kag.yaml"), {})
 
     def test_the_file_is_named_by_its_path_wherever_it_is_loaded(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

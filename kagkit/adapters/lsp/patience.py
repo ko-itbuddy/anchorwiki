@@ -6,16 +6,14 @@ is gone, when nothing of it has moved for a while, or at an upper limit, and say
 
 from __future__ import annotations
 
-import ctypes
 import os
 import subprocess
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
-from kagkit.adapters.on_path import on_path
 from kagkit.ports.lsp import ServerFailed
 
 _WORKING = 0.05  # of one processor: a server that only waits uses less, a starved one still more
@@ -84,129 +82,28 @@ class Watch:
 
 
 def cpu_seconds(process: subprocess.Popen[bytes]) -> float | None:
-    """Processor time of a server; with the processes it started."""
-    if os.name == "nt":
-        return _windows_seconds(_kernel(), process.pid)
-    if Path("/proc/self/stat").exists():
-        return _proc_seconds(Path("/proc"), process.pid, os.sysconf("SC_CLK_TCK"))
-    if (ps := on_path("ps")) is None:
+    """Processor time of a server, with the processes it started; None where it cannot be read, as without `psutil`."""
+    try:
+        import psutil
+    except ImportError:
         return None
     try:
-        done = subprocess.run(
-            [ps, "-A", "-o", "pgid=,time="], capture_output=True, text=True, timeout=10, check=False)
-    except (OSError, subprocess.TimeoutExpired):
+        if os.name == "nt":  # a tree; `children` leaves out whoever is older than the server and kept its parent's id
+            started = [process.pid, *(child.pid for child in psutil.Process(process.pid).children(recursive=True))]
+        else:  # the process group the server was started with
+            started = [pid for pid in psutil.pids() if _group(pid) == process.pid]
+    except (psutil.Error, OSError):
         return None
-    return _ps_seconds(done.stdout, process.pid)
+    used = []
+    for pid in started:
+        with suppress(psutil.Error):  # it ended meanwhile, or belongs to somebody else
+            times = psutil.Process(pid).cpu_times()
+            used.append(times.user + times.system)
+    return sum(used) if used else None
 
 
-def _clock_seconds(clock: str) -> float | None:
-    """`1-02:03:04`, `02:03:04`, `3:04.56`; None for anything else."""
-    days, dash, rest = clock.rpartition("-")
-    parts = rest.split(":")
+def _group(pid: int) -> int | None:
     try:
-        numbers = [int(days) if dash else 0, *(int(p) for p in parts[:-1]), float(parts[-1])]
-    except ValueError:
+        return os.getpgid(pid)
+    except OSError:  # it ended meanwhile
         return None
-    return sum(n * size for n, size in zip(numbers[::-1], (1, 60, 3600, 86400) if len(parts) == 3 else (1, 60, 86400))) \
-        if len(parts) in (2, 3) else None
-
-
-def _ps_seconds(listing: str, group: int) -> float | None:
-    found = []
-    for line in listing.splitlines():
-        pgid, _, clock = line.strip().partition(" ")
-        if pgid == str(group) and (seconds := _clock_seconds(clock.strip())) is not None:
-            found.append(seconds)
-    return sum(found) if found else None
-
-
-def _proc_seconds(folder: Path, group: int, ticks: int) -> float | None:
-    found = []
-    for stat in folder.glob("[0-9]*/stat"):
-        try:
-            fields = stat.read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()
-        except OSError:
-            continue  # it ended meanwhile
-        if len(fields) > 12 and fields[2] == str(group):
-            found.append((int(fields[11]) + int(fields[12])) / ticks)
-    return sum(found) if found else None
-
-
-def _tree(root: int, processes: Mapping[int, tuple[int, int]]) -> set[int]:
-    """`root` and everything below it, from process id -> (parent's id, when it was created).
-
-    Windows keeps the parent's id after the parent has ended and gives the id to another process:
-    whoever is older than its parent is no child of it.
-    """
-    found, todo = {root}, [root]
-    while todo:
-        parent = todo.pop()
-        begun = processes.get(parent, (0, 0))[1]
-        for pid, (above, created) in processes.items():
-            if above == parent and pid not in found and created >= begun:
-                found.add(pid)
-                todo.append(pid)
-    return found
-
-
-class _Entry(ctypes.Structure):
-    """PROCESSENTRY32W, in types of a fixed size: a DWORD of ctypes has 8 bytes outside Windows."""
-
-    _fields_ = [
-        ("size", ctypes.c_uint32), ("usage", ctypes.c_uint32), ("pid", ctypes.c_uint32),
-        ("heap", ctypes.c_size_t), ("module", ctypes.c_uint32), ("threads", ctypes.c_uint32),
-        ("parent", ctypes.c_uint32), ("priority", ctypes.c_int32), ("flags", ctypes.c_uint32),
-        ("name", ctypes.c_uint16 * 260),
-    ]
-
-
-_ALL_PROCESSES = 0x2  # TH32CS_SNAPPROCESS
-_MAY_ASK = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
-_NO_SNAPSHOT = ctypes.c_void_p(-1).value  # INVALID_HANDLE_VALUE
-
-
-def _kernel() -> Any:
-    """kernel32 with declared types: without them ctypes cuts a 64-bit handle to 32 bits."""
-    handle, number, done, pointer = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.POINTER
-    kernel = getattr(ctypes, "WinDLL")("kernel32")
-    for name, result, *wanted in (
-        ("CreateToolhelp32Snapshot", handle, number, number),
-        ("Process32FirstW", done, handle, pointer(_Entry)),
-        ("Process32NextW", done, handle, pointer(_Entry)),
-        ("OpenProcess", handle, number, done, number),
-        ("GetProcessTimes", done, handle, *[pointer(ctypes.c_uint64)] * 4),
-        ("CloseHandle", done, handle),
-    ):
-        function = getattr(kernel, name)
-        function.restype, function.argtypes = result, wanted
-    return kernel
-
-
-def _windows_seconds(kernel: Any, root: int) -> float | None:
-    """The process and all below it: python.exe of a venv and a .cmd file only start the one that works."""
-    snapshot = kernel.CreateToolhelp32Snapshot(_ALL_PROCESSES, 0)
-    if snapshot in (None, _NO_SNAPSHOT):
-        return None
-    parents: dict[int, int] = {}
-    entry = _Entry(size=ctypes.sizeof(_Entry))
-    try:
-        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
-        while more:
-            parents[entry.pid] = entry.parent
-            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
-    finally:
-        kernel.CloseHandle(snapshot)
-    used: dict[int, float] = {}
-    processes: dict[int, tuple[int, int]] = {}
-    for pid in _tree(root, {pid: (parent, 0) for pid, parent in parents.items()}):
-        handle = kernel.OpenProcess(_MAY_ASK, 0, pid)
-        if not handle:
-            continue  # it ended meanwhile, or belongs to somebody else
-        times = [ctypes.c_uint64() for _ in range(4)]  # created, ended, kernel, user; in 100 ns
-        try:
-            if kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
-                processes[pid] = (parents.get(pid, 0), times[0].value)
-                used[pid] = (times[2].value + times[3].value) / 10_000_000
-        finally:
-            kernel.CloseHandle(handle)
-    return sum(used[pid] for pid in _tree(root, processes)) if root in used else None

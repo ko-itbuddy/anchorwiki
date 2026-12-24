@@ -251,7 +251,7 @@ class TestJiraOriginHexagonal(unittest.TestCase):
             render_answer_markdown,
         )
         from kagkit.domain.model import DriftStatus, Source
-        from kagkit.domain.yaml_config import parse_simple_yaml
+        from kagkit.adapters.yaml_text import read_kag_yaml
 
         # 1) P0: Path traversal ('..') rejected in DesignImageCache.resolve and render_unit_markdown
         with tempfile.TemporaryDirectory() as tmp:
@@ -326,7 +326,7 @@ class TestJiraOriginHexagonal(unittest.TestCase):
         self.assertTrue(ok, errs)
 
         # 3) P2: Single-pass YAML scalar unescaping (\\ followed by \" stays literal backslash + quote)
-        parsed = parse_simple_yaml(r'msg: "a\\\"b\nc\td"' + "\n")
+        parsed = read_kag_yaml(r'msg: "a\\\"b\nc\td"' + "\n", "kag.yaml")
         self.assertEqual(parsed["msg"], 'a\\"b\nc\td')
 
         # 4) P2: project_agents(check_only=True) detects orphaned projected SKILL.md

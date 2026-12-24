@@ -17,10 +17,10 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
 from kagkit.domain.design_unit import DesignUnitSpec  # noqa: E402
+from kagkit.adapters.yaml_text import read_kag_yaml  # noqa: E402
 from kagkit.domain.yaml_config import (  # noqa: E402
     lint_unit_against_conventions,
     merge_kag_config,
-    parse_simple_yaml,
     validate_kag_config,
 )
 
@@ -39,7 +39,7 @@ def _git_commit(repo: Path, filename: str, content: str, msg: str) -> str:
 class TestYamlSyncAnswerCrossRepo(unittest.TestCase):
     def test_root_kag_yaml_parses_and_validates(self) -> None:
         raw = (ROOT / "kag.yaml").read_text(encoding="utf-8")
-        parsed = parse_simple_yaml(raw)
+        parsed = read_kag_yaml(raw, "kag.yaml")
         merged = merge_kag_config(parsed)
         self.assertEqual(validate_kag_config(merged), [])
         self.assertEqual(merged["models"]["reader_backend"], "haiku")

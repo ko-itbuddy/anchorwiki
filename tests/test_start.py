@@ -106,7 +106,7 @@ class StartTest(unittest.TestCase):
         path = self.programs(python3=THIS)
         for verb in ("map", "ddl"):
             done = self.anc(verb, "--kb", "x", path=path)
-            self.assertEqual((done.returncode, done.stderr), (4, f"{verb} needs the parser packages (4.9 MB from pypi.org, pinned in uv.lock). Run: sh '{self.copy}/scripts/anc' install parsers --yes\n"))
+            self.assertEqual((done.returncode, done.stderr), (4, f"{verb} needs the parser packages (5.0 MB from pypi.org, pinned in uv.lock). Run: sh '{self.copy}/scripts/anc' install parsers --yes\n"))
             self.assertEqual(self.anc(verb, "--help", path=path).returncode, 0)
         self.assertEqual(self.anc("install", "parsers", path=path).returncode, 1)  # it is uv that fetches them
         done = self.anc("install", "parsers", path=self.programs(python3=THIS, uv=BROKEN))

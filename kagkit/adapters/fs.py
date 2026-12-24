@@ -18,6 +18,7 @@ from kagkit.adapters.file_lock import take_lock
 from kagkit.adapters.peers import identity_lines
 from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown
+from kagkit.adapters.yaml_text import read_kag_yaml
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
 from kagkit.domain.model import KBConfig
 from kagkit.domain.peers import identity_of, identity_problems
@@ -188,6 +189,9 @@ class LocalFS:
 
     def read_json(self, path: str) -> Any:
         return json.loads(Path(path).read_text(encoding="utf-8"))
+
+    def read_yaml(self, path: str) -> dict[str, Any]:
+        return read_kag_yaml(self.read_text(path), path)
 
     def write_json(self, path: str, data: Any) -> None:
         text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"

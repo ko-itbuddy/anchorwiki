@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.projection._frontmatter import parse_frontmatter, parse_models_toml_text  # noqa: E402
 from kagkit.adapters.projection.agy_proj import AgyProjection  # noqa: E402
 from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import AGENT_START, RULES_START, SKILL_START, PluginProjection  # noqa: E402
@@ -151,6 +152,27 @@ class TestProjection(unittest.TestCase):
         self.assertIn("UV_SYSTEM_CERTS=1", readme)
         self.assertIn("UnknownIssuer", readme)
         self.assertIn("empty input", readme)
+
+
+class TestHeadsAndModels(unittest.TestCase):
+    def test_a_head_gives_every_value_as_text(self) -> None:
+        head = "---\nname: a\nmay_run: false\ndescription: >\n  one\n  two\ntools:\n  - read_file\n---\nbody\n"
+        meta, body = parse_frontmatter(head)
+        self.assertEqual((meta, body), ({"name": "a", "may_run": "false", "description": "one two", "tools": "- read_file"}, "body"))
+
+    def test_a_head_that_would_lose_letters_is_refused(self) -> None:
+        for head, said in (("name: a\ndescription: Use: now", "no YAML at its line 3, `description: Use: now`"),
+                           ("description: issue #12", "would lose what follows `#` in `description: issue #12`"),
+                           ("- a\n- b", "no list of `name: value` lines")):
+            with self.subTest(head), self.assertRaisesRegex(ValueError, re.escape(said)):
+                parse_frontmatter(f"---\n{head}\n---\n")
+
+    def test_models_that_are_not_there_are_told(self) -> None:
+        for call, said in ((lambda: parse_models_toml_text(""), "missing or empty"),
+                           (lambda: parse_models_toml_text("[claude]\nfast_model = haiku"), "at line 2"),
+                           (lambda: parse_models_toml_text("[claude]\n")["claude"]["fast_model"], r"no `fast_model` in \[claude\]")):
+            with self.subTest(said), self.assertRaisesRegex(ValueError, said):
+                call()
 
 
 if __name__ == "__main__":

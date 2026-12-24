@@ -1,4 +1,4 @@
-"""YAML of OpenAPI and Spring settings as keys, values and line numbers. `PyYAML` parses (extra `map`).
+"""YAML of OpenAPI and Spring settings as keys, values and line numbers. `PyYAML` parses.
 
 Only the tree of the text is taken over; no object is made from it. A text that is no YAML, or that
 unfolds to far more than it says, is refused as a whole: a caller never sees a part of it as if it were all.

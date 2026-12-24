@@ -1,7 +1,7 @@
-"""Pure domain helpers for Figma/UI design units and image header inspection.
+"""Pure domain helpers for Figma/UI design units and the size an SVG says it has.
 
-No I/O and no third-party dependencies. Image header parsing uses built-in
-`int.from_bytes` so this module stays inside `PURE_STDLIB`.
+No I/O and no third-party dependencies, so this module stays inside `PURE_STDLIB`.
+The sizes of raster images are read where the images are stored.
 """
 
 from __future__ import annotations
@@ -54,10 +54,6 @@ _WIN_RESERVED_NAMES: frozenset[str] = frozenset(
 _SIMPLE_NODE_DASH_RE = re.compile(r"^\d+-\d+$")
 _NON_SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:[\\/]")
-_PNG_SIG = b"\x89PNG\r\n\x1a\n"
-_JPEG_SOF_MARKERS: frozenset[int] = frozenset(
-    {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
-)
 
 
 def sanitize_unit_slug(raw: str) -> str:
@@ -126,73 +122,6 @@ def parse_figma_url(url: str) -> dict[str, Any]:
     }
 
 
-def _parse_png_size(data: bytes) -> tuple[int, int]:
-    if len(data) < 24 or data[:8] != _PNG_SIG or data[12:16] != b"IHDR":
-        raise ValueError("corrupt or unrecognized PNG header")
-    width = int.from_bytes(data[16:20], "big")
-    height = int.from_bytes(data[20:24], "big")
-    return width, height
-
-
-def _parse_jpeg_size(data: bytes) -> tuple[int, int]:
-    if len(data) < 4 or data[:2] != b"\xff\xd8":
-        raise ValueError("corrupt or unrecognized JPEG header")
-    idx = 2
-    n = len(data)
-    while idx < n:
-        if data[idx] != 0xFF:
-            raise ValueError("corrupt JPEG marker stream")
-        while idx < n and data[idx] == 0xFF:
-            idx += 1
-        if idx >= n:
-            break
-        marker = data[idx]
-        idx += 1
-        if marker in (0xD8, 0x01) or (0xD0 <= marker <= 0xD7):
-            continue
-        if marker in (0xD9, 0xDA):
-            break
-        if idx + 2 > n:
-            raise ValueError("truncated JPEG segment length")
-        seg_len = int.from_bytes(data[idx : idx + 2], "big")
-        if seg_len < 2 or idx + seg_len > n:
-            raise ValueError("invalid JPEG segment length")
-        if marker in _JPEG_SOF_MARKERS:
-            if seg_len < 7:
-                raise ValueError("truncated JPEG SOF segment")
-            height = int.from_bytes(data[idx + 3 : idx + 5], "big")
-            width = int.from_bytes(data[idx + 5 : idx + 7], "big")
-            return width, height
-        idx += seg_len
-    raise ValueError("JPEG SOF marker not found")
-
-
-def _parse_webp_size(data: bytes) -> tuple[int, int]:
-    if len(data) < 25 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
-        raise ValueError("corrupt or unrecognized WEBP header")
-    chunk = data[12:16]
-    if chunk == b"VP8 ":
-        if len(data) < 30 or data[23:26] != b"\x9d\x01\x2a":
-            raise ValueError("invalid WEBP VP8 frame header")
-        width = int.from_bytes(data[26:28], "little") & 0x3FFF
-        height = int.from_bytes(data[28:30], "little") & 0x3FFF
-        return width, height
-    if chunk == b"VP8L":
-        if data[20] != 0x2F:
-            raise ValueError("invalid WEBP VP8L signature")
-        bits = int.from_bytes(data[21:25], "little")
-        width = (bits & 0x3FFF) + 1
-        height = ((bits >> 14) & 0x3FFF) + 1
-        return width, height
-    if chunk == b"VP8X":
-        if len(data) < 30:
-            raise ValueError("invalid WEBP VP8X header")
-        width = int.from_bytes(data[24:27], "little") + 1
-        height = int.from_bytes(data[27:30], "little") + 1
-        return width, height
-    raise ValueError(f"unsupported WEBP chunk type: {chunk!r}")
-
-
 class _SvgFound(Exception):
     pass
 
@@ -226,7 +155,7 @@ def _pixels(length: str) -> int:
     return math.ceil(float(number))
 
 
-def _parse_svg_size(data: bytes) -> tuple[int, int]:
+def svg_size(data: bytes) -> tuple[int, int]:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -255,45 +184,6 @@ def _parse_svg_size(data: bytes) -> tuple[int, int]:
     if "%" in attrs.get("width", "") or "%" in attrs.get("height", ""):
         return (1, 1)
     raise ValueError("SVG missing numeric width/height or viewBox")
-
-
-def inspect_image_bytes(
-    data: bytes,
-    ext: str,
-    *,
-    max_px: int = MAX_UNIT_DIMENSION_PX,
-    max_bytes: int = MAX_UNIT_IMAGE_BYTES,
-) -> tuple[int, int]:
-    """Validate image header, byte cap, and unit dimension limit without external libs."""
-    norm_ext = ext.lower().strip()
-    if norm_ext and not norm_ext.startswith("."):
-        norm_ext = "." + norm_ext
-    if norm_ext not in ALLOWED_IMAGE_EXTS:
-        raise ValueError(f"unsupported image extension: {ext!r}")
-    if not data:
-        raise ValueError("empty image data")
-    if len(data) > max_bytes:
-        raise ValueError(f"image exceeds {max_bytes} bytes")
-
-    if norm_ext == ".png":
-        width, height = _parse_png_size(data)
-    elif norm_ext in (".jpg", ".jpeg"):
-        width, height = _parse_jpeg_size(data)
-    elif norm_ext == ".webp":
-        width, height = _parse_webp_size(data)
-    elif norm_ext == ".svg":
-        width, height = _parse_svg_size(data)
-    else:
-        raise ValueError(f"unsupported image extension: {ext!r}")
-
-    if width <= 0 or height <= 0:
-        raise ValueError(f"invalid image dimensions: {width}x{height}px")
-    if width > max_px or height > max_px:
-        raise ValueError(
-            f"image dimensions {width}x{height}px exceed unit limit ({max_px}px); "
-            "export individual Frame/Component units instead of full canvas"
-        )
-    return width, height
 
 
 @dataclass(frozen=True)

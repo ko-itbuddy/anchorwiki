@@ -51,7 +51,8 @@ from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.model import Locator, Source  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key  # noqa: E402
-from kagkit.domain.yaml_config import parse_simple_yaml, validate_kag_config  # noqa: E402
+from kagkit.adapters.yaml_text import read_kag_yaml  # noqa: E402
+from kagkit.domain.yaml_config import validate_kag_config  # noqa: E402
 from scripts._wiring import make_code_analyzers, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 
@@ -348,12 +349,9 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
                 safe_get_bytes("https://api.example.com/a.png", {}, max_bytes=16)
 
     def test_yaml_hardening_and_config_explain(self) -> None:
-        with self.assertRaisesRegex(ValueError, "duplicate"):
-            parse_simple_yaml("a: 1\na: 2\n")
-        with self.assertRaisesRegex(ValueError, "unexpected indentation|trailing"):
-            parse_simple_yaml("a: 1\n  b: 2\n")
-        with self.assertRaisesRegex(ValueError, "trailing"):
-            parse_simple_yaml("- x\na: 1\n")
+        for text, said in (("a: 1\na: 2\n", "line 2: duplicate"), ("a: 1\n  b: 2\n", "line 2: "), ("- x\na: 1\n", "line 2: ")):
+            with self.subTest(text), self.assertRaisesRegex(ValueError, said):
+                read_kag_yaml(text, "kag.yaml")
         errs_bool = validate_kag_config({"sync": {"mode": "ttl", "ttl_seconds": 60, "periodic_interval_seconds": 60, "auto_refresh_on_drift": "false"}})
         self.assertTrue(any("boolean" in e for e in errs_bool), errs_bool)
         errs_map = validate_kag_config({"sync": True})

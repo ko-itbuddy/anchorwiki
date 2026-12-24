@@ -14,7 +14,8 @@ from unittest import mock
 
 from kagkit.adapters.reader import config as reader_config
 from kagkit.domain.design_unit import DesignUnitSpec, ensure_structured_unit_body
-from kagkit.domain.yaml_config import DEFAULT_KAG_CONFIG, lint_unit_against_conventions, merge_kag_config, parse_simple_yaml
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.domain.yaml_config import DEFAULT_KAG_CONFIG, lint_unit_against_conventions, merge_kag_config
 from scripts import answer, check, init, skill_share, sync
 from tests.test_peers import run
 
@@ -87,7 +88,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual([name for name in names(DEFAULT_KAG_CONFIG) if name not in seen], [])
 
     def test_the_file_names_every_setting_once(self) -> None:
-        self.assertEqual(sorted(names(parse_simple_yaml((ROOT / "kag.yaml").read_text(encoding="utf-8")))), sorted(names(DEFAULT_KAG_CONFIG)))
+        self.assertEqual(sorted(names(LocalFS(ROOT).read_yaml(str(ROOT / "kag.yaml")))), sorted(names(DEFAULT_KAG_CONFIG)))
 
     def test_a_setting_without_effect_is_named(self) -> None:
         self.assertNotIn("change nothing", run(check, "--kb", str(self.kb))[1])
