@@ -14,12 +14,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from scripts import build, query, record, review  # noqa: E402
+from scripts import build, delete, query, record, restore, review  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.domain.former_names import Found, find, find_key, settled  # noqa: E402
 from kagkit.domain.renamed import Renames, take_along  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
 from tests.test_living_database import node  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
 from tests.test_sync_of_rows import SHOP  # noqa: E402
@@ -154,6 +155,33 @@ class OldNamesInCommands(unittest.TestCase):
         code, out, err = self.ran(record, "show", "--row", f"node:{OLD}")
         self.assertEqual(code, 0, out + err)
         self.assertIn(f"others are called node:{OLD} today: node:{OTHER}", err)
+
+    def test_a_command_that_writes_takes_the_one_row_of_a_copied_relation_key(self) -> None:
+        code, out, err = self.ran(delete, f"edge:{CALLER}|calls|{OLD}", "--reason", "gone", "--apply")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(f"is called edge:{CALLER}|calls|{NEW} now", err)
+        self.assertEqual(SqlDumpCodec("sqldump-4").load(self.files).rows.table("edge").count(
+            {"src": CALLER, "rel": "calls", "dst": NEW, "origin": "extract", "confidence": "heuristic"}), 0)
+        code, out, err = self.ran(restore, f"edge:{CALLER}|calls|{NEW}", "--apply")
+        self.assertEqual(code, 0, out + err)
+
+    def test_a_command_that_writes_does_nothing_where_a_name_is_not_clear(self) -> None:
+        before = {p.name: p.read_bytes() for p in Path(self.files).glob("*.sql")}
+        code, out, err = self.ran(delete, f"node:{OLD}", "--reason", "gone", "--apply")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn(f"node:{OLD} can mean more than one row, nothing is written:", err)
+        for one in (NEW, OTHER):
+            self.assertIn(f"uv run scripts/delete.py {quoted(f'node:{one}')} --reason gone --apply --kb", err)
+        self.assertEqual({p.name: p.read_bytes() for p in Path(self.files).glob("*.sql")}, before)
+
+    def test_a_deleted_key_is_meant_as_it_is_written(self) -> None:
+        rows = SqlDumpCodec("sqldump-4").load(self.files).rows
+        rows.upsert("node", node(OLD))
+        SqlDumpCodec("sqldump-4").write(self.files, rows)
+        self.assertEqual(self.ran(delete, f"node:{OLD}", "--reason", "gone", "--apply")[0], 0)
+        code, out, err = self.ran(restore, f"node:{OLD}", "--apply")
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("is called", err)
 
 
 if __name__ == "__main__":

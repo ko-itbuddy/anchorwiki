@@ -280,6 +280,14 @@ def named_row(
     return None
 
 
+def named_rows(ctx: KBContext, given: Sequence[str], writes: tuple[str, Sequence[str] | None]) -> list[str] | None:
+    """`named_row` for the row keys of a command that writes. A deleted key is meant as it is written. None: one is not clear."""
+    state = ctx.codec.load(str(ctx.dump_dir))
+    deleted = state.deletions.keys()
+    found = [k if k in deleted else named_row(ctx, k, writes, key=True, rows=state.rows) for k in given]
+    return None if None in found else [k for k in found if k is not None]
+
+
 def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..., int]]:
     """CLI boundary: exit 4 when a source cannot be fetched, and always remove snapshots. The log of a fault begins here."""
 

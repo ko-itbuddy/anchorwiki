@@ -170,13 +170,15 @@ def _deleted_ends(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
         for key in sorted(named & deletions.keys()))
 
 
-def _none_fits(gap_id: str, kb: str, values: list[str]) -> int:
+def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) -> int:
     from kagkit.application.evidence_gate_uc import stale_evidence
     from kagkit.application.gap_uc import prepare_none
     from kagkit.application.gateway import record_none
 
     try:
         ctx = load_kb_context(kb, sources="read")
+        if (gap_id := named_row(ctx, gap_id, ("record.py", argv))) is None:
+            return 2
         evidence = _cited(ctx, values)
         if stale := stale_evidence(
             ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), evidence,
@@ -268,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.table == "none":
         if not args.gap or args.row_json:
             parser.error("none takes --gap, --evidence and no row")
-        return _none_fits(args.gap, args.kb, args.places)
+        return _none_fits(args.gap, args.kb, args.places, argv)
     if args.row_json is None:
         parser.error("--json is required")
     if args.table == "review":
@@ -317,6 +319,9 @@ def main(argv: list[str] | None = None) -> int:
     found: list[Change] = []
     unproven = ""
     if args.gap:
+        if (gap := named_row(ctx, args.gap, ("record.py", argv))) is None:
+            return 2
+        args.gap = gap
         rows = ctx.codec.read(str(ctx.dump_dir))
         vcs, adapter = make_vcs_by_kind()["code"], make_evidence_adapters(ctx.kb_dir)["code"]
         try:

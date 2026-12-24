@@ -193,19 +193,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.cmd == "changed" and args.limit < 1:
         parser.error("--limit is 1 or more")
-    if args.cmd == "add" and args.by_person and not _typed_by_person(args.row_key, args.verdict):
-        print("FAIL review add --by-person needs a person who types the row key in a terminal", file=sys.stderr)
-        return 1
     try:
         ctx = load_kb_context(args.kb)
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL review {exc}", file=sys.stderr)
         return 1
 
-    if args.cmd != "add" and args.row_key:
-        args.row_key = named_row(ctx, args.row_key, key=True)
-        if args.row_key is None:
-            return 0
+    if args.row_key:
+        writes = ("review.py", argv) if args.cmd == "add" else None
+        if (key := named_row(ctx, args.row_key, writes, key=True)) is None:
+            return 2 if writes else 0
+        args.row_key = key
+    if args.cmd == "add" and args.by_person and not _typed_by_person(args.row_key, args.verdict):  # the key that is written
+        print("FAIL review add --by-person needs a person who types the row key in a terminal", file=sys.stderr)
+        return 1
 
     if args.cmd == "changed":
         _print_changed(_changed(ctx, {args.row_key} if args.row_key else None, args.limit), args.kb, args.limit)

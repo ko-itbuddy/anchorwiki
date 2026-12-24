@@ -39,7 +39,7 @@ from kagkit.domain.peers import PRIVATE, problem_with  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import told  # noqa: E402
-from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, named_row  # noqa: E402
 
 SHORT = [rel.removeprefix(RESERVED) for rel in RELATIONS]
 
@@ -242,6 +242,10 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL link {args.command} {exc}", file=sys.stderr)
         return 1
+    if args.command in ("add", "remove"):
+        if (node := named_row(ctx, args.node, ("link.py", argv))) is None:
+            return 2
+        args.node = node
     dumps = str(ctx.dump_dir)
     stored = claims(ctx.codec.read(dumps).table("source"))
     if args.command == "list":
