@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
 from contextvars import copy_context
+from functools import partial
 from pathlib import Path
 from typing import NoReturn
 
@@ -49,6 +50,10 @@ def _there(path: Path) -> bool:
     except (OSError, ValueError):
         return False
     return True
+
+
+def _is_empty(folder: Path) -> bool:
+    return folder.is_dir() and all(p.name == ".git" for p in folder.iterdir())
 
 
 class GitWorktreeSnapshotter:
@@ -163,6 +168,8 @@ class GitWorktreeSnapshotter:
         else:
             commit = head
         if not commit:
+            if not head and _is_empty(target):
+                return None  # a new repository, as `git init` leaves it: a folder without texts, and no reason to stop
             if not head:
                 raise SourceUnreachableError(
                     f"source {name!r}: its repository has no commit yet, so nothing of it was read; "
@@ -245,7 +252,7 @@ class GitWorktreeSnapshotter:
             if log.returncode == 0:
                 found["unpushed"] |= {named(p) for line in log.stdout.split("\0") if (p := line.strip("\n"))}
         found["unpushed"] -= found["changed"] | found["new"]
-        left = LeftOut(*(tuple(sorted(found[k])) for k in ("changed", "new", "unpushed")), ignored)
+        left = LeftOut(tuple(sorted(found["changed"])), tuple(sorted(found["new"])), tuple(sorted(found["unpushed"])), ignored)
         if left != LeftOut():
             self._left[name] = left
         return status.returncode != 0 or bool(status.stdout)
@@ -259,6 +266,8 @@ class GitWorktreeSnapshotter:
                 self._untracked.add(name)
             return
         if not self._here(repo, "HEAD"):
+            if _is_empty(target):
+                return
             raise SourceUnreachableError(
                 f"source {name!r}: its repository has no commit yet, so nothing of it is read; "
                 "commit the files (git add, git commit) and run update again"
@@ -308,7 +317,7 @@ class GitWorktreeSnapshotter:
                 continue  # also a repository the user has not accepted: `snapshot` raises it with the source's name
             wanted.setdefault(repo, set()).add(_short(branch))
         for repo, branches in wanted.items():
-            jobs.setdefault(groups[repo], []).append(lambda r=repo, b=sorted(branches): self._read_ahead(r, b))
+            jobs.setdefault(groups[repo], []).append(partial(self._read_ahead, repo, sorted(branches)))
         if jobs:
             # Worktrees of one repository share its refs, so their jobs run one after another.
             with ThreadPoolExecutor(max_workers=min(server_turns.at_once(), len(jobs))) as pool:

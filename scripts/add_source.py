@@ -14,8 +14,10 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -104,6 +106,26 @@ def _address(ctx: KBContext, name: str) -> int:
     return 1
 
 
+def _add_what_is_kept(ctx: KBContext, args: argparse.Namespace, settings: dict[str, Any], known: Mapping[str, Any], folder: Path) -> str:
+    """Add to `settings` the address of the repository, and what was recorded once and stays until it is given again.
+
+    Returns why the address is not kept, or "".
+    """
+    why, before = "", json.loads(known.get("settings_json") or "{}")
+    if ctx.pack.evidence_kinds[args.kind].adapter in READ_FROM_A_FOLDER:
+        address, top = repository_of(folder)
+        place, why = place_to_keep(ctx.cfg.identity, address, top, repository_in(known), None)
+        why = why if address else ""
+        settings |= {REPOSITORY: place} if place else {}
+    for key, value in ((RUNNING, args.running_branch), (ENDED, args.ended)):
+        value = before.get(key) if value is None and key not in settings else value
+        if value:
+            settings[key] = value
+        elif value == "":
+            settings.pop(key, None)
+    return why
+
+
 @closes_snapshots("add_source")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register a source in the KB.")
@@ -153,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    resolved = Path(args.location)
     if not args.location.startswith(("http://", "https://")):
         resolved = Path(ctx.fs.resolve_path(str(ctx.kb_dir), args.location))
         if not resolved.exists():
@@ -177,23 +200,11 @@ def main(argv: list[str] | None = None) -> int:
             print("FAIL add_source --ended takes a day such as 2026-03-31, or '' to take it out", file=sys.stderr)
             return 2
 
-    why = ""
-    known = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == args.name), {})
-    before = json.loads(known.get("settings_json") or "{}")
+    known: Mapping[str, Any] = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == args.name), {})
     given = dict(settings_obj) if isinstance(settings_obj, dict) else {}
-    if ctx.pack.evidence_kinds[args.kind].adapter in READ_FROM_A_FOLDER and isinstance(settings_obj, dict):
-        address, folder = repository_of(resolved)
-        place, why = place_to_keep(ctx.cfg.identity, address, folder, repository_in(known), None)
-        why = why if address else ""
-        settings_obj |= {REPOSITORY: place} if place else {}
-
-    if isinstance(settings_obj, dict):  # recorded once, it stays until it is given again
-        for key, value in ((RUNNING, args.running_branch), (ENDED, args.ended)):
-            value = before.get(key) if value is None and key not in settings_obj else value
-            if value:
-                settings_obj[key] = value
-            elif value == "":
-                settings_obj.pop(key, None)
+    why = ""
+    if isinstance(settings_obj, dict):  # else the checks refuse it
+        why = _add_what_is_kept(ctx, args, settings_obj, known, resolved)
 
     row = {
         "name": args.name,

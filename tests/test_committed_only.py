@@ -108,6 +108,17 @@ class NoRemote(Folder):
         self.assertIn("커밋된 문장", self.stored())
         self.assertNotIn("다른가지", self.stored())
 
+    def test_a_new_repository_without_files_does_not_stop_the_wiki(self) -> None:
+        self.commit()
+        self.add()
+        new = self.top / "diary"
+        subprocess.run(["git", "init", "-q", str(new)], check=True, capture_output=True)
+        self.assertEqual(run_script(add_source.main, "diary", str(new), "--kind", "doc", "--kb", self.kb)[0], 0)
+        self.assertIn("chunks=0 from diary", self.update(code=1))  # said, and no reason to stop an answer
+        code, out, err = run_script(answer.main, "반품", "--kb", self.kb)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("커밋된 문장", out)
+
     def test_without_a_commit_nothing_is_read_and_it_is_said(self) -> None:
         self.assertIn("no commit yet", self.add())
         self.assertIn("no commit yet", self.update(code=4))
