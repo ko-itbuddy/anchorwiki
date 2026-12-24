@@ -6,7 +6,7 @@ A line has no text of its own, so it can neither hold a secret nor tell of anoth
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -30,6 +30,26 @@ class Seen:
 
 def subject_of(evidence: Mapping[str, Any]) -> str:
     return cited_subject(str(evidence["source"]), str(evidence["locator_json"]), str(evidence["anchor_json"]))
+
+
+class Compared:
+    """Which cited texts still hold and which changed, of those whose original was read just now."""
+
+    def __init__(self, known: Collection[str]) -> None:
+        self.known = known  # texts whose change was noticed before
+        self.differs: set[str] = set()
+        self.holds: set[str] = set()
+
+    def saw(self, ev: Mapping[str, Any], differs: bool, git_knows: Callable[[], bool] = lambda: False) -> None:
+        subject = subject_of(ev)
+        if not differs:
+            self.holds.add(subject)
+        elif subject in self.known or not git_knows():
+            self.differs.add(subject)
+
+    def seen(self) -> Seen:
+        # Two sources can hold one text in the same place: what differs anywhere is noted.
+        return Seen(frozenset(self.differs), frozenset(self.holds - self.differs))
 
 
 def note_problem(row: Mapping[str, Any]) -> str:
