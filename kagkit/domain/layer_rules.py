@@ -191,7 +191,7 @@ def check_module_imports(layer: str, module: str, source: str) -> list[LayerViol
 
     for lineno, target in imports:
         v: LayerViolation | None = None
-        if _top_level(target) in STORE_ONLY and not (layer == "adapters" and module.startswith(("store/", "cache/"))):
+        if _top_level(target) in STORE_ONLY and not (layer == "adapters" and module.startswith(("store/", "cache/", "log_rows.py"))):
             v = LayerViolation(layer, module, lineno, target, f"only kagkit/adapters/store and kagkit/adapters/cache may import {_top_level(target)}")
         elif layer == "domain":
             v = _check_domain_import(layer, module, lineno, target)

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ import peewee as pw
 
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.models import CacheEntry, CacheMeta, CacheStats
+from kagkit.adapters.store.rows import Writing
+from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.cache_policy import (
     DEFAULT_CACHE_CAP_BYTES,
     MAX_CACHE_BYTES,
@@ -61,19 +64,13 @@ class SqliteSourceCache:
                 pass
 
     @contextmanager
-    def _opened(self) -> Iterator[pw.SqliteDatabase]:
+    def _opened(self) -> Iterator[Writing]:
         """One connection for one step. The models stay unbound: each statement is handed this database."""
         self._ensure_dir_mode()
-        # secure_delete: a dropped text is overwritten, not only marked as free
-        db = pw.SqliteDatabase(str(self.db_path), pragmas={"secure_delete": "ON"}, autoconnect=False)
-        try:
-            db.connect()
+        with unquoted(self.db_path), closing(sqlite3.connect(str(self.db_path), isolation_level=None)) as conn:
+            conn.execute("PRAGMA secure_delete=ON")  # a dropped text is overwritten, not only marked as free
             self._ensure_file_mode()
-            yield db
-        except pw.PeeweeException as exc:
-            raise getattr(exc, "orig", exc) from None  # callers know the errors of SQLite
-        finally:
-            db.close()
+            yield Writing(conn)
 
     def _ensure_db(self) -> None:
         with self._opened() as db:
@@ -89,7 +86,7 @@ class SqliteSourceCache:
                 ).execute(db)
         self._ensure_file_mode()
 
-    def _inc(self, db: pw.SqliteDatabase, stat_key: str, delta: int = 1) -> None:
+    def _inc(self, db: Writing, stat_key: str, delta: int = 1) -> None:
         CacheStats.insert(key=stat_key, value=delta).on_conflict(
             conflict_target=[CacheStats.key], update={CacheStats.value: CacheStats.value + pw.EXCLUDED.value}
         ).execute(db)
@@ -98,26 +95,26 @@ class SqliteSourceCache:
         with self._opened() as db:
             self._inc(db, stat_key)
 
-    def _meta(self, db: pw.SqliteDatabase, key: str) -> Any:
+    def _meta(self, db: Writing, key: str) -> Any:
         row = db.execute(CacheMeta.select(CacheMeta.value).where(CacheMeta.key == key)).fetchone()
         return row[0] if row else None
 
-    def _set_meta(self, db: pw.SqliteDatabase, key: str, value: str) -> None:
+    def _set_meta(self, db: Writing, key: str, value: str) -> None:
         CacheMeta.insert(key=key, value=value).on_conflict(conflict_target=[CacheMeta.key], preserve=[CacheMeta.value]).execute(db)
 
-    def _next_seq(self, db: pw.SqliteDatabase) -> int:
+    def _next_seq(self, db: Writing) -> int:
         last = self._meta(db, "read_seq")
         nxt = 1 if last is None else int(last) + 1
         self._set_meta(db, "read_seq", str(nxt))
         return nxt
 
-    def _refuse(self, db: pw.SqliteDatabase, key: str, stat_key: str) -> None:
+    def _refuse(self, db: Writing, key: str, stat_key: str) -> None:
         """Count the refusal and drop what is stored under the key."""
         with db.atomic("IMMEDIATE"):
             self._inc(db, stat_key)
             CacheEntry.delete().where(CacheEntry.key == key).execute(db)
 
-    def _forget(self, db: pw.SqliteDatabase, keys: list[str], stat_key: str) -> int:
+    def _forget(self, db: Writing, keys: list[str], stat_key: str) -> int:
         if keys:
             with db.atomic("IMMEDIATE"):
                 for some in pw.chunked(keys, 1000):
@@ -125,7 +122,7 @@ class SqliteSourceCache:
                 self._inc(db, stat_key, len(keys))
         return len(keys)
 
-    def _size(self, db: pw.SqliteDatabase) -> tuple[int, int]:
+    def _size(self, db: Writing) -> tuple[int, int]:
         """(entries, bytes of their texts)."""
         total = pw.fn.COALESCE(pw.fn.SUM(CacheEntry.byte_size), 0)
         count, size = db.execute(CacheEntry.select(pw.fn.COUNT(pw.SQL("*")), total)).fetchone()

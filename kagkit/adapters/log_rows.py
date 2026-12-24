@@ -4,45 +4,54 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import closing
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+import peewee as pw
+
+from kagkit.adapters.store.rows import Writing
+from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.model import Rows
 
 AT_ONCE = 500  # keys in one statement
 SEEN = ".state/log-read.json"
 
 
+_NODE, _REVIEW, _EDGE, _ATTR = (pw.Table(name) for name in ("node", "review", "edge", "node_attr"))
+
+
+def _corrects(end: pw.Column, ids: list[str]) -> pw.Select:
+    return _EDGE.select(_EDGE.c.src, _EDGE.c.dst).where((_EDGE.c.rel == "corrects") & end.in_(ids))
+
+
 class LogRows:
     """Every statement goes through an index, so a question costs what it shows and not what the log holds."""
-
-    NODES = "SELECT id, type, confidence, attrs_json FROM node WHERE id IN ({})"
-    REVIEWS = "SELECT * FROM review WHERE row_key IN ({})"
-    CORRECTS = "SELECT src, dst FROM edge WHERE rel = 'corrects' AND src IN ({})"
-    CORRECTED = "SELECT src, dst FROM edge WHERE rel = 'corrects' AND dst IN ({})"
-    HOLDING = "SELECT node_id, val FROM node_attr WHERE field = ?"
-    NAMED = "SELECT node_id FROM node_attr WHERE field = ? AND val = ?"
 
     def __init__(self, db_path: Path) -> None:
         self._path = db_path
 
-    def _by_key(self, statement: str, keys: Iterable[str]) -> Iterator[dict[str, Any]]:
-        wanted = sorted(set(keys))
-        with closing(sqlite3.connect(self._path)) as conn:
-            conn.row_factory = sqlite3.Row
-            for at in range(0, len(wanted), AT_ONCE):
-                some = wanted[at:at + AT_ONCE]
-                yield from map(dict, conn.execute(statement.format(", ".join("?" * len(some))), some).fetchall())
+    def _asked(self, query: pw.Select) -> list[dict[str, Any]]:
+        with unquoted(self._path), closing(sqlite3.connect(self._path)) as conn:
+            cursor = Writing(conn).execute(query)
+            names = [column[0] for column in cursor.description]
+            return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+    def _by_key(self, query_of: Callable[[list[str]], pw.Select], keys: Iterable[str]) -> Iterator[dict[str, Any]]:
+        for some in pw.chunked(sorted(set(keys)), AT_ONCE):
+            yield from self._asked(query_of(some))
 
     def nodes(self, ids: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The rows with these ids; `attrs` holds their fields."""
-        return {str(n["id"]): {**n, "attrs": json.loads(n["attrs_json"] or "{}")} for n in self._by_key(self.NODES, ids)}
+        query_of = lambda some: _NODE.select(_NODE.c.id, _NODE.c.type, _NODE.c.confidence, _NODE.c.attrs_json).where(_NODE.c.id.in_(some))
+        return {str(n["id"]): {**n, "attrs": json.loads(n["attrs_json"] or "{}")} for n in self._by_key(query_of, ids)}
 
     def reviews(self, row_keys: Iterable[str]) -> Rows:
         found = Rows.empty()
-        found.set_table("review", list(self._by_key(self.REVIEWS, row_keys)))
+        query_of = lambda some: _REVIEW.select(pw.SQL("*")).where(_REVIEW.c.row_key.in_(some))  # every column the view has
+        found.set_table("review", list(self._by_key(query_of, row_keys)))
         return found
 
     def corrections(self, ids: Collection[str]) -> list[tuple[str, str]]:
@@ -50,7 +59,8 @@ class LogRows:
         found: set[tuple[str, str]] = set()
         seen, new = set(ids), set(ids)
         while new:
-            ties = {(str(e["src"]), str(e["dst"])) for s in (self.CORRECTS, self.CORRECTED) for e in self._by_key(s, new)}
+            ties = {(str(e["src"]), str(e["dst"])) for end in (_EDGE.c.src, _EDGE.c.dst)
+                    for e in self._by_key(partial(_corrects, end), new)}
             found |= ties
             new = {i for tie in ties for i in tie} - seen
             seen |= new
@@ -58,12 +68,12 @@ class LogRows:
 
     def holding(self, field: str) -> dict[str, str]:
         """Row -> what it says in this field, for the rows that have it."""
-        with closing(sqlite3.connect(self._path)) as conn:
-            return {str(i): str(v) for i, v in conn.execute(self.HOLDING, (field,))}
+        query = _ATTR.select(_ATTR.c.node_id, _ATTR.c.val).where(_ATTR.c.field == field)
+        return {str(row["node_id"]): str(row["val"]) for row in self._asked(query)}
 
     def named(self, field: str, value: str) -> set[str]:
-        with closing(sqlite3.connect(self._path)) as conn:
-            return {str(i) for (i,) in conn.execute(self.NAMED, (field, value))}
+        query = _ATTR.select(_ATTR.c.node_id).where((_ATTR.c.field == field) & (_ATTR.c.val == value))
+        return {str(row["node_id"]) for row in self._asked(query)}
 
 
 def _state_of(file: Path) -> list[int]:

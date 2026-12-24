@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.store.sqlite_store import SqliteStore, content_hash
+from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.derived import INDEX_VERSION
 from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows
 from kagkit.domain.pack_schema import Pack
@@ -117,7 +118,7 @@ class LivingDatabase:
     @contextmanager
     def reading(self) -> Iterator[sqlite3.Connection]:
         """One committed state, from the first to the last SELECT."""
-        with closing(self._open()) as conn:
+        with unquoted(self.path), closing(self._open()) as conn:
             conn.execute("BEGIN")
             yield conn
             conn.execute("COMMIT")
@@ -169,7 +170,8 @@ class LivingDatabase:
     def take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool = False) -> Taken:
         """The rows stand in the open transaction and keep every rule, or RowsRefused and the state before. An error in the block of
         the transaction takes them back."""
-        return self._even_when_damaged(lambda: self._take(rows, fingerprint, uids, dates, anew))
+        with unquoted(self.path):
+            return self._even_when_damaged(lambda: self._take(rows, fingerprint, uids, dates, anew))
 
     def _take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool) -> Taken:
         uids = numbers_for(rows, uids)

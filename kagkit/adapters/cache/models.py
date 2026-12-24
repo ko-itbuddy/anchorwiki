@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import logging
-
 import peewee as pw
-
-logging.getLogger("peewee").setLevel(logging.CRITICAL)  # its debug lines quote the values of a statement
 
 
 class CacheEntry(pw.Model):
