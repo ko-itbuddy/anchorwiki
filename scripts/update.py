@@ -254,6 +254,8 @@ class Update:
             for item in res.superseded:
                 print(one_line(f"  superseded: {item}"))
             self._refused("evidence", res.refused)
+        if any(res.downgraded for res in done):
+            print(one_line(f"  what they said and say now{in_powershell(self.kb_dir)}: uv run scripts/review.py changed --kb {quoted(self.kb_dir)}"))
         return f"moved={sum(r.moved for r in done)} no_longer_confirmed={sum(len(r.downgraded) for r in done)}"
 
     def ingest(self) -> str:
