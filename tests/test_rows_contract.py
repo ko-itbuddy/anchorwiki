@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -56,6 +57,15 @@ class TestRowsFromFiles(RowsContract, unittest.TestCase):
             with self.subTest(tables=tables), self.look(*tables) as unit:
                 for table in tables or ("node", "evidence"):
                     self.assertFalse([row for row in unit.find(table) if D in str(row)], table)
+
+    def test_the_sources_are_read_alone_also_where_something_was_deleted(self) -> None:
+        self.seed()
+        with self.look() as unit:
+            sources = unit.find("source")
+        delete_rows(self.codec(), self.dir, PACK, CLOCK, [f"node:{D}"], reason="nothing calls it", apply=True)
+        with mock.patch.object(SqlDumpCodec, "load", side_effect=AssertionError("all rows were read")), self.look("source") as unit:
+            self.assertEqual(unit.find("source"), sources)
+            self.assertEqual(unit.deletions().keys(), {f"node:{D}"})
 
     def test_a_fault_of_the_form_is_told(self) -> None:
         self.seed()

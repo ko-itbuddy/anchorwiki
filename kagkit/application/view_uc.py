@@ -119,6 +119,11 @@ class ViewQuery:
     relations: list[dict[str, Any]] = field(default_factory=list)  # of what the question calls by name: all of them, in no other count
 
 
+def _stored(codec: DumpCodec, dump_dir: str, table: str) -> list[dict[str, Any]]:
+    with codec.look(dump_dir, table) as seen:
+        return seen.find(table)
+
+
 def refresh_stamp(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -131,9 +136,9 @@ def refresh_stamp(
     ttl_seconds: int,
 ) -> tuple[list[str], list[str]]:
     """Fetch sources when the mode asks for it. Returns (fetched names, errors)."""
-    sources = own_sources(codec.read_table(dump_dir, "source"))
+    sources = own_sources(_stored(codec, dump_dir, "source"))
     # A folder that is away cannot be looked at again, and must not end a question about the others.
-    away = folders_away(fs, sources, kb_dir, lambda table: codec.read_table(dump_dir, table))
+    away = folders_away(fs, sources, kb_dir, lambda table: _stored(codec, dump_dir, table))
     names = [str(s["name"]) for s in sources if s["name"] not in away]
     if away and not names:
         return [], []
@@ -281,8 +286,9 @@ def open_view(    fs: WorkspaceFS,
         return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32]
 
     if cache is not None:
-        key = view_key(compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir)), cache.program)
-        named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))}
+        with codec.look(dump_dir, "source") as seen:
+            key = view_key(compute_fingerprint(pack.raw_fingerprint, seen.mark()), cache.program)
+            named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(seen.find("source"))}
         kept = cache.restore(key, lambda meta: all(n in named and _state(evidence_adapters, a, named[n]) == state for n, a, state in meta["inputs"]))
         if kept is not None:
             full = stores("full")
@@ -293,7 +299,7 @@ def open_view(    fs: WorkspaceFS,
     # the check: a file edited meanwhile must not pass for the state that was checked.
     full = stores("full")
     rows_of = getattr(full, "rows_of", None)
-    dump = codec.load(dump_dir, lambda state: rows_of(pack, compute_fingerprint(pack.raw_fingerprint, state))) if rows_of else codec.load(dump_dir)
+    dump = codec.load(dump_dir, (lambda state: rows_of(pack, compute_fingerprint(pack.raw_fingerprint, state))) if rows_of else None)
     count("items", len(dump.rows.table("node")))
     count("passages", len(dump.rows.table("chunk")))
     fingerprint = compute_fingerprint(pack.raw_fingerprint, dump.fingerprint)
@@ -786,7 +792,7 @@ def query_view(
     cited = _cited_items(full.bundle)
     view.stale.read(cited)
     found = [entry for item in cited for entry in view.stale.get(item, [])]
-    named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(codec.read_table(dump_dir, "source"))} if found else {}
+    named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(_stored(codec, dump_dir, "source"))} if found else {}
     matched = _noticed([
         _with_outdated_since(_with_old_text(entry, named, evidence_adapters, view.history), named, evidence_adapters, clock.now()) for entry in found], found, view, codec, dump_dir, clock.now())
     matched = mask_tree(matched)  # with the old and the new text of the original
@@ -801,7 +807,7 @@ def query_view(
     if relations:
         code = getattr(evidence_adapters.get("code"), "vcs", None)
         add_open_ends(relations, view.full, pack, lambda: code_not_read(
-            Rows({"source": own_sources(codec.read_table(dump_dir, "source"))}), pack, code, fs, kb_dir) if code else {})
+            Rows({"source": own_sources(_stored(codec, dump_dir, "source"))}), pack, code, fs, kb_dir) if code else {})
         lines = outcome.rendered_text.split("\n")
         lines[outcome.body_at:outcome.body_at] = ["[relations] all of what the question calls by name", *lines_of_relations(relations, grade_badge, korean=False)]
         outcome.rendered_text = "\n".join(lines)

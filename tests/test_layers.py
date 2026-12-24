@@ -46,7 +46,7 @@ LEFT_WHOLE = {
     "kagkit/application/check_uc.py": 1,
     "kagkit/application/group_uc.py": 3,
     "kagkit/application/migrate_uc.py": 1,
-    "kagkit/application/view_uc.py": 7,
+    "kagkit/application/view_uc.py": 1,
     "scripts/check.py": 1,
     "scripts/group.py": 2,
 }

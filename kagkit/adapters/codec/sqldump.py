@@ -553,7 +553,7 @@ class SqlDumpCodec:
     def part(self, dump_dir: str, tables: Collection[str]) -> DumpState:
         """The rows of these tables alone, from one state of the files, with the fingerprint of the whole state.
 
-        Where a line of a deletion may hide a row, as after two branches were joined, this is `load`.
+        Where a line of a deletion may hide one of them, as after two branches were joined, this is `load`. It never hides a source.
         """
         base = Path(dump_dir)
         if not base.is_dir():
@@ -561,12 +561,15 @@ class SqlDumpCodec:
         with self._reading(dump_dir):
             refuse_gone(base, self.tables)
             files = _files(base)
-            if files.get(deleted.TABLE):
+            if files.get(deleted.TABLE) and set(tables) != {"source"}:
                 return self.load(dump_dir)
         # A table this program does not know must not go unnoticed; its content is not needed.
-        wanted = {t: data if t in tables else b"" for t, data in files.items() if t in tables or t not in self.tables}
-        rows = Rows(_parse_files(wanted, self.tables, strict=True, uids={})[0])
-        return DumpState(rows, _fingerprint(files, self.tables), [], deletions=Deletions([]))
+        read = (*tables, deleted.TABLE)
+        wanted = {t: data if t in read else b"" for t, data in files.items() if t in read or t not in self.tables}
+        found = _parse_files(wanted, self.tables, strict=True, uids={})[0]
+        lines = found.pop(deleted.TABLE, ())
+        rows, hidden = deleted.without_deleted(base, Rows(found), lines)
+        return DumpState(rows, _fingerprint(files, self.tables), [], **hidden)
 
     def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:
         return units.look(self, dump_dir, tables)
