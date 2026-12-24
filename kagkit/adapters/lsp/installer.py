@@ -11,10 +11,12 @@ import json
 import os
 import posixpath
 import shutil
+import ssl
 import stat
 import subprocess
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Callable, Iterator
@@ -29,6 +31,10 @@ from kagkit.ports.lsp import ServerFailed
 
 RECEIPT = "anchorwiki-receipt.json"
 _REGISTRY = "https://registry.npmjs.org/"
+# Nobody that this computer trusts has signed the certificate: OpenSSL's numbers, and what npm calls the same. An expired
+# certificate or one for another name is not among them, because a further certificate file does not help there.
+_UNKNOWN_SIGNER = {2, 18, 19, 20, 21}
+_UNKNOWN_SIGNER_NPM = ("SELF_SIGNED_CERT_IN_CHAIN", "DEPTH_ZERO_SELF_SIGNED_CERT", "UNABLE_TO_GET_ISSUER_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE")
 Download = Callable[[str, IO[bytes]], None]
 
 
@@ -47,6 +53,13 @@ def _download(url: str, target: IO[bytes]) -> None:
         if not answer.geturl().startswith("https://"):
             raise ServerFailed("the download left https")
         shutil.copyfileobj(answer, target)
+
+
+def _certificate_help(variable: str) -> str:
+    """One line for a network whose security device signs the connections with a certificate of the company."""
+    if os.environ.get(variable):
+        return f"this computer does not trust the certificate of the connection, although {variable} is set: check that its path is right and that the file holds your company's certificate (PEM)"
+    return f"this computer does not trust the certificate of the connection; on a company network, set {variable} to the path of your company's certificate file (PEM) and try again"
 
 
 def _sha256(path: Path) -> str:
@@ -153,6 +166,10 @@ class Installer:
             (home / RECEIPT).write_text(json.dumps(receipt, indent=1), encoding="utf-8")
             final.parent.mkdir(parents=True, exist_ok=True)
             home.rename(final)
+        except urllib.error.URLError as error:
+            if isinstance(error.reason, ssl.SSLCertVerificationError) and error.reason.verify_code in _UNKNOWN_SIGNER:
+                raise ServerFailed(f"install failed: {_certificate_help('SSL_CERT_FILE')}") from error
+            raise ServerFailed(f"install failed: {type(error).__name__}: {error}") from error
         except (OSError, zipfile.BadZipFile, tarfile.TarError) as error:
             raise ServerFailed(f"install failed: {type(error).__name__}: {error}") from error
         finally:
@@ -190,6 +207,8 @@ class Installer:
              "--global=false", f"--registry={_REGISTRY}"],
             cwd=home, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
         )
+        if done.returncode and any(code in done.stderr for code in _UNKNOWN_SIGNER_NPM):
+            raise ServerFailed(f"npm ci ended with {done.returncode}: {_certificate_help('NODE_EXTRA_CA_CERTS')}")
         if done.returncode:
             last = [line for line in done.stderr.splitlines() if line.strip()][:3]
             raise ServerFailed(f"npm ci ended with {done.returncode}: {' | '.join(last)}")
