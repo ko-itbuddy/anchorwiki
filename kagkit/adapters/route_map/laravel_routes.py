@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Prefix, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
@@ -490,7 +491,7 @@ class LaravelRouteReader:
         source = config.source(repo)
         root = split_path(source.prefix or "")
         trees: dict[str, Node] = {}
-        for name, content in sorted(files.items()):
+        for name, content in one_by_one(sorted(files.items())):
             try:
                 trees[name] = parse("php", content)
             except ParseFailed as error:

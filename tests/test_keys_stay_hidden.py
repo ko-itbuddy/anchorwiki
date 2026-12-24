@@ -36,10 +36,10 @@ BOTH = [
 ]
 # The wide search: groups need a grouper, so it is tried with a SELECT only, which reaches the ids, places and words it shows
 ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT"), (Q, "--quick"), (Q, "--quick", "--global", "--global-sql", "SELECT")]
-ONLY_ANSWER = [(Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
+ONLY_ANSWER = [(Q, "--all-rows"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 LEFT_OUT = {
-    "--help": "prints no row", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
-    "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--part": "tried with the parts", "--of": "the same", "--read": "the same",
+    "--help": "prints no row", "--debug": "prints nothing; tests/test_debug_log.py looks into the log", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
+    "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--part": "tried with the parts", "--as-files": "the same", "--max-bytes": "prints less of the same, and its file is masked; tests/test_short_answer.py", "--place": "leaves out what holds a key; tests/test_places.py", "--of": "the same", "--read": "the same",
 }
 
 
@@ -120,7 +120,8 @@ class KeysStayHiddenTest(unittest.TestCase):
         store = mock.Mock()
         store.evidence.return_value = [{"source": SOURCE, "locator_json": json.dumps({"path": f"docs {key}"})}]
         quick = words_first_uc.Quick(places=((f"file {key}", (i,)),), rows={i: {"id": i, "confidence": "heuristic"}}, status={}, added=(key,), match=key)
-        said = words_first_uc.quick_text(store, quick, 5)
+        said = words_first_uc.quick_text(store, quick, 5, note=f"why: {key}")
+        self.assertIn("[note] why: ", said)
         self.assertIn(redaction.MASK, said)
         self.assertNotIn(LOOSE, said)
 
@@ -137,6 +138,9 @@ class KeysStayHiddenTest(unittest.TestCase):
         self.assertEqual(len(marks), begun["passages"])
         self.assertGreater(begun["of_facts"], 1)
         for form in ((), ("--format", "json")):
+            self.look(answer, Q, "--in-parts", "--as-files", *form, holds_text=False)
+            (written,) = Path(self.kb, ".state", "reading").rglob("part-*.txt")
+            self.assertEqual(written.read_text(encoding="utf-8").strip(), part.strip())  # masked like what is printed
             said = self.look(answer, Q, "--in-parts", "--of", begun["id"], "--read", "1: " + " ".join(f"{m}+" for m in marks), *form)
             self.assertIn(NAME, said)
             self.assertIn(f"The lamp opens with {redaction.MASK}", said)

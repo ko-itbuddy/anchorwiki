@@ -191,12 +191,17 @@ def _handlers(node: Node) -> Iterator[tuple[Node, str, str]]:
             yield child(value, "property"), form, "" if host else HANDED_OVER
 
 
+MOST_NAMES = 100  # names within names: each name holds all around it, so a file with thousands takes minutes
+
+
 def syntax_code(root: Node) -> FileCode:
     """Definitions and calls of a TypeScript, JavaScript, Java or PHP tree."""
     code = FileCode()
     stack = [(root, _Around())]
     while stack:
         node, around = stack.pop()
+        if len(around.names) > MOST_NAMES:
+            raise ParseFailed("nested too deeply") from RecursionError()
         if node.type in ("import_statement", "namespace_use_declaration"):
             for part in walk(node):
                 if part.type in ("identifier", "name"):

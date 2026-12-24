@@ -12,6 +12,7 @@ from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, S
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import ANY_VERB, DEFAULT_ENVIRONMENT, PARAM, Gap, MapConfig, Path, Prefix, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
@@ -416,7 +417,7 @@ class SpringRouteReader:
         declared: set[str] = set()
         implementers: dict[str, list[_Implementer]] = {}
         java = _Java(server)
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             if not name.endswith(".java"):
                 continue
             try:

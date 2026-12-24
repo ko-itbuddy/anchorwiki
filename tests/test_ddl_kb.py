@@ -25,7 +25,7 @@ from kagkit.domain.table_paths import reach  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from scripts import add_source, answer, build, check, ddl, fetch, init, query, record, review  # noqa: E402
+from scripts import add_source, answer, build, check, ddl, fetch, init, query, record, review, update  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import CLOCK, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
@@ -357,6 +357,38 @@ COMMENT ON TABLE orders IS 'what was sold';
         # `Tag` without quotes is `tag` to PostgreSQL, and no such table exists; nor is there one for Ghost.
         self.assertLessEqual({"Tag", "Ghost"}, {a.get("raw") for a in self.gaps().values() if a["reason"] == "no-table"})
         self.assertIn("api:prisma/schema.prisma:1", self.ddl("--touched-by", "fn.api/web/tag.ts::tags"))
+
+    def test_each_command_says_once_that_no_definitions_are_registered(self) -> None:
+        line, hint = "tables not read: no definitions registered (docs/guide/connect-repositories.md)\n", "hold CREATE TABLE, but its settings have no"
+        kb = self.root / "other"
+        self.assertEqual(run(init.main, "--kb", str(kb), "--pack", str(ROOT / "packs" / "code-repo"))[0], 0)
+
+        with (kb / "kb.toml").open("a", encoding="utf-8") as config:
+            config.write('\n[fallback_ok]\napi = "test"\n')
+
+        def add(name: str, settings: dict) -> None:
+            done = run(add_source.main, name, f"../{name}", "--kb", str(kb), "--kind", "code", "--branch", "main", "--settings", json.dumps(settings))
+            self.assertEqual(done[0], 0, done)
+
+        def counts() -> list[tuple[int, int]]:
+            found = []
+            for main, *more in ((ddl.main,), (map_cli.main, "--servers", "off"), (update.main,)):
+                code, out, err = run(main, "--kb", str(kb), *more)
+                self.assertEqual(code, 0, out + err)
+                found.append(((out + err).count(line), (out + err).count(hint)))
+            return found
+
+        add("api", {})
+        self.assertEqual(counts(), [(1, 0)] * 3)
+        commit(self.root / "api", {"src/Changed.java": "class Changed {}\n"})
+        code, out, err = run(update.main, "--kb", str(kb), "--no-map")
+        self.assertEqual((code, line in out + err), (0, False), out + err)
+        shutil.copytree(self.root / "db", self.root / "later")
+        add("later", {})
+        self.assertEqual(counts(), [(0, 1)] * 3)
+        commit(self.root / "later", {"V1__start.sql": "SELECT 1;\n"})
+        add("db", {"ddl": {"schema": "shop"}})
+        self.assertEqual(counts(), [(0, 0)] * 3)
 
     def test_without_definitions_nothing_happens(self) -> None:
         kb = self.root / "other"
