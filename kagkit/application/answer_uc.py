@@ -202,6 +202,7 @@ def produce_answer(
 
     cited: list[dict[str, Any]] = []
     said: list[str] = []
+    ev_by_key.read_for((*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}))
     for vdata in (*qres.bundle.values(), {"kind": "nodes", "items": qres.leads}):
         items = vdata.get("items", [])
         if vdata.get("kind") in ("nodes", "graph"):

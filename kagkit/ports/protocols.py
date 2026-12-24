@@ -127,6 +127,10 @@ class KnowledgeStore(Protocol):
         """The evidence of one row, so that a search reads only what it cites."""
         ...
 
+    def evidence_of(self, row_keys: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        """`evidence` for many rows: every key asked for is in the answer, one without evidence with an empty list."""
+        ...
+
     def rebuild(
         self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False,
         times: Mapping[str, Mapping[str, str]] | None = None,

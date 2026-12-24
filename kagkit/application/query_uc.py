@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import json
 from collections import defaultdict, deque
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -289,6 +289,20 @@ class CitedEvidence(dict[str, list[dict[str, Any]]]):
         if key not in self:
             self[key] = self._store.evidence(key)
         return self[key]
+
+    def read(self, keys: Iterable[str]) -> None:
+        """Read these together, before each of them is asked for."""
+        if missing := {key for key in keys if key not in self}:
+            self.update(self._store.evidence_of(missing))
+
+    def read_for(self, results: Iterable[Mapping[str, Any]]) -> None:
+        """The evidence of all rows and relations in these results of steps."""
+        for data in results:
+            items, relations = data.get("items", ()), data.get("edges", ())
+            if data.get("kind") == "edges":
+                items, relations = (), items
+            if data.get("kind") in ("nodes", "graph", "edges"):
+                self.read([*(format_row_key("node", (n["id"],)) for n in items if "id" in n), *(row_key_for_row("edge", e) for e in relations)])
 
 
 def _reads_in_one_go(search: Callable[..., QueryOutcome]) -> Callable[..., QueryOutcome]:
@@ -1008,6 +1022,7 @@ def execute_query(
             var_data = env[str(args["var"])]
             limit = min(int(args.get("context", 5)), row_budget)
             snippets: list[dict[str, Any]] = []
+            ev_by_key.read_for([dict(var_data, items=var_data.get("items", [])[:limit], edges=())])
             for item in var_data.get("items", [])[:limit]:
                 if "id" in item:
                     rk = format_row_key("node", (item["id"],))
@@ -1102,6 +1117,7 @@ def execute_query(
         elif op == "Drift":
             var_data = env[str(args["var"])]
             drifts: list[dict[str, Any]] = []
+            ev_by_key.read_for([dict(var_data, edges=())])
             for item in var_data.get("items", []):
                 if "id" not in item:
                     continue
@@ -1164,6 +1180,7 @@ def execute_query(
                                   undecided=sorted(undecided & linked_by.get(s["id"], set()))) for s in data["items"]]
 
     # Collect citations from primary node/chunk results as well.
+    ev_by_key.read_for(env.values())
     for vdata in env.values():
         if vdata.get("kind") in ("nodes", "graph"):
             for item in vdata.get("items", []):
@@ -1264,8 +1281,10 @@ def execute_query(
     ]}}), refuted, by_person, addresses, ev_by_key)["leads"]["items"]
     listed_nodes = [n for v in (*bundle.values(), {"kind": "nodes", "items": led_rows}) if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     listed_edges = [e for v in bundle.values() for e in (v.get("items", []) if v.get("kind") == "edges" else v.get("edges", []))]
+    may_be_several = [*called_as, *(str(n["id"]) for n in listed_nodes), *(str(e["dst"]) for e in (*listed_edges, *direct))]
+    ev_by_key.read(format_row_key("node", (i,)) for i in may_be_several)
     several, several_unread = names_with_several(
-        [*called_as, *(str(n["id"]) for n in listed_nodes), *(str(e["dst"]) for e in (*listed_edges, *direct))],
+        may_be_several,
         node_by_id, rows, pack, src_map, evidence_adapters, ev_by_key)
     for item, end in (*((n, "id") for n in listed_nodes), *((e, "dst") for e in listed_edges)):
         if item[end] in several:

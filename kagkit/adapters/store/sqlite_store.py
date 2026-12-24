@@ -8,7 +8,6 @@ import sqlite3
 import time
 import time
 import unicodedata
-from collections import deque
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import replace
@@ -363,6 +362,17 @@ class SqliteStore:
             cur = conn.execute(f"SELECT {cols} FROM evidence WHERE row_key = ? ORDER BY seq", (row_key,))
             return [dict(r) for r in cur.fetchall()]
 
+    def evidence_of(self, row_keys: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        found: dict[str, list[dict[str, Any]]] = {key: [] for key in row_keys}
+        if not found or not self.db_path.is_file():
+            return found
+        cols = ", ".join(f'"{c}"' for c in TABLE_SPECS["evidence"][0])
+        with self._read() as conn:
+            for row in conn.execute(
+                f"SELECT {cols} FROM evidence WHERE row_key IN (SELECT value FROM json_each(?)) ORDER BY row_key, seq", (json.dumps(list(found)),)):
+                found[row["row_key"]].append(dict(row))
+        return found
+
     def load_all(self, without: tuple[str, ...] = ()) -> Rows:
         if not self.db_path.is_file():
             return Rows.empty()
@@ -603,44 +613,26 @@ class SqliteStore:
         max_depth = min(max(depth, 0), 2)
         with self._read() as conn:
             visited: set[str] = set(ids)
-            queue: deque[tuple[str, int]] = deque((nid, 0) for nid in ids)
+            ring = list(dict.fromkeys(ids))  # the rows of one step; all their relations are read together
             edges_seen: dict[tuple[str, str, str], dict[str, Any]] = {}
 
-            while queue:
-                cur, d = queue.popleft()
-                if d >= max_depth:
-                    continue
-                clauses: list[str] = []
-                params: list[Any] = []
-                if direction in ("out", "both"):
-                    clauses.append("src = ?")
-                    params.append(cur)
-                if direction in ("in", "both"):
-                    clauses.append("dst = ?")
-                    params.append(cur)
-                if not clauses:
-                    continue
-                sql = f"SELECT src, rel, dst, origin, confidence FROM edge WHERE ({' OR '.join(clauses)})"
-                if rel:
-                    sql += " AND rel = ?"
-                    params.append(rel)
-                sql += " ORDER BY src, rel, dst"
-                for er in conn.execute(sql, params).fetchall():
-                    edge = dict(er)
-                    key = (edge["src"], edge["rel"], edge["dst"])
-                    edges_seen[key] = edge
-                    for nxt in (edge["src"], edge["dst"]):
-                        if nxt not in visited:
-                            visited.add(nxt)
-                            queue.append((nxt, d + 1))
+            ends = [end for end, ways in (("src", ("out", "both")), ("dst", ("in", "both"))) if direction in ways]
+            for _ in range(max_depth):
+                further: dict[str, None] = {}
+                for end in ends if ring else ():
+                    sql = f"SELECT src, rel, dst, origin, confidence FROM edge WHERE {end} IN (SELECT value FROM json_each(?))"
+                    for er in conn.execute(sql + (" AND rel = ?" if rel else ""), (json.dumps(ring), *([rel] if rel else ()))):
+                        edges_seen[er["src"], er["rel"], er["dst"]] = dict(er)
+                        further |= dict.fromkeys(nxt for nxt in (er["src"], er["dst"]) if nxt not in visited)
+                visited |= further.keys()
+                ring = list(further)
 
             if not visited:
                 return [], []
-            placeholders = ", ".join("?" for _ in visited)
             node_rows = conn.execute(
-                f"SELECT id, type, label, summary, attrs_json, origin, confidence "
-                f"FROM node WHERE id IN ({placeholders}) ORDER BY id",
-                sorted(visited),
+                "SELECT id, type, label, summary, attrs_json, origin, confidence "
+                "FROM node WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
+                (json.dumps(sorted(visited)),),
             ).fetchall()
             nodes = [dict(r) for r in node_rows]
             edges = [edges_seen[k] for k in sorted(edges_seen)]
