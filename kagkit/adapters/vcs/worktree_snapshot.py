@@ -29,11 +29,13 @@ from kagkit.adapters.vcs.git_env import (
 )
 from kagkit.adapters.vcs.git_vcs import plain_ref
 from kagkit.adapters.vcs.inside import is_inside
-from kagkit.adapters.vcs.trust import shown
+from kagkit.adapters.vcs.submodules import pins, placed_in
+from kagkit.adapters.vcs.trust import in_powershell, shown
 from kagkit.domain.left_out import LeftOut
 from kagkit.domain.model import SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.signs import is_commit
+from kagkit.domain.told import one_line
 
 _TIMEOUT_SECONDS = 120
 # Lines of .lfsconfig that name no address: which files to load, and how many at once.
@@ -82,6 +84,8 @@ class GitWorktreeSnapshotter:
         self._large_files: dict[tuple[Path, str], str] = {}  # why those of a commit were not loaded
         self._left: dict[str, LeftOut] = {}
         self._untracked: set[str] = set()  # sources whose folder no git keeps
+        self._places: list[Path] = []  # the folders of all sources of the command
+        self._branches_of: dict[Path, set[str]] = {}  # repository -> the branches its sources name
 
     def _git(self, repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         try:
@@ -149,6 +153,8 @@ class GitWorktreeSnapshotter:
             return None
         if repo == self._kb_repo and is_inside(Path(kb_dir), target):
             return None  # what AnchorWiki itself wrote into the KB, as the days of the log: read as its rows are, before a commit too
+        if repo != self._kb_repo and (outer := self._outer_of(name, repo)):
+            return self._pinned_by(name, repo, outer, target, branch, kb_dir=kb_dir, require_path=require_path)
         # A source in the KB's own repository moves with the KB: the commit here is read, not that of origin.
         if repo == self._kb_repo or not self._has_origin(repo):
             return self._committed(name, repo, target, branch, kb_dir=kb_dir, require_path=require_path)
@@ -161,7 +167,7 @@ class GitWorktreeSnapshotter:
         if said := self._large_files.pop((repo, commit), ""):
             self._warn(f"source {name!r}: {said}")
         self._note_left_out(name, repo, target, kb_dir, commit, ("HEAD", f"refs/heads/{remote_branch}"))
-        self._warn_submodules(name, repo, rel, commit)
+        self._say_submodules(name, repo, rel, commit, kb_dir)
         self._branches[name] = remote_branch
         self._note_read(name, repo, commit)
         return str(tree / rel)
@@ -216,7 +222,82 @@ class GitWorktreeSnapshotter:
             self._fail(name, f"path {rel!r} is a link that leads out of the repository")
         if said := self._large_files.pop((repo, commit), ""):
             self._warn(f"source {name!r}: {said}")
-        self._warn_submodules(name, repo, rel, commit)
+        self._say_submodules(name, repo, rel, commit, kb_dir)
+        self._note_read(name, repo, commit)
+        return str(tree / rel)
+
+    def _outer_of(self, name: str, repo: Path) -> Path | None:
+        """The repository that pins a commit of `repo`. Its settings are judged like those of any source."""
+        placed = placed_in(repo)
+        return self._repo_root(name, placed[0]) if placed else None
+
+    def _pin(self, name: str, repo: Path, outer: Path) -> str:
+        """The commit of `repo` that `outer` pins, fetched when this clone does not have it yet."""
+        at, label = self._state_of(name, outer)
+        rel = repo.relative_to(outer).as_posix()
+        commit = pins(self._require(name, outer, f"{outer} cannot be listed", "ls-tree", "-z", at, "--", rel)).get(rel)
+        if commit is None:
+            raise SourceUnreachableError(
+                f"source {name!r}: {outer} at {label} pins no commit of its submodule {rel!r}, so nothing of it was read; "
+                "commit it there (and push, where that repository has an origin) and run update again"
+            )
+        if not self._here(repo, commit) and self._has_origin(repo):
+            self._tip(name, repo, self._default_branch(name, repo))  # with the login git has for it
+        if not self._here(repo, commit):
+            raise SourceUnreachableError(
+                f"source {name!r}: {outer} pins commit {commit[:12]}, which this clone of the submodule does not have; "
+                f"run: git -C {quoted(str(repo))} fetch origin, then update again"
+            )
+        return commit
+
+    def _state_of(self, name: str, repo: Path) -> tuple[str, str]:
+        """(commit, what to call it) of an outer repository, as a source in it would be read."""
+        if around := self._outer_of(name, repo):
+            commit = self._pin(name, repo, around)
+            return commit, commit[:12]
+        origin = repo != self._kb_repo and self._has_origin(repo)
+        named = self._branches_of.get(repo, {""})
+        default = ""
+        if "" in named:  # a source that names no branch is read at the default one
+            default = self._default_branch(name, repo) if origin else (
+                self._git(repo, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip() or "HEAD")
+        branches = sorted({branch or default for branch in named})
+        if len(branches) > 1:
+            raise SourceUnreachableError(
+                f"source {name!r}: the sources of {repo} are read at different branches ({', '.join(branches)}), "
+                "so it is not clear which commit of the submodule is meant"
+            )
+        wanted = branches[0]
+        if origin:
+            return self._tip(name, repo, wanted), f"origin/{wanted}"
+        self._plain(name, wanted)
+        refs = (f"refs/heads/{wanted}", f"refs/remotes/origin/{wanted}", wanted)
+        commit = next((found for ref in refs if (found := self._here(repo, ref))), "")
+        if not commit:
+            raise SourceUnreachableError(f"source {name!r}: branch {wanted!r} not found in {repo}")
+        return commit, wanted
+
+    def _pinned_by(
+        self, name: str, repo: Path, outer: Path, target: Path, branch: str | None, *, kb_dir: str, require_path: bool
+    ) -> str:
+        """A source in a submodule: what the outer repository pins, not the newest of the submodule."""
+        if _short(branch):
+            self._warn(f"source {name!r}: its branch {_short(branch)!r} is not used; {outer} pins the commit of this submodule")
+        commit = self._pin(name, repo, outer)
+        if (key := (repo, f"\0{commit}")) not in self._trees:
+            tree = self._add(name, repo, commit)
+            self._pinned[tree] = commit
+            self._trees[key] = (tree, commit, "")
+            git_facts.forget()
+        tree, rel = self._trees[key][0], target.relative_to(repo).as_posix()
+        if require_path and not (tree / rel).exists():
+            self._fail(name, f"path {rel!r} does not exist in the pinned commit {commit[:12]}")
+        if not is_inside(tree, tree / rel):
+            self._fail(name, f"path {rel!r} is a link that leads out of the repository")
+        if said := self._large_files.pop((repo, commit), ""):
+            self._warn(f"source {name!r}: {said}")
+        self._note_left_out(name, repo, target, kb_dir, commit, ())
+        self._say_submodules(name, repo, rel, commit, kb_dir)
         self._note_read(name, repo, commit)
         return str(tree / rel)
 
@@ -322,10 +403,15 @@ class GitWorktreeSnapshotter:
         wanted: dict[Path, set[str]] = {}
         groups: dict[Path, str] = {}
         for location, branch in places:
+            self._places.append(Path(location).resolve())
             try:
-                repo = self._repo_root("", Path(location).resolve())
-                if repo is None or repo == self._kb_repo or not self._has_origin(repo):
+                repo = self._repo_root("", self._places[-1])
+                if repo is None:
                     continue
+                if not placed_in(repo):
+                    self._branches_of.setdefault(repo, set()).add(_short(branch))
+                if repo == self._kb_repo or placed_in(repo) or not self._has_origin(repo):
+                    continue  # what a submodule is read at, its outer repository says
                 if _short(branch):
                     self._plain("", _short(branch))
                 groups[repo] = self._common_dir(repo)
@@ -487,6 +573,16 @@ class GitWorktreeSnapshotter:
         # Keyed by the remote branch, so "no branch" and its explicit name share one tree.
         if (repo, remote_branch) in self._trees:
             return self._trees[(repo, remote_branch)]
+        commit = self._tip(name, repo, remote_branch)
+        tree = self._add(name, repo, commit)
+        self._pinned[tree] = commit
+        self._trees[(repo, remote_branch)] = (tree, commit, remote_branch)
+        git_facts.forget()
+        return tree, commit, remote_branch
+
+    def _tip(self, name: str, repo: Path, remote_branch: str) -> str:
+        """The commit origin has for the branch, fetched when it is not the one that is here."""
+        self._plain(name, remote_branch)
         tracking = f"refs/remotes/origin/{remote_branch}"
         if (repo, remote_branch) not in self._tips:
             if error := self._ask(repo, [remote_branch]):
@@ -509,14 +605,9 @@ class GitWorktreeSnapshotter:
                     if not left and not (tip and tip == self._here(repo, tracking)):
                         self._fail(name, f"git fetch of branch {remote_branch!r} failed: {cp.stderr.strip()}")
             here = ""  # read again: it was not the tip, or the fetch has moved it
-        commit = here or self._require(
+        return here or self._require(
             name, repo, f"origin/{remote_branch} not found", "rev-parse", f"{tracking}^{{commit}}"
         )
-        tree = self._add(name, repo, commit)
-        self._pinned[tree] = commit
-        self._trees[(repo, remote_branch)] = (tree, commit, remote_branch)
-        git_facts.forget()
-        return tree, commit, remote_branch
 
     def _add(self, name: str, repo: Path, commit: str) -> Path:
         env = self._lfs(repo, commit)
@@ -555,10 +646,22 @@ class GitWorktreeSnapshotter:
         )
         return {"GIT_LFS_SKIP_SMUDGE": "1"}
 
-    def _warn_submodules(self, name: str, repo: Path, rel: str, commit: str) -> None:
-        listing = self._git(repo, "ls-tree", "-r", commit, "--", rel).stdout
-        if any(line.startswith("160000 ") for line in listing.splitlines()):
-            self._warn(f"source {name!r}: submodule contents under {repo / rel} were not read")
+    def _say_submodules(self, name: str, repo: Path, rel: str, commit: str, kb_dir: str) -> None:
+        """Name each submodule below `rel` that no source reads, with the command that registers it.
+        One that is not cloned is never fetched here; a source that is such a folder stops."""
+        for path in pins(self._git(repo, "ls-tree", "-r", "-z", commit, "--", rel).stdout):
+            folder = repo / path
+            clone = "" if (folder / ".git").exists() else f"git -C {quoted(str(repo))} submodule update --init -- {quoted(path)}"
+            if path == rel and clone:
+                raise SourceUnreachableError(one_line(f"source {name!r}: {folder} is a submodule that is not cloned on this computer; run: {clone}"))
+            if any(place.is_relative_to(folder) for place in self._places):
+                continue
+            first = f"first run: {clone}; then " if clone else ""
+            part = f"{name}-{path.replace('/', '-')}"
+            self._warn(one_line(
+                f"source {name!r}: submodule {path!r} was not read. To read it, {first}register it{in_powershell(part, str(folder), kb_dir)}: "
+                f"uv run scripts/add_source.py {quoted(part)} {quoted(str(folder))} --kind code --kb {quoted(kb_dir) if kb_dir else '<dir>'}"
+            ))
 
     def branches_read(self) -> dict[str, str]:
         return dict(self._branches)
@@ -614,4 +717,6 @@ class GitWorktreeSnapshotter:
         self._left.clear()
         self._untracked.clear()
         self._pinned.clear()
+        self._places.clear()
+        self._branches_of.clear()
         git_facts.forget()

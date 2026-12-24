@@ -32,6 +32,7 @@ from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND  # noqa: E402
 from kagkit.adapters.own_source import folders_of  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
+from kagkit.adapters.vcs.submodules import placed_in  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, may_read, outside_fact, quoted, remember  # noqa: E402
 from kagkit.application.definition_files_uc import Found, definition_files  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
@@ -123,6 +124,8 @@ def _add_what_is_kept(ctx: KBContext, args: argparse.Namespace, settings: dict[s
         place, why = place_to_keep(ctx.cfg.identity, address, top, repository_in(known), None)
         why = why if address else ""
         settings |= {REPOSITORY: place} if place else {}
+        if placed := placed_in(folder):
+            settings["submodule_path"] = placed[1].relative_to(placed[0]).as_posix()
     for key, value in ((RUNNING, args.running_branch), (ENDED, args.ended)):
         value = before.get(key) if value is None and key not in settings else value
         if value:
@@ -233,6 +236,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"ok add_source {args.name} kind={args.kind} location={row['location']}")
     if not args.location.startswith(("http://", "https://")):
         say_what_is_left_out(args.name, ctx.kb_dir, resolved, args.branch)
+    if placed := placed_in(resolved):
+        outer, inner = placed
+        print(f"note: this folder is in the submodule at '{inner.relative_to(outer).as_posix()}' of {outer}; "
+              "the commit that repository pins is read, not the newest of the submodule")
     if why:
         print(f"note: the address of its repository is not kept: {why}. This looks, and keeps it if it is: "
               f"uv run scripts/add_source.py {quoted(args.name)} --address --kb {quoted(args.kb)}")
