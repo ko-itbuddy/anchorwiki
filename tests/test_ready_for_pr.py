@@ -41,6 +41,7 @@ class ReadyTest(unittest.TestCase):
         self.git("config", "user.name", "Example Person")
         self.git("config", "user.email", "person@example.org")
         self.git("config", "core.autocrlf", "false")
+        self.write(".gitattributes", "* text=auto eol=lf\n")  # holds in a clone too, as in the repository itself
         for name in ("layers", "own_settings", "other"):
             self.write(f"tests/test_{name}.py", "import unittest\nclass T(unittest.TestCase):\n    def test_it(self):\n        pass\n")
         self.write("scripts/project.py", CHECK.format("by-hand"))
