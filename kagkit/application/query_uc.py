@@ -45,6 +45,7 @@ from kagkit.domain.decision import NOT_RECORDED, Standing, arranged, is_open, no
 from kagkit.domain.decision import describe as describe_decision, stands_beside
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
+from kagkit.domain.documents import DOCUMENT
 from kagkit.domain.logical_form import QueryPlan, default_plan, list_plan
 from kagkit.domain.addresses import Address, address_note, rests_on
 from kagkit.domain.answer_schema import grade_badge
@@ -969,6 +970,12 @@ def execute_query(
                 cited = cited_by(nid for nid in {*typed, *added, *named, *called_so} if may(nid))
                 chunk_hits += [c for c in withheld if (c["source"], c["locator_json"]) in cited]
                 withheld = [c for c in withheld if (c["source"], c["locator_json"]) not in cited]
+            if (free or not only) and not (types or where.types or sorting):
+                # A document is drawn from its passages, and each of them is found by its title too: a row whose own words were found
+                # takes no place from them. It has one when it is asked for by its name or type, or when only a keyword leads to it.
+                node_by_id.read({*typed, *added})
+                as_a_whole = {i for i in {*typed, *added} - called_so if i in node_by_id and node_by_id[i]["type"] == DOCUMENT}
+                typed, added, named = ({i: score for i, score in found.items() if i not in as_a_whole} for found in (typed, added, named))
             unjudged = {c["chunk_id"] for c in withheld}
             offered = {*typed, *added, *named, *(c["chunk_id"] for c in chunk_hits)}
             by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit, **filters)} if words.added else set()
