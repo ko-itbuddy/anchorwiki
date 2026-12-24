@@ -92,8 +92,15 @@ class AQuestionReadsItsRows(GitKBCase):
                 raise AssertionError(f"the stored table {table!r} was read")
             return read_table(codec, dump_dir, table)
 
+        part = SqlDumpCodec.part
+
+        def source_part_only(codec: SqlDumpCodec, dump_dir: str, tables: tuple[str, ...]) -> object:
+            if set(tables) != {"source"}:
+                raise AssertionError(f"the stored tables {tables!r} were read")
+            return part(codec, dump_dir, tables)
+
         refused = {name: mock.Mock(side_effect=AssertionError(f"the stored files were read: {name}")) for name in ("load", "read", "record_dates", "notes")}
-        with mock.patch.multiple(SqlDumpCodec, read_table=sources_only, **refused):
+        with mock.patch.multiple(SqlDumpCodec, read_table=sources_only, part=source_part_only, **refused):
             self.assertEqual([self.said(command, *asked) for command, asked in commands], wanted)
         self.assertEqual([name for name, asked in refused.items() if asked.called], [])
 
