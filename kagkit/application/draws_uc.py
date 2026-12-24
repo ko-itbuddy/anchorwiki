@@ -1,0 +1,188 @@
+"""Store which code draws which stored screen, as somebody stated it in the code.
+
+The rows of this step have origin `extract`, and it changes or deletes no others: what a person or a model
+wrote about the same pair stays as it is.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from kagkit.application.gateway import apply_gateway_changes
+from kagkit.application.keep_anchors import keep_stored_anchors
+from kagkit.application.locking import locks_dumps
+from kagkit.application.map_kb_uc import Pinned, plan_map
+from kagkit.domain.code_map import CodePlace
+from kagkit.domain.drawn_screens import DRAWS, Statement, pairs, stored_views
+from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
+from kagkit.domain.node_id import evidence_by_key
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.redaction import Refusal
+from kagkit.domain.row_hash import row_key_for_row
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+from kagkit.ports.route_map import SourceTree
+
+_NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
+
+
+class ReadsStatements(Protocol):
+    def language(self, rel_path: str) -> str | None: ...
+
+    def stated(self, source: str, files: dict[str, str]) -> tuple[list[Statement], dict[str, str]]: ...
+
+
+@dataclass(frozen=True)
+class DrawsOutcome:
+    ok: bool = True
+    errors: tuple[str, ...] = ()
+    failed: Mapping[str, str] = field(default_factory=dict)  # source -> why it was not read
+    unread: tuple[tuple[str, str], ...] = ()  # file with statements, and why it could not be read
+    statements: int = 0
+    pairs: int = 0
+    by_hand: int = 0  # of the pairs: written by a person or a model, and left alone
+    left: tuple[tuple[Statement, str], ...] = ()  # statements without a pair, and why
+    deleted: tuple[str, ...] = ()
+    lowered: tuple[str, ...] = ()
+    refused: tuple[Refusal, ...] = ()
+
+    @property
+    def silent(self) -> bool:
+        return self.ok and not (self.statements or self.failed or self.unread or self.deleted or self.lowered)
+
+
+class _Writer:
+    def __init__(self, rows: Rows, sources: Mapping[str, tuple[Source, str]], adapter: EvidenceAdapter) -> None:
+        self.rows, self.sources, self.adapter = rows, sources, adapter
+        self.evidence = evidence_by_key(rows)
+        self.changes: list[Change] = []
+
+    def _code(self, source: str, path: str, line: int, line_end: int, symbol: str = "") -> dict[str, Any]:
+        src, commit = self.sources[source]
+        data = {"path": path, "line": line, "line_end": line_end, **({"symbol": symbol} if symbol else {})}
+        anchor = self.adapter.anchor(src, Locator(kind="code", data={**data, "commit": commit}))
+        return {"kind": src.kind, "source": source, "locator_json": canonical_json(data), "anchor_json": anchor.to_json()}
+
+    def _put(self, table: str, row: dict[str, Any], proof: list[dict[str, Any]]) -> None:
+        row = {**row, "origin": "extract", "confidence": TOOL_CHECKED}
+        key = row_key_for_row(table, row)
+        for old in self.evidence.get(key, [])[len(proof):]:
+            self.changes.append(Change("delete", "evidence", old))
+        self.changes.append(Change("upsert", table, row))
+        self.changes += [Change("upsert", "evidence", {"row_key": key, "seq": n, **item}) for n, item in enumerate(proof, 1)]
+
+    def component(self, at: CodePlace) -> None:
+        """The map stores definitions; one is added only when it is missing."""
+        if self.rows.get("node", (at.node_id,)) is None:
+            row = {
+                "id": at.node_id, "type": at.kind, "label": at.qualname, "summary": f"{at.kind} {at.qualname} in {at.path}",
+                "attrs_json": canonical_json({"path": at.path, "symbol": at.qualname}),
+            }
+            self._put("node", row, [self._code(at.source, at.path, at.line, at.line_end, at.qualname)])
+
+    def _still_holds(self, key: str, proof: list[dict[str, Any]]) -> bool:
+        """The stored proof is current and says all of `proof`, though perhaps in other lines."""
+        def said(items: list[dict[str, Any]]) -> list[tuple[str, Any]]:
+            return sorted((str(i["source"]), json.loads(i["anchor_json"]).get("sha256", "")) for i in items)
+
+        stored = self.evidence.get(key, [])
+        return said(stored) == said(proof) and all(
+            self.adapter.is_current(
+                self.sources[str(item["source"])][0], Locator(kind="code", data=json.loads(item["locator_json"])),
+                Anchor(kind="code", data=json.loads(item["anchor_json"])),
+            ).status not in _NOT_CURRENT
+            for item in stored if item["source"] in self.sources
+        )
+
+    def pair(self, component: str, view: str, statements: list[Statement]) -> None:
+        places = dict.fromkeys((s.source, s.path, s.line, s.line_end) for s in statements)
+        of_view = {k: v for k, v in self.evidence[f"node:{view}"][0].items() if k in ("kind", "source", "locator_json", "anchor_json")}
+        proof = [*(self._code(*place) for place in places), of_view]
+        row = {"src": component, "rel": DRAWS, "dst": view}
+        stored = self.rows.get("edge", (component, DRAWS, view))
+        if stored is None or stored["confidence"] != "confirmed" or not self._still_holds(row_key_for_row("edge", row), proof):
+            self._put("edge", row, proof)
+
+    def take_away(self, stated: set[tuple[str, str]], unread: set[tuple[str, str]]) -> tuple[list[str], list[str]]:
+        """Own relations that nobody states any more: (deleted, kept as unconfirmed because of a review)."""
+        reviewed = {str(r["row_key"]) for r in self.rows.table("review")}
+        deleted, lowered = [], []
+        for row in self.rows.table("edge"):
+            if row["rel"] != DRAWS or row["origin"] != "extract" or (row["src"], row["dst"]) in stated:
+                continue
+            key = row_key_for_row("edge", row)
+            places = [
+                (str(item["source"]), str(at["path"])) for item in self.evidence.get(key, [])
+                if "path" in (at := json.loads(item["locator_json"]))
+            ]
+            if not places or any(p[0] not in self.sources or p in unread for p in places):
+                continue  # not every place was looked at this time
+            if key not in reviewed:
+                self.changes.append(Change("delete", "edge", row))
+                self.changes += [Change("delete", "evidence", item) for item in self.evidence[key]]
+                deleted.append(key)
+            elif row["confidence"] != "heuristic":
+                self.changes.append(Change("upsert", "edge", {**row, "confidence": "heuristic"}))
+                lowered.append(key)
+        return deleted, lowered
+
+
+@locks_dumps
+def draw_screens(
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    pack: Pack,
+    vcs: VersionControl,
+    adapter: EvidenceAdapter,
+    tree_at: Callable[[Pinned], SourceTree],
+    reader: ReadsStatements,
+    *,
+    kb_dir: str,
+    dump_dir: str,
+    only: Sequence[str] = (),
+    leave: Mapping[str, str] | None = None,
+    dry_run: bool = False,
+) -> DrawsOutcome:
+    """Nothing is read in a KB that holds no design, or whose packs cannot say `draws`."""
+    if DRAWS not in pack.rels:
+        return DrawsOutcome()
+    rows = codec.read(dump_dir)
+    views = stored_views(rows, pack)
+    if not (views or any(e["rel"] == DRAWS and e["origin"] == "extract" for e in rows.table("edge"))):
+        return DrawsOutcome()
+    try:
+        plan = plan_map(rows, pack, vcs, fs, kb_dir, only, leave)
+    except ValueError as error:
+        return DrawsOutcome(False, (str(error),))
+    tree, statements, unread = tree_at(plan.sources), [], {}
+    for name in plan.sources:
+        loaded = tree.load(name, "", (reader,))
+        made, not_read = reader.stated(name, loaded.files)
+        statements += made
+        unread |= {(name, path): why for path, why in not_read.items()}
+        unread |= {(name, u.file): "" for u in loaded.unread}
+    stated, left = pairs(statements, views)
+    by_hand = {
+        (str(e["src"]), str(e["dst"])) for e in rows.table("edge") if e["rel"] == DRAWS and e["origin"] != "extract"
+    }
+    writer = _Writer(rows, plan.sources, adapter)
+    try:
+        for (component, view), said in stated.items():
+            if (component, view) not in by_hand:
+                writer.component(said[0].component)
+                writer.pair(component, view, said)
+    except (RuntimeError, OSError) as error:
+        return DrawsOutcome(False, (str(error),), plan.failed)
+    deleted, lowered = writer.take_away(set(stated), set(unread))
+    refused: tuple[Refusal, ...] = ()
+    if writer.changes:
+        updated, result = apply_gateway_changes(rows, writer.changes, pack, by_tool=True)
+        if not result.ok:
+            return DrawsOutcome(False, (result.error,), plan.failed)
+        updated = keep_stored_anchors(rows, updated, {name: src for name, (src, _) in plan.sources.items()}, vcs)
+        refused = () if dry_run else codec.write(dump_dir, updated)
+    return DrawsOutcome(
+        True, (), plan.failed, tuple((f"{s}:{path}", why) for (s, path), why in sorted(unread.items()) if why),
+        len(statements), len(stated), len(by_hand & set(stated)), tuple(left), tuple(deleted), tuple(lowered), refused)
