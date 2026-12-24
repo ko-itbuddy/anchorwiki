@@ -16,6 +16,7 @@ from tests.test_peers import PeersCase, run
 ROOT = Path(__file__).resolve().parents[1]
 GUIDES = {"ko": ROOT / "docs" / "guide", "en": ROOT / "docs" / "guide" / "en"}
 ONE_WIKI = ("start-a-team-kb.md", "update.md", "connect-repositories.md", "ask.md", "fill-gaps.md")
+NO_WIKI = {"install.md": "loads the program from a server and installs it"}
 # What is not run here, by a part of the command, and why.
 NOT_RUN = {
     "git clone ": "needs a server", " push": "needs a server", " remote add ": "needs a server", " fetch origin": "needs a server",
@@ -46,6 +47,10 @@ class GuidesTest(PeersCase):
             self.assertEqual(done.returncode, 0, f"{line}\n{done.stdout}{done.stderr}")
             return done.stdout
         words = shlex.split(line)
+        for option, kb in zip(words, words[1:]):  # a path that lost its way would make a wiki, and a hook of git, in the program itself
+            example = kb.startswith("examples/") and (ROOT / kb / "kb.toml").exists()
+            if option == "--kb" and not example and not (Path(kb).is_absolute() and Path(kb).resolve().is_relative_to(self.tmp.resolve())):
+                raise AssertionError(f"not in the folder of this test: {line}")
         at = next(i for i, word in enumerate(words) if word.startswith("scripts/"))
         code, said = run(importlib.import_module(f"scripts.{Path(words[at]).stem}"), *words[at + 1:])
         self.assertEqual(code, 0, f"{line}\n{said}")
@@ -57,7 +62,14 @@ class GuidesTest(PeersCase):
     def test_every_guide_is_known(self) -> None:
         for folder in GUIDES.values():
             for guide in folder.glob("*.md"):
-                self.assertTrue(guide.name in ONE_WIKI or not commands(guide), f"{guide}: its commands are run by no test")
+                self.assertTrue(guide.name in {*ONE_WIKI, *NO_WIKI} or not commands(guide), f"{guide}: its commands are run by no test")
+            for name in NO_WIKI:
+                self.assertTrue(commands(folder / name), f"{name} has no commands any more")
+
+    def test_a_command_reaches_no_folder_but_its_own(self) -> None:
+        for kb in ("team-wiki/kb", str(ROOT / "team-wiki" / "kb").replace("\\", "/"), (self.tmp.parent / "team-wiki" / "kb").as_posix(), "examples/new/kb"):
+            with self.subTest(kb), mock.patch(f"{__name__}.run", side_effect=ValueError("it ran")), self.assertRaisesRegex(AssertionError, "not in the folder"):
+                self.one(f"uv run scripts/init.py --pack packs/code-repo --kb {kb}")
 
     def test_the_commands_of_the_guides(self) -> None:
         for language, folder in GUIDES.items():
