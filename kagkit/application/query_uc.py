@@ -69,7 +69,8 @@ from kagkit.domain.filters import (
 from kagkit.domain.names import Name, asked_numbers, cuts, either_or, exact_names, is_called, joined_to, keys_of_name, rest_of, together, words_with
 from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread, two_sides
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.redaction import mask_tree
+from kagkit.domain.read_from import read_from, repository_names
+from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.relations import TABLE_WORDS, beside_its_type
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import attrs_of
@@ -1505,9 +1506,39 @@ def execute_query(
 
     said: set[str] = set()
 
+    names = repository_names(sources)
+
+    def origin_of(source: str, anchor_json: str) -> str | None:
+        """Where a piece of code was read from; None for what is no code."""
+        kind = src_map[source].kind if source in src_map else ""
+        spec = pack.evidence_kinds.get(kind)
+        return mask_values(read_from(source, json.loads(anchor_json), names)) if (spec.adapter if spec else kind) == "code" else None
+
+    def origin_of_excerpt(s: Mapping[str, Any]) -> str | None:
+        if s["id"] in chunk_by_id:
+            return origin_of(chunk_by_id[s["id"]]["source"], chunk_by_id[s["id"]]["anchor_json"])
+        return next((origin_of(ev["source"], ev["anchor_json"]) for ev in ev_by_key.get(s.get("row_key"), []) if ev["seq"] == s["seq"]), None)
+
+    printed: list[str | None] = []  # of each piece of evidence below
+    for vdata in (*bundle.values(), {"kind": "nodes", "items": led_rows}):
+        kind, items = vdata.get("kind"), vdata.get("items", [])
+        if kind in ("nodes", "graph"):
+            printed += [origin_of(ev["source"], ev["anchor_json"]) for n in items[:20] for ev in ev_by_key.get(format_row_key("node", (n["id"],)), [])]
+        elif kind == "chunks":
+            printed += [origin_of(ch["source"], ch["anchor_json"]) for ch in items[:10]]
+        elif kind == "sources":
+            printed += map(origin_of_excerpt, items)
+    origins = set(printed) - {None}
+    everywhere = origins.pop() if len(origins) == 1 else ""  # then it is said once
+    if everywhere:
+        lines.append(f"code read from {in_text(everywhere)}")
+
+    def at_origin(origin: str | None, cite: str) -> str:
+        return cite if everywhere or not origin else f"{origin} {cite}"
+
     def node_line(n: dict[str, Any]) -> str:
         rk = format_row_key("node", (n["id"],))
-        cites = [_format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1] + when(rk, int(ev["seq"])) for ev in ev_by_key.get(rk, [])]
+        cites = [at_origin(origin_of(ev["source"], ev["anchor_json"]), _format_evidence_entry(ev, pack, src_map, evidence_adapters, superseded)[1]) + when(rk, int(ev["seq"])) for ev in ev_by_key.get(rk, [])]
         return f"  - {grade_badge(n)} {in_text(n['id'])} ({in_text(n['type'])}): {in_text(n['label'])} — {', '.join(map(in_text, cites)) or '미확인'}{written_at(rk)}{inert(_marks(n, said) + marks.get(rk, ''))}"
 
     body_at = len(lines)
@@ -1537,7 +1568,7 @@ def execute_query(
             lines.append(f"[{vname}] {len(items)} source excerpt(s)")
             for s in items:
                 key = s.get("row_key") or s["id"]
-                lines.append(f"  - {grade_badge(s)} {in_text(s['citation'])}{when(key, s.get('seq', 0))} ({in_text(s['label'])}){inert(_marks(s, said) + marks.get(key, ''))}")
+                lines.append(f"  - {grade_badge(s)} {in_text(at_origin(origin_of_excerpt(s), s['citation']))}{when(key, s.get('seq', 0))} ({in_text(s['label'])}){inert(_marks(s, said) + marks.get(key, ''))}")
                 if s.get("read_error"):
                     lines.append(f"      <read error: {in_text(s['read_error'])}>")
                 else:
@@ -1556,7 +1587,7 @@ def execute_query(
                         anc = Anchor(kind=ad_name, data=json.loads(ch["anchor_json"]))
                         cite = ad.format(loc, anc)
                 first_line = str(ch["text"]).splitlines()[0] if ch["text"] else ""
-                lines.append(f"  - {in_text(cite)}{when(ch['chunk_id'], 0)}{inert(marks.get(ch['chunk_id'], '') + _marks(ch, said))}: {in_text(first_line[:100])}")
+                lines.append(f"  - {in_text(at_origin(origin_of(ch['source'], ch['anchor_json']), cite))}{when(ch['chunk_id'], 0)}{inert(marks.get(ch['chunk_id'], '') + _marks(ch, said))}: {in_text(first_line[:100])}")
         elif kind == "drifts":
             lines.append(f"[{vname}] {len(items)} drift check(s)")
             for d in items:

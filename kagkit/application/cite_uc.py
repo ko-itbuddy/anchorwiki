@@ -12,6 +12,7 @@ from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.model import Anchor, Locator, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.proof import plain_path
+from kagkit.domain.read_from import read_from, repository_names
 from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
 
 _UNIT_NAMES = ("ticket_key", "unit_id", "page_id", "node_id", "file")
@@ -80,6 +81,7 @@ def _lines(value: str, rows: Rows, pack: Pack) -> dict[str, Any] | None:
 def _printed(value: str, rows: Rows, pack: Pack, adapters: Mapping[str, EvidenceAdapter]) -> dict[str, Any] | None:
     """The stored piece whose place an answer prints like this, with the hash of what the answer showed."""
     kinds = {str(s["name"]): str(s["kind"]) for s in own_sources(rows.table("source"))}
+    names = repository_names(own_sources(rows.table("source")))
     for table in ("chunk", "evidence"):  # a chunk is the whole passage, and comes first
         found: dict[tuple[str, str, str], tuple[str, str]] = {}
         for row in rows.table(table):
@@ -89,7 +91,8 @@ def _printed(value: str, rows: Rows, pack: Pack, adapters: Mapping[str, Evidence
             where, anchor = json.loads(row["locator_json"]), json.loads(row["anchor_json"])
             short, full = extract_version_and_locator(name, where, anchor)[0], adapters[name].format(Locator(name, where), Anchor(name, anchor))
             forms = (f"{source}:{short}", f"{source}:{full}")
-            if value in (short, full, *forms):
+            origin = read_from(source, anchor, names) if name == "code" else ""
+            if value in (short, full, *forms) or origin and value in (f"{origin} {short}", f"{origin} {full}"):
                 found.setdefault((source, str(row["locator_json"]), str(row["anchor_json"])), forms)
                 cited = kind
         if len(found) > 1:

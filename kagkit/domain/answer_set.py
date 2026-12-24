@@ -115,7 +115,11 @@ def section(one: Asked, answer: str) -> str:
 def _brief(one: Asked, fact: CitedFact) -> str:
     assert one.packet is not None
     grade = grade_badge(fact.to_dict(), one.packet.unverified_badge)
-    place = f" `{span(fact.evidence[0].locator)}`" if fact.evidence else ""
+    place = ""
+    if fact.evidence:  # no line at the top of these rows says it for all
+        first = fact.evidence[0]
+        origin = first.read_from or (one.packet.read_from if first.kind == "code" else "")
+        place = f" `{span(f'{origin} {first.locator}' if origin else first.locator)}`"
     text = one_line(fact.summary or fact.label)
     return f"- {one.shown} `{grade}` `{span(fact.id)}`{place}: {text[:_SUMMARY]}{'…' if len(text) > _SUMMARY else ''}{marks(fact)}\n"
 

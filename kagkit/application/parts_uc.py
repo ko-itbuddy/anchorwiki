@@ -18,6 +18,7 @@ from kagkit.domain.decision import not_in_force
 from kagkit.domain.derived import is_searchable
 from kagkit.domain.filters import FilterError, Page, Where
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.read_from import repository_names
 from kagkit.domain.reading_parts import PASSAGES, Item, Reading, split
 from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.row_hash import format_row_key, parse_row_key
@@ -157,6 +158,7 @@ def as_answer(
         record_by_key=dates_of(view, codec, dump_dir, keys, now),
         adapter_by_kind={kind: spec.adapter for kind, spec in pack.evidence_kinds.items()},
         source_kind_by_name={name: source.kind for name, source in sources.items()},
+        repositories=repository_names(source.to_row() for source in sources.values()),
         stated_by_ev=stated_links(cited, view.current.passages_in(documents_of(cited)), drift),
         date_by_ev=date_citations(cited, pack, sources, adapters, now, drift),
         answered_at=now.isoformat(), unverified_badge=unverified_badge,
