@@ -800,8 +800,7 @@ def _days_ahead(text: str) -> int:
     return int(text)
 
 
-@closes_snapshots("log")
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="The work log: what you did, decided, put off, wait for and learned (docs/work-log.md).")
     verbs = parser.add_subparsers(dest="verb", required=True)
     which = "folder or listed name of the log; without it the one that `init` made"
@@ -871,6 +870,12 @@ def main(argv: list[str] | None = None) -> int:
     form.add_argument("--json", action="store_true", help="the answer that the report rests on")
     form.add_argument("--check", default=None, metavar="FILE", help="look whether each line of this text names lines of the report")
     add_kb_option(report, preview=True, what=which)
+    return parser
+
+
+@closes_snapshots("log")
+def main(argv: list[str] | None = None) -> int:
+    parser = _parser()
     args = parser.parse_args(argv)
     if args.verb == "add":
         if not args.type:
