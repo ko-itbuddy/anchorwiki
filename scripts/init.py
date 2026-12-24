@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tomllib
 import uuid
 from dataclasses import replace
 from pathlib import Path
@@ -28,10 +29,14 @@ from scripts._output import plain_output  # noqa: E402
 from scripts.push_check import keep_push_check, may_declare_public, refused_public  # noqa: E402
 
 
+def _packs_of_the_program() -> dict[str, Path]:
+    return {manifest.parent.name: manifest.parent for manifest in sorted((ROOT / "packs").glob("*/pack.toml"))}
+
+
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Initialize a KB directory.")
-    parser.add_argument("--pack", required=True, help="Path to domain pack (e.g. packs/code-repo)")
+    parser.add_argument("--pack", required=True, help="Domain pack: its name (code-repo) or its folder; '?' lists the packs")
     add_kb_option(parser, new=True, what="Folder of the new KB")
     parser.add_argument("--store", default="sqlite", choices=["sqlite"])
     parser.add_argument("--codec", default="sqldump-3", choices=list(DUMP_FORMATS))
@@ -47,8 +52,14 @@ def main(argv: list[str] | None = None) -> int:
         pack_abs = resolve_pack_path(args.pack)
     except FileNotFoundError:
         pack_abs = None
+    ours = _packs_of_the_program()
+    if (pack_abs is None or not pack_abs.is_dir()) and not {"/", "\\"} & set(args.pack):
+        pack_abs = ours.get(args.pack)
     if pack_abs is None or not pack_abs.is_dir():
         print(f"FAIL init unknown pack: {args.pack}", file=sys.stderr)
+        for name, place in ours.items():
+            said = tomllib.loads((place / "pack.toml").read_text(encoding="utf-8")).get("description_ko", "")
+            print(f"  {name}  {said}", file=sys.stderr)
         return 1
 
     kb_dir = Path(args.kb).resolve()
