@@ -72,6 +72,9 @@ class _Held:
     def read(self, dump_dir: str) -> Rows:
         return self.rows.copy()
 
+    def look(self, dump_dir: str, *tables: str):
+        return contextlib.nullcontext(SimpleNamespace(everything=self.rows.copy))
+
     def write(self, dump_dir: str, rows: Rows, **more: object) -> tuple:
         self.rows, self.writes = rows, self.writes + 1
         return ()

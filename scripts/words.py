@@ -76,17 +76,20 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ctx = load_kb_context(args.kb, sources="skip")
         if args.count:
-            print(json.dumps(count_without_words(ctx.codec.read(str(ctx.dump_dir)), ctx.pack), ensure_ascii=False))
+            with ctx.codec.look(str(ctx.dump_dir)) as unit:
+                print(json.dumps(count_without_words(unit.everything(), ctx.pack), ensure_ascii=False))
             return 0
         if args.missing:
-            print(json.dumps(without_words(ctx.codec.read(str(ctx.dump_dir)), ctx.pack), ensure_ascii=False, indent=1))
+            with ctx.codec.look(str(ctx.dump_dir)) as unit:
+                print(json.dumps(without_words(unit.everything(), ctx.pack), ensure_ascii=False, indent=1))
             return 0
         if args.ask or args.answers or args.decisions:
             return _keywords(ctx, args)
         if args.review:
             if (row := named_row(ctx, args.row)) is None:
                 return 0
-            item = next_words_review(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, row)
+            with ctx.codec.look(str(ctx.dump_dir)) as unit:
+                item = next_words_review(unit.everything(), ctx.pack, row)
             print(json.dumps(mask_tree(asdict(item)), ensure_ascii=False, indent=1) if item else "ok words review none")
             return 0
         if args.judge:
@@ -123,10 +126,12 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
         return _take(ctx, FileChooser(Path(args.answers)), limits, args.answers)
     if not _settle(ctx, limits):
         return 1
-    rows = ctx.codec.read(dumps)
-    keywords = keywords_of(rows, limits)
+    with ctx.codec.look(dumps) as unit:
+        rows = unit.everything()
+        keywords = keywords_of(rows, limits)
+        asked = open_questions(rows, limits, FileChooser.most_options)[: FileChooser.most_questions]
     questions = []
-    for q in open_questions(rows, limits, FileChooser.most_options)[: FileChooser.most_questions]:
+    for q in asked:
         item = {"word": q.word, "rows": q.rows, "places": list(q.places)}
         if len(q.options) < len(keywords):  # else every keyword is an option
             item["options"] = list(q.options)
@@ -150,7 +155,8 @@ def _settle(ctx: KBContext, limits: Limits) -> bool:
         by_jev, why = done.joined, done.error or jev.problem
     if why:
         print(one_line(f"WARN words {why}"), file=sys.stderr)
-    left = len(open_questions(ctx.codec.read(dumps), limits))
+    with ctx.codec.look(dumps) as unit:
+        left = len(open_questions(unit.everything(), limits))
     more = "; run build.py" if sure.joined + by_jev else ""
     print(f"words: program {sure.joined}, Jev {by_jev if jev else 'off'}, left {left}{more}", file=sys.stderr)
     return True
