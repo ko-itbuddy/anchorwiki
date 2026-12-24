@@ -54,8 +54,8 @@ from scripts._wiring import (  # noqa: E402
 
 def _meaning(pack: Pack, rows: Rows, edge: dict[str, Any]) -> str:
     """The relation as a sentence, "" when only its label is known."""
-    ends = [rows.get("node", (edge[end],)) for end in ("src", "dst")]
-    if None in ends or not (meant := pack.meaning(edge["rel"], ends[0]["type"], ends[1]["type"])) or not meant.means:
+    first, second = (rows.get("node", (edge[end],)) for end in ("src", "dst"))
+    if first is None or second is None or not (meant := pack.meaning(edge["rel"], first["type"], second["type"])) or not meant.means:
         return ""
     return f"src {edge['src']}, dst {edge['dst']}: {meant.means}"
 
