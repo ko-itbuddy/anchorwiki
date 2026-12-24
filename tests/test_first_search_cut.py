@@ -217,8 +217,8 @@ class OtherStateTest(CutCase):
         self.another_word()
         real = _wiring.TomlPackLoader.load
 
-        def other(loader, path):
-            pack = real(loader, path)
+        def other(loader, path, **how):
+            pack = real(loader, path, **how)
             object.__setattr__(pack, "raw_fingerprint", "another pack")
             return pack
 
