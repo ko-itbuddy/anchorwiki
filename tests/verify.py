@@ -412,6 +412,8 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     # at the end was written by a test that did not, and without them it would be the user's.
     nobodys = {"KAG_CACHE_DIR": str(work / "nobodys-cache"), "KAG_CONFIG_DIR": str(work / "nobodys-settings")}
     env |= {**nobodys, RUNS: "1"}
+    if not chosen:  # the whole run starts every command of a test as a process of its own (tests/in_program.py)
+        env["KAG_TESTS_OWN_PROCESS"] = "1"
     env_of_checks = env | {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
 
     sha = _ask(["git", "rev-parse", "--verify", f"{commit or 'HEAD'}^{{commit}}"], ROOT, env).strip()

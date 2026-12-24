@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -17,6 +16,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, place)
 
 import tests  # noqa: E402, F401 - settings of its own
+import in_program  # noqa: E402
 from built_once import copy_of  # noqa: E402
 from hosted import HOST, hosted_at, use_host  # noqa: E402
 
@@ -60,6 +60,7 @@ class GitKBCase(unittest.TestCase):
     """A bare remote, an author clone, a user clone and a KB outside both."""
 
     start = staticmethod(_first_commit)  # what the folder of a test begins with
+    own_process = False  # True where a test is about processes: every command is then one of its own
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -82,11 +83,8 @@ class GitKBCase(unittest.TestCase):
         )
 
     def cli(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, TMPDIR=str(self.scratch), TEMP=str(self.scratch), TMP=str(self.scratch))
-        return subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)],
-            env=env, capture_output=True, text=True, encoding="utf-8",
-        )
+        env = dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(self.scratch))
+        return in_program.start(script, [*args, "--kb", str(self.kb)], env, own_process=self.own_process)
 
     def ok(self, script: str, *args: str) -> str:
         cp = self.cli(script, *args)

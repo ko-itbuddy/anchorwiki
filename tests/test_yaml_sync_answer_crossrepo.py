@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
 from kagkit.domain.design_unit import DesignUnitSpec  # noqa: E402
 from kagkit.domain.yaml_config import (  # noqa: E402
@@ -26,13 +27,7 @@ from kagkit.domain.yaml_config import (  # noqa: E402
 
 
 def _run_script(script: str, args: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / script), *args],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
+    return in_program.start(script, args, cwd=ROOT)
 
 
 def _git_commit(repo: Path, filename: str, content: str, msg: str) -> str:

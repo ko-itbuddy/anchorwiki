@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 
 NOTHING = "source 'empty': no text was found in it"
@@ -29,8 +30,7 @@ class IngestWithoutTextTest(unittest.TestCase):
         self.run_script("init", "--pack", "packs/policy-docs")
 
     def run_script(self, script: str, *args: str, code: int = 0, **env: str) -> str:
-        done = subprocess.run([sys.executable, str(ROOT / "scripts" / f"{script}.py"), *args, "--kb", str(self.kb)],
-                              capture_output=True, text=True, encoding="utf-8", env={**os.environ, **env}, timeout=60)
+        done = in_program.start(script, [*args, "--kb", str(self.kb)], env, timeout=60)
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         return done.stdout + done.stderr
 

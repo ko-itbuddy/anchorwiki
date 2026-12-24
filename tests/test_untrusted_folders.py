@@ -52,6 +52,8 @@ POSIX = unittest.skipUnless(os.name == "posix", "the markers are written by a PO
 class Case(GitKBCase):
     """`self.user` is the folder that came from someone else; `self.settings` holds the user's own lists."""
 
+    own_process = True  # what a command starts, says at a crash and leaves behind is what is tested
+
     def setUp(self) -> None:
         super().setUp()
         self.marks = self.tmp / "marks"
