@@ -2,7 +2,7 @@
 
 Nothing is written here twice: columns, vocabularies and rules come from `models.py`, the fields of a type from the pack. The condition
 of a rule is asked of SQLite itself, value by value, so it means here what it means in the table. What a row alone cannot tell is left
-to the database: whether a named row is there, which types a relation joins, whether a key is taken. No command uses this module yet.
+to the database: whether a named row is there, which types a relation joins, whether a key is taken.
 """
 
 from __future__ import annotations
@@ -108,6 +108,9 @@ class RowChecks:
             "confidence": CONFIDENCE_VALUES, "verdict": VERDICT_VALUES}
         self._lists: dict[str, TypeAdapter[list[Any]]] = {}
         self._attrs: dict[str, type[BaseModel]] = {}
+
+    def close(self) -> None:
+        self._conn.close()
 
     def look(self, tables: Mapping[str, Sequence[Mapping[str, Any]]]) -> tuple[dict[str, list[Row]], list[Fault]]:
         """The rows as they are stored, JSON in its one form, and every fault of all of them. A table with a fault gives no rows."""

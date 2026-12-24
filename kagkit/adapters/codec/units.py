@@ -127,6 +127,7 @@ class FileChange(FileUnit):
     def keep(self, why: Why = Why()) -> tuple[Refusal, ...]:
         self._going_on()
         self.end()
+        self._codec.look_at_new(self._state.rows, self._rows)
         return tuple(self._codec.write(
             self._dir, self._rows, by_hand=why.by_hand, moved=why.moved, restored=why.restored, deletions=why.deletions,
             seen=why.seen, whole=why.whole))

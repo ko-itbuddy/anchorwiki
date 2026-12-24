@@ -630,6 +630,11 @@ class SqlDumpCodec:
             self._write_locked(Path(dump_dir), rows, state, moved, restored, deletions, seen)
         return refused
 
+    def look_at_new(self, stored: Rows, rows: Rows) -> None:
+        """RowsRefused when a new or changed row is wrong by itself; nothing is asked where the codec has no rules."""
+        if self._first is not None:
+            self._first.look(stored, rows)
+
     def settled(self, state: DumpState, more: Mapping[str, Content] | None = None) -> Deletions:
         """The deletions with what a merge has brought beside them, as the next write leaves them."""
         return deleted.moved_in(state, self._clock, more)

@@ -75,5 +75,8 @@ class Staged:
             self._holds.update(seen.holds)
         return refused
 
+    def look_at_new(self, stored: Rows, rows: Rows) -> None:
+        self._codec.look_at_new(stored, rows)
+
     def commit(self) -> tuple[Refusal, ...]:
         return self._codec.write(self._dump_dir, self._rows, self._by_hand, seen=Seen(holds=frozenset(self._holds)), whole=True)

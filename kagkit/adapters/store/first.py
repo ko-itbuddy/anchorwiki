@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, closing, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +13,7 @@ from kagkit.adapters.store.sqlite_store import faults_of
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.faults import RowsRefused
 from kagkit.domain.links import without_links
-from kagkit.domain.model import Rows
+from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RowTimes
 
@@ -38,6 +38,21 @@ class RowsFirst:
         except sqlite3.Error:  # the files are the original: once they are written, the next command brings the database up
             if not written:
                 raise
+
+    def look(self, stored: Rows, rows: Rows) -> None:
+        """Asked before anything is begun. RowsRefused: every fault that the new and changed rows have by themselves."""
+        own, changed = without_links(rows), {}
+        for table in TABLE_ORDER:
+            had = stored.by_key(table)
+            if new := [row for row in own.table(table) if had.get(row_pk_tuple(table, row)) != row]:
+                changed[table] = new
+        if not changed:
+            return
+        from kagkit.adapters.store.checks import RowChecks  # with Pydantic: a write that changes nothing needs none
+
+        with closing(RowChecks(self._pack)) as checks:
+            if faults := checks.look(changed)[1]:
+                raise RowsRefused([fault.reason for fault in faults])
 
     def _take(self, stored: Rows, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None, fingerprint: str) -> AbstractContextManager[Any]:
         """The open transaction, or nothing to end: then the files are written without the database, which takes the rows in later."""
