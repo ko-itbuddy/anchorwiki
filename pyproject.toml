@@ -9,6 +9,7 @@ dependencies = []
 [project.optional-dependencies]
 # Parsers of scripts/map.py, pinned; uv.lock records their sha256.
 map = [
+    "pyyaml==6.0.5",
     "tree-sitter==0.27.0",
     "tree-sitter-java==0.23.5",
     "tree-sitter-php==0.25.2",

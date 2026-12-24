@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, Settings, SettingUnsure, is_application_file
+from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, Settings, SettingUnsure, documents, is_application_file
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
@@ -295,22 +295,18 @@ class _Addresses:
 
 
 def _context_path(name: str, source: str) -> list[tuple[str, int]]:
-    """(context path, line) and (servlet path, line) as far as one application settings file sets them."""
-    keys = ("server.servlet.context-path", "spring.mvc.servlet.path")
-    found = dict.fromkeys(keys, ("", 0))
-    if name.endswith(".properties"):
-        for number, raw in enumerate(source.splitlines(), 1):
-            label, sep, value = raw.partition("=")
-            if sep and label.strip() in found:
-                found[label.strip()] = value.strip(), number
-    else:
-        for document in parse_yaml(source):
-            for label in keys:
-                entry: Entry | None = document
-                for part in label.split("."):
-                    entry = entry.children.get(part) if entry else None
-                if entry and not found[label][0]:
-                    found[label] = entry.value, entry.line
+    """(context path, line) and (servlet path, line) as far as one application settings file sets them.
+
+    Raises `ValueError` when the file cannot be read, or sets one of them to what is no plain value."""
+    found = dict.fromkeys(("server.servlet.context-path", "spring.mvc.servlet.path"), ("", 0))
+    for document in documents(name, source):
+        for label, value, number in document:
+            if label not in found:
+                continue
+            if value is None:
+                raise ValueError(f"line {number}: {label} is no plain value")
+            if name.endswith(".properties") or not found[label][0]:
+                found[label] = value, number
     return [(v, number) for v, number in found.values() if v.strip("/")]
 
 
@@ -334,7 +330,7 @@ def _operations(name: str, source: str) -> list[tuple[str, str, int, str, str]]:
         return found
     paths = parse_yaml(source)[0].children.get("paths", Entry())
     for path, item in paths.children.items():
-        if "$ref" in item.children or item.value:
+        if "$ref" in item.children or item.value or item.members:
             found.append((path, "", item.line, "", ""))
         for verb, operation in item.children.items():
             if verb in _OPERATIONS:
@@ -364,7 +360,7 @@ def _generators(files: dict[str, str]) -> list[tuple[str, str, bool]]:
 
 class SpringRouteReader:
     name = "spring-routes"
-    version = f"5+{grammar_version('tree-sitter-java')}"
+    version = f"6+{grammar_version('tree-sitter-java')}+{grammar_version('PyYAML')}"
     side = "route"
     servers: tuple[str, ...] = ("java", "spring")
 
@@ -398,9 +394,16 @@ class SpringRouteReader:
         result = ReadResult()
         configured = config.source(repo).prefix
         contexts: dict[str, set[str]] = {}
+        unsettled: set[str] = set()  # modules with a settings file that may set another path
         for name, source in files.items():
             if _SETTINGS.search(name):
-                if parts := _context_path(name, source):
+                try:
+                    parts = _context_path(name, source)
+                except ValueError as error:
+                    result.unread.append(Unread(repo, name, f"parse_error: {error}"))
+                    unsettled.add(_module_of(name))
+                    continue
+                if parts:
                     contexts.setdefault(_module_of(name), set()).add("/".join(v.strip("/") for v, _ in parts))
                     if configured is None:
                         result.prefixes += [Prefix(repo, f"/{v.strip('/')}", name, number) for v, number in parts]
@@ -408,6 +411,8 @@ class SpringRouteReader:
         def context_of(name: str) -> str:
             if configured is not None:
                 return configured
+            if _module_of(name) in unsettled:
+                raise ValueError(SettingUnsure.reason)
             values = contexts.get(_module_of(name), set())
             if len(values) > 1:
                 raise ValueError("ambiguous_context_path")

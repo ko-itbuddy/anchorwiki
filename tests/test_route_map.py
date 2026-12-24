@@ -35,7 +35,7 @@ from kagkit.domain.route_map import (  # noqa: E402
 )
 
 FIXTURES = ROOT / "tests" / "fixtures" / "route_map"
-HAS_PARSERS = importlib.util.find_spec("tree_sitter_typescript") is not None
+HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("tree_sitter_typescript", "yaml"))
 NEEDS_PARSERS = unittest.skipUnless(HAS_PARSERS, "parsers missing: uv run --extra map")
 
 

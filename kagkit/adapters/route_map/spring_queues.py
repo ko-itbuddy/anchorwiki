@@ -25,7 +25,7 @@ from kagkit.adapters.route_map.spring_settings import same_key
 from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import Value
-from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
+from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.redaction import find_values
 
@@ -85,9 +85,10 @@ def _queue_name(written: str) -> str:
 class _Settings:
     """Values of the settings files of one module; a key with two values has none."""
 
-    values: dict[str, set[str]] = field(default_factory=dict)
+    values: dict[str, set[str | None]] = field(default_factory=dict)  # None = there, but not readable
+    unread: bool = False  # a file is not valid: it may set anything
 
-    def add(self, key: str, value: str) -> None:
+    def add(self, key: str, value: str | None) -> None:
         self.values.setdefault(same_key(key), set()).add(value)
 
     def text(self, written: str, depth: int = 0) -> str:
@@ -97,6 +98,8 @@ class _Settings:
 
         def one(hole: re.Match[str]) -> str:
             found = self.values.get(same_key(hole.group(1)), set())
+            if self.unread or None in found:
+                raise _Unsure("setting_not_certain")
             if len(found) > 1:
                 raise _Unsure("setting_has_several_values")
             value = next(iter(found)) if found else hole.group(2)
@@ -122,13 +125,16 @@ def _read_settings(settings: _Settings, name: str, source: str) -> None:
         return
 
     def walk_entry(entry: Entry, path: str) -> None:
-        if path and not entry.children and not entry.items:
-            settings.add(path, entry.value)
+        if path and not entry.children:
+            settings.add(path, entry.value if entry.plain else None)
         for key, inner in entry.children.items():
             walk_entry(inner, f"{path}.{key}" if path else key)
 
-    for document in parse_yaml(source):
-        walk_entry(document, "")
+    try:
+        for document in parse_yaml(source):
+            walk_entry(document, "")
+    except YamlUnread:
+        settings.unread = True
 
 
 def _module(path: str) -> str:

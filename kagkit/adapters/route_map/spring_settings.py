@@ -10,13 +10,12 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
+from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.redaction import find_values
 
 _FILE = re.compile(r"(^|/)src/main/resources/(config/)?application(?:-([\w-]+))?\.(properties|ya?ml)$")
 _ON_PROFILE = ("spring.config.activate.on-profile", "spring.profiles")
 _OTHER_CONDITION = "spring.config.activate.on-cloud-platform"
-_NOT_PLAIN = re.compile(r"[^:]*:\s+[&*!{\[|>]")  # an anchor, alias, tag, table, list or block of yml
 _CANONICAL = re.compile(r"[a-z0-9.\-\[\]]+")
 _DEPTH = 10
 
@@ -48,6 +47,8 @@ _PRIVATE_END = re.compile(r"(token|secret|password|passwd|pwd|credentials?|(api|
 def is_private(name: str, value: str = "") -> bool:
     """Whether a setting's name, or what it holds, says that its value is not to be shown."""
     words = re.findall(r"[a-z]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).lower())
+    if "[" in name:
+        words += [w.removesuffix("s") for w in words]  # `api-keys[0]` is one of several keys
     if any(w in _PRIVATE_WORDS or _PRIVATE_END.search(w) for w in words) or _PRIVATE_END.search(same_key(name)):
         return True
     return bool(value) and bool(find_values(f"{name}: {value}") or find_values(value))
@@ -78,22 +79,21 @@ def _properties(source: str) -> Iterator[Document]:
 
 
 def _yaml(source: str) -> Iterator[Document]:
-    rows = source.splitlines()
-
     def flat(entry: Entry, path: str) -> Iterator[tuple[str, str | None, int]]:
         if path and not entry.children:
-            readable = not entry.items and not _NOT_PLAIN.match(rows[entry.line - 1])
-            listed = path in _ON_PROFILE and entry.items
-            yield path, ",".join(entry.items) if listed else entry.value if readable else None, entry.line
+            listed = path in _ON_PROFILE and entry.members and all(m.plain for m in entry.members)
+            yield path, ",".join(entry.items) if listed else entry.value if entry.plain else None, entry.line
         for key, inner in entry.children.items():
-            yield from flat(inner, f"{path}.{key}" if path else key)
+            yield from flat(inner, f"{path}.{key}" if path and not key.startswith("[") else path + key)
+        for number, inner in enumerate(entry.members):
+            yield from flat(inner, f"{path}[{number}]")
 
     for root in parse_yaml(source):
         yield list(flat(root, ""))
 
 
 def documents(name: str, source: str) -> Iterator[Document]:
-    """The settings of a file, one list for each document in it."""
+    """The settings of a file, one list for each document in it. Raises `YamlUnread`."""
     return _properties(source) if name.endswith(".properties") else _yaml(source)
 
 
@@ -113,6 +113,7 @@ class Settings:
 
     found: dict[str, list[Setting]] = field(default_factory=dict)  # key as written -> its values
     environments: set[str] = field(default_factory=lambda: {""})
+    unread: set[str] = field(default_factory=set)  # environments with a file that is not valid: it may set anything
 
     def add(self, name: str, source: str) -> None:
         place = _FILE.search(name)
@@ -121,7 +122,12 @@ class Settings:
         group = (bool(own), bool(place.group(2)), name.endswith(".properties"))
         if own:
             self.environments.add(own)
-        for number, document in enumerate(documents(name, source)):
+        try:
+            read = list(documents(name, source))
+        except YamlUnread:
+            self.unread.add(own)
+            return
+        for number, document in enumerate(read):
             values = {key: value for key, value, _ in document}
             condition = next((values[k] for k in _ON_PROFILE if k in values), "")
             names: list[str | None] = [n.strip() for n in condition.split(",")] if condition is not None else [None]
@@ -134,6 +140,8 @@ class Settings:
                 self.found.setdefault(key, []).extend(Setting(value, name, line, n, group, number) for n in names)
 
     def _value(self, name: str, environment: str) -> Setting | None:
+        if self.unread & {"", environment}:
+            raise SettingUnsure(name)
         keys = [name]
         if _CANONICAL.fullmatch(name):  # only a name in small letters and dashes stands for the other spellings
             keys = [key for key in self.found if same_key(key) == same_key(name)]

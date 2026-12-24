@@ -14,8 +14,10 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
-from kagkit.adapters.route_map.spring_settings import is_private  # noqa: E402
+from kagkit.adapters.route_map.spring_routes import SpringRouteReader, _operations  # noqa: E402
+from kagkit.adapters.route_map.spring_queues import _read_settings, _Settings, _Unsure  # noqa: E402
+from kagkit.adapters.route_map.spring_settings import documents, is_private  # noqa: E402
+from kagkit.adapters.route_map.yaml_tree import YamlUnread, parse_yaml  # noqa: E402
 from kagkit.domain.route_map import Call, MapConfig, SourceConfig, Binding, join, show_path  # noqa: E402
 from invented_keys import bot_token, github_token  # noqa: E402
 from test_map_kb import FALLBACK, KbCase, run  # noqa: E402
@@ -45,7 +47,7 @@ class TestPathsFromSettings(unittest.TestCase):
     def test_one_value_and_the_line_that_sets_it(self) -> None:
         for name, source, line in (
             ("application.yml", "shop:\n  api: /v1\n", 2),
-            ("application.yaml", "shop.api: '/v1' # first\n", 1),
+            ("application.yaml", "shop.api: /v1\n", 1),
             ("application.properties", "# paths\nshop.api=/v1\n", 2),
             ("application.properties", "shop.api : \\\n  /v1\n", 1),
             ("config/application.yml", "shop:\n  api: /v1\n", 2),
@@ -133,7 +135,75 @@ class TestPathsFromSettings(unittest.TestCase):
 
 
 @NEEDS_PARSERS
+class TestYaml(unittest.TestCase):
+    def test_what_counts_as_the_value_of_a_setting(self) -> None:
+        """None = the setting is there, but its value cannot be told."""
+        for source, wanted in (
+            ("a:\n  b.c: x\n  '[d.e]': y\n", {"a.b.c": "x", "a[d.e]": "y"}),
+            ("a: ~\nb:\nc: ''\n", {"a": "", "b": "", "c": ""}),
+            ("a: 010\nb: 0x1\nc: yes\nd: 1.10\n", dict.fromkeys("abcd")),  # Java is given 8, 1, true and 1.1
+            ("a: '010'\nb: 8080\nc: true\nd: 1.5\n", {"a": "010", "b": "8080", "c": "true", "d": "1.5"}),
+            ("a: [x, {b: y}]\n", {"a": None, "a[0]": "x", "a[1].b": "y"}),
+            ("a: {}\nb: !own x\nc: |\n  x\n  y\nd: >-\n  /x\n", {"a": None, "b": None, "c": None, "d": "/x"}),
+            ("a: &one {b: x, c: y}\nd:\n  <<: *one\n  c: z\n", {"a.b": "x", "a.c": "y", "d.b": "x", "d.c": "z"}),
+            ("a: @project.version@\nb: x@y\n", {"a": "@project.version@", "b": "x@y"}),  # filled in by Maven
+            ("spring.profiles: [dev, qa]\n", {"spring.profiles": "dev,qa", "spring.profiles[0]": "dev", "spring.profiles[1]": "qa"}),
+        ):
+            with self.subTest(source):
+                self.assertEqual({k: v for document in documents("a.yml", source) for k, v, _ in document}, wanted)
+
+    def test_a_broken_file_is_refused_as_a_whole_and_not_repeated(self) -> None:
+        many = "a0: &a0 [x, x, x, x, x, x, x, x, x]\n" + "".join(
+            f"a{i}: &a{i} [{', '.join([f'*a{i - 1}'] * 9)}]\n" for i in range(1, 10))
+        for source, why in (
+            ("ok: 1\nplum77: [\n", "line 3: no valid YAML"),
+            ("plum77: *none\n", "line 1: no valid YAML"),
+            ("\ta: 1\n", "line 1: no valid YAML"),
+            ("a: " + "[" * 60 + "]" * 60, "line 1: too deep"),
+            (many, "aliases unfold to too much"),
+            ("a: &a [*a]\n", "aliases unfold to too much"),
+            ("<<: plum77\n", "line 1: `<<` needs a mapping"),
+            ("a: x\n" * 1_000_000, "too large"),
+        ):
+            with self.subTest(source[:40]):
+                with self.assertRaises(YamlUnread) as raised:
+                    parse_yaml(source)
+                self.assertEqual(str(raised.exception), why)
+
+    def test_a_broken_file_settles_nothing(self) -> None:
+        broken = {RES + "application.yml": "shop:\n  api: /v1\nother: [\n"}
+        found = read(broken)
+        self.assertEqual((found.routes, [g.reason for g in found.gaps]), ([], ["setting_not_certain"]))
+        self.assertEqual([(u.file, u.reason) for u in found.unread], [(RES + "application.yml", "parse_error: line 4: no valid YAML")])
+        self.assertEqual([g.reason for g in read(broken, "/v1").gaps], ["setting_not_certain"])  # it may set a context path
+        one_environment = {RES + "application.yml": "shop.api: /v1\n", RES + "application-dev.yml": "a: [\n"}
+        found = read(one_environment)
+        self.assertEqual([(show_path(r.path), r.environment) for r in found.routes], [("/v1/orders", "기본")])
+        self.assertEqual([g.reason for g in found.gaps], ["setting_not_certain"])
+
+    def test_a_context_path_is_found_however_its_name_is_split(self) -> None:
+        self.assertEqual(paths({RES + "application.yml": "---\nserver.servlet:\n  context-path: /in\n"}, "/v1"), {"/in/v1/orders": ""})
+
+    def test_the_name_of_a_queue_needs_a_certain_value(self) -> None:
+        for source in ("queue: [a, b]\n", "queue: |\n  a\n  b\n", "queue: a\nother: [\n"):
+            settings = _Settings()
+            _read_settings(settings, "application.yml", source)
+            with self.subTest(source), self.assertRaisesRegex(_Unsure, "setting_not_certain"):
+                settings.text("${queue}")
+
+    def test_an_openapi_file_may_use_every_form_of_yaml(self) -> None:
+        source = ("---\npaths:\n  /a: {get: {operationId: one, tags: [x]}}\n  ? /b\n  : post: &p\n      operationId: two\n"
+                  "      tags:\n      - y\n  /c:\n    put: *p\n  /d: [1]\n")
+        self.assertEqual(_operations("api.yaml", source), [
+            ("/a", "GET", 3, "one", "x"), ("/b", "POST", 5, "two", "y"), ("/c", "PUT", 10, "two", "y"), ("/d", "", 11, "", "")])
+
+
+@NEEDS_PARSERS
 class TestPrivateValues(unittest.TestCase):
+    def test_one_of_several_keys_is_private(self) -> None:
+        self.assertTrue(is_private("app.api-keys[0]"))
+        self.assertFalse(is_private("app.paths[0]"))
+
     YML = ("shop:\n  api: /open\nhook:\n  token: k1te77plumharbor\n  token-path: /k1te77plumharbor\n  deep-token: a/b\n"
            "  via: ${hook.token}\n  note: " + github_token() + "\n")
 
