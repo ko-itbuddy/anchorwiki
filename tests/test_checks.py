@@ -119,8 +119,10 @@ STRICTER: list[Wrong] = [("node", {"label": 5}, "label"), ("node", {"label": 1.5
 # A place that is no object: from a file the database takes it, a command ends with AttributeError.
 NO_PLACE: list[Wrong] = [(table, {"locator_json": text}, "locator_json") for table in ("evidence", "chunk") for text in ("[]", "null", "5", '"x"')]
 # Columns whose fault is told in other words: a build says how the table calls the column of a name, or that `attrs_json` must be an
-# object, and of a relation with a `|` that it is a bad name before it says that the pack has no such relation.
-OTHER_WORDS = {"node": ("attrs_json",), "edge": ("rel",), "evidence": ("row_key",), "chunk_node": ("chunk_id", "node_id"), "node_concept": ("node_id",), "review": ("row_key",)}
+# object; and of a name with a `|` it says that no such row is there, where the checks say that no row can be called so.
+OTHER_WORDS = {
+    "node": ("attrs_json",), "edge": ("src", "dst"), "evidence": ("row_key",), "chunk_node": ("chunk_id", "node_id"), "concept_rel": ("src", "dst"),
+    "term": ("concept",), "node_concept": ("node_id", "concept"), "review": ("row_key",), "former_name": ("node",)}
 # What a row alone cannot tell; the database refuses it.
 ONLY_WITH_OTHERS: list[tuple[str, ROW]] = [
     ("edge", {"dst": "none"}), ("chunk_node", {"node_id": "none"}), ("term", {"concept": "none"}), ("evidence", {"source": "none"}), ("chunk", {"parent_id": "none"}),

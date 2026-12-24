@@ -46,6 +46,11 @@ def row_key_for_row(table: str, row: dict[str, Any]) -> str:
     return format_row_key(table, row_pk_tuple(table, row))
 
 
+def key_as_said(table: str, row: Mapping[str, Any]) -> str:
+    """The row key, also of a name that may not stand in one: its row has to come as far as the rule that refuses it."""
+    return f"{table}:{KEY_SEP.join(str(row[column]) for column in TABLE_SPECS[table][1])}"
+
+
 def parse_row_key(row_key: str) -> tuple[str, tuple[str, ...]]:
     """Parse canonical row_key back to `(table, pk_str_tuple)`."""
     if ":" not in row_key:

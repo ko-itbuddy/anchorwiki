@@ -143,6 +143,10 @@ class RowsFirst(Protocol):
         self, stored: Rows, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None, state: str, write: Callable[[], None],
     ) -> None: ...
 
+    def look(self, stored: Rows, rows: Rows) -> None:
+        """RowsRefused with every fault that the new and changed rows have by themselves. Begins nothing."""
+        ...
+
 
 class AsksInSql(Protocol):
     """A store that also answers a SELECT of the caller, read-only; `ValueError` says why it did not."""

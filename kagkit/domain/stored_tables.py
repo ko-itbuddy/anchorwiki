@@ -7,7 +7,7 @@ from typing import Any
 
 from kagkit.domain import tsid
 from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple
-from kagkit.domain.row_hash import KEY_SEP, parse_row_key, row_key_for_row
+from kagkit.domain.row_hash import KEY_SEP, key_as_said, parse_row_key
 from kagkit.domain.row_time import TIMED_TABLES
 from kagkit.domain.row_uids import Key, Uids, first_key, key_of
 
@@ -82,5 +82,5 @@ def numbers_by_name(rows: Rows, numbers: Mapping[Key, int]) -> dict[str, dict[An
             if table in NAMED:
                 found[table][row[NAMED[table]]] = uid
             if table in TIMED_TABLES:
-                found["item"][row_key_for_row(table, row)] = uid
+                found["item"][key_as_said(table, row)] = uid
     return found

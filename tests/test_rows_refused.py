@@ -51,6 +51,7 @@ ORIGINS, SURE = "agent, extract, owner", "confirmed, heuristic, tool-checked"
 BY_TOOL = "only a row that a tool wrote can be 'tool-checked'. Use 'heuristic'."
 NO_NAME = "'|' and line breaks cannot stand in a name, because names are joined with '|'."
 NOT_HERE = "is not in this knowledge base. Add it first, or correct the name."
+CONCEPT_RELS, NEW_LINE = ", ".join(sorted(PACK.all_concept_rels())), "a\nb"
 NAMED = {
     "node": f"Row {A}", "edge": f"Relation {A} -> calls -> {B}", "chunk_node": f"Link of passage app#1 to {A}", "concept": "Concept a blank one",
     "concept_rel": "Relation a spare one -> isA -> order of concepts", "term": "Search word order for order", "node_concept": f"Concept order on {A}",
@@ -80,18 +81,18 @@ PROBES = [
     ("review", {"verdict": "maybe"}, f"Review 1 of node:{A}: 'maybe' is no verdict of this knowledge base. Allowed: pass, refuted, unresolved."),
     ("review", {"round": 0}, f"Review 0 of node:{A}: the count begins at 1."),
     ("review", {"row_key": "node:fn.none"}, f"Review 1 of node:fn.none: the row 'node:fn.none' {NOT_HERE}"),
-    ("edge", {"src": "a|b"}, f"Relation a|b -> calls -> {B}: {NO_NAME}"),
-    ("edge", {"rel": "a|b"}, f"Relation {A} -> a|b -> {B}: {NO_NAME}"),
-    ("edge", {"dst": "a\nb"}, f"Relation {A} -> calls -> a\\nb: {NO_NAME}"),
-    ("chunk_node", {"node_id": "a|b"}, f"Link of passage app#1 to a|b: {NO_NAME}"),
-    ("concept_rel", {"rel": "a|b"}, f"Relation a spare one -> a|b -> order of concepts: {NO_NAME}"),
-    ("term", {"concept": "a|b"}, f"Search word order for a|b: {NO_NAME}"),
-    ("node_concept", {"node_id": "a|b"}, f"Concept order on a|b: {NO_NAME}"),
+    ("edge", {"src": "a|b"}, f"Relation a|b -> calls -> {B}: the row 'a|b' {NOT_HERE}"),
+    ("edge", {"rel": "a|b"}, f"Relation {A} -> a|b -> {B}: 'a|b' is no relation of this knowledge base. Allowed: {RELS}."),
+    ("edge", {"dst": "a\nb"}, f"Relation {A} -> calls -> a\\nb: the row {NEW_LINE!r} {NOT_HERE}"),
+    ("chunk_node", {"node_id": "a|b"}, f"Link of passage app#1 to a|b: the row 'a|b' {NOT_HERE}"),
+    ("concept_rel", {"rel": "a|b"}, f"Relation a spare one -> a|b -> order of concepts: 'a|b' is no relation of this knowledge base. Allowed: {CONCEPT_RELS}."),
+    ("term", {"concept": "a|b"}, f"Search word order for a|b: the concept 'a|b' {NOT_HERE}"),
+    ("node_concept", {"node_id": "a|b"}, f"Concept order on a|b: the row 'a|b' {NOT_HERE}"),
     ("edge", {"src": "fn.none"}, f"Relation fn.none -> calls -> {B}: the row 'fn.none' {NOT_HERE}"),
     ("concept_rel", {"src": "none"}, f"Relation none -> isA -> order of concepts: the concept 'none' {NOT_HERE}"),
     ("concept_rel", {"dst": "none"}, f"Relation a spare one -> isA -> none of concepts: the concept 'none' {NOT_HERE}"),
     ("node_concept", {"node_id": "fn.none"}, f"Concept order on fn.none: the row 'fn.none' {NOT_HERE}"),
-    ("concept_rel", {"rel": "eats"}, f"Relation a spare one -> eats -> order of concepts: 'eats' is no relation of this knowledge base. Allowed: {', '.join(sorted(PACK.all_concept_rels()))}."),
+    ("concept_rel", {"rel": "eats"}, f"Relation a spare one -> eats -> order of concepts: 'eats' is no relation of this knowledge base. Allowed: {CONCEPT_RELS}."),
     *((table, {"origin": "me"}, f"{said}: 'me' is no origin of this knowledge base. Allowed: {ORIGINS}.") for table, said in NAMED.items() if "origin" in GOOD[table][0]),
     *((table, {"confidence": "sure"}, f"{said}: 'sure' is no confidence of this knowledge base. Allowed: {SURE}.") for table, said in NAMED.items()),
     *((table, {"confidence": "tool-checked", **({"origin": "agent"} if "origin" in GOOD[table][0] else {})}, f"{said}: {BY_TOOL}") for table, said in NAMED.items()),
@@ -177,11 +178,18 @@ class RowsRefusedTest(unittest.TestCase):
                 self.assertEqual(self.told(rows) if told else faults_of(rows, PACK), [told] if told else [])
 
     def test_a_name_that_cannot_stand_in_a_row_key(self) -> None:
-        for table, column, name, said in (("node", "id", "a|b", "Row a|b"), ("source", "name", "a\nb", "Source a\\nb"), ("chunk", "chunk_id", "a\rb", "Passage a\\rb")):
+        for table, column, name, said in (("node", "id", "a|b", "Row a|b"), ("source", "name", "a\nb", "Source a\\nb"), ("chunk", "chunk_id", "a\rb", "Passage a\\rb"),
+                                          ("term", "term", "a|b", "Search word a|b for order")):
             with self.subTest(table):
                 rows = rows_with("node")
                 rows.set_table(table, [*rows.table(table), {**rows.table(table)[0], column: name}])
                 self.assertEqual(self.told(rows), [f"{said}: {NO_NAME}"])
+
+    def test_a_former_name_is_no_joined_name_either(self) -> None:
+        for name, said in (("a|b", "a|b"), ("a\nb", "a\\nb"), ("a\rb", "a\\rb")):
+            rows = rows_with("node")
+            rows.set_table("former_name", [{"name": "fn.old", "node": A}, {"name": name, "node": A}])
+            self.assertEqual(self.told(rows), [f"Former name {said} of {A}: {NO_NAME}"])
 
     def test_a_fault_hides_no_other(self) -> None:
         """Neither one of another row, nor one of a row that refers to the faulty row; and what only follows is not told."""
@@ -192,7 +200,7 @@ class RowsRefusedTest(unittest.TestCase):
         rows.set_table("node_concept", [dict(rows.table("node_concept")[0], confidence="sure")])
         rows.set_table("evidence", [*rows.table("evidence"), dict(rows.table("evidence")[0], kind="minutes", seq=2)])
         self.assertEqual(sorted(self.told(rows)), sorted([
-            f"Relation a|b -> calls -> {B}: {NO_NAME}", f"Concept c|d: {NO_NAME}", f"Search word order for c|d: {NO_NAME}",
+            f"Relation a|b -> calls -> {B}: the row 'a|b' {NOT_HERE}", f"Concept c|d: {NO_NAME}",
             f"Row {A}: field 'path' on 'function': expected text, got int.",
             f"Relation {A} -> paired -> {B}: no pack joins a 'function' to a 'function' with 'paired'.",
             f"Evidence 2 of node:{A}: evidence of the kind 'minutes' cannot support a 'function'.",

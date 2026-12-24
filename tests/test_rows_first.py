@@ -21,6 +21,7 @@ import tests  # noqa: E402,F401
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.codec import journal  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.codec.staged import Staged  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
@@ -84,6 +85,40 @@ class RowsFirstTest(unittest.TestCase):
         with self.assertRaisesRegex(RowsRefused, "'nosuch' is no type"):
             self.add(node("fn.new::a"), {**node("fn.new::b"), "type": "nosuch"})
         self.assertEqual((self.bytes(), told(self.database.path)), (files, rows))
+
+    def test_a_unit_tells_every_fault_of_every_row_before_anything_is_begun(self) -> None:
+        files, rows = self.bytes(), told(self.database.path)
+        for codec in (self.codec, Staged(self.codec, str(self.files))):
+            with self.subTest(codec=type(codec).__name__), mock.patch.object(LivingDatabase, "take") as take, \
+                    mock.patch.object(SqlDumpCodec, "write") as write, self.assertRaises(RowsRefused) as refused, codec.change(str(self.files)) as unit:
+                all_rows = unit.everything()
+                all_rows.upsert("node", {**node("fn.new::a|b"), "origin": "guess"})
+                all_rows.upsert("concept", {**all_rows.table("concept")[0], "key": "new.concept", "confidence": "sure"})
+                unit.become(all_rows)
+                unit.keep()
+            take.assert_not_called()
+            write.assert_not_called()
+            self.assertEqual(len(refused.exception.faults), 3)
+            for said in ("fn.new::a|b", "'guess'", "new.concept: 'sure' is no confidence"):
+                self.assertIn(said, "\n".join(refused.exception.faults))
+            self.assertEqual((self.bytes(), told(self.database.path)), (files, rows))
+
+    def test_a_unit_looks_at_new_and_changed_rows_alone(self) -> None:
+        self.add({**node("fn.old::a"), "type": "oldfault"}, codec=SqlDumpCodec(FORMAT))
+        with self.codec.change(str(self.files)) as unit:
+            unit.put("node", [node("fn.new::a")])
+            self.assertEqual(unit.keep(), ())
+        self.assertIn(b"fn.new::a", self.bytes()["node.sql"])
+
+    def test_only_a_unit_that_changes_a_row_loads_pydantic(self) -> None:
+        code = (
+            "import sys\nfrom pathlib import Path\nfrom tests.test_rows_first import FORMAT, PACK, RowsFirst, SqlDumpCodec, node\n"
+            "home = Path(sys.argv[1])\ncodec = SqlDumpCodec(FORMAT, first=RowsFirst(lambda: home / 'rows', PACK))\n"
+            "for rows in ([], [node('fn.new::first')], [node('fn.new::a')]):\n"
+            "    with codec.change(str(home / 'kb' / 'dumps')) as unit:\n        unit.put('node', rows)\n        unit.keep()\n"
+            "    print('pydantic' in sys.modules)")
+        done = subprocess.run([sys.executable, "-B", "-c", code, str(self.home)], cwd=ROOT, capture_output=True, text=True, check=False, timeout=60)
+        self.assertEqual((done.returncode, done.stdout.split()), (0, ["False", "False", "True"]), done.stderr)
 
     def test_a_reference_to_nothing_is_told_before_the_files_are_written(self) -> None:
         state = self.codec.load(str(self.files))
