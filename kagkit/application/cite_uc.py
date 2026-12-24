@@ -38,7 +38,8 @@ def read_again(
     adapters: dict[str, EvidenceAdapter], *, kb_dir: str, dump_dir: str,
 ) -> IngestOutcome:
     """Fetch and ingest this one source. ValueError: it cannot be read now, with the reason and what to do."""
-    others = [str(s["name"]) for s in own_sources(codec.read_table(dump_dir, "source")) if s["name"] != source]
+    with codec.look(dump_dir, "source") as look:
+        others = [str(s["name"]) for s in own_sources(look.find("source")) if s["name"] != source]
     try:
         errors = fetch_sources(fs, codec, clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir, go_on=True, leave=others).errors
         if not errors:

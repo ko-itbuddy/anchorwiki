@@ -34,8 +34,9 @@ def prune_cache_for_kb(
     kb_dir: str,
     dump_dir: str,
 ) -> int:
-    rows = codec.read(dump_dir)
-    return prune_unservable(cache, {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))}, evidence_adapters)
+    with codec.look(dump_dir, "source") as look:
+        sources = own_sources(look.find("source"))
+    return prune_unservable(cache, {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in sources}, evidence_adapters)
 
 
 def cache_stats(cache: SourceCache) -> dict[str, Any]:

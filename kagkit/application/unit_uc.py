@@ -35,8 +35,9 @@ class UnitOpOutcome:
 def resolve_source_dir(
     fs: WorkspaceFS, codec: DumpCodec, kb_dir: str, dump_dir: str, source_name: str
 ) -> str:
-    rows = codec.read(dump_dir)
-    for raw in own_sources(rows.table("source")):
+    with codec.look(dump_dir, "source") as look:
+        sources = own_sources(look.find("source", name=source_name))
+    for raw in sources:
         if str(raw["name"]) == source_name:
             return fs.resolve_path(kb_dir, str(raw["location"]))
     raise KeyError(f"source not registered in KB: {source_name!r}")
@@ -219,7 +220,8 @@ def lint_kb_units(
     strict: bool = True,
 ) -> UnitOpOutcome:
     """Validate all `.unit.md` files in registered KB sources against `kag.yaml` conventions."""
-    rows = codec.read(dump_dir)
+    with codec.look(dump_dir) as look:
+        rows = look.everything()
     issues: list[dict[str, str]] = []
     seen_ids: dict[tuple[str, str], str] = {}
     scanned = 0
