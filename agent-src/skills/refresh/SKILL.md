@@ -23,4 +23,4 @@ In a command, put every id and every name in single quotes. One that itself hold
    - `changed`: show what the item says there now beside the row here, and ask whether the link still holds. Only after the yes the same `link.py add` again (with its `--rel`), which takes over what it says now; after a no, `link.py remove`.
    - `gone`: tell the user; `link.py remove` after their yes.
    - `unchecked`: not known, never "unchanged". Say the reason in brackets.
-7. Send the rows named under `no longer confirmed` to `review`, rebuild with `uv run scripts/build.py --kb <dir>`, then run `uv run scripts/cache.py prune --kb <dir>`.
+7. Rows under `no longer confirmed`: run `uv run scripts/review.py changed --kb <dir>`. Show the user for each what the original said and what it says now, in plain words. If the fact is still true or now says something else, use the command it names, then the `review` skill checks the row anew. If it is no longer true, ask the user before `delete`. Where `then` is empty, say that the earlier text cannot be read. Then rebuild with `uv run scripts/build.py --kb <dir>` and run `uv run scripts/cache.py prune --kb <dir>`.
