@@ -84,7 +84,7 @@ class NestRouteReader:
 
     @staticmethod
     def _read(repo: str, files: dict[str, str], config: MapConfig, server: LanguageServer | None) -> ReadResult:
-        result, project = ReadResult(), Project(server, {})
+        result, project = ReadResult(), Project(server)
         for name, source in one_by_one(sorted(files.items())):
             if name.endswith(".json"):
                 continue
