@@ -1,8 +1,8 @@
 # 변경 기록 (Changelog)
 
-## 0.5.1
+## 0.8.0
 
-[English](#051-in-english)
+[English](#080-in-english)
 
 ### 새로워진 점
 
@@ -15,6 +15,7 @@
 
 ### 고친 점
 
+- **키워드로 찾은 결과 지키기:** `query.py --global --quick`에서 넓은 검색이 실패해도, 키워드로 찾은 곳은 그대로 보여 주고 실패한 까닭을 한 줄로 알려 줍니다([#238](https://github.com/ko-itbuddy/anchorwiki/issues/238)).
 - **나눠 읽는 도우미의 권한:** 글이 많아 나눠 읽을 때, 글을 읽는 도우미 AI는 이제 파일 하나를 여는 일만 합니다. 글 안에 누가 지시를 넣어 두어도 실행할 명령 도구가 없습니다. Codex에서는 명령 도구가 남아 있습니다([#70](https://github.com/ko-itbuddy/anchorwiki/issues/70)).
 - **단어 사전으로 찾기:** `query.py --quick`이 `news`를 `new`로 바꿔 찾는 것처럼, 복수형으로 보일 뿐인 낱말의 끝을 떼지 않습니다([#217](https://github.com/ko-itbuddy/anchorwiki/issues/217)).
 - **테이블을 읽지 않은 이유:** 등록된 테이블 정의가 없으면 `ddl.py`, `map.py`, `update.py`가 그 사실과 등록하는 방법이 적힌 문서를 한 줄로 알려 줍니다([#34](https://github.com/ko-itbuddy/anchorwiki/issues/34)).
@@ -27,8 +28,14 @@
 - **언어 서버가 받지 못하는 파일:** 그런 파일이 있어도 나머지 소스의 지도를 만들고, `map.py`와 `update.py`가 읽지 못한 파일의 이름을 적습니다([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
 - **자동으로 만든 것으로 보고 넘어간 파일:** 한 줄이 5,000자를 넘는 코드 파일처럼 읽지 않고 넘어간 파일도 `map.py`와 `update.py`가 이름을 적습니다([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
 - **고쳐 적은 내용 지키기:** 티켓, 페이지, 화면, 규정을 고쳐 적어도 다음 갱신 때 말없이 원본 값으로 돌아갔습니다. 이제 고친 내용이 남고, 그 뒤에 원본이 바뀌면 알려 줍니다([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213)).
+- **설정 파일에 적힌 API 경로:** Spring 코드의 `${shop.api}`처럼 설정 파일에 값이 있는 경로를 읽습니다. 환경마다 값이 다르면 경로를 모두 보여 주고 어느 환경의 것인지 적습니다. 비밀로 보이는 설정은 값 대신 이름을 보여 줍니다(#33).
+- **예약 작업:** Spring의 `@Scheduled` 함수를 시작점으로 보여 주고 언제 도는지 적습니다. 팩을 직접 고쳐 쓰면 `map.py`가 알려 주는 줄을 팩에 넣어야 나옵니다(#29).
+- **코드에만 이름이 있는 테이블:** 테이블을 만드는 SQL 파일이 없어도 `@Table`이나 QueryDSL 클래스에 이름이 있으면 테이블을 보여 줍니다. 정의를 보지 못했다는 표시가 붙습니다(#35).
+- **QueryDSL:** QueryDSL로 테이블을 읽고 쓰는 함수를 테이블과 연결합니다(#36).
+- **여러 데이터베이스:** 앱이 데이터베이스를 여러 개 쓰면 설정에 적힌 엔티티 패키지로 어느 데이터베이스의 테이블인지 정합니다(#43).
+- **`save` 없이 저장되는 곳:** JPA에서 읽어 온 값을 트랜잭션 안에서 바꾸는 함수도 테이블에 쓰는 곳으로 나옵니다(#168).
 
-### 0.5.1 in English
+### 0.8.0 in English
 
 #### New
 
@@ -41,6 +48,7 @@
 
 #### Fixed
 
+- **What the keywords found stays:** when the wide search of `query.py --global --quick` fails, the places found by the word tables are still shown, and one line says why the other half gave nothing ([#238](https://github.com/ko-itbuddy/anchorwiki/issues/238)).
 - **What the reader of a part may do:** when a long text is read in parts, the AI that reads it can now only open files. An order hidden in the text finds no tool to run a command with. In Codex the tool for commands stays ([#70](https://github.com/ko-itbuddy/anchorwiki/issues/70)).
 - **The word tables:** `query.py --quick` no longer cuts the ending of a word that only looks like a plural, as in `news` and `new` ([#217](https://github.com/ko-itbuddy/anchorwiki/issues/217)).
 - **Why no table was read:** when no table definitions are registered, `ddl.py`, `map.py` and `update.py` say so in one line, with the page that tells how to register them ([#34](https://github.com/ko-itbuddy/anchorwiki/issues/34)).
@@ -53,6 +61,12 @@
 - **Files a language server cannot take:** the rest of the source is still mapped, and `map.py` and `update.py` name the files that were not read ([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
 - **Files taken for generated ones:** `map.py` and `update.py` also name the code files they pass over, such as one with a line over 5,000 characters ([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
 - **Corrections stay:** the next update undid a correction of a ticket, page, screen or regulation without a word. The correction now stays, and you are told when its original changes afterwards ([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213)).
+- **API paths in settings files:** Paths such as `${shop.api}` in Spring code are now read from the settings files. When environments have different values, every path is shown with its environment. A setting that looks private is shown by its name, not its value (#33).
+- **Scheduled jobs:** Functions with Spring's `@Scheduled` are shown as starting points, with their time. With a pack of your own, add the lines that `map.py` prints (#29).
+- **Tables that only the code names:** A table named in `@Table` or in a QueryDSL class is shown even without the SQL file that creates it, marked as not seen (#35).
+- **QueryDSL:** Functions that read or write tables through QueryDSL are linked to those tables (#36).
+- **Several databases:** When an app uses more than one database, the entity packages in its settings decide whose table is meant (#43).
+- **Writes without `save`:** A function that changes a loaded JPA entity inside a transaction is now shown as writing to the table (#168).
 
 ## 0.5.0
 

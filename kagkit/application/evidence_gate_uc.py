@@ -32,7 +32,7 @@ def stale_items(
     *, kb_dir: str,
 ) -> list[tuple[dict[str, Any], str]]:
     """Each evidence item that is changed, gone or cannot be checked, and why."""
-    sources = {str(s["name"]): s for s in rows.table("source")}
+    sources = {str(s["name"]): s for s in rows.table("source")}  # with PEER_KIND: it gets no place below
     problems: list[tuple[dict[str, Any], str]] = []
     for ev in evidence:
         name = str(ev["source"])

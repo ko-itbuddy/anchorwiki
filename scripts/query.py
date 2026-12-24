@@ -154,17 +154,20 @@ def main(argv: list[str] | None = None) -> int:
             limit = args.limit or 20
             engine = args.wide and not (args.quick and GROUPS not in ctx.pack.rels)
             note = "--global was not asked: the pack of this KB has no calculated groups" if args.wide and not engine else ""
+            found = None
             try:
-                found = search_wide(
-                    view, ctx.pack, ctx.cfg.grouper, args.question, words, sql, include_stale=args.include_stale, limit=limit) if engine else None
-                if args.quick:
-                    quick = search_words(view, ctx.pack, args.question, words, match_expr, include_stale=args.include_stale)
-                    print(quick_text(view.full, quick, limit, found, note))
-                elif found:
-                    print(wide_text(found))
+                if engine:
+                    found = search_wide(view, ctx.pack, ctx.cfg.grouper, args.question, words, sql, include_stale=args.include_stale, limit=limit)
             except FilterError as exc:
-                print(f"FAIL query {exc}", file=sys.stderr)
-                return 2
+                if not args.quick:
+                    print(f"FAIL query {exc}", file=sys.stderr)
+                    return 2
+                note = f"--global gave no answer: {exc}"  # the words have theirs all the same
+            if args.quick:
+                quick = search_words(view, ctx.pack, args.question, words, match_expr, include_stale=args.include_stale)
+                print(quick_text(view.full, quick, limit, found, note))
+            elif found:
+                print(wide_text(found))
             age, unread = ctx.age()
             if age:
                 print(f"read: {age}")
