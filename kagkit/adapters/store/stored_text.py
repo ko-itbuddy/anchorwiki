@@ -18,6 +18,9 @@ def unquoted(path: Path) -> Iterator[None]:
     except sqlite3.OperationalError as exc:
         if not str(exc).startswith(_SAID):
             raise
+        # It stays as the context of the new one, and its frames hold a question that was not read to its end, which keeps the file
+        # open after `close`: Windows then neither renames nor removes it.
+        exc.__traceback__ = None
         raise sqlite3.OperationalError(f"a stored text is not UTF-8{_holder(path)}") from None
 
 
