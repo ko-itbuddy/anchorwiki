@@ -11,6 +11,7 @@ from kagkit.adapters.vcs.trust import spelled
 from kagkit.domain.links import with_links
 from kagkit.domain.model import says_person
 from kagkit.domain.pack_schema import (
+    KEEP,
     CHECKLIST_OF_A_PERSON,
     ChunkerRule,
     EvidenceKindSpec,
@@ -103,6 +104,7 @@ class TomlPackLoader:
                 fields=fields,
                 writer=str(raw.get("writer", "")),
                 role=str(raw.get("role", "")),
+                original=str(raw.get("original", KEEP)),
             )
 
         rels: dict[str, RelSpec] = {}

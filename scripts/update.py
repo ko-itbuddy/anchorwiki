@@ -4,10 +4,11 @@
 
 Runs what this KB needs, in this order, and says what each step did and how long it took:
   fetch     the latest commit of every source; every later step reads exactly this commit
-  evidence  follows cited text that moved; a confirmed row whose text changed is unconfirmed again
+  evidence  renames and deletes the rows of documents that a commit renamed or deleted;
+            follows cited text that moved; a confirmed row whose text changed is unconfirmed again
   ingest    the text pieces of the sources that changed
   map       routes, calls and tables, when the KB has a map or web, Java or PHP code (as map.py)
-  extract   the code, rule and design rows of the sources that changed
+  extract   the code, rule and design rows, and one row for each document with what it names, of the sources that changed
   group     the groups of the algorithm that kb.toml names, when the rows changed; none by default
   build     the search database, when the stored rows changed
   check     the same result as check.py
@@ -17,6 +18,7 @@ One source, file, text piece or grouping that fails does not hold up the others:
 last lines name it with the command that shows more, and it is read again next time. A KB that is not
 sound (its dumps cannot be read or written, or the database cannot be built) stops the run at once.
 
+More than half of the documents of a source at once are not deleted before you say so with --let-documents-go.
 It never confirms, reviews or deletes what a person wrote, asks no model, and does not download
 pages, tickets or designs from other services (scripts/connect.py does). What only a person or a
 model can do is counted at the end.
@@ -34,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -54,14 +57,18 @@ stop_if_too_old("update")  # before an import that such a Python cannot do
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
-from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
+from kagkit.adapters.vcs.trust import in_powershell, may_read, quoted  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_items  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
+from kagkit.application.changed_evidence_uc import changed_rows  # noqa: E402
+from kagkit.application.documents_uc import Followed, document_report, file_hashes, folders_moved, follow_documents  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
+from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.application.group_uc import is_current, run_grouping  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
@@ -69,6 +76,7 @@ from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.keywords_uc import waiting_line  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
+from kagkit.application.source_address_uc import place_to_keep  # noqa: E402
 from kagkit.application.update_uc import (  # noqa: E402
     corrected_by_hand,
     load_states,
@@ -80,6 +88,7 @@ from kagkit.application.update_uc import (  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
+from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -104,6 +113,7 @@ from scripts.map import draw_into_kb, make_readers  # noqa: E402
 from scripts.push_check import already_public, keep_push_check  # noqa: E402
 
 _AGAIN = "KAG_UPDATE_HAS_EXTRAS"  # set for the second start, so that there is never a third
+_SHOWN = 10  # rows that need a look, by name
 _PARSERS = ("tree_sitter", "sqlglot")
 
 
@@ -145,6 +155,7 @@ class Failure:
 _SHOWS_MORE = {
     "fetch": "scripts/fetch.py --kb {kb}",
     "evidence": "scripts/refresh.py --kb {kb}",
+    "documents": "scripts/update.py --kb {kb} --let-documents-go {name}",
     "ingest": "scripts/ingest.py --kb {kb}{source}",
     "map": "--extra map --extra ddl scripts/map.py --kb {kb}{source}",
     "extract": "scripts/extract.py --kb {kb}{source}",
@@ -155,7 +166,7 @@ _SHOWS_MORE = {
 class Update:
     """The steps on one loaded KB. Each reads the stored rows anew: it sees what the one before wrote."""
 
-    def __init__(self, ctx: KBContext, full: bool, no_map: bool, unreached: dict[str, str]) -> None:
+    def __init__(self, ctx: KBContext, full: bool, no_map: bool, unreached: dict[str, str], let_go: Collection[str] = ()) -> None:
         self.codec = ctx.codec
         self.ctx, self.full, self.no_map = replace(ctx, codec=SoundCodec(ctx.codec)), full, no_map
         self.kb_dir, self.dump_dir = str(ctx.kb_dir), str(ctx.dump_dir)
@@ -163,7 +174,8 @@ class Update:
         self.program, self.readings = program_version(), make_readings(ctx.cfg, ctx.kb_dir)
         self.known = {} if full else load_states(self.readings)
         self.stale = self.unchecked = 0
-        self.unreached = unreached
+        self.unreached, self.let_go = unreached, let_go
+        self.followed, self.hashes = Followed(), file_hashes(ctx.codec.read(self.dump_dir))
         self.failures: list[Failure] = []
         self.emptied = False  # a source gives no text any more; it keeps nothing, so it is none of the failures
         self.out: dict[str, str] = {}  # sources that no later step opens, with the reason
@@ -234,7 +246,9 @@ class Update:
         return f"{len(res.fetched)} sources, to read again: {', '.join(self._changed('fetch')) or 'none'}"
 
     def evidence(self) -> str:
-        ctx, changed = self.ctx, self._changed("evidence")
+        ctx = self.ctx
+        self._follow()  # a commit can settle what became of a file that is gone, although no file changed since
+        changed = self._changed("evidence")
         if not changed:
             return "nothing changed"
 
@@ -260,6 +274,25 @@ class Update:
             print(one_line(f"  what they said and say now{in_powershell(self.kb_dir)}: uv run scripts/review.py changed --kb {quoted(self.kb_dir)}"))
         return f"moved={sum(r.moved for r in done)} no_longer_confirmed={sum(len(r.downgraded) for r in done)}"
 
+    def _follow(self) -> None:
+        """Documents that git renamed or deleted, before their evidence is compared."""
+        ctx = self.ctx
+        self.followed = done = follow_documents(
+            ctx.fs, ctx.codec, ctx.clock, ctx.pack, self.vcs["doc"], self.vcs["code"], kb_dir=self.kb_dir, dump_dir=self.dump_dir,
+            leave=self.out, let_go=self.let_go)
+        for old, new in sorted(done.renamed.items()):
+            print(one_line(f"  renamed: {old} -> {new}"))
+        for key in done.deleted:
+            print(one_line(f"  deleted, its document is gone (scripts/restore.py brings it back): {key}"))
+        for key in done.kept:
+            print(one_line(f"  its document is gone, and it stays for a relation written by hand: {key}"))
+        for source, path in done.missing:
+            print(one_line(f"  WARN source {source!r}: {path} is not there, and no commit says that it was deleted; its row stays"))
+        for error in done.errors:
+            self.fail("evidence", "", error)
+        for source, (gone, had) in done.stopped.items():
+            self.fail("documents", source, f"{gone} of its {had} documents are gone at once; nothing was deleted. If that is right, let them go", out=True)
+
     def ingest(self) -> str:
         ctx, changed = self.ctx, self._changed("ingest")
         if not changed:
@@ -268,7 +301,7 @@ class Update:
         def run(names: list[str]) -> Any:
             res = ingest_sources(
                 ctx.fs, ctx.codec, ctx.pack, self.vcs, self.adapters, kb_dir=self.kb_dir, dump_dir=self.dump_dir,
-                source_filter=names, go_on=True,
+                source_filter=names, go_on=True, settled=self.known,
             )
             if not res.ok:
                 raise ValueError("; ".join(res.errors))
@@ -427,9 +460,24 @@ class Update:
         changed = {e["row_key"] for e, _ in stale_items(ctx.fs, rows, ctx.pack, self.adapters, proofs, kb_dir=str(ctx.kb_dir))}
         return f"; {len(kept)} item(s) corrected by hand and kept, {len(changed)} of them with a changed original" if kept else ""
 
+    def _to_look_at(self, rows: Rows) -> Iterator[str]:
+        """What people or models wrote and whose original changed or is gone: it is kept, and no certain answer uses it."""
+        found = changed_rows(self.ctx.fs, rows, self.ctx.pack, self.adapters, kb_dir=self.kb_dir, limit=_SHOWN)
+        if not found.rows:
+            return
+        yield f"need a look, their original changed or is gone: {len(found.rows) + found.more}"
+        for row in found.rows:
+            yield one_line(f"  {row.row_key}: {row.pieces[0].why}")
+        if found.more:
+            yield f"  and {found.more} more"
+        yield f"  all of them{in_powershell(self.kb_dir)}: uv run scripts/review.py changed --kb {quoted(self.kb_dir)}"
+
     def left(self) -> Iterator[str]:
         ctx = self.ctx
         rows = ctx.codec.read(self.dump_dir)
+        if said := document_report(self.hashes, file_hashes(rows), self.followed):
+            yield said
+            yield from self._to_look_at(rows)
         statuses = source_status(rows, ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir, self.out)
         gaps, _ = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, self.kb_dir), statuses)
         left = what_is_left(rows, statuses, len(gaps), self.stale)
@@ -443,7 +491,7 @@ class Update:
             yield f"NOT UP TO DATE, {len(self.failures)} failed; the rest is stored, and these keep the rows they had:"
         for failure in self.failures:
             source = "" if not failure.source or ", " in failure.source else f" --source {quoted(failure.source)}"
-            shows = _SHOWS_MORE[failure.step].format(kb=quoted(self.kb_dir), source=source)
+            shows = _SHOWS_MORE[failure.step].format(kb=quoted(self.kb_dir), source=source, name=quoted(failure.source))
             yield f"  {failure.source or 'the KB'} ({failure.step}): {failure.why} | more{in_powershell(self.kb_dir, failure.source or 'kb')}: uv run {shows}"
         if said := already_public(ctx.kb_dir):
             yield said
@@ -502,6 +550,31 @@ def _with_parsers(argv: list[str]) -> int:
     return subprocess.run([*command, *argv], env={**env, _AGAIN: "1"}, check=False).returncode
 
 
+def _follow_folders(kb: str) -> None:
+    """Writes the new place of a source whose folder was moved inside its repository; what is not clear is only named."""
+    ctx = load_kb_context(kb, sources="skip")
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    for gone in folders_moved(ctx.fs, rows, ctx.pack, make_vcs_by_kind()["code"], lambda place: may_read(ctx.kb_dir, Path(place)), kb_dir=str(ctx.kb_dir)):
+        row, name = gone.source, gone.source["name"]
+        settings = json.loads(row["settings_json"] or "{}")
+        if gone.new:
+            absolute = os.path.isabs(row["location"])
+            place = gone.new if absolute else os.path.relpath(gone.new, ctx.kb_dir)
+            if before := repository_in(row):
+                kept, _ = place_to_keep(ctx.cfg.identity, *repository_of(Path(gone.new)), before, None)
+                settings = {k: v for k, v in settings.items() if k != REPOSITORY} | ({REPOSITORY: kept} if kept else {})
+            done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, "source", {
+                **row, "location": place.replace("\\", "/"), "settings_json": json.dumps(settings, ensure_ascii=False, sort_keys=True)})
+            if done.ok:
+                print(one_line(f"source {name!r}: its folder was moved, {row['location']} -> {place}; its rows stay"))
+                continue
+            print(one_line(f"WARN source {name!r}: its folder was moved to {place}, and that was not written: {done.error}"))
+        own = {k: v for k, v in settings.items() if k != REPOSITORY}
+        more = f" --settings {quoted(json.dumps(own, ensure_ascii=False))}" if own else ""
+        print(one_line(f"source {name!r}: its folder is gone, and nothing was changed. Its files went to {', '.join(gone.places[:3])}. Name the one that is right:"))
+        print(f"  uv run scripts/add_source.py {quoted(name)} {quoted(gone.places[0])} --kind {quoted(row['kind'])}{more} --kb {quoted(kb)}")
+
+
 @closes_snapshots("update")
 @telling_slow_files("update")
 def main(argv: list[str] | None = None) -> int:
@@ -509,9 +582,11 @@ def main(argv: list[str] | None = None) -> int:
     add_kb_option(parser)
     parser.add_argument("--full", action="store_true", help="read unchanged sources again too")
     parser.add_argument("--no-map", action="store_true", help="leave the map as it is")
+    parser.add_argument("--let-documents-go", action="append", default=[], metavar="SOURCE", help="delete the rows of its documents that are gone, however many")
     args = parser.parse_args(argv)
     started = time.monotonic()
     try:
+        _follow_folders(args.kb)
         unreached: dict[str, str] = {}
         ctx = load_kb_context(args.kb, unreached=unreached)
     except SourceUnreachableError:
@@ -522,7 +597,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[load] ok, {time.monotonic() - started:.1f} s: sources read at their latest commit", flush=True)
     keep_push_check(ctx.kb_dir)
     try:
-        return run_steps(Update(ctx, args.full, args.no_map, unreached))
+        return run_steps(Update(ctx, args.full, args.no_map, unreached, args.let_documents_go))
     except NeedsParsers:
         close_snapshots()
         return _with_parsers(list(sys.argv[1:] if argv is None else argv))

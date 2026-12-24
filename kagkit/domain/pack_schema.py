@@ -25,6 +25,9 @@ VALID_MIGRATION_OPS: frozenset[str] = frozenset(
 )
 # "tool": only tools write it, or a hand that fills an open gap. "tool-only": never by hand.
 VALID_WRITERS: frozenset[str] = frozenset({"", "tool", "tool-only"})
+# What becomes of a row of this type when the document it was read from is gone: it stays and is reported, or goes with it.
+KEEP, FOLLOW = "keep", "follow"
+VALID_ORIGINALS: frozenset[str] = frozenset({KEEP, FOLLOW})
 # Who may close a gap with this reason: `tool` means indexing or an analyzer has to change.
 VALID_GAP_CLOSERS: frozenset[str] = frozenset({"model", "person", "tool"})
 MIGRATION_NAME_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)$")
@@ -64,6 +67,7 @@ class NodeTypeSpec:
     writer: str = ""
     role: str = ""  # DECISION: rows with a state, see domain/decision.py
     part: str = ""  # `role`, or what the catalogue of relations says of a type with this name
+    original: str = KEEP  # KEEP or FOLLOW
 
 
 @dataclass(frozen=True)
@@ -298,6 +302,8 @@ def lint_pack(pack: Pack) -> list[str]:
             errors.append(f"node type {tkey!r} missing label_ko")
         if tspec.writer not in VALID_WRITERS:
             errors.append(f"node type {tkey!r} has invalid writer {tspec.writer!r}")
+        if tspec.original not in VALID_ORIGINALS:
+            errors.append(f"node type {tkey!r} has invalid original {tspec.original!r}: {KEEP!r} or {FOLLOW!r}")
         for fname, fspec in sorted(tspec.fields.items()):
             if fspec.field_type not in VALID_FIELD_TYPES:
                 errors.append(

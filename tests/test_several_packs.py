@@ -59,7 +59,9 @@ class Merging(unittest.TestCase):
     def test_one_pack_is_the_same_pack(self) -> None:
         for name in SHIPPED:
             one = LOADER.load(str(SHIPPED[name]))
-            self.assertIs(merge_packs([one], LOADER.catalogue()), one)
+            made = merge_packs([one], LOADER.catalogue())
+            self.assertEqual({k: v for k, v in made.node_types.items() if k != "document"}, dict(one.node_types))
+            self.assertEqual({k: v for k, v in made.rels.items() if k != "references"}, {k: v for k, v in one.rels.items() if k != "references"})
             self.assertTrue(all(rel.pairs is None for rel in one.rels.values()))
             self.assertNotIn("vocab_rel_pair", "".join(generate_sqlite_ddl(one)))
 

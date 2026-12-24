@@ -9,6 +9,7 @@ from typing import Any
 from dataclasses import dataclass
 
 from kagkit.application.code_rows import CodeRows, extract_code_rows
+from kagkit.application.documents_uc import draw_documents
 from kagkit.application.index_uc import INDEX, calls_are_mapped, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
@@ -95,6 +96,10 @@ def _concept_names(rows: Rows) -> dict[str, set[str]]:
         for name in (str(concept["key"]), str(concept["phrase"]).lower()):
             names.setdefault(name, set()).add(str(concept["key"]))
     return names
+
+
+def _adapter_of(pack: Pack, raw: dict[str, Any]) -> str:
+    return spec.adapter if (spec := pack.evidence_kinds.get(str(raw["kind"]))) else str(raw["kind"])
 
 
 @locks_dumps
@@ -429,7 +434,19 @@ def extract_sources(
         nodes_added += code.nodes
         edges_added += code.edges
 
+    texts = vcs_by_kind.get("doc") or vcs_by_kind.get("none")
+    of_documents = {str(raw["name"]) for raw in sources if _adapter_of(pack, raw) == "doc"}
+
+    def with_documents_drawn(before: Rows) -> tuple[Rows, int, int]:
+        return draw_documents(fs, pack, texts, before, kb_dir=kb_dir) if texts is not None else (before, 0, 0)
+
     if matches == 0 or nodes_added == 0:
+        # What a document names may be new although nothing was read here, as when the map drew the code of this source.
+        drawn, documents, named = with_documents_drawn(rows)
+        refused = codec.write(dump_dir, drawn) if documents and drawn.to_dict() != rows.to_dict() else ()
+        if of_documents and documents:
+            return ExtractOutcome(
+                ok=True, exit_code=0, nodes_written=documents, edges_written=named, errors=[], refused=refused, unread=tuple(unread))
         kinds = {spec.adapter if (spec := pack.evidence_kinds.get(str(raw["kind"]))) else str(raw["kind"]) for raw in sources}
         gives_rows = bool(kinds & {"code", "law", "design"})
         return ExtractOutcome(
@@ -439,6 +456,7 @@ def extract_sources(
             edges_written=0,
             errors=["empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts"] if gives_rows and not unread else [],
             unread=tuple(unread),
+            refused=refused,
             nothing_matched=True,
         )
 
@@ -456,6 +474,9 @@ def extract_sources(
     shown = link_parts(working, pack, shown_parts)
     edges_added += shown.linked
     working = keep_stored_anchors(rows, working, {s.name: s for s in all_code_sources}, vcs)
+    working, documents, named = with_documents_drawn(working)
+    nodes_added += documents
+    edges_added += named
     refused = codec.write(dump_dir, working)
     return ExtractOutcome(
         ok=True,

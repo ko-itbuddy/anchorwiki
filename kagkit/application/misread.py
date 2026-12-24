@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping
 
-from kagkit.domain.grouping import drop_memberships, is_calculated
+from kagkit.domain.grouping import drop_memberships, holds_nothing
 from kagkit.domain.model import Rows, Source
 from kagkit.domain.node_id import NODE_REFERENCES
 from kagkit.domain.pack_schema import Pack
@@ -52,7 +52,7 @@ def drop_misread(rows: Rows, vcs: VersionControl, sources: Iterable[Source], mad
     for table, columns in NODE_REFERENCES.items():
         for row in rows.table(table):
             key = row_key_for_row(table, row)
-            if key in drop or is_calculated(pack, table, row):
+            if key in drop or key not in reviewed and holds_nothing(pack, table, row):
                 continue
             ends = {str(row[c]) for c in columns}
             # A link that extraction itself made between a chunk and the wrong node goes with the node.

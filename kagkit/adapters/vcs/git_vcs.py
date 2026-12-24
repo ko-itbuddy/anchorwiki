@@ -5,8 +5,9 @@ from __future__ import annotations
 import io
 import re
 import subprocess
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from os.path import isdir, isfile  # those of Path stop with an error below a closed folder
+from dataclasses import replace
 from pathlib import Path
 from typing import IO
 
@@ -20,6 +21,7 @@ from kagkit.domain.shell_words import quoted
 from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
 
 
+_MOST_MOVES, _PATHS_AT_ONCE = 20, 200  # how often one file may have been renamed; paths in one question to git
 _BLAMED = re.compile(rb"([0-9a-f]{40,64}) \d+ (\d+)(?: \d+)?")
 
 
@@ -81,6 +83,20 @@ def _raw_changes(out: IO[bytes]) -> Iterator[tuple[str, str, bytes]]:
                 commit, item = item[1:].partition(b"\n")[0].decode("ascii"), item.partition(b"\n")[2].lstrip(b"\n")
             if item.startswith(b":"):
                 blob = item.split()[3].decode("ascii")
+
+
+def _named_changes(out: str) -> Iterator[tuple[str, str, tuple[str, str], str, str]]:
+    """(commit, state, content ids before and after, path, new path) in the output of `git log --raw -z --format=%x01%H`."""
+    commit, items = "", iter(out.split("\0"))
+    for item in items:
+        item = item.lstrip("\n")
+        if item.startswith("\1"):
+            commit, _, item = item[1:].partition("\n")
+            item = item.lstrip("\n")
+        if item.startswith(":"):
+            _, _, old, new, state = item.split()
+            name = next(items, "")
+            yield commit, state, (old, new), name, next(items, "") if state[0] in "RC" else ""
 
 
 def _asked_of(sha: str, full: str) -> tuple[list[str], list[str], list[str]]:
@@ -411,6 +427,78 @@ class GitVersionControl:
                     yield from_printed(at), self.show(src, commit, rel_path)
                 except FileNotFoundError:
                     yield from_printed(at), None
+
+    def went(self, src: Source, paths: Collection[str]) -> dict[str, str | None]:
+        """Path -> its new path in the source, or None when a commit deleted it or took it out of the source.
+
+        A path that no commit took away is not named, and neither is any in a folder outside git.
+        """
+        try:
+            repo_root, prefix = self._repo_and_prefix(src)
+            at = self._ref(repo_root, src, "HEAD")
+            if self._run(repo_root, ["rev-parse", f"{at}^{{commit}}"]).returncode != 0:
+                return {}
+        except RuntimeError:
+            return {}
+        below = f"{prefix}/" if prefix else ""
+        found: dict[str, str | None] = {}
+        there = self._tree_files(repo_root, at, prefix or ".")
+        now = {name: name for path in paths if (name := below + path) not in there}  # path -> the name it has so far on the way
+        for _ in range(_MOST_MOVES):
+            if not now:
+                break
+            steps = self._taken_away(repo_root, at, sorted(set(now.values())))
+            now = {path: steps[name] for path, name in now.items() if name in steps}
+            for path, new in list(now.items()):
+                if new is None or not new.startswith(below) or new in there:
+                    found[path] = new if new in there and new.startswith(below) else None
+                    del now[path]
+        return {path.removeprefix(below): new and new.removeprefix(below) for path, new in found.items()}
+
+    def folders_went(self, src: Source, paths: Collection[str]) -> dict[str, int]:
+        """Folder -> how many of these files of the source commits moved there, for a source whose own folder is gone."""
+        gone = Path(src.location)
+        if gone.exists():
+            return {}
+        near = next(d for d in gone.parents if d.exists())
+        try:
+            repo_root, _ = self._repo_and_prefix(replace(src, location=str(near)))
+            old = (near.resolve() / gone.relative_to(near)).relative_to(repo_root).as_posix()
+        except (RuntimeError, ValueError):
+            return {}
+        found: dict[str, int] = {}
+        for name, new in self.went(replace(src, location=str(repo_root)), [f"{old}/{path}" for path in paths]).items():
+            tail = name[len(old):]
+            if new and f"/{new}".endswith(tail):
+                folder = str(repo_root / f"/{new}"[: -len(tail)].lstrip("/"))
+                found[folder] = found.get(folder, 0) + 1
+        return found
+
+    def _taken_away(self, repo_root: Path, at: str, names: list[str]) -> dict[str, str | None]:
+        """Name -> the one that the last commit without it gave the file, None: that commit deleted it."""
+        last: dict[str, str] = {}
+        for start in range(0, len(names), _PATHS_AT_ONCE):
+            part = names[start : start + _PATHS_AT_ONCE]
+            out = self._read(repo_root, ["log", "--no-renames", "--raw", "-z", "--no-abbrev", "--format=%x01%H", at, "--", *part])
+            for commit, state, _, name, _ in _named_changes(out):
+                if state == "D":
+                    last.setdefault(name, commit)
+        found: dict[str, str | None] = {}
+        for commit in sorted(set(last.values())):
+            changes = list(_named_changes(self._read(repo_root, ["log", "-1", "--raw", "-z", "--no-abbrev", "--format=%x01%H", commit])))
+            added: dict[str, list[str]] = {}
+            for _, state, (_, new), name, _ in changes:
+                if state == "A":
+                    added.setdefault(new, []).append(name)
+            for _, state, (old, _), name, new_name in changes:
+                if last.get(name) != commit:
+                    continue
+                if state.startswith("R"):
+                    found[name] = new_name
+                elif state == "D":  # whoever switched off that git looks for renames still has the same content
+                    same = added.get(old, [])
+                    found[name] = same[0] if len(same) == 1 else None
+        return found
 
     def exists(self, src: Source, sha: str, rel_path: str) -> bool:
         repo_root, _ = self._repo_and_prefix(src)

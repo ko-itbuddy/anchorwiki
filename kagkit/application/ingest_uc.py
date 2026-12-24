@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from functools import cache
 
@@ -24,6 +24,7 @@ from kagkit.domain.chunking import (
     says_something,
     glob_matches,
 )
+from kagkit.domain.documents import DOCUMENT, FILE_HASH
 from kagkit.domain.model import Rows, Anchor, Locator, canonical_json
 from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
 from kagkit.domain.now_reading import one_by_one
@@ -150,6 +151,7 @@ def chunk_rows(
     source_filter: str | Collection[str] | None = None,
     only_if_changed: bool = False,
     go_on: bool = False,
+    settled: Collection[str] = (),
 ) -> tuple[Rows, IngestOutcome]:
     """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved.
 
@@ -161,6 +163,9 @@ def chunk_rows(
 
     A document with personal data that is new to its pieces and not allowed in kb.toml is named in `personal`, is not
     stored and keeps the chunks it had. Code is not looked at.
+
+    `settled`: sources that this program read before with this pack. A document of theirs whose file has the hash that its
+    row keeps, and is cut as it is stored, keeps its chunks without being looked through.
     """
     sources = own_sources(rows.table("source"))
     if source_filter:
@@ -186,6 +191,24 @@ def chunk_rows(
         for c in rows.table("chunk"):
             found.setdefault((str(c["source"]), document_of(json.loads(str(c["locator_json"])))), []).append(c)
         return found
+
+    @cache
+    def read_hashes() -> dict[tuple[str, str], str]:
+        """(source, document) -> the hash of the file that the row of the document was drawn from."""
+        found = {}
+        for item in rows.table("evidence") if settled else ():
+            if str(item["row_key"]).startswith(f"node:{DOCUMENT}.") and (digest := json.loads(str(item["anchor_json"])).get(FILE_HASH)):
+                found[(str(item["source"]), document_of(json.loads(str(item["locator_json"]))))] = str(digest)
+        return found
+
+    def as_stored(source: str, document: str, text: str, digest: Callable[[], str]) -> list[dict[str, object]]:
+        """The stored pieces of a document that is the same as when they were cut; [] = it has to be read."""
+        if source not in settled or (known := read_hashes().get((source, document))) is None or known != digest():
+            return []
+        pieces = stored_pieces().get((source, document), [])
+        cut = sorted(c.chunk_id for c in chunk_markdown_sections(source, document, text) if says_something(c.text))
+        whole = cut == sorted(str(c["chunk_id"]) for c in pieces) and not any("revision" in json.loads(str(c["anchor_json"])) for c in pieces)
+        return [dict(c) for c in pieces] if whole else []
 
     def keeps_back(source: str, document: str, text: str) -> bool:
         finds = _new_personal_data(settings, source, document, text, stored_pieces().get((source, document), []))
@@ -281,6 +304,10 @@ def chunk_rows(
                 continue
             if is_lfs_pointer(text) and _had_text(rows, src.name, NAMES_FILE.get(adapter_name, ""), rel):
                 not_here[rel] = LFS_POINTER
+                continue
+            if adapter_name == "doc" and matched_rule.strategy == "markdown_sections" and (
+                    same := as_stored(src.name, rel, text, lambda: vcs.blob_sha(src, sha, rel))):
+                new_chunks += same
                 continue
             # As the pieces name it: those of web sections name the place of the source and no file.
             document = src.location if matched_rule.strategy == "web_sections" else rel
@@ -463,6 +490,7 @@ def ingest_sources(
     source_filter: str | Collection[str] | None = None,
     only_if_changed: bool = False,
     go_on: bool = False,
+    settled: Collection[str] = (),
 ) -> IngestOutcome:
     stored = codec.read(dump_dir)
     rows, outcome = chunk_rows(
@@ -475,6 +503,7 @@ def ingest_sources(
         source_filter=source_filter,
         only_if_changed=only_if_changed,
         go_on=go_on,
+        settled=settled,
     )
     if outcome.ok and (outcome.chunks_written or outcome.refused or go_on or (outcome.personal and not only_if_changed)):
         sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(stored.table("source"))}

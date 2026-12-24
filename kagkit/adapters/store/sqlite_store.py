@@ -216,8 +216,8 @@ class SqliteStore:
                 for fn, fs in sorted(tspec.fields.items())
             }
             conn.execute(
-                "INSERT INTO vocab_node_type (key, label_ko, fields_json) VALUES (?, ?, ?)",
-                (tkey, tspec.label_ko, json.dumps(fields_map, ensure_ascii=False, sort_keys=True)),
+                "INSERT INTO vocab_node_type (key, label_ko, fields_json, original) VALUES (?, ?, ?, ?)",
+                (tkey, tspec.label_ko, json.dumps(fields_map, ensure_ascii=False, sort_keys=True), tspec.original),
             )
         for rkey, rspec in sorted(pack.rels.items()):
             conn.execute(

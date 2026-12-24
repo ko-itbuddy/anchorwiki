@@ -20,7 +20,7 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.db_schema import Column, Place, Reference, Table, database_id, schema_id, table_id
 from kagkit.domain.earlier_answers import Place as AnsweredPlace
 from kagkit.domain.earlier_answers import still_answered
-from kagkit.domain.grouping import is_calculated
+from kagkit.domain.grouping import holds_nothing
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
 from kagkit.domain.pack_schema import Pack
@@ -461,7 +461,7 @@ class _Merge:
         kept = old & self.reviewed
         used = {
             str(row[c]) for table, columns in NODE_REFERENCES.items() for row in self.rows.table(table)
-            if row_key_for_row(table, row) not in old - kept and not is_calculated(self.pack, table, row) for c in columns
+            if (key := row_key_for_row(table, row)) not in old - kept and (key in self.reviewed or not holds_nothing(self.pack, table, row)) for c in columns
         }
         kept |= {k for k in old if self.stored[k][0] == "node" and self.stored[k][1]["id"] in used}
         for key in sorted(kept):
