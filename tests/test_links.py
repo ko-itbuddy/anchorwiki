@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import atexit
 import json
 import re
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -24,6 +27,7 @@ from tests.test_peers import NamingCase, a_node, run
 
 ROOT = Path(__file__).resolve().parents[1]
 API, POLICY = "rule.refund_api", "rule.refund_policy"
+MADE: list[tuple[Path, Path]] = []  # the two KBs of LinkCase as they were built: the folder they were built in, and a copy
 
 
 def item(item_id: str = API, url: str = "", **more) -> PeerItem:
@@ -114,9 +118,30 @@ class LinkCase(NamingCase):
     """`plan` is asked and holds the link; `shop` is the KB of the developers."""
 
     def setUp(self) -> None:
+        """Every test has its own two KBs; they are built once in a process and copied for the other tests."""
         super().setUp()
-        self.plan = self.new_kb("plan", "--name", "plan", "--visibility", "private")
-        self.shop = self.new_kb("shop", "--name", "shop", "--visibility", "private")
+        self.plan, self.shop = self.tmp / "plan", self.tmp / "shop"
+        if MADE:
+            built_in, copy = MADE[0]
+            shutil.copytree(copy, self.tmp, dirs_exist_ok=True)
+            self.move_list(built_in)
+            return
+        self.build_both()
+        keep = tempfile.TemporaryDirectory()
+        atexit.register(keep.cleanup)
+        MADE.append((self.tmp, Path(shutil.copytree(self.tmp, Path(keep.name) / "made"))))
+
+    def move_list(self, built_in: Path) -> None:
+        """The list of KBs is the only file that holds the folder."""
+        known = self.tmp / "settings" / "knowledge-bases.toml"
+        text = known.read_text(encoding="utf-8")
+        before, now = (json.dumps(str(folder), ensure_ascii=False)[1:-1] for folder in (built_in, self.tmp))
+        self.assertEqual(text.count(before), 1, text)
+        known.write_text(text.replace(before, now), encoding="utf-8")
+
+    def build_both(self) -> None:
+        self.new_kb("plan", "--name", "plan", "--visibility", "private")
+        self.new_kb("shop", "--name", "shop", "--visibility", "private")
         self.put(self.plan, POLICY, "환불 정책", "결제 후 7일 안에는 전액 환불한다")
         self.put(self.shop, API, "환불 API", "POST /refunds 가 환불을 처리한다")
         self.ok(migrate, "--times", "--apply", "--kb", str(self.plan))
