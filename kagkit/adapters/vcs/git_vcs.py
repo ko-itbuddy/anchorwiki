@@ -149,7 +149,8 @@ class GitVersionControl:
             repo_root = known.top.resolve()
         else:
             if cp.returncode != 0:
-                raise RuntimeError(f"not a git repository: {src.location} ({cp.stderr.strip()})")
+                why = cp.stderr.strip() if within_reach(loc) else "it is not on this computer"
+                raise RuntimeError(f"not a git repository: {src.location} ({why})")
             repo_root = Path(cp.stdout.strip()).resolve()
         try:
             rel = loc.relative_to(repo_root).as_posix()

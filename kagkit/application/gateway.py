@@ -120,6 +120,16 @@ def apply_gateway_changes(
     return working, ApplyResult(ok=True, applied=applied)
 
 
+def keep_out_of_git(fs: WorkspaceFS, kb_dir: str) -> bool:
+    """What one machine keeps for itself must not reach others, who would take it for their own: its state, and the
+    search database, which `build.py` makes again from the dumps. True when `.gitignore` had to be changed."""
+    ignore = fs.join_path(kb_dir, ".gitignore")
+    ignored = fs.read_text(ignore).splitlines() if fs.exists(ignore) else []
+    if missing := [line for line in (".state/", "kb.db", "kb.db-*") if line not in ignored]:
+        fs.write_text(ignore, "\n".join([*ignored, *missing]) + "\n")
+    return bool(missing)
+
+
 def init_kb(
     fs: WorkspaceFS,
     pack_loader: PackLoader,
@@ -151,12 +161,7 @@ def init_kb(
 
     cfg = KBConfig(pack=pack_rel, store=store_name, codec=codec_name, cache=cache_name, identity=identity)
     fs.write_kb_config(kb_dir, cfg)
-    # What one machine keeps for itself must not reach others, who would take it for their own:
-    # its state, and the search database, which `build.py` makes again from the dumps.
-    ignore = fs.join_path(kb_dir, ".gitignore")
-    ignored = fs.read_text(ignore).splitlines() if fs.exists(ignore) else []
-    if missing := [line for line in (".state/", "kb.db", "kb.db-*") if line not in ignored]:
-        fs.write_text(ignore, "\n".join([*ignored, *missing]) + "\n")
+    keep_out_of_git(fs, kb_dir)
 
     if "row_time" in DUMP_FORMATS.get(codec_name, ()):
         attributes = fs.join_path(dump_dir, ".gitattributes")
