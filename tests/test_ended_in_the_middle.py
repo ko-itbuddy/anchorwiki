@@ -164,6 +164,16 @@ class EndedInTheMiddle:
             pass
         self.assertEqual(self.behind(), 0)
 
+    def test_a_file_that_somebody_changed_after_the_stop_is_refused(self) -> None:
+        self.end("the first file moves")
+        path = Path(self.dir) / "node.sql"
+        path.write_bytes(path.read_bytes().replace(b"'run'", b"'mine'", 1))
+        before = self.files()
+        for ask in (self.adapter(self.cache).look, self.adapter(self.cache).change):
+            with self.assertRaisesRegex(ValueError, "node.sql changed after a write was stopped"), ask(self.dir):
+                pass
+        self.assertEqual(self.files(), before)
+
     def test_stopped_while_staging(self) -> None:
         self.equal_after_a_question("a file is staged")
 

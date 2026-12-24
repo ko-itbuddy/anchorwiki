@@ -31,4 +31,6 @@ class LivingCodec:
 
     def way(self, dump_dir: str) -> FileImport:
         codec = self._of(dump_dir)
-        return codec.way(codec._first.database(), dump_dir)
+        database = codec._first.database()
+        assert database is not None
+        return codec.way(database, dump_dir)

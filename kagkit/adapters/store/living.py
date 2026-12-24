@@ -143,6 +143,7 @@ class LivingDatabase:
         """One state of the rows for the whole block: that of the files when it began, or a later one. `reading` holds the files as one
         write left them; `bring_up` is asked only where they may hold another state."""
         def seen() -> tuple[ExitStack[bool | None], sqlite3.Connection]:
+            current = False
             with reading():
                 if current := self.agrees_with(files):
                     self.clean()

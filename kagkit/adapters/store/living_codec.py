@@ -7,7 +7,7 @@ one that cannot be held, or files that it refuses. Then the codec over the files
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -20,13 +20,10 @@ from kagkit.adapters.store.living import BeingChanged, LivingDatabase, NotLiving
 from kagkit.adapters.store.look import LivingUnit, look
 from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.record_date import RecordDate, record_dates
-from kagkit.domain.redaction import Refusal
-from kagkit.domain.removal import Deletions
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import SINCE
-from kagkit.domain.stale_note import Seen
 from kagkit.ports.protocols import Clock
-from kagkit.ports.rows import Change, Look, Why
+from kagkit.ports.rows import Change, Look
 
 if TYPE_CHECKING:  # a question whose database is up to date imports no more than it needs
     from kagkit.adapters.store.import_files import FileImport
@@ -56,6 +53,9 @@ class LivingCodec:
 
         return FileImport(database, Path(dump_dir), lambda: self._files.reading(dump_dir))
 
+    def _up_to_date(self, database: LivingDatabase, dump_dir: str) -> AbstractContextManager[sqlite3.Connection]:
+        return database.up_to_date(Path(dump_dir), lambda: self._files.reading(dump_dir), lambda: self.way(database, dump_dir).bring_up())
+
     @contextmanager
     def _living(self, dump_dir: str, tables: tuple[str, ...] = ()) -> Iterator[LivingUnit | None]:
         """None where the files have to answer."""
@@ -63,10 +63,8 @@ class LivingCodec:
             unit = None
             # In a change of its own the database is held by the change, and the files are still what it began with.
             if not units.is_changing(dump_dir) and (database := self._database(dump_dir)) is not None:
-                files = Path(dump_dir)
-                current = database.up_to_date(files, lambda: self._files.reading(dump_dir), lambda: self.way(database, dump_dir).bring_up())
                 try:
-                    unit = held.enter_context(look(current, files, self._clock, tables))
+                    unit = held.enter_context(look(self._up_to_date(database, dump_dir), Path(dump_dir), self._clock, tables))
                 except BeingChanged:
                     raise
                 except (NotLiving, sqlite3.Error, ValueError):  # what is wrong with the files, their own reader says
@@ -92,14 +90,6 @@ class LivingCodec:
     def read(self, dump_dir: str) -> Rows:
         with self.look(dump_dir) as unit:
             return unit.everything()
-
-    def write(
-        self, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = (), moved: Mapping[str, Collection[str]] | None = None,
-        restored: Mapping[str, tuple[str | None, str | None]] | None = None, deletions: Deletions | None = None, seen: Seen = Seen(), whole: bool = False,
-    ) -> tuple[Refusal, ...]:
-        with self.change(dump_dir) as unit:
-            unit.become(rows)
-            return unit.keep(Why(by_hand, moved, restored, deletions, seen, whole))
 
     def load(self, dump_dir: str, known: Callable[[str], Known | None] | None = None) -> DumpState:
         """With `known` from the database, which has the rows of its state. Without it the files themselves are asked for."""
