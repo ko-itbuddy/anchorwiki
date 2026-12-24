@@ -29,6 +29,9 @@
 - **이름이 같은 함수의 수:** 시그니처가 여럿이고 몸체가 하나인 TypeScript 메서드를 하나로 셉니다. 저장소에서 커밋을 읽을 수 없으면 확인하지 못한 파일의 수를 답에 적습니다([#54](https://github.com/ko-itbuddy/anchorwiki/issues/54)).
 - **등급 설명:** 답에 주의할 점이 하나라도 있으면 「사람이 확인한 것은 아닙니다」 같은 등급 설명이 빠졌습니다. 이제 함께 나옵니다.
 - **아주 긴 줄이 있는 Vue 파일:** 템플릿의 속성 하나가 수만 자이면 `map.py`가 몇 초에서 몇 분까지 멈춘 듯 보였습니다. 이제 바로 읽습니다.
+- **git 서버에 묻는 횟수:** 한 컴퓨터의 모든 세션을 합해 동시에 6곳까지만 묻습니다. 수는 환경 변수 `KAG_GIT_AT_ONCE`로 바꿉니다. 같은 저장소를 함께 묻는 세션들은 결과를 같이 쓰고, 서버가 거절하면 정해진 시간 동안 다시 묻지 않습니다([#19](https://github.com/ko-itbuddy/anchorwiki/issues/19)).
+- **임시 폴더에 남던 사본:** 답을 만들다가 강제로 끝나도, 다음 질문이나 `update.py`가 남은 사본을 지웁니다([#56](https://github.com/ko-itbuddy/anchorwiki/issues/56)).
+- **시험용 지식 베이스:** 내 설정을 건드리지 않고 시험하는 방법을 문서에 적었습니다([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
 
 ### 0.4.3 in English
 
@@ -57,6 +60,9 @@
 - **The number of functions of one name:** a TypeScript method with several signatures and one body counts as one. When a commit cannot be read from the repository, the answer says how many files nobody could look into ([#54](https://github.com/ko-itbuddy/anchorwiki/issues/54)).
 - **What the grades mean:** when an answer had any warning, the sentences on the grades, such as "not confirmed by a person", were left out. Now both are there.
 - **A Vue file with a very long line:** when one attribute of a template had tens of thousands of characters, `map.py` seemed to hang for seconds or minutes. Now it is read at once.
+- **Questions to git servers:** all sessions of a computer together ask at most 6 servers at a time; the environment variable `KAG_GIT_AT_ONCE` changes the number. Sessions that ask for the same repository together share the result, and a server that refuses is not asked again for a set time ([#19](https://github.com/ko-itbuddy/anchorwiki/issues/19)).
+- **Copies left in the temporary folder:** when a command is killed while it makes an answer, the next question or `update.py` removes the copy it left ([#56](https://github.com/ko-itbuddy/anchorwiki/issues/56)).
+- **Trial knowledge bases:** the reference tells how to try things without touching your own settings ([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
 
 ## 0.4.2
 
