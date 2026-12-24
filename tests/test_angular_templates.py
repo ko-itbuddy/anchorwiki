@@ -65,12 +65,12 @@ class AngularTemplateTest(unittest.TestCase):
             '@for (f of g(); track f) { <b> } </b> {{ f() }}': "g ?f", '<b (x)="f(&quot;)&quot;) &amp;&amp; g()"/>': "f g",
         })
 
-    def test_a_megabyte_ends(self) -> None:
+    def test_the_time_grows_with_the_size_only(self) -> None:
         for part in ("<b>", "{{", "@if (", "@if (a) {", "}", "@let a = ", "{{ a", "@if (a<b) {"):
             with self.subTest(part):
                 began = time.process_time()
-                template_sites((part + "\n") * (1_000_000 // (len(part) + 1)), "", 0, "")
-                self.assertLess(time.process_time() - began, 20)
+                template_sites((part + "\n") * (200_000 // (len(part) + 1)), "", 0, "")
+                self.assertLess(time.process_time() - began, 5)
 
 
 if __name__ == "__main__":

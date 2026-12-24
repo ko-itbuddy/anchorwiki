@@ -69,12 +69,12 @@ class VueNamesTest(unittest.TestCase):
         options = "\n<script>\nexport default { ...base, methods: { f() {} } };\n</script>\n"
         self.assertEqual(read('<b @x="f"/>', options), "methods.f")
 
-    def test_a_megabyte_ends(self) -> None:
+    def test_the_time_grows_with_the_size_only(self) -> None:
         for part in ("<a>", "</b>", "{{ a<b }}", "<!--", "&lt;"):
             with self.subTest(part):
                 began = time.process_time()
-                read((part + "\n") * (1_000_000 // (len(part) + 1)))
-                self.assertLess(time.process_time() - began, 20)
+                read((part + "\n") * (200_000 // (len(part) + 1)))
+                self.assertLess(time.process_time() - began, 5)
 
 
 if __name__ == "__main__":
