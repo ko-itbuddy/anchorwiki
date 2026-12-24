@@ -38,6 +38,7 @@ from kagkit.domain.links import links_of  # noqa: E402
 from kagkit.domain.pack_merge import pack_of  # noqa: E402
 from kagkit.domain.pack_schema import Pack  # noqa: E402
 from kagkit.ports.route_map import SourceFiles  # noqa: E402
+from scripts._terminal import somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -60,7 +61,7 @@ def _meaning(pack: Pack, rows: Rows, edge: dict[str, Any]) -> str:
 
 def _typed_by_person(row_key: str, verdict: str) -> bool:
     """A program without a terminal cannot answer; this is a barrier, not a proof of who typed."""
-    if not sys.stdin.isatty():
+    if not somebody_there():
         return False
     print(f"Your own verdict on {row_key} is {verdict!r}. Type the row key to confirm:", file=sys.stderr)
     return sys.stdin.readline().strip() == row_key
