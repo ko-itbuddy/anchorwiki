@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,21 @@ def read_text(path: Path) -> str:
 def text_sha256(text: str) -> str:
     """`sha256_text` of a whole file, remembered."""
     return once(("file_sha256", text), lambda: sha256_text(text))
+
+
+def with_text(files: Sequence[Path], sha256: str) -> list[Path]:
+    """Those of these files whose text has this hash. A file that cannot be read is none of them."""
+
+    def by_hash() -> dict[str, list[Path]]:
+        found: dict[str, list[Path]] = {}
+        for file in files:
+            try:
+                found.setdefault(text_sha256(read_text(file)), []).append(file)
+            except (OSError, ValueError):
+                continue
+        return found
+
+    return once(("files_by_hash", *map(str, files)), by_hash).get(sha256, [])
 
 
 def read_json(path: Path) -> Any:

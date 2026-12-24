@@ -148,7 +148,7 @@ def _table(wiki: Wiki, so_far: SoFar, question: Question, known_fields: bool, op
 def _text_of(original: Original, cache: SourceCache | None) -> tuple[str, str]:
     """(the text of the original at this place, why it could not be read)."""
     adapter, src, loc, anc = original
-    key = f"{src.name}|{loc.kind}|{anc.anchor_id()}|{anc.data.get('blob_sha', '')}|{loc.key()}"
+    key = f"{src.name}|{loc.kind}|{anc.anchor_id()}|{anc.data.get('blob_sha') or anc.data.get('sha256', '')}|{loc.key()}"
     path = next((str(loc.data[k]) for k in ("path", "doc_id", "file", "url") if loc.data.get(k)), "")
     keep = cache if cache is not None and adapter.cache_policy(src, loc).allowed else None
     if keep is not None and (kept := keep.get(key, path)):

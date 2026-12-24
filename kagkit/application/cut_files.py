@@ -25,6 +25,7 @@ from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json
 from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import ChunkerRule
+from kagkit.domain.paper_files import title_and_version
 from kagkit.domain.personal_data import Settings, document_of, find_personal
 from kagkit.domain.pieces import Piece, cut_elsewhere, new_personal_data, rule_of, without_sensitive
 from kagkit.domain.read_from import with_branch
@@ -116,7 +117,8 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
     """The saved web pages under <kb_dir>/snapshots."""
     folder = fs.join_path(kb_dir, "snapshots")
     for path in fs.list_files(folder, "*.txt") + fs.list_files(folder, "*.md"):
-        name = "snapshots/" + path.replace("\\", "/").rsplit("/", 1)[-1]
+        page = path.removeprefix(folder)[1:].replace("\\", "/")
+        name = f"snapshots/{page}"
         try:
             text = fs.read_text(path)
         except (OSError, ValueError) as exc:
@@ -135,7 +137,7 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
             if any(says_something(c.text) for c in chunks):
                 cutting.refused_sources.add(src.name)
             continue
-        anchor = Anchor(kind="web", data={"retrieved_at": str(meta.get("retrieved_at", "")), "sha256": sha256_text(text)})
+        anchor = Anchor(kind="web", data={"retrieved_at": str(meta.get("retrieved_at", "")), "snapshot": page, "sha256": sha256_text(text)})
         for chunk in cutting.safe(src.name, name, text, chunks):
             cutting.add(src.name, chunk, canonical_json(chunk.locator), anchor)
 
@@ -267,7 +269,8 @@ def _anchor(at: SourceAt, file: str, text: str, chunk: RawChunk, locator: Locato
             "version": str(chunk.locator.get("version", "v1")),
             "sha256": sha256_text(chunk.text)})
     if at.kind == "paper":
-        return Anchor(kind="paper", data={"version": str(at.src.settings.get("version", "v1")), "sha256": sha256_text(text)})
+        _, version = title_and_version(file, str(at.src.settings.get("version", "v1")))
+        return Anchor(kind="paper", data={"version": version, "file": file, "sha256": sha256_text(text)})
     adapter, of_its_text = at.adapters.get(at.kind), Anchor(kind=at.kind, data={"sha256": sha256_text(chunk.text)})
     try:
         return adapter.anchor(at.src, locator) if adapter is not None else of_its_text

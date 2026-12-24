@@ -6,8 +6,9 @@ from datetime import date
 from os.path import isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
-from kagkit.adapters.vcs.inside import inside, is_inside
-from kagkit.adapters.vcs.source_files import content_state, read_text, text_sha256
+from kagkit.adapters.vcs.git_facts import once
+from kagkit.adapters.vcs.inside import is_inside
+from kagkit.adapters.vcs.source_files import content_state, files_under, read_text, sha256_text, text_sha256, with_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_web_sections
 from kagkit.domain.model import (
@@ -20,6 +21,27 @@ from kagkit.domain.model import (
     Source,
 )
 from kagkit.domain.source_date import NO_PAGE_DATE, SourceDate, unknown
+
+
+def _paragraph(page: Path, fragment: str) -> str:
+    """The paragraph of the page that begins with this fragment, else the first that holds it; "" for none."""
+    wanted = " ".join(fragment.split())
+    if not wanted:
+        return ""
+    try:
+        raw = read_text(page)
+    except (OSError, ValueError):
+        return ""
+    texts = once(("web_paragraphs", raw), lambda: [(" ".join(c.text.split()), c.text) for c in chunk_web_sections("", "", raw)])
+    first = next((text for line, text in texts if line.startswith(wanted)), "")
+    return first or next((text for line, text in texts if wanted in line), "")
+
+
+def _proved(anc: Anchor, raw: str, text: str) -> bool:
+    """Whether this is what the evidence was taken from; one without a hash cannot say otherwise."""
+    expected = str(anc.data.get("sha256", ""))
+    return not expected or expected in (text_sha256(raw), sha256_text(text))
+
 
 class WebEvidenceAdapter:
     reads_folder = False  # but the pages kept in the knowledge base
@@ -42,69 +64,89 @@ class WebEvidenceAdapter:
         suffix = f" ({ret})" if ret else ""
         return f"{url}#{frag}{suffix}"
 
-    def _snapshot_path(self, src: Source, loc: Locator, anc: Anchor) -> Path:
-        snap_name = str(anc.data.get("snapshot") or loc.data.get("snapshot") or src.settings.get("snapshot", ""))
-        if snap_name and self.snapshots_dir is not None and not unsafe_relpath(snap_name):
-            cand = self.snapshots_dir / snap_name
-            if cand.is_file() and is_inside(self.snapshots_dir, cand):
-                return cand
+    def _pages(self, src: Source) -> list[Path]:
+        """Every saved page that evidence of this source can come from."""
         base = Path(src.location)
-        if isfile(base):
+        saved = files_under(self.snapshots_dir, "*.txt", "*.md") if self.snapshots_dir and self.snapshots_dir.is_dir() else ()
+        return [*([base] if isfile(base) else []), *saved]
+
+    def _named(self, src: Source, name: str) -> Path:
+        if self.snapshots_dir is not None and not unsafe_relpath(name):
+            page = self.snapshots_dir / name
+            if page.is_file() and is_inside(self.snapshots_dir, page):
+                return page
+        base = Path(src.location)
+        if isfile(base) and base.name == name:
             return base
-        if self.snapshots_dir is not None and self.snapshots_dir.is_dir():
-            files = [
-                p for pattern in ("*.txt", "*.md") for p in sorted(inside(self.snapshots_dir, self.snapshots_dir.glob(pattern)))
-            ]
-            if files:
-                return files[0]
-        raise FileNotFoundError(f"web snapshot not found for {src.name}")
+        raise FileNotFoundError(f"the saved page {name!r} of {src.name} is not there")
+
+    def _page(self, src: Source, loc: Locator, anc: Anchor) -> Path:
+        """The file of this evidence: the one it names, else the one that has the text it was taken from.
+
+        ValueError when that cannot be told: no page stands in for another.
+        """
+        if name := str(anc.data.get("snapshot") or loc.data.get("snapshot") or ""):
+            return self._named(src, name)
+        pages, fragment = self._pages(src), str(loc.data.get("fragment", ""))
+        if expected := str(anc.data.get("sha256", "")):
+            if not pages:
+                raise FileNotFoundError(f"no web page of {src.name} is saved")
+            if fits := with_text(pages, expected) or [p for p in pages if sha256_text(_paragraph(p, fragment)) == expected]:
+                return fits[0]  # all of them have the same text
+            raise ValueError("no saved page has the text that this evidence was taken from, and it does not name its page")
+        if name := str(src.settings.get("snapshot", "")):
+            return self._named(src, name)
+        if not pages:
+            raise FileNotFoundError(f"no web page of {src.name} is saved")
+        holding = [p for p in pages if _paragraph(p, fragment)] if fragment else pages
+        if len(holding) != 1:
+            raise ValueError(
+                f"{len(holding)} saved pages hold {fragment[:40]!r}" + ("; name one of them as \"snapshot\"" if holding else ""))
+        return holding[0]
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
-        path = self._snapshot_path(src, loc, anc)
+        path, fragment = self._page(src, loc, anc), str(loc.data.get("fragment", ""))
         raw = read_text(path)
-        fragment = str(loc.data.get("fragment", ""))
-        for c in chunk_web_sections(src.name, str(loc.data.get("url", "")), raw):
-            if fragment and fragment in c.text:
-                return raw, c.text
-        if not fragment:
-            return raw, raw
-        raise FileNotFoundError(f"fragment not found in snapshot: {fragment[:40]!r}")
+        text = _paragraph(path, fragment) if fragment else raw
+        if not text:
+            raise FileNotFoundError(f"fragment not found in {path.name}: {fragment[:40]!r}")
+        if not _proved(anc, raw, text):
+            raise ValueError(f"{path.name} is another text than the one this evidence was taken from")
+        return raw, text
 
     def read(self, src: Source, loc: Locator, anc: Anchor) -> str:
         _, snippet = self.read_full(src, loc, anc)
         return snippet
 
     def anchor(self, src: Source, loc: Locator) -> Anchor:
-        path = self._snapshot_path(src, loc, Anchor(kind=self.kind, data={}))
-        raw = read_text(path)
+        path = self._page(src, loc, Anchor(kind=self.kind, data={}))
         ret = str(src.settings.get("retrieved_at") or "")  # never invented: without one there is no date
+        folder = self.snapshots_dir.resolve() if self.snapshots_dir else None
+        name = path.resolve().relative_to(folder).as_posix() if folder and is_inside(folder, path) else path.name
         return Anchor(
             kind=self.kind,
-            data={**({"retrieved_at": ret} if ret else {}), "snapshot": path.name, "sha256": text_sha256(raw)},
+            data={**({"retrieved_at": ret} if ret else {}), "snapshot": name, "sha256": text_sha256(read_text(path))},
         )
 
     def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift:
         try:
-            path = self._snapshot_path(src, loc, anc)
-        except FileNotFoundError:
-            return Drift(status=DriftStatus.GONE, detail="snapshot missing")
-        raw = read_text(path)
-        expected_sha = str(anc.data.get("sha256", ""))
+            path = self._page(src, loc, anc)
+            raw = read_text(path)
+        except FileNotFoundError as exc:
+            return Drift(status=DriftStatus.GONE, detail=str(exc))
+        except ValueError as exc:
+            return Drift(status=DriftStatus.UNCHECKED, detail=str(exc))
         fragment = str(loc.data.get("fragment", ""))
-        if expected_sha and text_sha256(raw) != expected_sha:
-            if fragment and fragment in raw:
-                return Drift(
-                    status=DriftStatus.MOVED,
-                    detail="snapshot updated, fragment still present",
-                    new_locator=loc,
-                    new_anchor=Anchor(
-                        kind=self.kind,
-                        data={**anc.data, "sha256": text_sha256(raw)},
-                    ),
-                )
-            return Drift(status=DriftStatus.CHANGED, detail="fragment absent from updated snapshot")
-        if fragment and fragment not in raw:
-            return Drift(status=DriftStatus.CHANGED, detail="fragment absent from snapshot")
+        text = _paragraph(path, fragment) if fragment else raw
+        if not text:
+            return Drift(status=DriftStatus.CHANGED, detail=f"fragment absent from {path.name}")
+        if not _proved(anc, raw, text):
+            return Drift(
+                status=DriftStatus.MOVED,
+                detail="snapshot updated, fragment still present",
+                new_locator=loc,
+                new_anchor=Anchor(kind=self.kind, data={**anc.data, "sha256": text_sha256(raw)}),
+            )
         return Drift(status=DriftStatus.SAME, detail="snapshot intact")
 
     def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
@@ -113,11 +155,12 @@ class WebEvidenceAdapter:
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None
     ) -> bool:
-        try:
-            self._snapshot_path(src, Locator(kind=self.kind, data={}), anc)
-            return True
-        except FileNotFoundError:
-            return False
+        if name := str(anc.data.get("snapshot", "")):
+            try:
+                return self._named(src, name).is_file()
+            except FileNotFoundError:
+                return False
+        return bool(self._pages(src))
 
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy:
         snap = str(loc.data.get("snapshot") or src.settings.get("snapshot", "snapshot.txt"))
