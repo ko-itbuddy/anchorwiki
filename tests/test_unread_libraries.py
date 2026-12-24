@@ -87,6 +87,10 @@ class ScanTest(unittest.TestCase):
         found = ImportScan().read({"pom.xml": '<!DOCTYPE p [<!ENTITY x SYSTEM "file:///x">]>\n<project>&x;</project>\n'})
         self.assertEqual(found.not_read, ("pom.xml",))
 
+    def test_a_module_of_the_source_is_no_library(self) -> None:
+        found = ImportScan().read({"src/schedule/__init__.py": "", "kombu.py": "", "src/a.py": "from schedule import jobs\nimport kombu\nimport celery\n"})
+        self.assertEqual([m.name for m in found.missing], ["Celery"])
+
     def test_what_a_reader_reads_is_not_missing(self) -> None:
         found = ImportScan().read({"a.ts": "import axios from 'axios';\n", "b.py": "import requests\nfrom django.db import models\n"})
         self.assertEqual(found.missing, ())

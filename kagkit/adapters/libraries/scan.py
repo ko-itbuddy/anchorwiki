@@ -88,6 +88,17 @@ def imports_of(path: str, source: str) -> tuple[str, list[tuple[str, int]]]:
     return "npm", found
 
 
+def _own_modules(paths: Iterable[str]) -> frozenset[str]:
+    """Python modules that the source itself has where an import is looked up: at the top and below `src`."""
+    found = set()
+    for path in paths:
+        parts = path.split("/")
+        parts = parts[1:] if parts[0] == "src" else parts
+        if parts and parts[-1].endswith(".py"):
+            found.add(parts[0].removesuffix(".py"))
+    return frozenset(found)
+
+
 def _package_name(requirement: str) -> str:
     """The name at the start of a requirement (PEP 508), written as PEP 503 compares names."""
     name = ""
@@ -142,6 +153,7 @@ class ImportScan:
         imports: list[tuple[str, str, str, int]] = []
         needed: list[tuple[str, str, str, int]] = []
         not_read = []
+        own = _own_modules(files)
         for path, source in sorted(files.items()):
             name = path.rsplit("/", 1)[-1]
             if name in _PARSED:
@@ -158,5 +170,5 @@ class ImportScan:
                 not_read.append(path)
             else:
                 eco, found = imports_of(path, source)
-                imports += [(eco, module, path, at) for module, at in found]
+                imports += [(eco, module, path, at) for module, at in found if eco != "python" or module.partition(".")[0] not in own]
         return compare(known(), declared(), imports, needed, not_read)

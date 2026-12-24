@@ -53,8 +53,9 @@ def compare(
     not_read: Collection[str] = (),
 ) -> Libraries:
     places: dict[Library, list[tuple[str, int]]] = {}
+    holder = {key: _holder(known, *key) for key in {(eco, module) for eco, module, _, _ in imports}}  # one look for each name
     for eco, module, path, line in imports:
-        if one := _holder(known, eco, module):
+        if one := holder[eco, module]:
             places.setdefault(one, []).append((path, line))
     listed: dict[Library, tuple[str, int]] = {}
     unknown: set[tuple[str, str]] = set()
