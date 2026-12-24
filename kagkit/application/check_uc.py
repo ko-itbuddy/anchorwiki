@@ -66,7 +66,8 @@ class CheckResult:
     ok: bool
     detail: str
     warning: bool = False  # passes, but someone should look
-    stale: int = 0  # evidence whose original changed, is gone or cannot be checked
+    stale: int = 0  # evidence whose original changed or is gone
+    unchecked: int = 0  # evidence whose original cannot be looked at
     empty: bool = False  # fails because there was nothing to check
 
     def format(self) -> str:
@@ -318,10 +319,11 @@ def run_checks(
                 prefetch_cited(code_vcs, {n: s for n, s in src_map.items() if s.kind in code_kinds and n not in unreached}, ev_rows)
             c7_fails: list[str] = []
             c7_warns: int = 0
-            stale = 0
+            stale = unchecked = 0
             c8_fails: list[str] = []
             for name, why in unreached.items():
                 count = sum(ev["source"] == name for ev in ev_rows)
+                unchecked += count
                 c7_fails.append(f"source {name!r} was not checked ({count} piece(s) of evidence): {why}")
 
             by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
@@ -359,7 +361,10 @@ def run_checks(
                 except (RuntimeError, OSError, ValueError) as exc:
                     drift, servable = Drift(status=DriftStatus.UNCHECKED, detail=str(exc)), True
                 if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED):
-                    stale += 1
+                    if drift.status == DriftStatus.UNCHECKED:
+                        unchecked += 1
+                    else:
+                        stale += 1
                     if conf == "confirmed":
                         c7_fails.append(
                             f"{ev['row_key']}#{ev['seq']}: {drift.status.value} ({drift.detail})"
@@ -380,12 +385,12 @@ def run_checks(
                     )
 
             if c7_fails:
-                results.append(CheckResult("C7_evidence_current", False, "; ".join(c7_fails[:5]), stale=stale))
+                results.append(CheckResult("C7_evidence_current", False, "; ".join(c7_fails[:5]), stale=stale, unchecked=unchecked))
             else:
                 detail = str(len(ev_rows))
                 if c7_warns:
                     detail += f" (warnings={c7_warns})"
-                results.append(CheckResult("C7_evidence_current", True, detail, stale=stale))
+                results.append(CheckResult("C7_evidence_current", True, detail, stale=stale, unchecked=unchecked))
 
             if c8_fails:
                 results.append(CheckResult("C8_evidence_servable", False, "; ".join(c8_fails[:5])))

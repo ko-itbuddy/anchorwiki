@@ -15,6 +15,7 @@ from kagkit.application.ingest_uc import chunk_rows, cut_mark
 from kagkit.application.migrate_uc import migrate_rows
 from kagkit.application.proven_uc import Group, Key, Proven, group, key_of, note, read_note, still_same
 from kagkit.application.query_uc import QueryOutcome, execute_query
+from kagkit.application.open_ends_uc import add_open_ends, code_not_read
 from kagkit.application.relations_uc import direct_relations
 from kagkit.application.sync_uc import needs_fetch
 from kagkit.application.prefetch import prefetch_cited
@@ -647,6 +648,9 @@ def query_view(
         relations = direct_relations(view, store, pack, question or "", {**outcome.called, **full.called}, outcome,
                                      lambda keys: dates_of(view, codec, dump_dir, keys, clock.now()))
     if relations:
+        code = getattr(evidence_adapters.get("code"), "vcs", None)
+        add_open_ends(relations, view.full, pack, lambda: code_not_read(
+            Rows({"source": own_sources(codec.read_table(dump_dir, "source"))}), pack, code, fs, kb_dir) if code else {})
         lines = outcome.rendered_text.split("\n")
         lines[outcome.body_at:outcome.body_at] = ["[relations] all of what the question calls by name", *lines_of_relations(relations, grade_badge, korean=False)]
         outcome.rendered_text = "\n".join(lines)

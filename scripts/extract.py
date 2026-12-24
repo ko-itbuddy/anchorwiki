@@ -26,6 +26,7 @@ from scripts._wiring import (  # noqa: E402
     make_evidence_adapters,
     make_vcs_by_kind,
     report_refused,
+    with_fetch_line,
 )
 
 
@@ -60,11 +61,16 @@ def main(argv: list[str] | None = None) -> int:
     except RuntimeError as exc:  # git cannot read the folder of a source
         print(one_line(f"FAIL extract {exc}"), file=sys.stderr)
         return 1
+    for name, file, why in res.unread:
+        print(one_line(f"FAIL extract source {name!r}: {file} cannot be read: {why}. What was read from it before stays"), file=sys.stderr)
+    if res.ok and res.nothing_matched:
+        print("ok extract nothing to do: rows come from code, laws and designs, and these sources hold documents. ingest.py stores their passages, and record.py records facts")
+        return 0
     if not res.ok:
         for err in res.errors:
-            print(f"FAIL extract {err}", file=sys.stderr)
+            print(f"FAIL extract {with_fetch_line(err, ctx.kb_dir)}", file=sys.stderr)
         return res.exit_code
-    status = "FAIL" if res.refused else "ok"
+    status = "FAIL" if res.refused or res.unread else "ok"
     print(
         f"{status} extract nodes={res.nodes_written} edges={res.edges_written} refused={len(res.refused)}"
         f" unresolved={res.unresolved} redefined={res.redefined} unparsed={len(res.unparsed)}"
@@ -79,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         print("hint: the file moved? uv run scripts/migrate.py --ids --resolve-path <source>:<old>=<new> --apply")
     for line in drawn_again_now(ctx):
         print(f"WARN extract {line}")
-    return report_refused(res.refused)
+    return report_refused(res.refused) or int(bool(res.unread))
 
 
 if __name__ == "__main__":

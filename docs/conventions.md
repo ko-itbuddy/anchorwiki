@@ -86,11 +86,32 @@ Jira의 담당자, 기한, 직접 만든 칸은 읽지 않습니다. Confluence 
 | Confluence | `CONFLUENCE_BASE_URL`(Cloud는 `https://<사이트>.atlassian.net/wiki`), `CONFLUENCE_TOKEN`, Cloud는 `CONFLUENCE_EMAIL`도 | 읽을 공간을 볼 수 있는 계정 |
 | Jira | `JIRA_BASE_URL`(`https://<사이트>.atlassian.net`), `JIRA_TOKEN`, Cloud는 `JIRA_EMAIL`도 | 읽을 프로젝트를 볼 수 있는 계정 |
 
-Atlassian Cloud에서는 **범위(scope)를 정하지 않은 API 토큰**을 씁니다. 범위를 정한 토큰은 `api.atlassian.com`에서만 받아들여져서 지금은 쓸 수 없습니다([Atlassian 안내](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/)). 범위를 정하지 않은 토큰은 계정의 권한을 모두 가지므로, 읽기만 되는 계정으로 만드는 편이 안전합니다.
+Atlassian Cloud에서는 **읽기 권한만 있는 토큰**을 쓰세요. [API 토큰 화면](https://id.atlassian.com/manage-profile/security/api-tokens)에서 「Create API token with scopes」를 고르고, 아래 권한만 넣습니다. Jira와 Confluence는 토큰을 따로 만듭니다.
+
+- **Jira:** `read:jira-work`
+- **Confluence:** `read:page:confluence`, `read:space:confluence`, `read:attachment:confluence`, `read:comment:confluence`
+
+범위(scope)를 정하지 않은 토큰도 됩니다. 다만 그 토큰은 계정이 할 수 있는 쓰기와 삭제까지 모두 할 수 있습니다.
+
+범위를 정한 토큰은 `api.atlassian.com`에서만 받아들여집니다([Atlassian 안내](https://support.atlassian.com/confluence/kb/scoped-api-tokens-in-confluence-cloud/)). AnchorWiki는 먼저 사이트에 묻고, 거절되면 그쪽으로 묻습니다. 따로 설정할 것은 없습니다. 토큰은 이 두 곳에만 보냅니다.
+
+### 토큰을 넣는 곳
+
+토큰은 **직접 연 터미널 창에서** 넣으세요. AI와 대화하는 창에는 넣지 마세요. 대화 기록에 토큰이 남고, AI가 실행한 `export`는 다음 명령까지 이어지지 않습니다.
+
+```bash
+read -rs JIRA_TOKEN && export JIRA_TOKEN    # 붙여 넣고 Enter. 화면에 보이지 않습니다
+export JIRA_BASE_URL='https://<사이트>.atlassian.net' JIRA_EMAIL='<이메일>'
+uv run scripts/connect.py jira sync '<티켓 주소>' --kb <폴더> --source '<이름>'
+```
+
+가져오기도 그 창에서 실행합니다. 가져온 글은 파일로 남으므로 그다음부터는 AI가 토큰 없이 읽습니다. Confluence와 Figma도 변수 이름만 바꾸면 같습니다.
 
 ### 비용과 요청 수
 
 추가 요금이 드는 기능은 쓰지 않습니다. Jira와 Confluence는 사이트의 기본 REST 호출로만 읽고, Rovo나 Atlassian Intelligence는 부르지 않습니다. Figma도 유료 추가 기능 없이 읽습니다.
+
+Confluence Cloud는 `/wiki/api/v2`로 읽고, 페이지 하나에 요청을 4번(본문, 첨부, 댓글 수 2번) 씁니다. Data Center는 `/rest/api`로 1번에 읽습니다. 그림은 하나에 1번씩 더 씁니다.
 
 Figma는 요금제와 자리에 따라 요청 수를 제한합니다. 화면 하나를 가져오는 데 제한되는 요청을 2번 씁니다. 보기 전용 자리(View, Collab)는 **한 달에 20번**까지라 화면 10개쯤이 한도입니다([Figma 안내](https://developers.figma.com/docs/rest-api/rate-limits/)). 서비스가 요청이 많다고 하면(429) 알려 준 시간만큼 기다렸다가 다시 묻습니다. 5분 넘게 기다려야 하면 멈추고 언제 다시 하면 되는지 말합니다.
 
@@ -106,6 +127,6 @@ uv run scripts/connect.py confluence check --from addresses.txt
 
 | 서비스 | 확인한 방법 | 결과 |
 |---|---|---|
-| Confluence Cloud | 2026-12-24, 로그인 없이 공개 페이지 12개 | 글자 묶음 2,126개 중 빠진 것 0개. 그림 내려받기는 확인하지 않음 |
+| Confluence Cloud | 2026-12-24, 로그인 없이 공개 페이지 4개를 `/wiki/api/v2`로 읽음 | 글자 묶음 623개 중 빠진 것 0개. 그림 내려받기는 확인하지 않음 |
 | Confluence Data Center | 확인하지 않음 | 공식 문서의 모양으로 만든 시험만 통과 |
 | Jira, Figma | 실제 계정으로 확인하지 않음 | 공식 문서의 모양으로 만든 시험만 통과 |
