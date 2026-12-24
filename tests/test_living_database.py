@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import random
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -23,7 +25,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store import living  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase, NotLiving, rows_in  # noqa: E402
 from kagkit.domain.faults import RowsRefused  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.model import TABLE_SPECS, Rows  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
 from tests.test_sync_of_rows import told  # noqa: E402
 
@@ -57,6 +59,26 @@ def loaded(files: Path):
 
 def node(name: str) -> dict:
     return {"id": name, "type": "function", "label": name, "summary": "", "attrs_json": json.dumps({"path": "a.py", "symbol": name}), "origin": "extract", "confidence": "heuristic"}
+
+
+def invented(nodes: dict, passages: dict) -> Rows:
+    """Rows of one source: `nodes` name -> (label, summary), `passages` name -> (path, text)."""
+    rows = Rows.empty()
+    rows.set_table("source", [{"name": "s", "kind": "code", "location": "../x", "main_branch": None, "settings_json": "{}"}])
+    rows.set_table("node", [{**node(f"fn.{n}"), "label": label, "summary": summary} for n, (label, summary) in sorted(nodes.items())])
+    cols = TABLE_SPECS["chunk"][0]
+    rows.set_table("chunk", [
+        {c: "" for c in cols} | {"chunk_id": name, "source": "s", "anchor_json": "{}", "locator_json": json.dumps({"path": path, "section": "root"}), "text": text, "parent_id": None}
+        for name, (path, text) in sorted(passages.items())
+    ])
+    return rows
+
+
+def parts_of(data: bytes, words: set[str]) -> int:
+    """How many places hold the last ten letters of one of these words: a search table keeps only the end of a word that
+    begins as the one before it."""
+    ends = {w[-10:].encode() for w in words}
+    return sum(run[i:i + 10] in ends for run in re.findall(rb"[a-z]{10,}", data.lower()) for i in range(len(run) - 9))
 
 
 def work(kind: str, name: str, home: Path) -> dict:
@@ -173,6 +195,58 @@ class LivingDatabaseTest(unittest.TestCase):
                 self.assertIn("rows.db-wal", [p.name for p in files])
                 self.assertEqual([(p.name, w) for p in files for w in words if w.encode() in p.read_bytes().lower()], [])
                 other.close()
+
+    def test_words_that_the_file_moved_from_page_to_page_leave_with_their_rows(self) -> None:
+        r = random.Random(11)
+        mark = lambda: "zq" + "".join(r.choice("bcdfghjklmnpqrstvwxz") for _ in range(14))
+        nodes: dict = {}
+        passages: dict = {}
+
+        def add(many: int) -> None:
+            for _ in range(many):
+                nodes[mark()] = (mark(), mark())
+                passages[mark()] = (mark() + ".py", " ".join(mark() for _ in range(r.choice([3, 30, 200]))))
+
+        add(250)
+        database, ever = LivingDatabase(self.home / "many", PACK), set()
+        for state in "012":
+            now = {w for n, (label, summary) in nodes.items() for w in (n, label, summary)}
+            now |= {w for n, (path, text) in passages.items() for w in (n, path.removesuffix(".py"), *text.split())}
+            ever |= now
+            database.bring_up(state, lambda: (invented(nodes, passages), state, {}, None))
+            self.assertTrue(database.copy_to(self.home / "kb.db", state))
+            self.assertTrue(living.holds_only(self.home / "many", state))
+            for place in [self.home / "kb.db", *(p for p in (self.home / "many").iterdir() if p.is_file())]:
+                self.assertEqual(parts_of(place.read_bytes(), ever - now), 0, f"{place.name} at state {state}")
+            for name in r.sample(sorted(nodes), 250 // 15):
+                del nodes[name]
+            for name in r.sample(sorted(passages), 250 // 15):
+                del passages[name]
+            for name in r.sample(sorted(nodes), 250 // 40):
+                nodes[name] = (mark(), mark())
+            add(250 // 15)
+
+    def test_until_the_words_are_gone_the_database_says_so(self) -> None:
+        database = LivingDatabase(self.home / "held", PACK, wait=0.2)
+        nodes = {f"n{i}": (f"label {i}", "") for i in range(30)}
+        bring = lambda state: database.bring_up(state, lambda: (invented(nodes, {}), state, {}, None))
+        nodes["gone"] = ("qzxvjword", "qzxvjword")
+        bring("a")
+        reader = sqlite3.connect(database.path, isolation_level=None)  # holds the state before while the word is taken out
+        self.addCleanup(reader.close)
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM node").fetchall()
+        del nodes["gone"]
+        self.assertEqual(bring("b"), "changed")
+        self.assertFalse(living.holds_only(self.home / "held", "b"))
+        self.assertFalse(database.copy_to(self.home / "kb.db", "b"), "no copy of a file that may hold the word")
+        self.assertFalse((self.home / "kb.db").exists())
+        reader.close()
+        self.assertEqual(bring("b"), "same")  # who comes next cleans up
+        self.assertTrue(living.holds_only(self.home / "held", "b"))
+        self.assertTrue(database.copy_to(self.home / "kb.db", "b"))
+        for place in [self.home / "kb.db", *(p for p in (self.home / "held").iterdir() if p.is_file())]:
+            self.assertNotIn(b"zxvjword", place.read_bytes(), place.name)
 
     def test_a_database_that_is_damaged_further_in_is_made_anew(self) -> None:
         self.bring_up()

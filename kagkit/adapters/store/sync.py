@@ -40,6 +40,7 @@ class Change:
     gone: dict[str, set[int]] = field(default_factory=dict)
     rows: dict[str, dict[int, Row]] = field(default_factory=dict)
     dates: dict[int, Sequence[Any] | None] = field(default_factory=dict)  # None: this row has no times any more
+    takes_out: bool = False  # rows are gone or replaced, not only added
 
     def __len__(self) -> int:
         return sum(map(len, self.gone.values())) + sum(map(len, self.rows.values())) + len(self.dates)
@@ -54,6 +55,7 @@ def compare(conn: sqlite3.Connection, rows: Rows, uids: Mapping[Any, int], dates
         now = {uids[key_of(table, row)]: row for row in rows.table(table)}
         change.gone[table] = had.keys() - now.keys()
         change.rows[table] = {uid: row for uid, row in now.items() if had.get(uid) != tuple(row[c] for c in cols)}
+        change.takes_out = change.takes_out or bool(change.gone[table]) or not had.keys().isdisjoint(change.rows[table])
     if dates is not None:
         said = {r[0]: [r[1], r[2], bool(r[3])] for r in conn.execute("SELECT uid, created_at, updated_at, elsewhere FROM row_time")}
         now = {uids[key_of(t, row)]: dates.rows.get(row_key_for_row(t, row)) for t in TIMED_TABLES for row in rows.table(t)}

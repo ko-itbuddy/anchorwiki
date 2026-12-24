@@ -5,7 +5,10 @@ Everything in it comes from the SQL files, so it can be thrown away at any time.
 
 Rules for several processes: a connection belongs to one process and one thread. A write begins with BEGIN IMMEDIATE and waits for
 the one before it. A read is one transaction and sees one committed state, whatever is written meanwhile. The lock of the SQL files
-is the outer one: nobody asks for it while he holds a transaction of this database."""
+is the outer one: nobody asks for it while he holds a transaction of this database.
+
+A word that was taken out may still lie in a page, also in one that SQLite moved it away from long before. So the file is written
+anew after every change that takes rows out or replaces them, and until that has worked the database says that it is not clean."""
 
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ import sqlite3
 import time
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +33,7 @@ from kagkit.domain.stored_tables import numbers_for
 WAIT = 20.0  # seconds that a write waits for the one before it
 NAME = "rows.db"
 WHOLE = 5  # a change of more than one row in this many: filling anew is faster
+NOT_CLEAN = "not_clean"  # in build_info while words that were taken out may still lie in the files
 
 
 class NotLiving(Exception):
@@ -45,6 +49,8 @@ class Taken:
     def keep(self) -> None:
         with closing(self._conn) as conn:
             conn.execute("COMMIT")
+            with suppress(sqlite3.DatabaseError):  # the rows are in; the mark stays, and who comes next cleans
+                clean_up(conn)
 
     def undo(self) -> None:
         self._conn.close()
@@ -130,8 +136,11 @@ class LivingDatabase:
 
     def _follow(self, fingerprint: str, load: Callable[[], Loaded]) -> str:
         with self.reading() as conn:
-            if self._says(conn) == (self._made_by, fingerprint):
-                return "same"
+            same = self._says(conn) == (self._made_by, fingerprint)
+        if same:
+            with closing(self._open()) as conn:
+                clean_up(conn)  # what somebody before could not
+            return "same"
         rows, fingerprint, uids, dates = load()
         taken = self.take(rows, fingerprint, uids, dates)
         taken.keep()
@@ -158,9 +167,12 @@ class LivingDatabase:
         conn = self._open(checks=False)
         try:
             conn.execute("BEGIN IMMEDIATE")
+            had = conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() is not None
             _empty(conn)
             SqliteStore(str(self.path)).fill(conn, rows, self._pack, fingerprint, uids=uids, dates=dates)
             self._note(conn, fingerprint, dates)
+            if had:
+                note_taken_out(conn)
         except BaseException:
             conn.close()
             raise
@@ -180,8 +192,9 @@ class LivingDatabase:
         # SQLite looks at references when it commits. That is too late here: files are written before.
         if conn.execute("SELECT 1 FROM pragma_foreign_key_check LIMIT 1").fetchone():
             raise sqlite3.IntegrityError("a reference to nothing")
-        for table in ("node_fts", "said_fts", "chunk_fts"):  # else words that were taken out stay in the file
-            conn.execute(f"INSERT INTO {table} ({table}) VALUES ('optimize')")
+        drop_old_words(conn)
+        if change.takes_out:
+            note_taken_out(conn)
         conn.execute("UPDATE build_info SET value = ? WHERE key = 'content_hash'", (content_hash(conn),))
         self._note(conn, fingerprint, dates)
         return "changed"
@@ -199,7 +212,7 @@ class LivingDatabase:
         try:
             with self.reading() as conn, closing(sqlite3.connect(new)) as copy:
                 made_by, holds = self._says(conn)
-                if made_by != self._made_by or fingerprint not in (None, holds):
+                if made_by != self._made_by or fingerprint not in (None, holds) or _not_clean(conn):
                     return False
                 conn.backup(copy)
                 copy.execute("PRAGMA journal_mode = DELETE")
@@ -209,12 +222,40 @@ class LivingDatabase:
             new.unlink(missing_ok=True)
 
 
+def drop_old_words(conn: sqlite3.Connection) -> None:
+    """Inside a transaction: the search tables forget the words of rows that are gone."""
+    for table in ("node_fts", "said_fts", "chunk_fts"):
+        conn.execute(f"INSERT INTO {table} ({table}) VALUES ('optimize')")
+
+
+def note_taken_out(conn: sqlite3.Connection) -> None:
+    """Inside the transaction that takes rows out or replaces them."""
+    conn.execute("INSERT OR REPLACE INTO build_info (key, value) VALUES (?, '1')", (NOT_CLEAN,))
+
+
+def _not_clean(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM build_info WHERE key = ?", (NOT_CLEAN,)).fetchone() is not None
+
+
+def clean_up(conn: sqlite3.Connection) -> None:
+    """Outside a transaction, where the mark stands: writes the file anew and empties its side file. The mark goes when both have
+    worked. It stays while somebody still reads an older state, or while there is no room."""
+    if not _not_clean(conn):
+        return
+    try:
+        conn.execute("VACUUM")
+        if conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()[0][0] == 0:
+            conn.execute("DELETE FROM build_info WHERE key = ?", (NOT_CLEAN,))
+    except sqlite3.OperationalError:
+        pass
+
+
 def holds_only(folder: Path, fingerprint: str) -> bool:
     """The database in this folder has this state and no text of an earlier one, its side file included."""
     try:
         with closing(sqlite3.connect(f"{(folder / NAME).as_uri()}?mode=rw", uri=True, timeout=1.0, isolation_level=None)) as conn:
             said = conn.execute("SELECT value FROM build_info WHERE key = 'fingerprint'").fetchone()
-            return said == (fingerprint,) and conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+            return said == (fingerprint,) and not _not_clean(conn) and conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
     except (sqlite3.Error, ValueError):
         return False
 
