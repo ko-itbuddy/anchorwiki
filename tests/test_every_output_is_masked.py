@@ -71,6 +71,7 @@ LEFT_OUT = {
     "log": "needs a KB with the pack work-log; test_log_write walks its verbs with a key",
     "lsp": "language servers", "pack": "a pack has no rows", "project": "files of the program", "release_notes": "text of the program",
     "security_audit": "names places, never values", "skill_share": "skills of the program", "collab": "talks to other spaces", "reader": "a model of the user",
+    "self": "versions and folders of the program; it opens no KB",
     "show_times": "names, times and counts; tests/test_debug_log.py looks into the log itself",
 }
 NO_KB = {"default", "doctor", "peers add", "peers list", "peers find", "link find"}

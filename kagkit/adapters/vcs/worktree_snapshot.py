@@ -408,8 +408,6 @@ class GitWorktreeSnapshotter:
         return self._pinned.get(git_facts.once(("resolved", repo_root), Path(repo_root).resolve))
 
     def close(self) -> None:
-        from concurrent.futures import ThreadPoolExecutor
-
         temp_root = Path(tempfile.gettempdir()).resolve()
         mine: dict[Path, list[Path]] = {}
         while self._created:
@@ -421,13 +419,15 @@ class GitWorktreeSnapshotter:
                 self._remove(repo, tree)
 
         if mine:
-            with ThreadPoolExecutor(max_workers=min(server_turns.at_once(), len(mine))) as pool:
-                try:
+            try:
+                from concurrent.futures import ThreadPoolExecutor
+
+                with ThreadPoolExecutor(max_workers=min(server_turns.at_once(), len(mine))) as pool:
                     jobs = [pool.submit(remove, repo) for repo in mine]
-                except RuntimeError:  # the interpreter is ending (atexit), and no pool takes work any more
-                    jobs = []
-                for job in jobs:
-                    job.result()
+            except RuntimeError:  # the interpreter is ending (atexit): no pool can be loaded or takes work any more
+                jobs = []
+            for job in jobs:
+                job.result()
             if not jobs:
                 for repo in mine:
                     remove(repo)
