@@ -9,9 +9,14 @@ from kagkit.domain.model import row_pk_tuple
 _NUMBERED = {"evidence": "seq", "review": "round"}
 
 
+def _from_a_pack(table: str, row: dict[str, Any]) -> bool:
+    return table == "term" and str(row["evidence"]).startswith("pack:")
+
+
 def each_once(table: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every row once; `rows` are the lines of the file in their order.
 
+    A word that two packs begin with is the same word: the pack that is first by name is kept as its origin.
     ValueError names a row that the two sides wrote differently, and never what they wrote: it may be private.
     """
     first: dict[tuple[Any, ...], int] = {}
@@ -19,6 +24,9 @@ def each_once(table: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         key = row_pk_tuple(table, row)
         before = first.setdefault(key, at)
         if rows[before] == row:
+            continue
+        if _from_a_pack(table, rows[before]) and _from_a_pack(table, row):
+            first[key] = min(before, at, key=lambda n: str(rows[n]["evidence"]))
             continue
         both = f", or give one of them another number ({_NUMBERED[table]}) to keep both" if table in _NUMBERED else ""
         raise ValueError(

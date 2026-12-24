@@ -691,6 +691,23 @@ erDiagram
 - 직접 만든 팩은 지식 베이스 옆에 두고 함께 커밋하세요. `uv run scripts/init.py --pack ../team-wiki/my-pack --kb ../team-wiki/kb`로 만들면 `kb.toml`에 `pack = "my-pack"`이라고 적힙니다. 저장소를 어디에 받아도 같은 팩을 찾습니다.
 - `kb.toml`의 `pack`은 AnchorWiki 폴더, KB 폴더, KB를 담은 폴더, 명령을 실행한 폴더 순서로 찾습니다. AnchorWiki에 이름이 같은 팩이 있으면 그쪽을 쓰므로, 직접 만든 팩에는 다른 이름을 붙이세요.
 
+### 한 위키에 팩 여러 개 쓰기
+
+코드가 담긴 위키에 티켓과 화면도 함께 담으려면 팩을 더합니다.
+
+```bash
+uv run scripts/pack.py add packs/jira-tickets --kb <dir>
+uv run scripts/pack.py remove jira-tickets --kb <dir>
+```
+
+- 더하면 `kb.toml`이 `pack = ["packs/code-repo", "packs/jira-tickets"]`로 바뀝니다. 저장된 사실은 그대로입니다. 새 팩 때문에 확정된 사실을 다시 검토해야 하면 종류와 개수를 먼저 알려 주고 멈춥니다. 그래도 더하려면 `--apply`를 붙입니다.
+- 두 팩의 타입은 역할(`role`)이 맞을 때 이어집니다. 예를 들어 티켓은 함수를 바꾸고(`changes`), 화면은 경로를 부릅니다(`requests`). 한 팩 안에서는 그 팩이 정한 짝만 받습니다.
+- 두 팩이 같은 이름을 다르게 정하면 아무것도 쓰지 않고, 어느 팩이 무엇을 다르게 정했는지 알려 줍니다.
+- 첫 팩 다음에 더하는 작은 팩은 `pack.toml`과 `types.toml`만 있어도 됩니다. 타입에 `role = "rule"`처럼 역할을 적으면 다른 팩의 타입과 이어집니다.
+- 팩을 빼는 일은 그 팩이 필요한 사실이 하나라도 있으면 거절됩니다. 팩이 가져온 단어는 남습니다.
+- 두 사람이 서로 다른 브랜치에서 팩을 하나씩 더했다면 합칠 때 `kb.toml`과 `dumps/`에서 충돌이 납니다. `kb.toml`에는 두 팩 이름을 모두 적고, `dumps/`에서는 [안내서](guide/update.md#병합-버튼이-충돌이라고-할-때)대로 양쪽 줄을 모두 남기세요. 팩 이름 하나를 빠뜨리면 어느 팩이 빠졌는지 알려 줍니다. `pack.py add`로 다시 더하면 됩니다.
+- 팩이 여러 개인 위키는 함께 쓰는 사람 모두 이 기능이 있는 버전을 써야 열립니다.
+
 ## Figma·Confluence·Jira 규격
 
 모든 외부 출처 단위(`.unit.md`)는 **원본 링크(`origin_url`)가 필수**이며 `scripts/answer.py` 근거 명세표에 클릭 가능한 링크로 출력됩니다.

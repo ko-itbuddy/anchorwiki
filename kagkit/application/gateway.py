@@ -24,7 +24,8 @@ from kagkit.domain.model import (
     says_person,
     unsafe_relpath,
 )
-from kagkit.domain.pack_schema import Pack
+from kagkit.domain.pack_schema import TWO_WAY, Pack
+from kagkit.domain.pack_steps import add_seed_words, numbered
 from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, deciding, row_key_for_row
 from kagkit.domain.row_time import with_merge_attributes
@@ -169,36 +170,19 @@ def init_kb(
 
     rows = Rows.empty()
     now_iso = clock.now().isoformat()
-    for mig in pack.migrations:
+    for number, (part, mig) in numbered(pack, ()).items():
         rows.upsert(
             "schema_migration",
             {
-                "version": mig.version,
-                "pack": pack.name,
+                "version": number,
+                "pack": part.name,
                 "applied_at": now_iso,
                 "sha256": mig.sha256,
             },
         )
     # Seed pack concepts and owner terms.
-    for seed in pack.term_seeds:
-        rows.upsert(
-            "concept",
-            {
-                "key": seed.concept,
-                "phrase": seed.phrase or seed.term,
-                "confidence": "heuristic",
-            },
-        )
-        rows.upsert(
-            "term",
-            {
-                "term": seed.term.lower(),
-                "concept": seed.concept,
-                "origin": "owner",
-                "evidence": f"pack:{pack.name}/terms.toml",
-                "confidence": "heuristic",
-            },
-        )
+    for part in pack.parts or (pack,):
+        add_seed_words(rows, part)
     refused = codec.write(dump_dir, rows)
     if refused:
         raise ValueError("; ".join(r.format() for r in refused))
@@ -300,11 +284,25 @@ def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
         for end, allowed in (("src", rel.src), ("dst", rel.dst)) if rel else ():
             if edge[end] == row["id"] and row["type"] not in allowed:
                 return f"{row['id']!r} cannot become {row['type']!r}: {row_key_for_row('edge', edge)} needs {', '.join(allowed)} there"
+        if rel and row["id"] in (edge["src"], edge["dst"]):
+            ends = [row if edge[end] == row["id"] else rows.get("node", (edge[end],)) for end in ("src", "dst")]
+            if None not in ends and not rel.allows(ends[0]["type"], ends[1]["type"]):
+                return f"{row['id']!r} cannot become {row['type']!r}: no pack joins the ends of {row_key_for_row('edge', edge)} then"
     for item in rows.table("evidence"):
         kind = pack.evidence_kinds.get(item["kind"])
         if kind and item["row_key"] == row_key_for_row("node", row) and kind.node_types and not {"*", row["type"]} & set(kind.node_types):
             return f"{row['id']!r} cannot become {row['type']!r}: its evidence of the kind {item['kind']!r} does not go with that"
     return ""
+
+
+def _one_way_round(rows: Rows, pack: Pack, edge: dict[str, Any]) -> dict[str, Any]:
+    """A two-way relation is one row whichever end is said first: the way that is stored, else the smaller id first."""
+    src, rel, dst = edge["src"], edge["rel"], edge["dst"]
+    ends = rows.get("node", (src,)), rows.get("node", (dst,))
+    if None in ends or rows.get("edge", (src, rel, dst)) or not (meant := pack.meaning(rel, ends[0]["type"], ends[1]["type"])):
+        return edge
+    turned = rows.get("edge", (dst, rel, src)) or (src > dst and pack.rels[rel].allows(ends[1]["type"], ends[0]["type"]))
+    return {**edge, "src": dst, "dst": src} if meant.way == TWO_WAY and turned else edge
 
 
 @locks_dumps
@@ -335,6 +333,8 @@ def record_row(
         norm_row = normalize_row(table, row_data)
         if table == "term":
             norm_row["term"] = norm_row["term"].lower()
+        if table == "edge":
+            norm_row = _one_way_round(rows, pack, norm_row)
         changes: list[Change] = [Change(op="upsert", table=table, row=norm_row)]
         if table == "edge" and gap_id:
             evidence_list = _with_gap_evidence(rows, row_key_for_row(table, norm_row), norm_row, gap_id, evidence_list or [])
