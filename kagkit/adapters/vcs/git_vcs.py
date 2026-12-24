@@ -780,10 +780,18 @@ class GitVersionControl:
         repo_root, _ = self._repo_and_prefix(src)
         wanted = list(dict.fromkeys(blobs))
         asked = [blob for blob in wanted if is_commit(blob)]
-        given = "".join(f"{blob}\n" for blob in asked).encode("ascii")
-        # A git that does not know the first of these may use no protocol: it stops with an error.
-        env = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
-        out = io.BytesIO(self._bytes(repo_root, ["cat-file", "--batch"], given, env) if asked else b"")
+        env = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}  # a git that does not know the first may use no protocol
+
+        def answers() -> bytes:
+            return self._bytes(repo_root, ["cat-file", "--batch"], "".join(f"{blob}\n" for blob in asked).encode("ascii"), env)
+
+        try:
+            out = io.BytesIO(answers() if asked else b"")
+        except RuntimeError:  # git before 2.44 stops at the first that a partial clone lacks
+            listed = self._bytes(repo_root, ["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"], b"", env)
+            here = set(listed.decode("ascii").splitlines())
+            asked = [blob for blob in asked if f"blob {blob}" in here]
+            out = io.BytesIO(answers() if asked else b"")
         found: dict[str, bytes] = {}
         for blob in asked:
             match out.readline().decode("ascii", "replace").split():

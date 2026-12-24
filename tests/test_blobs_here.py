@@ -71,8 +71,10 @@ class BlobsHereTest(unittest.TestCase):
         blobs = [self.ids["one.md"], self.ids["two.md"]]
         with self.subTest("a git that reads nothing it does not have"):
             self.assertEqual(self.here(partial, blobs), ({}, blobs))
-        with self.subTest("an older git"), mock.patch("subprocess.run", as_old), self.assertRaises(RuntimeError):
-            self.here(partial, blobs)
+        (partial / "own.md").write_bytes(b"made here")
+        own = git(partial, "hash-object", "-w", "own.md")
+        with self.subTest("an older git"), mock.patch("subprocess.run", as_old):
+            self.assertEqual(self.here(partial, [*blobs, own]), ({own: b"made here"}, blobs))
         self.assertTrue(started)
         offline = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
         for blob in blobs:
