@@ -48,6 +48,7 @@ from kagkit.domain.told import span, told
 from kagkit.domain.row_hash import checked_by_person, cited_subject, confirmed_problems, parse_row_key, row_key_for_row
 from kagkit.domain.steps import count, step
 from kagkit.ports.protocols import (
+    of_code,
     Clock,
     DumpCodec,
     EvidenceAdapter,
@@ -608,7 +609,7 @@ def build_view(    fs: WorkspaceFS,
     sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     view = View(rows, refuted=refuted, by_person=checked_by_person(stored), cut=cut)
 
-    cut_code = lru_cache(maxsize=64)(partial(_symbol_texts, lambda path, text: evidence_adapters["code"].defined(path, text)))  # many rows cite one file, and they stand together
+    cut_code = lru_cache(maxsize=64)(partial(_symbol_texts, lambda path, text: of_code(evidence_adapters["code"]).defined(path, text)))  # many rows cite one file, and they stand together
     _check_all(_Inspection(view, pack, evidence_adapters, sources, history, cut_code), rows, vcs_by_kind, proven, states or {})
     _lower(view, rows, unbacked)
     view.addresses = addresses(rows, view.by_person)

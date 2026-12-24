@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol, Sequence
+from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol, Sequence, runtime_checkable
 
+from kagkit.domain.chunking import Defined
 from kagkit.domain.left_out import LeftOut
 from kagkit.domain.code_facts import FileFacts, SymbolFact
 from kagkit.domain.design_unit import DesignUnitSpec
@@ -322,6 +323,28 @@ class EvidenceAdapter(Protocol):
         """A value that differs whenever `is_current` could answer differently for any evidence
         of `src`. None when that cannot be told: then nothing checked is kept for later."""
         ...
+
+
+@runtime_checkable
+class CodeEvidence(EvidenceAdapter, Protocol):
+    """What only evidence in code can be asked."""
+
+    def confirm(self, source: str, files: dict[str, str]) -> list[str]:
+        """Ask the language servers about all files that `defined` is asked about next. Returns what a person should know."""
+        ...
+
+    def defined(self, path: str, text: str) -> tuple[Defined, ...]: ...
+    def definitions(self, src: Source, commit: str, paths: list[str]) -> dict[str, dict[tuple[str, str], tuple[int, ...]] | None]:
+        """path -> (function | class, name) -> first line of each definition. None: nobody looked."""
+        ...
+
+    def read_code(self, src: Source, loc: Locator, anc: Anchor, *, strings: bool = False) -> str: ...
+
+
+def of_code(adapter: EvidenceAdapter) -> CodeEvidence:
+    if not isinstance(adapter, CodeEvidence):
+        raise TypeError(f"the adapter for code cannot tell what a file defines: {type(adapter).__name__}")
+    return adapter
 
 
 class ViewCache(Protocol):

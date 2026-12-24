@@ -23,7 +23,7 @@ from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace
 from kagkit.adapters.route_map.ts_calls import script_of
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.signs import is_word
-from kagkit.ports.lsp import FrameworkRoute, Place, ServerFailed, ServerUse, Symbol
+from kagkit.ports.lsp import FrameworkRoute, LanguageServer, Place, ServerFailed, ServerUse, Symbol
 from kagkit.ports.route_map import Readings
 
 _SUFFIXES = {
@@ -474,10 +474,10 @@ class LocalServers:
             if spring is not None:
                 spring.client.close()
 
-    def done(self, session: ServerSession) -> None:
+    def done(self, server: LanguageServer) -> None:
         """Its account is written down; the server itself waits for the next reader."""
-        for index, running, _, begun in self._running:
-            if running is session:
+        for index, session, _, begun in self._running:
+            if session is server:
                 source = self._uses[index].source
                 kept = {n: t for n, t in session.space.files.items() if not n.startswith("anchorwiki-canary/")}
                 if not session.failure:

@@ -4,10 +4,5 @@
  "kagkit/adapters/store/sqlite_store.py": 2,
  "kagkit/adapters/store/sync.py": 2,
  "kagkit/application/extract_uc.py": 7,
- "kagkit/application/follow_renames_uc.py": 1,
- "kagkit/application/ingest_uc.py": 2,
- "kagkit/application/proof_uc.py": 1,
- "kagkit/application/view_uc.py": 1,
- "scripts/log.py": 1,
- "scripts/map.py": 1
+ "kagkit/application/ingest_uc.py": 2
 }

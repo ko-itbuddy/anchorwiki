@@ -46,6 +46,7 @@ stop_if_too_old("log", packages=True)  # before an import that such a Python can
 from kagkit.adapters.log_rows import LogRows, keep_seen, not_seen, states  # noqa: E402
 from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
 from kagkit.application.log_add_uc import SaidAlready, add_lines, confirm_line, holds_already, known_lines, to_confirm  # noqa: E402
@@ -256,6 +257,8 @@ def _rows(ctx: KBContext) -> Iterator[LogRows]:
             dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
         if view is None:
             raise CannotIndex("; ".join(errors))
+        if not isinstance(view.full, SqliteStore):  # the log keeps its rows beside those of the wiki, in one file of SQLite
+            raise CannotIndex("the log can only be searched in a wiki that is kept in SQLite")
         yield LogRows(Path(view.full.db_path))
 
 

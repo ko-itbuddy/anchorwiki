@@ -13,7 +13,7 @@ from kagkit.domain.qualified_name import without_types
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.renamed import Defined, Drawn, Renames, find_renames, take_along
 from kagkit.domain.row_hash import format_row_key, parse_row_key
-from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, WorkspaceFS
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, WorkspaceFS, of_code
 from kagkit.ports.rows import Why
 
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
@@ -57,7 +57,7 @@ def _several(adapter: EvidenceAdapter, sources: Mapping[str, Source], evidence: 
         return False
     path = str(json.loads(evidence["locator_json"]).get("path", ""))
     commit = str(json.loads(evidence["anchor_json"]).get("commit", ""))
-    read = adapter.definitions(src, commit, [path]).get(path) if path and commit else None
+    read = of_code(adapter).definitions(src, commit, [path]).get(path) if path and commit else None
     return sum(len(lines) for (kind, qualname), lines in (read or {}).items()
                if kind == "function" and without_types(qualname) == name) > 1
 

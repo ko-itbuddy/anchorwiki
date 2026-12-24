@@ -29,7 +29,7 @@ from kagkit.domain.qualified_name import inside_file
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import checked_by_person, format_row_key, row_key_for_row
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of, fills_no_gap, gap_of_call
-from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
+from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS, of_code
 
 
 class CitedCode:
@@ -58,7 +58,7 @@ class CitedCode:
                 first = int(where["line"])
                 lines = Lines(src.name, plain_path(str(where["path"])), first, int(where.get("line_end", first)))
                 at = src, Locator("code", where), Anchor("code", anchor)
-                found.append((lines, self.adapter.read_code(*at, strings=part == "settings") if part else self.adapter.read(*at)))
+                found.append((lines, of_code(self.adapter).read_code(*at, strings=part == "settings") if part else self.adapter.read(*at)))
             except (RuntimeError, OSError, ValueError, KeyError, TypeError):
                 continue
         return found
