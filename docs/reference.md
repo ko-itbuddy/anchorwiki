@@ -101,6 +101,7 @@ uv run scripts/answer.py --validate-file ./reply.md
 - `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
 - `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
 - 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd`에 붙여 넣을 내용 출력). cron이 나타낼 수 없는 간격이면 가까운 간격으로 적고 `cron_note`에 알립니다. macOS에서는 `macos_launchd_text`를 `macos_launchd_file`에 저장한 뒤 `macos_launchd_start`를 실행합니다. 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
+- 자동 갱신을 어디서 돌리는지는 `kb.toml` 맨 위에 `refresh = "컴퓨터 이름, cron"`처럼 한 줄로 적습니다. 원본이 있는데 이 줄이 없으면 `doctor.py`가 알려 줍니다. 일정이 실제로 있는지는 찾지 않습니다.
 
 ### git 서버에 묻는 횟수
 

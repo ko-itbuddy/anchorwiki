@@ -192,7 +192,18 @@ class DoctorTest(_Settings):
         self.assertIn("extract --source app --kb shop", found["read shop"]["do"])
         for command in (fetch, extract):
             self.ok(command, "--kb", str(kb))
-        self.assertEqual(list(doctor._unread(kb, "shop", "shop", "anc")), [])
+        self.assertNotIn(WRONG, [f.state for f in doctor._content(kb, "shop", "shop", "anc")])
+
+    def test_a_kb_with_sources_and_no_word_on_where_it_is_refreshed_is_told(self) -> None:
+        kb, documents = self.kb("a/kb", "shop"), self.top / "documents"
+        documents.mkdir()
+        self.ok(add_source, "notes", str(documents), "--kind", "doc", "--kb", str(kb))
+        said = self.asked()[1]["refresh shop"]
+        self.assertEqual(said["state"], NOTE, said)
+        self.assertIn("sync schedule --kb shop", said["do"])
+        toml = kb / "kb.toml"
+        toml.write_text('refresh = "this computer, cron"\n' + toml.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertNotIn("refresh shop", self.asked()[1])
 
     def test_dumps_of_a_newer_version(self) -> None:
         shop = self.kb("a/kb", "shop")

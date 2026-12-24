@@ -166,7 +166,7 @@ class Doctor:
                 f"kb {label}", WRONG, f"{label} cannot be read: {shown(exc, 300)}", f"{self.anc} check --kb {name} says more")
         yield fits
         if fits.state != WRONG:
-            yield from _unread(folder, label, name, self.anc)
+            yield from _content(folder, label, name, self.anc)
             yield from _push_check(folder, label)
 
     def _fit(self, folder: Path, label: str, name: str) -> Finding:
@@ -222,15 +222,16 @@ class Doctor:
                 yield Finding("language server", FITS if ok else WRONG, line.partition(" ")[2], "" if ok else install)
 
 
-def _unread(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]:
-    """A code repository of this KB that no tool has read: nothing of its code is in the wiki."""
+def _content(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]:
+    """A code repository that no tool has read, and sources without a word on where they are refreshed."""
     try:
         cfg = LocalFS(ROOT).read_kb_config(str(folder))
         pack = open_packs(TomlPackLoader(), resolve_packs(cfg))
         with tempfile.TemporaryDirectory() as aside:  # a look leaves its lock beside what it reads; here nothing is left
             copy = shutil.copytree(folder / "dumps", Path(aside) / "dumps")
             with make_codec(cfg.codec).look(str(copy), "source", "node") as seen:
-                ids = code_index_ids(pack, own_sources(seen.find("source")))
+                sources = own_sources(seen.find("source"))
+                ids = code_index_ids(pack, sources)
                 read = {node["id"] for node in seen.find("node", type=INDEX)}
     except (OSError, RuntimeError, ValueError, LookupError, TypeError) as exc:
         yield Finding(f"read {label}", NOTE, f"whether its code was read is not known: {shown(exc, 200)}", f"{anc} check --kb {name} says more")
@@ -239,6 +240,9 @@ def _unread(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]:
         said = f"no tool has read the code of {', '.join(shown(u, 60) for u in unread)} yet"
         yield Finding(f"read {label}", WRONG, f"{said}; when extract.py says that it takes none of it, {anc} map --source <name> --kb {name} reads it",
                       f"{anc} extract --source {quoted(unread[0])} --kb {name}")
+    if sources and not cfg.refresh:
+        yield Finding(f"refresh {label}", NOTE, "kb.toml does not say where the automatic refresh runs",
+                      f'{anc} sync schedule --kb {name} --every-minutes 60 prints one; then add the line refresh = "<computer>" at the top of kb.toml')
 
 
 def _push_check(folder: Path, label: str) -> Iterator[Finding]:
