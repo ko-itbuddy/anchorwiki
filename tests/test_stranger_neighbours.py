@@ -158,7 +158,7 @@ class RepositoryOfANeighbourTest(PlaceCase):
         subprocess.run(["git", "remote", "add", "origin", "https://git.example.org/customer/plan.git"], cwd=other, check=True, capture_output=True)
         return other
 
-    @unittest.expectedFailure  # open in 0.3.0: whoever knows the path can name another repository of this computer
+    @unittest.expectedFailure  # still open: whoever knows the path can name another repository of this computer
     def test_a_git_file_leads_to_no_other_repository(self) -> None:
         self.git_of_shop.write_text(f"gitdir: {self.other_project()}/.git\n", encoding="utf-8")
         self.assertEqual(repository_of(self.shop)[0], "")

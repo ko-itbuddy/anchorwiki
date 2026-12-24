@@ -8,7 +8,7 @@
 |---|---|---|
 | **원본 링크 필수** | `require_origin_url: true` | `figma.com/` 및 **`node-id=` 포함 필수** (전체 캔버스 링크 거부) |
 | **허용 그룹 단위** | `SECTION`, `FRAME`, `COMPONENT`, `COMPONENT_SET` | 추적 가능한 화면·컴포넌트 단위 유지 |
-| **최대 이미지 크기** | `max_dimension_px: 4096`, `max_bytes: 10485760` (10 MiB) | `design_unit.py`가 헤더 파싱으로 초과 시 거부 |
+| **최대 이미지 크기** | `max_dimension_px: 4096`, 10 MiB (설정 없음) | `design_unit.py`가 헤더 파싱으로 초과 시 거부 |
 | **이름 규칙** | `naming_regex: "^[A-Za-z0-9가-힣._-]+(?:/[A-Za-z0-9가-힣._-]+)*$"` | OS 간 파일명 안전성 보장 |
 | **표준 본문 양식** | `## 요약`, `## 구성 및 문구`, `## 상태 및 동작` | 비정형 텍스트 입력 시 자동 래핑 |
 
@@ -19,7 +19,7 @@
 | **원본 링크 필수** | `require_origin_url: true` | `http(s)://.../pages/<id>` 또는 `?pageId=<id>` 필수 |
 | **표준 본문 양식** | `## 개요`, `## 결정 및 규칙`, `## 연관 코드·화면` | 규칙과 Cross-Repo 연결 즉시 추출 |
 | **라벨 필수** | `require_labels: true` | Confluence 라벨 → KAG 키워드 스키마(`concept`·`term`·`node_concept`) |
-| **리비전 선확인** | `revision_check_first: true` | `?expand=version` 1회 호출로 변경 페이지만 재수집 |
+| **리비전 선확인** | 항상 함 (설정 없음) | `?expand=version` 1회 호출로 변경 페이지만 재수집 |
 | **첨부 이미지 한도** | `max_image_px: 4096` | 바이너리는 외부 캐시(`0700`/`0600`) 전용 보관 |
 
 ## 3. Jira 티켓 작성 규격 (`conventions.jira`)

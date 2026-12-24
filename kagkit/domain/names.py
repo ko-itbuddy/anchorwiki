@@ -16,7 +16,9 @@ from kagkit.domain.alignment import content_words, names_in, squeeze, strip_kore
 _WORD = "[A-Za-z0-9가-힣_]+"
 # A place in an address that takes any value: `{orderId}`, `${id}`, `<name>`, `[slug]`, `:id`, and `{}` as the map writes it.
 _ANY_VALUE = r"(?:\$?\{[^{}\s]{0,99}\}|<[^<>\s]{1,99}>|\[{1,2}[^\[\]\s]{1,99}\]{1,2}|:[A-Za-z_][A-Za-z0-9_]{0,99})"
-_JOINED = re.compile(rf"(?:{_WORD}|(?<=/){_ANY_VALUE})(?:(?:::|->|[-‐‑./\\#]){_WORD}|/{_ANY_VALUE})+")
+# A word is read from its beginning and whole. A Korean one may follow a place such as `/:id` without a space.
+_WHOLE = r"(?:(?<![A-Za-z0-9가-힣_])|(?<=[A-Za-z0-9_])(?=[가-힣]))" + _WORD + "+"
+_JOINED = re.compile(rf"(?:{_WHOLE}|(?<=/){_ANY_VALUE})(?:(?:::|->|[-‐‑./\\#]){_WORD}+|/{_ANY_VALUE})+")
 _PIECE = re.compile(rf"(?:(?<=/)|^){_ANY_VALUE}|::|->|[-‐‑./\\#_]|[A-Za-z0-9가-힣]+")
 _PLACE = re.compile(_ANY_VALUE)
 _IN_ADDRESS = re.compile(rf"(?<=/){_ANY_VALUE}")

@@ -9,6 +9,7 @@ from __future__ import annotations
 import faulthandler
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -100,6 +101,19 @@ def swapped(before: str, old: str, new: str, most: int = -1) -> str:
 
 
 _SPELLINGS = (("old_string", "new_string"), ("TargetContent", "ReplacementContent"), ("Target", "Replacement"))
+
+
+def commands(given: Dict[str, Any]) -> List[str]:
+    """Every command that a shell call may stand for. Which name a program reads is its own affair, so each of them counts."""
+    found = []  # type: List[str]
+    for name in ("command", "CommandLine", "cmd", "Input"):  # Input: typed into a command that already runs
+        value = given.get(name)
+        if isinstance(value, list):  # ["bash", "-lc", "..."], or the words of one command
+            words = [str(word) for word in value]
+            found += [*words[-1:], " ".join(map(shlex.quote, words)), str(value) if words else ""]
+        elif value:
+            found.append(str(value))
+    return [text for text in dict.fromkeys(found) if text]
 
 
 def readings(given: Dict[str, Any], before: str) -> List[Optional[str]]:

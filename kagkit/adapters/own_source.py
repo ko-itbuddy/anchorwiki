@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import unicodedata
 from collections import defaultdict
@@ -43,6 +45,24 @@ def _git_says(folder: Path, args: list[str]) -> str | None:
 def addresses_of(folders: Iterable[Path]) -> list[str]:
     found = (_git_says(folder, ["config", "--get", "remote.origin.url"]) for folder in folders)
     return [address.strip() for address in found if address and is_address(address.strip())]
+
+
+def address_marks(folders: Iterable[Path]) -> list[str]:
+    """Changes when `addresses_of` may say something else, mostly without starting git."""
+    return [_address_mark(folder) for folder in folders]
+
+
+def _address_mark(folder: Path) -> str:
+    top = next((place / ".git" for place in (folder, *folder.parents) if os.path.lexists(place / ".git")), None)
+    if top is None:
+        return ""
+    config = top / "config"
+    if not top.is_symlink() and not config.is_symlink() and isfile(config):
+        try:
+            return hashlib.sha256(config.read_bytes()).hexdigest()
+        except OSError:
+            pass
+    return f"says {addresses_of([folder])}"  # such as a worktree, whose settings lie elsewhere
 
 
 def _even(text: str) -> str:

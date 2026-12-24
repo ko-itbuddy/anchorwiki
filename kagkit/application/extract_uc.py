@@ -47,7 +47,7 @@ class ExtractOutcome:
     unparsed: tuple[str, ...] = ()
     downgraded: tuple[str, ...] = ()
     stranded: tuple[str, ...] = ()
-    dropped: tuple[str, ...] = ()  # rows an earlier version drew from the wrong file
+    dropped: tuple[str, ...] = ()  # rows that were drawn from the wrong file
     unread: tuple[tuple[str, str, str], ...] = ()  # source, file and why it cannot be read; its rows stay
     nothing_matched: bool = False  # no rule of the pack reads anything in these sources
 

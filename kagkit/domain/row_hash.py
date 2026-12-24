@@ -122,6 +122,20 @@ def refuted_by_person(reviews: Iterable[Mapping[str, Any]], row_sha256: str) -> 
     return last if last is not None and last["verdict"] == REFUTED else None
 
 
+def refused_as_is(reviews: Iterable[Mapping[str, Any]], row_sha256: str) -> Mapping[str, Any] | None:
+    """The review that did not pass this row as it stands. A model asked again proves nothing; a person lifts it, with a pass
+    or by leaving it open."""
+    standing = None
+    for review in sorted(reviews, key=lambda r: int(r["round"])):
+        if review["row_sha256"] != row_sha256:
+            continue
+        if review["reviewer_checklist_version"] == PERSON:
+            standing = review if review["verdict"] == REFUTED else None
+        elif review["verdict"] != "pass":
+            standing = review
+    return standing
+
+
 def deciding(reviews: Collection[Mapping[str, Any]], row_sha256: str) -> Mapping[str, Any] | None:
     """Which review of one row counts: the latest, but what a person refuted stays refuted while the row says the same."""
     return refuted_by_person(reviews, row_sha256) or max(reviews, key=lambda r: int(r["round"]), default=None)

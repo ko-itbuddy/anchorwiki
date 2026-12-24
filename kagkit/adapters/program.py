@@ -18,7 +18,7 @@ _PLUGINS = (
 )
 
 SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
-SHIM_IS_SAFE = "looks for uv in full folders of PATH only"  # not in the files that 0.2.x wrote
+SHIM_IS_SAFE = "looks for uv in full folders of PATH only"  # a start file without this line may start a `uv` of the open folder
 
 
 def kind_of(root: Path) -> str:

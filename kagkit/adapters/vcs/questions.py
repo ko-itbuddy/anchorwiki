@@ -26,7 +26,7 @@ def open_questions(kb_dir: Path, sources: Iterable[Path], packs: Iterable[Path] 
 
 
 def _outside(kb: Path, place: Path) -> Question | None:
-    if may_read(kb, place):
+    if may_read(kb, place) or _is_nowhere(place):
         return None
     real, named = place.resolve(), Path(os.path.abspath(place))
     link = f" (the knowledge base says {spelled(named)}, which leads there)" if named != real else ""
@@ -34,6 +34,17 @@ def _outside(kb: Path, place: Path) -> Question | None:
         f"the knowledge base names places outside its own repository: {spelled(real)}{link}. Its text is copied into "
         "the knowledge base. If someone else gave you the knowledge base, look at the folder first."
     ))
+
+
+def _is_nowhere(place: Path) -> bool:
+    """Nothing stands there, so nothing can be read or accepted. One that this user may not look at is not known to be away."""
+    try:
+        os.stat(place)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except (OSError, ValueError):
+        pass
+    return False
 
 
 def _folder(place: Path) -> Path:

@@ -100,7 +100,7 @@ uv run scripts/answer.py --validate-file ./reply.md
 - `always`: 매 실행마다 강제 동기화
 - `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
 - `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
-- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd` 명령 출력). 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
+- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd`에 붙여 넣을 내용 출력). cron이 나타낼 수 없는 간격이면 가까운 간격으로 적고 `cron_note`에 알립니다. macOS에서는 `macos_launchd_text`를 `macos_launchd_file`에 저장한 뒤 `macos_launchd_start`를 실행합니다. 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
 
 ### git 서버에 묻는 횟수
 
@@ -273,7 +273,7 @@ KB는 저장소에 올라가므로 한 번 적은 이름은 되돌릴 수 없습
 
 비공개 KB를 복사해 공개용으로 만들 때는 원래 KB를 목록에 남겨 두세요. `id`가 같아도 두 KB의 공개 여부가 서로 다르게 적혀 있으면 비교합니다. 둘 다 적지 않았거나 똑같이 적었다면 한 KB를 두 번 받은 것과 구별할 수 없어 비교하지 않습니다. 복사한 뒤에는 `peers.py name`으로 공개 여부부터 적으세요.
 
-`check.py`의 `C18_other_kbs`는 이미 적힌 행과 git 이력까지 봅니다. 합치기나 직접 편집으로 들어온 행은 답에도 나오지 않습니다.
+`check.py`의 `C18_other_kbs`는 이미 적힌 행과 git 이력까지 봅니다. 거기에 걸리는 행은 어떻게 들어왔든 `answer.py`와 `query.py`에도 나오지 않고, 답은 몇 개를 뺐는지만 말합니다. 목록의 KB를 읽지 못하면 비교하지 못한 행은 그대로 나오고, 답이 읽지 못한 KB의 수를 말합니다. 비교에 쓸 이름과 말은 저장해 둔 답(`~/.cache/kag-harness/views/`) 옆의 `~/.cache/kag-harness/others/`에 본인만 읽을 수 있게 두며, 지워도 됩니다. 어느 한쪽 `kb.toml`에 `cache = "null"`이 있으면 두지 않습니다.
 
 막힌 까닭이 `cannot be compared`이면 목록의 KB를 읽지 못한 것입니다. 메시지에 나온 폴더를 되살리거나 `peers.py remove <이름>`으로 목록에서 빼세요. 도구가 소스에서 읽어 쓰는 행은 그동안에도 그대로 써집니다.
 
@@ -377,6 +377,33 @@ uv run scripts/answer.py --group orders "환불"
 - 계산한 뒤에 내용이 바뀌었으면 묶음을 빼고 그 사실을 한 줄로 알려 줍니다. `uv run scripts/group.py`로 다시 계산하거나, `--include-stale`을 붙여 오래됐다는 표시와 함께 봅니다.
 - `--group`에는 묶음의 `key`나 id를 적습니다. 이름이 하나뿐이면 이름도 됩니다.
 - `--group-of`와 함께 쓸 수 있는 옵션은 `--limit`, `--after`, `--include-stale`뿐입니다.
+
+## 넓은 주제로 찾기
+
+한 함수가 아니라 여러 파일에 걸친 주제를 물을 때 씁니다. 묶음이 저장된 KB에서 `query.py`로만 됩니다.
+
+```bash
+uv run scripts/query.py --global "환불은 어디어디서 다뤄?" \
+  --global-words "refund,cancel,payment,window" --global-sql refund.sql
+```
+
+`refund.sql`:
+
+```sql
+SELECT n.id FROM node_fts JOIN node_fts_key k ON k.docid = node_fts.rowid JOIN node n ON n.id = k.id
+WHERE node_fts MATCH '(refund* OR cancel*) AND (order OR payment)' ORDER BY bm25(node_fts) LIMIT 100
+```
+
+- `--global-sql`은 질문을 읽은 AI나 사람이 쓴 SELECT 하나를 담은 파일입니다. 셸이 SQL의 글자를 바꾸지 않도록 파일로 받습니다. 첫 열이 항목 id이고 좋은 것부터 나와야 합니다. 앞의 100행을 씁니다.
+- 읽을 수 있는 것: `node(id, type, label, summary, attrs_json)`, `edge(src, rel, dst)`(`calls`, `contains`, `imports`), 전문 검색 `node_fts`(`node_fts_key(docid, id)`로 잇습니다).
+- SELECT의 결과와 묶음에서 찾은 결과를 파일 단위로 합쳐 보여 줍니다. 줄마다 어느 쪽에서 나왔는지(`sql`, `group`) 적습니다. `--global-sql`이 없으면 묶음만 씁니다. 보통 검색은 쓰지 않습니다.
+- SELECT는 조회용 임시 사본에서 읽기만 합니다. 쓰기, `ATTACH`, `PRAGMA`는 거절하고, 10초를 넘기면 멈춥니다. 결과 중 이 KB의 항목 id만 보여 줍니다.
+- `--global-words`는 묶음에 보내는 영어 주제 낱말입니다. 없으면 질문의 낱말을 씁니다.
+- 묶음은 찾는 길일 뿐이고 근거가 아닙니다. 인용하려면 그 항목의 id로 다시 물어서 근거를 받으세요.
+- 함께 쓸 수 있는 옵션은 `--global-words`, `--global-sql`, `--limit`, `--include-stale`뿐입니다.
+- SELECT가 실패하면 묶음만, 묶음이 없거나 오래됐으면 SELECT만 씁니다. 이때 첫 줄에 `[note]`로 어느 쪽만 썼는지와 이유를 알려 줍니다.
+- 둘 다 쓸 수 없거나, 한쪽만 남았는데 찾은 것이 없으면 종료코드 2로 끝납니다. KB에 없다는 뜻이 아닙니다.
+- 한국어 질문만 넣고 `--global-words`를 빼면 묶음은 영어 코드를 거의 찾지 못합니다. 어떤 묶음에도 들지 않은 함수도 묶음으로는 찾지 못합니다.
 
 ## 행을 지우고 되살리기
 
