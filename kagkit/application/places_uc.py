@@ -88,4 +88,4 @@ def _one(
         return Dropped(place, "there is no text at these lines")
     if find_values(text):
         return Dropped(place, "it holds a value that looks like a key or a password")
-    return Found(name, path, line, min(end, len(lines)), f"{'git' if src.kind == 'code' else 'rev'}:{head[:12]}", text, moved)
+    return Found(name, path, line, min(end, len(lines)), ("git:" if src.kind == "code" else "rev:") + head[:12], text, moved)
