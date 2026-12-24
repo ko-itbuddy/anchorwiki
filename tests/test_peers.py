@@ -25,7 +25,7 @@ from kagkit.domain.common_words import only_common
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import Identity
 from kagkit.domain.row_time import MERGE_ATTRIBUTES
-from scripts import add_source, check, delete, design_unit, ingest, init, link, peers, query, record
+from scripts import add_source, check, delete, design_unit, ingest, init, link, peers, query, record, review
 from scripts._wiring import load_kb_context
 from tests.sourced import a_line
 
@@ -841,6 +841,23 @@ class TestCheck(NamingCase):
         self.replace_rows(self.link("public"))
         self.save()
         self.assertTrue(self.c18()[0], self.c18()[1])
+
+    def test_a_row_with_evidence_that_is_not_shown_waits_until_that_is_repaired(self) -> None:
+        """A verdict counts for all the evidence of a row, so nobody gives one who was shown a part of it."""
+        rows = self.link("private")
+        rows.upsert("node", a_node("rule.mine", label="a rule of this one"))
+        for seq, source, kind in ((1, "docs", "doc"), (2, "kb.shop", "ext.kb_item")):
+            if rows.get("source", (source,)) is None:
+                rows.upsert("source", {"name": source, "kind": "doc", "location": "../docs", "main_branch": None, "settings_json": "{}"})
+            rows.upsert("evidence", {"row_key": "node:rule.mine", "seq": seq, "kind": kind, "source": source, "locator_json": '{"doc_id":"a.md"}', "anchor_json": "{}"})
+        self.replace_rows(rows)
+        asked = ("next", "--row-key", "node:rule.mine", "--kb", str(self.home))
+        self.assertIn("row_sha256", run(review, *asked)[1])
+        self.state("public")
+        code, out = run(review, *asked)
+        self.assertEqual((code, out.splitlines()[0]), (0, "ok review next none"))
+        self.assertIn("C18_other_kbs", out)
+        self.assertNotIn("shop", out)
 
     def delete(self, kb: Path, *more: str) -> None:
         self.ok(delete, "node:rule.one", "--apply", "--kb", str(kb), *more)

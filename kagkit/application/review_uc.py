@@ -10,7 +10,7 @@ from typing import Any
 from kagkit.application.gateway import record_row
 from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.grouping import hand_problem
-from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows, says_person
+from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows, says_person, row_pk_tuple
 from kagkit.domain.pack_merge import pack_of
 from kagkit.domain.pack_schema import CHECKLIST_OF_A_PERSON, Pack
 from kagkit.domain.row_hash import FACT_TABLES, checked_by_person, compute_row_sha256, parse_row_key, refuted_by_person, refused_as_is, row_key_for_row
@@ -90,12 +90,24 @@ def gap_fillers(rows: Rows) -> frozenset[str]:
     return frozenset(str(a["filled_by"]) if a["state"] == FILLED else key for key, a in gaps if a["state"] in (FILLED, NONE))
 
 
-def next_review_item(rows: Rows, only: Collection[str] | None = None, also_confirmed: bool = False) -> ReviewItem | None:
+def partly_shown(stored: Rows, shown: Rows) -> frozenset[str]:
+    """Row keys of `shown` without all of their evidence. A verdict counts for the whole of it, so nobody can give one."""
+    if stored is shown:
+        return frozenset()
+    there = {row_pk_tuple("evidence", e) for e in shown.table("evidence")}
+    cut = {str(e["row_key"]) for e in stored.table("evidence") if row_pk_tuple("evidence", e) not in there}
+    return frozenset(key for key in cut if shown.get(*parse_row_key(key)) is not None)
+
+
+def next_review_item(
+    rows: Rows, only: Collection[str] | None = None, also_confirmed: bool = False, but: Collection[str] = (),
+) -> ReviewItem | None:
     """Return the next heuristic row needing review (< 3 rounds on its current content), with NO writer notes.
 
     `only` limits it to these row keys. `also_confirmed`: a confirmed row too, when no pass backs it as it stands.
+    `but`: never one of these.
     """
-    return next(_open_items(rows, only, also_confirmed), None)
+    return next((item for item in _open_items(rows, only, also_confirmed) if item.row_key not in but), None)
 
 
 def why_not_offered(rows: Rows, row_key: str) -> str:
