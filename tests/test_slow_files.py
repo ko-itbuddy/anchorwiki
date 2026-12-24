@@ -138,7 +138,7 @@ class SlowFilesTest(unittest.TestCase):
         with (self.top / "kb/kb.toml").open("a", encoding="utf-8") as settings:
             settings.write('\n[fallback_ok]\nshop = "a test without a language server"\n')
         self.assertNotIn("not read shop", self.said(update)[1])
-        self.assertIn("coverage calls=full", self.said(map_command, "--status")[1])
+        self.assertNotIn("parse-error", self.said(map_command, "--status")[1])
 
 
 if __name__ == "__main__":

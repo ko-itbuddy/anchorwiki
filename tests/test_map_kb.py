@@ -160,7 +160,7 @@ class KbCase(unittest.TestCase):
         for module in (map_cli, check):
             self.enterContext(mock.patch.object(module, "pinned_versions", lambda: PINNED))
 
-    def stand_in(self) -> StandIn:
+    def stand_in(self, **_: object) -> StandIn:
         self.started.append(StandIn(self.states, self.versions))
         return self.started[-1]
 
@@ -252,7 +252,7 @@ class TestCallsInsideASource(KbCase):
         super().setUp()
         commit(self.root / "api", {"src/Store.java": STORE})
 
-    def stand_in(self) -> StandIn:
+    def stand_in(self, **_: object) -> StandIn:
         self.started.append(Knowing(self.states, self.versions))
         return self.started[-1]
 
@@ -473,7 +473,7 @@ class TestFillingUncertainCalls(KbCase):
         commit(self.root / "api", {"src/Jobs.java": GAPS})
         self.map()
 
-    def stand_in(self) -> StandIn:
+    def stand_in(self, **_: object) -> StandIn:
         self.started.append(Unsure(self.states, self.versions))
         self.started[-1].sure = self.sure
         return self.started[-1]
