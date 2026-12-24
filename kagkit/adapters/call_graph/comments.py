@@ -13,7 +13,8 @@ from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.redaction import holds_value
 
 MOST_LETTERS = 300
-MOST_READ = 4_000  # letters of a comment; its first sentences stand far before that
+MOST_READ = 2_000  # letters of a comment; its first sentences stand far before that
+MOST_TAGS = 100  # `html.parser` needs the square of the time for many tags that never end
 MORE = " …"  # ends a comment that was longer
 
 _SAYS = re.compile(r"@(?:description|desc|summary|brief)\b[ :]*", re.IGNORECASE)
@@ -99,7 +100,7 @@ def _without_markup(text: str) -> str:
 def described(raw: str) -> str:
     """What a doc comment says about the definition below it, on one line; empty when it says nothing of it."""
     raw = raw.strip()[:MOST_READ]
-    if _NO_DESCRIPTION.search(raw):
+    if _NO_DESCRIPTION.search(raw) or raw.count("<") > MOST_TAGS:
         return ""
     said: list[str] = []
     for line in raw.removeprefix("/**").removesuffix("*/").rstrip("*").splitlines():
