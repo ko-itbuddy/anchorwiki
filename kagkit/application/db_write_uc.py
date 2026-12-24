@@ -21,7 +21,6 @@ from kagkit.domain.db_schema import Column, Place, Reference, Table, database_id
 from kagkit.domain.earlier_answers import Place as AnsweredPlace
 from kagkit.domain.earlier_answers import still_answered
 from kagkit.domain.grouping import is_calculated
-from kagkit.domain.keyword_links import from_name_alone
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
 from kagkit.domain.pack_schema import Pack
@@ -462,8 +461,7 @@ class _Merge:
         kept = old & self.reviewed
         used = {
             str(row[c]) for table, columns in NODE_REFERENCES.items() for row in self.rows.table(table)
-            if row_key_for_row(table, row) not in old - kept and not is_calculated(self.pack, table, row)
-            and not (table == "node_concept" and from_name_alone(row, self.reviewed)) for c in columns
+            if row_key_for_row(table, row) not in old - kept and not is_calculated(self.pack, table, row) for c in columns
         }
         kept |= {k for k in old if self.stored[k][0] == "node" and self.stored[k][1]["id"] in used}
         for key in sorted(kept):
@@ -473,8 +471,6 @@ class _Merge:
             self.changes.append(Change("delete", table, row))
             self.changes += [Change("delete", "evidence", e) for e in self.evidence.get(key, [])]
             self.deleted.append(key)
-        going = {self.stored[key][1]["id"] for key in (old - kept) | gone if self.stored[key][0] == "node"}
-        self.changes += [Change("delete", "node_concept", link) for link in self.rows.table("node_concept") if link["node_id"] in going]
 
 
 def _to_tell(before: Rows, after: Rows, pack: Pack, unnamed: set[str]) -> list[str]:

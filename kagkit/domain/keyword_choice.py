@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.alignment import NOTHING, OWN_WORDS, shared_pairs, squeeze
-from kagkit.domain.keyword_links import Limits as LinkLimits
-from kagkit.domain.keyword_links import spoken
+from kagkit.domain.keyword_words import Limits as WordLimits
+from kagkit.domain.keyword_words import spoken
 
 NONE, UNSURE, SAYS_NOTHING = "none", "unsure", "nothing"  # the fixed answers beside a keyword
 _KEY = re.compile(r"[a-z0-9가-힣][a-z0-9가-힣_.\-]{0,59}")
@@ -19,7 +19,7 @@ _LATIN = re.compile(r"[A-Za-z]")
 
 
 @dataclass(frozen=True)
-class Limits(LinkLimits):
+class Limits(WordLimits):
     node_types: frozenset[str] = frozenset(
         {"module", "class", "function", "route", "queue", "schedule", "table", "policy_rule"})
     least_rows: int = 5  # a word is asked for from here on, and in `least_files` files
@@ -95,7 +95,7 @@ def refused_keyword(
     """Why this new keyword is not made, as a sentence that helps; empty: it is made.
 
     `entry`: {"key", "words", "from", "reason"}. `names`: keyword -> the words that lead to it.
-    `covered`: word of the entry -> how many rows hold it. `rows`: all rows that can have a keyword.
+    `covered`: word of the entry -> how many rows hold it. `rows`: all rows whose names count.
     """
     key, words, origin = entry.get("key"), entry.get("words"), entry.get("from", [])
     lists = all(isinstance(v, list) and all(isinstance(w, str) and squeeze(w) for w in v) for v in (words, origin))

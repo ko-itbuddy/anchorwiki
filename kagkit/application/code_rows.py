@@ -9,7 +9,6 @@ from typing import Any
 from kagkit.domain.chunking import glob_matches
 from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.extraction import Candidate, code_candidates
-from kagkit.domain.keyword_links import from_name_alone
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.node_id import evidence_by_key, is_code_evidence
 from kagkit.domain.pack_schema import Pack
@@ -213,10 +212,6 @@ def _stranded(rows: Rows, pack: Pack, present: dict[str, set[str]]) -> list[str]
     }
     for table, columns in (("edge", ("src", "dst")), ("node_concept", ("node_id",)), ("chunk_node", ("node_id",))):
         for row in rows.table(table):
-            if table == "node_concept":
-                held = not from_name_alone(row, reviewed)
-            else:
-                held = row["origin"] != "extract" or row_key_for_row(table, row) in reviewed
-            if held:
+            if table == "node_concept" or row["origin"] != "extract" or row_key_for_row(table, row) in reviewed:
                 needed.update(row[c] for c in columns if row[c] in gone)
     return sorted(needed)

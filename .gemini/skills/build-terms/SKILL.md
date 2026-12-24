@@ -16,7 +16,7 @@ b. Give that JSON to `kb-reader`; it returns only `{"choices": [{"word": "...", 
 c. Answer `none` and `unsure` yourself, and all of it in a wiki without keywords. Make the keywords in `"new": [{"key": "settlement", "words": ["정산", "settlement"], "from": ["settle"], "reason": ""}]`: `words` in Korean and in the language of the names, `from` the words of names that lead there.
    - Judge by the places. A word with two meanings in its places is `nothing`, and so is a verb of programming.
 d. Write both lists into one file outside the KB, then `uv run scripts/words.py --kb <dir> --answers <file>`. A `refused` or `waits` line says why; do not push a refused one through in another spelling.
-e. `uv run scripts/build.py --kb <dir>`, then have the new words reviewed as in step 5. `--decisions` lists them; `--would-link` shows what linking anew would change.
+e. `uv run scripts/build.py --kb <dir>`, then have the new words reviewed as in step 5. `--decisions` lists them.
 
 **One row, or two words that mean the same:**
 
