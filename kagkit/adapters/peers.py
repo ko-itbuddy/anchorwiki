@@ -18,7 +18,7 @@ from typing import Any
 from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.codec.deletions import TABLE as DELETIONS
 from kagkit.adapters.codec.sqldump import Apart, files_apart, parse_line
-from kagkit.adapters.own_source import OwnSource, addresses_of, folders_of
+from kagkit.adapters.own_source import OwnSource, address_marks, addresses_of, folders_of
 from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir, shown
@@ -42,7 +42,7 @@ from kagkit.domain.redaction import Refusal, describe
 from kagkit.domain.removal import Deletions, Held
 from kagkit.domain.repository import not_known_public, repository_in
 from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.telling import Facts, facts_of, texts_of, told, with_addresses, written_by_hand
+from kagkit.domain.telling import Facts, facts_of, texts_of, told, written_by_hand
 
 _ADDED = re.compile(rb'[ +]*\+(?=INSERT INTO "([a-z_]+)" )')
 _TABLE = re.compile(r"(?m)^[ \t]*\[[ \t]*kb[ \t]*\][ \t]*(?:#.*)?$")
@@ -361,16 +361,17 @@ class PeersOfThisMachine:
         return self._read[peer.name]
 
     def _taken_out(self, peer: Peer, files: Apart) -> Facts:
-        place, content = Path(peer.path), f"{peer.id}\0{files.mark()}"
-        facts = self._kept.get(place, content) if self._kept else None
-        if facts is None:
-            tables = files.rows()
-            stored = [str(r["address"]) for s in tables.get("source", ()) if (r := repository_in(s))]  # its clone may not be on this machine
-            facts = facts_of(tables, peer.id, stored)
-            if self._kept and _may_be_kept(place):
-                self._kept.put(place, content, facts)
-        # git can name another address without a change in the dumps, so it is asked every time.
-        return with_addresses(facts, addresses_of(folders_of(place, files.rows("source").get("source", ())).values()))
+        place = Path(peer.path)
+        folders = folders_of(place, files.rows("source").get("source", ())).values()
+        content = json.dumps([peer.id, files.mark(), address_marks(folders)])
+        if self._kept and (facts := self._kept.get(place, content)):
+            return facts
+        tables = files.rows()
+        stored = [str(r["address"]) for s in tables.get("source", ()) if (r := repository_in(s))]  # its clone may not be on this machine
+        facts = facts_of(tables, peer.id, [*addresses_of(folders), *stored])
+        if self._kept and _may_be_kept(place):
+            self._kept.put(place, content, facts)
+        return facts
 
 
 def _shown_key(key: RowKey) -> str:

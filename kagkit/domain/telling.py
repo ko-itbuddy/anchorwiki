@@ -149,11 +149,6 @@ def facts_of(tables: Mapping[str, Iterable[Mapping[str, Any]]], kb_id: str, addr
     return Facts(phrases, tuple(sorted(commits)))
 
 
-def with_addresses(facts: Facts, addresses: Iterable[str]) -> Facts:
-    more = {core: form for address in addresses for form in addresses_as_written(address) if (core := _core(form))}
-    return Facts({**more, **facts.phrases}, facts.commits) if more else facts
-
-
 def _ends(text: str) -> list[int]:
     ends = set()
     for word in _WORD.finditer(text):

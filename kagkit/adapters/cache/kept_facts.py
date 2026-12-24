@@ -22,7 +22,7 @@ from kagkit.domain.telling import Facts
 
 # The files that decide what is taken out of a KB, and how it is written here.
 _TAKES_OUT = tuple(f"kagkit/{name}.py" for name in (
-    "adapters/cache/kept_facts", "adapters/codec/deletions", "adapters/codec/sqldump", "adapters/peers", "domain/redaction",
+    "adapters/cache/kept_facts", "adapters/codec/deletions", "adapters/codec/sqldump", "adapters/own_source", "adapters/peers", "domain/redaction",
     "domain/repository", "domain/telling",
 ))
 _ABANDONED_SECONDS = 3600

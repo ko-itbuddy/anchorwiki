@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters import peers as peers_of  # noqa: E402
+from kagkit.adapters.cache.kept_copies import KeptCopies  # noqa: E402
+from kagkit.adapters.cache.kept_facts import KeptFacts  # noqa: E402
 from kagkit.adapters.peers import PeersOfThisMachine, read_identity  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.telling import Facts  # noqa: E402
 from scripts import answer, check, peers, query  # noqa: E402
-from tests.test_map_kb import run  # noqa: E402
+from tests.test_map_kb import git, run  # noqa: E402
 from tests.test_peers import NamingCase, a_node  # noqa: E402
 
 WORD = "approve_refund_now"
@@ -103,6 +111,130 @@ class TestContentOfOthers(NamingCase):
         toml.write_text(toml.read_text(encoding="utf-8").replace('"private"', '"public"'), encoding="utf-8")
         self.assertEqual(self.shown(), {"rule.told", "rule.own"})
         self.assertNotIn("뺐습니다", self.said())
+
+
+class TestWhatIsKeptOfOthers(TestContentOfOthers):
+    """Everything above holds with a kept entry as well; here is what the entry itself must not do."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.cache = self.home.parent / "own-cache"
+        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.cache)))
+        self.kept = self.cache / "others"
+
+    def entries(self) -> list[Path]:
+        return sorted(self.kept.iterdir()) if self.kept.is_dir() else []
+
+    def fresh(self) -> set[str]:
+        shutil.rmtree(self.cache / "views", ignore_errors=True)
+        return self.shown()
+
+    def begin(self) -> Path:
+        self.ok(peers, "add", str(self.shop))
+        self.assertEqual(self.fresh(), {"rule.own"})
+        (entry,) = self.entries()
+        return entry
+
+    def times_taken_out(self) -> int:
+        with mock.patch.object(peers_of, "facts_of", wraps=peers_of.facts_of) as taken:
+            self.assertEqual(self.fresh(), {"rule.own"})
+        return taken.call_count
+
+    def test_the_second_answer_uses_the_entry(self) -> None:
+        self.begin()
+        self.assertEqual(self.times_taken_out(), 0)
+
+    def test_one_byte_over_there_is_seen_by_the_next_answer(self) -> None:
+        entry = self.begin()
+        before = entry.read_bytes()
+        nodes = self.shop / "dumps" / "node.sql"
+        nodes.write_bytes(nodes.read_bytes().replace(WORD.encode(), WORD.encode() + b"s"))
+        self.assertEqual(self.fresh(), {"rule.told", "rule.own"})
+        self.assertNotEqual(entry.read_bytes(), before)
+        self.assertEqual(self.entries(), [entry])
+
+    def test_another_address_of_its_repository_is_seen_too(self) -> None:
+        api = self.shop / ".." / "api"
+        api.mkdir()
+        git(api, "init", "-q")
+        self.begin()
+        self.assertEqual(self.times_taken_out(), 0)
+        git(api, "remote", "add", "origin", "https://git.example.com/team/refunds-of-the-shop.git")
+        self.assertEqual(self.times_taken_out(), 1)
+        rows = Rows.empty()
+        rows.upsert("node", self.rule("rule.place", "see git.example.com/team/refunds-of-the-shop"))
+        self.assertIn("of the knowledge base shop", self.write(self.home, rows)[1])
+
+    def test_a_broken_entry_is_read_again_from_the_kb(self) -> None:
+        entry = self.begin()
+        whole = entry.read_bytes()
+        head, _, _ = whole.partition(b"\n")
+        for broken in (b"", whole[: len(whole) // 2], whole.replace(WORD.encode(), b"another_word_now__"), head + b"\n{}", b"\xff\xfe", b"[]"):
+            with self.subTest(broken=broken[-20:]):
+                entry.write_bytes(broken)
+                self.assertEqual(self.times_taken_out(), 1)
+                self.assertEqual(entry.read_bytes(), whole)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such rights")
+    def test_only_the_user_can_read_it_and_nothing_is_used_that_others_could_write(self) -> None:
+        entry = self.begin()
+        self.assertEqual((self.kept.stat().st_mode & 0o777, entry.stat().st_mode & 0o777), (0o700, 0o600))
+        entry.chmod(0o644)
+        self.assertEqual(self.times_taken_out(), 1)
+        self.assertEqual(entry.stat().st_mode & 0o777, 0o600)
+        entry.unlink()
+        self.kept.chmod(0o755)
+        self.assertEqual(self.times_taken_out(), 1)
+        self.assertEqual(self.entries(), [])
+
+    def test_a_folder_that_cannot_be_made_only_costs_time(self) -> None:
+        self.cache.mkdir()
+        self.kept.write_text("a file of someone", encoding="utf-8")
+        self.ok(peers, "add", str(self.shop))
+        self.assertEqual(self.fresh(), {"rule.own"})
+        self.assertEqual(self.kept.read_text(encoding="utf-8"), "a file of someone")
+
+    def test_it_goes_with_the_kb_that_leaves_the_list(self) -> None:
+        self.begin()
+        self.ok(peers, "remove", "shop")
+        self.shown()
+        self.assertEqual(self.entries(), [])
+
+    def test_a_purge_over_there_takes_it_away(self) -> None:
+        self.begin()
+        self.assertEqual(KeptCopies(self.cache, self.shop).clear("now")[1], [])
+        self.assertEqual(self.entries(), [])
+
+    def test_a_kb_that_wants_nothing_kept(self) -> None:
+        for kb in (self.home, self.shop):
+            with self.subTest(kb=kb.name):
+                text = (kb / "kb.toml").read_text(encoding="utf-8")
+                self.assertIn('cache = "', text)
+                (kb / "kb.toml").write_text("\n".join('cache = "null"' if x.startswith("cache = ") else x for x in text.splitlines()) + "\n", encoding="utf-8")
+                if kb is self.home:
+                    self.ok(peers, "add", str(self.shop))
+                self.assertEqual(self.shown(), {"rule.own"})
+                self.assertEqual(self.entries(), [])
+                (kb / "kb.toml").write_text(text, encoding="utf-8")
+
+    def test_a_value_that_is_masked_is_never_kept(self) -> None:
+        KeptFacts(self.cache).put(self.shop, "x", Facts({"password = 'hunter2-Zq9xLw7'": "password = 'hunter2-Zq9xLw7'"}, ()))
+        self.assertEqual(self.entries(), [])
+
+    def test_many_at_once_begin_with_nothing_kept(self) -> None:
+        facts = Facts({f"name_{n}": f"name_{n}" for n in range(5000)}, ("a" * 40,))
+        kept = KeptFacts(self.cache)
+
+        def one(_: int) -> bool:
+            found = kept.get(self.shop, "x")
+            if found is None:
+                kept.put(self.shop, "x", facts)
+            return found in (None, facts)
+
+        with ThreadPoolExecutor(16) as pool:
+            self.assertTrue(all(pool.map(one, range(200))))
+        self.assertEqual(kept.get(self.shop, "x"), facts)
+        self.assertEqual(len(self.entries()), 1)
 
 
 if __name__ == "__main__":
