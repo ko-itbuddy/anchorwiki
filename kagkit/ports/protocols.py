@@ -207,6 +207,10 @@ class WordHolders(Protocol):
         A name comes as the ways to cut it into parts, one of which must stand side by side, and as `written`, which reads a text and says that, or "": the text of a row with its id, of a passage with its heading, or a path."""
         ...
 
+    def known_words(self, words: Collection[str]) -> set[str]:
+        """Those that name a concept or stand as a whole word in a row."""
+        ...
+
     def concepts_in(self, question: str) -> Rows:
         """What `expand` needs for this question: the concepts it names, those joined to them, their terms and rows."""
         ...

@@ -672,6 +672,15 @@ class SqliteStore:
             edges = [edges_seen[k] for k in sorted(edges_seen)]
             return nodes, edges
 
+    def known_words(self, words: Collection[str]) -> set[str]:
+        """Those of these words that name a concept or stand as a whole word in the id or the text of a row."""
+        if not words or not self.db_path.is_file():
+            return set()
+        with self._read() as conn:
+            known = {r[0] for r in conn.execute("SELECT name FROM concept_name WHERE name IN (SELECT value FROM json_each(?))", (json.dumps(sorted(words)),))}
+            held = "SELECT 1 FROM node_fts WHERE node_fts MATCH ? LIMIT 1"
+            return known | {w for w in set(words) - known if (e := match_expr([w], longer_from=len(w) + 1)) and conn.execute(held, (e,)).fetchone()}
+
     def concepts_in(self, question: str) -> Rows:
         rows = Rows.empty()
         if not self.db_path.is_file():
