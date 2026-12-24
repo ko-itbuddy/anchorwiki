@@ -28,6 +28,9 @@ Nothing starts on GitHub. Done means: `git ls-remote origin refs/heads/release/X
 Each of these passed on macOS and Linux and turned the Windows jobs red:
 
 - a path joined with `os.devnull`: `nul` is a name in no folder. Use an empty file.
-- a `skipIf` that ended up on another class when a class was put between: look at what stands under each decorator.
+- a `skipIf` that ended up on another class or test when something was put between: look at what stands under each decorator. `tests/test_runs_on_windows.py` finds it for the next two points.
+- `os.mkfifo`, `os.getuid` and others that `os` does not have there: the test needs a `skipUnless(hasattr(os, ...))`.
+- `chmod(0)` closes no folder and no file there: a test that needs a closed one asks for the system first.
+- a message that names the program `git`: there it may say `git.exe`. Compare the name without its ending.
 - line ends changed twice: replacing `\n` with `\r\n` in bytes that already hold `\r\n`. Bring them to `\n` first.
 - a path looked for in JSON text: there each backslash is doubled. Parse the JSON, then compare.
