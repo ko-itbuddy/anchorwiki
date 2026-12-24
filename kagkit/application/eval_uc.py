@@ -18,6 +18,7 @@ from typing import Any
 from kagkit.application.query_uc import execute_query
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.alignment import OWN_WORDS, WEAK
+from kagkit.domain.decision import refuted_directly, standing
 from kagkit.domain.logical_form import PlanStep, QueryPlan
 from kagkit.domain.grouping import without_calculated
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows
@@ -193,13 +194,14 @@ def run_eval(
         if lost := sorted({i for q in tested.questions for i in q.get("expected", ())} - known):
             raise ValueError(f"{tested.name}: the KB has no row {', '.join(lost)}")
     superseded = _superseded(rows, pack, evidence_adapters, kb_dir, fs)
+    decisions = standing(rows, pack, refuted=refuted_directly(rows))
 
     def right(item: dict[str, Any], how: str) -> tuple[list[str], str, int]:
         """(the counts this question adds to, what to show for it, the place of the expected row or 0)."""
         citing = "expected_citations" in item
         done = execute_query(
             fs=fs, codec=codec, store=indexes[how], clock=clock, pack=pack, evidence_adapters=evidence_adapters,
-            kb_dir=kb_dir, dump_dir=dump_dir, plan=_plan(str(item["question"]), citing), use_alignment=how != "plain",
+            decisions=decisions, kb_dir=kb_dir, dump_dir=dump_dir, plan=_plan(str(item["question"]), citing), use_alignment=how != "plain",
             check_store_fresh=False, superseded=superseded,
         )
         if not done.ok:

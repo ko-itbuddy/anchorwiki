@@ -96,4 +96,18 @@ open gaps (2)
 
 Two places are empty. The first line means it does not know which schema the server's DB is, and the second that it does not know which server the screen's `/api` is. `closed by model` means it can be given to an AI, not that it has already been filled. `candidates` are the possible answers, and `waits 2` means that 2 places will be resolved once this one is decided.
 
+## 5. Link to the wiki of another team
+
+Get the knowledge base of the other team onto your computer and put it on your list. `scan` looks for Jira tickets, wiki pages and Figma screens with the same number in both wikis. It only shows them; with `--apply` it stores the links.
+
+```bash
+uv run scripts/peers.py add <kb folder of the other wiki>
+uv run scripts/link.py scan <name of the other wiki> --kb ../team-wiki/kb
+uv run scripts/link.py scan <name of the other wiki> --kb ../team-wiki/kb --apply
+```
+
+Run `build.py` after storing. A link made this way counts only after a review.
+
+When the other item changes or is gone, answers show `changed` or `gone` and `check.py` fails. Look at it, then run `link.py add` again to match what it says now. When the other wiki is not on your computer, the state is `unchecked`. The [reference](../../reference.md) tells how to link by hand.
+
 Next: [Fill the gaps](fill-gaps.md)

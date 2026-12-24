@@ -79,7 +79,8 @@ from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.base_uc import offered_prefixes  # noqa: E402
-from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
+from kagkit.application.db_kb_uc import code_sources  # noqa: E402
+from kagkit.application.gap_uc import fillable_gaps, load_open_calls, offered_places  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.map_kb_uc import NOT_READ, draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
@@ -382,7 +383,9 @@ def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: i
     rest = [g for g in gaps if g["id"] > after]
     batch = rest[:limit]
     for gap in batch:
-        if gap["rel"] == "binding":
+        if gap["rel"] == "binding" and gap.get("base", "").startswith("db:"):
+            gap["places"] = offered_places(rows, code_sources(rows, ctx.pack, ctx.fs, str(ctx.kb_dir)), gap["candidates"])
+        elif gap["rel"] == "binding":
             client = gap["at"].partition(":")[0]
             gap["prefixes"] = offered_prefixes(ctx.fs, rows, str(ctx.kb_dir), client, gap.get("base", ""))
     more = {"open": len(gaps), "next": batch[-1]["id"] if len(rest) > limit else None, "not_listed": skipped}

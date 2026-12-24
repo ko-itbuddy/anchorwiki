@@ -103,3 +103,11 @@ write the error to the log file	-
 이번 주 보고서 만들어 줘	log
 write my weekly report	log
 보고서 화면이 안 열려	-
+이 프로젝트 위키 만들어 줘	add-source
+팀 위키 하나 만들고 싶어	add-source
+make a wiki for this project	add-source
+set up a wiki for our two repos	add-source
+위키에서 이 함수 누가 만들었는지 찾아 줘	ask
+우리 코드로 위키 시작하자	add-source
+create a knowledge base from this code	add-source
+우리 분야용으로 위키 만들어 줘	new-pack

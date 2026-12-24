@@ -6,15 +6,15 @@ import hashlib
 import json
 import sqlite3
 import time
-import time
 import unicodedata
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.store.bigram import alone, index_text, match_expr, side_by_side
+from kagkit.domain import faults
 from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, known_words, may_be_named, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
 from kagkit.domain.derived import (
@@ -24,7 +24,9 @@ from kagkit.domain.derived import (
     derive_term_rules,
     is_searchable,
     node_id_tokens,
+    words_for_groups,
 )
+from kagkit.domain.grouping import GROUPS
 from kagkit.domain.model import (
     CONFIDENCE_VALUES,
     ORIGIN_VALUES,
@@ -39,11 +41,41 @@ from kagkit.domain.filters import Page, Where
 from kagkit.domain.names import keys_of_row
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.passages import document_of
-from kagkit.domain.row_hash import node_verdicts
-from kagkit.domain.validator import generate_sqlite_ddl
+from kagkit.domain.record_date import RowTimes
+from kagkit.domain.row_hash import node_verdicts, parse_row_key, row_key_for_row
+from kagkit.domain.row_time import TIMED_TABLES
+from kagkit.domain.row_uids import key_of
+from kagkit.domain.stored_tables import NAMED, REFERENCES, numbers_for
+from kagkit.domain.validator import generate_sqlite_ddl, faults_without_sqlite, validate_attrs
 
 
 TITLE_WEIGHT = 3.0  # a word in a chunk's title counts this many times one in its body
+
+
+Refused = tuple[str, dict[str, Any], sqlite3.IntegrityError]  # table, row, what SQLite said
+
+
+def _allowed(pack: Pack, table: str, column: str) -> list[str]:
+    if column == "rel":
+        return sorted(pack.all_concept_rels() if table == "concept_rel" else pack.rels)
+    return sorted({"type": pack.node_types, "kind": pack.evidence_kinds, "origin": ORIGIN_VALUES, "confidence": CONFIDENCE_VALUES, "verdict": VERDICT_VALUES}[column])
+
+
+def _why(exc: sqlite3.IntegrityError, table: str, row: dict[str, Any], pack: Pack, rows: Rows) -> str:
+    """The sentence for a refused row, with the values that its rule names."""
+    values: dict[str, Any] = {}
+    rule = str(exc)
+    if rule in ("start_type", "end_type", "pair_type"):
+        start, end = (str((rows.get("node", (row[c],)) or {}).get("type")) for c in ("src", "dst"))
+        spec = pack.rels[row["rel"]]
+        values = {"rel": row["rel"], "start": start, "end": end, "allowed": ", ".join(sorted(spec.src if rule == "start_type" else spec.dst))}
+    elif rule == "evidence_kind":
+        values = {"kind": row["kind"], "type": (rows.get("node", tuple(parse_row_key(row["row_key"])[1])) or {}).get("type")}
+    elif rule == "attrs":
+        values = {"said": "; ".join(validate_attrs(pack.node_types[row["type"]], row["attrs_json"])) or "its fields do not fit its type"}
+    elif rule.endswith("word_small"):
+        values = {"small": str(row["term"]).lower()}
+    return faults.of_sqlite(exc.sqlite_errorname, rule, table, row, values)
 
 
 def _core_rows(conn: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
@@ -209,14 +241,56 @@ class SqliteStore:
         for v in VERDICT_VALUES:
             conn.execute("INSERT INTO vocab_verdict (key) VALUES (?)", (v,))
 
-    def _insert_rows(self, conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]]) -> None:
+    @staticmethod
+    def _insert_rows(conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> list[Refused]:
+        """`numbers`: kind of row -> its name -> its number, filled here table by table; a table comes after those it refers to."""
         cols, _ = TABLE_SPECS[table]
-        placeholders = ", ".join("?" for _ in cols)
-        col_sql = ", ".join(f'"{c}"' for c in cols)
-        conn.executemany(
-            f'INSERT INTO "{table}" ({col_sql}) VALUES ({placeholders})',
-            (tuple(row[c] for c in cols) for row in rows),
-        )
+        refers = REFERENCES.get(table, {})
+        own = [uids[key_of(table, row)] for row in rows]
+        if table in NAMED:
+            numbers.setdefault(table, {}).update((row[NAMED[table]], uid) for row, uid in zip(rows, own))
+        if table in TIMED_TABLES:
+            numbers.setdefault("item", {}).update((row_key_for_row(table, row), uid) for row, uid in zip(rows, own))
+
+        def held(row: dict[str, Any], col: str) -> Any:
+            if col not in refers or row[col] is None:
+                return row[col]
+            return numbers.get(refers[col][0], {}).get(row[col], 0)  # no row has the number 0: the foreign key refuses it
+
+        columns = ", ".join(refers[c][1] if c in refers else c for c in cols)
+        sql = f'INSERT INTO {table}{"_row" if refers else ""} (uid, {columns}) VALUES (?{", ?" * len(cols)})'
+        given = [(uid, *(held(row, c) for c in cols)) for row, uid in zip(rows, own)]
+        refused: list[Refused] = []
+        conn.execute("SAVEPOINT rows")
+        try:
+            conn.executemany(sql, given)
+        except sqlite3.IntegrityError:  # once more, one by one, to know every row that is refused
+            conn.execute("ROLLBACK TO rows")
+            for row, values in zip(rows, given):
+                try:
+                    conn.execute(sql, values)
+                except sqlite3.IntegrityError as exc:
+                    refused.append((table, row, exc))
+        conn.execute("RELEASE rows")
+        return refused
+
+    @staticmethod
+    def _faults(conn: sqlite3.Connection, rows: Rows, pack: Pack, refused: list[Refused], uids: Mapping[Any, int]) -> list[str]:
+        """A sentence for every row that SQLite refused and for every reference to nothing. What only follows from another fault is left out."""
+        found = [_why(exc, table, row, pack, rows) for table, row, exc in refused]
+        broken = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if not broken:
+            return found
+        by_uid = {uids[key_of(t, row)]: (t, row) for t in TABLE_ORDER for row in rows.table(t)}
+        for stored, uid, _, number in broken:
+            table, row = by_uid[uid]
+            column = next(k[3] for k in conn.execute(f"PRAGMA foreign_key_list({stored})") if k[0] == number)
+            named = {held: name for name, (_, held) in REFERENCES.get(table, {}).items()}.get(column)
+            if named is None:
+                found.append(faults.unknown_word(table, row, column, _allowed(pack, table, column)))
+            elif conn.execute(f"SELECT {column} FROM {stored} WHERE uid = ?", (uid,)).fetchone()[0] == 0:
+                found.append(faults.nothing_there(table, row, named))
+        return found
 
     def _copy_aside(self, label: str) -> Path:
         target = self.db_path.with_name(f"{self.db_path.name}-{label}-{time.time_ns()}")
@@ -276,7 +350,9 @@ class SqliteStore:
         )
 
     def rebuild(
-        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None
+        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None,
+        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
+        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
     ) -> str | None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.db_path.with_suffix(self.db_path.suffix + ".tmp")
@@ -285,13 +361,24 @@ class SqliteStore:
         conn = sqlite3.connect(str(tmp_path))
         try:
             conn.execute("PRAGMA foreign_keys = ON")
-            conn.execute("PRAGMA defer_foreign_keys = ON")
+            conn.execute("PRAGMA temp_store = MEMORY")  # an insert that fills `item` too keeps a journal for each statement: not in a file
             for stmt in generate_sqlite_ddl(pack):
                 conn.execute(stmt)
             self._populate_vocab(conn, pack)
 
-            for table in TABLE_ORDER:
-                self._insert_rows(conn, table, rows.table(table))
+            if found := faults_without_sqlite(rows):
+                raise faults.RowsRefused(found)
+            conn.execute("PRAGMA defer_foreign_keys = ON")  # holds for the open transaction: a row may stand before the one it refers to
+            numbers: dict[str, dict[Any, int]] = {}
+            every = numbers_for(rows, uids or {})
+            refused = [x for table in TABLE_ORDER for x in self._insert_rows(conn, table, rows.table(table), numbers, every)]
+            if found := self._faults(conn, rows, pack, refused, every):
+                raise faults.RowsRefused(found)
+            if dates is not None:
+                conn.executemany("INSERT INTO row_time (uid, created_at, updated_at, elsewhere) VALUES (?, ?, ?, ?)", (
+                    (uid, created, updated, int(elsewhere)) for key, (created, updated, elsewhere) in dates.rows.items()
+                    if (uid := numbers.get("item", {}).get(key)) is not None))
+                conn.execute("INSERT INTO build_info (key, value) VALUES ('times_since', ?)", (json.dumps(dates.since),))
 
             # Derived tables
             own_words, said = row_words(rows, reviewed=True), row_words(rows, reviewed=False)
@@ -346,6 +433,7 @@ class SqliteStore:
             conn.executemany("INSERT INTO node_source (source, node_id) VALUES (?, ?)", sorted(
                 {(e["source"], e["row_key"].removeprefix("node:")) for e in rows.table("evidence") if e["row_key"].startswith("node:")}))
             conn.executemany("INSERT INTO node_review (node_id, verdict) VALUES (?, ?)", node_verdicts(rows))
+            self._insert_groups(conn, rows, pack, groups or {}, refuted)
 
             conn.execute(
                 "INSERT INTO build_info (key, value) VALUES ('fingerprint', ?)",
@@ -372,6 +460,50 @@ class SqliteStore:
         finally:
             tmp_path.unlink(missing_ok=True)
         return warning
+
+    @staticmethod
+    def _insert_groups(conn: sqlite3.Connection, rows: Rows, pack: Pack, groups: Mapping[str, Collection[str]], refuted: Collection[str]) -> None:
+        if not groups:
+            return
+        may = sorted((n for n in rows.table("node") if n["type"] in pack.rels[GROUPS].dst and f"node:{n['id']}" not in refuted), key=lambda n: str(n["id"]))
+        held = [words_for_groups(n) for n in may]
+        number = {n["id"]: no for no, n in enumerate(may, 1)}
+        there = {g: sorted({number[m] for m in members if m in number}) for g, members in sorted(groups.items())}
+        conn.executemany("INSERT INTO group_row (no, id, words) VALUES (?, ?, ?)", ((no, n["id"], len(words)) for no, (n, words) in enumerate(zip(may, held), 1)))
+        conn.executemany("INSERT INTO group_word (word, no) VALUES (?, ?)", sorted((w, no) for no, words in enumerate(held, 1) for w in words))
+        conn.executemany("INSERT INTO group_member (grp, no) VALUES (?, ?)", ((g, no) for g, members in there.items() for no in members))
+        conn.executemany("INSERT INTO group_size (grp, members) VALUES (?, ?)", ((g, len(members)) for g, members in there.items() if members))
+        conn.executemany("INSERT INTO build_info (key, value) VALUES (?, ?)", (
+            ("group_rows", str(len(may))), ("groups", str(sum(map(bool, there.values())))), ("group_members", str(sum(map(len, there.values()))))))
+
+    def group_counts(self) -> tuple[int, int, int]:
+        with self._read() as conn:
+            known = dict(conn.execute("SELECT key, value FROM build_info WHERE key IN ('group_rows', 'groups', 'group_members')").fetchall())
+        return int(known.get("group_rows", 0)), int(known.get("groups", 0)), int(known.get("group_members", 0))
+
+    def rows_with_words(self, words: Collection[str]) -> dict[str, int]:
+        with self._read() as conn:
+            return {r[0]: r[1] for r in conn.execute(
+                "SELECT word, count(*) FROM group_word WHERE word IN (SELECT value FROM json_each(?)) GROUP BY word", (json.dumps(sorted(words)),))}
+
+    def groups_with_words(self, words: Collection[str]) -> dict[str, tuple[int, dict[str, int]]]:
+        found: dict[str, tuple[int, dict[str, int]]] = {}
+        with self._read() as conn:
+            for word, group, members, size in conn.execute(
+                "SELECT w.word, m.grp, count(*), s.members FROM group_word w JOIN group_member m ON m.no = w.no JOIN group_size s ON s.grp = m.grp"
+                " WHERE w.word IN (SELECT value FROM json_each(?)) GROUP BY w.word, m.grp", (json.dumps(sorted(words)),)):
+                found.setdefault(group, (size, {}))[1][word] = members
+        return found
+
+    def members_of(self, groups: Collection[str], words: Collection[str]) -> dict[str, dict[str, tuple[int, frozenset[str]]]]:
+        found: dict[str, dict[str, tuple[int, frozenset[str]]]] = {g: {} for g in groups}
+        with self._read() as conn:
+            for group, member, size, held in conn.execute(
+                "SELECT m.grp, r.id, r.words, (SELECT json_group_array(w.word) FROM group_word w WHERE w.no = m.no AND w.word IN (SELECT value FROM json_each(?)))"
+                " FROM group_member m JOIN group_row r ON r.no = m.no WHERE m.grp IN (SELECT value FROM json_each(?))",
+                (json.dumps(sorted(words)), json.dumps(sorted(groups)))):
+                found[group][member] = size, frozenset(json.loads(held))
+        return found
 
     def evidence(self, row_key: str) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
@@ -780,6 +912,14 @@ class SqliteStore:
                     "SELECT chunk_id, node_id, matched_literal FROM chunk_node_rule ORDER BY chunk_id, node_id"
                 ).fetchall()
             ]
+
+    def row_times(self, keys: Collection[str]) -> RowTimes:
+        """The times of these rows: None for one without times, and no entry for one that is not in the store."""
+        with self._read() as conn:
+            since = conn.execute("SELECT value FROM build_info WHERE key = 'times_since'").fetchone()
+            return RowTimes(json.loads(since[0]) if since else None, {r[0]: None if r[3] is None else [r[1], r[2], bool(r[3])] for r in conn.execute(
+                "SELECT i.row_key, t.created_at, t.updated_at, t.elsewhere FROM item i LEFT JOIN row_time t ON t.uid = i.uid"
+                " WHERE i.row_key IN (SELECT value FROM json_each(?))", (json.dumps(sorted(keys)),))})
 
     def fingerprint(self) -> str | None:
         if not self.db_path.is_file():

@@ -17,6 +17,7 @@ import shlex  # noqa: E402
 import tests  # noqa: E402, F401 - settings of its own
 import test_leads  # noqa: E402
 import test_search_filters as shared  # noqa: E402
+from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -50,6 +51,7 @@ class ListingTest(unittest.TestCase):
         where = read_where(WORK, **({"types": "option"} if given is None else given))
         wanted = {"sort": None, "desc": False, "limit": None, "after": None, **page}
         return execute_query(
+            decisions=decisions_in(store, WORK),
             fs=LocalFS(), codec=SqlDumpCodec(), store=store, clock=SystemClock(), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, question=text or None, where=where, page=read_page(WORK, where, **wanted) if page else None,
         )

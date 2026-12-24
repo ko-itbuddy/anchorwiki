@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.domain.stored_tables import REFERENCES  # noqa: E402
 from kagkit.domain.model import INT_COLUMNS, REVIEWABLE_TABLES, SIDE_SPECS, TABLE_SPECS  # noqa: E402
 from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
 from kagkit.domain.validator import generate_sqlite_ddl  # noqa: E402
@@ -119,14 +120,16 @@ def _read_schema() -> dict[str, tuple[dict[str, str], dict[str, str], set[str]]]
             db.execute(statement)
         found = {}
         for table, (columns, _) in SPECS.items():
-            info = db.execute(f'PRAGMA table_info("{table}")').fetchall()
-            types = {str(row[1]): str(row[2]).lower() for row in info}
+            types = {str(row[1]): str(row[2]).lower() for row in db.execute(f'PRAGMA table_info("{table}")') if row[1] != "uid"}
+            named = {held: column for column, (_, held) in REFERENCES.get(table, {}).items()}  # what is stored as a number, by its name
+            stored = f"{table}_row" if named else table
+            info = [(named.get(row[1], row[1]), row[3], row[5]) for row in db.execute(f'PRAGMA table_info("{stored}")')]
             if table in SIDE_SPECS:  # these stand in the text files only
                 types = {column: "integer" if column in INT_COLUMNS else "text" for column in columns}
             if tuple(types) != columns:
                 raise ValueError(f"{table} has other columns in the database than in model.py")
-            keys = {str(row[3]): str(row[2]) for row in db.execute(f'PRAGMA foreign_key_list("{table}")') if row[2] in SPECS}
-            found[table] = (types, keys, {str(row[1]) for row in info if not row[3] and not row[5]})
+            keys = {named.get(row[3], row[3]): row[2].removesuffix("_row") for row in db.execute(f'PRAGMA foreign_key_list("{stored}")')}
+            found[table] = (types, {c: t for c, t in keys.items() if t in SPECS}, {name for name, filled, key in info if not filled and not key and name in columns})
         return found
     finally:
         db.close()

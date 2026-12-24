@@ -6,6 +6,8 @@ Contributions to `anchorwiki` are welcome.
 
 **New here?** [Your first contribution](../contributing/first-contribution.en.md) leads from a fork to a draft pull request, command by command. [Which files to change](../contributing/areas.md) shows the folders of each kind of work.
 
+**In the middle of a change?** [Tips for contributors](tips-for-contributors.en.md) are sorted by situation, such as tests, new arguments, a new option or speed. Read only the heading that fits.
+
 ## What we are looking for
 
 - **Domain packs (`packs/<name>/`)**: law, medicine, research papers, game design, operations and others
