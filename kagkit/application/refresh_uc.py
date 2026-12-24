@@ -9,7 +9,6 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.ingest_uc import NAMES_FILE
 from kagkit.application.prefetch import prefetch_cited
@@ -23,6 +22,7 @@ from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.stale_note import Compared, Seen
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, RevisionedDocPort, VersionControl, WorkspaceFS
+from kagkit.ports.rows import Why
 
 
 @dataclass(frozen=True)
@@ -169,22 +169,11 @@ def _compare_one(run: _Run, ev: dict[str, Any], adapter_name: str, adapter: Evid
     return ev
 
 
-@locks_dumps
-def refresh_evidence(
-    fs: WorkspaceFS,
-    codec: DumpCodec,
-    clock: Clock,
-    pack: Pack,
-    evidence_adapters: dict[str, EvidenceAdapter],
-    *,
-    kb_dir: str,
-    dump_dir: str,
-    revisioned_doc: RevisionedDocPort | None = None,
-    only: Collection[str] | None = None,
-    code_vcs: VersionControl | None = None,
-) -> RefreshOutcome:
-    """`only` limits it to the evidence from these sources; with `code_vcs` the cited code is read in one go."""
-    rows = codec.read(dump_dir)
+def _compare(
+    rows: Rows, notes: Collection[str], fs: WorkspaceFS, clock: Clock, pack: Pack, evidence_adapters: dict[str, EvidenceAdapter], *,
+    kb_dir: str, revisioned_doc: RevisionedDocPort | None, only: Collection[str] | None, code_vcs: VersionControl | None,
+) -> _Run | RefreshOutcome:
+    """Asks the original of every piece of evidence in `rows`; an outcome when the originals were not fetched lately."""
     sources = own_sources(rows.table("source"))
     stamp = load_fetch_stamp(fs, kb_dir, clock.now())
     fresh = require_fresh_fetch([s["name"] for s in sources if only is None or s["name"] in only], stamp, clock.now())
@@ -194,7 +183,7 @@ def refresh_evidence(
             skipped_docs=[], refetched_docs=[])
 
     src_map = {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}
-    run = _Run(rows.copy(), Compared(codec.notes(dump_dir)))
+    run = _Run(rows.copy(), Compared(notes))
     ev_list = list(run.working.table("evidence"))
 
     doc_adapter = evidence_adapters.get("doc")
@@ -219,7 +208,39 @@ def refresh_evidence(
         updated_ev.append(ev)
 
     run.working.set_table("evidence", updated_ev)
-    refused = codec.write(dump_dir, run.working, seen=run.compared.seen() if run.compared else Seen())
+    return run
+
+
+def refresh_evidence(
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    clock: Clock,
+    pack: Pack,
+    evidence_adapters: dict[str, EvidenceAdapter],
+    *,
+    kb_dir: str,
+    dump_dir: str,
+    revisioned_doc: RevisionedDocPort | None = None,
+    only: Collection[str] | None = None,
+    code_vcs: VersionControl | None = None,
+) -> RefreshOutcome:
+    """`only` limits it to the evidence from these sources; with `code_vcs` the cited code is read in one go.
+
+    The originals are asked before the unit of work opens; again inside it when somebody wrote to the KB meanwhile."""
+
+    def compare(rows: Rows) -> _Run | RefreshOutcome:
+        return _compare(rows, codec.notes(dump_dir), fs, clock, pack, evidence_adapters, kb_dir=kb_dir, revisioned_doc=revisioned_doc,
+                        only=only, code_vcs=code_vcs)
+
+    with codec.look(dump_dir) as look:
+        mark, run = look.mark(), compare(look.everything())
+    if isinstance(run, RefreshOutcome):
+        return run
+    with codec.change(dump_dir) as unit:
+        if unit.mark() != mark and isinstance(run := compare(unit.everything()), RefreshOutcome):
+            return run
+        unit.become(run.working)
+        refused = unit.keep(Why(seen=run.compared.seen() if run.compared else Seen()))
     return RefreshOutcome(
         ok=True,
         exit_code=0,
@@ -240,10 +261,12 @@ def unread_originals(
     """(source, file or folder with a / at its end) -> why it cannot be read now, of all that passages were taken from."""
     files: dict[str, set[str]] = defaultdict(set)
     adapters = {}
-    for raw in own_sources(codec.read_table(dump_dir, "source")):
+    with codec.look(dump_dir, "source", "chunk") as look:
+        sources, chunks = look.find("source"), look.find("chunk")
+    for raw in own_sources(sources):
         spec = pack.evidence_kinds.get(raw["kind"])
         adapters[raw["name"]] = (raw, spec.adapter if spec else raw["kind"])
-    for chunk in codec.read_table(dump_dir, "chunk"):
+    for chunk in chunks:
         _, adapter = adapters.get(chunk["source"], (None, ""))
         if name := json.loads(chunk["locator_json"]).get(NAMES_FILE.get(adapter, "")):
             files[chunk["source"]].add(str(name))
