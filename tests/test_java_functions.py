@@ -27,6 +27,7 @@ from scripts._wiring import make_codec, make_evidence_adapters, make_vcs_by_kind
 from tests.test_lsp import HAS_PARSERS
 from tests.test_map_write import PACK, commit, git
 from tests.test_renamed_definitions import EARLY, LATE, ROOT
+from tests.hashes import sha_of  # noqa: E402
 
 FILE = "src/P.java"
 
@@ -91,7 +92,7 @@ class JavaRows(unittest.TestCase):
 
     def approve(self, name: str) -> None:
         key = f"node:{node(name)}"
-        done = add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, verdict="pass", reason="read it")
+        done = add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, expected_sha256=sha_of(self.dumps, key), verdict="pass", reason="read it")
         self.assertTrue(done.ok, done.error)
         done = promote_row(self.codec, self.dumps, PACK, faults_of, key)
         self.assertTrue(done.ok, done.error)

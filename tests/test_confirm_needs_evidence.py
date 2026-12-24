@@ -20,6 +20,7 @@ from scripts import answer, check, promote, query, record, review, words  # noqa
 from tests import test_refuted  # noqa: E402
 from tests.test_confirmed_by import Typed  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 GIFT, WRAP = "rule.gift_wrapping", "fn.shop-code/orders.py::create_order"
 NODE, EDGE = f"node:{GIFT}", f"edge:{WRAP}|implements|{GIFT}"
@@ -49,7 +50,7 @@ class TestConfirmNeedsEvidence(unittest.TestCase):
 
     def verdict(self, key: str, by_person: bool = False, verdict: str = "pass") -> tuple[int, str, str]:
         with mock.patch.object(sys, "stdin", Typed(f"{key}\n" if by_person else "")):
-            return run(review.main, "add", "--kb", str(self.kb), "--row-key", key, "--verdict", verdict, "--reason", "read it",
+            return run(review.main, "add", "--kb", str(self.kb), "--row-key", key, *read_of(self.kb, key), "--verdict", verdict, "--reason", "read it",
                        *(["--by-person"] if by_person else []))
 
     def as_before(self, key: str, by: str = "1") -> None:

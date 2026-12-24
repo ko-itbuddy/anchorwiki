@@ -12,6 +12,7 @@ from kagkit.domain.model import TOOL_CHECKED
 from scripts import add_source, build, check, extract, fetch, ingest, promote, query, record, review
 from tests.test_map_kb import run
 from tests.test_screens_drawn_by_code import FILE, IMPORT, SET, InAWiki, connect, url
+from tests.hashes import read_of  # noqa: E402
 
 
 def layer(kind: str, nid: str, *children: dict, **more) -> dict:
@@ -94,7 +95,7 @@ class InTheWiki(OfAScreen):
 
     def confirmed(self) -> None:
         key = f"edge:{self.PAIR[0]}|uses_component|{self.PAIR[1]}"
-        self.ok(review, "add", "--row-key", key, "--verdict", "pass", "--reason", "read both", "--kb", str(self.kb))
+        self.ok(review, "add", "--row-key", key, *read_of(self.kb, key), "--verdict", "pass", "--reason", "read both", "--kb", str(self.kb))
         self.ok(promote, key, "--kb", str(self.kb))
         self.assertEqual(self.shown(), {self.PAIR: ("extract", "confirmed")})
 
@@ -173,7 +174,7 @@ class InTheWiki(OfAScreen):
         self.again()
         self.by_hand()
         key = f"edge:{self.PAIR[0]}|uses_component|{self.PAIR[1]}"
-        self.ok(review, "add", "--row-key", key, "--verdict", "pass", "--reason", "read both", "--kb", str(self.kb))
+        self.ok(review, "add", "--row-key", key, *read_of(self.kb, key), "--verdict", "pass", "--reason", "read both", "--kb", str(self.kb))
         self.ok(promote, key, "--kb", str(self.kb))
         self.again()
         self.assertEqual(self.shown(), {self.PAIR: ("owner", "confirmed")})

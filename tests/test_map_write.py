@@ -44,6 +44,7 @@ from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import record as record_cli  # noqa: E402
 from scripts._wiring import make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from tests.hashes import sha_of  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 CLOCK = FixedClock(datetime(2026, 12, 1, tzinfo=timezone.utc))
@@ -160,7 +161,7 @@ class MapCase(unittest.TestCase):
         return f"edge:{ANY_FN}|requests|{CART_ID}"
 
     def approve(self, row_key: str) -> None:
-        done = add_review_verdict(self.codec, CLOCK, self.dumps, PACK, faults_of, row_key=row_key, verdict="pass", reason="read both")
+        done = add_review_verdict(self.codec, CLOCK, self.dumps, PACK, faults_of, row_key=row_key, expected_sha256=sha_of(self.dumps, row_key), verdict="pass", reason="read both")
         self.assertTrue(done.ok, done.error)
         done = promote_row(self.codec, self.dumps, PACK, faults_of, row_key)
         self.assertTrue(done.ok, done.error)
@@ -549,7 +550,7 @@ class TestGradeAndSearch(MapCase):
     def test_tool_rows_are_neither_reviewed_nor_counted_as_confirmed(self) -> None:
         self.draw()
         while (item := next_review_item(self.rows())) is not None and item.table not in ("node", "edge"):
-            add_review_verdict(self.codec, CLOCK, self.dumps, PACK, faults_of, row_key=item.row_key, verdict="pass", reason="ok")
+            add_review_verdict(self.codec, CLOCK, self.dumps, PACK, faults_of, row_key=item.row_key, expected_sha256=sha_of(self.dumps, item.row_key), verdict="pass", reason="ok")
         self.assertIsNone(item)
         c9 = self.check("C9")
         self.assertFalse(c9.ok)

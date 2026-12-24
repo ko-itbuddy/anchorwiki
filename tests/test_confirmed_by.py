@@ -18,6 +18,7 @@ from kagkit.domain.row_hash import checked_by_person  # noqa: E402
 from scripts import answer, promote, query, review  # noqa: E402
 from tests import test_refuted  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 CANCEL, KEY = test_refuted.CANCEL, f"node:{test_refuted.CANCEL}"
 
@@ -36,7 +37,7 @@ class TestWhoConfirmed(unittest.TestCase):
     def verdict(self, verdict: str, typed: str | None = None, reason: str = "read it") -> tuple[int, str, str]:
         more = [] if typed is None else ["--by-person"]
         with mock.patch.object(sys, "stdin", Typed(typed or "")):
-            return run(review.main, "add", "--kb", str(self.kb), "--row-key", KEY, "--verdict", verdict, "--reason", reason, *more)
+            return run(review.main, "add", "--kb", str(self.kb), "--row-key", KEY, *read_of(self.kb, KEY), "--verdict", verdict, "--reason", reason, *more)
 
     def shown(self) -> set[str]:
         """Who confirmed the function, as the search, the answer and its data say."""

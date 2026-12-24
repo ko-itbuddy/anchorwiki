@@ -180,7 +180,7 @@ def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows) -> int:
         print(json.dumps(draw_sample(rows), ensure_ascii=False, indent=2))
         return 0
     only = gap_fillers(rows) if args.filled else {args.row_key} if args.row_key else None
-    item = next_review_item(rows, only)
+    item = next_review_item(rows, only, also_confirmed=bool(args.row_key))
     if item is None:
         print("ok review next none")
         if args.row_key and (why := why_not_offered(rows, args.row_key)):
@@ -188,9 +188,15 @@ def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows) -> int:
         if args.row_key and _changed_in(ctx, rows, {args.row_key}).rows:
             print(_see_changed(args.kb, args.row_key))
         return 0
+    key, folder = quoted(item.row_key), quoted(args.kb)
     payload = {
         "row_key": item.row_key,
         "table": item.table,
+        "ways": {
+            "verdict": f"uv run scripts/review.py add --kb {folder} --row-key {key} --sha256 {item.row_sha256} --verdict '<pass|refuted|unresolved>' --reason '<reason>'",
+            "after_pass": f"uv run scripts/promote.py {key} --kb {folder}",
+        },
+        **_shell(),
         "next_round": item.next_round,
         "row_sha256": item.row_sha256,
         "row": item.row,
@@ -230,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     p_add.add_argument("--row-key", required=True, help="Canonical row key (e.g. node:fn.x)")
     p_add.add_argument("--verdict", required=True, choices=["pass", "refuted", "unresolved"])
     p_add.add_argument("--reason", required=True, help="Reviewer reason")
-    p_add.add_argument("--sha256", default=None, help="Optional expected row_sha256")
+    p_add.add_argument("--sha256", default=None, help="The row_sha256 that `next` printed with the row; a model's pass needs it")
     p_add.add_argument("--by-person", action="store_true", help="A person gives this verdict; asks for a typed answer in a terminal")
     add_kb_option(p_add)
 
@@ -284,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
         res = add_review_verdict(
             ctx.codec,
-        ctx.clock,
+            ctx.clock,
             str(ctx.dump_dir),
             ctx.pack, ctx.check_rows,
             row_key=args.row_key,

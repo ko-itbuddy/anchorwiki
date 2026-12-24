@@ -17,6 +17,7 @@ from kagkit.domain.model import TOOL_CHECKED
 from scripts import add_source, extract, fetch, ingest, init, map as map_script, pack as pack_script, promote, record, review
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run
+from tests.hashes import read_of  # noqa: E402
 
 FILE = "AbCdEf123456"
 IMPORT = 'import figma from "@figma/code-connect";\n'
@@ -262,7 +263,7 @@ class Storing(InAWiki):
                 self.assertEqual([dict(e) for e in self.rows().table("evidence") if "|draws|" in e["row_key"]], before)
 
     def passes_review(self, pair: tuple[str, str]) -> None:
-        self.ok(review, "add", "--row-key", f"edge:{pair[0]}|draws|{pair[1]}", "--verdict", "pass", "--reason", "read both", "--kb", str(self.kb))
+        self.ok(review, "add", "--row-key", f"edge:{pair[0]}|draws|{pair[1]}", *read_of(self.kb, f"edge:{pair[0]}|draws|{pair[1]}"), "--verdict", "pass", "--reason", "read both", "--kb", str(self.kb))
         self.ok(promote, f"edge:{pair[0]}|draws|{pair[1]}", "--kb", str(self.kb))
         self.assertEqual(self.drawn(), {pair: ("extract", "confirmed")})
 

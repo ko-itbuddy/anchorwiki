@@ -224,7 +224,7 @@ def not_begun(rows: Rows, results: Collection[CheckResult], records: RecordHisto
             if name in empty:
                 steps[name] = "no fact with evidence was recorded yet: uv run scripts/record.py"
     if C9 in empty and "confirmed" not in grades and not any(r["verdict"] == "pass" for r in rows.table("review")) and not _had(records, "review", "pass"):
-        steps[C9] = "no row was reviewed and confirmed yet: uv run scripts/review.py add, then uv run scripts/promote.py"
+        steps[C9] = "no row was reviewed and confirmed yet: uv run scripts/review.py next, then uv run scripts/promote.py"
     if C10 in empty and not rows.table("concept_rel") and not any(key.startswith("concept_rel:") for key in timed) and not _had(records, "concept_rel"):
         steps[C10] = "no relation between concepts was recorded yet: uv run scripts/record.py concept_rel"
     return steps

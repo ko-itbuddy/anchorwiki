@@ -41,6 +41,7 @@ from kagkit.domain.design_unit import (  # noqa: E402
 )
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
+from tests.hashes import read_of, sha_of  # noqa: E402
 
 
 def _make_png(width: int, height: int, fill: bytes = b"\x00") -> bytes:
@@ -459,7 +460,7 @@ class TestDesignUnit(unittest.TestCase):
             add_review_verdict(
                 codec,
         clock, str(kb / "dumps"), pack, faults_of,
-                row_key="node:component.card", verdict="pass", reason="verified",
+                row_key="node:component.card", expected_sha256=sha_of(str(kb / "dumps"), "node:component.card"), verdict="pass", reason="verified",
             )
             promote_row(codec, str(kb / "dumps"), pack, faults_of, "node:component.card")
             fs.write_json(str(kb / STAMP_REL), {"ui": now.isoformat()})
@@ -550,7 +551,7 @@ class TestDesignUnit(unittest.TestCase):
                 ("record.py", ["concept", "--kb", str(kb), "--json", '{"key":"modal","phrase":"모달","confidence":"heuristic"}']),
                 ("record.py", ["concept", "--kb", str(kb), "--json", '{"key":"component","phrase":"컴포넌트","confidence":"heuristic"}']),
                 ("record.py", ["concept_rel", "--kb", str(kb), "--json", '{"src":"modal","rel":"isA","dst":"component","evidence":"ui taxonomy","confidence":"heuristic"}']),
-                ("review.py", ["add", "--row-key", "node:component.refund-modal", "--verdict", "pass", "--reason", "spec matches unit", "--kb", str(kb)]),
+                ("review.py", ["add", "--row-key", "node:component.refund-modal", *read_of(kb, "node:component.refund-modal"), "--verdict", "pass", "--reason", "spec matches unit", "--kb", str(kb)]),
                 ("promote.py", ["node:component.refund-modal", "--kb", str(kb)]),
                 ("build.py", ["--kb", str(kb)]),
             ]:

@@ -30,6 +30,7 @@ from scripts import review  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from hosted import hosted_at  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 THIRTY = "The refund window is thirty days."
 FOURTEEN = "The refund window is fourteen days."
@@ -87,7 +88,7 @@ class WikiCase(GitKBCase):
         return self.record(row, "app:rates.py:1-3")
 
     def confirm(self, key: str) -> None:
-        self.ok("review", "add", "--row-key", key, "--verdict", "pass", "--reason", "read")
+        self.ok("review", "add", "--row-key", key, *read_of(self.kb, key), "--verdict", "pass", "--reason", "read")
         self.ok("promote", key)
 
     def changed(self, *args: str) -> dict:
@@ -343,7 +344,7 @@ class ActedTest(WikiCase):
         key = self.confirmed_then_changed()
         said = f"see the old and the new text and what can be done: uv run scripts/review.py changed --row-key {key} --kb "
         self.assertIn(said, self.ok("review", "next", "--row-key", key))
-        cp = self.cli("review", "add", "--row-key", key, "--verdict", "pass", "--reason", "read")
+        cp = self.cli("review", "add", "--row-key", key, *read_of(self.kb, key), "--verdict", "pass", "--reason", "read")
         self.assertEqual(cp.returncode, 1)
         self.assertIn("evidence is changed at the source", cp.stderr)
         self.assertEqual(cp.stderr.count(said), 1, cp.stderr)

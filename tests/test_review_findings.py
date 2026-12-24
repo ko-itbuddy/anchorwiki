@@ -33,6 +33,7 @@ from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source  # noqa: E402
 from hosted import HOST, use_host  # noqa: E402
 from test_fresh_read import CODE_V1, CODE_V2, DOC_V1, DOC_V2, GitKBCase, commit_push, git  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 PACK = ROOT / "packs" / "code-repo"
 ODD_TEXT = "a\fb\u2028c\u2029d\x0be\x1cf\x85g\r\nh\ri 'quoted' || char(10)"
@@ -93,7 +94,7 @@ class RemoteFindingsTest(GitKBCase):
         self.ok("record", "node", "--json", json.dumps(node("fn.rule")), "--evidence", json.dumps(evidence))
         self.ok("record", "chunk_node", "--json", json.dumps(link), "--evidence", json.dumps(evidence))
         row_key = f"chunk_node:{chunk['chunk_id']}|fn.rule"
-        self.ok("review", "add", "--row-key", row_key, "--verdict", "pass", "--reason", "read it")
+        self.ok("review", "add", "--row-key", row_key, *read_of(self.kb, row_key), "--verdict", "pass", "--reason", "read it")
         self.ok("promote", row_key)
 
         twice = "## Same\n\nSame words.\n\n"
