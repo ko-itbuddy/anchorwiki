@@ -28,7 +28,7 @@ from kagkit.domain.redaction import Refusal, find_values
 from kagkit.domain.renamed import find_renames, take_along
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.screen_titles import TITLES, titles_of, with_titles
-from kagkit.domain.signatures import with_signatures
+from kagkit.domain.signatures import signed, stores, with_signatures
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -586,8 +586,9 @@ def call_gap_changes(
     for target in call.candidates:
         drawer.place(target, True)
     changes = []
+    said = {p.node_id: p.signature for p in (call.at, *call.candidates)} if stores(pack) else {}
     for key, (table, row, evidence) in drawer.drawn.rows.items():
-        changes.append(Change("upsert", table, row))
+        changes.append(Change("upsert", table, signed(row, said.get(str(row.get("id")), "")) if table == "node" else row))
         changes += [Change("upsert", "evidence", {"row_key": key, "seq": n, **e}) for n, e in enumerate(evidence, 1)]
     return changes
 

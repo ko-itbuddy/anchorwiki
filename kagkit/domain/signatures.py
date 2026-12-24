@@ -123,6 +123,11 @@ def with_signatures(
     return out
 
 
+def signed(row: Mapping[str, Any], said: str) -> dict[str, Any]:
+    """A function row with the signature read from the code; any other row, or with none read, as it is."""
+    return _with(row, said) if said and row.get("type") == "function" else dict(row)
+
+
 def carried(row: Mapping[str, Any], current: Mapping[str, Any] | None) -> dict[str, Any]:
     """`row` keeps the stored signature of `current` when it brings none of its own."""
     if row.get("type") != "function" or _said(row) is not None or (had := _said(current)) is None:

@@ -773,6 +773,14 @@ class Job {
         self.assertEqual(self.stored_gap(gap["id"])["state"], "filled")
         self.assertTrue(validate_rows(self.rows(), PACK) == [])
 
+    def test_the_rows_of_a_filled_call_have_their_parameters(self) -> None:
+        self.assertEqual(self.fill(self.send_gap(), self.MAIL)[0], 0)
+        stored = {n: json.loads(self.rows().get("node", (n,))["attrs_json"]).get("signature") for n in (self.RUN, self.MAIL)}
+        self.assertEqual({n: bool(said) for n, said in stored.items()}, {self.RUN: True, self.MAIL: True})
+        before = self.bytes()
+        self.full()
+        self.assertEqual(self.bytes(), before)
+
     def test_what_is_refused(self) -> None:
         gap, before = self.send_gap(), self.bytes()
         edge = {k: v for k, v in gap["fill"]["row"].items()}
