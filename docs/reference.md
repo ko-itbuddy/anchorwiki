@@ -330,6 +330,8 @@ uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason "
 uv run scripts/answer.py --in-parts "질문"
 # 조각 하나를 보기. ID는 위의 명령이 알려 줍니다
 uv run scripts/answer.py --in-parts --of ID --part 1 "질문"
+# 조각마다 파일 하나로 받기. 명령을 실행하지 못하는 AI에게 읽힐 때 씁니다
+uv run scripts/answer.py --in-parts --as-files "질문"
 # 읽은 표시를 모아 확인하고, 고른 것을 근거와 함께 보기
 uv run scripts/answer.py --in-parts --of ID --read "1: k2f p9a+" --read "2: m4c" "질문"
 ```
@@ -338,7 +340,45 @@ uv run scripts/answer.py --in-parts --of ID --read "1: k2f p9a+" --read "2: m4c"
 - 표시는 글이 읽는 쪽에 전해졌다는 것만 보여 줍니다. 잘 판단했는지는 보여 주지 않으므로, 고른 것은 다시 읽고 인용하세요.
 - 질문의 낱말이 하나도 없는 문단과 사실은 읽지 않습니다. 한 소스나 기간의 것을 모두 읽으려면 `--every-passage`에 `--source`나 `--updated-since`를 함께 붙입니다.
 - 원본이 바뀐 것은 넣지 않고 몇 개인지 알려 줍니다. 반박된 사실과 지운 사실도 넣지 않습니다. 읽는 동안 지식 베이스가 바뀌면 처음부터 다시 합니다.
-- 조각은 저장하지 않고 부를 때마다 다시 만듭니다. AnchorWiki는 AI 서비스를 부르지 않습니다.
+- 조각은 저장하지 않고 부를 때마다 다시 만듭니다. `--as-files`를 붙였을 때만 지식 베이스의 `.state/reading/`에 파일로 씁니다. 이 컴퓨터의 사용자만 읽을 수 있고 git에 올라가지 않습니다. `--read`로 표시를 돌려주면 지웁니다. 끝내지 않은 것은 여섯 시간이 지난 뒤 다음 질문을 할 때 지웁니다.
+- `ask` 스킬은 조각 파일을 `kb-part-reader`에 맡깁니다. 남이 쓴 글을 읽는 도우미라서 파일을 읽는 도구만 있고 명령을 실행하지 못합니다. Codex에는 파일만 읽는 도구가 따로 없어서, 거기서는 명령을 실행하는 도구가 남아 있습니다.
+
+**답의 길이와 원본 찾아보기**
+
+- 답에는 가장 잘 맞는 20행만 나옵니다. 뺀 행은 개수로 알리고, 같은 명령에 `--all-rows`를 붙이면 모두 나옵니다. 물은 이름의 관계(1a)는 줄이지 않습니다.
+- 가장 잘 맞는 5행과 그 발췌가 먼저 나오고, 다음 행들은 5a에 따로 나옵니다. 긴 출력을 자르는 도구에서도 확실한 것이 남습니다. 다른 행들의 관계는 5건까지만 적습니다.
+- `--max-bytes 3800`을 붙이면 답이 그 바이트 수를 넘지 않습니다. 긴 출력을 자르거나 바꿔 버리는 도구에서 씁니다. 한글은 한 글자가 3바이트입니다. 가장 잘 맞는 행은 발췌와 함께, 다음 행들은 한 줄씩 나옵니다. 끝의 `[34, 8]`은 파일의 34째 줄부터 8줄에 그 행의 발췌가 있다는 뜻입니다. `[place]`는 발췌가 없으니 적힌 위치를 `--place`로 읽으라는 뜻입니다.
+- 이때 전체 답은 지식 베이스의 `.state/reading/`에 파일로 쓰고, 어느 절이 몇 째 줄에 있는지 알려 줍니다. 이 컴퓨터의 사용자만 읽을 수 있고, 여섯 시간이 지난 뒤 다음 질문을 할 때 지웁니다.
+- 질문에 꼭 맞는 행이 없거나, 가장 나은 행도 질문 낱말의 3분의 1까지만 가졌으면 답이 `발췌에 답이 없으면 원본을 찾아봐야 함 (look in the originals)`이라고 알립니다. 어느 행에도 없는 낱말과 원본 폴더도 함께 나옵니다. 이때는 다른 행들의 관계를 적지 않고 발췌도 짧게 합니다.
+- 발췌에 답이 있으면 그대로 답합니다. 없으면 `ask` 스킬이 `kb-finder`를 한 번 부릅니다. 이 도우미는 원본 폴더에서 파일을 찾고 읽기만 하며, 문장 대신 위치만 돌려줍니다. Codex에서는 명령을 실행하는 도구가 남아 있습니다.
+- 위치를 `--place`로 넘기면 `answer.py`가 그 줄을 인쇄합니다. 한 번에 30곳, 한 곳에 60줄까지입니다.
+
+```bash
+uv run scripts/answer.py --kb kb --place 'code:src/lamp.py:12-30' --place 'docs:shed.md:4'
+```
+
+- 글은 답이 늘 읽는 상태, 곧 git 원본이면 올라간 커밋에서 가져옵니다. 이 컴퓨터의 폴더에만 있는 줄은 빼고 까닭을 적습니다. 열쇠나 암호로 보이는 값이 있는 곳도 뺍니다.
+- 이렇게 찾은 곳은 AI가 찾았고 아무도 검토하지 않은 것이라 `미확인`으로 나옵니다. 지식 베이스에는 아무것도 쓰지 않습니다.
+- AnchorWiki는 AI 서비스를 부르지 않습니다.
+
+## 느릴 때 까닭 찾기
+
+명령이 느리거나 이상할 때만 켜는 기록입니다. 평소에는 꺼져 있고 아무 파일도 만들지 않습니다.
+
+```bash
+# 이 명령 한 번만 기록하기
+uv run scripts/answer.py --debug "질문"
+# 다른 프로그램이나 AI가 부른 명령까지 모두 기록하기 (끌 때는 unset ANCHORWIKI_DEBUG)
+export ANCHORWIKI_DEBUG=1
+# 느린 순서로 보기
+uv run scripts/show_times.py
+```
+
+- 명령마다 시작한 시각, 버전, 종료코드, 걸린 시간, CPU를 쓴 시간, 단계마다 걸린 시간을 한 줄로 적습니다. 걸린 시간이 긴데 CPU를 쓴 시간이 짧으면 계산한 것이 아니라 기다린 것입니다.
+- 단계의 이름은 `choose`(지식 베이스 고르기), `load`(지식 베이스 열기), `originals`(원본을 최신으로 가져오기), `check`(원본이 바뀌었는지 보기), `read`(저장된 내용 읽기), `evidence`(근거 확인), `index`(색인 만들기), `search`(찾기), `answer`(답 만들기), `print`(출력), `clean`(임시 파일 지우기), `git`(git이 답하기를 기다리고 그 답을 읽기), `lock`(같은 지식 베이스를 쓰는 다른 명령을 기다리기), `turn`(같은 서버에 묻는 다른 명령을 기다리기)입니다. 어느 단계에도 들지 않는 시간은 `other`로 나옵니다.
+- 질문, 원문, 항목의 내용, 경로, 저장소 주소, 오류의 글은 적지 않습니다. 질문은 길이만 적고, 지식 베이스는 `kb1`처럼 번호로 적습니다. 그래서 `show_times.py`가 보여 주는 줄은 이슈에 그대로 붙여도 됩니다.
+- 기록은 이 컴퓨터의 `~/.cache/kag-harness/debug/`에만 있습니다. `KAG_CACHE_DIR`를 정했으면 그 폴더의 `debug/`입니다. 어디로 보내지 않고, 모두 4MB쯤을 넘으면 오래된 것부터 지웁니다. 폴더를 지워도 됩니다.
+- 켜 둔 것을 잊으면 `doctor.py`가 알려 줍니다.
 
 ## 날짜로 찾기
 
@@ -390,7 +430,7 @@ uv run scripts/query.py --quick "환불은 어디서 처리해?"
 - 첫 줄 `[words]`는 사전이 더한 낱말입니다. 더한 것이 없으면 그렇다고 적습니다. 사전은 `build-terms` 스킬로 채웁니다.
 - 둘째 줄 `[match]`는 질문의 낱말과 더한 낱말을 모은 전문 검색 식입니다. 아래 `--global-sql`의 SELECT에서 `node_fts MATCH` 뒤에 작은따옴표로 감싸 넣습니다. 낱말마다 큰따옴표로 묶여 있어 질문 속 글자가 연산자가 되지 않습니다.
 - 목록은 근거가 아닙니다. 인용하려면 그 항목의 id로 다시 묻습니다.
-- 여러 곳을 묻는 질문이면 `--global --quick`으로 아래의 넓은 검색과 함께 씁니다. 두 검색이 찾은 곳을 번갈아 한 목록에 놓고, 어느 쪽이 찾았는지(`sql`, `group`, `words`) 적습니다. 팩에 묶음이 없으면 단어로 찾은 곳만 보여 주고 `[note]`로 알립니다.
+- 여러 곳을 묻는 질문이면 `--global --quick`으로 아래의 넓은 검색과 함께 씁니다. 두 검색이 찾은 곳을 번갈아 한 목록에 놓고, 어느 쪽이 찾았는지(`sql`, `group`, `words`) 적습니다. 넓은 검색이 답하지 못하면(묶음이 없거나 오래됨, SELECT 실패) 단어로 찾은 곳만 보여 주고, 까닭을 `[note]`로 알립니다.
 - 함께 쓸 수 있는 옵션은 `--global`, `--global-words`, `--global-sql`(`--global`과 함께), `--limit`, `--include-stale`입니다.
 
 ## 넓은 주제로 찾기
@@ -673,7 +713,7 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 
 설정 파일은 [`agent-src/models.toml`](../agent-src/models.toml)입니다.
 
-아래 표는 저장소를 clone 해서 쓸 때의 모델입니다. Claude Code에 플러그인으로 설치하면 `kb-reader`만 표와 같은 가벼운 모델을 쓰고, `kb-writer`와 `kb-reviewer`는 메인 대화의 모델을 씁니다. `kb-reader`의 모델은 이렇게 바꿉니다.
+아래 표는 저장소를 clone 해서 쓸 때의 모델입니다. Claude Code에 플러그인으로 설치하면 `kb-reader`, `kb-part-reader`, `kb-finder`만 표와 같은 가벼운 모델을 쓰고, `kb-writer`와 `kb-reviewer`는 메인 대화의 모델을 씁니다. `kb-reader`의 모델은 이렇게 바꿉니다.
 
 - **clone:** `agent-src/models.toml`의 `[claude]`에서 `reader_model`을 고치고 `uv run scripts/project.py`를 실행합니다.
 - **플러그인:** 환경 변수 `CLAUDE_CODE_SUBAGENT_MODEL`에 모델 이름을, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`에 `1`을 넣고 Claude Code를 다시 켭니다. 그러면 다른 플러그인의 것까지 모든 보조 에이전트가 그 모델을 씁니다. Claude Code 2.1.257 이상에서 됩니다.
@@ -681,7 +721,7 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 | 역할 | Claude Code | Codex CLI | Antigravity (`agy`) | Gemini CLI | 로컬 무료 |
 |---|---|---|---|---|---|
 | 기본(리드) | `sonnet` | `gpt-5.4` | `Orchestrator (Neon)` / `flash` | `gemini-2.5-pro` | - |
-| 읽기 (`kb-reader`) | **`haiku`** | `gpt-5.1-codex-mini` | `flash_lite` | `gemini-2.5-flash-lite` | **`ollama`** (`qwen2.5:3b`) |
+| 읽기 (`kb-reader`, `kb-part-reader`, `kb-finder`) | **`haiku`** | `gpt-5.1-codex-mini` | `flash_lite` | `gemini-2.5-flash-lite` | **`ollama`** (`qwen2.5:3b`) |
 | 쓰기 (`kb-writer`) | `haiku` | `gpt-5.1-codex-mini` | `flash` | `gemini-2.5-flash` | `ollama` |
 | 독립 검토 (`kb-reviewer`) | `sonnet` | `gpt-5.4` | `pro` | `gemini-2.5-pro` | - |
 

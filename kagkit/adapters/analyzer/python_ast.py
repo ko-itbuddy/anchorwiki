@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from kagkit.domain.code_facts import FileFacts, RefFact, SymbolFact
 from kagkit.domain.model import Source
+from kagkit.domain.now_reading import one_by_one
 from kagkit.ports.protocols import VersionControl
 
 _BUILTIN_NAMES = frozenset(dir(builtins))
@@ -401,4 +402,4 @@ class PythonAstAnalyzer:
 
     def analyze(self, src: Source, sha: str, files: list[str]) -> list[FileFacts]:
         source = _Source(self.vcs, src, sha)
-        return [source.facts(path) for path in files]
+        return [source.facts(path) for path in one_by_one(files, src.name)]
