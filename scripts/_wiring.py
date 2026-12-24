@@ -130,7 +130,7 @@ class KBContext:
         with self.codec.look(str(self.dump_dir), "evidence", "chunk") as unit:
             rows, passages = (sum(row["source"] == name for row in unit.find(table)) for table in ("evidence", "chunk"))
         place = "" if name in self.unreached else place  # its folder may well be here
-        advice = f". Bring the folder back to {one_line(place)}, or give its new place with scripts/add_source.py" if place else ""
+        advice = f". Bring the folder back to {one_line(place)}, or give its new place with scripts/add_source.py --move" if place else ""
         if reason == FOLDER_EMPTY:  # no other command takes the passages of a source out
             advice += ". If its files were deleted for good, put any file there, an empty one too, and run update.py: then the passages go"
         return f"source {one_line(name)!r} was not checked: {reason}. Not compared with the original: {rows} piece(s) of evidence, {passages} passage(s){advice}"

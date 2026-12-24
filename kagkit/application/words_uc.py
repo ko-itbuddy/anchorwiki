@@ -162,7 +162,7 @@ def _add_in(
     updated, result = apply_gateway_changes(rows, changes, pack, check_rows)
     if not result.ok:
         return WordsOutcome(False, errors=(result.error,))
-    unit.become(updated)
+    unit.become(updated, of=unit.mark())
     if refused := unit.keep(Why(whole=True)):
         return WordsOutcome(False, errors=tuple(r.format() for r in refused))
     return WordsOutcome(True, len(given), new)

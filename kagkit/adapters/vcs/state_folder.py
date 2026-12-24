@@ -106,9 +106,23 @@ def _question(kb_dir: Path) -> Question | None:
     names = ", ".join(shown(path.stem, 40) for path in files if path.suffix == ".sql") or "no table"
     return Question(kb_dir.resolve(), (f"finish the write {told.hexdigest()}",), (
         f"an unfinished write waits in {spelled(journal)} and would replace dumps of this knowledge base ({names}). A command that was cut "
-        "off leaves one, but whoever gave you this folder may have put it there, and git cannot tell. If you do not know it, "
-        "do not accept it and delete that folder: the dumps stay as they are."
+        "off leaves one, but whoever gave you this folder may have put it there, and git cannot tell. " + _if_not_known(journal)
     ))
+
+
+def _if_not_known(journal: Path) -> str:
+    """What deleting the folder does: nothing to the dumps, unless a part of the write is in them already."""
+    lines = (journal / "COMMIT").read_text(encoding="utf-8", errors="replace").splitlines()
+    names = [line.split()[0] for line in lines if line.strip()]
+    waiting = [name for name in names if (journal / name).is_file()]
+    if not waiting or len(waiting) == len(names):
+        return "If you do not know it, do not accept it and delete that folder: the dumps stay as they are."
+    there, rest = (", ".join(shown(name, 40) for name in some) for some in ([name for name in names if name not in waiting], waiting))
+    return (
+        f"A part of it is in the dumps already ({there}); the rest is only in that folder ({rest}). If a command of yours was "
+        "cut off here, finish the write first: accept it. Deleting the folder loses the rest, and a row that the write took from one file to "
+        "another can be gone for good. If you do not know it, do not accept it, and compare the dumps with a copy that you trust before you "
+        "delete anything.")
 
 
 def open_journal_question(kb_dir: Path) -> list[Question]:

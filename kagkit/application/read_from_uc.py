@@ -61,7 +61,7 @@ def fill_read_from(
     What is recorded already stays. Nothing is written when there is nothing to fill."""
     done = Filled()
     with codec.look(dump_dir) as unit:  # git is asked here: the change opens after it
-        stored = unit.everything()
+        stored, mark = unit.everything(), unit.mark()
         rows, done.evidence = _branches(stored, code, vcs)
         changed = {}
         for raw in own_sources(rows.table("source")):
@@ -83,7 +83,7 @@ def fill_read_from(
             done.sources = sorted(changed)
     if done.evidence or changed:
         with codec.change(dump_dir) as writing:
-            writing.become(rows)
+            writing.become(rows, of=mark)
             refused = writing.keep()
         if refused:
             raise ValueError("; ".join(r.format() for r in refused))

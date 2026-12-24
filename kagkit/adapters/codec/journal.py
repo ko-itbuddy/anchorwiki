@@ -6,11 +6,14 @@ from __future__ import annotations
 import os
 import shutil
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
+from kagkit.adapters.state_lock import refuse_lost_lock
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
 from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
+from kagkit.domain.faults import ChangedMeanwhile
 
 
 def _fsync_write(path: Path, data: bytes) -> None:
@@ -24,11 +27,69 @@ def _journal_dir(base: Path) -> Path:
     return base.parent / ".state" / "dumps-journal"
 
 
+def split(journal: Path, names: Iterable[str]) -> tuple[list[str], list[str]]:
+    """The files of a committed write that are in their place already, and those that still wait: every one was staged before COMMIT."""
+    arrived, waiting = list[str](), list[str]()
+    for name in names:
+        (waiting if (journal / name).is_file() else arrived).append(name)
+    return arrived, waiting
+
+
+@contextmanager
+def with_ids(base: Path, table: tuple[str, str] | None) -> Iterator[None]:
+    """A write that moves ids: the table of them, by name and text, stands beside the dumps in the block, and stays if a write is committed
+    there or none was needed. The deletions are read by it, so it is there before the write. Until then the journal names it: whoever finds a journal without
+    COMMIT takes the table away with it."""
+    if table is None:
+        yield
+        return
+    name, data = table[0], table[1].encode("utf-8")
+    journal = _journal_dir(base.resolve())
+    if not _is_ids(name) or (base.parent / name).is_symlink():
+        raise ValueError(f"{name} is no file of moved ids")
+    journal.mkdir(parents=True)
+    try:
+        _fsync_write(journal / _IDS, f"{name} {_blob(data)}".encode())
+        _fsync_write(journal / f"{name}.tmp", data)
+        os.replace(journal / f"{name}.tmp", base.parent / name)
+        yield
+    except BaseException as exc:
+        if journal.is_dir() and not (journal / "COMMIT").exists():
+            _throw_away(base, journal)
+        elif isinstance(exc, ChangedMeanwhile):  # the journal went with the folder that somebody deleted
+            _take_back(base, name, _blob(data))
+        raise
+    if journal.is_dir():  # no file says anything else under the new ids
+        shutil.rmtree(journal)
+
+
+def _throw_away(base: Path, journal: Path) -> None:
+    """A write that was never committed, with the table of ids that it brought."""
+    if _is_plain(journal / _IDS):
+        name, _, blob = (journal / _IDS).read_text(encoding="utf-8", errors="replace").partition(" ")
+        _take_back(base, name, blob)
+    shutil.rmtree(journal)
+
+
+def _take_back(base: Path, name: str, blob: str) -> None:
+    table = base.parent / name
+    if _is_ids(name) and _is_plain(table) and _content_id(table) == blob:
+        table.unlink()
+
+
+def _is_ids(name: str) -> bool:
+    """Whether a table of moved ids can have this name, which names no other folder."""
+    said = name.removeprefix("id-migration-").removesuffix(".json").replace("-", "")
+    return name.startswith("id-migration-") and name.endswith(".json") and said.isascii() and said.isalnum()
+
+
 def _is_plain(path: Path) -> bool:
     return path.is_file() and not path.is_symlink()
 
 
 _TRIES = 40
+_DELETED = "deleted_row.sql"
+_IDS = "IDS"  # beside COMMIT: the table of moved ids that belongs to this write
 _NONE = "-"  # in COMMIT: there was no file
 
 
@@ -42,11 +103,21 @@ def _content_id(path: Path) -> str:
     return _blob(path.read_bytes()) if path.is_file() else _NONE
 
 
+def _ways_out(base: Path, journal: Path, names: list[str]) -> str:
+    """What a person can do where the waiting write cannot be finished as it is."""
+    arrived, waiting = split(journal, names)
+    if not arrived or not waiting:
+        return f"to keep the files as they are now, delete the folder {journal}, where the write waits, and make the change again"
+    return (f"part of the write has arrived in {base} ({', '.join(arrived)}), the rest is only in {journal} ({', '.join(waiting)}). "
+            "First way: put the changed file back as it was when the write was stopped, from git or a copy; the next command then finishes the "
+            "write. If you delete that folder instead, the rest is lost, and a row that the write took from one file to another can be gone for good")
+
+
 def _refuse_changed(base: Path, journal: Path, entries: list[list[str]]) -> None:
     """ValueError where finishing would write over what came since, or would leave a file of the write out.
 
     Each entry of COMMIT is a name with the content ids before and after; a name alone is of a program before these ids."""
-    left = f"to keep the files as they are now, delete the folder {journal}, where the write waits, and make the change again"
+    left = _ways_out(base, journal, [name for name, *_ in entries])
     for name, *ids in entries:
         if not ids:
             continue
@@ -79,6 +150,8 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
     dump_files = {f"{table}.sql" for table in tables}
     journal = _journal_dir(base)
     if not journal.is_dir():
+        if own:
+            raise FileNotFoundError(journal)
         return
     commit = journal / "COMMIT"
     entries = [line.split() for line in commit.read_text(encoding="utf-8").splitlines() if line.strip()] if _is_plain(commit) else []
@@ -87,7 +160,7 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
     found = list(journal.iterdir())
     if not (
         all(_is_plain(path) for path in found)
-        and {path.name for path in found} <= dump_files | {"COMMIT", "COMMIT.tmp"}
+        and all(path.name in dump_files | {"COMMIT", "COMMIT.tmp", _IDS} or _is_ids(path.name.removesuffix(".tmp")) for path in found)
         and dump_files.issuperset(names)
         and all(len(entry) in (1, 3) for entry in entries)
     ):
@@ -99,31 +172,58 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
         refuse_unknown_journal(base.parent)
         refuse_while_git_writes(base)
         _refuse_changed(base, journal, entries)
-    for name in names:
+    for name in names:  # in the order of COMMIT
         if (journal / name).is_file():
             _move(journal / name, base / name)
-    shutil.rmtree(journal)
+        elif own:
+            raise FileNotFoundError(journal / name)
+    if names:
+        (journal / _IDS).unlink(missing_ok=True)  # the table has arrived with the rows
+        shutil.rmtree(journal)
+    else:
+        _throw_away(base, journal)
 
 
 def _replace(
     base: Path, tables: tuple[str, ...], changed: Mapping[str, bytes], check: Callable[[Path], None] | None = None,
-    known: Mapping[str, str] | None = None,
+    known: Mapping[str, str] | None = None, *, restores: bool = False,
 ) -> None:
-    """`known`: the content ids of the files as they are, for who has them already; one that is not named is not there."""
+    """`known`: the content ids of the files as they are, for who has them already; one that is not named is not there.
+
+    What was deleted is written before the rows leave their own files, and says that they live again only after they are back there
+    (`restores`): so each row is in one of the two after every single file."""
     # All-or-nothing: stage every file, commit with one rename, then move them into place.
     # A crash before COMMIT keeps the old set; after it, the next lock finishes the new set.
     refuse_while_git_writes(base)
+    refuse_lost_lock(base.resolve().parent)
+    changed = {name: changed[name] for name in sorted(changed, key=lambda name: (name == _DELETED) == restores)}
     journal = _journal_dir(base.resolve())
-    journal.mkdir(parents=True)
-    for name, data in changed.items():
-        _fsync_write(journal / name, data)
-    if check:  # sees the staged files; when it raises, none of them is taken
-        try:
-            check(journal)
-        except BaseException:
-            shutil.rmtree(journal)
-            raise
-    held = [f"{name} {_content_id(base / name) if known is None else known.get(name, _NONE)} {_blob(data)}" for name, data in changed.items()]
-    _fsync_write(journal / "COMMIT.tmp", "\n".join(held).encode("utf-8"))
-    os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
-    _recover(base.resolve(), tables, own=True)
+    journal.mkdir(parents=True, exist_ok=(journal / _IDS).is_file())
+    try:
+        for name, data in changed.items():
+            _fsync_write(journal / name, data)
+        if check:  # sees the staged files; when it raises, none of them is taken
+            try:
+                check(journal)
+            except BaseException:
+                if journal.is_dir():
+                    _throw_away(base, journal)
+                raise
+        held = [f"{name} {_content_id(base / name) if known is None else known.get(name, _NONE)} {_blob(data)}" for name, data in changed.items()]
+        _fsync_write(journal / "COMMIT.tmp", "\n".join(held).encode("utf-8"))
+        refuse_lost_lock(base.resolve().parent)
+        os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
+        _recover(base.resolve(), tables, own=True)
+    except FileNotFoundError:
+        _refuse_unwritten(base, {name: _blob(data) for name, data in changed.items()})
+
+
+def _refuse_unwritten(base: Path, wanted: Mapping[str, str]) -> None:
+    """The journal vanished under a write: the files themselves say whether it has arrived."""
+    arrived = [name for name, blob in wanted.items() if _content_id(base / name) == blob]
+    gone = f"the folder {base.parent / '.state'} or a file in it was deleted while this was written, as git clean does"
+    if not arrived:
+        raise ChangedMeanwhile(f"{gone}; nothing was written, run this again")
+    if left := sorted(wanted.keys() - arrived):
+        raise ValueError(f"{gone}: {', '.join(arrived)} in {base} have the new rows, {', '.join(left)} have not. Put these files back from git or "
+                         "a copy, all of them, then run this again")

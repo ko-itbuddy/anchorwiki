@@ -24,7 +24,9 @@ FINDABLE: Mapping[str, tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class Why:
-    """What rows cannot say themselves; the arguments of `DumpCodec.write`, with the same meaning."""
+    """What rows cannot say themselves; the arguments of `DumpCodec.write`, with the same meaning.
+
+    `ids`: the name and the text of a table of moved ids. It stands beside the dumps if these rows arrive, and only then."""
 
     by_hand: Collection[tuple[str, Key]] = ()
     moved: Mapping[str, Collection[str]] | None = None
@@ -32,6 +34,7 @@ class Why:
     deletions: Deletions | None = None
     seen: Seen = field(default_factory=Seen)
     whole: bool = False
+    ids: tuple[str, str] | None = None
 
 
 class Look(Protocol):
@@ -72,5 +75,8 @@ class Change(Look, Protocol):
 
     def put(self, table: str, rows: Iterable[Row]) -> None: ...
     def take(self, table: str, keys: Iterable[Key]) -> None: ...
-    def become(self, rows: Rows) -> None: ...
+    def become(self, rows: Rows, *, of: str) -> None:
+        """`rows` are all the rows from now on. `of`: the `mark` of the state that they were made from; ChangedMeanwhile where this unit
+        stands on another one."""
+        ...
     def keep(self, why: Why = Why()) -> tuple[Refusal, ...]: ...

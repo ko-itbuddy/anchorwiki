@@ -210,7 +210,7 @@ def add_link(
         if not result.ok:
             return result
         by_hand = {(table, row_pk_tuple(table, row)) for table, found in made.items() for row in found}
-        unit.become(updated)
+        unit.become(updated, of=unit.mark())
         try:
             refused = unit.keep(Why(by_hand=by_hand, whole=True))
         except ValueError as exc:  # such as a link that was deleted: the message names restore.py

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import re
 import sys
 import traceback
@@ -53,7 +54,18 @@ def in_full(text: str) -> bool:
     return mask_output(text) == text
 
 
+# What a disk can refuse, where the reason helps and the place in the program does not.
+_OF_THE_DISK = {
+    errno.ENOSPC: "the disk is full", errno.EDQUOT: "the disk space of this user is used up", errno.EROFS: "this disk can only be read",
+    errno.EACCES: "this user has no right to do that", errno.EPERM: "this user has no right to do that",
+}
+
+
 def _masked_crash(kind: type[BaseException], exc: BaseException, trace: Any) -> None:
+    if isinstance(exc, OSError) and (why := _OF_THE_DISK.get(exc.errno or 0)):
+        place = f" ({' '.join(str(exc.filename).splitlines())})" if exc.filename else ""
+        sys.stderr.write(mask_output(f"FAIL {why}{place}. Put that right and run this again: a write that was stopped is finished then, or thrown away\n"))
+        return
     sys.stderr.write(mask_output("".join(traceback.format_exception(kind, exc, trace))))
 
 

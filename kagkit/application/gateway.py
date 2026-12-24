@@ -146,7 +146,7 @@ def _put(
     cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
     if problem := _source_problem(unit, before, after, by_hand):
         return _refused(problem)
-    unit.become(after)
+    unit.become(after, of=unit.mark())
     return result, Why(by_hand=by_hand, seen=Seen(holds=cited), whole=True)
 
 
@@ -220,7 +220,7 @@ def init_kb(
         add_seed_words(rows, part)
     # Before kb.toml: words of a pack that break a rule leave the folder without a wiki, or with the one of before.
     with codec.change(dump_dir) as unit:
-        unit.become(rows)
+        unit.become(rows, of=unit.mark())
         refused = unit.keep()
     if refused:
         raise ValueError("; ".join(r.format() for r in refused))
@@ -314,7 +314,7 @@ def record_none(
         updated, result = apply_gateway_changes(unit.everything(), changes, pack, check_rows, by_tool=True)
         if not result.ok:
             return result
-        unit.become(updated)
+        unit.become(updated, of=unit.mark())
         refused = unit.keep(Why(whole=True))
         return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result
 
@@ -445,7 +445,7 @@ class Batch:
                 self._holds.update(why.seen.holds)
             return result
         finally:
-            unit.become(before if good is None else good)
+            unit.become(before if good is None else good, of=unit.mark())
 
     def keep(self) -> tuple[Refusal, ...]:
         return self._unit.keep(Why(by_hand=self._by_hand, seen=Seen(holds=frozenset(self._holds)), whole=True))
@@ -475,7 +475,7 @@ def put_row(
         rows, added = apply_gateway_changes(rows, list(found), pack, check_rows, by_tool=True)
         if not added.ok:
             return added, Why()
-        unit.become(rows)
+        unit.become(rows, of=unit.mark())
     try:
         changes = _own_changes(unit, pack, table, row_data, evidence_list, gap_id)
     except (ValueError, KeyError, TypeError) as exc:

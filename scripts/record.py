@@ -41,7 +41,8 @@ from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.fitting_relations import fitting  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
-from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Rows, normalize_row  # noqa: E402
+from kagkit.domain.faults import in_words  # noqa: E402
+from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Rows, normalize_row, row_pk_tuple  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key, new_id  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
@@ -537,6 +538,7 @@ class _Ready:
     found: list[Change]  # rows of a tool, and evidence that goes
     also: list[Change]  # links to keywords
     unproven: str  # why promote.py will refuse this binding
+    before: str = ""  # what a stored row of this name said, as far as it is replaced
 
 
 def _fills(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], cited: list[dict], gap: str) -> tuple[list[dict], list[Change], str]:
@@ -654,7 +656,14 @@ def _ready(
             raise _Refused(*(said for _, said in stale))
     if table == "node" and (waits := _read_first(ctx, rows, row_data, cited)):
         raise _Refused(waits)
-    return _Ready(cited or None, gap, found, _keywords(rows, row_data, keywords, new_keyword), unproven)
+    return _Ready(cited or None, gap, found, _keywords(rows, row_data, keywords, new_keyword), unproven, _said_before(rows, table, row_data))
+
+
+def _said_before(rows: Rows, table: str, row_data: dict[str, Any]) -> str:
+    row = normalize_row(table, row_data)
+    old = rows.get(table, row_pk_tuple(table, row)) or {}
+    other = {column: value for column, value in old.items() if column not in ("origin", "confidence") and value != row[column]}
+    return "; ".join(f"{column}: {one_line(value)}" for column, value in other.items())
 
 
 def _notes(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], ready: _Ready) -> list[str]:
@@ -662,6 +671,8 @@ def _notes(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], rea
     from kagkit.application.keywords_uc import words_leading_nowhere
 
     notes = []
+    if ready.before:
+        notes.append(mask_values(f"{in_words(table, row_data)} was there already and is replaced. Before it said: {ready.before}"))
     if table == "node" and not ready.also and (lost := words_leading_nowhere(rows, normalize_row("node", row_data), Limits())):
         notes.append(f"words of the name that lead to no keyword: {mask_values(', '.join(lost))}")
     if table == "node" and row_data.get("type") in decision_types(ctx.pack):

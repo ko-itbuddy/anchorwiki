@@ -257,9 +257,9 @@ class TestInMemory(_Wiki):
 class TestMovedIds(_Wiki):
     def renamed(self, new: str, **wrong: Any) -> None:
         with self.codec(self.cache).look(self.dir) as unit:
-            rows = unit.everything().copy()
+            rows, mark = unit.everything().copy(), unit.mark()
         rows.upsert("node", node(new, **wrong))
-        write_renamed(LocalFS(ROOT), self.codec(self.cache), str(self.kb), self.dir, rows, {D: new}, {})
+        write_renamed(LocalFS(ROOT), self.codec(self.cache), str(self.kb), self.dir, rows, {D: new}, {}, mark)
 
     def test_the_table_of_ids_that_a_change_writes(self) -> None:
         """A deletion follows it, by the files and by the database."""

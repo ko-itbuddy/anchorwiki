@@ -3,7 +3,7 @@
 What is stopped in between leaves a KB that opens. So a pack that comes is written to `kb.toml` first and its
 changes to the dumps last, and a pack that goes the other way round: a pack in `kb.toml` whose changes are not
 recorded is only pending, and the next build or `migrate.py` records them. A recorded change whose pack
-`kb.toml` does not name stops everything.
+`kb.toml` does not name stops everything. What fails puts `kb.toml` back as it was.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ def add_pack(
     config = fs.join_path(kb_dir, "kb.toml")
     with codec.locked(dump_dir):  # nobody writes between what is looked at here and the changes that follow
         with codec.look(dump_dir) as look:
-            rows = look.everything()
+            rows, mark = look.everything(), look.mark()
         after, status = migrate_rows(rows, merged, clock.now().isoformat())
         if not status.ok:
             return PackAdded("; ".join(status.errors))
@@ -52,16 +52,30 @@ def add_pack(
             return PackAdded("; ".join(r.format() for r in refused))
         lowered = _lowered(rows, after)
         try:
-            text = renamed(fs.read_text(config))
+            before = fs.read_text(config)
+            text = renamed(before)
         except ValueError as exc:
             return PackAdded(str(exc))
         if lowered and not apply:
             return PackAdded(lowered=lowered)
-        fs.write_text(config, text)
-        done = apply_pending_migrations(codec, clock, dump_dir, merged, rows)
-    if not done.ok:
-        return PackAdded(f"kb.toml names the new pack, its changes are not recorded yet: {'; '.join(done.errors)}", lowered, written=True)
+        fs.replace_text(config, text)
+        try:
+            done = apply_pending_migrations(codec, clock, dump_dir, merged, (rows, mark))
+        except Exception as exc:
+            _put_back(fs, config, before, str(exc))
+            raise
+        if not done.ok:
+            why = "; ".join([*done.errors, *(r.format() for r in done.refused)])
+            _put_back(fs, config, before, why)
+            return PackAdded(why, lowered)
     return PackAdded(lowered=lowered, applied=tuple(done.applied), written=True)
+
+
+def _put_back(fs: WorkspaceFS, config: str, before: str, why: str) -> None:
+    try:
+        fs.replace_text(config, before)
+    except OSError as exc:
+        raise ValueError(f"{why}. kb.toml names the new pack already and could not be put back ({exc}); migrate.py records its changes") from exc
 
 
 @dataclass(frozen=True)
@@ -89,5 +103,5 @@ def remove_pack(
             return PackRemoved(str(exc))
         unit.take("schema_migration", [(number,) for number in gone])
         unit.keep()
-        fs.write_text(config, text)
+        fs.replace_text(config, text)
     return PackRemoved()

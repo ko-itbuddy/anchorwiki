@@ -584,7 +584,7 @@ def write_db(
     updated = keep_stored_anchors(rows, updated, sources, vcs)
     for line in _to_tell(rows, updated, pack, drawer.unnamed):
         tell(line)
-    refused = () if dry_run else write_renamed(fs, codec, kb_dir, dump_dir, updated, renames.nodes, moved)
+    refused = () if dry_run else write_renamed(fs, codec, kb_dir, dump_dir, updated, renames.nodes, moved, state.fingerprint)
     return DbOutcome(
         True, (), stored_counts(updated), tuple(merge.deleted), tuple(merge.lowered), tuple(merge.contradicted),
         tuple(merge.refuted), refused,

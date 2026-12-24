@@ -10,13 +10,14 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 
-from kagkit.adapters.codec.journal import _replace
+from kagkit.adapters.codec.journal import _replace, with_ids
 from kagkit.adapters.codec.sqldump import Beside, refuse_newer, side_files
-from kagkit.adapters.codec.units import Ending, changing, checked
+from kagkit.adapters.codec.units import Ending, changing, checked, refuse_other
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
 from kagkit.adapters.store.dump_lines import file_of
 from kagkit.adapters.store.file_tables import TIME_LINE
@@ -32,6 +33,7 @@ from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import apply, difference
 from kagkit.domain import former_names
 from kagkit.domain.disclosure import KIND_COLUMNS
+from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.model import TABLE_ORDER, DumpState, Rows, row_pk_tuple
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Deletions
@@ -53,6 +55,7 @@ class LivingChange(Ending, LivingUnit):
         super().__init__(self._db.connection(), files, clock)
         self._refused = any_refused(self._opened)
         self._way, self._others, self._codec = way, others, codec
+        self._mark = self.mark()  # of the state that whoever changes it sees
         self._new: dict[str, dict[Key, Row | None]] = {table: {} for table in TABLE_ORDER}  # None: taken out
 
     @property
@@ -98,8 +101,9 @@ class LivingChange(Ending, LivingUnit):
         self._named(table)
         self._new[table].update(dict.fromkeys(keys))
 
-    def become(self, rows: Rows) -> None:
+    def become(self, rows: Rows, *, of: str) -> None:
         self._going_on()
+        refuse_other(of, self._mark)
         stored = super().everything()
         for table in TABLE_ORDER:
             had, now = stored.by_key(table), rows.by_key(table)
@@ -110,7 +114,8 @@ class LivingChange(Ending, LivingUnit):
     def keep(self, why: Why = Why()) -> tuple[Refusal, ...]:
         self._going_on()
         try:
-            return self._keep(why)
+            with with_ids(self._files, why.ids):
+                return self._keep(replace(why, ids=None))
         finally:
             self.end()
 
@@ -118,7 +123,7 @@ class LivingChange(Ending, LivingUnit):
         self._known, self._tidy = kept(self._conn), self._told(SAME) == WRITTEN
         around, new = self._around()
         self._codec.look_at_new(around.rows, new)
-        if not self._moves_are(self._known):  # who moves ids writes that file before this, and the deletions follow it
+        if not self._moves_are(self._known):  # a table of moved ids has come: the deletions follow it
             return self._anew([self._way, *self._others], why)
         alone, files = self._is_enough(around, why), dict[str, bytes]()
         while True:
@@ -152,21 +157,23 @@ class LivingChange(Ending, LivingUnit):
             except (sqlite3.Error, NotLiving):  # no room, or held for too long
                 return self._anew(self._others, why)
         if files:
-            self._write(files)
+            self._write(files, bool(why.restored))
         return tuple(refused)
 
     def _begin_again(self) -> None:
         self._take_back()
         self._unit, self._db = self._way.begin()
         self._opened = self._db.connection()
+        refuse_other(self._mark, self.mark())
         self._known, self._tidy = kept(self._conn), self._told(SAME) == WRITTEN
         self.__dict__.pop("_all", None)  # the rows that this has read before
 
     def _anew(self, ways: Sequence[FileImport], why: Why) -> tuple[Refusal, ...]:
-        """The same change of the rows as they stand now, in the first of these places that takes it."""
+        """The same change, in the first of these places that takes it."""
         self.end()
         unit = _begun(ways, self._codec, self._files, self._clock)
         try:
+            refuse_other(self._mark, unit.mark())
             for table, new in self._new.items():
                 unit.put(table, [row for row in new.values() if row is not None])
                 unit.take(table, [key for key, row in new.items() if row is None])
@@ -259,7 +266,7 @@ class LivingChange(Ending, LivingUnit):
         other = known.blob != blob_of(data) if known else bool(data) or table != former_names.TABLE
         return {f"{table}.sql": data} if other else {}
 
-    def _write(self, files: dict[str, bytes]) -> None:
+    def _write(self, files: dict[str, bytes], restores: bool) -> None:
         """From the mark in the journal on the write holds. What fails after it is no error of the write: the next command reads the files."""
         db, way, folder, known = self._db, self._way, self._files, self._known
         stamps: dict[str, Stamp] = {}
@@ -268,7 +275,7 @@ class LivingChange(Ending, LivingUnit):
             stamps.update(staged(journal, {name.removesuffix(".sql"): blob_of(data) for name, data in files.items()}, way.clock))
             refuse_while_git_writes(folder)
             if not untouched(folder, known, migrations(folder)):
-                raise ValueError(f"the files in {folder} changed while this was written; nothing was written, run this again")
+                raise ChangedMeanwhile(f"the files in {folder} changed while this was written; nothing was written, run this again")
 
         others: list[str] = []
         written = False
@@ -276,7 +283,7 @@ class LivingChange(Ending, LivingUnit):
         try:
             with unit:
                 folder.mkdir(parents=True, exist_ok=True)
-                _replace(folder, self._codec.tables, files, look_again, {f"{name}.sql": stamp.blob for name, stamp in known.items()})
+                _replace(folder, self._codec.tables, files, look_again, {f"{name}.sql": stamp.blob for name, stamp in known.items()}, restores=restores)
                 written = True
                 now, others = placed(folder, stamps)
                 way.say(db, {**known, **now}, WRITTEN)

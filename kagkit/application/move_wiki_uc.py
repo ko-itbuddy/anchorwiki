@@ -21,7 +21,7 @@ def point_sources(codec: DumpCodec, dump_dir: str, places: Mapping[str, str]) ->
         for row in own_sources(rows.table("source")):
             if (name := str(row["name"])) in places:
                 rows.upsert("source", {**row, "location": places[name]})
-        unit.become(rows)
+        unit.become(rows, of=unit.mark())
         refused = unit.keep()
     return "; ".join(one.format() for one in refused)
 

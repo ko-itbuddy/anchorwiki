@@ -1,4 +1,4 @@
-"""CLI: uv run scripts/add_source.py NAME LOCATION --kind KIND [--branch main] [--kb DIR]
+"""CLI: uv run scripts/add_source.py NAME LOCATION --kind KIND [--branch main] [--move] [--kb DIR]
      uv run scripts/add_source.py NAME --address [--kb DIR]   keep the address of its repository, or take it out
 
 A code source with files that define tables, whose settings have no `ddl`, gets a note with the command that names the
@@ -86,6 +86,12 @@ def _stored_sources(ctx: KBContext, name: str) -> list[dict[str, Any]]:
         return unit.find("source", name=name)
 
 
+def _same_place(ctx: KBContext, stored: str, given: str) -> bool:
+    if any(place.startswith(("http://", "https://")) for place in (stored, given)):
+        return stored == given
+    return Path(ctx.fs.resolve_path(str(ctx.kb_dir), stored)) == Path(ctx.fs.resolve_path(str(ctx.kb_dir), given))
+
+
 def _address(ctx: KBContext, name: str) -> int:
     row = next((s for s in _stored_sources(ctx, name) if s["kind"] != PEER_KIND), None)
     if row is None:
@@ -141,6 +147,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("location", nargs="?", help="Path of a local folder (relative to kb dir or absolute); a code source is a clone. Web page snapshots take a URL")
     parser.add_argument("--kind", help="Evidence kind allowed by the pack")
     parser.add_argument("--address", action="store_true", help="only look again where the repository of this registered source can be fetched, and keep that or take it out")
+    parser.add_argument("--move", action="store_true", help="read this registered source from another folder from now on; its rows stay")
     parser.add_argument("--branch", default=None, help="Main branch name for git sources")
     parser.add_argument("--running-branch", default=None, help="The branch that runs in production; answers say when another one is read. Kept until given again; '' takes it out")
     parser.add_argument("--ended", default=None, metavar="YYYY-MM-DD", help="The day the service of this source ended; answers mark its rows. Kept until given again; '' takes it out")
@@ -215,6 +222,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     known: Mapping[str, Any] = next(iter(_stored_sources(ctx, args.name)), {})
+    if known and not args.move and not _same_place(ctx, str(known["location"]), args.location):
+        print(f"FAIL add_source the source {args.name!r} is registered already, at {one_line(known['location'])}; nothing was changed. If its folder is "
+              "another one now, give the same command with --move; for another source choose another name", file=sys.stderr)
+        return 1
     given = dict(settings_obj) if isinstance(settings_obj, dict) else {}
     why = ""
     if isinstance(settings_obj, dict):  # else the checks refuse it
