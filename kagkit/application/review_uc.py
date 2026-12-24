@@ -7,7 +7,6 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.application.locking import locks_dumps
 from kagkit.application.gateway import record_row
 from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.grouping import hand_problem
@@ -155,7 +154,6 @@ def _items(rows: Rows, only: Collection[str] | None, tables: Collection[str]) ->
             )
 
 
-@locks_dumps
 def add_review_verdict(
     codec: DumpCodec,
     clock: Clock,
@@ -180,55 +178,52 @@ def add_review_verdict(
     if table not in REVIEWABLE_TABLES:
         return ApplyResult(ok=False, error=f"table {table!r} is not reviewable")
 
-    rows = codec.read(dump_dir)
-    target = rows.get(table, pk_parts)
-    if target is None:
-        return ApplyResult(ok=False, error=f"row not found: {row_key}")
+    with codec.locked(dump_dir):  # nobody writes between what is read here and the verdict
+        with codec.look(dump_dir) as kb:
+            rows, target = kb.everything(), kb.get(table, pk_parts)
+            if target is None:
+                return ApplyResult(ok=False, error=f"row not found: {row_key}")
 
-    evs = [e for e in rows.table("evidence") if e["row_key"] == row_key]
-    cur_sha = compute_row_sha256(table, target, evs)
-    if expected_sha256 and expected_sha256 != cur_sha:
-        return ApplyResult(
-            ok=False,
-            error=f"row_sha256 mismatch (given {expected_sha256[:12]}, current {cur_sha[:12]})",
-        )
+            evs = kb.find("evidence", row_key=row_key)
+            cur_sha = compute_row_sha256(table, target, evs)
+            if expected_sha256 and expected_sha256 != cur_sha:
+                return ApplyResult(
+                    ok=False,
+                    error=f"row_sha256 mismatch (given {expected_sha256[:12]}, current {cur_sha[:12]})",
+                )
 
-    existing_revs = sorted(
-        [rv for rv in rows.table("review") if rv["row_key"] == row_key],
-        key=lambda x: int(x["round"]),
-    )
-    next_round = (int(existing_revs[-1]["round"]) + 1) if existing_revs else 1
-    if not by_person and _rounds_on(existing_revs, cur_sha) >= MAX_ROUNDS_PER_CONTENT:
-        return ApplyResult(
-            ok=False,
-            error=f"max review rounds ({MAX_ROUNDS_PER_CONTENT}) reached for {row_key} with this content",
-        )
+            existing_revs = sorted(kb.find("review", row_key=row_key), key=lambda x: int(x["round"]))
+            next_round = (int(existing_revs[-1]["round"]) + 1) if existing_revs else 1
+            if not by_person and _rounds_on(existing_revs, cur_sha) >= MAX_ROUNDS_PER_CONTENT:
+                return ApplyResult(
+                    ok=False,
+                    error=f"max review rounds ({MAX_ROUNDS_PER_CONTENT}) reached for {row_key} with this content",
+                )
 
-    if verdict == "pass" and not by_person and (problem := _refused(row_key, existing_revs, cur_sha)):
-        return ApplyResult(ok=False, error=problem)
+            if verdict == "pass" and not by_person and (problem := _refused(row_key, existing_revs, cur_sha)):
+                return ApplyResult(ok=False, error=problem)
 
-    if verdict == "refuted" and not by_person and pack.person_refutes(target.get("type")) and target.get("confidence") != "heuristic":
-        return ApplyResult(ok=False, error=(
-            f"{row_key} says what a person wrote or confirmed, or what a commit proves; in this pack only a person refutes that. "
-            "Tell the user what is wrong with it, so that they decide"))
+            if verdict == "refuted" and not by_person and pack.person_refutes(target.get("type")) and target.get("confidence") != "heuristic":
+                return ApplyResult(ok=False, error=(
+                    f"{row_key} says what a person wrote or confirmed, or what a commit proves; in this pack only a person refutes that. "
+                    "Tell the user what is wrong with it, so that they decide"))
 
-    # Stored, such a pass would confirm nothing and only take the row off the list of what waits for a review.
-    if verdict == "pass" and (problem := hand_problem(rows, pack, table, target) or _unproven(table, row_key, evs, by_person)):
-        return ApplyResult(ok=False, error=problem)
+            # Stored, such a pass would confirm nothing and only take the row off the list of what waits for a review.
+            if verdict == "pass" and (problem := hand_problem(rows, pack, table, target) or _unproven(table, row_key, evs, by_person)):
+                return ApplyResult(ok=False, error=problem)
 
-    rev_row = {
-        "row_key": row_key,
-        "round": next_round,
-        "verdict": verdict,
-        "row_sha256": cur_sha,
-        "reason": reason,
-        "reviewer_checklist_version": PERSON if by_person else pack_of(pack, rows, table, target).checklist_version,
-        "reviewed_at": clock.now().isoformat(),
-    }
-    return record_row(codec, dump_dir, pack, check_rows, "review", rev_row, by_person=by_person)
+            rev_row = {
+                "row_key": row_key,
+                "round": next_round,
+                "verdict": verdict,
+                "row_sha256": cur_sha,
+                "reason": reason,
+                "reviewer_checklist_version": PERSON if by_person else pack_of(pack, rows, table, target).checklist_version,
+                "reviewed_at": clock.now().isoformat(),
+            }
+        return record_row(codec, dump_dir, pack, check_rows, "review", rev_row, by_person=by_person)
 
 
-@locks_dumps
 def promote_row(
     codec: DumpCodec,
     dump_dir: str,
@@ -242,46 +237,37 @@ def promote_row(
     if table not in REVIEWABLE_TABLES:
         return ApplyResult(ok=False, error=f"table {table!r} is not reviewable")
 
-    rows = codec.read(dump_dir)
-    target = rows.get(table, pk_parts)
-    if target is None:
-        return ApplyResult(ok=False, error=f"row not found: {row_key}")
+    with codec.locked(dump_dir):  # nobody writes between what is read here and the promotion
+        with codec.look(dump_dir) as kb:
+            rows, target = kb.everything(), kb.get(table, pk_parts)
+            if target is None:
+                return ApplyResult(ok=False, error=f"row not found: {row_key}")
 
-    if problem := hand_problem(rows, pack, table, target):
-        return ApplyResult(ok=False, error=problem)
+            if problem := hand_problem(rows, pack, table, target):
+                return ApplyResult(ok=False, error=problem)
 
-    evs = [e for e in rows.table("evidence") if e["row_key"] == row_key]
-    revs = sorted(
-        [rv for rv in rows.table("review") if rv["row_key"] == row_key],
-        key=lambda x: int(x["round"]),
-    )
-    if not revs:
-        return ApplyResult(ok=False, error=f"{row_key}: no review verdict found")
-    cur_sha = compute_row_sha256(table, target, evs)
-    latest = revs[-1]
-    if problem := _refused(row_key, revs, cur_sha):
-        return ApplyResult(ok=False, error=problem)
-    if latest["verdict"] != "pass":
-        return ApplyResult(
-            ok=False,
-            error=f"{row_key}: latest review round {latest['round']} verdict is {latest['verdict']!r}, not 'pass'",
-        )
-    if latest["row_sha256"] != cur_sha:
-        return ApplyResult(
-            ok=False,
-            error=f"{row_key}: row_sha256 mismatch (reviewed {latest['row_sha256'][:12]}, current {cur_sha[:12]})",
-        )
+            evs = kb.find("evidence", row_key=row_key)
+            revs = sorted(kb.find("review", row_key=row_key), key=lambda x: int(x["round"]))
+            if not revs:
+                return ApplyResult(ok=False, error=f"{row_key}: no review verdict found")
+            cur_sha = compute_row_sha256(table, target, evs)
+            latest = revs[-1]
+            if problem := _refused(row_key, revs, cur_sha):
+                return ApplyResult(ok=False, error=problem)
+            if latest["verdict"] != "pass":
+                return ApplyResult(
+                    ok=False,
+                    error=f"{row_key}: latest review round {latest['round']} verdict is {latest['verdict']!r}, not 'pass'",
+                )
+            if latest["row_sha256"] != cur_sha:
+                return ApplyResult(
+                    ok=False,
+                    error=f"{row_key}: row_sha256 mismatch (reviewed {latest['row_sha256'][:12]}, current {cur_sha[:12]})",
+                )
 
-    # Who passed it is looked up only for a row that cites nothing: that reads every review.
-    if problem := _unproven(table, row_key, evs, not evs and row_key in checked_by_person(rows)):
-        return ApplyResult(ok=False, error=problem)
+            # Who passed it is looked up only for a row that cites nothing: that reads every review.
+            if problem := _unproven(table, row_key, evs, not evs and row_key in checked_by_person(rows)):
+                return ApplyResult(ok=False, error=problem)
 
-    promoted = dict(target, confidence="confirmed")
-    return record_row(
-        codec,
-        dump_dir,
-        pack, check_rows,
-        table,
-        promoted,
-        allow_confirmed=True,
-    )
+            promoted = dict(target, confidence="confirmed")
+        return record_row(codec, dump_dir, pack, check_rows, table, promoted, allow_confirmed=True)
