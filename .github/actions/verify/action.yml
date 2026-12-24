@@ -34,7 +34,7 @@ runs:
       shell: bash
       env:
         PART: ${{ inputs.part }}
-      run: uv run --extra map --extra ddl python tests/verify.py --part "$PART"
+      run: uv run --extra map --extra ddl --group dev python tests/verify.py --part "$PART"
     - name: Lint domain packs
       if: inputs.checks == 'true'
       shell: bash
