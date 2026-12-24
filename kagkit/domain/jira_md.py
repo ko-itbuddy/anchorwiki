@@ -6,7 +6,12 @@ Only imports from `PURE_STDLIB` so it stays valid inside `kagkit/domain/`.
 from __future__ import annotations
 
 import re
+from collections import Counter
+from datetime import datetime, timedelta
+from itertools import groupby
 from typing import Any
+
+from kagkit.domain.struck import strike
 
 JIRA_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*-\d+$")
 _JIRA_BROWSE_URL_RE = re.compile(
@@ -50,117 +55,185 @@ def parse_jira_url(url_or_key: str, base_url: str = "") -> dict[str, Any]:
     raise ValueError(f"not a valid Jira browse URL or ticket key: {url_or_key!r}")
 
 
-def _render_inline_nodes(nodes: list[Any]) -> str:
-    parts: list[str] = []
-    for node in nodes:
-        if not isinstance(node, dict):
-            continue
-        ntype = str(node.get("type") or "")
-        if ntype == "text":
-            txt = str(node.get("text") or "")
-            for mark in node.get("marks") or []:
-                if not isinstance(mark, dict):
-                    continue
-                mtype = str(mark.get("type") or "")
-                attrs = mark.get("attrs") or {}
-                if mtype == "code":
-                    txt = f"`{txt}`"
-                elif mtype == "strong":
-                    txt = f"**{txt}**"
-                elif mtype == "em":
-                    txt = f"*{txt}*"
-                elif mtype == "link" and attrs.get("href"):
-                    href = str(attrs["href"]).strip()
-                    txt = f"[{txt}]({href})"
-            parts.append(txt)
-        elif ntype == "hardBreak":
-            parts.append("\n")
-        elif ntype == "inlineCard":
-            url = str((node.get("attrs") or {}).get("url") or "").strip()
-            if url:
-                parts.append(url)
-        elif ntype == "mention":
-            txt = str((node.get("attrs") or {}).get("text") or "").strip()
-            if txt:
-                parts.append(txt)
-    return "".join(parts)
+_INLINE = frozenset({"text", "hardBreak", "inlineCard", "mention", "emoji", "date", "status", "placeholder", "mediaInline", "inlineExtension"})
+_CARDS = frozenset({"inlineCard", "blockCard", "embedCard"})
+_MEDIA = frozenset({"media", "mediaInline"})
+_ELSEWHERE = frozenset({"extension", "inlineExtension", "syncBlock"})
+_HOLDERS = frozenset(
+    "doc panel expand nestedExpand layoutSection layoutColumn mediaSingle mediaGroup caption bodiedExtension bodiedSyncBlock".split()
+)
 
 
-def _render_block_node(node: dict[str, Any], indent: int = 0) -> list[str]:
-    ntype = str(node.get("type") or "")
-    content = node.get("content") or []
-    attrs = node.get("attrs") or {}
-    pad = " " * indent
+class _Reader:
+    """Writes the nodes as Markdown. `away` counts what their text does not hold, `unknown` the kinds nobody named here."""
 
-    if ntype == "heading":
-        level = max(1, min(6, int(attrs.get("level") or 2)))
-        txt = _render_inline_nodes(content).strip()
-        return [f"{'#' * level} {txt}"] if txt else []
+    def __init__(self) -> None:
+        self.away: Counter[str] = Counter()
+        self.unknown: Counter[str] = Counter()
 
-    if ntype == "paragraph":
-        txt = _render_inline_nodes(content).strip()
-        return [f"{pad}{txt}"] if txt else []
+    def inline(self, nodes: list[Any]) -> str:
+        return "".join(self.one_inline(node) for node in nodes if isinstance(node, dict))
 
-    if ntype == "codeBlock":
-        lang = str(attrs.get("language") or "").strip()
-        code_txt = _render_inline_nodes(content).rstrip("\n")
-        return [f"```{lang}\n{code_txt}\n```"]
+    def one_inline(self, node: dict[str, Any]) -> str:
+        kind = str(node.get("type") or "")
+        attrs = node.get("attrs") or {}
+        if kind == "text":
+            return self.marked(str(node.get("text") or ""), node.get("marks") or [])
+        if kind == "hardBreak":
+            return "\n"
+        if kind in _CARDS:
+            data = attrs.get("data") or {}
+            parts = [attrs.get("url") or data.get("url"), data.get("name")]
+            return " ".join(str(part).strip() for part in parts if part)
+        if kind == "mention" and not attrs.get("text"):
+            self.away["mention"] += 1
+            return "@이름 모름"
+        if kind == "emoji":
+            return str(attrs.get("text") or attrs.get("shortName") or "")
+        if kind == "date":
+            return self.day(attrs.get("timestamp"))
+        if kind in _MEDIA:
+            return str(attrs.get("alt") or attrs.get("url") or "")
+        if kind in _ELSEWHERE:
+            self.away["elsewhere"] += 1
+        elif kind not in _INLINE and kind not in _HOLDERS:
+            self.unknown[kind or "?"] += 1
+        own = [str(attrs[key]).strip() for key in ("title", "text") if attrs.get(key)]
+        return " ".join(filter(None, [*own, self.inline(node.get("content") or [])]))
 
-    if ntype == "blockquote":
-        inner: list[str] = []
-        for child in content:
-            if isinstance(child, dict):
-                inner.extend(_render_block_node(child, 0))
-        return [f"> {ln}" for ln in "\n".join(inner).splitlines() if ln.strip()]
+    @staticmethod
+    def day(timestamp: Any) -> str:
+        """Milliseconds since 1970, as a text or a number."""
+        try:
+            return (datetime(1970, 1, 1) + timedelta(milliseconds=int(timestamp))).date().isoformat()
+        except (TypeError, ValueError, OverflowError):
+            return str(timestamp or "")
 
-    if ntype in ("bulletList", "orderedList"):
+    @staticmethod
+    def marked(text: str, marks: list[Any]) -> str:
+        struck = False
+        for mark in marks:
+            if not isinstance(mark, dict):
+                continue
+            kind = str(mark.get("type") or "")
+            href = str((mark.get("attrs") or {}).get("href") or "").strip()
+            if kind == "code":
+                text = f"`{text}`"
+            elif kind == "strong":
+                text = f"**{text}**"
+            elif kind == "em":
+                text = f"*{text}*"
+            elif kind == "link" and href:
+                text = f"[{text}]({href})"
+            struck = struck or kind == "strike"
+        return strike(text) if struck else text
+
+    def blocks(self, nodes: list[Any], indent: int = 0) -> list[str]:
+        """The nodes one under the other; inline nodes that stand among them make one line together."""
+        out: list[str] = []
+        for is_inline, group in groupby((n for n in nodes if isinstance(n, dict)), key=lambda n: n.get("type") in _INLINE):
+            if is_inline:
+                text = self.inline(list(group)).strip()
+                out += [" " * indent + text] if text else []
+            else:
+                for node in group:
+                    out += self.block(node, indent)
+        return out
+
+    def block(self, node: dict[str, Any], indent: int = 0) -> list[str]:
+        kind = str(node.get("type") or "")
+        content = node.get("content") or []
+        attrs = node.get("attrs") or {}
+        pad = " " * indent
+
+        if kind == "heading":
+            level = max(1, min(6, int(attrs.get("level") or 2)))
+            text = " ".join(self.inline(content).split())
+            return [f"{'#' * level} {text}"] if text else []
+        if kind == "paragraph":
+            text = self.inline(content).strip()
+            return [f"{pad}{text}"] if text else []
+        if kind == "codeBlock":
+            code = self.inline(content).rstrip("\n")
+            return [f"```{str(attrs.get('language') or '').strip()}\n{code}\n```"]
+        if kind == "blockquote":
+            return [f"> {line}" for line in "\n".join(self.blocks(content)).splitlines() if line.strip()]
+        if kind in ("bulletList", "orderedList", "taskList", "decisionList"):
+            return self.items(kind, node, pad)
+        if kind == "table":
+            return self.rows(content)
+        if kind in _CARDS or kind in _MEDIA or kind in _ELSEWHERE:
+            text = self.one_inline(node)
+            return [f"{pad}{text}"] if text else []
+        if kind == "rule":
+            return []
+        if kind not in _HOLDERS:
+            self.unknown[kind or "?"] += 1
+        own = [f"{pad}{str(attrs[key]).strip()}" for key in ("title", "text", "url") if attrs.get(key)]
+        return own + self.blocks(content, indent)
+
+    def items(self, kind: str, node: dict[str, Any], pad: str) -> list[str]:
+        attrs = node.get("attrs") or {}
+        first = attrs.get("order")
+        number = first if isinstance(first, int) else 1
         lines: list[str] = []
-        for idx, item in enumerate(content, start=1):
+        for item in node.get("content") or []:
             if not isinstance(item, dict):
                 continue
-            prefix = "- " if ntype == "bulletList" else f"{idx}. "
-            item_blocks: list[str] = []
-            for child in item.get("content") or []:
-                if isinstance(child, dict):
-                    item_blocks.extend(_render_block_node(child, 0))
-            if item_blocks:
-                lines.append(f"{pad}{prefix}{item_blocks[0]}")
-                for extra in item_blocks[1:]:
-                    lines.append(f"{pad}  {extra}")
+            if item.get("type") == kind:  # a list of tasks stands beside the task it belongs to
+                lines += self.items(kind, item, pad + "  ")
+                continue
+            mark = "- "
+            if kind == "orderedList":
+                mark, number = f"{number}. ", number + 1
+            elif kind == "taskList":
+                mark = f"- [{'x' if (item.get('attrs') or {}).get('state') == 'DONE' else ' '}] "
+            parts = self.blocks(item.get("content") or [])
+            if parts:
+                lines.append(f"{pad}{mark}{parts[0]}")
+                lines += [f"{pad}  {part}" for part in parts[1:]]
         return lines
 
-    if ntype == "table":
+    def rows(self, content: list[Any]) -> list[str]:
         rows: list[str] = []
-        for tr in content:
-            if not isinstance(tr, dict):
+        for row in content:
+            if not isinstance(row, dict):
                 continue
-            cells: list[str] = []
-            for cell in tr.get("content") or []:
-                if not isinstance(cell, dict):
-                    continue
-                cell_parts: list[str] = []
-                for child in cell.get("content") or []:
-                    if isinstance(child, dict):
-                        cell_parts.extend(_render_block_node(child, 0))
-                cells.append(" ".join(cell_parts).replace("|", "\\|").strip())
+            if row.get("type") != "tableRow":
+                rows += self.block(row)
+                continue
+            cells = [
+                " ".join(" ".join(self.blocks(cell.get("content") or [])).replace("|", "\\|").split())
+                for cell in row.get("content") or [] if isinstance(cell, dict)
+            ]
             if cells:
                 rows.append("| " + " | ".join(cells) + " |")
         return rows
 
-    out: list[str] = []
-    for child in content:
-        if isinstance(child, dict):
-            out.extend(_render_block_node(child, indent))
-    return out
+    def left_out(self) -> list[str]:
+        told = []
+        if self.away["elsewhere"]:
+            told.append(f"다른 곳의 내용을 보여 주는 칸 {self.away['elsewhere']}개")
+        if self.away["mention"]:
+            told.append(f"언급한 사람 이름 {self.away['mention']}개")
+        if self.unknown:
+            told.append(f"모르는 모양 {self.unknown.total()}개의 꾸밈({', '.join(sorted(self.unknown))}), 글자는 남김")
+        return told
 
 
-def jira_adf_to_markdown(description: Any) -> str:
-    """Convert Jira v3 ADF description JSON (or plain text) into clean Markdown."""
+def jira_adf_to_markdown(description: Any, left_out: list[str] | None = None) -> str:
+    """Convert Jira v3 ADF description JSON (or plain text) into Markdown.
+
+    What the ticket shows and its description does not hold is added to `left_out`.
+    """
     if description is None:
         return ""
     if isinstance(description, str):
         return description.replace("\r\n", "\n").strip()
     if not isinstance(description, dict):
         return str(description).strip()
-    blocks = _render_block_node(description)
+    reader = _Reader()
+    blocks = reader.blocks([description])
+    if left_out is not None:
+        left_out.extend(reader.left_out())
     return "\n\n".join(b for b in blocks if b.strip()).strip()
