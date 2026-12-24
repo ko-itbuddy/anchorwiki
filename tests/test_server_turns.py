@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.server
+import io
 import json
 import os
 import shutil
@@ -210,16 +212,32 @@ class ServerTurnsTest(unittest.TestCase):
         self.assertEqual(self.ask().returncode, 0)
         self.assertLess(time.monotonic() - begun, 10)
 
-    def test_a_password_in_an_address_is_neither_shown_nor_kept(self) -> None:
-        address = with_login(self.server.address, "heron-user", "heron-word")
-        git(self.repo, "remote", "set-url", "origin", f"{address}/birds/.git")
-        shown = ""
-        for refuse in (0, 429):
-            self.server.refuse = refuse
-            answer = self.ask()
-            shown += answer.stdout + answer.stderr
-        kept = b"".join(f.read_bytes() for f in (self.top / "k").rglob("*") if f.is_file())
-        for word in ("heron-word", "Send header"):
+    def test_a_login_in_an_address_is_neither_shown_nor_kept_also_when_git_fails(self) -> None:
+        address = with_login(self.server.address, "heron-user", "heron-word") + "/birds/.git"
+        git(self.repo, "remote", "set-url", "origin", address)
+        shown = io.StringIO()
+        with contextlib.redirect_stderr(shown), contextlib.redirect_stdout(shown):
+            for remote in ("origin", address):
+                for refuse in (0, 401, 404, 1, 503, 429, 429):
+                    shutil.rmtree(self.top / "k", ignore_errors=refuse == 0)
+                    self.server.refuse = refuse
+                    answer = run_git(self.repo, ["ls-remote", remote, "refs/heads/main"], text=True, encoding="utf-8", errors="replace")
+                    self.assertEqual(answer.returncode == 0, refuse == 0, refuse)
+                    print(answer.stdout, answer.stderr)
+                    self.assert_no_login(shown.getvalue())
+                shutil.rmtree(self.top / "k")
+                self.server.refuse, self.server.slow = 0, 5
+                with self.assertRaises(subprocess.TimeoutExpired) as late:
+                    run_git(self.repo, ["ls-remote", remote, "refs/heads/main"], text=True, encoding="utf-8", errors="replace", timeout=1)
+                self.assertEqual([p["why"] for p in self.paused()], ["gave no answer"])
+                print(late.exception, late.exception.stderr, late.exception.stdout)
+                self.server.slow = 0
+        self.assertIn("first contact", shown.getvalue())
+        self.assert_no_login(shown.getvalue())
+
+    def assert_no_login(self, shown: str) -> None:
+        kept = b"".join(f.read_bytes() for name in ("k", "c") for f in (self.top / name).rglob("*") if f.is_file())
+        for word in ("heron-user", "heron-word", "Send header"):
             self.assertNotIn(word, shown)
             self.assertNotIn(word.encode(), kept)
 
@@ -254,12 +272,13 @@ class QuestionDuringAPauseTest(GitKBCase):
             self.addCleanup(server.server_close)
             self.addCleanup(server.shutdown)
             server.refuse = 429
-            git(self.user, "remote", "set-url", "origin", f"{server.address}/x")
+            git(self.user, "remote", "set-url", "origin", with_login(server.address, "heron-user", "heron-word") + "/x")
             for expected in ("429", "is not asked again before"):
                 done = self.cli("query", "anything")
                 self.assertEqual(done.returncode, 4, done.stderr)
                 self.assertIn(expected, done.stderr)
-                self.assertNotIn("Traceback", done.stderr)
+                for word in ("Traceback", "heron-user", "heron-word"):
+                    self.assertNotIn(word, done.stdout + done.stderr)
             self.assertEqual(server.asked, 1)
 
 

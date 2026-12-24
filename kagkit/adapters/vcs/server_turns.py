@@ -74,7 +74,7 @@ def ask_server(address: str, asker: str, args: list[str], git: Git) -> Answer:
         folder = _folder()
     except OSError as exc:
         _note(f"the cache folder cannot be written ({exc.strerror}), so this command counts its questions to git servers alone")
-        return _start(None, server, address, git)
+        return _start(None, server, address, args, git)
     until = time.monotonic() + WAIT
     try:
         if args[0] != "ls-remote":
@@ -127,10 +127,15 @@ def _in_a_place(folder: Path, server: str, address: str, args: list[str], git: G
     with _place(folder, until):
         if told := _left_alone(folder, server):  # it refused somebody else in the meantime
             return _failed(args, told)
-        return _start(folder, server, address, git)
+        return _start(folder, server, address, args, git)
 
 
-def _start(folder: Path | None, server: str, address: str, git: Git) -> Answer:
+def _nameless(text: str) -> str:
+    """Addresses without the user name and password they may hold."""
+    return re.sub(r"(\w://)[^/@\s'\"]*@", r"\1", text)
+
+
+def _start(folder: Path | None, server: str, address: str, args: list[str], git: Git) -> Answer:
     # Only this trace of git tells how long to wait. It goes to stderr, which stays in memory, because it also shows the
     # user name and password of an address.
     web = address.startswith("http")
@@ -138,12 +143,13 @@ def _start(folder: Path | None, server: str, address: str, git: Git) -> Answer:
         answer = git({"GIT_TRACE_CURL": "2", "GIT_TRACE_CURL_NO_DATA": "1", "GIT_TRACE_REDACT": "1"} if web else {})
     except subprocess.TimeoutExpired as exc:
         said = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else exc.stderr or ""
-        exc.stderr = None
+        exc.stdout = exc.stderr = None
+        exc.cmd = ["git", *(_nameless(str(part)) for part in args)]  # the words of the error name the command
         if folder and (not web or _SENT in said):
             _leave_alone(folder, server, "gave no answer", None, _FIRST)
         raise
     lines = answer.stderr.splitlines(keepends=True)
-    answer.stderr = "".join(line for line in lines if not _TRACE.search(line))
+    answer.stderr = _nameless("".join(line for line in lines if not _TRACE.search(line)))
     if folder is None:
         return answer
     if answer.returncode == 0:
