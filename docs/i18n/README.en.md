@@ -254,15 +254,15 @@ Coming next are a desktop program (Rust) for viewing the knowledge map, more con
 
 ## What It Is Like in Real Use
 
-This is a report from an AI session that leads the work in a private project. It used 0.8.0, still in development, for five days (2026-12-25). It measured the numbers in its own wiki.
+This is a report from an AI session that leads the work in a private project (2026-12-25). It has used AnchorWiki since 2026-12-22, first an earlier version and since 2026-12-24 version 0.8.0, still in development.
 
 **What was good**
 
 - **Decisions are not forgotten.** Whenever its conversation was summarized, the session often forgot what had been decided. Now it asks the wiki before it gives an order. 74 decisions are kept with the date, who decided, and what that person said.
 - **Old decisions are not followed by mistake.** A decision that has been replaced is marked as such and leads to the new one.
-- **The evidence can be opened right away.** Every answer names the file, line and commit.
-- **Searching is quick.** Five questions took 0.08 to 0.09 seconds each. That is the search command alone, without the time an AI needs to read the result and write an answer.
-- **You can test how well it finds things.** For 130 of 132 questions it found the right text. Another AI wrote 60 of them without seeing the wiki's word list, and 58 of those were found.
+- **The evidence can be opened right away.** Text from a repository comes with its file, line and commit, a decision with its file and section.
+- **Searching is quick.** `anc ask` took 1.3 seconds for one question. That includes looking for changes in the sources, but not the time an AI needs to read the result and write an answer.
+- **You can add tools of your own.** The search database is a SQLite file, so the session also uses a small search script it wrote itself, which reads the same wiki.
 
 **What took effort**
 

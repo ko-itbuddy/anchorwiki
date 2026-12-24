@@ -124,15 +124,15 @@ Lo siguiente es un programa de escritorio (Rust) para ver el mapa de conocimient
 
 ## Cómo es en el uso real
 
-Este es el informe de una sesión de IA que dirige el trabajo en un proyecto privado. Usó durante cinco días la versión 0.8.0, todavía en desarrollo (2026-12-25). Las cifras las midió en su propio wiki.
+Este es el informe de una sesión de IA que dirige el trabajo en un proyecto privado (2026-12-25). Usa AnchorWiki desde el 22 de diciembre de 2026: primero una versión anterior y, desde el 24, la 0.8.0, todavía en desarrollo.
 
 **Lo bueno**
 
 - **No se olvidan las decisiones.** Cada vez que se resumía la conversación, la sesión solía olvidar lo decidido. Ahora pregunta al wiki antes de dar una orden. Se conservan 74 decisiones con la fecha, quién decidió y lo que dijo esa persona.
 - **No se sigue por error una decisión antigua.** La decisión reemplazada queda marcada y lleva a la nueva.
-- **La evidencia se abre al momento.** Cada respuesta indica el archivo, la línea y el commit.
-- **La búsqueda es rápida.** Cinco preguntas tardaron entre 0,08 y 0,09 segundos cada una. Es solo el comando de búsqueda, sin el tiempo que una IA necesita para leer el resultado y escribir la respuesta.
-- **Se puede comprobar si encuentra bien.** En 130 de 132 preguntas encontró el texto correcto. Otra IA escribió 60 de ellas sin ver la lista de palabras del wiki, y se encontraron 58.
+- **La evidencia se abre al momento.** El texto de un repositorio viene con archivo, línea y commit; una decisión, con archivo y sección.
+- **La búsqueda es rápida.** `anc ask` tardó 1,3 segundos en una pregunta. Incluye comprobar si las fuentes han cambiado, pero no el tiempo que una IA necesita para leer el resultado y escribir la respuesta.
+- **Se pueden añadir herramientas propias.** La base de datos de búsqueda es un archivo SQLite, así que la sesión usa además un pequeño script de búsqueda que escribió ella misma y que lee el mismo wiki.
 
 **Lo que cuesta trabajo**
 
