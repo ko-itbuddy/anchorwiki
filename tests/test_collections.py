@@ -565,7 +565,7 @@ class TestCollectionsInAKnowledgeBase(unittest.TestCase):
         done = run(record.main, "node", "--kb", str(self.kb), "--gap", gap, "--json", json.dumps(row))
         self.assertEqual(done[0], 0, done)
         self.draw()
-        self.assertEqual({dst for who, _, dst in self.uses() if who == "Dao.add"}, {"table.db/shop/orders"})
+        self.assertEqual({dst for who, _, dst in self.uses() if who == "Dao.add()"}, {"table.db/shop/orders"})
         self.assertEqual({dst for who, _, dst in self.uses() if who != "Dao.add"}, {MONGO})
         self.assertIn(MONGO, self.nodes("table"))
 
