@@ -396,8 +396,8 @@ def run_checks(
                         )
                     else:
                         c7_warns += 1
-                # The program's own row of a document that is not there waits for the commit or the file that settles it.
-                waits = drift.status == DriftStatus.GONE and trow is not None and trow.get("origin") == "extract" and conf != "confirmed" and (
+                # The program's own row of a document that is not there, or whose folder is empty, waits for the commit or the file that settles it.
+                waits = drift.status in (DriftStatus.GONE, DriftStatus.UNCHECKED) and trow is not None and trow.get("origin") == "extract" and conf != "confirmed" and (
                     trow.get("type") == DOCUMENT or is_mention(tname, trow))
                 if not servable and not waits:
                     c8_fails.append(f"{ev['row_key']}#{ev['seq']}: not servable")

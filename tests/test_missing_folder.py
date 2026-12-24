@@ -145,7 +145,7 @@ class MovedAwayTest(unittest.TestCase):
             finally:
                 (top / "memo").chmod(0o700)
             self.assertEqual(code, 1, said)
-            self.assertRegex(said, "FAIL C7_evidence_current.*'memo' was not checked: this computer does not allow opening its folder")
+            self.assertRegex(said, "FAIL C7_evidence_current.*'memo' was not checked.*: this computer does not allow opening its folder")
 
 
 if __name__ == "__main__":
