@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.store.bigram import alone, index_text, match_expr, side_by_side
-from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS
+from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, known_words, shared_pairs
 from kagkit.domain.chunking import says_something
 from kagkit.domain.derived import (
     row_words,
@@ -316,6 +316,9 @@ class SqliteStore:
                     (cnr["chunk_id"], cnr["node_id"], cnr["matched_literal"]),
                 )
 
+            pairs_of = {word: pairs for word in sorted(known_words(rows)) if (pairs := shared_pairs(word))}
+            conn.executemany("INSERT INTO known_word (no, word, pairs) VALUES (?, ?, ?)", ((no, w, len(p)) for no, (w, p) in enumerate(pairs_of.items(), 1)))
+            conn.executemany("INSERT INTO word_pair (pair, no) VALUES (?, ?)", sorted((pair, no) for no, p in enumerate(pairs_of.values(), 1) for pair in p))
             conn.executemany("INSERT INTO node_attr (field, node_id, val) VALUES (?, ?, ?)", (
                 (field, n["id"], held) for n in rows.table("node") if n["attrs_json"] not in ("", "{}")
                 for field, held in json.loads(n["attrs_json"]).items() if isinstance(held, (str, int, float))
@@ -555,6 +558,14 @@ class SqliteStore:
                     if chunk_id not in mine and any(all(p in low for p in parts) for parts in ways) and (said := written(document_of(place))):
                         mine[chunk_id] = said
         return out
+
+    def sharing(self, pairs: Collection[str], least: int) -> list[tuple[str, int, int]]:
+        if not self.db_path.is_file():
+            return []
+        with self._read() as conn:
+            return [tuple(r) for r in conn.execute(
+                "SELECT w.word, w.pairs, x.both FROM (SELECT no, count(*) AS both FROM word_pair WHERE pair IN (SELECT value FROM json_each(?))"
+                " GROUP BY no HAVING count(*) >= ?) x CROSS JOIN known_word w ON w.no = x.no", (json.dumps(sorted(pairs)), least))]
 
     def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:
         with self._read() as conn:

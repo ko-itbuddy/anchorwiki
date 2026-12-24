@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from kagkit.domain.model import Rows
@@ -356,20 +356,37 @@ def letter_pairs(words: list[str]) -> list[str]:
     return list(dict.fromkeys(w[i : i + 2] for word in words for w in _HANGUL_RE.findall(word) for i in range(len(w) - 1)))
 
 
-def nearest(question: str, known: Collection[str], limit: int = 5) -> list[str]:
-    """Known words that look most like the words of the question, by the letter pairs they share."""
+LOOKS_LIKE = 0.3  # the least share of letter pairs in common
 
-    def pairs(text: str) -> set[str]:
-        text = squeeze(text)
-        return {text[i : i + 2] for i in range(len(text) - 1)}
 
-    asked = [p for p in map(pairs, content_words(question)) if p]
+def shared_pairs(text: str) -> set[str]:
+    """Every two neighbouring letters, without spaces, signs or capitals."""
+    text = squeeze(text)
+    return {text[i : i + 2] for i in range(len(text) - 1)}
+
+
+def known_words(rows: Rows) -> set[str]:
+    """Every word a question could name: terms, concepts and the names of rows."""
+    return (
+        {str(t["term"]) for t in rows.table("term") if not t["concept"].startswith(OWN_WORDS)}
+        | {str(c["phrase"]) for c in rows.table("concept") if c["phrase"] and not c["key"].startswith(OWN_WORDS)}
+        | {str(n["label"]) for n in rows.table("node") if n["label"]}
+    )
+
+
+def nearest(question: str, sharing: Callable[[Collection[str], int], Iterable[tuple[str, int, int]]], limit: int = 5) -> list[str]:
+    """Known words that look most like the words of the question, by the letter pairs they share.
+
+    `sharing(pairs, least)` gives the known words with at least that many of the pairs: (word, its pairs, how many it shares).
+    """
     scored: dict[str, float] = {}
-    for word in known:
-        if mine := pairs(word):
-            score = max((2 * len(mine & p) / (len(mine) + len(p)) for p in asked), default=0.0)
-            if score >= 0.3:
-                scored[word] = score
+    for asked in filter(None, map(shared_pairs, content_words(question))):
+        # A word has at least the pairs that it shares, so with fewer than these it stays below the limit.
+        least = math.ceil(LOOKS_LIKE * len(asked) / (2 - LOOKS_LIKE) - 1e-9)
+        for word, pairs, both in sharing(asked, max(1, least)):
+            score = 2 * both / (pairs + len(asked))
+            if score >= LOOKS_LIKE:
+                scored[word] = max(score, scored.get(word, 0.0))
     return sorted(scored, key=lambda w: (-scored[w], len(w), w))[:limit]
 
 

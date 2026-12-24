@@ -598,6 +598,17 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         ) WITHOUT ROWID, STRICT""",
         # The primary key serves lookups by `src`; this one serves lookups by `dst`.
         "CREATE INDEX edge_by_dst ON edge (dst, rel)",
+        # Every word a question could name, and its letter pairs: what looks like a misspelt word is found by the pairs they share.
+        """CREATE TABLE known_word (
+            no INTEGER PRIMARY KEY,
+            word TEXT NOT NULL,
+            pairs INTEGER NOT NULL
+        ) STRICT""",
+        """CREATE TABLE word_pair (
+            pair TEXT NOT NULL,
+            no INTEGER NOT NULL,
+            PRIMARY KEY (pair, no)
+        ) WITHOUT ROWID, STRICT""",
         # The search indexes hold no text (`content = ''`): `*_fts_key` maps their row numbers to ids.
         """CREATE TABLE node_fts_key (
             docid INTEGER PRIMARY KEY,
