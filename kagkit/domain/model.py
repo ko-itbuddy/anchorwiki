@@ -604,6 +604,7 @@ class DumpLine:
     uid: str | None = None  # the number that the line has, as its text
     problem: str = ""  # never a word of what stands in the line
     repair: str = ""  # what was put right by itself; with no row, the line holds none that would be missed
+    text: str = ""  # what stands in the line; it may be private and is masked wherever it is shown
 
 
 @dataclass(frozen=True)

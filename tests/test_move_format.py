@@ -266,10 +266,10 @@ class MoveTest(_Wiki):
 class StopsTest(_Wiki):
     """Whatever is wrong, nothing is exchanged: the old files are byte for byte what they were."""
 
-    def stopped(self, expected: str) -> str:
+    def stopped(self, expected: str, ended: int = 1) -> str:
         before, settings = self.files(), self.settings()
         code, out, err = self.move()
-        self.assertEqual(code, 1, out + err)
+        self.assertEqual(code, ended, out + err)
         self.assertNotIn("rows moved", out)
         self.assertRegex(err, expected)
         self.assertIn("uv run scripts/migrate.py --format --kb ", err)
@@ -342,7 +342,7 @@ class StopsTest(_Wiki):
         path = self.kb / "dumps" / "node.sql"
         path.write_bytes(path.read_bytes() + b"INSERT INTO \"node\" (\"id\") VALUES ('" + SAID.encode() + b"\n")
 
-        err = self.stopped(r"1 of \d+ lines cannot be moved")
+        err = self.stopped(r"\n1 of \d+ lines need a look: ", ended=5)
 
         self.assertIn("node.sql line 6: ", err)
 

@@ -5,6 +5,7 @@ The tables of the older formats are written out here: a table that the program g
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from collections.abc import Callable, Mapping
@@ -14,6 +15,7 @@ from typing import Any
 
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, _files, _parse_files, _parse_time, _refuse_newer, parse_line
+from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.state_folder import STATE, ignored
 from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, DumpLine, normalize_row
 from kagkit.domain.row_time import line_problem
@@ -132,7 +134,7 @@ def read_lines(files: Mapping[str, bytes], tables: tuple[str, ...], repair: bool
                 except ValueError as exc:
                     problem = str(exc)
             said = "" if problem or not repair else nothing or " and ".join(put_right)
-            found.append(DumpLine(table, at + 1, row, uid, problem, said))
+            found.append(DumpLine(table, at + 1, row, uid, problem, said, body.decode("utf-8", "replace")))
     return found
 
 
@@ -189,6 +191,43 @@ class OldWiki:
 
         self.dumps.mkdir(parents=True, exist_ok=True)
         self._codec._replace(self.dumps, changed, looked_at)
+
+    def proposal(self, table: str, text: str) -> dict[str, Any] | None:
+        """The one row that begins with `text`, in the last commit in which this file could be read. None where git has none."""
+        name = f"dumps/{table}.sql"
+        told = run_git(self.kb_dir, ["log", "-n30", "--format=%H", "--", name])
+        for commit in told.stdout.decode().split() if told.returncode == 0 and text.strip() else []:
+            held = run_git(self.kb_dir, ["cat-file", "blob", f"{commit}:./{name}"])
+            if held.returncode:
+                continue
+            lines = read_lines({table: held.stdout}, (table,))
+            if any(line.problem for line in lines):
+                continue
+            fits = [line.row for line in lines if line.row is not None and line.text != text and line.text.startswith(text)]
+            return fits[0] if len(fits) == 1 else None
+        return None
+
+    def notes_of_move(self, name: str) -> dict[str, Any]:
+        """A file of `.state/move/`, {} where there is none or it holds no JSON object."""
+        try:
+            held = json.loads((self.kb_dir / STATE / "move" / name).read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError, RecursionError):
+            return {}
+        return held if isinstance(held, dict) else {}
+
+    def note_of_move(self, name: str, held: Mapping[str, Any] | None) -> Path:
+        """Writes a file of `.state/move/`, for this user alone and whole or not at all; None takes it away."""
+        path = self.kb_dir / STATE / "move" / name
+        if held is None:
+            path.unlink(missing_ok=True)
+            return path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(path.parent, 0o700)
+        part = path.with_name(f"{name}.part")
+        part.write_text(json.dumps(held, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        os.chmod(part, 0o600)
+        os.replace(part, path)
+        return path
 
     def back_up(self, old: str, now: datetime) -> Path:
         """A copy of dumps/ and kb.toml below `.state/backup/`, compared byte for byte. One that holds the same is used again.

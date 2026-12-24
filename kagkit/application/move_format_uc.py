@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Any, ContextManager, Protocol
 
 from kagkit.application.migrate_uc import set_codec
+from kagkit.application.move_rest_uc import LIST, Notes, list_left
 from kagkit.domain import tsid
 from kagkit.domain.model import TABLE_ORDER, DumpLine, Rows, canonical_json, normalize_row
 from kagkit.domain.row_hash import latest_verdicts
@@ -32,7 +33,7 @@ _ALL = (*TABLE_ORDER, _TIMES, _NOTE, _DELETED)
 Key = tuple[str, tuple[Any, ...]]
 
 
-class MovableWiki(Protocol):
+class MovableWiki(Notes, Protocol):
     def locked(self) -> ContextManager[None]: ...
     def strangers(self, old: str) -> list[str]: ...
     def files(self) -> dict[str, bytes]: ...
@@ -73,21 +74,29 @@ def _numbers(lines: list[DumpLine], ids: Maker) -> dict[Key, str]:
     return numbers
 
 
-def _unread(lines: list[DumpLine]) -> list[str]:
-    """Each line that cannot be moved, by file and number, and why."""
+def _unread(lines: list[DumpLine]) -> list[tuple[DumpLine, str]]:
+    """Each line that cannot be moved as it stands, and why. Of lines that say different things of one row, all of them."""
+    of_key: dict[Key, list[DumpLine]] = {}
+    for line in lines:
+        if not line.problem and line.uid is None and line.row is not None and line.table in TABLE_ORDER:
+            of_key.setdefault(_key(line), []).append(line)
+    against: dict[tuple[str, int], int] = {}
+    for same in of_key.values():
+        # One word that two packs begin with is one word.
+        if all(x.table == "term" and str((x.row or {})["evidence"]).startswith("pack:") for x in same):
+            continue
+        for line in same:
+            if others := [x.number for x in same if x.row != line.row]:
+                against[line.table, line.number] = others[0]
     said = []
-    first: dict[Key, DumpLine] = {}
     for line in lines:
         problem = line.problem
         if not problem and line.uid is not None:
             problem = "it has a number already, which no line of an older format has"
-        elif not problem and line.row is not None and line.table in TABLE_ORDER:
-            other = first.setdefault(_key(line), line)
-            packs = line.table == "term" and str(line.row["evidence"]).startswith("pack:") and str((other.row or {})["evidence"]).startswith("pack:")
-            if other.row != line.row and not packs:  # one word that two packs begin with is one word
-                problem = f"it has the key of line {other.number} and says something else, as after a merge that kept both sides"
+        elif not problem and (other := against.get((line.table, line.number))):
+            problem = f"it has the key of line {other} and says something else, as after a merge that kept both sides"
         if problem:
-            said.append(f"dumps/{line.table}.sql line {line.number}: {problem}")
+            said.append((line, problem))
     return said
 
 
@@ -188,10 +197,8 @@ def move_format(wiki: MovableWiki, ids: Maker, fs: WorkspaceFS, clock: Clock, *,
         backup = wiki.back_up(stored_as, clock.now())
         old = wiki.lines(stored_as, files)
         if unread := _unread(old):
-            raise ValueError("\n".join([
-                f"nothing was changed: {len(unread)} of {len(old)} lines cannot be moved.", *unread,
-                "Put these lines right in the files (the version of AnchorWiki you had reads them as before; git keeps what they were).",
-            ]))
+            raise list_left(wiki, unread, len(old))
+        wiki.note_of_move(LIST, None)
         rows_before = Rows({table: [x.row for x in old if x.table == table and x.row is not None] for table in TABLE_ORDER})
         numbers = _numbers(old, ids)
         changed = {

@@ -27,6 +27,7 @@ from kagkit.adapters.vcs.state_folder import tracked_store  # noqa: E402
 from kagkit.application.gateway import keep_out_of_git  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
 from kagkit.application.move_format_uc import move_format  # noqa: E402
+from kagkit.application.move_rest_uc import NEED_LOOK, LinesLeft  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -71,6 +72,14 @@ def _move_format(kb: str) -> int:
         wiki = OldWiki(ctx.kb_dir, ctx.codec)
         for line in move_format(wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec):
             print(one_line(line))
+    except LinesLeft as left:
+        print("FAIL migrate format: nothing was changed. These lines cannot be moved as they stand:", file=sys.stderr)
+        for line in left.why:
+            print(one_line(line), file=sys.stderr)
+        print("Put them right in the files (the version of AnchorWiki you had reads them as before; git keeps what they were),", file=sys.stderr)
+        print(again, file=sys.stderr)
+        print(one_line(str(left)), file=sys.stderr)
+        return NEED_LOOK
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL migrate format: {exc}".replace("<dir>", quoted(folder)), file=sys.stderr)
         print(again, file=sys.stderr)
