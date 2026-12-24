@@ -124,6 +124,13 @@ class Name:
         return next((m.group() for m in found if m[1] != self.pieces[-1]), "")
 
 
+def another_number(numbers: Collection[Name], text: str) -> str:
+    """Another number that `text` writes, of the kind of one asked for; none where it writes one of those asked for."""
+    if any((written := number.in_text(text)) and not number.is_other(written) for number in numbers):
+        return ""
+    return next(filter(None, (number.other_number(text) for number in numbers)), "")
+
+
 def _name(typed: str, start: int, end: int, pieces: Sequence[str], between: Sequence[str], cut: bool = False) -> Name:
     runs: list[list[str]] = [[]]
     for piece in pieces:

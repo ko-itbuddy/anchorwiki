@@ -94,6 +94,14 @@ class FilteredPassagesTest(unittest.TestCase):
                 self.assertIn("RESULT weak: no row matches the filter", text)
                 self.assertNotIn("RESULT nothing", text)
 
+    def test_passages_without_a_date_are_said_to_show_with_include_unknown(self) -> None:
+        asked = ["alpha deploy", "--source", "small", "--created-since", "today"]
+        self.assertTrue(any("--include-unknown" in line for line in self.ask(*asked)["about"]))
+        self.assertIn("add --include-unknown", run(query, *asked, "--kb", self.kb)[1])
+        self.assertEqual(self.sources(self.ask(*asked, "--include-unknown")), ["small"])
+        for line in self.ask("alpha deploy", "--confidence", "heuristic")["about"]:  # there it would show nothing
+            self.assertNotIn("--include-unknown 을", line)
+
     def test_nothing_is_said_when_no_text_matches_or_all_that_matches_was_judged(self) -> None:
         for args in (["zebra", "--confidence", "heuristic"], ["number", "--source", "small"], ["zebra"]):
             with self.subTest(args):
