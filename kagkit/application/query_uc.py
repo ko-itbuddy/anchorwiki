@@ -245,13 +245,15 @@ def _marks(item: Mapping[str, Any], said: set[str] | None = None) -> str:
     return f"{out} [weak: holds only a part of the question]" if item.get("weak") else out
 
 
-def _widened(named: list[Named], rows: Rows) -> list[str]:
+def _widened(named: list[Named], read: Iterable[Rows]) -> list[str]:
     """`"typed words" as other words of the same concept`, for each concept a question named."""
     others: dict[str, list[str]] = defaultdict(list)
-    for concept in rows.table("concept"):
+    concepts = {str(c["key"]): c for rows in read for c in rows.table("concept")}
+    terms = {(str(t["term"]), str(t["concept"])): t for rows in read for t in rows.table("term")}
+    for _, concept in sorted(concepts.items()):
         if not concept["key"].startswith(OWN_WORDS):
             others[concept["key"]].append(str(concept["phrase"]).lower())
-    for term in rows.table("term"):
+    for _, term in sorted(terms.items()):
         if term["concept"] in others:
             others[term["concept"]].append(str(term["term"]))
     out = []
@@ -358,7 +360,6 @@ def execute_query(
     chunk_by_id = {c["chunk_id"]: c for c in rows.table("chunk")}
     ev_by_key = CitedEvidence(store)
     src_map = {s["name"]: resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
-    term_rules = store.term_rules()
     # A link that review refuted does not come back because the text names the node.
     cn_rules = [r for r in store.chunk_node_rules() if row_key_for_row("chunk_node", r) not in refuted]
     cn_links = rows.table("chunk_node")
@@ -398,6 +399,7 @@ def execute_query(
     env: dict[str, Any] = {}
     searched: list[str] = []
     named_words: list[Named] = []
+    concept_rows: list[Rows] = []  # what was read for each text that was searched for
     known = standing(rows, pack, refuted=refuted_directly(rows)) if decisions is None else decisions
     best: list[str] = []  # the best row in force of each search
     leads: dict[str, tuple[float, list[str]]] = {}  # row that only unreviewed everyday words lead to -> its fit, the words
@@ -426,7 +428,7 @@ def execute_query(
         return dated[name]
 
     def words_of_row(nid: str) -> list[str]:
-        return [str(t["term"]) for t in rows.table("term") if t["concept"] == OWN_WORDS + nid and t["confidence"] != "confirmed"]
+        return [str(t["term"]) for t in store.terms_of(OWN_WORDS + nid) if t["confidence"] != "confirmed"]
 
     def value(row: dict[str, Any], name: str) -> Any:
         """A field as it stands now: a plan that asks for valid decisions must not get replaced ones."""
@@ -588,7 +590,9 @@ def execute_query(
             text = str(args.get("text", active_plan.question))
             types = [str(t) for t in args["types"]] if args.get("types") else None
             limit = page.limit if page else min(int(args.get("limit", 10)), row_budget)
-            words = expand(text, rows, term_rules) if use_alignment else Expansion(tokenize_question(text))
+            if use_alignment:
+                concept_rows.append(store.concepts_in(text))
+            words = expand(text, concept_rows[-1], store.term_rules) if use_alignment else Expansion(tokenize_question(text))
             given = args.get("where") or []
             if not isinstance(given, list):
                 raise FilterError(f"Seed {step.out!r}: `where` is a list of conditions, such as [\"decided_on >= 2026-12-01\"]")
@@ -959,7 +963,7 @@ def execute_query(
             # search chunks directly using the plan question.
             if not collected and active_plan.question.strip() and active_plan.question not in searched:
                 q_terms, _ = expand_terms(
-                    active_plan.question, rows, term_rules, use_alignment=use_alignment
+                    active_plan.question, store.concepts_in(active_plan.question), store.term_rules, use_alignment=use_alignment
                 )
                 q_limit = min(int(args.get("limit", 10)), row_budget)
                 for ch in store.search_chunks(q_terms, limit=q_limit, **of_source):
@@ -1230,7 +1234,7 @@ def execute_query(
         lines.append(f"left out: {edges_left_out} more relation(s)")
     if too_little := len(left_out - no_place):
         lines.append(f"left out: {too_little} weaker match(es) that hold too little of the question")
-    widened = _widened(named_words, rows)
+    widened = _widened(named_words, concept_rows)
     if nowhere:
         parts_of = {w: f" (only in parts: {', '.join(found)})" for w, found in only_parts.items()}
         lines.append(f"not in this knowledge base: {', '.join(w + parts_of.get(w, '') for w in nowhere)}")

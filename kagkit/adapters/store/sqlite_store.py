@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.store.bigram import alone, index_text, match_expr, side_by_side
-from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, known_words, shared_pairs
+from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, known_words, may_be_named, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
 from kagkit.domain.derived import (
     row_words,
@@ -317,6 +317,9 @@ class SqliteStore:
                     (cnr["chunk_id"], cnr["node_id"], cnr["matched_literal"]),
                 )
 
+            names = sorted(names_of_concepts(rows))
+            conn.executemany("INSERT INTO concept_name (name, concept) VALUES (?, ?)", names)
+            conn.execute("INSERT INTO build_info (key, value) VALUES ('longest_name', ?)", (str(max((len(n) for n, _ in names), default=0)),))
             pairs_of = {word: pairs for word in sorted(known_words(rows)) if (pairs := shared_pairs(word))}
             conn.executemany("INSERT INTO known_word (no, word, pairs) VALUES (?, ?, ?)", ((no, w, len(p)) for no, (w, p) in enumerate(pairs_of.items(), 1)))
             conn.executemany("INSERT INTO word_pair (pair, no) VALUES (?, ?)", sorted((pair, no) for no, p in enumerate(pairs_of.values(), 1) for pair in p))
@@ -657,7 +660,38 @@ class SqliteStore:
             edges = [edges_seen[k] for k in sorted(edges_seen)]
             return nodes, edges
 
-    def term_rules(self) -> list[dict[str, str]]:
+    def concepts_in(self, question: str) -> Rows:
+        rows = Rows.empty()
+        if not self.db_path.is_file():
+            return rows
+        among = "IN (SELECT value FROM json_each(?))"
+        with self._read() as conn:
+            longest = conn.execute("SELECT value FROM build_info WHERE key = 'longest_name'").fetchone()
+            names = may_be_named(question, int(longest[0]) if longest else 0)
+            new = {r[0] for r in conn.execute(f"SELECT concept FROM concept_name WHERE name {among}", (json.dumps(sorted(names)),))}
+            reached: set[str] = set()
+            relations: dict[tuple[str, str, str], dict[str, Any]] = {}
+            while new:  # synonyms both ways, and from the general thing to its kinds
+                reached |= new
+                these, new = (json.dumps(sorted(new)),), set()
+                for end in ("src", "dst"):
+                    for r in conn.execute(f"SELECT src, rel, dst, evidence, confidence FROM concept_rel WHERE {end} {among}", these):
+                        if r["rel"] == "synonym" or end == "dst" and r["rel"] == "isA":
+                            relations[r["src"], r["rel"], r["dst"]] = dict(r)
+                            new |= {r["src"], r["dst"]} - reached
+            rows.set_table("concept_rel", list(relations.values()))
+            for table, key in (("concept", "key"), ("term", "concept"), ("node_concept", "concept")):
+                cols = ", ".join(f'"{c}"' for c in TABLE_SPECS[table][0])
+                rows.set_table(table, [dict(r) for r in conn.execute(f"SELECT {cols} FROM {table} WHERE {key} {among}", (json.dumps(sorted(reached)),))])
+        return rows
+
+    def terms_of(self, concept: str) -> list[dict[str, Any]]:
+        cols = ", ".join(f'"{c}"' for c in TABLE_SPECS["term"][0])
+        with self._read() as conn:
+            return [dict(r) for r in conn.execute(f"SELECT {cols} FROM term WHERE concept = ? ORDER BY term", (concept,))]
+
+    def term_rules(self, words: Collection[str] | None = None) -> list[dict[str, str]]:
+        """All of them, or those of these words."""
         if not self.db_path.is_file():
             return []
         try:
@@ -665,8 +699,9 @@ class SqliteStore:
                 return [
                     dict(r)
                     for r in conn.execute(
-                        "SELECT term, node_id, rule_kind FROM term_rule ORDER BY term, node_id, rule_kind"
-                    ).fetchall()
+                        "SELECT term, node_id, rule_kind FROM term_rule"
+                        + (" WHERE term IN (SELECT value FROM json_each(?))" if words is not None else "") + " ORDER BY term, node_id, rule_kind",
+                        (json.dumps(sorted(words)),) if words is not None else ())
                 ]
         except sqlite3.DatabaseError as exc:
             raise StoreUnreadableError(f"{self.db_path.name} cannot be read as a database of this program ({exc})") from exc

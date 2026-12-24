@@ -598,6 +598,15 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         ) WITHOUT ROWID, STRICT""",
         # The primary key serves lookups by `src`; this one serves lookups by `dst`.
         "CREATE INDEX edge_by_dst ON edge (dst, rel)",
+        # How a concept can be named, written as a question is compared with it: without spaces, signs or capitals.
+        """CREATE TABLE concept_name (
+            name TEXT NOT NULL,
+            concept TEXT NOT NULL,
+            PRIMARY KEY (name, concept)
+        ) WITHOUT ROWID, STRICT""",
+        "CREATE INDEX term_by_concept ON term (concept)",
+        "CREATE INDEX concept_rel_by_dst ON concept_rel (dst)",
+        "CREATE INDEX node_concept_by_concept ON node_concept (concept)",
         # Every word a question could name, and its letter pairs: what looks like a misspelt word is found by the pairs they share.
         """CREATE TABLE known_word (
             no INTEGER PRIMARY KEY,
