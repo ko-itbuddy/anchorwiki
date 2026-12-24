@@ -520,16 +520,16 @@ class TestStored(KbCase):
             self.assertEqual(done[0], 0, done)
         self.map()
         at = "fn.sender/src/main/java/shop/Sender.java::Sender."
-        on = "fn.post/src/main/java/shop/Listener.java::Listener.on"
+        on = "fn.post/src/main/java/shop/Listener.java::Listener.on(String)"
         self.assertEqual(self.edges("requests"), {})
         self.assertEqual({d for _, d in self.edges("publishes")} & {d for _, d in self.edges("consumes")}, set())
 
         self.bound("sender", "orders.url", "api", "/v1")
         self.bound("sender", "mq:rabbitmq", "post")
         self.map()
-        self.assertEqual(set(self.edges("requests")), {(at + "ask", "route.api/GET /v1/orders/{}")})
+        self.assertEqual(set(self.edges("requests")), {(at + "ask(long)", "route.api/GET /v1/orders/{}")})
         ((sent, queue),) = self.edges("publishes")
-        self.assertEqual((sent, set(self.edges("consumes"))), (at + "send", {(on, queue)}))
+        self.assertEqual((sent, set(self.edges("consumes"))), (at + "send(Object)", {(on, queue)}))
 
 
 class TestRealServers(unittest.TestCase):

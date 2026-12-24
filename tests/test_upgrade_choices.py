@@ -43,7 +43,7 @@ SERVICE = (
 )
 NOTIFIER = "package order;\npublic class Notifier {\n    public void send(String id) { }\n}\n"
 PLACE, SEND = "fn.OrderService.place", "fn.Notifier.send"
-NEW_PLACE, NEW_SEND = "fn.api/src/OrderService.java::OrderService.place", "fn.api/src/Notifier.java::Notifier.send"
+NEW_PLACE, NEW_SEND = "fn.api/src/OrderService.java::OrderService.place(String)", "fn.api/src/Notifier.java::Notifier.send(String)"
 CALL = f"edge:{PLACE}|calls|{SEND}"
 NEW_CALL = f"edge:{NEW_PLACE}|calls|{NEW_SEND}"
 
@@ -111,7 +111,7 @@ class TestUpgradeChoices(_Case):
         self.assertEqual(done.held, {})
         self.assertEqual((kb.ids(), kb.calls()), ({NEW_PLACE, NEW_SEND}, {NEW_CALL}))
         attrs = json.loads(kb.rows().get("node", (NEW_PLACE,))["attrs_json"])
-        self.assertEqual(attrs, {"path": "src/OrderService.java", "symbol": "OrderService.place"})
+        self.assertEqual(attrs, {"path": "src/OrderService.java", "symbol": "OrderService.place(String)"})
 
     def test_two_that_fit_are_offered_and_never_picked(self) -> None:
         kb = self.java(twice=True)

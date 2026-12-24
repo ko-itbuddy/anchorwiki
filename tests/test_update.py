@@ -389,7 +389,7 @@ class TestUpdate(KbCase):
             self.assertIn("to read again: none", self.step(out, "fetch"))
             self.assertEqual((runs, self.stored(self.kb)), ([0], before))
             held = lambda: {e["dst"] for e in self.rows().table("edge") if e["rel"] == "groups"}  # noqa: E731
-            one = "fn.api/src/main/java/Orders.java::Orders.one"
+            one = "fn.api/src/main/java/Orders.java::Orders.one(Long)"
             self.assertIn(one, held())
             commit(self.root / "api", {"src/main/java/Orders.java": API.replace(" one(", " single(")})
             self.update()
