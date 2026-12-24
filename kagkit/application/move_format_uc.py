@@ -238,6 +238,16 @@ def _moved(
     ]
 
 
+def fill_in_merge_lines(fs: WorkspaceFS, kb_dir: str) -> bool:
+    """Without them git stops at these files in every merge. Whether one was missing."""
+    path = fs.join_path(kb_dir, "dumps", ".gitattributes")
+    there = fs.read_text(path) if fs.exists(path) else ""
+    missing = not set(MERGE_ATTRIBUTES.splitlines()) <= set(there.splitlines())
+    if missing:
+        fs.write_text(path, with_merge_attributes(there))
+    return missing
+
+
 def move_format(
     wiki: MovableWiki, ids: Maker, fs: WorkspaceFS, clock: Clock, originals: Originals, *, kb_dir: str, stored_as: str, answers: Any = None,
     without_text_of: Collection[str] = (), may_stand: MayStand = lambda rows, texts: [False] * len(texts),
@@ -248,22 +258,13 @@ def move_format(
     the files although they do not come back from their originals.
     """
 
-    def fill_in_merge_lines() -> bool:
-        """Without them git stops at these files in every merge. Whether one was missing."""
-        path = fs.join_path(kb_dir, "dumps", ".gitattributes")
-        there = fs.read_text(path) if fs.exists(path) else ""
-        missing = not set(MERGE_ATTRIBUTES.splitlines()) <= set(there.splitlines())
-        if missing:
-            fs.write_text(path, with_merge_attributes(there))
-        return missing
-
     if stored_as == NEW_FORMAT:
         with wiki.locked():
-            filled = fill_in_merge_lines()
+            filled = fill_in_merge_lines(fs, kb_dir)
         return ["ok migrate --format filled in dumps/.gitattributes: commit it" if filled else "ok migrate --format nothing to do"]
 
     def switch() -> None:
-        fill_in_merge_lines()
+        fill_in_merge_lines(fs, kb_dir)
         set_codec(fs, kb_dir, NEW_FORMAT)  # last: until here every other command says that the KB has to be moved
 
     with wiki.locked():

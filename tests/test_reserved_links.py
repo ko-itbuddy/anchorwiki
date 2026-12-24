@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -13,7 +14,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peers import read_identity
 from kagkit.application.pack_service import lint_pack_at
 from scripts import (
-    add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, ingest, init, link, log, migrate, move_wiki, pack, peers, promote, query,
+    add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, ingest, init, link, log, migrate, move_wiki, pack, peers, promote, push_check, query,
     record, refresh, restore, review, sync, trust, update, words,
 )
 from scripts import eval as evaluate
@@ -80,9 +81,18 @@ class TestReserved(PeersCase):
 
     def test_no_command_is_missing_above(self) -> None:
         """A new command that opens a KB has to be tried as well."""
-        tried = {Path(command.__file__).name for command, *_ in self.commands()}
+        tried = {Path(command.__file__).name for command, *_ in self.commands()} | {"push_check.py"}  # it stops nothing: tried below
         opening = {p.name for p in (ROOT / "scripts").glob("*.py") if p.name != "_wiring.py" and "load_kb_context(" in p.read_text(encoding="utf-8")}
         self.assertEqual(opening - tried, set())
+
+    def test_the_push_check_says_it_and_goes_on(self) -> None:
+        kb = self.kb_with("source")
+        subprocess.run(["git", "init", "-q"], cwd=kb, check=True)
+        before = files(kb)
+        code, out = run(push_check, "--status", "--kb", str(kb))
+        self.assertEqual(code, 0, out)
+        self.assertIn(SAYS, out)
+        self.assertEqual(files(kb), before)
 
     def test_starting_over_leaves_it_alone(self) -> None:
         kb = self.kb_with("source")

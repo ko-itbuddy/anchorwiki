@@ -19,6 +19,7 @@ import argparse
 import os
 import sys
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,15 +35,18 @@ from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, by_id, kbs_here, kbs_in_checkout, pushed_repository, shared_git_folder  # noqa: E402
 from kagkit.adapters.vcs.git_env import NotAccepted  # noqa: E402
+from kagkit.adapters.vcs.inside import in_same_repository  # noqa: E402
 from kagkit.adapters.vcs.trust import quoted, shown  # noqa: E402
-from kagkit.application.push_check_uc import came_later, judge_push, keep_hook, public_addresses, pushed_kbs, switched_off  # noqa: E402
+from kagkit.application.check_uc import copied_originals  # noqa: E402
+from kagkit.application.push_check_uc import came_later, copied_said, judge_push, passages_in_files, keep_hook, public_addresses, pushed_kbs, switched_off  # noqa: E402
 from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.peers import PUBLIC  # noqa: E402
+from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.publicity import Address, Commands, address_of, unseen_text  # noqa: E402
 from kagkit.ports.push_check import NotSeen  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._terminal import somebody_there  # noqa: E402
-from scripts._wiring import add_kb_option  # noqa: E402
+from scripts._wiring import add_kb_option, load_kb_context  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -180,6 +184,20 @@ def _accept() -> list[str]:
     return [f"{_start()}trust.py --kb {quoted(str(kb))}" for kb in kbs_in_checkout(pushed_repository())]
 
 
+def _copied(kb: Path, folder: str) -> str:
+    """What the KB still holds of its originals, as it lies here now. It is only said: it never stops a push."""
+    try:
+        ctx = load_kb_context(str(kb), sources="skip")
+        rows = ctx.codec.load(str(ctx.dump_dir)).rows
+        looked = copied_originals(ctx.fs, rows, ctx.pack, str(ctx.kb_dir), partial(in_same_repository, ctx.kb_dir))
+        said = copied_said(folder, passages_in_files(rows.table("chunk"), ctx.cfg.codec), looked,
+                           f"{_start()}migrate.py --format --kb {quoted(str(kb))}", f"{_start()}check.py --kb {quoted(str(kb))}")
+    except Exception as exc:  # noqa: BLE001
+        said = (f"AnchorWiki: {folder}/ 에 옮겨 적은 글이 있는지 세지 못했습니다. / "
+                f"could not count the copied text of {folder}/: {shown(exc, 200)}")
+    return mask_values(said)
+
+
 def _hook(pushed_to: str) -> int:
     if hasattr(sys.stdin, "reconfigure"):
         sys.stdin.reconfigure(encoding="utf-8", errors="replace")  # names of branches
@@ -200,6 +218,9 @@ def _hook(pushed_to: str) -> int:
     judged = judge_push(lines, pushed_to, trees, AnonymousQuestion(), answers, _commands, _accept, WINDOWS)
     if judged.said:
         print(judged.said, file=sys.stderr)
+    for folder in judged.folders:
+        if (top / folder / "kb.toml").is_file() and (said := _copied(top / folder, folder)):
+            print(said, file=sys.stderr)
     return STOP if judged.stop else 0
 
 
@@ -257,6 +278,8 @@ def _status(kb_dir: Path | None) -> int:
             "foreign": f"NOT IN PLACE for {kb_dir}: another pre-push hook or hook folder is there and does not start the check; "
                        f"{_line('--on', kb_dir)} shows the line to add",
         }[hook.state()])
+    if hook.repository and (said := _copied(kb_dir, kb_dir.name)):
+        print(said)
     return 0
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
@@ -92,6 +93,25 @@ def copied_originals(
         return (spec.adapter if spec else kind) != "code" and exempt(name)
 
     return copied_text.look(rows.table, exempt, is_page, only)
+
+
+def files_not_in_git(
+    fs: WorkspaceFS, rows: Rows, kb_dir: str, read_in_place: Callable[[str], bool], not_committed: Callable[[Source, Collection[str]], list[str]],
+) -> list[tuple[str, int]]:
+    """(source, how many of the files of its passages are not committed), for the sources that are read before a commit."""
+    found = []
+    for raw in own_sources(rows.table("source")):
+        src = resolve_source(raw, kb_dir, fs)
+        if not read_in_place(src.location):
+            continue
+        files = set()
+        for piece in rows.table("chunk"):
+            if piece["source"] == src.name:
+                with suppress(ValueError):  # the checks name such a piece
+                    files.add(document_of(json.loads(str(piece["locator_json"]))))
+        if (files := files - {""}) and (apart := not_committed(src, files)):
+            found.append((src.name, len(apart)))
+    return found
 
 
 def _migrations(fs: WorkspaceFS, kb_dir: str, rows: Rows, pack: Pack) -> CheckResult:
