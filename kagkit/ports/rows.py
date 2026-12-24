@@ -34,6 +34,17 @@ class Why:
     whole: bool = False
 
 
+@dataclass(frozen=True)
+class Tried:
+    """The texts of a source were looked for in this `state` of it, and `count` of its passages are without one since, for this `reason`.
+    Who finds another state or another count looks again."""
+
+    source: str
+    state: str
+    reason: str
+    count: int
+
+
 class Look(Protocol):
     """One state of the rows. What others write meanwhile is not seen, and nobody waits for it."""
 
@@ -62,8 +73,23 @@ class Look(Protocol):
         """(file, key, what is wrong) of every stored row that breaks a rule, or refers to one that does. They are read like all others."""
         ...
 
+    def missing_texts(self) -> list[Row]:
+        """The rows of `chunk` whose text is not on this computer (None)."""
+        ...
+
+    def texts_tried(self) -> list[Tried]: ...
+
     def format_errors(self) -> list[str]:
         """What is wrong with the form of what is stored; ["empty input"] where there is no row."""
+        ...
+
+
+class TextKeeper(Protocol):
+    """The codec of one KB whose rows lie in a database of this computer."""
+
+    def keep_texts(self, dump_dir: str, texts: Mapping[str, str], tried: Collection[Tried] = ()) -> int:
+        """Id of a passage -> its text, as proved by the caller. Only passages without a text get one, and no file is written. `tried` takes
+        the place of what was said of these sources; nothing is said any more of one that misses no text. Returns how many got one."""
         ...
 
 

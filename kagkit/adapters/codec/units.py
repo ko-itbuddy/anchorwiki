@@ -12,7 +12,7 @@ from kagkit.domain.model import INT_COLUMNS, JSON_COLUMNS, TABLE_ORDER, TABLE_SP
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Deletions
 from kagkit.domain.stored_tables import with_parents
-from kagkit.ports.rows import FINDABLE, Key, Row, Why
+from kagkit.ports.rows import FINDABLE, Key, Row, Tried, Why
 
 # The knowledge bases that this thread has a `look` or a `change` open on. Other threads hold units of their own.
 _OPEN = threading.local()
@@ -120,6 +120,12 @@ class FileUnit(Asked):
 
     def refused(self) -> list[tuple[str, str, str]]:
         return []  # files alone have no rules
+
+    def missing_texts(self) -> list[Row]:
+        return [dict(row) for row in self._table("chunk") if row["text"] is None]
+
+    def texts_tried(self) -> list[Tried]:
+        return []  # files alone remember nothing of this computer
 
     def notes(self) -> dict[str, str]:
         self._whole()

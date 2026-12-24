@@ -138,6 +138,7 @@ def _row_models() -> dict[str, type[pw.Model]]:
     chunk: Any = made["chunk"]
     chunk.add_index(chunk.index(chunk.source, pw.fn.json_extract(chunk.locator_json, pw.SQL("'$.doc_id'")), name="chunk_by_doc"))
     chunk.add_index(chunk.index(chunk.parent, name="chunk_by_parent"))
+    chunk.add_index(chunk.index(chunk.source, name="chunk_without_text").where(chunk.text.is_null()))
     return made
 
 

@@ -7,7 +7,7 @@ Rows that break a rule are in it too, beside the tables (`refused.py`): a person
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -24,7 +24,7 @@ from kagkit.domain.record_date import RecordDate, record_dates
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import SINCE
 from kagkit.ports.protocols import Clock
-from kagkit.ports.rows import Change, Look
+from kagkit.ports.rows import Change, Look, Tried
 
 if TYPE_CHECKING:  # a question whose database is up to date imports no more than it needs
     from kagkit.adapters.store.import_files import FileImport
@@ -87,6 +87,21 @@ class LivingCodec:
         from kagkit.adapters.store.unit import change
 
         return change([self.way(database, dump_dir) for database in self._first.databases()], self._files, Path(dump_dir), self._clock)
+
+    def keep_texts(self, dump_dir: str, texts: Mapping[str, str], tried: Collection[Tried] = ()) -> int:
+        from kagkit.adapters.store.texts import keep
+
+        if units.is_changing(dump_dir):
+            raise RuntimeError("a change of this knowledge base is open: end it before texts are kept")
+        places = self._first.databases()
+        with self._files.reading(dump_dir):
+            for database in places:
+                try:
+                    return keep(self.way(database, dump_dir), texts, tried)
+                except (NotLiving, sqlite3.Error):
+                    if database is places[-1]:
+                        raise
+        raise NotLiving("no place for the texts")
 
     def state(self, dump_dir: str) -> DumpState:
         with self._living(dump_dir) as unit:
