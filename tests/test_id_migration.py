@@ -144,7 +144,8 @@ def sha(rows, key: str) -> str:
 
 
 def snapshot(rows) -> dict:
-    return {(t, row_pk_tuple(t, r)): r for t in TABLE_ORDER for r in rows.table(t)}
+    # former names are no facts: a second run of ids that came back leaves its own
+    return {(t, row_pk_tuple(t, r)): r for t in TABLE_ORDER if t != "former_name" for r in rows.table(t)}
 
 
 class _Case(unittest.TestCase):

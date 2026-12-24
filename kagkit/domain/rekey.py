@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from kagkit.domain import former_names
 from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, new_id, old_form_nodes
 from kagkit.domain.pack_schema import Pack
@@ -550,6 +551,8 @@ class Rekey:
     def settle(self, extracted: Rows, made: set[str]) -> Rows:
         """Account for the machine-made connections, given what extraction produced (`made`)."""
         self._out = {t: {row_pk_tuple(t, r): r for r in extracted.table(t)} for t in TABLE_ORDER}
+        # Former names are no rows of the old files to account for: they stay, and the write gives them the new ids.
+        self._out[former_names.TABLE] = {row_pk_tuple(former_names.TABLE, r): r for r in self.rows.table(former_names.TABLE)}
         produced: dict[str, list[tuple[str, ...]]] = {}
         for key in made:
             table, parts = parse_row_key(key)
@@ -598,7 +601,7 @@ class Rekey:
     def check_accounted(self) -> None:
         missing = [
             (table, row_pk_tuple(table, row))
-            for table in TABLE_ORDER
+            for table in TABLE_ORDER if table != former_names.TABLE
             for row in self.rows.table(table)
             if (table, row_pk_tuple(table, row)) not in self.fate
         ]
