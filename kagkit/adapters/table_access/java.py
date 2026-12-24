@@ -28,6 +28,7 @@ from kagkit.adapters.table_access.sql import UNREADABLE as _UNREADABLE
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import spring_physical
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.table_access import DEFAULT_BASE, EITHER, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
 
 
@@ -147,7 +148,7 @@ class _Source:
         self.types = JavaTypes()
         self.mappers = Mappers()
         self.naming = _naming(files)
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             if _SETTINGS.search(name):
                 continue
             try:

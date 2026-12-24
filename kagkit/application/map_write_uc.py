@@ -33,6 +33,27 @@ _OTHER_GAPS = frozenset({"ddl", "table", "db"})  # gap kinds that another comman
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 
 
+CODE_GONE = "its code was deleted or changed"
+READ_ANEW = "its code still stands; AnchorWiki reads code in another way now"
+OTHER_CODE = "its code still stands; other code it depends on was deleted or changed"
+EITHER = "its code still stands; other code changed, and AnchorWiki reads code in another way now"
+SETTINGS = "its code still stands; the settings of the map changed"
+
+
+@dataclass(frozen=True)
+class Vanishing:
+    """A stored item that the next run takes away, or keeps only because it was reviewed."""
+
+    row_key: str
+    kind: str  # type of a node, name of a relation
+    name: str
+    file: str
+    reason: str
+    reviewed: bool = False
+    stays: bool = False  # as `heuristic`
+    goes_with: str = ""  # the vanishing node this relation hangs on
+
+
 @dataclass(frozen=True)
 class MapOutcome:
     ok: bool
@@ -47,6 +68,7 @@ class MapOutcome:
     contradicted: tuple[str, ...] = ()  # hand-written relations the tools now disagree with
     refused: tuple[Refusal, ...] = ()
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
+    vanishing: tuple[Vanishing, ...] = ()  # only of a dry run; reviewed items first, then nodes, then relations
 
 
 class _MapError(ValueError):
@@ -351,6 +373,25 @@ class _Merge:
     def _calls_kept(self, key: str) -> bool:
         return all(self.called[e["source"]] is None for e in self.evidence[key])
 
+    def vanishing(self, still_there: str) -> tuple[Vanishing, ...]:
+        """`still_there`: the reason for what vanishes although its own lines stand."""
+        lowered = {key for key in self.lowered if key in self.reviewed and key not in self.drawn.rows}
+        gone = {self.stored[key][1]["id"] for key in self.deleted if self.stored[key][0] == "node"}
+        items = []
+        for key in (*self.deleted, *lowered):
+            table, row = self.stored[key]
+            cited = self.evidence.get(key, [])
+            ends = [str(row[c]) for c in ("src", "dst")] if table == "edge" else []
+            items.append(Vanishing(
+                key, str(row["rel"] if ends else row["type"]), " -> ".join(ends) or str(row["label"]),
+                str(json.loads(cited[0]["locator_json"]).get("path", "")) if cited else "",
+                still_there if self._current(key) else CODE_GONE, key in self.reviewed, key in lowered,
+                next((end for end in ends if end in gone), ""),
+            ))
+        return tuple(sorted(items, key=lambda v: (
+            not v.reviewed, bool(v.goes_with), v.row_key.startswith("edge:"), v.kind == GAP, v.file, v.row_key,
+        )))
+
     def _used_by_others(self) -> set[str]:
         """Definitions that relations and gaps of other tools rest on; those tools look after them."""
         used = {
@@ -508,6 +549,7 @@ def write_map(
         return MapOutcome(ok=False, errors=(f"planned {len(merge.deleted)} deletions, the result does not match",))
     updated = keep_stored_anchors(rows, updated, sources, vcs)
     refused = () if dry_run else codec.write(dump_dir, updated)
+    vanishing = merge.vanishing(_still_there(rows, indexes)) if dry_run else ()
     return replace(
         stored_counts(updated),
         deleted=tuple(merge.deleted),
@@ -515,4 +557,17 @@ def write_map(
         contradicted=tuple(merge.contradicted),
         refused=refused,
         open_calls=open_calls,
+        vanishing=vanishing,
     )
+
+
+def _still_there(rows: Rows, indexes: list[dict[str, Any]]) -> str:
+    """Why an item can vanish although its own lines stand: what else changed since the last run."""
+    code = tools = False
+    for row in indexes:
+        old, new = rows.get("node", (row["id"],)), attrs_of(row)
+        was = attrs_of(old) if old else {}
+        code |= was.get("tree") != new.get("tree")
+        before, now = (dict(p.rsplit("@", 1) for p in str(a.get("analyzers", "")).split()) for a in (was, new))
+        tools |= any(before[name] != now[name] for name in before.keys() & now.keys())
+    return EITHER if code and tools else OTHER_CODE if code else READ_ANEW if tools else SETTINGS

@@ -12,6 +12,7 @@ from kagkit.adapters.route_map.php_code import PhpCode, chain
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import Call, Gap, MapConfig, Unread
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
@@ -48,7 +49,7 @@ class PhpClientReader:
     def _read(repo: str, files: dict[str, str], config: MapConfig, server: LanguageServer | None) -> ReadResult:
         result = ReadResult()
         php = PhpCode(server)
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             try:
                 php.load(name, parse("php", source))
             except ParseFailed as error:

@@ -7,7 +7,7 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 from kagkit.application.index_uc import INDEX
-from kagkit.domain.model import Rows, Source
+from kagkit.domain.model import Source
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.same_name import describe_definitions
@@ -18,7 +18,7 @@ SEVERAL = "several_definitions"
 
 
 def names_with_several(
-    ids: Collection[str], nodes: Mapping[str, Mapping[str, Any]], rows: Rows, pack: Pack, sources: Mapping[str, Source],
+    ids: Collection[str], nodes: Mapping[str, Mapping[str, Any]], pack: Pack, sources: Mapping[str, Source],
     adapters: Mapping[str, EvidenceAdapter], evidence: Mapping[str, list[dict[str, Any]]],
 ) -> tuple[dict[str, str], int]:
     """(node id -> the sentence, files that nobody looked into: no parser, too large, too deeply nested, or a commit that cannot be read).
@@ -35,8 +35,8 @@ def names_with_several(
         if cited is None or not attrs.get("path") or not attrs.get("symbol"):
             continue
         name = str(cited["source"])
-        index = rows.get("node", (new_id(INDEX, name, ""),))
-        commit = attrs_of(index).get("commit") if index else json.loads(cited["anchor_json"]).get("commit")
+        index = nodes.get(new_id(INDEX, name, ""))
+        commit = attrs_of(dict(index)).get("commit") if index else json.loads(cited["anchor_json"]).get("commit")
         if name in sources and commit:
             wanted.setdefault((name, str(commit)), {})[node_id] = (str(attrs["path"]), str(node["type"]), str(attrs["symbol"]))
     found: dict[str, str] = {}
