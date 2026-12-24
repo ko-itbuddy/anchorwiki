@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
+import tempfile
 import threading
 import unittest
 from collections.abc import Callable
@@ -19,8 +21,9 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application.documents_uc import follow_documents  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
+from kagkit.application.migrate_uc import apply_pending_migrations  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
-from scripts import add_source, fetch, record  # noqa: E402
+from scripts import add_source, fetch, init, pack, record  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.test_documents import Wiki  # noqa: E402
 from tests.test_map_kb import run as run_script  # noqa: E402
@@ -113,8 +116,9 @@ class WhileTheOriginalsAreAsked(Wiki):
         self.git("rm", "-q", "docs/more/3.md")
         self.commit()
         ctx, vcs = load_kb_context(self.kb), make_vcs_by_kind()
-        done = follow_documents(ctx.fs, ctx.codec, ctx.clock, ctx.pack, ctx.check_rows, Asked(vcs["doc"], self.somebody), vcs["code"],
-                                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+        asked = Asked(vcs["doc"], self.somebody)
+        done = follow_documents(ctx.fs, ctx.codec, ctx.clock, ctx.pack, ctx.check_rows, asked, vcs["code"], kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+        self.assertEqual(asked.times, 2, "git is asked again of the rows that are stored now")
         self.assertEqual((done.errors, len(done.renamed), len(done.deleted)), ([], 1, 1))
         nodes = self.nodes()
         self.assertLessEqual({"document.docs/ship/cost.md", "policy_rule.food", "policy_rule.other"}, nodes)
@@ -126,6 +130,26 @@ class WhileTheOriginalsAreAsked(Wiki):
         done = follow_documents(ctx.fs, ctx.codec, ctx.clock, ctx.pack, ctx.check_rows, vcs["doc"], vcs["code"], kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
         self.assertEqual(done.restored, ["node:document.docs/more/3.md"])
         self.assertIn("document.docs/more/3.md", self.nodes())
+
+
+class ChangesOfPacks(unittest.TestCase):
+    def test_a_pack_that_comes_and_goes(self) -> None:
+        top = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, top, True)
+        kb = str(top / "wiki" / "kb")
+
+        def recorded() -> set[str]:
+            return {str(r["pack"]) for r in SqlDumpCodec().read_table(str(Path(kb) / "dumps"), "schema_migration")}
+
+        self.assertEqual(run_script(init.main, "--pack", "packs/code-repo", "--kb", kb)[0], 0)
+        ctx = load_kb_context(kb, sources="skip")
+        done = apply_pending_migrations(ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack)
+        self.assertTrue(done.ok, done)
+        self.assertEqual(recorded(), {"code-repo"})
+        self.assertEqual(run_script(pack.main, "add", "packs/ui-design", "--kb", kb)[0], 0)
+        self.assertEqual(recorded(), {"code-repo", "ui-design"})
+        self.assertEqual(run_script(pack.main, "remove", "ui-design", "--kb", kb)[0], 0)
+        self.assertEqual(recorded(), {"code-repo"})
 
 
 if __name__ == "__main__":

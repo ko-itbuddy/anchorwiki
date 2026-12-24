@@ -298,7 +298,7 @@ class MigrationTest(_Case):
         before = kb.rows()
         write = kb.codec.write
 
-        def refusing(dump_dir: str, rows, **_):
+        def refusing(dump_dir: str, rows, *_, **__):
             planned = Rows({t: list(rows.table(t)) for t in TABLE_ORDER})
             # The gateway leaves a new node out and keeps the row that was to be deleted.
             gone = "one/b.py::purge"

@@ -13,7 +13,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain import former_names
-from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, canonical_json, row_pk_tuple
+from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, DumpState, Rows, Source, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import evidence_by_key, held_rows, in_file, new_id, old_form_nodes, old_ids, pending_old_ids, renamed_key
 from kagkit.domain.old_refs import id_mapping, left_copies, translate
 from kagkit.domain.pack_schema import Pack
@@ -36,6 +36,7 @@ from kagkit.ports.protocols import (
     VersionControl,
     WorkspaceFS,
 )
+from kagkit.ports.rows import Why
 
 # Written to kb.toml by the id migration: a program that does not know it stops instead of
 # extracting the old ids again. The dumps look the same as those of `sqldump`.
@@ -234,14 +235,18 @@ def apply_pending_migrations(
     rows: Rows | None = None,
 ) -> MigrationStatus:
     """`rows` are the dumps' rows when the caller, holding the lock, has already read them."""
-    rows = rows if rows is not None else codec.read(dump_dir)
+    if rows is None:
+        with codec.look(dump_dir) as look:
+            rows = look.everything()
     working, status = migrate_rows(rows, pack, clock.now().isoformat())
     if status.ok and status.applied:
         # All or nothing: a half-applied migration recorded as applied could never be rerun.
         _, refused = codec.screen(working, rows)
         if refused:
             return MigrationStatus(ok=False, applied=[], errors=[], refused=refused)
-        codec.write(dump_dir, working)
+        with codec.change(dump_dir) as unit:
+            unit.become(working)
+            unit.keep()
     return status
 
 
@@ -670,7 +675,7 @@ def _carry(
 
 
 def _apply_ids(
-    kb_fs: WorkspaceFS, kb_dir: str, codec: DumpCodec, dump_dir: str, carried: _Carried, *, stored: Rows,
+    kb_fs: WorkspaceFS, kb_dir: str, codec: DumpCodec, dump_dir: str, carried: _Carried, *, state: DumpState,
     placed: dict[str, str], final: Rows, beside: Mapping[str, Any], changed: bool, stray: bool, lowered: tuple[str, ...],
 ) -> IdMigration | str:
     """Write the old-to-new table, `kb.toml` and the dumps: the path of the table, or why the rows did not arrive."""
@@ -695,14 +700,15 @@ def _apply_ids(
     if not changed:
         return table_path
     try:
-        refused = codec.write(
-            dump_dir, final, moved=_keys_before(stored, placed, rekey, moved),
-            deletions=codec.settled(codec.load(dump_dir), beside) if beside else None)
+        with codec.change(dump_dir) as unit:
+            unit.become(final)
+            refused = unit.keep(Why(moved=_keys_before(state.rows, placed, rekey, moved), deletions=codec.settled(state, beside) if beside else None))
     except ValueError as exc:
         kb_fs.replace_text(config_path, config)
         kb_fs.write_json(table_path, {"failed": True, "after": after, "unapplied": [], "held": {}})
         return IdMigration(False, 1, (f"dumps not written and kb.toml restored: {exc}",))
-    unapplied = _unapplied(final, codec.read(dump_dir))
+    with codec.look(dump_dir) as look:
+        unapplied = _unapplied(final, look.everything())
     if refused or unapplied:
         # The table must not count anything as moved that did not arrive.
         kb_fs.write_json(table_path, {"failed": True, "after": after, "unapplied": unapplied, "held": rekey.held})
@@ -784,7 +790,7 @@ def migrate_ids(
         table_path = ""
         if apply:
             written = _apply_ids(
-                kb_fs, kb_dir, codec, dump_dir, carried, stored=stored, placed=placed, final=final, beside=beside,
+                kb_fs, kb_dir, codec, dump_dir, carried, state=state, placed=placed, final=final, beside=beside,
                 changed=bool(changed), stray=bool(stray), lowered=lowered)
             if isinstance(written, IdMigration):
                 return written
