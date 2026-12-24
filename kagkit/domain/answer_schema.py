@@ -28,7 +28,7 @@ from kagkit.domain.signatures import signature_of
 from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
-from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_note, in_text, inert, one_line, plain, quotation, starts_line, to_copy, told_in_json, web_address
+from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_note, in_text, inert, joined, one_line, plain, quotation, starts_line, to_copy, told_in_json, web_address
 
 
 NOT_CURRENT = ("changed", "gone", "unchecked")
@@ -406,6 +406,8 @@ class _Packing:
             info["decisions"] = beside.strip()
         if e.get("undecided"):
             info["undecided"] = list(e["undecided"])
+        if e.get("two_way"):
+            info["two_way"] = True
         if e.get("several_definitions"):
             info["several_definitions"] = str(e["several_definitions"])
         if evs:
@@ -918,7 +920,8 @@ class _Page:
         written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if self.now else ""
         undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
         several = f" **[{_cell(e['several_definitions'])}]**" if e.get("several_definitions") else ""
-        return f"- `{self.badge(e)}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{_behind(str(e.get('running_branch') or ''))}{_behind(_cell(e.get('ended', '')))}{undecided}"
+        rel = f"`{_code(e['rel'])}`"
+        return f"- `{self.badge(e)}` `{_code(e['src'])}` {joined(rel, e.get('two_way'))} `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{_behind(str(e.get('running_branch') or ''))}{_behind(_cell(e.get('ended', '')))}{undecided}"
 
     def relations(self, unsure: bool) -> list[str]:
         packet = self.packet

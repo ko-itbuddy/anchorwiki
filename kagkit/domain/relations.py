@@ -366,7 +366,7 @@ def _arrow(one: Mapping[str, Any], group: Mapping[str, Any], item: Mapping[str, 
     if not (link := item.get("link")):
         return ""
     ends = [code(one["label"]), code(item["label"])]
-    arrow = "↔" if group["rel"] == "relates_to" else "→"
+    arrow = "↔" if group["direction"] == BOTH else "→"
     by = ", ".join(code(b) for b in link["by"])
     clicked = f" ({'누르는 곳' if korean else 'click'}: {by})" if by else ""
     return f" {f' {arrow} '.join(ends if group['direction'] == OUT else ends[::-1])}{clicked}"

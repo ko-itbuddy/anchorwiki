@@ -235,6 +235,11 @@ class Pack:
         fits = (meant for role, meant in spec.shared if role in (ANY, a) and meant.joins(a, b))
         return next(fits, spec.own)
 
+    def two_way(self, rel: str, src: str, dst: str) -> bool:
+        """Whether neither end of `rel` between these two types is the source of the other: it is drawn ↔."""
+        meant = self.meaning(rel, src, dst)
+        return meant is not None and meant.way == TWO_WAY
+
 
 def _unknown_types(label: str, named: Iterable[str], known: Container[str]) -> list[str]:
     return [f"{label} references unknown node type {key!r}" for key in named if key not in known]

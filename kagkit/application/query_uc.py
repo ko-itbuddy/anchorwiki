@@ -202,9 +202,10 @@ def _say_what_is_known(wiki: Wiki, so_far: SoFar, where: Where) -> None:
     """Put at each row, passage and relation of all steps what the searches found out about it."""
     weak, linked_by = so_far.weak, so_far.linked_by
 
-    def undecided(e: Row) -> Row:
+    def relation(e: Row) -> Row:
         ends = wiki.open_among({e["src"], e["dst"]})
-        return dict(e, undecided=ends) if ends else e
+        both = wiki.pack.two_way(e["rel"], *(str(wiki.nodes.get(e[end], {}).get("type", "")) for end in ("src", "dst")))
+        return dict(e, **({"undecided": ends} if ends else {}), **({"two_way": True} if both else {}))
 
     def node(n: Row) -> Row:
         unknown = [c.field.removeprefix("@") for c in where.conditions if where.include_unknown and n["type"] in c.types and wiki.recorded(n, c.field) is None]
@@ -217,13 +218,13 @@ def _say_what_is_known(wiki: Wiki, so_far: SoFar, where: Where) -> None:
     def excerpt(s: Row) -> Row:
         return dict(s, **so_far.found_how(s["id"]), weak=s["id"] in weak, decision=wiki.decisions.get(s["id"]), undecided=wiki.open_among(linked_by.get(s["id"], set())))
 
-    says = {"nodes": node, "graph": node, "chunks": passage, "sources": excerpt, "edges": undecided}
+    says = {"nodes": node, "graph": node, "chunks": passage, "sources": excerpt, "edges": relation}
     for data in so_far.results.values():
         if say := says.get(str(data.get("kind"))):
             data["items"] = [say(one) for one in data["items"]]
         if "edges" in data:
-            data["edges"] = [undecided(e) for e in data["edges"]]
-        if say and say is not undecided:
+            data["edges"] = [relation(e) for e in data["edges"]]
+        if say and say is not relation:
             for item in data["items"]:
                 key, text = str(item.get("chunk_id") or item.get("id")), str(item.get("text") or item.get("label") or "")
                 if key not in so_far.exactly and (other := so_far.another.get(key) or another_number(so_far.numbers.values(), text)):

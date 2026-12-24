@@ -20,7 +20,7 @@ from kagkit.domain.redaction import mask_values
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.same_name import SEVERAL
 from kagkit.domain.source_date import CHANGED, SourceDate, describe
-from kagkit.domain.told import NEXT_IN_JSON, in_text, inert, option_in_text, quotation
+from kagkit.domain.told import NEXT_IN_JSON, in_text, inert, joined, option_in_text, quotation
 
 Row = Mapping[str, Any]
 ROWS, PASSAGES = 20, 10  # how many of one step are written out
@@ -171,7 +171,7 @@ class ResultText:
         lines = []
         for e in items:
             said = address_note(e) + stands_beside(e, self._wiki.decisions) + self._marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "") + marks_of(e)
-            lines.append(f"  - {in_text(e['src'])} --{in_text(e['rel'])}--> {in_text(e['dst'])}{f' [{e[SEVERAL]}]' if e.get(SEVERAL) else ''} {grade_badge(e)}{inert(said)}")
+            lines.append(f"  - {in_text(e['src'])} {joined(in_text(e['rel']), e.get('two_way'))} {in_text(e['dst'])}{f' [{e[SEVERAL]}]' if e.get(SEVERAL) else ''} {grade_badge(e)}{inert(said)}")
         return lines
 
 
