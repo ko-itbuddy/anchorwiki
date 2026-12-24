@@ -31,7 +31,7 @@ MAP_STEP = "scripts/map.py"
 # The reviewer gets one row picked by the review queue and reads only its evidence, so the queue is its static step.
 # The same holds for everyday words: the reviewer gets one row with its words.
 # A question: answer.py finds and cuts the passages, and a reader gets one part of them.
-OTHER_STATIC_STEP = {"ask": "scripts/answer.py", "review": "scripts/review.py next", "build-terms": "scripts/words.py --kb <dir> --review"}
+OTHER_STATIC_STEP = {"ask": "scripts/answer.py", "review": "scripts/review.py next", "build-terms": "scripts/words.py --kb <dir> --ask"}
 
 STARTS_AGENT = re.compile(
     r"\bkb-(?:reader|writer|reviewer)\b|\bsub-?agents?\b|\bopen-space\b"
@@ -157,7 +157,7 @@ class TestSkillStaticFirst(unittest.TestCase):
         self.assertIsNotNone(violation("demo", body))
         words = "1. `uv run scripts/words.py --kb <dir> --review`\n2. Give this JSON to `kb-reviewer`."
         self.assertIsNone(violation("build-terms", words))
-        self.assertIsNotNone(violation("build-terms", words.replace("--review", "--missing")))
+        self.assertIsNotNone(violation("build-terms", words.replace("--ask", "--missing")))
         self.assertIsNotNone(violation("demo", words))
 
     def test_the_cited_text_decides_and_not_the_mark(self) -> None:
