@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import accumulate
+
+from kagkit.domain.signs import leading_word
 
 
 @dataclass(frozen=True)
 class Token:
-    kind: str  # word | name (backquoted) | string | punct
+    kind: str  # word | name (backquoted) | string | punct; of `pieces` also comment, and open for `/*!`
     text: str  # as written
     start: int
     end: int
@@ -24,13 +27,16 @@ class Token:
         if self.kind == "name":
             return self.text[1:-1].replace("``", "`")
         if self.kind == "string":
-            quote, body = self.text[0], self.text[1:-1]
-            return re.sub(
-                r"\\(.)|" + quote * 2,
-                lambda m: quote if m.group(1) is None else _ESCAPES.get(m.group(1), m.group(1)),
-                body,
-                flags=re.DOTALL,
-            )
+            quote, signs, found = self.text[0], iter(self.text[1:-1]), []
+            for sign in signs:
+                if sign == "\\":
+                    after = next(signs, sign)
+                    found.append(_ESCAPES.get(after, after))
+                else:
+                    found.append(sign)
+                    if sign == quote:
+                        next(signs, "")  # it is written twice
+            return "".join(found)
         return self.text
 
 
@@ -48,8 +54,7 @@ _TOKEN = re.compile(
     """,
     re.VERBOSE | re.DOTALL,
 )
-_DELIMITER = re.compile(r"[ \t]*delimiter[ \t]+(\S+)[^\n]*", re.IGNORECASE)
-_SECTION = re.compile(r"--\s*(?:\+goose|\+migrate|migrate:)\s*(up|down)\b", re.IGNORECASE)
+_MARKS = ("+goose", "+migrate", "migrate:")  # with these a migration tool cuts a file
 
 
 @dataclass(frozen=True)
@@ -60,6 +65,27 @@ class RawStatement:
 
 def _line_start(text: str, position: int) -> bool:
     return not text[text.rfind("\n", 0, position) + 1 : position].strip()
+
+
+def line_starts(text: str) -> list[int]:
+    return list(accumulate((len(line) + 1 for line in text.split("\n")), initial=0))
+
+
+def section_of(comment: str) -> str:
+    """`up` or `down` for `-- +goose Up`, `-- migrate:down`; "" for any other comment."""
+    said = comment.removeprefix("--").strip().lower()
+    word = next((leading_word(said[len(mark):].lstrip()) for mark in _MARKS if comment.startswith("--") and said.startswith(mark)), "")
+    return word if word in ("up", "down") else ""
+
+
+def _new_delimiter(text: str, position: int) -> tuple[str, int] | None:
+    """(delimiter, end of the line) of the client's command `DELIMITER $$`."""
+    if text[position:position + 9].lower() != "delimiter" or not _line_start(text, position):
+        return None
+    end = text.find("\n", position)
+    end = len(text) if end < 0 else end
+    command, *given = text[position:end].split()
+    return (given[0], end) if given and len(command) == 9 else None
 
 
 def split(text: str) -> Iterator[RawStatement]:
@@ -78,8 +104,8 @@ def split(text: str) -> Iterator[RawStatement]:
         tokens = []
 
     while position < len(text):
-        if not tokens and (command := _DELIMITER.match(text, position)) and _line_start(text, position):
-            delimiter, position = command.group(1), command.end()
+        if not tokens and (command := _new_delimiter(text, position)) is not None:
+            delimiter, position = command
             continue
         if text.startswith(delimiter, position):
             yield from finish()
@@ -88,9 +114,9 @@ def split(text: str) -> Iterator[RawStatement]:
         found = _TOKEN.match(text, position)
         assert found is not None  # `punct` takes any character
         kind, end = str(found.lastgroup), found.end()
-        if kind == "comment" and (section := _SECTION.match(found.group())):
+        if kind == "comment" and (section := section_of(found.group())):
             yield from finish()
-            down = section.group(1).lower() == "down"
+            down = section == "down"
         elif kind == "broken":
             tokens.append(Token("punct", found.group(), position, end))
             yield from finish(broken=True)
@@ -104,14 +130,38 @@ def split(text: str) -> Iterator[RawStatement]:
     yield from finish()
 
 
-def blank_comments(text: str) -> str:
-    """The text without comments and string contents, for counting words independently."""
-    return re.sub(
-        r"'(?:[^'\\]|\\.|'')*'|\"(?:[^\"\\]|\\.|\"\")*\"|--(?=\s)[^\n]*|#[^\n]*|/\*(?!!).*?\*/",
-        " ",
-        text,
-        flags=re.DOTALL,
-    )
+def pieces(text: str) -> Iterator[Token]:
+    """All tokens and comments of a text, whatever statement they are in, also behind a quote that never closes."""
+    for found in _TOKEN.finditer(text):
+        if found.lastgroup not in ("space", "close"):
+            yield Token("punct" if found.lastgroup == "broken" else str(found.lastgroup), found.group(), found.start(), found.end())
+
+
+def spoken(found: Iterable[Token]) -> list[str]:
+    """The words and signs outside comments and the "down" part of a migration; "" stands for a string or a quoted name."""
+    words, down = [], False
+    for token in found:
+        if token.kind == "comment":
+            down = {"up": False, "down": True}.get(section_of(token.text), down)
+        elif not down:
+            words.append(token.upper)
+    return words
+
+
+def inside(found: Iterable[Token], cut: Callable[[str], Iterable[Token]]) -> Iterator[Token]:
+    """The tokens, and instead of a string or a function body what stands in it: SQL that is put together at run time."""
+    for token in found:
+        if token.kind in ("string", "body"):
+            yield from inside(cut(token.value), cut)
+        elif token.kind != "comment":
+            yield token
+
+
+def phrases(words: Sequence[str], *wanted: str) -> list[int]:
+    """Where one of these phrases begins."""
+    parts = [phrase.split() for phrase in wanted]
+    firsts = {part[0] for part in parts}
+    return [i for i, word in enumerate(words) if word in firsts and any(list(words[i:i + len(part)]) == part for part in parts)]
 
 
 def split_items(tokens: tuple[Token, ...]) -> list[tuple[Token, ...]]:

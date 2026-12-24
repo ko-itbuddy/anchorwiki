@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 
+from kagkit.domain.code_files import is_sensitive
 from kagkit.domain.db_schema import Gap, Place
 
 _SKIPPED_DIRS = frozenset(".git .venv node_modules vendor target build dist".split())
-_SENSITIVE = re.compile("sec" + "ret|creden" + "tial", re.IGNORECASE)
 _MAX_BYTES = 5_000_000
 
 
@@ -36,7 +35,7 @@ def load_sql_files(source: str, root: str) -> tuple[dict[str, str], list[Gap]]:
                 continue
             if path.is_symlink():
                 skip(path, "symlink")
-            elif _SENSITIVE.search(name):
+            elif is_sensitive(name):
                 skip(path, "sensitive-name")
             else:
                 try:
