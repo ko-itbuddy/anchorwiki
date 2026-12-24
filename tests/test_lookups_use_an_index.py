@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import random
 import re
 import shutil
 import sqlite3
@@ -23,6 +24,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
+from kagkit.application.query_uc import _path_between, _shortest_path  # noqa: E402
 from scripts import answer, build, fetch, migrate, query  # noqa: E402
 from scripts._filters import NodesByKey  # noqa: E402
 
@@ -37,37 +39,20 @@ RELATION = {"question": "이용규칙", "steps": [
 ASKED = {
     "words": ("대출 기간",),
     "words of a passage": ("연체하면 어떻게 되나요",),
+    "a word that is written wrong": ("이용규직 연채료",),
+    "a name in one piece": ("이용규칙.md 연체료",),
     "date": ("이용규칙", "--updated-since", "2020-01-01"),
     "date without words": ("--created-since", "2020-01-01", "--sort", "created"),
     "attribute": ("이용규칙", "--where", "effective_from >= 2025-01-01"),
     "attribute without words": ("--where", "effective_from >= 2025-01-01", "--sort", "effective_from"),
     "type": ("이용규칙", "--type", "regulation"),
 }
-EVERYTHING = {"chunk", "chunk_node", "concept", "concept_rel", "edge", "node", "node_concept", "review", "term"}
 # Who asks > method of the store: the tables read whole on purpose, because the answer is about all of them.
 ON_PURPOSE = {
     "parts_uc.py collect > load_all": {"chunk", "node"},  # a reading in parts says how many there are of all, and how many changed
 }
 # The same for faults. This may only get shorter: what is gone has to leave it.
-KNOWN = {
-    "answer_uc.py produce_answer > load_all": {"chunk"},  # the passages of the documents that are cited
-    "parts_uc.py as_answer > load_all": {"chunk"},
-    "parts_uc.py collect > load_all": {"concept", "concept_rel", "node_concept", "term"},
-    "parts_uc.py collect > term_rules": {"term_rule"},
-    "query_uc.py execute_query > chunk_node_rules": {"chunk_node_rule"},
-    "query_uc.py execute_query > holders": {"chunk_fts_key", "node_fts_key"},
-    "query_uc.py execute_query > holding": {"chunk_fts_key", "node_fts_key", "term"},
-    "query_uc.py execute_query > load_all": EVERYTHING,
-    "query_uc.py execute_query > matching": {"node"},
-    "query_uc.py execute_query > term_rules": {"term_rule"},
-    "query_uc.py execute_query > unknown": {"node"},
-    "query_uc.py weigh > holders": {"chunk_fts_key", "node_fts_key"},
-}
-# Faults too, but which of the tables is read whole depends on the version of SQLite, so one of them is enough.
-ONE_OF = {
-    "query_uc.py execute_query > search_chunks": {"chunk_node", "chunk_node_rule", "node"},
-    "query_uc.py word_scores > search_chunks": {"chunk_node", "chunk_node_rule", "node"},
-}
+KNOWN: dict[str, set[str]] = {}
 
 _NAMED = re.compile(r'\b(?:FROM|JOIN)\s+"?(\w+)"?(?:\s+(?:AS\s+)?(?!(?:WHERE|JOIN|ON|LEFT|ORDER|GROUP|LIMIT|UNION|INNER)\b)(\w+))?', re.I)
 
@@ -183,6 +168,30 @@ class LookupsTest(unittest.TestCase):
         self.assertEqual((nodes["n7"]["label"], nodes.get("gone"), nodes.get("other")), ("N7", None, {"id": "other", "label": "OTHER"}))
         self.assertEqual(asked[3:], [["other"]])
 
+    def test_a_path_is_the_same_as_with_all_relations(self) -> None:
+        class Store:
+            def __init__(self, edges):
+                self.edges = edges
+
+            def neighbours(self, ids, depth):
+                return [], [e for e in self.edges if e["src"] in ids or e["dst"] in ids]
+
+        def edges(*ends: str) -> list[dict[str, str]]:
+            return [{"src": a, "rel": "calls", "dst": b} for a, b in sorted(ends)]
+
+        two_ways = edges("az", "ay", "zb", "yb")  # a-y-b and a-z-b are equally long
+        self.assertEqual([e["src"] + e["dst"] for e in _path_between(Store(two_ways), ["a"], {"b"}, 4, ())], ["ay", "yb"])
+        without = _path_between(Store(two_ways), ["a"], {"b"}, 4, {"edge:a|calls|y"})
+        self.assertEqual([e["src"] + e["dst"] for e in without], ["az", "zb"])
+        rnd, found = random.Random(2), 0
+        for _ in range(400):
+            all_edges = edges(*{a + b for a, b in (rnd.sample("abcdefghij", 2) for _ in range(rnd.randint(4, 16)))})
+            starts, ends, hops = rnd.sample("abcdefghij", rnd.randint(1, 2)), set(rnd.sample("abcdefghij", rnd.randint(1, 2))), rnd.randint(1, 4)
+            path = _path_between(Store(all_edges), starts, ends, hops, ())
+            self.assertEqual(path, _shortest_path(all_edges, starts, ends, hops))
+            found += len(path) > 1
+        self.assertGreater(found, 50)
+
     def test_questions(self) -> None:
         plan = self.kb.parent / "plan.json"
         plan.write_text(json.dumps(RELATION), encoding="utf-8")
@@ -199,11 +208,9 @@ class LookupsTest(unittest.TestCase):
             self.assertEqual(self.run_command(query, "--group-of", "reg.이용규칙")[0], 2)  # nothing is grouped here
             self.read_in_parts("대출 기간")
         known = {(table, who) for listed in (KNOWN, ON_PURPOSE) for who, tables in listed.items() for table in tables}
-        depends = {(table, who) for who, tables in ONE_OF.items() for table in tables}
-        new = {k: sql for k, sql in watch.found.items() if k not in known | depends}
-        self.assertFalse(new, "read whole:\n" + "\n".join(f"  {t} by {who}\n    {sql}" for (t, who), sql in sorted(new.items())))
-        self.assertFalse(known - watch.found.keys(), "no longer read whole: take them out of the lists")
-        self.assertFalse(ONE_OF.keys() - {who for _, who in watch.found}, "no longer read whole: take them out of ONE_OF")
+        new = {k: sql for k, sql in watch.found.items() if k not in known}
+        self.assertFalse(new, f"read whole by SQLite {sqlite3.sqlite_version}, another version may choose another table:\n" + "\n".join(f"  {t} by {who}\n    {sql}" for (t, who), sql in sorted(new.items())))
+        self.assertFalse(known - watch.found.keys(), f"no longer read whole by SQLite {sqlite3.sqlite_version}: take them out of the lists")
 
 
 if __name__ == "__main__":
