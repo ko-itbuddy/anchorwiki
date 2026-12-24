@@ -74,7 +74,7 @@ def meaning(read: Any, text: str) -> Any:
 class CommentedTsconfigTest(unittest.TestCase):
     def test_many_commented_options_end(self) -> None:
         try:
-            done = subprocess.run([sys.executable, "-c", LONG], cwd=ROOT, capture_output=True, text=True, check=False, timeout=30)
+            done = subprocess.run([sys.executable, "-c", LONG], cwd=ROOT, capture_output=True, text=True, check=False, timeout=120)
         except subprocess.TimeoutExpired as late:
             self.fail(f"did not end within 30 s, after: {(late.stdout or b'').decode() or 'nothing'}")
         self.assertEqual((done.returncode, done.stdout.split("\n")[-2:]), (0, ["all ended", ""]), done.stderr[-500:])

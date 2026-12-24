@@ -75,14 +75,14 @@ uv run python -m unittest discover -s tests -p test_no_such_file.py
 git grep -lE "scripts/answer.py|import .*answer" -- tests
 ```
 
-### Run tests on time or on query plans with a new Python too
+### No test passes or fails by how long something takes
 
-- Do: Run them once with the oldest Python of this project (3.11) and once with the newest one.
-- Why: Each Python brings its own SQLite and its own speed of the standard library. Two versions of SQLite can print a different `EXPLAIN QUERY PLAN` for the same query.
-- Check: The first command shows the versions of Python and SQLite. With `--isolated` your `.venv` stays as it is.
+- Do: Test the cause, not "it is fast". An index: `EXPLAIN QUERY PLAN`. Repeated work: compare the calls, statements or lines that run for an input and for one ten times larger. Waiting: read the waiting time that is set. A limit that only ends what hangs is at least 120 s and says that it hung, not that it was slow. `tests/effort.py` has the tools.
+- Why: On a busy computer a sound test runs into its limit and fails. Two tests with limits of 3 s and 30 s did so.
+- Check: The first command finds the lines where the difference of two clock readings decides a failure. Two versions of SQLite can print a different query plan, so also run a test on plans with the newest Python.
 
 ```bash
-uv run --isolated --python 3.14 python -c "import sqlite3, sys; print(sys.version.split()[0], sqlite3.sqlite_version)"
+uv run python -m unittest discover -s tests -p test_no_clock.py
 uv run --isolated --python 3.14 python -m unittest discover -s tests -p test_<name>.py
 ```
 
@@ -221,7 +221,7 @@ uv run python -m unittest discover -s tests -p test_patterns_end.py
 
 - Do: Limit the size, the depth and the number of steps. Say in the output what was not read because of a limit.
 - Why: Work that did no harm in `map.py`, which runs ahead of time, makes a person wait once it moves into `answer.py`. One source file with tens of thousands of nested brackets can stop an answer.
-- Check: Invent a very large and a very deep file. Test the time it takes and that the output says what was not read. This test is an example.
+- Check: Invent a very large and a very deep file. Test that it comes to an end and that the output says what was not read. This test is an example.
 
 ```bash
 uv run python -m unittest discover -s tests -p test_slow_files.py

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -14,6 +13,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.call_graph.templates import template_sites  # noqa: E402
+from tests.effort import grows_with_the_size_only  # noqa: E402
 
 HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("tree_sitter", "tree_sitter_html", "tree_sitter_typescript"))
 
@@ -65,12 +65,10 @@ class AngularTemplateTest(unittest.TestCase):
             '@for (f of g(); track f) { <b> } </b> {{ f() }}': "g ?f", '<b (x)="f(&quot;)&quot;) &amp;&amp; g()"/>': "f g",
         })
 
-    def test_the_time_grows_with_the_size_only(self) -> None:
+    def test_the_steps_grow_with_the_size_only(self) -> None:
         for part in ("<b>", "{{", "@if (", "@if (a) {", "}", "@let a = ", "{{ a", "@if (a<b) {"):
             with self.subTest(part):
-                began = time.process_time()
-                template_sites((part + "\n") * (200_000 // (len(part) + 1)), "", 0, "")
-                self.assertLess(time.process_time() - began, 5)
+                grows_with_the_size_only(self, lambda size: template_sites((part + "\n") * (size // (len(part) + 1)), "", 0, ""), 500)
 
 
 if __name__ == "__main__":

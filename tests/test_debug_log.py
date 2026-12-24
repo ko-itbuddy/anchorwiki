@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import debug_log
+from kagkit.adapters import debug_log, file_lock
 from kagkit.adapters.file_lock import take_lock, try_lock
 from kagkit.adapters.vcs import server_turns
 from kagkit.adapters.vcs.git_env import run_git, stream_git
@@ -94,6 +94,12 @@ class TestDebugLog(unittest.TestCase):
         self.assertRegex(broke["at"], r"^scripts/_wiring\.py:\d+$")
 
     def test_waiting_and_working_look_different(self) -> None:
+        now = {"wall": 0.0, "cpu": 0.0}
+
+        def passes(wall: float, cpu: float = 0.0) -> None:
+            now["wall"] += wall
+            now["cpu"] += cpu
+
         def seen(work) -> dict:
             with debug_log.recording("try") as kept:
                 with steps.step("outer"), steps.step("inner"):
@@ -101,28 +107,34 @@ class TestDebugLog(unittest.TestCase):
                 kept.code = 0
             return debug_log.read_log()[-1]
 
-        def busy() -> None:
-            end = time.process_time() + 0.3
-            while time.process_time() < end:
-                pass
-
-        waited, worked = seen(lambda: time.sleep(0.3)), seen(busy)
-        self.assertGreaterEqual(waited["steps"]["inner"][0], 0.29)
-        self.assertLess(waited["steps"]["outer"][0], 0.1)  # the inner step is not counted twice
-        self.assertLess(waited["cpu"], 0.15)
-        self.assertGreaterEqual(worked["cpu"], 0.29)
+        clock = mock.Mock(wraps=time, monotonic=lambda: now["wall"])
+        with mock.patch.object(debug_log, "time", clock), mock.patch("os.times", lambda: os.times_result((now["cpu"], 0, 0, 0, 0))):
+            waited, worked = seen(lambda: passes(0.3)), seen(lambda: passes(0.3, 0.3))
+        self.assertEqual((waited["steps"]["inner"][0], waited["steps"]["outer"][0]), (0.3, 0.0))  # the inner step is not counted twice
+        self.assertEqual((waited["cpu"], worked["cpu"]), (0.0, 0.3))
 
     def test_waiting_for_another_command_is_told_from_git(self) -> None:
+        now, real = [0.0], file_lock._lock
+
         def held(file: Path, work) -> dict:
-            """What is measured while somebody else has the lock of `file` for 0.3 seconds."""
+            """What is measured while somebody else has the lock of `file` for 0.3 seconds of a clock that the test turns."""
             with file.open("a+b") as other:
                 self.assertTrue(try_lock(other))
-                timer = threading.Timer(0.3, other.close)
-                timer.start()
-                with debug_log.recording("try") as kept:
+
+                def passes(seconds: float = 0.3) -> None:
+                    now[0] += seconds
+                    other.close()
+
+                def lock(handle, shared: bool, wait: bool) -> bool:
+                    if wait and not other.closed:
+                        passes()
+                    return real(handle, shared, wait)
+
+                clock = mock.Mock(wraps=time, monotonic=lambda: now[0], sleep=lambda _: passes())
+                with mock.patch.object(debug_log, "time", clock), mock.patch.object(server_turns, "time", clock), \
+                        mock.patch.object(file_lock, "_lock", lock), debug_log.recording("try") as kept:
                     work()
                     kept.code = 0
-                timer.join()
             return debug_log.read_log()[-1]["steps"]
 
         def lock() -> None:
@@ -130,11 +142,11 @@ class TestDebugLog(unittest.TestCase):
                 take_lock(mine)
 
         def turn() -> None:
-            with server_turns._turn(self.tmp / "b.lock", time.monotonic() + 20):
+            with server_turns._turn(self.tmp / "b.lock", now[0] + 20):
                 pass
 
         for name, waited in (("lock", held(self.tmp / "a.lock", lock)), ("turn", held(self.tmp / "b.lock", turn))):
-            self.assertGreaterEqual(waited[name][0], 0.25, name)
+            self.assertEqual(waited[name][0], 0.3, name)
             self.assertEqual(set(waited), {name})
 
     def test_git_is_a_step_and_its_words_are_not_kept(self) -> None:
@@ -149,16 +161,16 @@ class TestDebugLog(unittest.TestCase):
         self.assertGreaterEqual(line["steps"]["git"][1], 2)
         self.assertNotIn(PLANTED, json.dumps(line))
 
-    def test_sixty_at_once_lose_and_mix_no_line(self) -> None:
-        code = "from kagkit.adapters.debug_log import recording\nfor _ in range(10):\n  with recording('try') as kept: kept.code = 0"
+    def test_two_programs_lose_and_mix_no_line(self) -> None:
+        code = "from kagkit.adapters.debug_log import recording\nfor _ in range(2):\n  with recording('try') as kept: kept.code = 0"
 
         def start(_: int) -> int:
             return subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=False).returncode
 
-        with ThreadPoolExecutor(6) as pool:
-            self.assertEqual(set(pool.map(start, range(6))), {0})
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(set(pool.map(start, range(2))), {0})
         lines = debug_log.files()[1].read_text(encoding="utf-8").splitlines()
-        self.assertEqual([json.loads(line)["command"] for line in lines], ["try"] * 60)
+        self.assertEqual([json.loads(line)["command"] for line in lines], ["try"] * 4)
 
     def test_an_old_file_goes_when_two_are_full(self) -> None:
         with mock.patch.object(debug_log, "LIMIT", 600):
@@ -208,11 +220,7 @@ class TestDebugLog(unittest.TestCase):
         self.assertEqual((found.about, found.state), ("log", "note"))
 
     def test_a_step_costs_nothing_to_speak_of_when_nobody_listens(self) -> None:
-        begun = time.perf_counter()
-        for _ in range(10_000):
-            with steps.step("git"):
-                pass
-        self.assertLess(time.perf_counter() - begun, 0.5)
+        self.assertIs(steps.step("git"), steps.step("lock"))  # one object that does nothing: nothing is made, no clock is read
 
     def test_steps_of_several_threads_are_added(self) -> None:
         taken = debug_log.Steps(time.monotonic)

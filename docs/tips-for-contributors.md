@@ -75,14 +75,14 @@ uv run python -m unittest discover -s tests -p test_no_such_file.py
 git grep -lE "scripts/answer.py|import .*answer" -- tests
 ```
 
-### 시간이나 SQLite의 조회 계획을 보는 테스트는 새 Python으로도 돌립니다
+### 테스트는 걸린 시간으로 통과와 실패를 정하지 않습니다
 
-- 할 일: 이 프로젝트의 가장 낮은 Python(3.11)과 가장 새 Python에서 한 번씩 돌립니다.
-- 이유: Python마다 들어 있는 SQLite와 표준 라이브러리의 속도가 다릅니다. SQLite 버전이 다르면 같은 질의에도 `EXPLAIN QUERY PLAN`의 글이 달라질 수 있습니다.
-- 확인: 첫 명령은 Python과 SQLite의 버전을 보여 줍니다. `--isolated`를 붙이면 `.venv`는 바뀌지 않습니다.
+- 할 일: "빠르다"를 시험하지 말고 빠른 까닭을 시험합니다. 색인은 `EXPLAIN QUERY PLAN`으로, 되풀이는 입력이 작을 때와 열 배일 때의 호출·문장·실행 줄 수를 견주어, 기다림은 정해 둔 대기 시간 값을 읽어 확인합니다. 끝나지 않는 일을 끊는 제한은 120초 이상으로 두고, 느리다가 아니라 멈췄다고 말합니다. 쓸 수 있는 도구는 `tests/effort.py`입니다.
+- 이유: 컴퓨터가 바쁘면 멀쩡한 테스트가 시간 제한에 걸려 실패합니다. 3초와 30초 제한이 있던 두 테스트가 그랬습니다.
+- 확인: 이 명령이 시계의 차이로 실패를 정하는 줄을 찾습니다. SQLite 버전이 다르면 조회 계획의 글이 달라질 수 있으니, 계획을 보는 테스트는 가장 새 Python으로도 돌립니다.
 
 ```bash
-uv run --isolated --python 3.14 python -c "import sqlite3, sys; print(sys.version.split()[0], sqlite3.sqlite_version)"
+uv run python -m unittest discover -s tests -p test_no_clock.py
 uv run --isolated --python 3.14 python -m unittest discover -s tests -p test_<이름>.py
 ```
 
@@ -221,7 +221,7 @@ uv run python -m unittest discover -s tests -p test_patterns_end.py
 
 - 할 일: 읽을 크기, 깊이, 단계 수에 한도를 둡니다. 한도 때문에 읽지 않은 것은 출력에 적습니다.
 - 이유: 미리 돌리는 `map.py`에서는 괜찮던 일이 `answer.py`로 옮겨 가면 사람이 기다리는 시간이 됩니다. 괄호가 수만 번 겹친 소스 파일 하나로 답이 멈출 수 있습니다.
-- 확인: 아주 큰 파일과 아주 깊은 파일을 지어내 넣고, 끝나는 시간과 "읽지 않음"이라는 안내를 함께 시험합니다. 이미 있는 본보기는 이 명령으로 돌립니다.
+- 확인: 아주 큰 파일과 아주 깊은 파일을 지어내 넣고, 끝까지 끝나는지와 "읽지 않음"이라는 안내를 함께 시험합니다. 이미 있는 본보기는 이 명령으로 돌립니다.
 
 ```bash
 uv run python -m unittest discover -s tests -p test_slow_files.py

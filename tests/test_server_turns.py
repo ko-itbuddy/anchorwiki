@@ -127,7 +127,7 @@ class ServerTurnsTest(unittest.TestCase):
         return child
 
     def said(self, child: subprocess.Popen[str]) -> str:
-        out, err = child.communicate(timeout=60)
+        out, err = child.communicate(timeout=120)
         self.assertNotIn("Traceback", err)
         return out.strip()
 
@@ -150,7 +150,7 @@ class ServerTurnsTest(unittest.TestCase):
     def test_who_asks_after_a_push_sees_it_although_another_session_was_asking(self) -> None:
         self.server.slow = 2
         first = self.session()
-        self.assertTrue(self.server.came.wait(30))
+        self.assertTrue(self.server.came.wait(120))
         new = self.push()
         second = self.session()
         self.assertNotIn(new, self.said(first))
@@ -206,12 +206,13 @@ class ServerTurnsTest(unittest.TestCase):
     def test_a_killed_session_holds_nothing(self) -> None:
         self.server.slow = 20
         child = self.session()
-        self.assertTrue(self.server.came.wait(30))
+        self.assertTrue(self.server.came.wait(120))
         child.send_signal(getattr(signal, "SIGKILL", signal.SIGTERM))
         child.wait()
-        self.server.slow, begun = 0, time.monotonic()
-        self.assertEqual(self.ask().returncode, 0)
-        self.assertLess(time.monotonic() - begun, 10)
+        self.server.slow = 0
+        with mock.patch.object(server_turns, "time", mock.Mock(wraps=time)) as clock:
+            self.assertEqual(self.ask().returncode, 0)
+        clock.sleep.assert_not_called()  # nothing to wait for
 
     def test_a_login_in_an_address_is_neither_shown_nor_kept_also_when_git_fails(self) -> None:
         address = with_login(self.server.address, "heron-user", "heron-word") + "/birds/.git"
@@ -258,12 +259,13 @@ class ServerTurnsTest(unittest.TestCase):
         self.assertEqual(self.ask().returncode, 0)
 
     def answered_once(self) -> str:
-        self.server.asked, shown, begun = 0, io.StringIO(), time.monotonic()
-        with contextlib.redirect_stderr(shown), mock.patch.object(server_turns, "_said", set()):
+        self.server.asked, shown = 0, io.StringIO()
+        with contextlib.redirect_stderr(shown), mock.patch.object(server_turns, "_said", set()), \
+                mock.patch.object(server_turns, "time", mock.Mock(wraps=time)) as clock:
             answer = self.ask()
+        clock.sleep.assert_not_called()
         self.assertEqual((answer.returncode, self.server.asked), (0, 1), answer.stderr)
         self.assertIn("refs/heads/main", answer.stdout)
-        self.assertLess(time.monotonic() - begun, 10)
         return shown.getvalue()
 
     def test_a_disk_without_locks_or_room_does_not_stop_a_question(self) -> None:

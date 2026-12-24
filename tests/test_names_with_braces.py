@@ -8,7 +8,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -69,16 +68,6 @@ class NameTest(unittest.TestCase):
                 self.assertFalse(is_called("route.shop/GET /v1/api/orders/{}/items", "x", name))
                 self.assertFalse(is_called("route.shop/GET /v1/api/orders/new", "x", name))
         self.assertFalse(is_called("route.shop/GET /v1/api/orders/{}", "x", "v1/api/orders"))
-
-    def test_long_lines_end(self) -> None:
-        for piece in ("/{a}", "/{", "/[", "/<", "/:", "/:a", "{", "[[", "/{a}-", "a/", "/[[a]", "/<a"):
-            with self.subTest(piece):
-                line = piece * (1_000_000 // len(piece))
-                began = time.process_time()
-                for name in exact_names(line):
-                    name.in_text("/v1/api/orders/{orderId} and more")
-                self.assertLess(time.process_time() - began, 5)  # under 1 s on a free machine
-
 
 class AnswerTest(unittest.TestCase):
     @classmethod

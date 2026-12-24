@@ -104,7 +104,7 @@ class OutOfReachTest(unittest.TestCase):
                 ("refresh",), ("ddl",), ("group",), ("build",), ("peers", "list"), ("cache", "prune"), ("update",),
             ):
                 with self.subTest(script=script, args=args, mode=oct(mode)):
-                    done = in_program.start(script, [*args, "--kb", str(self.kb)], timeout=90)
+                    done = in_program.start(script, [*args, "--kb", str(self.kb)], timeout=120)
                     self.no_stop_by_accident(done.stdout + done.stderr)
 
     def test_where_a_fact_comes_from_is_asked_without_the_closed_source(self) -> None:

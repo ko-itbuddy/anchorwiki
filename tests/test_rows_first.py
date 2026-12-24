@@ -123,7 +123,7 @@ class RowsFirstTest(unittest.TestCase):
 
     def ended(self, moment: str) -> None:
         """A process that writes `fn.new::ended` and is ended at this moment of the write."""
-        self.assertEqual(subprocess.run([sys.executable, "-B", __file__, str(self.home), moment], check=False, timeout=60).returncode, 9)
+        self.assertEqual(subprocess.run([sys.executable, "-B", __file__, str(self.home), moment], check=False, timeout=120).returncode, 9)
 
     def test_ended_before_the_rename_leaves_the_state_before_in_both(self) -> None:
         files, rows = self.bytes(), told(self.database.path)

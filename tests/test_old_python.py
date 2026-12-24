@@ -47,7 +47,7 @@ class OldPythonTest(unittest.TestCase):
     def test_every_command_says_it_before_it_loads_anything(self) -> None:
         self.assertGreater(len(COMMANDS), 40)
         asked = [[str(p), "--help"] for p in COMMANDS if p.stem != "anc"] + [[str(ROOT / "scripts" / "anc.py"), *args] for args in (["ask", "a"], ["install", "java"], ["setup"])]
-        done = subprocess.run([sys.executable, "-B", "-c", AS_IF_OLD, json.dumps(asked)], capture_output=True, text=True, check=False, timeout=60, cwd=ROOT)
+        done = subprocess.run([sys.executable, "-B", "-c", AS_IF_OLD, json.dumps(asked)], capture_output=True, text=True, check=False, timeout=120, cwd=ROOT)
         self.assertEqual(done.returncode, 0, done.stderr)
         told = json.loads(done.stdout)
         self.assertEqual(len(told), len(asked))
@@ -70,7 +70,7 @@ class OldPythonTest(unittest.TestCase):
             self.skipTest("no older Python here")
 
         def run(command: Path, *args: str) -> subprocess.CompletedProcess[str]:
-            return subprocess.run([SYSTEM, "-B", str(command), *args], capture_output=True, text=True, check=False, timeout=60, stdin=subprocess.DEVNULL)
+            return subprocess.run([SYSTEM, "-B", str(command), *args], capture_output=True, text=True, check=False, timeout=120, stdin=subprocess.DEVNULL)
 
         with ThreadPoolExecutor(3) as pool:
             for command, done in zip(COMMANDS, pool.map(lambda c: run(c, "--help"), COMMANDS)):

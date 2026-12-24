@@ -32,7 +32,7 @@ from kagkit.domain.record_date import all_times  # noqa: E402
 from tests.test_sync_of_rows import told  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
-SECONDS, READERS, WRITERS = 4.0, 4, 2
+ROUNDS, READERS, WRITERS = 12, 1, 2  # two that write are enough to lose a row
 # A process that is ended with all its work done and nothing committed; its small cache has written pages into the side file by then.
 ENDED = """
 import os, sys
@@ -108,11 +108,11 @@ def parts_of(data: bytes, words: set[str]) -> int:
 
 
 def work(kind: str, name: str, home: Path) -> dict:
-    """What one process does until the time is over."""
+    """What one process does, `ROUNDS` times."""
     codec, database = SqlDumpCodec(), LivingDatabase(home / "cache", PACK)
-    files, until, done = home / "kb" / "dumps", time.monotonic() + SECONDS, 0
+    files, done = home / "kb" / "dumps", 0
     seen: list = []
-    while time.monotonic() < until:
+    while done < ROUNDS:
         if kind == "write":
             with codec.locked(str(files)):  # the outer lock; it is given back before the database is asked
                 rows = codec.load(str(files)).rows
@@ -211,7 +211,7 @@ class LivingDatabaseTest(unittest.TestCase):
         self.add("fn.new::a")
         for how in ("changed", "whole"):
             with self.subTest(how):
-                ended = subprocess.run([sys.executable, "-c", ENDED, str(ROOT), str(self.home / "cache"), str(self.files), how], check=False, timeout=60)
+                ended = subprocess.run([sys.executable, "-c", ENDED, str(ROOT), str(self.home / "cache"), str(self.files), how], check=False, timeout=120)
                 self.assertEqual(ended.returncode, 9)
                 self.assertEqual(told(self.database.path), before)
         self.assertEqual(self.bring_up(), "changed")
@@ -346,9 +346,17 @@ class LivingDatabaseTest(unittest.TestCase):
             reader.execute("BEGIN")
             reader.execute("SELECT count(*) FROM node").fetchall()
             del nodes["n7"]
-            began = time.monotonic()
-            self.assertEqual(bring("b"), "changed")
-            self.assertLess(time.monotonic() - began, database._wait / 2, "it waits as long as cleaning may, not as long as a write")
+            connect, said = sqlite3.connect, []
+
+            def traced(*args, **kwargs) -> sqlite3.Connection:
+                conn = connect(*args, **kwargs)
+                conn.set_trace_callback(said.append)
+                return conn
+
+            with mock.patch.object(sqlite3, "connect", traced):
+                self.assertEqual(bring("b"), "changed")
+            self.assertIn(f"PRAGMA busy_timeout = {int(living.CLEANING_WAIT * 1000)}", said, "it waits as long as cleaning may")
+            self.assertLess(living.CLEANING_WAIT, database._wait / 2, "not as long as a write")
             self.assertFalse(database.copy_to(self.home / "copy.db"), "the mark stays")
         self.assertEqual(bring("b"), "same")
         self.assertTrue(living.holds_only(self.home / "held", "b"))
@@ -395,16 +403,16 @@ class LivingDatabaseTest(unittest.TestCase):
         with self.database.reading() as conn:
             self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
-    def test_four_read_while_two_write(self) -> None:
+    def test_one_reads_while_two_write(self) -> None:
         self.bring_up()
         start = len(self.codec.load(str(self.files)).rows.table("node"))
         jobs = [("read", str(n)) for n in range(READERS)] + [("write", str(n)) for n in range(WRITERS)]
         running = [subprocess.Popen([sys.executable, "-B", __file__, *job, str(self.home)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for job in jobs]
-        ended = [p.communicate(timeout=60) for p in running]
+        ended = [p.communicate(timeout=120) for p in running]
         self.assertEqual([(p.returncode, err) for p, (_, err) in zip(running, ended)], [(0, "")] * len(jobs), "nobody is refused")
         told = [json.loads(out) for out, _ in ended]
         written = sum(t["done"] for t in told if t["kind"] == "write")
-        self.assertGreater(written, WRITERS)
+        self.assertEqual(written, WRITERS * ROUNDS)
         self.bring_up()
         with self.database.reading() as conn:
             self.assertEqual(conn.execute("SELECT count(*) FROM node").fetchone()[0], start + written, "no row is lost")

@@ -130,7 +130,7 @@ class ReadingTest(_Settings):
         asked = subprocess.run([str(system), "-c", "import sys; print(sys.version_info[:2] < (3, 11))"], capture_output=True, text=True) if system.exists() else None
         if not asked or asked.stdout.strip() != "True":
             self.skipTest("no older Python here")
-        done = subprocess.run([str(system), "-B", str(ROOT / "scripts" / "anc.py"), "doctor", "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        done = subprocess.run([str(system), "-B", str(ROOT / "scripts" / "anc.py"), "doctor", "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
         self.assertEqual((done.returncode, json.loads(done.stdout)["ok"]), (1, False))
         self.assertNotIn("Traceback", done.stderr)
 
@@ -287,7 +287,7 @@ class SideBySideTest(_Settings):
         env = {**os.environ, "PATH": f"{shims}{os.pathsep}{tools}", "ANCHORWIKI_HOME": str(self.top / "servers"), "PYTHONDONTWRITEBYTECODE": "1"}
 
         def start(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-            return subprocess.run([sys.executable, str(root / "scripts" / "anc.py"), *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            return subprocess.run([sys.executable, str(root / "scripts" / "anc.py"), *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
 
         def about(root: Path, what: str) -> tuple[int, dict[str, str]]:
             done = start(root, "doctor", "--json")

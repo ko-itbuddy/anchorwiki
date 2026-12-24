@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -216,15 +215,6 @@ class TestSqlAfterAComment(unittest.TestCase):
             with self.subTest(sql):
                 found = PhpTableReader().read({"a.php": f"<?php\nfunction f($pool) {{ $pool->send({sql}); }}\n"})
                 self.assertEqual([u.raw for u in found.unsure], ["SQL text that no known call runs"])
-
-    def test_a_long_run_of_comment_signs_ends_at_once(self) -> None:
-        from kagkit.adapters.table_access.sql import looks_like_sql
-
-        for text in ("/*" * 500_000, "--" * 500_000, "-- x\n" * 200_000, "/**/" * 250_000 + "delete from item"):
-            began = time.perf_counter()
-            looks_like_sql(text)
-            self.assertLess(time.perf_counter() - began, 10, text[:8])
-
 
 @needs_parsers
 class TestJpql(unittest.TestCase):

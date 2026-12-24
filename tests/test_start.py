@@ -85,7 +85,7 @@ class StartTest(unittest.TestCase):
             self.skipTest("no older Python here")
         for args in (["ask", "a"], ["map"], ["install", "java"], ["doctor", "java"], ["query", "a"]):
             with self.subTest(args):
-                done = subprocess.run([system, "-I", str(self.copy / "scripts" / "anc.py"), *args], env={"KAG_CACHE_DIR": str(self.top / "cache")}, capture_output=True, text=True, timeout=60)
+                done = subprocess.run([system, "-I", str(self.copy / "scripts" / "anc.py"), *args], env={"KAG_CACHE_DIR": str(self.top / "cache")}, capture_output=True, text=True, timeout=120)
                 self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (1, "", 1))
                 self.assertTrue(done.stderr.startswith(SAID))
 

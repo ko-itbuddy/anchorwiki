@@ -5,7 +5,6 @@ from __future__ import annotations
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,6 +21,7 @@ from kagkit.adapters.vcs.source_files import sha256_text  # noqa: E402
 from kagkit.domain.chunking import chunk_list_lines, chunk_markdown_sections  # noqa: E402
 from kagkit.domain.markdown import outline_of  # noqa: E402
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
+from tests.effort import grows_with_the_size_only  # noqa: E402
 
 CASES = {  # what a document holds -> (section, text) of each passage
     "a comment in code": ("# A\n```sh\n# comment\nrun\n```\nafter\n", [("A", "```sh\n# comment\nrun\n```\nafter")]),
@@ -78,12 +78,10 @@ class TestTheCutting(unittest.TestCase):
                     found = [line.strip() for c in cut("s", "d.md", text) for line in c.text.split("\n") if line.strip()]
                     self.assertEqual(found, lines)
 
-    def test_a_megabyte_in_two_seconds(self) -> None:
+    def test_the_steps_grow_with_the_size_only(self) -> None:
         part = "".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "docs").rglob("*.md")))
-        text = part * (1_000_000 // len(part.encode()) + 1)
-        start = time.process_time()  # of this process: the computer may be busy with others
-        self.assertTrue(chunk_markdown_sections("s", "d.md", text))
-        self.assertLess(time.process_time() - start, 2)
+        whole = part * (20_000 // len(part) + 1)
+        grows_with_the_size_only(self, lambda size: self.assertTrue(chunk_markdown_sections("s", "d.md", whole[:size])), 2_000)
 
 
 class TestRecordedPlaces(unittest.TestCase):

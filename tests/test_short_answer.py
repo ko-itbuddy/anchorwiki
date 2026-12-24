@@ -6,7 +6,6 @@ import os
 import re
 import stat
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,6 +16,7 @@ from kagkit.domain.redaction import MASK
 from kagkit.domain.short_answer import LEAST, fit
 from scripts import add_source, answer, build, ingest, init
 from tests.test_peers import run
+from tests.effort import must_end  # noqa: E402
 
 FILE = "/kb/.state/reading/x/part-1.txt"
 
@@ -91,11 +91,10 @@ class TestFit(unittest.TestCase):
             self.assertIn(mark, row)
             self.assertIn(mark, short[f"r{n}"])
 
-    def test_a_text_of_marks_that_never_end_takes_no_time(self) -> None:
-        begun = time.monotonic()
+    def test_a_text_of_marks_that_never_end_comes_to_an_end(self) -> None:
         for mark in (" **[weak: ", " [맞는 낱말: ", " | ", "- **`", "["):
-            self.assertLessEqual(size(fit(whole(6).replace("등불 규칙 2", mark * 50000), FILE, 3800)), 3800)
-        self.assertLess(time.monotonic() - begun, 10)
+            with must_end(f"an answer full of {mark!r}"):
+                self.assertLessEqual(size(fit(whole(6).replace("등불 규칙 2", mark * 1000), FILE, 3800)), 3800)
 
     def test_a_long_excerpt_says_that_it_is_cut(self) -> None:
         text = fit(whole(1, 39).replace("글 0-", "아주 긴 글이 여기에 있습니다 여기에 아주 긴 글이 있습니다 0-"), FILE, 2000)

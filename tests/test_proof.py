@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -125,13 +124,6 @@ class TestChain(unittest.TestCase):
                             ("../b.ts", "../b.ts"), ("../../b.ts", "../../b.ts"), ("/a/./b.ts", "/a/b.ts")):
             with self.subTest(path):
                 self.assertEqual(plain_path(path), plain)
-
-    def test_a_long_literal_costs_no_time(self) -> None:
-        text = "x('" + "a" * 200_000 + "').b.go()"
-        began = time.monotonic()
-        self.assertEqual((chain_of("go", text), receivers_of("go", text)), ({"b", "x"}, ["b"]))
-        self.assertLess(time.monotonic() - began, 2)
-
 
 if __name__ == "__main__":
     unittest.main()

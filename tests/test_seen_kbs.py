@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import io
 import json
 import os
@@ -10,8 +9,8 @@ import shutil
 import subprocess
 import sys
 import time
+import threading
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -26,6 +25,7 @@ from kagkit.adapters.seen_kbs import commit_of, note, search_file, search_folder
 from kagkit.adapters.which_kb import WhichKBError, choose  # noqa: E402
 from scripts import build, peers, query  # noqa: E402
 from tests.test_which_kb import _Settings, run  # noqa: E402
+from tests.effort import must_end  # noqa: E402
 
 A, B, C = "a" * 32, "b" * 32, "c" * 32
 
@@ -127,10 +127,9 @@ class TestNotes(_Seen):
                            ("bytes", lambda f: f.write_bytes(b"\xff\xfe\0"))):
             (self.top / "work" / name).mkdir()
             made(self.top / "work" / name / "kb.toml")
-        begun = time.monotonic()
-        note(note_me)
+        with must_end("a note beside a pipe that nobody writes into"):
+            note(note_me)
         self.assertEqual(self.seen(), {"work/mine": "ran"})
-        self.assertLess(time.monotonic() - begun, 5)
 
     def test_a_fresh_note_is_not_written_again(self) -> None:
         kb = self.plain("work/mine")
@@ -153,11 +152,20 @@ class TestNotes(_Seen):
         note(self.top / "a/moved")
         self.assertEqual(self.seen(), {"a/moved": "ran", "c/three": "ran"})
 
-    def test_many_writers_at_once_lose_nothing(self) -> None:
-        kbs = [self.plain(f"p{i}/kb", kb_id=f"{i:032x}") for i in range(60)]
-        with mock.patch.object(seen_kbs, "_beside", lambda top: ()), ThreadPoolExecutor(8) as pool:
-            list(pool.map(note, kbs * 3))
-        self.assertEqual(len(seen()), 60)
+    def test_a_note_made_during_another_loses_neither(self) -> None:
+        one, two = (self.plain(f"p{i}/kb", kb_id=f"{i:032x}") for i in range(2))
+        write, other = seen_kbs._write, threading.Thread(target=note, args=(two,))
+
+        def held(*what) -> None:
+            if threading.current_thread() is not other:
+                other.start()
+                other.join(0.3)  # it waits for the lock of the notes; without one it writes now, and is written over
+            write(*what)
+
+        with mock.patch.object(seen_kbs, "_beside", lambda top: ()), mock.patch.object(seen_kbs, "_write", held):
+            note(one)
+            other.join(120)
+        self.assertEqual(len(seen()), 2)
 
     @unittest.skipIf(os.name == "nt", "file modes")
     def test_the_notes_are_for_this_user_alone_and_others_cannot_put_any_in(self) -> None:

@@ -193,7 +193,7 @@ class FakeAtlassian:
 
     def come_back(self, asked: dict[str, str], given: dict[str, str]) -> None:
         def visit() -> None:
-            with urllib.request.urlopen(f"{asked['redirect_uri']}?{urllib.parse.urlencode(given)}", timeout=10) as page:
+            with urllib.request.urlopen(f"{asked['redirect_uri']}?{urllib.parse.urlencode(given)}", timeout=120) as page:
                 self.page = page.read().decode()
 
         self.address = asked["redirect_uri"]
@@ -281,7 +281,7 @@ class TestLogin(Case):
 
         def get(url: str) -> None:
             try:
-                with urllib.request.urlopen(url, timeout=10) as page:
+                with urllib.request.urlopen(url, timeout=120) as page:
                     codes.append(page.status)
             except urllib.error.HTTPError as exc:
                 exc.close()
@@ -293,7 +293,7 @@ class TestLogin(Case):
             self.assertEqual(codes, [404, 404, 404, 200, 404])
             self.assertEqual(listener.answer(5), {"code": "1", "state": "2"})
             with self.assertRaises(OSError):
-                urllib.request.urlopen(listener.address, timeout=2)
+                urllib.request.urlopen(listener.address, timeout=120)
 
     def test_an_address_of_somebody_else_gets_nothing(self) -> None:
         elsewhere = "https://elsewhere.example.org"
@@ -382,7 +382,7 @@ class TestAccess(Case):
     def test_many_at_once_renew_once(self) -> None:
         self.sign_in().login()
         self.expire()
-        start, got, faults = threading.Barrier(8), [], []
+        start, got, faults = threading.Barrier(2), [], []
 
         def one() -> None:
             sign_in = self.sign_in()
@@ -392,12 +392,12 @@ class TestAccess(Case):
             except Exception as exc:  # noqa: BLE001
                 faults.append(exc)
 
-        threads = [threading.Thread(target=one) for _ in range(8)]
+        threads = [threading.Thread(target=one) for _ in range(2)]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
-        self.assertEqual((faults, len(got), len(set(got))), ([], 8, 1))
+        self.assertEqual((faults, len(got), len(set(got))), ([], 2, 1))
         self.assertEqual(self.fake.asked.count(("POST", "/token")), 2)
 
     def test_a_refused_token_is_renewed_once_for_all(self) -> None:

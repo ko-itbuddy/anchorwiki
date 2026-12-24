@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import time
 import unittest
 from importlib.util import find_spec
 from unittest import mock
@@ -16,6 +15,7 @@ from kagkit.domain.model import Source
 from kagkit.domain.same_name import describe_definitions
 from tests.test_fresh_read import GitKBCase, commit_push
 from tests.hashes import read_of  # noqa: E402
+from tests.effort import grows_with_the_size_only  # noqa: E402
 
 POM = (
     "<project><artifactId>shop</artifactId><dependencies><dependency><groupId>org.springframework.boot</groupId>"
@@ -205,10 +205,8 @@ class TestReading(unittest.TestCase):
             ("a.ts", "function a(){/*}*/", ""), ("a.ts", "function a(){`}`;", ""), ("a.php", "function a(){#}\n", "<?php "),
         ):
             with self.subTest(path=path, start=start):
-                many = 199_000 // (len(start) + 1)
-                begun = time.perf_counter()
-                self.assertIsNone(definitions.definitions_in(path, begin + start * many + "}" * many))
-                self.assertLess(time.perf_counter() - begun, 1)
+                grows_with_the_size_only(self, lambda size: definitions.definitions_in(path, begin + start * size + "}" * size), 9)
+                self.assertIsNone(definitions.definitions_in(path, begin + start * 101 + "}" * 101))  # past the depth that is read
                 self.assertEqual(len(definitions.definitions_in(path, begin + start * 90 + "}" * 90)), 90)
 
     def test_a_line_without_a_body(self) -> None:
