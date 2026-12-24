@@ -77,6 +77,10 @@ class TestCheckRelease(unittest.TestCase):
         self.assertEqual(out.count("MISSING "), len(words), out)
         self.assertFalse([one for one in self.ran if one[:2] in (["git", "tag"], ["git", "push"])])
 
+    def test_from_1_0_0_on_nothing_is_only_a_note(self) -> None:
+        script.record_file(self.records, COMMIT, "linux").unlink()
+        self.assertNotIn("NOTE", self.call()[1])
+
     def test_the_tag_is_made_for_this_commit_and_nothing_is_pushed(self) -> None:
         self.assertEqual(self.call()[0], 0)
         self.assertFalse([one for one in self.ran if one[:2] == ["git", "tag"]])
@@ -137,7 +141,11 @@ class TestCheckRelease(unittest.TestCase):
         self.said["git show"] = (0, '__version__ = "0.9.0"\n')
         self.branch = (0, f"{COMMIT}\trefs/heads/release/0.9.0\n")
         self.public = (0, self.seen(["v0.9.0"], ["What goes into 0.9.0"]))
-        self.assertEqual(self.call(version="0.9.0")[0], 0)
+        code, out = self.call(version="0.9.0")
+        self.assertEqual((code, out.count("NOTE Linux: "), out.count("NOTE not run, and the release text has to say so: Windows: ")), (0, 1, 1), out)
+        script.write_record(self.records, COMMIT, "linux", "ok")
+        self.runs = [{"databaseId": 7, "event": "workflow_dispatch", "headSha": COMMIT, "status": "completed", "conclusion": "success"}]
+        self.assertNotIn("NOTE", self.call(version="0.9.0")[1])
         script.record_file(self.records, COMMIT, "macos").unlink()
         code, out = self.call(version="0.9.0")
         self.assertEqual((code, out.count("MISSING ")), (1, 1), out)

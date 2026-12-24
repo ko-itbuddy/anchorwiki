@@ -21,6 +21,13 @@ import ready_for_pr  # noqa: E402
 
 CHECK = "import sys\nfrom pathlib import Path\nif Path({!r}).exists():\n    sys.exit('this is wrong here')\n"
 
+BUDGET = """import json, sys
+from pathlib import Path
+size = len(Path('agent-src/instructions.md').read_bytes())
+print(json.dumps({'always_total_bytes': size, 'max_always_bytes': 20, 'ok': size <= 20}))
+sys.exit(size > 20)
+"""
+
 BASE = "release/1.2.0"
 
 
@@ -38,6 +45,8 @@ class ReadyTest(unittest.TestCase):
             self.write(f"tests/test_{name}.py", "import unittest\nclass T(unittest.TestCase):\n    def test_it(self):\n        pass\n")
         self.write("scripts/project.py", CHECK.format("by-hand"))
         self.write("scripts/security_audit.py", CHECK.format("private"))
+        self.write("scripts/skill_share.py", BUDGET)
+        self.write("agent-src/instructions.md", "Answer plainly.\n")
         self.write("CHANGELOG.md", "# Changes\n")
         self.write("kagkit/adapters/grouper/old.py", "NAME = 'old'\n")
         self.commit("feat: the beginning")
@@ -103,6 +112,18 @@ class ReadyTest(unittest.TestCase):
         for line, after in zip(out.splitlines(), out.splitlines()[1:]):
             if line.startswith("MISSING"):
                 self.assertTrue(after.startswith("        -> "), line)
+
+    def test_the_size_of_what_is_read_at_each_start(self) -> None:
+        self.good()
+        self.assertIn("ok      what an AI program reads at each start has 16 bytes, 20 are allowed", self.said(0, "--no-tests"))
+        self.write("agent-src/instructions.md", "Answer plainly, please.\n")
+        self.commit("docs: a longer rule", "-s")
+        out = self.said(1, "--no-tests")
+        self.assertIn("MISSING what an AI program reads at each start has 24 bytes, 20 are allowed\n        -> shorten", out)
+        self.assertIn("NOT READY: 1 thing(s)", out)
+        self.write("scripts/skill_share.py", "raise SystemExit('no such file')\n")
+        self.commit("fix: break the measure", "-s")
+        self.assertIn("could not be measured: no such file", self.said(1, "--no-tests"))
 
     def test_code_without_a_test(self) -> None:
         self.write("kagkit/adapters/grouper/calls.py", "NAME = 'calls'\n")

@@ -18,7 +18,8 @@ DIR lies outside the repository and holds a folder for each commit, named by its
 - security-look.txt: written by whoever looked at the commit and did not make it. First line `PASS <who>`, then
   one line `OPEN <words>` for each finding that stays open, and the release text has to hold these words.
   With nothing open the second line is `OPEN none`.
-From 1.0.0 on Windows is asked at GitHub. The private words are the list that verify.py takes too, one regular expression on each
+From 1.0.0 on Windows is asked at GitHub. Before, a run on Linux or Windows that is not there is told in a line with NOTE and
+stops nothing. The private words are the list that verify.py takes too, one regular expression on each
 line of a file outside the repository; a line of the release text that holds one is named by its number only. The records keep an honest maintainer from forgetting a step. They prove nothing
 against one who writes them by hand, and nobody but you can tell whether the look was independent.
 
@@ -220,6 +221,20 @@ def _in_public(version: str, commit: str) -> Iterator[str]:
         yield f"a pinned issue with {version} in its title"
 
 
+def _every_system(version: str) -> bool:
+    return int(version.split(".")[0]) >= 1  # before 1.0.0 the whole run on macOS is enough
+
+
+def not_run(version: str, commit: str, records: Path) -> Iterator[str]:
+    """The systems that this version does without."""
+    if _every_system(version):
+        return
+    if not _has_record(records, commit, "linux"):
+        yield "Linux: no whole run on this commit; the release text has to say so"
+    for why in _windows(commit):
+        yield f"not run, and the release text has to say so: {why}"
+
+
 def missing(version: str, commit: str, notes: Path, records: Path, words: list[re.Pattern[str]]) -> list[str]:
     """`commit` is the full id. Everything is looked at, so that one call names all there is to do."""
     found = []
@@ -236,7 +251,7 @@ def missing(version: str, commit: str, notes: Path, records: Path, words: list[r
     private = [str(n) for n, line in enumerate(text.splitlines(), 1) if any(word.search(line) for word in words)]
     if private:
         found.append(f"a release text without private words: look at line {', '.join(private)}")
-    every_system = int(version.split(".")[0]) >= 1  # before 1.0.0 the whole run on macOS is enough
+    every_system = _every_system(version)
     found += [f"{name}: run {command}" for check, name, command in (
         ("macos", "macOS", f"`uv run python tests/verify.py {commit} --record DIR` on a Mac"),
         ("linux", "Linux", f"`uv run python tests/verify.py {commit} --record DIR` on Linux and copy the record here"),
@@ -379,6 +394,8 @@ def main(argv: list[str] | None = None) -> int:
     except CannotStart as why:
         print(f"FAILED could not start: {why}", file=sys.stderr)
         return 2
+    for one in not_run(args.version, commit, args.records):
+        print(f"NOTE {one}")
     for one in found:
         print(f"MISSING {one}")
     if found:

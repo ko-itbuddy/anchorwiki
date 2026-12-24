@@ -1,7 +1,8 @@
 """Is this branch ready for a pull request? `uv run --extra map --extra ddl python tests/ready_for_pr.py`
 
 It looks at what is committed: the name of the branch, the newest `release/X.Y.Z`, the sign-off of every commit, files that
-are generated or belong to the maintainers, tokens and keys, and the tests that belong to the changed files. Each line
+are generated or belong to the maintainers, the size of what an AI program reads at each start, tokens and keys, and the tests
+that belong to the changed files. Each line
 says `ok` or `MISSING`, and below it stands the command that repairs it. It changes nothing in your folder and sends
 nothing; the only thing it asks the network for is the newest `release/X.Y.Z`.
 
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -133,8 +135,23 @@ class Look:
             why = "write the sentence into the text of the pull request; a maintainer brings it here" if name == "CHANGELOG.md" else "the number of the version changes with a release"
             self.say("missing", f"{name} is changed: {why}", f"git checkout {self.start[:12]} -- {name}, then: git commit -s")
 
+    def ran(self, *command: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, *command], cwd=self.folder, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=self.env())
+
+    def size(self) -> None:
+        """An AI program reads the rules and the line of each skill at every start, whatever it is asked."""
+        done = self.ran("scripts/skill_share.py", "budget")
+        try:
+            told = json.loads(done.stdout)
+            what = f"what an AI program reads at each start has {told['always_total_bytes']} bytes, {told['max_always_bytes']} are allowed"
+        except (ValueError, KeyError, TypeError):
+            what = "the size of what an AI program reads at each start could not be measured: " + " | ".join((done.stdout + done.stderr).split("\n")[-4:]).strip(" |")[-600:]
+            self.say("missing", what, "uv run scripts/skill_share.py budget")
+            return
+        self.say("missing" if done.returncode else "ok", what, "shorten agent-src/instructions.md or a description in agent-src/skills/, then: uv run scripts/project.py" if done.returncode else "")
+
     def checked(self, good: str, bad: str, repair: str, *command: str) -> None:
-        done = subprocess.run([sys.executable, *command], cwd=self.folder, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=self.env())
+        done = self.ran(*command)
         if done.returncode:
             said = [line.strip() for line in (done.stdout + done.stderr).splitlines() if line.strip()]
             self.say("missing", f"{bad}: " + " | ".join(said[-6:])[-600:], repair)
@@ -282,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
         with tempfile.TemporaryDirectory(prefix="anchorwiki-ready-", ignore_cleanup_errors=True) as folder:
             look.copy(Path(folder).resolve())
             look.checked("the files for the AI programs are the generated ones", "files for the AI programs differ from what agent-src/ gives", "change agent-src/ and not the copies, then: uv run scripts/project.py", "scripts/project.py", "--check")
+            look.size()
             look.checked("no token, key or file of secrets was found. Names of companies and customers and internal addresses only you can see: git diff " + look.start[:12] + "...HEAD", "a token, a key or a file of secrets is in this branch", "take it out of every commit, not only out of the last one; ask in the issue when you are not sure", "scripts/security_audit.py", "--include-git-history")
             if not args.no_tests:
                 look.tests(Path(folder).resolve())
