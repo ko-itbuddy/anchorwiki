@@ -48,7 +48,7 @@ _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 CODE_GONE = "its code was deleted or changed"
 READ_ANEW = "its code still stands; AnchorWiki reads code in another way now"
 OTHER_CODE = "its code still stands; other code it depends on was deleted or changed"
-EITHER = "its code still stands; other code changed, and AnchorWiki reads code in another way now"
+BOTH_CHANGED = "its code still stands; other code changed, and AnchorWiki reads code in another way now"
 SETTINGS = "its code still stands; the settings of the map changed"
 
 
@@ -758,4 +758,4 @@ def _still_there(rows: Rows, indexes: list[dict[str, Any]]) -> str:
         code |= was.get("tree") != new.get("tree")
         before, now = (dict(p.rsplit("@", 1) for p in str(a.get("analyzers", "")).split()) for a in (was, new))
         tools |= any(before[name] != now[name] for name in before.keys() & now.keys())
-    return EITHER if code and tools else OTHER_CODE if code else READ_ANEW if tools else SETTINGS
+    return BOTH_CHANGED if code and tools else OTHER_CODE if code else READ_ANEW if tools else SETTINGS
