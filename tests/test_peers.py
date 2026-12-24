@@ -751,7 +751,7 @@ class TestOlderKB(NamingCase):
         (docs / "a.md").write_text("# Refund\n\nWithin seven days.\n", encoding="utf-8")
         rows = Rows.empty()
         rows.upsert("source", {"name": "kb.docs", "kind": "doc", "location": "../docs", "main_branch": None, "settings_json": "{}"})
-        rows.upsert("node", a_node("ext.kb.tools", type="ext.item"))
+        rows.upsert("node", a_node("ext.kb.tools", type="ext.item", attrs_json='{"item":"tools","item_type":"policy_rule","kb":"kb"}'))
         rows.upsert("node", a_node("rule.a"))
         rows.upsert("evidence", {"row_key": "node:rule.a", "seq": 1, "kind": "doc", "source": "kb.docs",
                                  "locator_json": '{"doc_id":"a.md","section":"Refund","paragraph":1}', "anchor_json": "{}"})
