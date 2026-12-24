@@ -106,7 +106,7 @@ class StartTest(unittest.TestCase):
         path = self.programs(python3=THIS)
         for verb in ("map", "ddl"):
             done = self.anc(verb, "--kb", "x", path=path)
-            self.assertEqual((done.returncode, done.stderr), (4, f"{verb} needs the parser packages (1.6 MB from pypi.org, pinned in uv.lock). Run: sh '{self.copy}/scripts/anc' install parsers --yes\n"))
+            self.assertEqual((done.returncode, done.stderr), (4, f"{verb} needs the parser packages (1.7 MB from pypi.org, pinned in uv.lock). Run: sh '{self.copy}/scripts/anc' install parsers --yes\n"))
             self.assertEqual(self.anc(verb, "--help", path=path).returncode, 0)
         self.assertEqual(self.anc("install", "parsers", path=path).returncode, 1)  # it is uv that fetches them
         done = self.anc("install", "parsers", path=self.programs(python3=THIS, uv=BROKEN))
@@ -139,6 +139,22 @@ class ParserPackagesTest(unittest.TestCase):
             command, env = parser_packages.start(root, "uv", "x.py")
             self.assertEqual(command, ["uv", "run", "--project", str(root), "--extra", "map", "--extra", "ddl", "x.py"])
             self.assertEqual(env, dict(os.environ))
+
+    def test_a_python_without_the_reader_of_markdown_uses_the_fetched_one(self) -> None:
+        with tempfile.TemporaryDirectory() as name, mock.patch.dict(os.environ, KAG_CACHE_DIR=str(Path(name) / "cache")):
+            root = Path(name)
+            (root / "uv.lock").write_text("one", encoding="utf-8")
+            with mock.patch("importlib.util.find_spec", return_value=None):
+                self.assertIsNone(parser_packages.start_plain(root, "uv", "x.py"))  # nothing is fetched in passing
+                place = parser_packages.environment(root)
+                assert place is not None
+                place.mkdir(parents=True)
+                parser_packages.fetched(root)
+                command, _ = parser_packages.start_plain(root, "", "x.py") or ([""], {})
+                self.assertTrue(Path(command[0]).is_relative_to(place))
+                (root / ".git").mkdir()
+                self.assertEqual((parser_packages.start_plain(root, "uv", "x.py") or [()])[0], ["uv", "run", "--project", str(root), "x.py"])
+            self.assertIsNone(parser_packages.start_plain(root, "uv", "x.py"))
 
 
 if __name__ == "__main__":

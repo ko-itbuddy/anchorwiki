@@ -4,7 +4,8 @@ version = "0.8.0.dev0"
 description = "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and multi-agent plugins."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+# Read by every command that cuts Markdown; hooks and `anc --version` start without it.
+dependencies = ["markdown-it-py==4.4.0"]
 
 [project.optional-dependencies]
 # Parsers of scripts/map.py, pinned; uv.lock records their sha256.

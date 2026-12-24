@@ -1,4 +1,4 @@
-"""Where the parser packages of `anc map`, `anc ddl` and `anc update` lie, and how a script is started with them.
+"""Where the packages lie that read code (`anc map`, `anc ddl`, `anc update`) and Markdown, and how a script is started with them.
 
 A clone has them in its own `.venv`, as always. For a program that somebody only uses (a plugin, a copy, a folder that
 cannot be written) they lie in the cache folder: nothing is written into the folder of the program, and they are
@@ -8,6 +8,7 @@ fetched once, when a person said yes (`anc install parsers --yes`), never in the
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.program import kind_of, starter
 
 EXTRAS = ("map", "ddl")
-SIZE = "1.6 MB from pypi.org, pinned in uv.lock"
+SIZE = "1.7 MB from pypi.org, pinned in uv.lock"
 
 
 def compiled_files() -> Path:
@@ -55,6 +56,15 @@ def start(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]]:
         return [str(python), "-I", "-X", f"pycache_prefix={compiled_files()}", script], {**os.environ}
     command, env = _uv(root, uv, "run")
     return [*command, script], env
+
+
+def start_plain(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]] | None:
+    """The same for a script that needs only what reads Markdown; None when this Python has it or nobody can give it."""
+    if importlib.util.find_spec("markdown_it"):
+        return None
+    if place := environment(root):
+        return start(root, uv, script) if (place / "complete").is_file() else None
+    return ([uv, "run", "--project", str(root), script], {**os.environ}) if uv else None
 
 
 def fetch(root: Path, uv: str) -> tuple[list[str], dict[str, str]]:
