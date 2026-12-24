@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,15 +15,20 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.domain.faults import SHOWN, RowsRefused  # noqa: E402
 from kagkit.domain.model import REVIEWABLE_TABLES, Rows  # noqa: E402
+from kagkit.domain.pack_schema import FieldSpec, NodeTypeSpec, RelSpec  # noqa: E402
 from kagkit.domain.record_date import RowTimes  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+FIELDS = {"a.b": "text", 'q"q': "int?", "it's": "date?", "a b": "float?", "[0]": "bool?"}  # names that a path of JSON would read otherwise
+PACK = replace(
+    PACK, node_types={**PACK.node_types, "thing": NodeTypeSpec("thing", "x", {n: FieldSpec.parse(n, t) for n, t in FIELDS.items()}), "bare": NodeTypeSpec("bare", "x")},
+    rels={**PACK.rels, "paired": RelSpec("paired", "x", ("function", "bare"), ("function", "bare"), pairs={("function", "bare"): "", ("bare", "function"): ""})})
 A, B = "fn.app/a.py::one", "fn.app/b.py::two"
 DRAWN = {"origin": "extract", "confidence": "heuristic"}
 GOOD = {
@@ -31,22 +38,27 @@ GOOD = {
     "evidence": [{"row_key": f"node:{A}", "seq": 1, "kind": "code", "source": "app", "locator_json": "{}", "anchor_json": "{}"}],
     "chunk": [{"chunk_id": "app#1", "source": "app", "locator_json": "{}", "anchor_json": "{}", "parent_id": None, "text": "words"}],
     "chunk_node": [{"chunk_id": "app#1", "node_id": A, **DRAWN}],
-    "concept": [{"key": k, "phrase": k, "confidence": "heuristic"} for k in ("a spare one", "order")],
+    "concept": [{"key": k, "phrase": k, "confidence": "heuristic"} for k in ("a blank one", "a spare one", "order")],
     "term": [{"term": "order", "concept": "order", "origin": "agent", "evidence": "", "confidence": "heuristic"}],
+    "concept_rel": [{"src": "a spare one", "rel": "isA", "dst": "order", "evidence": "", "confidence": "heuristic"}],
     "node_concept": [{"node_id": A, "concept": "order", "evidence": "", "confidence": "heuristic"}],
     "review": [{"row_key": f"node:{A}", "round": 1, "verdict": "pass", "row_sha256": "a" * 64, "reason": "", "reviewer_checklist_version": "1",
                 "reviewed_at": "2026-12-01T00:00:00+00:00"}],
 }
 KINDS, TYPES, RELS = (", ".join(sorted(x)) for x in (PACK.evidence_kinds, PACK.node_types, PACK.rels))
+ORIGINS, SURE = "agent, extract, owner", "confirmed, heuristic, tool-checked"
+BY_TOOL = "only a row that a tool wrote can be 'tool-checked'. Use 'heuristic'."
+NO_NAME = "'|' and line breaks cannot stand in a name, because names are joined with '|'."
 NOT_HERE = "is not in this knowledge base. Add it first, or correct the name."
+NAMED = {
+    "node": f"Row {A}", "edge": f"Relation {A} -> calls -> {B}", "chunk_node": f"Link of passage app#1 to {A}", "concept": "Concept a blank one",
+    "concept_rel": "Relation a spare one -> isA -> order of concepts", "term": "Search word order for order", "node_concept": f"Concept order on {A}",
+}
 PROBES = [
     ("source", {"kind": "nokind"}, f"Source app: 'nokind' is no kind of source of this knowledge base. Allowed: {KINDS}."),
     ("node", {"type": "nosuch"}, f"Row {A}: 'nosuch' is no type of this knowledge base. Allowed: {TYPES}."),
     ("node", {"attrs_json": '{"path": "a.py", "symbol": "one", "colour": "red"}'}, f"Row {A}: unknown field 'colour' for node type 'function'."),
     ("node", {"attrs_json": '{"path": "a.py"}'}, f"Row {A}: missing required field 'symbol' for node type 'function'."),
-    ("node", {"origin": "me"}, f"Row {A}: 'me' is no origin of this knowledge base. Allowed: agent, extract, owner."),
-    ("node", {"confidence": "sure"}, f"Row {A}: 'sure' is no confidence of this knowledge base. Allowed: confirmed, heuristic, tool-checked."),
-    ("node", {"origin": "agent", "confidence": "tool-checked"}, f"Row {A}: only a row that a tool wrote can be 'tool-checked'. Use 'heuristic'."),
     ("edge", {"dst": A}, f"Relation {A} -> calls -> {A}: a relation cannot lead from a row to itself."),
     ("edge", {"rel": "eats"}, f"Relation {A} -> eats -> {B}: 'eats' is no relation of this knowledge base. Allowed: {RELS}."),
     ("edge", {"dst": "fn.none"}, f"Relation {A} -> calls -> fn.none: the row 'fn.none' {NOT_HERE}"),
@@ -64,11 +76,41 @@ PROBES = [
     ("term", {"term": "ÄRGER"}, "Search word ÄRGER for order: search words are kept in small letters. Write 'ärger'."),
     ("term", {"concept": "none"}, f"Search word order for none: the concept 'none' {NOT_HERE}"),
     ("node_concept", {"concept": "none"}, f"Concept none on {A}: the concept 'none' {NOT_HERE}"),
-    ("node_concept", {"confidence": "tool-checked"}, f"Concept order on {A}: only a row that a tool wrote can be 'tool-checked'. Use 'heuristic'."),
     ("review", {"row_sha256": "A" * 64}, f"Review 1 of node:{A}: the hash of the reviewed text is not 64 characters of 0-9 and a-f. Write reviews with scripts/review.py."),
     ("review", {"verdict": "maybe"}, f"Review 1 of node:{A}: 'maybe' is no verdict of this knowledge base. Allowed: pass, refuted, unresolved."),
     ("review", {"round": 0}, f"Review 0 of node:{A}: the count begins at 1."),
     ("review", {"row_key": "node:fn.none"}, f"Review 1 of node:fn.none: the row 'node:fn.none' {NOT_HERE}"),
+    ("edge", {"src": "a|b"}, f"Relation a|b -> calls -> {B}: {NO_NAME}"),
+    ("edge", {"rel": "a|b"}, f"Relation {A} -> a|b -> {B}: {NO_NAME}"),
+    ("edge", {"dst": "a\nb"}, f"Relation {A} -> calls -> a\\nb: {NO_NAME}"),
+    ("chunk_node", {"node_id": "a|b"}, f"Link of passage app#1 to a|b: {NO_NAME}"),
+    ("concept_rel", {"rel": "a|b"}, f"Relation a spare one -> a|b -> order of concepts: {NO_NAME}"),
+    ("term", {"concept": "a|b"}, f"Search word order for a|b: {NO_NAME}"),
+    ("node_concept", {"node_id": "a|b"}, f"Concept order on a|b: {NO_NAME}"),
+    ("edge", {"src": "fn.none"}, f"Relation fn.none -> calls -> {B}: the row 'fn.none' {NOT_HERE}"),
+    ("concept_rel", {"src": "none"}, f"Relation none -> isA -> order of concepts: the concept 'none' {NOT_HERE}"),
+    ("concept_rel", {"dst": "none"}, f"Relation a spare one -> isA -> none of concepts: the concept 'none' {NOT_HERE}"),
+    ("node_concept", {"node_id": "fn.none"}, f"Concept order on fn.none: the row 'fn.none' {NOT_HERE}"),
+    ("concept_rel", {"rel": "eats"}, f"Relation a spare one -> eats -> order of concepts: 'eats' is no relation of this knowledge base. Allowed: {', '.join(sorted(PACK.all_concept_rels()))}."),
+    *((table, {"origin": "me"}, f"{said}: 'me' is no origin of this knowledge base. Allowed: {ORIGINS}.") for table, said in NAMED.items() if "origin" in GOOD[table][0]),
+    *((table, {"confidence": "sure"}, f"{said}: 'sure' is no confidence of this knowledge base. Allowed: {SURE}.") for table, said in NAMED.items()),
+    *((table, {"confidence": "tool-checked", **({"origin": "agent"} if "origin" in GOOD[table][0] else {})}, f"{said}: {BY_TOOL}") for table, said in NAMED.items()),
+    ("evidence", {"kind": "minutes"}, f"Evidence 1 of node:{A}: evidence of the kind 'minutes' cannot support a 'function'."),
+    ("evidence", {"row_key": "review:1"}, f"Evidence 1 of review:1: the row 'review:1' {NOT_HERE}"),
+    ("evidence", {"row_key": "chunk:app#1"}, f"Evidence 1 of chunk:app#1: the row 'chunk:app#1' {NOT_HERE}"),
+    ("review", {"row_key": "source:app"}, "Review 1 of source:app: a source has neither evidence nor reviews. Name the row that the source supports."),
+    ("review", {"row_sha256": "a" * 64 + "\0b"}, f"Review 1 of node:{A}: the hash of the reviewed text is not 64 characters of 0-9 and a-f. Write reviews with scripts/review.py."),
+    *(("concept", {"key": blank}, f"Concept {blank}: the name is empty.") for blank in ("", " \u3000", "\xa0", "\x0b\x0c", "\x1f")),
+]
+OF_FIELDS = [
+    *(("node", {"type": "thing", "attrs_json": json.dumps({"a.b": "x"} | wrong)}, f"Row {A}: {said}.") for wrong, said in (
+        ({"a.b": 1}, "field 'a.b' on 'thing': expected text, got int"), ({"a.b": None}, "field 'a.b' on 'thing': cannot be null"),
+        ({"a": {"b": "x"}}, "unknown field 'a' for node type 'thing'"),
+        ({'q"q': True}, "field 'q\"q' on 'thing': expected int, got bool"), ({'q"q': 1.0}, "field 'q\"q' on 'thing': expected int, got float"),
+        ({"a b": "1"}, "field 'a b' on 'thing': expected float, got str"), ({"[0]": 1}, "field '[0]' on 'thing': expected bool, got int"),
+        ({"it's": "2026-1-02"}, "field \"it's\" on 'thing': expected date YYYY-MM-DD, got '2026-1-02'"),
+        ({"it's": "2026-01-02\0"}, "field \"it's\" on 'thing': expected date YYYY-MM-DD, got '2026-01-02\\x00'"))),
+    ("node", {"type": "bare"}, f"Row {A}: unknown field 'path' for node type 'bare'; unknown field 'symbol' for node type 'bare'."),
 ]
 
 
@@ -98,7 +140,6 @@ class RowsRefusedTest(unittest.TestCase):
     def test_every_kind_of_row_takes_what_hangs_on_it(self) -> None:
         """Evidence, reviews and times; a search word and a concept link hang on their concept."""
         rows = rows_with("node")
-        rows.set_table("concept_rel", [{"src": "a spare one", "rel": "isA", "dst": "order", "evidence": "", "confidence": "heuristic"}])
         kinds = sorted(REVIEWABLE_TABLES)
         keys = [row_key_for_row(table, rows.table(table)[0]) for table in kinds]
         for name in ("evidence", "review"):
@@ -111,11 +152,59 @@ class RowsRefusedTest(unittest.TestCase):
         self.assertEqual(self.store.row_times(timed).rows, timed)
 
     def test_every_rule_is_told_in_one_sentence(self) -> None:
-        for table, change, sentence in PROBES:
+        for table, change, sentence in PROBES + OF_FIELDS:
             with self.subTest(table, **change):
                 rows = rows_with(table, **change)
+                if (table, change, sentence) in OF_FIELDS:  # nothing refers to the row, for its type is another one
+                    for other in ("edge", "evidence"):
+                        rows.set_table(other, [])
                 self.assertEqual(self.told(rows), [sentence])
+                self.assertEqual(faults_of(rows, PACK), [sentence])
                 self.assertTrue(validate_rows(rows, PACK), "the commands that check without a database refuse the same")
+
+    def test_a_relation_joins_only_types_that_its_pack_lets_it_join(self) -> None:
+        bare, module = {"type": "bare", "attrs_json": "{}"}, {"type": "module", "attrs_json": '{"path": "a.py"}'}
+        for rel, start, end, told in (
+            ("calls", bare, {}, f"Relation {A} -> calls -> {B}: a relation 'calls' cannot start at a 'bare'. Allowed: class, function, module."),
+            ("calls", {}, module, f"Relation {A} -> calls -> {B}: a relation 'calls' cannot lead to a 'module'. Allowed: class, function."),
+            ("paired", {}, {}, f"Relation {A} -> paired -> {B}: no pack joins a 'function' to a 'function' with 'paired'."),
+            ("paired", {}, bare, ""),
+        ):
+            with self.subTest(rel, start=start, end=end):
+                rows = rows_with("edge", rel=rel)
+                rows.set_table("evidence", [])
+                rows.set_table("node", [dict(n, **change) for n, change in zip(rows.table("node"), (start, end), strict=True)])
+                self.assertEqual(self.told(rows) if told else faults_of(rows, PACK), [told] if told else [])
+
+    def test_a_name_that_cannot_stand_in_a_row_key(self) -> None:
+        for table, column, name, said in (("node", "id", "a|b", "Row a|b"), ("source", "name", "a\nb", "Source a\\nb"), ("chunk", "chunk_id", "a\rb", "Passage a\\rb")):
+            with self.subTest(table):
+                rows = rows_with("node")
+                rows.set_table(table, [*rows.table(table), {**rows.table(table)[0], column: name}])
+                self.assertEqual(self.told(rows), [f"{said}: {NO_NAME}"])
+
+    def test_a_fault_hides_no_other(self) -> None:
+        """Neither one of another row, nor one of a row that refers to the faulty row; and what only follows is not told."""
+        rows = rows_with("node", attrs_json='{"path": 1, "symbol": "one"}')
+        rows.set_table("edge", [*rows.table("edge"), {"src": A, "rel": "paired", "dst": B, **DRAWN}, {"src": "a|b", "rel": "calls", "dst": B, **DRAWN}])
+        rows.set_table("concept", [*rows.table("concept"), {"key": "c|d", "phrase": "", "confidence": "heuristic"}])
+        rows.set_table("term", [dict(rows.table("term")[0], concept="c|d"), dict(rows.table("term")[0], term="other", concept="none")])
+        rows.set_table("node_concept", [dict(rows.table("node_concept")[0], confidence="sure")])
+        rows.set_table("evidence", [*rows.table("evidence"), dict(rows.table("evidence")[0], kind="minutes", seq=2)])
+        self.assertEqual(sorted(self.told(rows)), sorted([
+            f"Relation a|b -> calls -> {B}: {NO_NAME}", f"Concept c|d: {NO_NAME}", f"Search word order for c|d: {NO_NAME}",
+            f"Row {A}: field 'path' on 'function': expected text, got int.",
+            f"Relation {A} -> paired -> {B}: no pack joins a 'function' to a 'function' with 'paired'.",
+            f"Evidence 2 of node:{A}: evidence of the kind 'minutes' cannot support a 'function'.",
+            f"Search word other for none: the concept 'none' {NOT_HERE}",
+            f"Concept order on {A}: 'sure' is no confidence of this knowledge base. Allowed: {SURE}.",
+        ]))
+
+    def test_what_no_column_can_hold_is_told(self) -> None:
+        for table, change, said in (("node", {"summary": "\ud800"}, f"Row {A}"), ("review", {"round": 2**70}, f"Review {2**70} of node:{A}")):
+            told = self.told(rows_with(table, **change))
+            self.assertEqual(len(told), 1)
+            self.assertTrue(told[0].startswith(f"{said}: a value has the wrong kind ("), told)
 
     def test_rows_that_name_what_is_not_there_are_not_said_to_be_twice(self) -> None:
         """A store has no number for what is not there, so two such rows look alike to it."""

@@ -14,6 +14,7 @@ from typing import Any
 from kagkit.domain.faults import say
 from kagkit.domain.model import (
     CONFIDENCE_VALUES,
+    INT_COLUMNS,
     ORIGIN_VALUES,
     REVIEWABLE_TABLES,
     TABLE_SPECS,
@@ -263,16 +264,17 @@ def validate_single_row(
     return errors
 
 
-def faults_without_sqlite(rows: Rows) -> list[str]:
-    """What has to be known before SQLite is asked: a name with '|' makes no row key, and SQLite knows the small letters of A to Z only."""
-    found = [
-        say("key_form", table, row)
-        for table in ("source", "node", "chunk", "concept", "term", "schema_migration") for row in rows.table(table)
-        if any(c in str(row[TABLE_SPECS[table][1][0]]) for c in (KEY_SEP, "\n", "\r"))
-    ]
+def faults_without_sqlite(rows: Rows) -> list[tuple[str, dict[str, Any], str]]:
+    """Table, row and sentence of what has to be known before SQLite is asked: a name with '|' makes no row key, and SQLite knows the
+    small letters of A to Z only."""
+    found = []
+    for table, (_, key) in TABLE_SPECS.items():
+        names = [c for c in key if c not in ("row_key", *INT_COLUMNS)]  # a row key is taken apart, never made of other names
+        found += [(table, row, say("key_form", table, row)) for row in rows.table(table)
+                  if any(c in str(row[n]) for n in names for c in (KEY_SEP, "\n", "\r"))]
     return found + [
-        say("word_small", "term", t, small=t["term"].lower())
-        for t in rows.table("term") if not t["term"].isascii() and t["term"] != t["term"].lower()
+        ("term", t, say("word_small", "term", t, small=t["term"].lower()))
+        for t in rows.table("term") if not t["term"].isascii() and t["term"] != t["term"].lower() and not any(t is row for _, row, _ in found)
     ]
 
 
@@ -361,76 +363,33 @@ def check_referential_integrity(rows: Rows) -> list[str]:
     return errors
 
 
-def _field_type_sql_check(col_expr: str, fspec: FieldSpec) -> str:
-    ft = fspec.field_type
-    if ft == "text":
-        type_ok = f"json_type({col_expr}) = 'text'"
-    elif ft == "int":
-        type_ok = f"json_type({col_expr}) = 'integer'"
-    elif ft == "float":
-        type_ok = f"json_type({col_expr}) IN ('integer', 'real')"
-    elif ft == "bool":
-        type_ok = f"json_type({col_expr}) IN ('true', 'false')"
-    elif ft == "date":
-        type_ok = (
-            f"json_type({col_expr}) = 'text' AND "
-            f"json_extract({col_expr}, '$') GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'"
-        )
-    else:
-        type_ok = "0"
-    if fspec.required:
-        return f"({col_expr} IS NOT NULL AND {type_ok})"
-    return f"({col_expr} IS NULL OR json_type({col_expr}) = 'null' OR ({type_ok}))"
+_ATTR_KINDS = {"text": ("text",), "int": ("integer",), "float": ("integer", "real"), "bool": ("true", "false"), "date": ("text",)}
+
+
+def _wrong_attr(fspec: FieldSpec) -> str:
+    """The condition under which the value `j` of a field is refused."""
+    kinds = (*_ATTR_KINDS.get(fspec.field_type, ()), *(() if fspec.required else ("null",)))
+    wrong = f"j.type NOT IN ({', '.join(map(_sql_quote, kinds))})"
+    if fspec.field_type == "date":  # GLOB reads a text only up to a NUL
+        wrong += " OR (j.type = 'text' AND (j.value NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' OR instr(j.value, char(0)) > 0))"
+    return wrong
 
 
 def _node_attrs_triggers(pack: Pack, timing: str) -> list[str]:
+    """What is no JSON is left to the CHECK of the column. Fields are compared by name, never by a path: a name may hold a dot or a quote."""
     stmts: list[str] = []
-    for tkey, tspec in sorted(pack.node_types.items()):
-        allowed_keys = ", ".join(_sql_quote(k) for k in sorted(tspec.fields))
-        unknown_check = (
-            f"SELECT RAISE(ABORT, 'attrs') "
-            f"WHERE EXISTS (SELECT 1 FROM json_each(NEW.attrs_json) "
-            f"WHERE key NOT IN ({allowed_keys}));"
-            if allowed_keys
-            else f"SELECT RAISE(ABORT, 'attrs') "
-            f"WHERE EXISTS (SELECT 1 FROM json_each(NEW.attrs_json));"
-        )
-        field_checks: list[str] = []
-        for fname, fspec in sorted(tspec.fields.items()):
-            path = _sql_quote(f"$.{fname}")
-            if fspec.required:
-                field_checks.append(
-                    f"SELECT RAISE(ABORT, 'attrs') "
-                    f"WHERE json_type(NEW.attrs_json, {path}) IS NULL "
-                    f"OR json_type(NEW.attrs_json, {path}) = 'null';"
-                )
-            ft = fspec.field_type
-            if ft == "text":
-                bad = f"json_type(NEW.attrs_json, {path}) NOT IN ('text', 'null')"
-            elif ft == "int":
-                bad = f"json_type(NEW.attrs_json, {path}) NOT IN ('integer', 'null')"
-            elif ft == "float":
-                bad = f"json_type(NEW.attrs_json, {path}) NOT IN ('integer', 'real', 'null')"
-            elif ft == "bool":
-                bad = f"json_type(NEW.attrs_json, {path}) NOT IN ('true', 'false', 'null')"
-            elif ft == "date":
-                bad = (
-                    f"(json_type(NEW.attrs_json, {path}) != 'null' AND "
-                    f"(json_type(NEW.attrs_json, {path}) != 'text' OR "
-                    f"json_extract(NEW.attrs_json, {path}) NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'))"
-                )
-            else:
-                bad = "1"
-            field_checks.append(
-                f"SELECT RAISE(ABORT, 'attrs') "
-                f"WHERE json_type(NEW.attrs_json, {path}) IS NOT NULL AND {bad};"
+    for number, (tkey, tspec) in enumerate(sorted(pack.node_types.items()), 1):
+        known = "".join(f" WHEN {_sql_quote(name)} THEN {_wrong_attr(fspec)}" for name, fspec in sorted(tspec.fields.items()))
+        body = f"SELECT RAISE(ABORT, 'attrs') FROM json_each(NEW.attrs_json) j WHERE {f'CASE j.key{known} ELSE 1 END' if known else '1'};"
+        if needed := sorted(name for name, fspec in tspec.fields.items() if fspec.required):
+            body += (
+                f"\n  SELECT RAISE(ABORT, 'attrs') WHERE (SELECT count(DISTINCT key) FROM json_each(NEW.attrs_json)"
+                f" WHERE key IN ({', '.join(map(_sql_quote, needed))})) < {len(needed)};"
             )
-        safe_name = re.sub(r"[^a-zA-Z0-9_]", "_", tkey)
-        body = "\n  ".join([unknown_check] + field_checks)
         stmts.append(
-            f"CREATE TRIGGER trg_node_attrs_{safe_name}_{timing.lower()}\n"
+            f"CREATE TRIGGER trg_node_attrs_{number}_{timing.lower()}\n"
             f"BEFORE {timing} ON node\n"
-            f"WHEN NEW.type = {_sql_quote(tkey)}\n"
+            f"WHEN NEW.type = {_sql_quote(tkey)} AND json_valid(NEW.attrs_json)\n"
             f"BEGIN\n  {body}\nEND"
         )
     return stmts

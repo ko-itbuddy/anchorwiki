@@ -177,7 +177,7 @@ def apply(conn: sqlite3.Connection, pack: Pack, change: Change) -> None:
     for table, coming in change.rows.items():
         new.set_table(table, list(coming.values()))
     if faults := faults_without_sqlite(new):
-        raise sqlite3.IntegrityError(faults[0])
+        raise sqlite3.IntegrityError(faults[0][2])
     conn.execute("PRAGMA defer_foreign_keys = ON")
     conn.execute("INSERT INTO syncing (n) VALUES (1)")
     _pointing_at(conn, change)

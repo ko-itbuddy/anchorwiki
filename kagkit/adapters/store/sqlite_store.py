@@ -36,22 +36,24 @@ from kagkit.domain.model import (
     Rows,
     StoreDivergedError,
     StoreUnreadableError,
+    row_pk_tuple,
 )
 from kagkit.domain.filters import Page, Where
 from kagkit.domain.names import keys_of_row
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.passages import document_of
 from kagkit.domain.record_date import RowTimes
-from kagkit.domain.row_hash import node_verdicts, parse_row_key
+from kagkit.domain.row_hash import KEY_SEP, node_verdicts, parse_row_key
 from kagkit.domain.row_uids import key_of
-from kagkit.domain.stored_tables import REFERENCES, numbers_by_name, numbers_for
+from kagkit.domain.stored_tables import NAMED, REFERENCES, numbers_by_name, numbers_for
 from kagkit.domain.validator import generate_sqlite_ddl, faults_without_sqlite, validate_attrs
 
 
 TITLE_WEIGHT = 3.0  # a word in a chunk's title counts this many times one in its body
 
 
-Refused = tuple[str, dict[str, Any], sqlite3.IntegrityError]  # table, row, what SQLite said
+_REFUSES = (sqlite3.IntegrityError, OverflowError, UnicodeEncodeError)  # a rule; a number or a character that no column can hold
+Refused = tuple[str, dict[str, Any], Exception]  # table, row, what SQLite said
 
 
 def _allowed(pack: Pack, table: str, column: str) -> list[str]:
@@ -60,7 +62,13 @@ def _allowed(pack: Pack, table: str, column: str) -> list[str]:
     return sorted({"type": pack.node_types, "kind": pack.evidence_kinds, "origin": ORIGIN_VALUES, "confidence": CONFIDENCE_VALUES, "verdict": VERDICT_VALUES}[column])
 
 
-def _why(exc: sqlite3.IntegrityError, table: str, row: dict[str, Any], pack: Pack, rows: Rows) -> str:
+def _names_of(aside: list[tuple[str, dict[str, Any], str]]) -> set[tuple[str, str]]:
+    """What other rows call these rows: the kind of thing and its name."""
+    found = {(table, str(row[NAMED[table]])) for table, row, _ in aside if table in NAMED}
+    return found | {("item", f"{table}:{KEY_SEP.join(map(str, row_pk_tuple(table, row)))}") for table, row, _ in aside}
+
+
+def _why(exc: Exception, table: str, row: dict[str, Any], pack: Pack, rows: Rows) -> str:
     """The sentence for a refused row, with the values that its rule names."""
     values: dict[str, Any] = {}
     rule = str(exc)
@@ -74,7 +82,7 @@ def _why(exc: sqlite3.IntegrityError, table: str, row: dict[str, Any], pack: Pac
         values = {"said": "; ".join(validate_attrs(pack.node_types[row["type"]], row["attrs_json"])) or "its fields do not fit its type"}
     elif rule.endswith("word_small"):
         values = {"small": str(row["term"]).lower()}
-    return faults.of_sqlite(exc.sqlite_errorname, rule, table, row, values)
+    return faults.of_sqlite(getattr(exc, "sqlite_errorname", ""), rule, table, row, values)
 
 
 def _core_rows(conn: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
@@ -262,27 +270,37 @@ class SqliteStore:
         conn.execute("SAVEPOINT rows")
         try:
             conn.executemany(sql, given)
-        except sqlite3.IntegrityError:  # once more, one by one, to know every row that is refused
+        except _REFUSES:  # once more, one by one, to know every row that is refused
             conn.execute("ROLLBACK TO rows")
             for row, values in zip(rows, given):
                 try:
                     conn.execute(sql, values)
-                except sqlite3.IntegrityError as exc:
+                except _REFUSES as exc:
                     refused.append((table, row, exc))
         conn.execute("RELEASE rows")
         return refused
 
+    def _insert_unchecked(self, conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> None:
+        """Refused rows stand in for themselves, so that the rows that refer to them are checked too. Their fault is known: nobody keeps this database."""
+        for (trigger,) in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'trigger' AND name GLOB 'trg_node_attrs_*'").fetchall():
+            conn.execute(f'DROP TRIGGER "{trigger}"')
+        conn.execute("PRAGMA ignore_check_constraints = ON")
+        self._insert_rows(conn, table, rows, numbers, uids)
+        conn.execute("PRAGMA ignore_check_constraints = OFF")
+
     @staticmethod
     def _faults(
         conn: sqlite3.Connection, rows: Rows, pack: Pack, refused: list[Refused], uids: Mapping[Any, int], numbers: Mapping[str, Mapping[Any, int]],
+        told: Collection[tuple[str, str]] = (),
     ) -> list[str]:
-        """A sentence for every row that SQLite refused and for every reference to nothing. What only follows from another fault is left out."""
+        """A sentence for every row that SQLite refused and for every reference to nothing. What only follows from another fault is left out,
+        such as a reference to a row of `told` (kind, name)."""
         found = []
         for table, row, exc in refused:
             # What is not there is told first: the store holds 0 for each such name, and two such rows would read as one row twice.
-            gone = [faults.nothing_there(table, row, column) for column, (kind, _) in REFERENCES.get(table, {}).items()
-                    if row[column] is not None and row[column] not in numbers[kind]]
-            found.extend(gone or [_why(exc, table, row, pack, rows)])
+            gone = [(kind, column) for column, (kind, _) in REFERENCES.get(table, {}).items() if row[column] is not None and row[column] not in numbers[kind]]
+            found.extend([faults.nothing_there(table, row, column) for kind, column in gone if (kind, row[column]) not in told]
+                         if gone else [_why(exc, table, row, pack, rows)])
         broken = conn.execute("PRAGMA foreign_key_check").fetchall()
         if not broken:
             return found
@@ -293,7 +311,8 @@ class SqliteStore:
             named = {held: name for name, (_, held) in REFERENCES.get(table, {}).items()}.get(column)
             if named is None:
                 found.append(faults.unknown_word(table, row, column, _allowed(pack, table, column)))
-            elif conn.execute(f"SELECT {column} FROM {stored} WHERE uid = ?", (uid,)).fetchone()[0] == 0:
+            elif (REFERENCES[table][named][0], row[named]) not in told and conn.execute(
+                    f"SELECT {column} FROM {stored} WHERE uid = ?", (uid,)).fetchone()[0] == 0:
                 found.append(faults.nothing_there(table, row, named))
         return found
 
@@ -387,13 +406,19 @@ class SqliteStore:
             conn.execute(stmt)
         self._populate_vocab(conn, pack)
 
-        if found := faults_without_sqlite(rows):
-            raise faults.RowsRefused(found)
+        aside = faults_without_sqlite(rows)
+        if aside:
+            rows = rows.copy_without((table, row) for table, row, _ in aside)
         conn.execute("PRAGMA defer_foreign_keys = ON")  # holds for the open transaction: a row may stand before the one it refers to
         every = numbers_for(rows, uids)
         numbers = numbers_by_name(rows, every)
-        refused = [x for table in TABLE_ORDER for x in self._insert_rows(conn, table, rows.table(table), numbers, every)]
-        if found := self._faults(conn, rows, pack, refused, every, numbers):
+        refused: list[Refused] = []
+        for table in TABLE_ORDER:
+            if bad := self._insert_rows(conn, table, rows.table(table), numbers, every):
+                refused += bad
+                if table in NAMED:
+                    self._insert_unchecked(conn, table, [row for _, row, _ in bad], numbers, every)
+        if found := [said for _, _, said in aside] + self._faults(conn, rows, pack, refused, every, numbers, _names_of(aside)):
             raise faults.RowsRefused(found)
         return numbers
 

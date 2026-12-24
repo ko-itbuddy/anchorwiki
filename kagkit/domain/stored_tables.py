@@ -24,6 +24,8 @@ REFERENCES: dict[str, dict[str, tuple[str, str]]] = {
 }
 NAMED = {"source": "name", "node": "id", "chunk": "chunk_id", "concept": "key"}  # what others refer to by this column
 
+_BLANK = ", ".join(str(n) for n in range(0x3001) if chr(n).isspace())  # what `str.strip` takes away; `trim` alone knows the space only
+
 
 def _named(table: str, name: str, more: str = "") -> list[str]:
     """The triggers that keep `item` in step with a table: every row that can be reviewed or has times stands in `item` under its number."""
@@ -118,7 +120,7 @@ CORE_TABLES: tuple[str, ...] = (
         phrase TEXT NOT NULL,
         confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
         CONSTRAINT key_form CHECK (instr(key, '|') = 0 AND instr(key, char(10)) = 0 AND instr(key, char(13)) = 0),
-        CONSTRAINT key_empty CHECK (trim(key, ' ' || char(9)) <> ''),
+        CONSTRAINT key_empty CHECK (trim(key, char(""" + _BLANK + """)) <> ''),
         CONSTRAINT tool_checked_by_tool CHECK (confidence <> 'tool-checked'),
         CONSTRAINT concept_natural UNIQUE (key)
     ) STRICT""",
@@ -157,7 +159,7 @@ CORE_TABLES: tuple[str, ...] = (
         item INTEGER NOT NULL REFERENCES item(uid),
         round INTEGER NOT NULL CONSTRAINT count_from_one CHECK (round >= 1),
         verdict TEXT NOT NULL REFERENCES vocab_verdict(key),
-        row_sha256 TEXT NOT NULL CONSTRAINT review_hash CHECK (length(row_sha256) = 64 AND row_sha256 NOT GLOB '*[^0-9a-f]*'),
+        row_sha256 TEXT NOT NULL CONSTRAINT review_hash CHECK (length(row_sha256) = 64 AND row_sha256 NOT GLOB '*[^0-9a-f]*' AND instr(row_sha256, char(0)) = 0),
         reason TEXT NOT NULL,
         reviewer_checklist_version TEXT NOT NULL,
         reviewed_at TEXT NOT NULL,

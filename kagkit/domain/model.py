@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -574,6 +574,13 @@ class Rows:
         """New rows with the same content. They are in canonical form and order already."""
         made = Rows()
         made._tables = self.to_dict()
+        return made
+
+    def copy_without(self, left_out: Iterable[tuple[str, dict[str, Any]]]) -> "Rows":
+        """New rows without these, which are the very rows that `table` gave."""
+        ids = {(table, id(row)) for table, row in left_out}
+        made = Rows()
+        made._tables = {t: [dict(r) for r in self._tables[t] if (t, id(r)) not in ids] for t in TABLE_ORDER}
         return made
 
     def counts(self) -> dict[str, int]:
