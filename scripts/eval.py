@@ -81,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
                   "The scores below are of the dumps.", file=sys.stderr)
         with passing_folder("kag-eval-") as folder:
             scores = run_eval(
-                fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, stores=lambda name: SqliteStore(Path(folder) / f"{name}.db"),
+                fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, stores=lambda name: SqliteStore(str(Path(folder) / f"{name}.db")),
                 evidence_adapters=make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), sets=sets,
             )
         with ctx.codec.look(str(ctx.dump_dir)) as unit:
