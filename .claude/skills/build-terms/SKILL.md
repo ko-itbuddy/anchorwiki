@@ -11,9 +11,9 @@ Words only help a search to find a row. They are never evidence and never cited.
 
 **Keywords: the first way.** A wiki has few keywords, and many words lead to each. Do this when `map.py` or `update.py` printed a `words:` line, or when nobody named one row.
 
-a. `uv run scripts/words.py --kb <dir> --ask` prints the keywords with their words, and the words of names that lead nowhere, each with places.
-b. Give that JSON to `kb-reader`; it returns only `{"choices": [{"word": "...", "choice": "<keyword>|none|nothing|unsure", "sure": true|false}]}`.
-c. Answer `none` and `unsure` yourself, and all of it in a wiki without keywords. Make the keywords in `"new": [{"key": "settlement", "words": ["정산", "settlement"], "from": ["settle"], "reason": ""}]`: `words` in Korean and in the language of the names, `from` the words of names that lead there.
+a. `uv run scripts/words.py --kb <dir> --ask` prints the keywords with their words, and the words of names that lead nowhere, each with places. It joins the certain ones itself first; its line `words: program n, Jev n, left n` counts them.
+b. Only when that line says `Jev off`: give the JSON to `kb-reader`; it returns only `{"choices": [{"word": "...", "choice": "<keyword>|none|nothing|unsure", "sure": true|false}]}`.
+c. Answer `none` and `unsure` yourself, what Jev left open, and all of it in a wiki without keywords. Only the user turns Jev on (`words.py --help`). Make the keywords in `"new": [{"key": "settlement", "words": ["정산", "settlement"], "from": ["settle"], "reason": ""}]`: `words` in Korean and in the language of the names, `from` the words of names that lead there.
    - Judge by the places. A word with two meanings in its places is `nothing`, and so is a verb of programming.
 d. Write both lists into one file outside the KB, then `uv run scripts/words.py --kb <dir> --answers <file>`. A `refused` or `waits` line says why; do not push a refused one through in another spelling.
 e. `uv run scripts/build.py --kb <dir>`, then have the new words reviewed as in step 5. `--decisions` lists them.

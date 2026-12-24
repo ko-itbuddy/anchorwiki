@@ -11,11 +11,14 @@ from typing import Any
 from kagkit.domain.alignment import NOTHING, OWN_WORDS, shared_pairs, squeeze
 from kagkit.domain.keyword_words import Limits as WordLimits
 from kagkit.domain.keyword_words import spoken
+from kagkit.domain.personal_data import find_personal
+from kagkit.domain.redaction import holds_value
 
 NONE, UNSURE, SAYS_NOTHING = "none", "unsure", "nothing"  # the fixed answers beside a keyword
 _KEY = re.compile(r"[a-z0-9가-힣][a-z0-9가-힣_.\-]{0,59}")
 _HANGUL = re.compile(r"[가-힣]")
 _LATIN = re.compile(r"[A-Za-z]")
+_LONGEST_SENT = 40  # letters
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,16 @@ def judged(question: Question, answer: Answer, limits: Limits) -> Verdict:
     if answer.choice not in question.options:
         return Verdict("waits", reason=f"{answer.choice!r} was not offered")
     return Verdict("join", answer.choice)
+
+
+def looks_private(text: str, own: tuple[tuple[str, str], ...] = ()) -> bool:
+    """Whether a name holds what looks like a key, a password or personal data. `own`: the patterns of kb.toml."""
+    return holds_value(text) or bool(find_personal(text, own))
+
+
+def may_be_sent(word: str, own: tuple[tuple[str, str], ...] = ()) -> bool:
+    """Whether a word, or the name of a keyword, may go to a service outside. A long number or a long run may be anything."""
+    return len(word) <= _LONGEST_SENT and not re.search(r"\d{3}", word) and not looks_private(word, own)
 
 
 def plain_form(text: str) -> str:

@@ -192,7 +192,7 @@ class CommandTest(unittest.TestCase):
         token = "ghp_" + "a1B2c3D4" * 5  # made here: no file holds a value of this shape
         rows = _rows({"pay.py": ["settle_chargeback", "read_chargeback"]})
         rows.upsert("node", _node("fn.app/pay.py::chargeback", "function", f"chargeback {token}"))
-        ctx = SimpleNamespace(codec=_Held(rows), dump_dir="dumps")
+        ctx = SimpleNamespace(codec=_Held(rows), dump_dir="dumps", pack=PACK)
         args = SimpleNamespace(ask=True, answers="", decisions=False, last=20)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(words_script._keywords(ctx, args), 0)

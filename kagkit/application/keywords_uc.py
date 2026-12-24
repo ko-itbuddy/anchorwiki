@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from kagkit.application.gateway import apply_gateway_changes
@@ -14,11 +14,12 @@ from kagkit.application.locking import locks_dumps
 from kagkit.domain.alignment import NOTHING, OWN_WORDS, squeeze
 from kagkit.domain.common_words import only_common
 from kagkit.domain.keyword_choice import (
-    Limits, Question, judged, likeness, plain_form, refused_keyword,
+    Answer, Limits, Question, judged, likeness, looks_private, may_be_sent, plain_form, refused_keyword,
 )
 from kagkit.domain.keyword_words import Names, name_words, rows_by_file, spoken
 from kagkit.domain.model import Change, Rows
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.personal_data import Settings as PersonalData
 from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.row_time import times_of
@@ -62,7 +63,7 @@ class _Words:
         self.files: dict[str, set[str]] = defaultdict(set)  # word -> files
         self.of_keyword: dict[str, set[str]] = defaultdict(set)  # keyword -> files
         self.nodes: dict[str, tuple[str, Mapping[str, Any]]] = {}
-        names = Names(rows)
+        self.names = names = Names(rows)
         self.leads: set[str] = set()
         for file, some in rows_by_file(rows, limits).items():
             for node in some:
@@ -79,16 +80,28 @@ class _Words:
     def covered(self, word: str) -> set[str]:
         return self.holds.get(spoken(word), set())
 
-    def open(self) -> list[str]:
-        """Unknown words, those in the most files first."""
+    def _often(self) -> list[str]:
+        """The words that stand often enough and can name a subject, those in the most files first."""
         small = len(self.nodes) < self.limits.small_wiki
         rows, files = (2, 1) if small else (self.limits.least_rows, self.limits.least_files)
         return sorted(
             (w for w in self.holds
              if len(self.holds[w]) >= rows and len(self.files[w]) >= files
-             and w not in self.leads and plain_form(w) not in self.silent and not only_common(w)),
+             and plain_form(w) not in self.silent and not only_common(w)),
             key=lambda w: (-len(self.files[w]), -len(self.holds[w]), w),
         )
+
+    def open(self) -> list[str]:
+        """Those of them that lead to no keyword."""
+        return [w for w in self._often() if w not in self.leads]
+
+    def sure(self) -> list[tuple[str, str]]:
+        """(word, keyword) where the dictionary holds the same word in another form only, and for one keyword."""
+        written = {squeeze(said.replace("_", " ")) for its in self.keywords.values() for said in its}
+        return [
+            (w, key) for w in self._often()
+            if (key := self.names.only(w)) and squeeze(w) not in written and (plain_form(w), key) not in self.refused
+        ]
 
     def question(self, word: str, most_options: int) -> Question:
         places: dict[str, str] = {}
@@ -126,6 +139,14 @@ def waiting_line(rows: Rows, limits: Limits, shown: int = 5) -> str:
 def _term(word: str, concept: str, evidence: str) -> Change:
     return Change("upsert", "term", {
         "term": word, "concept": concept, "origin": "agent", "evidence": evidence, "confidence": "heuristic"})
+
+
+def _write(codec: DumpCodec, dump_dir: str, pack: Pack, rows: Rows, changes: list[Change]) -> str:
+    """Why nothing was written, or ""."""
+    updated, result = apply_gateway_changes(rows, changes, pack)
+    if not result.ok:
+        return result.error
+    return "; ".join(r.format() for r in codec.write(dump_dir, updated, whole=True) or ())
 
 
 def _concept(key: str, phrase: str) -> Change:
@@ -210,12 +231,59 @@ def take_in(
         return done
     if silent and rows.get("concept", (NOTHING,)) is None:
         changes.append(_concept(NOTHING, "says nothing about the subject"))
-    updated, result = apply_gateway_changes(rows, changes, pack)
-    if not result.ok:
-        return Taken(error=result.error)
-    if no := codec.write(dump_dir, updated, whole=True):
-        return Taken(error="; ".join(r.format() for r in no))
+    if error := _write(codec, dump_dir, pack, rows, changes):
+        return Taken(error=error)
     return Taken(joined, silent, tuple(made), done.refused, done.waits)
+
+
+def join_sure(codec: DumpCodec, dump_dir: str, pack: Pack, *, limits: Limits) -> Taken:
+    """The program itself joins the words that are certain, so that a question finds them in this form too."""
+    if not _Words(codec.read(dump_dir), limits).sure():
+        return Taken()  # a KB that cannot be written can still be asked
+    return _join_sure(codec, dump_dir, pack, limits=limits)
+
+
+@locks_dumps
+def _join_sure(codec: DumpCodec, dump_dir: str, pack: Pack, *, limits: Limits) -> Taken:
+    rows = codec.read(dump_dir)
+    words = _Words(rows, limits)
+    changes = [_term(w, key, f"chosen by program: {len(words.holds[w])} rows") for w, key in words.sure()]
+    error = _write(codec, dump_dir, pack, rows, changes) if changes else ""
+    return Taken(error=error) if error else Taken(joined=len(changes))
+
+
+@dataclass(frozen=True)
+class _Answered:
+    """A chooser whose answers are there already."""
+
+    name: str
+    most_options: int
+    most_questions: int
+    answers: tuple[Answer, ...]
+
+    def choose(self, questions: Sequence[Question]) -> Sequence[Answer]:
+        return self.answers
+
+
+def ask_outside(
+    codec: DumpCodec, dump_dir: str, pack: Pack, chooser: KeywordChooser, personal: PersonalData, *, limits: Limits
+) -> Taken:
+    """Let a service outside choose among the keywords that are there. It gets no word and no keyword that looks
+    private, and the files are not locked while it is asked."""
+    words = _Words(codec.read(dump_dir), limits)
+    own, closed = personal.patterns, {f"{source}/{document}" for source, document in personal.allowed}
+    questions = []
+    for word in words.open()[:chooser.most_questions]:
+        held = [words.nodes[node_id] for node_id in words.holds[word]]
+        if may_be_sent(word, own) and not any(file in closed or looks_private(str(n["label"]), own) for file, n in held):
+            asked = words.question(word, chooser.most_options)
+            questions.append(replace(asked, options=tuple(k for k in asked.options if may_be_sent(k, own))))
+    questions = [q for q in questions if q.options]
+    if not questions:
+        return Taken()
+    answers = tuple(chooser.choose(questions))
+    given = _Answered(chooser.name, chooser.most_options, chooser.most_questions, answers)
+    return take_in(codec, dump_dir, pack, given, limits=limits)
 
 
 def decisions(codec: DumpCodec, dump_dir: str, last: int = 20) -> list[dict[str, str]]:
