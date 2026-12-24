@@ -163,6 +163,7 @@ KB에 이 컴퓨터에서 아직 허락하지 않은 것이 있으면, 원격에
 uv run scripts/trust.py --kb <KB 폴더>          # 짧게: anc trust --kb <KB 폴더>
 uv run scripts/trust.py --list                  # 이 컴퓨터에서 허락한 폴더 보기
 uv run scripts/trust.py --remove <폴더>         # 그 폴더에 허락한 것을 모두 거두기
+uv run scripts/trust.py --kb A/kb --also B/kb C/kb   # 폴더를 옮긴 뒤 여러 KB를 한 번에. 필요한 것을 번호와 함께 모두 보여 주고, 입력한 번호만 허락
 uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 없는 것을 보여 주고, 한 번 물은 뒤 빼기
 ```
 

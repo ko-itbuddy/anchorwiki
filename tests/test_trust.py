@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -306,6 +307,66 @@ class TestTrust(Case):
         self.assertEqual((code, "took back 2 line(s)" in said), (0, True), said)
         self.assertEqual(self.lines(), [line for line in before if not line.endswith(str(gone))])
         self.assertIn(note, self.lines())
+
+    def moved(self) -> list[Path]:
+        """Three KBs that were accepted, each with a folder of its own, all moved to another place."""
+        old, new, kbs = self.outside / "old", self.outside / "new", []
+        first = self.kb
+        for name in ("a", "b", "c"):
+            (old / name).mkdir(parents=True)
+            (old / f"{name}-docs").mkdir()
+            (old / f"{name}-docs" / "a.md").write_text(f"# {name}\n", encoding="utf-8")
+            shutil.copytree(first, old / name / "kb")
+            self.kb = old / name / "kb"
+            self.ok("add_source", f"docs-{name}", str(old / f"{name}-docs"), "--kind", "doc")
+            kbs.append(new / name / "kb")
+        self.assertEqual(self.answer(*"yyyyyy")[0], 0)  # what all three share
+        old.rename(new)
+        for kb in kbs:
+            for file in kb.rglob("*.sql"):
+                file.write_text(file.read_text(encoding="utf-8").replace(str(old), str(new)), encoding="utf-8")
+        self.kb = kbs[0]
+        return kbs
+
+    @staticmethod
+    def numbers(said: str, *kbs: Path) -> str:
+        """The numbers on the screen that stand under these KBs."""
+        found = re.findall(r"^--- for (.+)$(?:(?!^--- for )[\s\S])*?^\[(\d+)\]", said, re.MULTILINE)
+        return " ".join(number for kb, number in found if kb in map(str, kbs))
+
+    def test_several_kbs_are_accepted_in_one_run_and_only_the_chosen_folders(self) -> None:
+        a, b, c = self.moved()
+        before = self.lines()
+        also = ("--also", str(b), str(c))
+        code, said = self.answer(args=also, stdin=io.StringIO("1 2 3\n"))
+        self.assertEqual((code, self.lines()), (4, before), said)  # no terminal, no person
+        for typed in ("", "y", "all", "1 99", "0", "-1", "1-3"):
+            with self.subTest(typed):
+                code, said = self.answer(typed, args=also)
+                self.assertEqual((code, self.lines()), (4, before), said)
+        code, said = self.answer(self.numbers(said, a, c), args=also)
+        self.assertEqual(code, 4, said)
+        for kb in (a, b, c):
+            self.assertIn(f"{kb.parent}-docs", said)
+        self.assertIn(f"ok nothing is open for {a}", said)
+        self.assertIn(f"something is still open for {b}", said)
+        self.assertIn(f"ok nothing is open for {c}", said)
+        self.assertIn(str(self.outside / "old"), said[said.index("not on this machine now"):])
+        self.assertFalse([line for line in self.lines() if line.endswith(f"{b.parent}-docs")])
+        code, said = self.answer("", args=also)
+        self.assertEqual(self.numbers(said, a, c), "", said)
+        code, said = self.answer(self.numbers(said, b), args=also)
+        self.assertEqual(code, 0, said)
+        self.assertNotIn("Type the numbers", self.answer(args=also)[1])
+
+    def test_one_kb_that_cannot_be_read_does_not_hold_up_the_others(self) -> None:
+        a, b, c = self.moved()
+        (b / "kb.toml").write_text("= broken", encoding="utf-8")
+        also = ("--also", str(b), str(c))
+        code, said = self.answer(self.numbers(self.answer("", args=also)[1], a, c), args=also)
+        self.assertEqual(code, 1, said)
+        self.assertIn(f"FAIL trust {b}", said)
+        self.assertIn(f"ok nothing is open for {c}", said)
 
     def test_what_cannot_be_looked_at_is_not_missing(self) -> None:
         there, gone = str(self.outside / "one"), str(self.outside / "gone")

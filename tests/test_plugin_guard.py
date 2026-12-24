@@ -198,7 +198,7 @@ class WorkLogTest(_Folders):
 
     def test_only_a_person_makes_and_confirms_it(self) -> None:
         self.refused(
-            "anc log init", "anc log init --kb x --name y", "anc log confirm k3f9", "anc log auto on", f"uv run {OURS}/log.py confirm k3f9 t5m1", f"sh {OURS}/anc log init",
+            "anc log init", "anc log init --kb x --name y", "anc log confirm k3f9", "anc log auto on", "anc self auto on", f"sh {OURS}/anc self auto on", f"uv run {OURS}/log.py confirm k3f9 t5m1", f"sh {OURS}/anc log init",
             f"cd {ROOT} && uv run scripts/log.py init", "yes | anc log init", "bash -c 'anc log confirm k3f9'", "script -q /dev/null anc log confirm k3f9",
             "script -qc 'anc log confirm k3f9' /dev/null", "expect -c 'spawn anc log init; expect y'", "expect <<EOF\nspawn anc log init\nEOF", "unbuffer anc log init",
             "anc log repos add ~/code/shop", "anc log repos add ../shop --name shop", "yes | anc log share l2x6 --to @team", f"uv run {OURS}/log.py share l2x6 --to ../team/wiki",
@@ -206,7 +206,7 @@ class WorkLogTest(_Folders):
 
     def test_writing_a_line_and_asking_stay_free(self) -> None:
         self.allowed(
-            "anc log add done '[shop] made anc log confirm work'", "anc log add todo '[shop] run: anc log init' --day 2026-12-14", "anc log index", "anc log auto off", "anc log auto",
+            "anc log add done '[shop] made anc log confirm work'", "anc log add todo '[shop] run: anc log init' --day 2026-12-14", "anc log index", "anc log auto off", "anc log auto", "anc self auto off", "anc self", "anc self update",
             "anc log confirm --help", "anc log repos list", "anc log repos remove shop", "anc log lessons --files src/a.py", "anc log lessons 'log share'", "anc log ask --type waiting --open", "anc log report --week last --check /tmp/week.md", "anc ask 'what does anc log confirm do?'", "echo anc log init", "grep -n 'anc log confirm' notes.md", "git commit -m 'anc log init asks first'",
             "script -q out.txt ls", "git log confirm", f"uv run {OURS}/build.py --kb @work", "cat <<'EOF' > notes.md\nanc log init\nEOF",
         )

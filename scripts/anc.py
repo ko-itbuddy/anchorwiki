@@ -13,6 +13,7 @@
   anc --version                  which AnchorWiki this is
   anc SCRIPT ...                 runs scripts/SCRIPT.py: anc map, anc check, anc answer ...
   anc setup [--remove]           puts the command `anc` into ~/.local/bin, or takes it out
+  anc self [update | auto on|off | uninstall]   the program itself, when install.sh installed it
 
 `uv run scripts/anc.py ...` does the same without the setup, and so does, from any folder and also without uv,
 `sh <folder of the program>/scripts/anc ...` (Windows: scripts/anc.cmd). scripts/install.py, which checks
@@ -38,11 +39,11 @@ from scripts._python import python_too_old, stop_if_too_old  # noqa: E402
 if __name__ == "__main__" and sys.argv[1:] and sys.argv[1] not in ("-h", "--help", "--version", "doctor"):
     stop_if_too_old()  # before an import that such a Python cannot do; `doctor` tells it by itself
 
-from kagkit.adapters import parser_packages  # noqa: E402
+from kagkit.adapters import installation, parser_packages  # noqa: E402
 from kagkit.adapters.on_path import FULL_FOLDERS, on_path  # noqa: E402
 from kagkit.adapters.program import SHIM_IS_SAFE  # noqa: E402
 from kagkit.adapters.program import SHIM_MARK as _MARK  # noqa: E402
-from kagkit.adapters.program import program_line  # noqa: E402
+from kagkit.adapters.program import program_line, shim_target  # noqa: E402
 
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
 _WITH_PARSERS = ("map", "ddl")  # these scripts cannot start without them; update.py asks for them itself
@@ -97,10 +98,16 @@ def _setup(argv: list[str]) -> int:
     if other and Path(other) != path and not _is_ours(Path(other)):
         print(f"FAIL another program is already called anc: {other}", file=sys.stderr)
         return 1
+    before = shim_target(path) if there else None
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8", newline="")
-    path.chmod(0o755)
+    # In one step: an `anc` that starts at this moment reads the old file or the new one, never a part.
+    new = path.with_name(f".{path.name}.{os.getpid()}")
+    new.write_text(content, encoding="utf-8", newline="")
+    new.chmod(0o755)
+    new.replace(path)
     print(f"ok wrote {path}")
+    if before and before != str(ROOT):
+        print(f"until now it started {before}")
     if str(path.parent) not in os.environ.get("PATH", "").split(os.pathsep):
         print(f"add {path.parent} to PATH to use it")
     return 0
@@ -176,5 +183,22 @@ def main(argv: list[str] | None = None) -> int:
     return subprocess.run([*command, *rest], env=env, check=False).returncode
 
 
+def _start(argv: list[str]) -> int:
+    """`main`, and what an installation by install.sh adds: no update while a command runs, and one after it when due."""
+    home = installation.home_of(ROOT)
+    if home is None or argv[:1] in ([], ["--version"], ["setup"], ["self"], ["-h"], ["--help"]):
+        return main(argv)
+    with installation.command_runs(home):
+        code = main(argv)
+    if told := installation.take_news(home):
+        print(told, file=sys.stderr)
+    if installation.update_is_due(home):
+        subprocess.Popen(
+            [*_python(), str(ROOT / "scripts" / "self.py"), "update", "--automatic"], cwd=home, start_new_session=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    return code
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_start(sys.argv[1:]))
