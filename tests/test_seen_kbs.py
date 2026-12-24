@@ -159,12 +159,11 @@ class TestNotes(_Seen):
         def held(*what) -> None:
             if threading.current_thread() is not other:
                 other.start()
-                other.join(0.3)  # it waits for the lock of the notes; without one it writes now, and is written over
+                other.join(120)  # it writes now, between what this one read and what it writes: each note has a file of its own
             write(*what)
 
         with mock.patch.object(seen_kbs, "_beside", lambda top: ()), mock.patch.object(seen_kbs, "_write", held):
             note(one)
-            other.join(120)
         self.assertEqual(len(seen()), 2)
 
     @unittest.skipIf(os.name == "nt", "file modes")
