@@ -219,7 +219,8 @@ class SqliteStore(ByWords, ByName, Stored):
                 found.append((key_of(table, row), faults.unknown_word(table, row, column, _allowed(pack, table, column))))
             elif conn.execute(f"SELECT {column} FROM {stored} WHERE uid = ?", (uid,)).fetchone()[0] == 0:
                 found.append((key_of(table, row), faults.nothing_there(table, row, named)))
-        return found
+        # SQLite names them in an order that depends on how the database was made, and only the first ones are shown.
+        return sorted(found, key=lambda one: (TABLE_ORDER.index(one[0][0]), repr(one[0][1])))
 
     def _copy_aside(self, label: str) -> Path:
         target = self.db_path.with_name(f"{self.db_path.name}-{label}-{time.time_ns()}")
