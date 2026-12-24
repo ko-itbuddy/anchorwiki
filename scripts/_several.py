@@ -73,6 +73,7 @@ def _chosen(names: list[str]) -> list[tuple[ChosenKB | None, Asked]]:
     labels: set[str] = set()
     for name in names:
         label = name.removeprefix("@")
+        asked: tuple[ChosenKB | None, Asked]
         try:
             kb = resolve_kb(name)
             place = str(Path(kb).resolve())
