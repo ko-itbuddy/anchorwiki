@@ -604,11 +604,9 @@ class GitVersionControl:
         args = ["ls-tree", "-r", "--name-only", "-z", ref]
         if prefix:
             args.extend(["--", prefix])
-        cp = run_git(repo_root, args)
-        if cp.returncode != 0:
-            raise RuntimeError(f"git ls-tree {ref} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
+        names = git_facts.once(("names", str(repo_root), ref, prefix), lambda: self._bytes(repo_root, args))
         files: list[str] = []
-        for raw_part in cp.stdout.split(b"\0"):
+        for raw_part in names.split(b"\0"):
             p = raw_part.decode("utf-8", errors="replace").strip()
             if not p:
                 continue
