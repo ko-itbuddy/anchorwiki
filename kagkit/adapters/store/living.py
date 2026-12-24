@@ -30,6 +30,8 @@ from typing import TYPE_CHECKING, Any
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.store.sqlite_store import SqliteStore, content_hash
 from kagkit.domain.derived import INDEX_VERSION
+from kagkit.domain.disclosure import PEER_ITEM, PEER_KIND
+from kagkit.domain.links import without_links
 from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RowTimes
@@ -42,6 +44,7 @@ WAIT = 20.0  # seconds that a write waits for the one before it
 NAME = "rows.db"
 CLEANING_WAIT = 1.0  # seconds that cleaning waits for others: the caller holds the lock of the wiki, and the next command can clean
 WHOLE = 5  # a change of more than one row in this many: filling anew is faster
+SAME = "same"  # in build_info while the lines that SQLite writes for the rows are the lines of the files
 NOT_CLEAN = "not_clean"  # in build_info while words that were taken out may still lie in the files
 MADE_IN = ("kagkit/domain", "kagkit/adapters/store")  # the program files that say what stands in the tables; uv.lock says which Peewee makes them
 
@@ -180,12 +183,16 @@ class LivingDatabase:
                 raise Damaged(str(self.path))
             if not anew and (done := self._change(db, rows, fingerprint, uids, dates)):
                 return self._ready(unit, db), done
+        from kagkit.adapters.store.file_tables import FILE_TABLES
+        from kagkit.adapters.store.rows import make_tables
+
         with ExitStack() as unit:
             db = self._begin(unit, checks=False)
             conn = db.connection()
             had = conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() is not None
             _empty(conn)
             SqliteStore(str(self.path)).fill(db, rows, self._pack, fingerprint, uids=uids, dates=dates)
+            make_tables(db, FILE_TABLES)
             self._note(db, fingerprint, dates)
             if had:
                 note_taken_out(db)
@@ -239,7 +246,7 @@ class LivingDatabase:
         from kagkit.adapters.store.rows import note, take
 
         said = {"made_by": self._made_by, "fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)})
-        take(db, BUILD_INFO, {"times_since"} - said.keys())
+        take(db, BUILD_INFO, {"times_since", SAME} - said.keys())
         note(db, said)
 
     def holds(self, fingerprint: str) -> tuple[Rows, dict[Any, int], RowTimes] | None:
@@ -258,21 +265,53 @@ class LivingDatabase:
             return None
 
     def copy_to(self, place: Path, fingerprint: str | None = None) -> bool:
-        """A plain database file of this state (None: of any), put in place of an old one. False: there is none, nothing is written."""
+        """A plain database file of this state (None: of any), put in place of an old one. False: there is none, nothing is written.
+
+        It has the rows of this wiki alone: no link to another wiki, and nothing that tells of deleted rows. A copy of a database
+        that is damaged stays as it is, with a sum that does not fit (`unharmed`)."""
         if not self.path.is_file():
             return False
         new = place.with_name(f"{place.name}-{time.time_ns()}.tmp")
         try:
-            with self.reading() as conn, closing(sqlite3.connect(new)) as copy:
+            with self.reading() as conn, closing(sqlite3.connect(new, isolation_level=None)) as copy:
                 made_by, holds = self._says(conn)
                 if made_by != self._made_by or fingerprint not in (None, holds) or _not_clean(conn):
                     return False
                 conn.backup(copy)
-                copy.execute("PRAGMA journal_mode = DELETE")
+                copy.execute("PRAGMA journal_mode = MEMORY")  # what is taken out below goes into no side file
+                if _fits(copy.serialize()):
+                    self._own_alone(copy)
             new.replace(place)
             return True
         finally:
             new.unlink(missing_ok=True)
+
+    def _own_alone(self, copy: sqlite3.Connection) -> None:
+        """Takes out what no reader of a copy may see, and writes the file anew: the old pages still hold it."""
+        from kagkit.adapters.store.built_tables import BUILD_INFO
+        from kagkit.adapters.store.file_tables import drop_file_tables
+        from kagkit.adapters.store.rows import Writing, note, take
+        from kagkit.adapters.store.sync import apply, compare
+
+        copy.execute("PRAGMA foreign_keys = ON")
+        copy.execute("PRAGMA temp_store = MEMORY")
+        copy.execute("PRAGMA secure_delete = ON")
+        db = Writing(copy)
+        with db.atomic():
+            drop_file_tables(db)
+            take(db, BUILD_INFO, [SAME])
+            if _has_links(copy):
+                rows, uids = rows_in(copy)
+                apply(db, self._pack, compare(copy, without_links(rows), uids, None))
+                drop_old_words(db)
+                note(db, {"content_hash": content_hash(copy)})
+        copy.execute("VACUUM")
+        with db.atomic():
+            _put_sum(copy)
+
+
+def _has_links(conn: sqlite3.Connection) -> bool:
+    return bool(conn.execute("SELECT EXISTS (SELECT 1 FROM node WHERE type = ?) OR EXISTS (SELECT 1 FROM source WHERE kind = ?)", (PEER_ITEM, PEER_KIND)).fetchone()[0])
 
 
 def drop_old_words(db: Writing) -> None:

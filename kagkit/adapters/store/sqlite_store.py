@@ -29,6 +29,7 @@ from kagkit.domain.derived import (
     words_for_groups,
 )
 from kagkit.domain.grouping import GROUPS
+from kagkit.domain.links import without_links
 from kagkit.domain.model import (
     CONFIDENCE_VALUES,
     ORIGIN_VALUES,
@@ -291,6 +292,7 @@ class SqliteStore(ByWords, ByName, Stored):
         groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
         uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
     ) -> str | None:
+        rows = without_links(rows)  # who reads this file sees the wiki itself
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         remove_unfinished(self.db_path)
         tmp_path = self.db_path.with_name(f"{self.db_path.name}-tmp")  # git leaves out `kb.db-*`

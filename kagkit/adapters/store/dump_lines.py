@@ -72,7 +72,7 @@ def _on_one_line(quoted: str) -> str:
     for n, line in enumerate(quoted[1:-1].split("\n")):
         parts += ["char(10)"] * bool(n)
         for m, piece in enumerate(line.split("\r")):
-            parts += ["char(13)"] * bool(m) + [f"'{piece}'"] * bool(piece)
+            parts += ["char(13)"] * bool(m) + ["'".join(("", piece, ""))] * bool(piece)
     return " || ".join(parts)
 
 

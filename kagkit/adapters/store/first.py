@@ -12,7 +12,6 @@ from kagkit.adapters.store.living import LivingDatabase, NotLiving
 from kagkit.adapters.store.sqlite_store import faults_of
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.faults import RowsRefused
-from kagkit.domain.links import without_links
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RowTimes
@@ -29,7 +28,7 @@ class RowsFirst:
     ) -> None:
         """`write` puts the files in place, whose state is `state` then. It is called when the rows stand in the open transaction and
         keep every rule. The caller holds the lock of the files. RowsRefused: a new fault, and nothing was written anywhere."""
-        transaction = self._take(without_links(stored), without_links(rows), uids, dates, compute_fingerprint(self._pack.raw_fingerprint, state))
+        transaction = self._take(stored, rows, uids, dates, compute_fingerprint(self._pack.raw_fingerprint, state))
         written = False
         try:
             with transaction:
