@@ -17,6 +17,9 @@ from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters import debug_log
+from kagkit.adapters.file_lock import take_lock, try_lock
+from kagkit.adapters.vcs import server_turns
+from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.domain import steps
 from scripts import add_source, answer, build, doctor, ingest, init, query, show_times
 from tests.test_peers import run
@@ -108,6 +111,43 @@ class TestDebugLog(unittest.TestCase):
         self.assertLess(waited["steps"]["outer"][0], 0.1)  # the inner step is not counted twice
         self.assertLess(waited["cpu"], 0.15)
         self.assertGreaterEqual(worked["cpu"], 0.29)
+
+    def test_waiting_for_another_command_is_told_from_git(self) -> None:
+        def held(file: Path, work) -> dict:
+            """What is measured while somebody else has the lock of `file` for 0.3 seconds."""
+            with file.open("a+b") as other:
+                self.assertTrue(try_lock(other))
+                timer = threading.Timer(0.3, other.close)
+                timer.start()
+                with debug_log.recording("try") as kept:
+                    work()
+                    kept.code = 0
+                timer.join()
+            return debug_log.read_log()[-1]["steps"]
+
+        def lock() -> None:
+            with (self.tmp / "a.lock").open("a+b") as mine:
+                take_lock(mine)
+
+        def turn() -> None:
+            with server_turns._turn(self.tmp / "b.lock", time.monotonic() + 20):
+                pass
+
+        for name, waited in (("lock", held(self.tmp / "a.lock", lock)), ("turn", held(self.tmp / "b.lock", turn))):
+            self.assertGreaterEqual(waited[name][0], 0.25, name)
+            self.assertEqual(set(waited), {name})
+
+    def test_git_is_a_step_and_its_words_are_not_kept(self) -> None:
+        folder = self.tmp / f"{PLANTED}-repo"
+        subprocess.run(["git", "init", "-q", str(folder)], check=True)
+        with debug_log.recording("try") as kept:
+            run_git(folder, ["rev-parse", PLANTED])
+            with stream_git(folder, ["cat-file", "--batch"]) as answer:
+                answer.out.read()
+            kept.code = 0
+        line = debug_log.read_log()[-1]
+        self.assertGreaterEqual(line["steps"]["git"][1], 2)
+        self.assertNotIn(PLANTED, json.dumps(line))
 
     def test_sixty_at_once_lose_and_mix_no_line(self) -> None:
         code = "from kagkit.adapters.debug_log import recording\nfor _ in range(10):\n  with recording('try') as kept: kept.code = 0"
