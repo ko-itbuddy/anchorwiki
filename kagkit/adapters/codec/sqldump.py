@@ -19,6 +19,7 @@ from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
+from kagkit.domain.joined_lines import each_once
 from kagkit.domain.model import (
     DUMP_FORMATS,
     DumpFormatError,
@@ -310,6 +311,7 @@ def _parse_files(
             errors.append(f"{table}.sql: missing trailing newline")
         rows = tables[table] = []
         previous: tuple[Any, ...] | None = None
+        unsorted = False
         for lineno, line in enumerate(_lines(text), start=1):
             try:
                 if not line:
@@ -331,7 +333,13 @@ def _parse_files(
             key = row_pk_tuple(table, row)
             if previous is not None and key <= previous:
                 errors.append(f"{table}.sql:{lineno}: rows not strictly sorted by PK")
+                unsorted = True
             previous = key
+        if strict and unsorted:  # sorted lines cannot hold a row twice
+            try:
+                tables[table] = each_once(table, rows)
+            except ValueError as exc:
+                raise DumpFormatError(str(exc)) from exc
     return tables, errors if any(rows for table, rows in tables.items() if table not in SIDE_SPECS) else ["empty input"]
 
 

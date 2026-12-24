@@ -14,6 +14,7 @@ from typing import Any
 
 from kagkit.domain.disclosure import RESERVED
 from kagkit.domain.links import with_links
+from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import ANY, DECISION, ROLES, ChunkerRule, EvidenceKindSpec, NodeTypeSpec, Pack, RelSpec
 from kagkit.domain.relation_catalogue import Catalogue
 
@@ -116,6 +117,24 @@ def _relations(packs: Sequence[Pack], types: dict[str, NodeTypeSpec], catalogue:
             role=clash.one_of(f"relation {name!r}, role", [(p, s.role) for p, s in said], ""),
             own=next((s.own for _, s in said if s.own), None))
     return made
+
+
+def pack_of(pack: Pack, rows: Rows, table: str, row: dict[str, Any]) -> Pack:
+    """The pack whose checklist a row is reviewed with: the one that has its type, or that joins this pair of types.
+
+    A relation across packs goes with the pack of its source. Of several the first by name, not by the list in `kb.toml`.
+    """
+    def kind(node: str) -> str:
+        return found["type"] if (found := rows.get("node", (node,))) else ""
+
+    parts = sorted((p for p in pack.parts if p.reviewer_md), key=lambda p: p.name)
+    if not parts:
+        return pack
+    having = [p for p in parts if table == "node" and row["type"] in p.node_types]
+    if table == "edge":
+        src, dst = kind(row["src"]), kind(row["dst"])
+        having = [p for p in parts if row["rel"] in p.rels and p.rels[row["rel"]].allows(src, dst)] or [p for p in parts if src in p.node_types]
+    return (having or parts)[0]
 
 
 def merge_packs(packs: Sequence[Pack], catalogue: Catalogue) -> Pack:

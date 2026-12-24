@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import re
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from itertools import combinations, permutations
@@ -13,7 +16,7 @@ from unittest import mock
 import tests  # noqa: F401  (settings of the test run)
 from kagkit.adapters.fs import LocalFS, pack_line, with_packs
 from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.application import pack_add_uc
+from kagkit.application import kb_packs_uc
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.migrate_uc import apply_pending_migrations, check_migrations
 from kagkit.domain.model import Change, KBConfig
@@ -22,7 +25,7 @@ from kagkit.domain.pack_schema import lint_pack
 from kagkit.domain.pack_steps import numbered
 from kagkit.domain.validator import generate_sqlite_ddl, validate_rows
 from kagkit.domain.writer_rules import writer_of
-from scripts import build, init, pack as pack_script
+from scripts import build, init, pack as pack_script, review
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
 from tests.test_removal import AUTHOR
@@ -30,6 +33,8 @@ from tests.test_removal import AUTHOR
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = {p.parent.name: p.parent for p in sorted((ROOT / "packs").glob("*/types.toml"))}
 LOADER = TomlPackLoader()
+
+TICKET = '{"ticket_key":"SHOP-1","unit_id":"SHOP-1","origin_url":"https://tickets.example.com/SHOP-1"}'
 
 
 def shipped(*names: str):
@@ -203,7 +208,7 @@ class InAWiki(_Own):
         stops = {
             "before kb.toml": mock.patch.object(LocalFS, "write_text", side_effect=KeyboardInterrupt),
             "after kb.toml": mock.patch.object(LocalFS, "write_text", half),
-            "before the dumps": mock.patch.object(pack_add_uc, "apply_pending_migrations", side_effect=KeyboardInterrupt),
+            "before the dumps": mock.patch.object(kb_packs_uc, "apply_pending_migrations", side_effect=KeyboardInterrupt),
         }
         for name, stop in stops.items():
             with self.subTest(name):
@@ -221,7 +226,7 @@ class InAWiki(_Own):
         ctx = self.opened()
         rows = ctx.codec.read(str(ctx.dump_dir))
         rows.set_table("node", [
-            item("t", "ticket", '{"key":"SHOP-1"}'), item("u", "ticket", '{"key":"SHOP-2"}'), item("f", "function", '{"path":"a.py","symbol":"f"}')])
+            item("t", "ticket", TICKET), item("u", "ticket", TICKET), item("f", "function", '{"path":"a.py","symbol":"f"}')])
         good, wrong = ({**joined("t", rel, "f"), "confidence": "heuristic"} for rel in ("changes", "blocks"))
         self.assertEqual([e for e in validate_rows(_with(rows, good), ctx.pack) if "edge" in e], [])
         self.assertIn("edge rel 'blocks'", "".join(validate_rows(_with(rows, wrong), ctx.pack)))
@@ -238,6 +243,91 @@ class InAWiki(_Own):
             db.execute(statement)
         self.assertGreater(db.execute("SELECT count(*) FROM vocab_rel_pair WHERE rel = 'references'").fetchone()[0], 1)
         self.assertEqual(db.execute("SELECT count(*) FROM vocab_rel_pair WHERE rel = 'references' AND src = 'column' AND dst = 'page'").fetchone()[0], 0)
+
+    def git(self, *words: str) -> tuple[int, str]:
+        done = subprocess.run(
+            ["git", "-c", "user.name=n", "-c", "user.email=n@example.com", "-c", "commit.gpgsign=false", *words],
+            cwd=self.kb, capture_output=True, text=True, encoding="utf-8")
+        return done.returncode, done.stdout + done.stderr
+
+    def two_branches(self) -> str:
+        """Two people added a pack each and wrote a fact with it. Gives `kb.toml` as the merge leaves it."""
+        self.git("init", "-q", "-b", "main"), self.git("add", "-A"), self.git("commit", "-qm", "start")
+        for name, node in (("jira-tickets", item("t", "ticket", TICKET)), ("ui-design", item("s", "screen", '{"unit_id":"s"}'))):
+            self.git("checkout", "-q", "-b", name, "main")
+            self.assertEqual(self.add(f"packs/{name}")[0], 0)
+            ctx = self.opened()
+            rows = ctx.codec.read(str(ctx.dump_dir))
+            rows.upsert("node", {**node, "confidence": "heuristic"})
+            ctx.codec.write(str(ctx.dump_dir), rows)
+            self.git("add", "-A"), self.git("commit", "-qm", name)
+        code, out = self.git("merge", "jira-tickets")
+        self.assertEqual(code, 1, out)
+        open_ = self.git("diff", "--name-only", "--diff-filter=U")[1].split()
+        self.assertIn("kb.toml", open_)
+        for name in open_:  # of the facts a person keeps the lines of both sides
+            if name != "kb.toml":
+                place = self.kb / name
+                lines = place.read_text(encoding="utf-8").splitlines(keepends=True)
+                place.write_text("".join(x for x in lines if not x.startswith(("<<<<<<< ", "=======", ">>>>>>> "))), encoding="utf-8")
+        return (self.kb / "kb.toml").read_text(encoding="utf-8")
+
+    def keep(self, text: str, *packs: str) -> None:
+        kept = re.sub(r"<<<<<<< .*?>>>>>>> [^\n]*\n", pack_line(packs) + "\n", text, flags=re.DOTALL)
+        (self.kb / "kb.toml").write_text(kept, encoding="utf-8")
+
+    def test_two_branches_that_added_a_pack_each_go_together(self) -> None:
+        self.keep(self.two_branches(), "packs/code-repo", "packs/ui-design", "packs/jira-tickets")
+        self.works()
+        rows = self.opened().codec.read(str(self.kb / "dumps"))
+        self.assertEqual(sorted(r["version"] for r in rows.table("schema_migration")), ["0001", "jira-tickets/0001", "ui-design/0001"])
+        self.assertLessEqual({"pack:jira-tickets/terms.toml", "pack:ui-design/terms.toml"}, {t["evidence"] for t in rows.table("term")})
+        self.assertEqual({n["id"] for n in rows.table("node")}, {"s", "t"})
+        words = [(t["term"], t["concept"]) for t in rows.table("term")]
+        self.assertEqual(len(words), len(set(words)))
+
+    def test_a_fact_that_two_sides_wrote_differently_is_named(self) -> None:
+        place = self.kb / "dumps" / "concept.sql"
+        line = place.read_text(encoding="utf-8").splitlines()[0]
+        row = self.opened().codec.read(str(self.kb / "dumps")).table("concept")[0]
+        for more, code in ((line, 0), (line.replace(f"'{row['phrase']}', 'heur", "'other', 'heur"), 1)):
+            with self.subTest(code):
+                before = place.read_text(encoding="utf-8")
+                place.write_text(f"{line}\n{more}\n" + before.split("\n", 1)[1], encoding="utf-8")
+                got, out = run(build.main, "--kb", str(self.kb))
+                self.assertEqual(got, code, out)
+                self.assertEqual("stands there twice" in out, bool(code))
+                self.assertNotIn("Traceback", out)
+
+    def test_a_pack_that_a_merge_left_out_is_named_and_comes_back(self) -> None:
+        self.keep(self.two_branches(), "packs/code-repo", "packs/ui-design")
+        before = self.dumps()
+        code, out = run(build.main, "--kb", str(self.kb))
+        self.assertNotEqual(code, 0)
+        self.assertIn("kb.toml does not name the pack 'jira-tickets'", out)
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(self.dumps(), before)
+        code, out = self.add("packs/jira-tickets")
+        self.assertEqual(code, 0, out)
+        self.works()
+        self.assertIn("t", {n["id"] for n in self.opened().codec.read(str(self.kb / "dumps")).table("node")})
+
+    def test_a_row_is_reviewed_with_the_checklist_of_its_pack(self) -> None:
+        self.add("packs/jira-tickets")
+        ctx = self.opened()
+        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows.set_table("node", [
+            {**item("t", "ticket", TICKET), "confidence": "heuristic"},
+            {**item("f", "function", '{"path":"a.py","symbol":"f"}'), "confidence": "heuristic"}])
+        rows.set_table("edge", [{**joined("t", "changes", "f"), "confidence": "heuristic"}])
+        ctx.codec.write(str(ctx.dump_dir), rows)
+        for key, folder in (("node:t", "jira-tickets"), ("node:f", "code-repo"), ("edge:t|changes|f", "jira-tickets")):
+            code, out = run(review.main, "next", "--kb", str(self.kb), "--row-key", key)
+            self.assertEqual(code, 0, out)
+            told = json.loads(out)
+            self.assertEqual(Path(told["checklist"]), SHIPPED[folder] / "reviewer.md")
+            self.assertEqual("direction" in told, key.startswith("edge:"))
+        self.assertIn("src t, dst f: the work src changes dst", told["direction"])
 
     def test_confirmed_facts_are_named_before_a_pack_lowers_them(self) -> None:
         own = self.own(
@@ -263,6 +353,43 @@ class InAWiki(_Own):
         self.assertEqual(code, 0, out)
         self.assertTrue(self.opened().pack.rels["reads"].allows("function", "shelf"))
         self.works()
+
+    def remove(self, name: str) -> tuple[int, str]:
+        return run(pack_script.main, "remove", name, "--kb", str(self.kb))
+
+    def test_a_pack_goes_only_when_no_fact_needs_it(self) -> None:
+        self.add("packs/jira-tickets")
+        ctx = self.opened()
+        empty = ctx.codec.read(str(ctx.dump_dir))
+        rows = empty.copy()
+        rows.upsert("node", {**item("t", "ticket", TICKET), "confidence": "heuristic"})
+        ctx.codec.write(str(ctx.dump_dir), rows)
+        before = self.dumps(), (self.kb / "kb.toml").read_bytes()
+        code, out = self.remove("jira-tickets")
+        self.assertEqual(code, 1)
+        self.assertIn("'t'", out)
+        self.assertEqual((self.dumps(), (self.kb / "kb.toml").read_bytes()), before)
+        self.assertEqual(self.remove("no-such")[0], 1)
+        ctx.codec.write(str(ctx.dump_dir), empty)
+        code, out = self.remove("jira-tickets")
+        self.assertEqual(code, 0, out)
+        self.assertIn('pack = "packs/code-repo"\n', (self.kb / "kb.toml").read_text(encoding="utf-8"))
+        self.works()
+        self.assertEqual(self.remove("code-repo")[0], 1)  # the only one
+
+    def test_the_first_pack_may_go_and_come_back(self) -> None:
+        self.add("packs/jira-tickets")
+        for step in (lambda: self.remove("code-repo"), lambda: self.add("packs/code-repo")):
+            code, out = step()
+            self.assertEqual(code, 0, out)
+            self.works()
+
+    def test_a_removal_that_is_stopped_leaves_a_wiki_that_opens(self) -> None:
+        self.add("packs/jira-tickets")
+        with mock.patch.object(LocalFS, "write_text", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.remove("jira-tickets")
+        self.works()
+        self.assertEqual(len(self.opened().pack.parts), 2)
 
     def test_nothing_is_written_when_packs_clash(self) -> None:
         own = self.own("other", '[types.module]\nlabel_ko = "모듈"\nfields = { path = "int" }\n')

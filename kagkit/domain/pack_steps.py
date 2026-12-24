@@ -20,8 +20,8 @@ def _plain_owner(pack: Pack, recorded: Iterable[Mapping[str, Any]]) -> str:
     parts, plain = pack.parts or (pack,), [r for r in rows if "/" not in str(r["version"])]
     if not plain:
         return "" if rows else parts[0].name
-    if len(parts) == 1:
-        return parts[0].name  # whatever it was called when it was recorded
+    if len(parts) == 1:  # it has them whatever it was called when they were recorded, unless it has other numbers here
+        return "" if any(str(r["version"]).startswith(f"{parts[0].name}/") for r in rows) else parts[0].name
     said = {str(r["pack"]) for r in plain}
     if named := [p.name for p in parts if p.name in said]:
         return named[0]
@@ -37,6 +37,16 @@ def numbered(pack: Pack, recorded: Iterable[Mapping[str, Any]]) -> dict[str, tup
         m.version if part.name == owner else f"{part.name}/{m.version}": (part, m)
         for part in pack.parts or (pack,) for m in part.migrations
     }
+
+
+def unknown_step(pack: Pack, row: Mapping[str, Any]) -> str:
+    """What to do about a recorded change that no pack of `kb.toml` has."""
+    said, name = f"recorded migration {row['version']} missing from pack", str(row["pack"])
+    if name in {p.name for p in pack.parts or (pack,)}:
+        return said
+    return (
+        f"{said}: kb.toml does not name the pack {name!r} that facts here were written with. They are still in dumps/; "
+        "`pack.py add <folder of that pack>` brings it back")
 
 
 def number_gaps(pack: Pack) -> list[str]:

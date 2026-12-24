@@ -18,7 +18,7 @@ from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, ca
 from kagkit.domain.node_id import evidence_by_key, held_rows, in_file, new_id, old_form_nodes, old_ids, pending_old_ids, renamed_key
 from kagkit.domain.old_refs import id_mapping, left_copies, translate
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.pack_steps import add_seed_words, number_gaps, numbered
+from kagkit.domain.pack_steps import add_seed_words, number_gaps, numbered, unknown_step
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import LIVE, take_out
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
@@ -61,7 +61,7 @@ def check_migrations(rows: Rows, pack: Pack) -> list[str]:
 
     for ver, rec in sorted(recorded.items()):
         if ver not in wanted:
-            errors.append(f"recorded migration {ver} missing from pack")
+            errors.append(unknown_step(pack, rec))
         elif rec["sha256"] != (sha := wanted[ver][1].sha256):
             errors.append(f"migration {ver} sha256 mismatch (recorded {rec['sha256'][:12]}, pack {sha[:12]})")
 
@@ -179,7 +179,7 @@ def migrate_rows(rows: Rows, pack: Pack, now_iso: str) -> tuple[Rows, MigrationS
     errors: list[str] = []
     for ver, rec in sorted(recorded.items()):
         if ver not in wanted:
-            errors.append(f"recorded migration {ver} missing from pack")
+            errors.append(unknown_step(pack, rec))
         elif rec["sha256"] != wanted[ver][1].sha256:
             errors.append(f"migration {ver} sha256 mismatch (history was edited)")
     if errors:
