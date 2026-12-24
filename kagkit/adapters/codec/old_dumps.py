@@ -26,6 +26,8 @@ _TWELVE: tuple[str, ...] = (
 OLD_TABLES: dict[str, tuple[str, ...]] = {"sqldump-2": _TWELVE, "sqldump-3": (*_TWELVE, "row_time", "note", "deleted_row")}
 _NEW_TABLES: tuple[str, ...] = (*_TWELVE, "row_time", "note", "deleted_row")
 _ATTRIBUTES = ".gitattributes"
+_BOM = b"\xef\xbb\xbf"
+_ONE_LINE = (*_TWELVE, deleted.TABLE)  # one row has one line: the same line again says nothing new
 
 Rows_ = dict[str, list[dict[str, Any]]]
 
@@ -58,23 +60,79 @@ def _read_line(table: str, text: str) -> tuple[dict[str, Any], str | None]:
     return row, number
 
 
-def read_lines(files: Mapping[str, bytes], tables: tuple[str, ...]) -> list[DumpLine]:
-    """Every line of these files, each on its own: one that cannot be read does not stop the others."""
+def _marks(body: bytes, mark: bytes) -> bool:
+    return body == mark or body.startswith(mark + b" ")
+
+
+def _conflicts(bodies: list[bytes]) -> list[tuple[int, int | None, int, int]]:
+    """Where each whole conflict that git wrote begins, holds its common ancestor, parts its sides and ends."""
+    found, start = [], 0
+    while start < len(bodies):
+        if _marks(bodies[start], b"<<<<<<<"):
+            base = middle = None
+            for at in range(start + 1, len(bodies)):
+                if _marks(bodies[at], b"<<<<<<<"):
+                    break
+                if middle is None and base is None and _marks(bodies[at], b"|||||||"):
+                    base = at
+                elif middle is None and bodies[at] == b"=======":
+                    middle = at
+                elif middle is not None and _marks(bodies[at], b">>>>>>>"):
+                    found.append((start, base, middle, at))
+                    start = at
+                    break
+        start += 1
+    return found
+
+
+def _set_aside(bodies: list[bytes]) -> tuple[dict[int, str], dict[int, str]]:
+    """(line -> why it holds no row that would be missed, line -> why nobody but a person can say whether it stays)"""
+    empty: dict[int, str] = {}
+    open_: dict[int, str] = {}
+    for start, base, middle, end in _conflicts(bodies):
+        empty |= {at: "a marker of a git conflict" for at in (start, base, middle, end) if at is not None}
+        empty |= {at: "the common ancestor in a git conflict" for at in range(base + 1, middle)} if base is not None else {}
+        sides = [[at for at in side if bodies[at].strip()] for side in (range(start + 1, middle if base is None else base), range(middle + 1, end))]
+        if not all(sides) and any(sides):
+            open_ |= {at: "one side of a git conflict does not have it: keep it or leave it out" for at in sides[0] + sides[1]}
+        else:
+            ours = {bodies[at] for at in sides[0]}
+            empty |= {at: "the other side of a git conflict says the same" for at in sides[1] if bodies[at] in ours}
+    return empty, open_
+
+
+def read_lines(files: Mapping[str, bytes], tables: tuple[str, ...], repair: bool = True) -> list[DumpLine]:
+    """Every line of these files, each on its own: one that cannot be read does not stop the others.
+
+    What has exactly one right answer is put right and named: a byte order mark, a line end of Windows, a blank line, a row that
+    stands twice where one row has one line, and a git conflict whose sides are equal or hold rows of their own. Without `repair`
+    the lines are taken as they stand: so the new files are read, which nobody may have to put right.
+    """
     found: list[DumpLine] = []
     for table in (t for t in tables if t in files):
-        parts = files[table].replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
-        if not parts[-1]:
-            parts.pop()
-        for number, part in enumerate(parts, start=1):
-            try:
-                text = part.decode("utf-8")
-                if not text:
-                    raise ValueError("it is blank")
-                found.append(DumpLine(table, number, *_read_line(table, text)))
-            except UnicodeDecodeError:
-                found.append(DumpLine(table, number, None, problem="its bytes are not UTF-8"))
-            except ValueError as exc:
-                found.append(DumpLine(table, number, None, problem=str(exc)))
+        data = files[table].removeprefix(_BOM) if repair else files[table]
+        raws = data.splitlines(keepends=True)
+        bodies = [raw.rstrip(b"\r\n") for raw in raws]
+        empty, open_ = _set_aside(bodies) if repair else ({}, {})
+        first: dict[bytes, int] = {}
+        for at, body in enumerate(bodies):
+            put_right = ["a byte order mark"] if not at and data != files[table] else []
+            put_right += ["a line end of Windows"] if raws[at].endswith((b"\r", b"\r\n")) else []
+            row, uid, problem, nothing = None, None, open_.get(at, ""), empty.get(at, "")
+            if repair and not nothing and not body.strip():
+                nothing = "a blank line"
+            elif repair and not nothing and table in _ONE_LINE and body in first:  # merges may leave several lines of one time or note
+                nothing = f"the same line as line {first[body] + 1}"
+            if not nothing and not problem:
+                try:
+                    row, uid = _read_line(table, body.decode("utf-8"))
+                    first.setdefault(body, at)
+                except UnicodeDecodeError:
+                    problem = "its bytes are not UTF-8"
+                except ValueError as exc:
+                    problem = str(exc)
+            said = "" if problem or not repair else nothing or " and ".join(put_right)
+            found.append(DumpLine(table, at + 1, row, uid, problem, said))
     return found
 
 
@@ -103,11 +161,8 @@ class OldWiki:
     def files(self) -> dict[str, bytes]:
         return _files(self.dumps)
 
-    def lines(self, old: str, files: Mapping[str, bytes]) -> list[DumpLine]:
-        return read_lines(files, OLD_TABLES[old])
-
-    def rows(self, old: str, files: dict[str, bytes]) -> Rows_:
-        return read_old(files, old)[0]
+    def lines(self, old: str, files: Mapping[str, bytes], repair: bool = True) -> list[DumpLine]:
+        return read_lines(files, OLD_TABLES[old], repair)
 
     def new_rows(self, files: dict[str, bytes]) -> Rows_:
         """The rows as the codec of the new format reads these files."""
@@ -117,7 +172,9 @@ class OldWiki:
     def encode(self, table: str, rows: list[dict[str, Any]]) -> bytes:
         """The file of the new format with these rows, in this order; each has its number under `uid`."""
         columns = SIDE_SPECS[table][0] if table in SIDE_SPECS else TABLE_SPECS[table][0]
-        return "".join(f"{line}\n" for line in _encoded(table, (*columns, UID), rows)).encode("utf-8")
+        if table != "row_time":  # the one table whose lines have no number
+            columns = (*columns, UID)
+        return "".join(f"{line}\n" for line in _encoded(table, columns, rows)).encode("utf-8")
 
     def exchange(self, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None:
         """Stage the files of `changed` (name -> content), hand `check` all of them as they read from the disk, then exchange.

@@ -36,8 +36,7 @@ class MovableWiki(Protocol):
     def locked(self) -> ContextManager[None]: ...
     def strangers(self, old: str) -> list[str]: ...
     def files(self) -> dict[str, bytes]: ...
-    def lines(self, old: str, files: Mapping[str, bytes]) -> list[DumpLine]: ...
-    def rows(self, old: str, files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]: ...
+    def lines(self, old: str, files: Mapping[str, bytes], repair: bool = True) -> list[DumpLine]: ...
     def new_rows(self, files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]: ...
     def encode(self, table: str, rows: list[dict[str, Any]]) -> bytes: ...
     def exchange(self, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None: ...
@@ -82,8 +81,7 @@ def _unread(lines: list[DumpLine]) -> list[str]:
         problem = line.problem
         if not problem and line.uid is not None:
             problem = "it has a number already, which no line of an older format has"
-        elif not problem and line.table in TABLE_ORDER:
-            assert line.row is not None
+        elif not problem and line.row is not None and line.table in TABLE_ORDER:
             other = first.setdefault(_key(line), line)
             packs = line.table == "term" and str(line.row["evidence"]).startswith("pack:") and str((other.row or {})["evidence"]).startswith("pack:")
             if other.row != line.row and not packs:  # one word that two packs begin with is one word
@@ -128,14 +126,33 @@ def _misnumbered(new: list[DumpLine]) -> list[str]:
     return said
 
 
+def _repairs(lines: list[DumpLine]) -> list[str]:
+    """One line of output for each repair; lines of one file that follow each other with the same repair are named together."""
+    runs: list[tuple[str, str, int, int]] = []
+    for line in (x for x in lines if x.repair):
+        if runs and runs[-1][:2] == (line.table, line.repair) and runs[-1][3] + 1 == line.number:
+            runs[-1] = (line.table, line.repair, runs[-1][2], line.number)
+        else:
+            runs.append((line.table, line.repair, line.number, line.number))
+    return [f"repaired dumps/{table}.sql {f'line {a}' if a == b else f'lines {a}-{b}'}: {what}" for table, what, a, b in runs]
+
+
+def _accounted(old: list[DumpLine]) -> str:
+    repaired = sum(1 for line in old if line.repair)
+    if not repaired:
+        return f"all {len(old)} rows moved"
+    return f"all {len(old)} lines accounted for: {len(old) - repaired} moved, {repaired} repaired"
+
+
 def _moved(old: list[DumpLine], new: list[DumpLine], backup: object) -> list[str]:
     before, after = (Counter(line.table for line in lines) for lines in (old, new))
     return [
         "ok migrate --format every row has a number of its own now",
+        *_repairs(old),
         *(f"{table}: before {before[table]}, after {after[table]}" for table in _ALL),
         f"the old files are in {backup}; to go back, put its dumps/ and kb.toml in their old place and use the version of AnchorWiki you had",
         "next: commit kb.toml and dumps/",
-        f"all {len(old)} rows moved",
+        _accounted(old),
     ]
 
 
@@ -156,29 +173,31 @@ def move_format(wiki: MovableWiki, ids: Maker, fs: WorkspaceFS, clock: Clock, *,
                 "Move it out of dumps/ (row_time.sql, note.sql and deleted_row.sql belong to sqldump-3: then take kb.toml from git)"
             )
         files = wiki.files()
-        old = wiki.lines(stored_as, files)
-        numbered = [line for line in old if line.table != _TIMES]
+        stand = wiki.lines(stored_as, files, repair=False)
+        numbered = [line for line in stand if line.table != _TIMES]
         if numbered and all(line.uid is not None and not line.problem for line in numbered):
             found = wiki.last_backup(stored_as)  # an earlier run was stopped after the exchange
             as_before = wiki.lines(stored_as, found[1]) if found else []
-            compared = bool(found) and not _differences(as_before, old) and not _misnumbered(old)
+            compared = bool(found) and not _differences(as_before, stand) and not _misnumbered(stand)
             switch()
             if compared:
                 assert found
-                return _moved(as_before, old, found[0])
+                return _moved(as_before, stand, found[0])
             return ["ok migrate --format kb.toml now names the format of the files, which were moved before",
                     "note: no backup holds the same rows, so they were not compared with the old files now"]
         backup = wiki.back_up(stored_as, clock.now())
+        old = wiki.lines(stored_as, files)
         if unread := _unread(old):
             raise ValueError("\n".join([
                 f"nothing was changed: {len(unread)} of {len(old)} lines cannot be moved.", *unread,
                 "Put these lines right in the files (the version of AnchorWiki you had reads them as before; git keeps what they were).",
             ]))
-        rows_before = Rows(wiki.rows(stored_as, files))
+        rows_before = Rows({table: [x.row for x in old if x.table == table and x.row is not None] for table in TABLE_ORDER})
         numbers = _numbers(old, ids)
         changed = {
-            f"{table}.sql": wiki.encode(table, [{**(x.row or {}), UID: numbers[_key(x)]} for x in old if x.table == table])
-            for table in dict.fromkeys(line.table for line in numbered)
+            f"{table}.sql": wiki.encode(table, [
+                x.row if table == _TIMES else {**x.row, UID: numbers[_key(x)]} for x in old if x.table == table and x.row is not None])
+            for table in dict.fromkeys(line.table for line in old if line.table != _TIMES or line.repair)
         }
         new: list[DumpLine] = []
 
@@ -188,7 +207,7 @@ def move_format(wiki: MovableWiki, ids: Maker, fs: WorkspaceFS, clock: Clock, *,
             said += [f"dumps/ holds what is no file of this format: {name}" for name in wiki.strangers(stored_as)]
             if now != files:
                 said.append("the files in dumps/ changed while they were moved")
-            new[:] = wiki.lines(stored_as, as_new)
+            new[:] = wiki.lines(stored_as, as_new, repair=False)
             said += _differences(old, new) or _misnumbered(new)
             if not said:
                 try:
