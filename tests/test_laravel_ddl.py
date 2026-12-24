@@ -103,6 +103,16 @@ class TestMigrations(unittest.TestCase):
         tables, found = self.read("if (!Schema::hasTable('a')) { Schema::create('a', function ($t) { $t->id(); }); }")
         self.assertEqual((set(tables), found.gaps), ({"a"}, []))
 
+    def test_only_code_makes_a_table(self) -> None:
+        from kagkit.adapters.ddl.laravel_migrations import LaravelMigrationReader
+
+        source = "<?php\nreturn new class extends Migration { public function up() {\n" \
+                 "// Schema::create('old', function () {});\n$help = 'Schema::create(';\n" \
+                 "Schema::create('a', function ($t) { $t->id(); });\n" \
+                 "$schema->create('b', function ($t) { $t->id(); });\n} };"
+        read = LaravelMigrationReader().read("app", "database/migrations/a.php", source)
+        self.assertEqual((read.create_tables_in_text, [s.table.name for s in read.statements]), (2, ["a"]))
+
 
 if __name__ == "__main__":
     unittest.main()

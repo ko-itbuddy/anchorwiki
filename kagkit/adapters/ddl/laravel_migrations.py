@@ -3,7 +3,6 @@ on a condition, a loop or a variable is a gap."""
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
@@ -50,8 +49,7 @@ _NO_EFFECT = frozenset("after first comment charset collation nullable default u
                        "cascadeOnUpdate nullOnDelete restrictOnDelete restrictOnUpdate noActionOnDelete noActionOnUpdate from".split())
 _CONTROL = {"if_statement": "if", "foreach_statement": "loop", "for_statement": "loop", "while_statement": "loop",
             "switch_statement": "switch", "try_statement": "", "match_expression": "match", "conditional_expression": "?:"}
-_CREATE = re.compile(r"\bSchema::create\s*\(|->create\s*\(\s*['\"]\w+['\"]\s*,\s*(?:static\s+)?function")
-_COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+_SCHEMA_WORDS = frozenset({"create", "alter", "drop", "rename"})
 Chain = list[tuple[str, list[Node]]]
 
 
@@ -84,6 +82,44 @@ def _given(call: Node) -> list[Node]:
     return [named(a)[-1] for a in named(child(call, "arguments")) if a.type == "argument" and named(a)]
 
 
+def _words(value: str) -> list[str]:
+    return "".join(c if c.isalnum() or c == "_" else " " for c in value).split()
+
+
+def _facade(node: Node) -> str:
+    """The class a `Name::method()` call is made on, without its namespace."""
+    scope = child(node, "scope") if node.type == "scoped_call_expression" else None
+    return text(scope).rpartition("\\")[2] if scope is not None else ""
+
+
+def _table_makers(body: Node) -> int:
+    """`Schema::create(...)`, and `->create('name', function ...)` of a schema held in a variable."""
+    count = 0
+    for node in walk(body):
+        if node.type == "scoped_call_expression":
+            count += _facade(node) == "Schema" and text(child(node, "name")) == "create"
+        elif node.type == "member_call_expression" and text(child(node, "name")) == "create":
+            given = _given(node)
+            name = _literal(given[0]) if len(given) > 1 else None
+            count += bool(name) and _words(name) == [name] and given[1].type == "anonymous_function"
+    return count
+
+
+def _guarded_table(condition: Node) -> str:
+    """`x` of `(!Schema::hasTable('x'))`; "" for any other condition."""
+    inside = named(condition)
+    if condition.type != "parenthesized_expression" or len(inside) != 1 or inside[0].type != "unary_op_expression":
+        return ""
+    negation, call = inside[0], named(inside[0])[-1]
+    if not text(negation).startswith("!") or call.type != "scoped_call_expression":
+        return ""
+    if text(child(call, "scope")) not in ("Schema", "\\Schema") or text(child(call, "name")) != "hasTable":
+        return ""
+    given = _given(call)
+    name = _literal(given[0]) if len(given) == 1 else None
+    return name if name and _words(name) == [name] else ""
+
+
 def _chain(node: Node) -> tuple[Node, Chain]:
     """(what the first call is made on, the calls in order)."""
     links: Chain = []
@@ -97,7 +133,7 @@ def _chain(node: Node) -> tuple[Node, Chain]:
 
 
 class LaravelMigrationReader:
-    name = f"laravel-migrations/1 tree-sitter-php/{grammar_version('tree-sitter-php')}"
+    name = f"laravel-migrations/2 tree-sitter-php/{grammar_version('tree-sitter-php')}"
 
     def read(self, source: str, file: str, text_: str) -> FileDdl:
         whole = Place(file, 1, 1, source)
@@ -111,7 +147,7 @@ class LaravelMigrationReader:
             return FileDdl((Statement("unread", whole, "MIGRATION", gaps=(gap,)),), 0)
         reader = _Reader(source, file)
         reader.block(child(up[0], "body"), "")
-        return FileDdl(tuple(reader.statements), len(_CREATE.findall(_COMMENTS.sub("", text(up[0])))))
+        return FileDdl(tuple(reader.statements), _table_makers(up[0]))
 
 
 class _Reader:
@@ -124,7 +160,7 @@ class _Reader:
 
     def _unread(self, node: Node, kind: str, why: str, table: TableName | None = None, reason: str = "dynamic-ddl") -> None:
         place = self._place(node)
-        words = frozenset(re.findall(r"\w+", text(node))) if table is None else frozenset()
+        words = frozenset(_words(text(node))) if table is None else frozenset()
         detail = ": ".join(p for p in (table.name if table else "", why) if p)
         self.statements.append(Statement("unread", place, kind, table, gaps=(Gap(reason, place, kind, detail),), mentions=words))
 
@@ -134,8 +170,8 @@ class _Reader:
             if part.type in _CONTROL:
                 guard = child(part, "condition") if part.type == "if_statement" else None
                 # `if (!Schema::hasTable('x')) { Schema::create('x', ...) }` is CREATE ... IF NOT EXISTS.
-                exists = re.fullmatch(r"\(\s*!\s*\\?Schema::hasTable\(\s*['\"](\w+)['\"]\s*\)\s*\)", text(guard)) if guard is not None else None
-                only = exists.group(1) if exists and child(part, "alternative") is None and not under else ""
+                exists = _guarded_table(guard) if guard is not None else ""
+                only = exists if child(part, "alternative") is None and not under else ""
                 self.block(part, under if _CONTROL[part.type] == "" else f"unless:{only}" if only else _CONTROL[part.type])
             elif part.type in ("member_call_expression", "scoped_call_expression"):
                 self._call(part, under)
@@ -146,13 +182,13 @@ class _Reader:
         root, links = _chain(node)
         scope = text(root).rpartition("\\")[2]
         if scope == "DB" and links[0][0] in ("statement", "unprepared", "insert", "update", "delete", "table", "transaction"):
-            if links[0][0] in ("statement", "unprepared") and re.search(r"\b(create|alter|drop|rename)\b", text(node), re.IGNORECASE):
+            if links[0][0] in ("statement", "unprepared") and not _SCHEMA_WORDS.isdisjoint(_words(text(node).lower())):
                 self._unread(node, "DB::statement", "SQL text in a migration", reason="unsupported-statement")
             elif links[0][0] == "transaction":
                 self._unread(node, "DB::transaction", "statements inside a closure")
             return
         if scope != "Schema":
-            if re.search(r"\bSchema::", text(node)):
+            if any(_facade(n) == "Schema" for n in walk(node)):
                 self._unread(node, "MIGRATION", "statements inside a closure")
             return
         if links[0][0] == "connection":
@@ -161,7 +197,7 @@ class _Reader:
         method, given = links[0]
         kind = {"create": "CREATE TABLE", "table": "ALTER TABLE", "rename": "RENAME TABLE", "drop": "DROP TABLE", "dropIfExists": "DROP TABLE"}.get(method)
         if kind is None:
-            if re.match(r"drop|create|disable|enable", method) and "ForeignKey" not in method:
+            if method.startswith(("drop", "create", "disable", "enable")) and "ForeignKey" not in method:
                 self._unread(node, f"Schema::{method}", "not read", reason="unsupported-statement")
             return
         name = _literal(given[0]) if given else None
@@ -213,7 +249,7 @@ class _Blueprint:
     def _block(self, node: Node, under: str) -> None:
         parts: Iterator[Node] = iter([node] if node.type == "member_call_expression" else named(node))
         for part in parts:
-            uses = re.search(re.escape(self.variable) + r"\b", text(part))
+            uses = any(n.type == "variable_name" and text(n) == self.variable for n in walk(part))
             if part.type in _CONTROL and _CONTROL[part.type] and uses:
                 self._gap(part, f"columns under a condition ({_CONTROL[part.type]})")
             elif part.type == "member_call_expression":
@@ -238,7 +274,7 @@ class _Blueprint:
         return Column(name, kind, place, **{"nullable": False, **more})  # type: ignore[arg-type]
 
     def _key_name(self, columns: tuple[str, ...], kind: str) -> str:
-        return re.sub(r"[-.]", "_", f"{self.table}_{'_'.join(columns)}_{kind}".lower())
+        return f"{self.table}_{'_'.join(columns)}_{kind}".lower().replace("-", "_").replace(".", "_")
 
     def _key(self, kind: str, columns: tuple[str, ...], given: Node | None, place: Place) -> None:
         name = _literal(given) if given is not None else None

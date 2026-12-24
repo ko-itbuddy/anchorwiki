@@ -17,7 +17,6 @@
  "kagkit/adapters/connectors/atlassian_mcp.py": 1,
  "kagkit/adapters/connectors/confluence.py": 1,
  "kagkit/adapters/ddl/files.py": 1,
- "kagkit/adapters/ddl/laravel_migrations.py": 9,
  "kagkit/adapters/ddl/mysql_lexer.py": 5,
  "kagkit/adapters/ddl/mysql_sqlglot.py": 5,
  "kagkit/adapters/ddl/postgres.py": 4,
