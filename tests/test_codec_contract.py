@@ -29,6 +29,15 @@ def _make_codecs() -> list[object]:
     return [make_codec(name, clock=FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc))) for name in DUMP_FORMATS]
 
 
+def fingerprint_of(files: dict[str, bytes]) -> str:
+    """Name and git's number of each file that holds something, by their names."""
+    def number(data: bytes) -> str:
+        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+    lines = sorted((name.removesuffix(".sql"), number(data.replace(b"\r\n", b"\n"))) for name, data in files.items() if data)
+    return hashlib.sha256("".join(f"{name}\0{blob}\0" for name, blob in lines).encode()).hexdigest()
+
+
 class TestCodecContract(unittest.TestCase):
     def test_roundtrip_byte_identical_with_special_chars(self) -> None:
         rows = Rows.empty()
@@ -132,7 +141,7 @@ class TestTablesOfAFormat(unittest.TestCase):
     def test_a_kb_keeps_its_files_and_its_fingerprint(self) -> None:
         before = self.content()
         self.assertEqual(set(before), {f"{table}.sql" for table in (*SQLDUMP_2, "row_time")})
-        said = hashlib.sha256(b"sqldump\n" + b"".join(t.encode() + b"\0" + before.get(f"{t}.sql", b"") + b"\0" for t in TABLES)).hexdigest()
+        said = fingerprint_of(before)
         self.with_a_newer_format()
         codec = make_codec("sqldump-4")
         self.assertEqual(codec.fingerprint(str(self.dumps)), said)
@@ -192,11 +201,7 @@ class ExampleKBsStayAsTheyAre(unittest.TestCase):
                 codec.write(str(dumps), Rows({**rows.to_dict(), "node": [changed, *rows.table("node")[1:]]}))
                 codec.write(str(dumps), rows)
                 self.assertEqual(content(), before)
-                told = hashlib.sha256(b"sqldump\n")
-                for table in TABLES:
-                    path = dumps / f"{table}.sql"
-                    told.update(table.encode() + b"\0" + (path.read_bytes().replace(b"\r\n", b"\n") if path.exists() else b"") + b"\0")
-                self.assertEqual(codec.fingerprint(str(dumps)), told.hexdigest())
+                self.assertEqual(codec.fingerprint(str(dumps)), fingerprint_of({p.name: p.read_bytes() for p in dumps.glob('*.sql')}))
 
 if __name__ == "__main__":
     unittest.main()

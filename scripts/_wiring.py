@@ -23,7 +23,6 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.cache.reading_cache import FolderReadings
 from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
 from kagkit.adapters.clock import SystemClock
@@ -36,9 +35,9 @@ from kagkit.adapters.program import kind_of, starter
 from kagkit.adapters.store.findings_store import FindingsStore
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.following import FollowingStore, seeded_view
+from kagkit.adapters.store.living_codec import LivingCodec
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
 from kagkit.adapters.vcs.git_facts import command_scope, forget
-from kagkit.adapters.vcs.dump_history import GitDumpHistory
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.last_fetched import last_fetched
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
@@ -70,6 +69,8 @@ from scripts._output import plain_output
 from kagkit.ports.protocols import Clock, RowChecker
 
 if TYPE_CHECKING:  # a command loads the readers only when it builds them: most commands read no source
+    from kagkit.adapters.cache.reading_cache import FolderReadings
+    from kagkit.adapters.vcs.dump_history import GitDumpHistory
     from kagkit.application.links_uc import Originals
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -221,6 +222,8 @@ def make_history() -> GitVersionControl:
 
 def make_records(dump_dir: Path) -> GitDumpHistory:
     """The git history of the KB itself."""
+    from kagkit.adapters.vcs.dump_history import GitDumpHistory
+
     return GitDumpHistory(dump_dir)
 
 
@@ -427,8 +430,10 @@ def add_kb_option(
 
 
 def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None) -> Any:
+    """With `first` the rows are found and changed in the living database, else in the files."""
     if name in DUMP_FORMATS:
-        return SqlDumpCodec(name, guard, clock, first)
+        files = SqlDumpCodec(name, guard, clock, first)
+        return files if first is None else LivingCodec(files, first, clock or SystemClock())
     if name in OLD_FORMATS:
         raise ValueError(older_format(name))
     raise ValueError(f"unknown codec adapter: {name!r} (supported: {', '.join(map(repr, DUMP_FORMATS))})")
@@ -483,6 +488,8 @@ def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], 
 
 def make_readings(cfg: KBConfig, kb_dir: Path) -> FolderReadings | None:
     """What the readers of the map found last time; a KB with `cache = "null"` keeps nothing."""
+    from kagkit.adapters.cache.reading_cache import FolderReadings
+
     return None if cfg.cache == "null" else FolderReadings(default_cache_dir() / "readings", Path(kb_dir))
 
 
@@ -740,21 +747,26 @@ def _old_sources(kb_dir: Path) -> list[dict[str, Any]]:
     return found
 
 
-def _local_sources(kb_dir: Path, name: str, old_too: bool) -> list[Path]:
+def _local_sources(kb_dir: Path, rows: Sequence[dict[str, Any]]) -> list[Path]:
     """As the KB writes them; links are followed where they are judged."""
-    old = old_too and name in OLD_FORMATS
-    if old:
-        rows = _old_sources(kb_dir)
-    else:
-        with make_codec(name).look(str(kb_dir / "dumps"), "source") as unit:
-            rows = unit.find("source")
     places = [str(row["location"]) for row in own_sources(rows) if "location" in row]
     return [kb_dir / place for place in places if not place.startswith(("http://", "https://"))]
 
 
+def _places_in(kb_dir: Path, codec: Any) -> list[Path]:
+    with codec.look(str(kb_dir / "dumps"), "source") as unit:
+        return _local_sources(kb_dir, unit.find("source"))
+
+
+def _packs_outside(kb_dir: Path, cfg: KBConfig) -> list[Path]:
+    return [pack for pack in resolve_packs(cfg, kb_dir) if not pack.is_relative_to(REPO_ROOT)]
+
+
 def _open(kb_dir: Path, cfg: KBConfig, sources: bool, old_too: bool = False) -> list[Question]:
-    packs = [pack for pack in resolve_packs(cfg, kb_dir) if not pack.is_relative_to(REPO_ROOT)]
-    return open_questions(kb_dir, _local_sources(kb_dir, cfg.codec, old_too) if sources else [], packs, git=sources)
+    """From the files: a database is made with the pack, and that is among what is asked about."""
+    old = old_too and cfg.codec in OLD_FORMATS
+    places = [] if not sources else _local_sources(kb_dir, _old_sources(kb_dir)) if old else _places_in(kb_dir, make_codec(cfg.codec))
+    return open_questions(kb_dir, places, _packs_outside(kb_dir, cfg), git=sources)
 
 
 def _beside_dumps(kb_dir: Path) -> Path:
@@ -806,8 +818,8 @@ def load_kb_context(
     pack_paths = resolve_packs(cfg, kb_dir)
     if waits(_beside_dumps(kb_dir)) and (questions := _about_state(kb_dir)):  # before the sources are read from the dumps
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
-    if questions := _open(kb_dir, cfg, sources != "skip"):  # all at once, before any remote is asked
-        raise UntrustedRepositoryError(refusal(kb_dir, questions))
+    if open_questions(kb_dir, [], _packs_outside(kb_dir, cfg), git=sources != "skip"):  # all at once, before any remote is asked
+        raise UntrustedRepositoryError(refusal(kb_dir, _open(kb_dir, cfg, sources != "skip")))
     if questions := _about_state(kb_dir):
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
     pack = open_packs(loader, pack_paths)
@@ -816,6 +828,8 @@ def load_kb_context(
     moves = moving and cfg.codec in OLD_FORMATS and cfg.codec != "sqldump"  # that one is moved with an older program first
     codec = make_codec("sqldump-4" if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack))
     codec.refuse_newer(str(kb_dir / "dumps"))
+    if sources != "skip" and (questions := open_questions(kb_dir, _places_in(kb_dir, codec))):
+        raise UntrustedRepositoryError(refusal(kb_dir, questions))
     store = make_kept_store(cfg, kb_dir)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()

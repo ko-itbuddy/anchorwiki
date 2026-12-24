@@ -156,7 +156,7 @@ class TestTheLock(Case):
         self.assertEqual(len(marks), 1)
 
     def test_a_write_waits_for_a_reader_and_a_reader_for_a_write(self) -> None:
-        for first, then in ((self.codec._reading, self.codec.locked), (self.codec.locked, self.codec._reading)):
+        for first, then in ((self.codec.reading, self.codec.locked), (self.codec.locked, self.codec.reading)):
             order: list[str] = []
 
             def second() -> None:
@@ -172,7 +172,7 @@ class TestTheLock(Case):
             self.assertEqual(order, ["first", "second"])
 
     def test_a_reader_does_not_become_a_writer(self) -> None:
-        with self.codec._reading(str(self.dumps)), self.assertRaises(RuntimeError), self.codec.locked(str(self.dumps)):
+        with self.codec.reading(str(self.dumps)), self.assertRaises(RuntimeError), self.codec.locked(str(self.dumps)):
             pass
 
     def test_a_reader_finishes_what_a_cut_off_command_left(self) -> None:

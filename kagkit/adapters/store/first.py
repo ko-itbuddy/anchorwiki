@@ -54,12 +54,16 @@ class RowsFirst:
             if faults := checks.look(changed)[1]:
                 raise RowsRefused([fault.reason for fault in faults])
 
+    def database(self) -> LivingDatabase | None:
+        folder = self._folder()
+        return None if folder is None else LivingDatabase(folder, self._pack)
+
     def _take(self, stored: Rows, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None, fingerprint: str) -> AbstractContextManager[Any]:
         """The open transaction, or nothing to end: then the files are written without the database, which takes the rows in later."""
-        folder = self._folder()
-        if folder is not None:
+        database = self.database()
+        if database is not None:
             try:
-                return LivingDatabase(folder, self._pack).take(rows, fingerprint, uids, dates)[0]
+                return database.take(rows, fingerprint, uids, dates)[0]
             except (RowsRefused, NotLiving, sqlite3.OperationalError):
                 pass  # whether the fault is new is seen below
         if faults := faults_of(rows, self._pack):
