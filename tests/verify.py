@@ -380,6 +380,22 @@ def written_astray(places: list[Path]) -> list[Path]:
     return sorted(file for place in places for file in place.rglob("*") if file.is_file())
 
 
+def git_itself(folder: Path, env: dict[str, str]) -> dict[str, str]:
+    """PATH with the git that /usr/bin/git of macOS starts, ahead of that wrapper, which takes as long as git again.
+
+    It is the same program. Empty where git is no such wrapper, or where the wrapper does not say what it starts.
+    """
+    if platform.system() != "Darwin" or shutil.which("git", path=env.get("PATH")) != "/usr/bin/git":
+        return {}
+    said = subprocess.run(["/usr/bin/xcrun", "--find", "git"], capture_output=True, text=True, env=env)
+    found = Path(said.stdout.strip())
+    if said.returncode or not found.is_absolute() or not found.is_file():
+        return {}
+    folder.mkdir()
+    (folder / "git").symlink_to(found)
+    return {"PATH": f"{folder}{os.pathsep}{env['PATH']}"}
+
+
 def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True, chosen: list[str] | None = None,
            record: Path | None = None) -> int:
     """An empty `commit` is the work folder as it is, for `chosen` files only."""
@@ -391,6 +407,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "VIRTUAL_ENV")}
     env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(settings), "PYTHONUTF8": "1", "UV_PYTHON": "3.11"}
     env |= dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temporary))
+    env |= git_itself(work / "git-itself", env)
     # Each test process makes settings and a cache of its own (tests/__init__.py). What stands in these two
     # at the end was written by a test that did not, and without them it would be the user's.
     nobodys = {"KAG_CACHE_DIR": str(work / "nobodys-cache"), "KAG_CONFIG_DIR": str(work / "nobodys-settings")}
