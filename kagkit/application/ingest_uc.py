@@ -25,6 +25,7 @@ from kagkit.domain.chunking import (
 )
 from kagkit.domain.model import Rows, Anchor, Locator, canonical_json
 from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, in_the_cloud, is_lfs_pointer
@@ -232,7 +233,7 @@ def chunk_rows(
         chunked = [(rel, rule) for rel in rel_files if (rule := rule_for(rel))]
         not_here = {real: IN_THE_CLOUD for rel in rel_files if (real := in_the_cloud(rel)) and real not in rel_files and rule_for(real)}
         vcs.prefetch(src, sha, [rel for rel, _ in chunked])
-        for rel, matched_rule in chunked:
+        for rel, matched_rule in one_by_one(chunked, src.name):
             try:
                 text = vcs.show(src, sha, rel)
             except (RuntimeError, OSError, ValueError) as exc:

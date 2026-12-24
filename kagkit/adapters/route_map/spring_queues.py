@@ -23,6 +23,7 @@ from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import Value
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.redaction import find_values
 
 _CONFIG = re.compile(r"(^|/)src/main/resources/(?:config/)?(application|bootstrap)(-[\w-]+)?\.(properties|ya?ml)$")
@@ -113,7 +114,7 @@ class SpringQueues:
     def __init__(self, repo: str, java: JavaCode, files: dict[str, str]) -> None:
         self.repo, self.java, self.result = repo, java, MessageRead()
         self.settings: dict[str, _Settings] = {}
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             if is_settings(name):
                 _read_settings(self.settings.setdefault(_module(name), _Settings()), name, source)
         for name, root in self.java.roots.items():

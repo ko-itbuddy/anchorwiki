@@ -26,6 +26,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
 from kagkit.application.map_kb_uc import MapPlan, translate  # noqa: E402
+from kagkit.application.map_write_uc import CODE_GONE, READ_ANEW  # noqa: E402
 from kagkit.application.map_uc import Health, RouteMap, build_route_map  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
@@ -105,6 +106,9 @@ class StandIn:
 
     def done(self, server: object) -> None: ...
 
+    def left_out(self, source: str) -> dict[str, str]:
+        return {}
+
     def uses(self) -> list[ServerUse]:
         return list(self.account)
 
@@ -156,7 +160,7 @@ class KbCase(unittest.TestCase):
         for module in (map_cli, check):
             self.enterContext(mock.patch.object(module, "pinned_versions", lambda: PINNED))
 
-    def stand_in(self) -> StandIn:
+    def stand_in(self, **_: object) -> StandIn:
         self.started.append(StandIn(self.states, self.versions))
         return self.started[-1]
 
@@ -248,7 +252,7 @@ class TestCallsInsideASource(KbCase):
         super().setUp()
         commit(self.root / "api", {"src/Store.java": STORE})
 
-    def stand_in(self) -> StandIn:
+    def stand_in(self, **_: object) -> StandIn:
         self.started.append(Knowing(self.states, self.versions))
         return self.started[-1]
 
@@ -318,6 +322,68 @@ class TestCallsInsideASource(KbCase):
         self.assertNotIn((self.RUN, self.DONE), self.edges("calls"))
         self.assertIsNone(self.rows().get("node", (self.DONE,)))
         self.assertIn((self.RUN, self.SAVE), self.edges("calls"))
+
+    def preview(self, code: int = 0) -> dict:
+        before = self.bytes()
+        told = json.loads(self.map("--dry-run", "--json", code=code)[0])
+        self.assertEqual(self.bytes(), before)
+        return told
+
+    def test_a_dry_run_says_what_would_vanish_and_why(self) -> None:
+        self.map()
+        self.assertEqual(self.preview(), {"vanishing": [], "not_read": []})
+        lines = STORE.splitlines(keepends=True)
+        commit(self.root / "api", {"src/Store.java": "".join(x for x in lines if "void done" not in x and "void check" not in x)})
+        out, _ = self.map("--dry-run")
+        for name in ("Service.done", "SqlStore.check"):
+            self.assertRegex(out, rf"  function \S*{name} \(src/Store.java\): its code was deleted or changed")
+        found = {v["row_key"]: v for v in self.preview()["vanishing"]}
+        call = found[f"edge:{self.RUN}|calls|{self.DONE}"]
+        self.assertIn(f"node:{call['goes_with']}", found)
+        self.map()
+        self.assertEqual({k for k in found if self.rows().get("node", (k[5:],))}, set())
+
+    def test_a_dry_run_tells_another_way_of_reading_from_other_code(self) -> None:
+        self.map()
+        self.versions["java"] = "other"
+        with mock.patch.object(map_cli, "pinned_versions", lambda: {**PINNED, "java": "other"}), \
+                mock.patch.object(Knowing, "implementations", lambda *_: []):
+            found = {v["row_key"]: v["reason"] for v in self.preview()["vanishing"]}
+        self.assertEqual(found[f"edge:{self.SQL}|overrides|{self.SAVE}"], READ_ANEW)
+        self.versions.clear()
+        commit(self.root / "api", {"src/Store.java": STORE.replace("this.done(); ", "").replace("{ done(); }", "{ }")})
+        self.assertEqual({v["reason"] for v in self.preview()["vanishing"] if v["row_key"] == f"node:{self.DONE}"}, {CODE_GONE})
+
+    def test_a_dry_run_names_files_it_could_not_read(self) -> None:
+        self.map()
+        commit(self.root / "api", {"src/Store.java": STORE + "class {{{\n"})
+        told = self.preview()
+        self.assertEqual([u["file"] for u in told["not_read"]], ["src/Store.java"])
+        self.assertEqual([v for v in told["vanishing"] if v["file"] == "src/Store.java"], [])
+        self.assertIn("could not be read, their items stay: 1\n  api:src/Store.java: parse_error", self.map("--dry-run")[0])
+
+    def test_a_dry_run_puts_reviewed_items_first(self) -> None:
+        self.map()
+        key = f"node:{self.DONE}"
+        done = run(review.main, "add", "--kb", str(self.kb), "--row-key", key, "--verdict", "pass", "--reason", "read it")
+        self.assertEqual(done[0], 0, done)
+        lines = STORE.splitlines(keepends=True)
+        commit(self.root / "api", {"src/Store.java": "".join(x for x in lines if "void done" not in x and "void check" not in x)})
+        first = self.preview()["vanishing"][0]
+        self.assertEqual((first["row_key"], first["reviewed"], first["stays"]), (key, True, True))
+        self.assertRegex(self.map("--dry-run")[0], r"would vanish: \d+\n  reviewed, would stay as heuristic: function \S*done ")
+
+    def test_a_dry_run_shows_twenty_and_counts_the_rest(self) -> None:
+        names = [f"part{n}" for n in range(21)]
+        many = "package p;\nclass Many {\n  void all() { " + " ".join(f"this.{n}();" for n in names) + " }\n"
+        commit(self.root / "api", {"src/Many.java": many + "".join(f"  void {n}() {{}}\n" for n in names) + "}\n"})
+        self.map()
+        commit(self.root / "api", {"src/Many.java": "package p;\nclass Many {\n  void all() { this.kept(); }\n  void kept() {}\n}\n"})
+        out, _ = self.map("--dry-run")
+        self.assertEqual(out.count("  function "), 20, out)
+        self.assertIn("would vanish: 21\n", out)
+        self.assertIn("  and 1 more (--json lists all)\n  relations that go with them: 21\n", out)
+        self.assertEqual({v["name"].rsplit(".", 1)[-1] for v in self.preview()["vanishing"] if v["kind"] == "function"}, set(names))
 
     def test_a_missing_server_stores_no_calls(self) -> None:
         self.states["java"] = "missing"
@@ -407,7 +473,7 @@ class TestFillingUncertainCalls(KbCase):
         commit(self.root / "api", {"src/Jobs.java": GAPS})
         self.map()
 
-    def stand_in(self) -> StandIn:
+    def stand_in(self, **_: object) -> StandIn:
         self.started.append(Unsure(self.states, self.versions))
         self.started[-1].sure = self.sure
         return self.started[-1]

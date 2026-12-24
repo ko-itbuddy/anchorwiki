@@ -148,7 +148,7 @@ flowchart TB
 | 역할 / 에이전트 | Claude Code | Codex CLI | Antigravity (`agy`) |
 |---|---|---|---|
 | **기본(리드)** | `sonnet` (`.claude/settings.json`) | `gpt-5.4` / `medium` (`.codex/config.toml`) | `Orchestrator (Neon)` / `flash` (`.agents/models.json`) |
-| **읽기 (`kb-reader`)** | **`haiku`** (`omitClaudeMd: true`) | `gpt-5.1-codex-mini` / `low` (`include_instructions = false`) | `flash_lite` |
+| **읽기 (`kb-reader`, `kb-part-reader`, `kb-finder`)** | **`haiku`** (`omitClaudeMd: true`) | `gpt-5.1-codex-mini` / `low` (`include_instructions = false`) | `flash_lite` |
 | **쓰기 (`kb-writer`)** | `haiku` | `gpt-5.1-codex-mini` / `medium` | `flash` |
 | **독립 검토 (`kb-reviewer`)** | `sonnet` (`omitClaudeMd: true`) | `gpt-5.4` / `high` | `pro` |
 
@@ -189,7 +189,7 @@ uv run scripts/collab.py send <target> "상태 요약 보고해줘" --wait
 ## 7. `skillshare`로 최소 초기 컨텍스트 유지
 
 - `agent-src/instructions.md`를 핵심 7규칙으로 압축하고, 모든 스킬 `description`을 80자 이내 한 줄로 유지합니다.
-- `kb-reader` / `kb-reviewer`는 `omitClaudeMd: true`(Claude), `[skills] include_instructions = false`(Codex)로 시작 비용을 줄입니다.
+- `kb-reader` / `kb-part-reader` / `kb-finder` / `kb-reviewer`는 `omitClaudeMd: true`(Claude), `[skills] include_instructions = false`(Codex)로 시작 비용을 줄입니다.
 - `.skillshare/config.yaml` + `.skillignore` 프로파일로 작업 단계별 스킬만 활성화할 수 있습니다.
 
 ```bash

@@ -31,6 +31,7 @@ from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
 from kagkit.adapters.vcs.server_turns import ask_server
 from kagkit.adapters.vcs.trust import Question, add_to_own, how_to_trust, is_trusted, settings_dir, shown, spelled
 from kagkit.domain.model import UntrustedRepositoryError
+from kagkit.domain.steps import in_step, step
 
 _REDIRECT_VARS = (
     "GIT_DIR",
@@ -256,9 +257,10 @@ def run_git(cwd: Path | str, args: list[str], env: dict[str, str] | None = None,
     command, given = _prepared(cwd, args)
 
     def start(more: dict[str, str]) -> subprocess.CompletedProcess[Any]:
-        return subprocess.run(
-            command, cwd=str(cwd), env={**given, **(env or {}), **more}, capture_output=True, check=False, **how
-        )
+        with step("git"):
+            return subprocess.run(
+                command, cwd=str(cwd), env={**given, **(env or {}), **more}, capture_output=True, check=False, **how
+            )
 
     if args[0] not in ("fetch", "ls-remote"):
         return start({})
@@ -295,7 +297,7 @@ def stream_git(cwd: Path | str, args: list[str], given: IO[bytes] | None = None)
     `given` is an open file for its standard input, written by the caller itself.
     """
     command, env = _prepared(cwd, args)
-    with subprocess.Popen(
+    with step("git"), subprocess.Popen(
         command, cwd=str(cwd), env=env, stdin=given or subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ) as process:
         assert process.stdout is not None
@@ -587,6 +589,7 @@ def _links_out(git_dir: Path) -> list[tuple[Path, Path]]:
     return sorted(found)
 
 
+@in_step("git")
 def _ask(cwd: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """Only for questions that start nothing, whatever the settings say."""
     return subprocess.run(
