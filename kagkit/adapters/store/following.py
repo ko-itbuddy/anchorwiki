@@ -114,7 +114,7 @@ def seeded_view(folder: Callable[[], Path | None], work: Path) -> Callable[[str]
 
     def from_living(place: Path, pack: Pack) -> bool:
         kept = folder()
-        return kept is not None and LivingDatabase(kept, pack, wait=1.0).copy_to(place)
+        return kept is not None and LivingDatabase(kept, pack, wait=1.0).copy_to(place) and sound(place)
 
     def from_full(place: Path, pack: Pack) -> bool:
         full = work / "full" / place.name

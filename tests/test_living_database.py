@@ -58,6 +58,30 @@ def loaded(files: Path):
     return state.rows, state.fingerprint, state.uids, all_times(state.rows, state.times)
 
 
+def one_file(path: Path) -> bytes:
+    """The database with nothing left in its side file."""
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    conn.close()
+    return path.read_bytes()
+
+
+def with_a_changed_letter(whole: bytes, name: str) -> bytes:
+    """The database as a disk gives it that changed one letter in a page of this table or index."""
+    with tempfile.TemporaryDirectory() as home:
+        place = Path(home) / "x.db"
+        place.write_bytes(whole)
+        conn = sqlite3.connect(place)
+        size = conn.execute("PRAGMA page_size").fetchone()[0]
+        pages = [no for (no,) in conn.execute("SELECT pageno FROM dbstat WHERE name = ? AND pagetype = 'leaf'", (name,))]
+        conn.close()
+    for no in pages:
+        if found := re.search(rb"[a-z]{4}", whole[(no - 1) * size:no * size]):
+            at = (no - 1) * size + found.start()
+            return whole[:at] + bytes([whole[at] ^ 1]) + whole[at + 1:]
+    raise AssertionError(f"no letter in {name}")
+
+
 def node(name: str) -> dict:
     return {"id": name, "type": "function", "label": name, "summary": "", "attrs_json": json.dumps({"path": "a.py", "symbol": name}), "origin": "extract", "confidence": "heuristic"}
 
