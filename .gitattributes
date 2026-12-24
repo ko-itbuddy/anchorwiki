@@ -4,3 +4,5 @@
 *.jpeg binary
 *.webp binary
 *.ico binary
+# What a user installs has no tests; a clone has them.
+/tests export-ignore
