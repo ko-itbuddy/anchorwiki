@@ -29,6 +29,12 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 
 `install.py --verify`는 실행 환경과 예제를 검사만 합니다. uv가 이 폴더 안에 `.venv`를 만드는 것 말고는 아무것도 설치하지 않고, 에이전트 설정도 바꾸지 않습니다.
 
+Mac과 Linux에서는 예제 없이 프로그램만 한 줄로 설치할 수도 있습니다. 그러면 어느 폴더에서나 `anc`로 묻습니다. 무엇을 확인하고 어디에 쓰는지, 업데이트하고 지우는 법은 [한 줄로 설치하기](docs/guide/install.md)에 있습니다.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+```
+
 AI 에이전트도 이 `anchorwiki` 폴더에서 열면 바로 물어볼 수 있습니다. 다른 폴더에서도 쓰려면 [플러그인으로 설치](docs/reference.md#플러그인으로-설치하기)하세요.
 
 AI에게 설치를 맡기려면 아래 문장을 그대로 붙여 넣으세요.

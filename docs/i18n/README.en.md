@@ -31,6 +31,12 @@ The example knowledge base is in Korean; the question in the last command means 
 
 `install.py --verify` only checks the runtime environment and the examples. Apart from the `.venv` that uv makes in this folder, it installs nothing, and it does not change any agent settings.
 
+On macOS and Linux you can also install only the program, without the examples, with one line. You can then ask with `anc` in any folder. [Install with one line](../guide/en/install.md) says what it checks, where it writes, and how to update and uninstall.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+```
+
 Open your AI agent in this `anchorwiki` folder too and you can ask right away. To use it in other folders, [install the plugin](../reference.md#플러그인으로-설치하기) (Korean).
 
 To have an AI do the installation, paste the sentence below as it is.

@@ -31,11 +31,11 @@ _COMPARE = """
 
 `v{version}` = `{commit}`
 
-설치는 `git clone`으로 합니다. `git clone --branch v{version} {url}.git`으로 받은 폴더에서 `git rev-parse HEAD`를 실행하면 위 번호가 나와야 합니다.
+설치하는 방법은 [README]({url}/blob/v{version}/README.md)에 있습니다. `git clone --branch v{version} {url}.git`으로 받은 폴더에서 `git rev-parse HEAD`를 실행하면 위 번호가 나와야 합니다.
 
 첨부한 `anchorwiki-{version}.tar.gz`는 `SHA256SUMS`와 같은 폴더에 받아 비교합니다. Mac은 `shasum -a 256 -c SHA256SUMS`, Linux는 `sha256sum -c SHA256SUMS`입니다. Windows PowerShell에서는 `(Get-FileHash anchorwiki-{version}.tar.gz).Hash`가 `SHA256SUMS`에 적힌 값과 같은지 봅니다. 대문자와 소문자는 구분하지 않습니다. 이 파일에는 git 기록이 없어서, 여기서 푼 예제 지식 베이스는 답하지 못합니다.
 
-Install with `git clone`. In a folder from `git clone --branch v{version} {url}.git`, `git rev-parse HEAD` has to print the id above. To compare the attached archive, put it beside `SHA256SUMS` and use the command for your system above; on Windows, upper and lower case do not matter. The archive holds no git history, so the example knowledge bases in it do not answer.
+The [README]({url}/blob/v{version}/docs/i18n/README.en.md) says how to install. In a folder from `git clone --branch v{version} {url}.git`, `git rev-parse HEAD` has to print the id above. To compare the attached archive, put it beside `SHA256SUMS` and use the command for your system above; on Windows, upper and lower case do not matter. The archive holds no git history, so the example knowledge bases in it do not answer.
 """
 
 

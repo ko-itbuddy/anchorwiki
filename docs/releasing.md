@@ -173,7 +173,7 @@ gh release create vX.Y.Z --verify-tag --draft --title "AnchorWiki X.Y.Z" --notes
 gh release edit vX.Y.Z --draft=false --latest
 ```
 
-`gh release create`는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. 압축 파일은 비교하고 보관하는 용도이고, 설치 방법은 그대로 `git clone`입니다. 예제 지식 베이스는 git 기록이 있어야 답하는데 압축 파일에는 그 기록이 없습니다.
+`gh release create`는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. `install.sh`와 `anc self update`가 이 두 파일을 받아 설치합니다. 그래서 파일 이름과 압축 안의 폴더 이름(`anchorwiki-X.Y.Z/`)을 바꾸면 안 됩니다. 파일이 없거나 값이 다르면 설치가 멈춥니다. `--latest`로 공개하는 순간 자동 업데이트를 켠 사람에게도 나갑니다. 예제 지식 베이스는 git 기록이 있어야 답하는데 압축 파일에는 그 기록이 없습니다.
 
 ## 7. 다른 버전에 합치고 브랜치 지우기
 
