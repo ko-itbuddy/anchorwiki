@@ -16,6 +16,8 @@ from datetime import date
 
 EMAIL, KR_MOBILE, KR_RESIDENT = "email", "kr_mobile", "kr_resident_number"
 LONGEST_PATTERN = 200
+_LOOKS = {EMAIL: "an e-mail address", KR_MOBILE: "a mobile number", KR_RESIDENT: "a resident registration number"}
+
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _EXAMPLE_DOMAINS = ("example.com", "example.org", "example.net")
 _EXAMPLE_ENDS = ("test", "invalid", "example", "localhost")
@@ -154,3 +156,7 @@ def document_of(locator: Mapping[str, object]) -> str:
 def piece_texts(text: str, locator: Mapping[str, object]) -> list[str]:
     """What a stored piece holds of its document: its text, and the headings and fields of its locator."""
     return [text, *(value for key, value in locator.items() if key not in _NOT_CONTENT and isinstance(value, str))]
+
+
+def looks_like(kind: str) -> str:
+    return f"looks like {_LOOKS[kind]}" if kind in _LOOKS else f"matches the pattern {kind!r} of kb.toml"

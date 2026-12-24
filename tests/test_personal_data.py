@@ -134,6 +134,46 @@ class StoreTest(unittest.TestCase):
         self.run_script("build")
         return self.run_script("check")
 
+    def test_a_document_with_personal_data_is_not_stored_and_the_others_are(self) -> None:
+        self.write("contacts.md", f"# Contacts\n\nCall {MOBILE}\nor write to {MAIL}\n\n{RESIDENT}\n")
+        self.write("leave.md", "# Leave\n\nTwenty five days a year.\n")
+        self.register()
+        said = self.ingest(code=1)
+        for line, what in ((3, "a mobile number"), (4, "an e-mail address"), (6, "a resident registration number")):
+            self.assertIn(f"FAIL ingest source 'docs': contacts.md line {line}: looks like {what}. Not stored.", said)
+        self.assertIn('[[personal_data.allowed]]\nsource = "docs"\ndocument = "contacts.md"\nreason = "<why>"\n', said)
+        self.assertEqual(said.count("[[personal_data.allowed]]"), 1)
+        self.assertIn("FAIL ingest chunks=1", said)
+        self.assertEqual(self.pieces(), ["Twenty five days a year."])
+        said += self.run_script("build") + self.run_script("check")
+        self.assertNotIn("NOTE personal data", said)
+        self.assert_nowhere(said, MOBILE, MAIL, RESIDENT)
+
+    def test_nothing_is_said_when_nothing_is_found(self) -> None:
+        self.write("leave.md", "# Leave\n\nVersion 1.10.1234.5678, order 2024-0101-12345678. Write to a@example.com\n")
+        self.register()
+        said = self.ingest() + self.built_check()
+        self.assertNotIn("personal data", said)
+
+    def test_an_allowed_document_is_stored_and_no_command_speaks_of_it(self) -> None:
+        self.write("contacts.md", f"# Contacts\n\nCall {MOBILE}\n")
+        self.register()
+        self.settings(ALLOW)
+        said = self.ingest() + self.built_check()
+        self.assertNotIn("contacts.md", said)
+        self.assertNotIn("personal data", said)
+        self.assertEqual(self.pieces(), [f"Call {MOBILE}"])
+
+    def test_an_own_pattern_of_kb_toml_holds_a_document_back(self) -> None:
+        self.write("members.md", f"# Members\n\n{MEMBER} joined.\n")
+        self.register()
+        self.settings(PATTERN)
+        said = self.ingest(code=1)
+        self.assertIn("members.md line 3: matches the pattern 'member_no' of kb.toml. Not stored.", said)
+        self.assertEqual(self.pieces(), [])
+        self.assertNotIn("no text was found", said)
+        self.assert_nowhere(said, MEMBER)
+
     def test_a_setting_that_cannot_be_used_is_refused_before_anything_is_written(self) -> None:
         self.write("leave.md", "# Leave\n\nTwenty five days a year.\n")
         self.register()
@@ -154,6 +194,54 @@ class StoreTest(unittest.TestCase):
             self.assertIn("FAIL ingest", said, text)
             self.assertIn(said_of, said, text)
             self.assertEqual({f: f.read_bytes() for f in (self.kb / "dumps").rglob("*") if f.is_file()}, before, text)
+
+    def test_a_value_that_is_stored_already_goes_on_and_a_new_one_is_held_back(self) -> None:
+        self.write("contacts.md", f"# Desk {OTHER_MOBILE}\n\nCall {MOBILE}\n")
+        self.register()
+        self.settings(ALLOW)
+        self.ingest()
+        self.settings("")
+        self.write("contacts.md", f"# Desk {OTHER_MOBILE}\n\nCall {MOBILE}\n\nOpen on weekdays.\n")
+        said = self.ingest()
+        self.assertIn("ok ingest", said)
+        self.assertIn("Open on weekdays.", self.pieces())
+        kept = self.pieces()
+        self.write("contacts.md", f"# Desk {OTHER_MOBILE}\n\nCall {MOBILE}\n\nOpen on weekends.\n\nWrite to {MAIL}\n")
+        self.write("leave.md", "# Leave\n\nTwenty five days a year.\n")
+        said = self.ingest(code=1)
+        self.assertIn("contacts.md line 7: looks like an e-mail address. Not stored.", said)
+        self.assertEqual(self.pieces(), sorted([*kept, "Twenty five days a year."]))
+        self.assert_nowhere(said, MAIL)
+
+    def test_a_document_that_alone_is_held_back_keeps_its_pieces_and_empties_no_source(self) -> None:
+        self.write("contacts.md", "# Contacts\n\nAsk at the desk.\n")
+        self.register()
+        self.ingest()
+        self.write("contacts.md", f"# Contacts\n\nCall {MOBILE}\n")
+        said = self.ingest(code=1)
+        self.assertNotIn("gives none now", said)
+        self.assertEqual(self.pieces(), ["Ask at the desk."])
+        self.assert_nowhere(said, MOBILE)
+
+    def test_at_most_twenty_lines_are_printed(self) -> None:
+        self.write("contacts.md", "# Contacts\n\n" + "".join(f"010-0000-{n:04d}\n" for n in range(25)))
+        self.register()
+        said = self.ingest(code=1)
+        self.assertEqual(said.count("Not stored."), 20)
+        self.assertIn("5 more", said)
+
+    def test_a_file_that_is_code_is_stored_without_a_look(self) -> None:
+        self.kb = self.top / "code-wiki" / "kb"
+        self.run_script("init", "--pack", "packs/code-repo")
+        repo = self.top / "app"
+        repo.mkdir()
+        (repo / "owner.py").write_text(f'def owner():\n    return "{MAIL}"\n', encoding="utf-8", newline="\n")
+        for args in (("init", "-q"), ("add", "owner.py"), ("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x")):
+            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, timeout=30)
+        self.run_script("add_source", "app", str(repo), "--kind", "code")
+        said = self.ingest()
+        self.assertNotIn("personal data", said)
+        self.assertIn(MAIL, "".join(self.pieces()))
 
 if __name__ == "__main__":
     unittest.main()
