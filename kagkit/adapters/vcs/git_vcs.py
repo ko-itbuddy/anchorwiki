@@ -542,7 +542,8 @@ class GitVersionControl:
         """Read these files (commit -> paths) at once, so that `exists`, `show` and `blob_sha` need
         no process of their own in this command. What cannot be read here is left to them.
 
-        Two processes, however many commits there are: one names the contents, one reads them.
+        Two processes, however many commits there are: one names the contents, one reads them. Where several
+        files are missing at one commit, its list of files says so for all of them.
         """
         if not git_facts.active():
             return
@@ -558,11 +559,14 @@ class GitVersionControl:
                 return  # this command has read them all
             asked = "".join(f"{sha}:{full}\n" for sha, full in places).encode("utf-8", "surrogateescape")
             named = self._bytes(repo_root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], asked)
-            blobs = {}
-            for place, line in zip(places, named.split(b"\n"), strict=False):
+            blobs, missing = {}, {}
+            for (sha, full), line in zip(places, named.split(b"\n"), strict=False):
                 kind, _, blob = line.partition(b" ")
                 if kind == b"blob":
-                    blobs[place] = blob
+                    blobs[sha, full] = blob
+                elif line.endswith(b" missing"):  # also said of a submodule, and of every file of a commit that is not here
+                    missing.setdefault(sha, []).append(full)
+            self._know_missing(src, repo_root, missing)
             contents = self._contents(repo_root, sorted(set(blobs.values())))
         except (RuntimeError, ValueError, OSError):
             return
@@ -571,6 +575,24 @@ class GitVersionControl:
         for (sha, full), blob in blobs.items():
             for args, out in zip(_asked_of(sha, full), (texts[blob], f"{blob.decode('ascii')}\n", f"{full}\n"), strict=True):
                 git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
+
+    def _know_missing(self, src: Source, repo_root: Path, missing: dict[str, list[str]]) -> None:
+        """Answers `exists` for the files that a commit does not have. What its list names, a folder or a submodule, is left out,
+        and so is a name beyond ASCII, which git may read in another form."""
+        prefix = self._repo_and_prefix(src)[1]
+        for sha, paths in missing.items():
+            if len(paths) < 2 or not _COMMIT.fullmatch(sha):
+                continue
+            try:
+                listed = [e.partition(b"\t")[2] for e in self._listing(repo_root, sha, prefix).split(b"\0")]
+            except RuntimeError:
+                continue  # no such commit: git has to say so for each file
+            there = {b"/".join(parts[:n]) for path in listed for parts in (path.split(b"/"),) for n in range(1, len(parts) + 1)}
+            for full in paths:
+                plain = full.isascii() and not {"", ".", ".."} & set(full.split("/")) and (not prefix or full.startswith(f"{prefix}/"))
+                if plain and full.encode("utf-8", "surrogateescape") not in there:
+                    args = _asked_of(sha, full)[2]
+                    git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, "", ""))
 
     def entries(self, src: Source, sha: str) -> dict[str, str]:
         """Repository path -> mode, type and content id of every file of the source at one commit."""
