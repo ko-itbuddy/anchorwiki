@@ -199,13 +199,14 @@ class SqliteStore(ByWords, ByName, Stored):
     @staticmethod
     def _faults(
         conn: sqlite3.Connection, rows: Rows, pack: Pack, refused: list[Refused], uids: Mapping[Any, int], numbers: Mapping[str, Mapping[Any, int]],
-    ) -> list[str]:
-        """A sentence for every row that SQLite refused and for every reference to nothing. What only follows from another fault is left out."""
-        found = []
+    ) -> list[tuple[Any, str]]:
+        """The key and a sentence for every row that SQLite refused and for every reference to nothing. What only follows from another fault is left out."""
+        found: list[tuple[Any, str]] = []
         for table, row, exc in refused:
             # What is not there is told first: the store holds 0 for each such name, and two such rows would read as one row twice.
             gone = [column for column, (kind, _) in REFERENCES.get(table, {}).items() if row[column] is not None and row[column] not in numbers[kind]]
-            found.extend([faults.nothing_there(table, row, column) for column in gone] if gone else [_why(exc, table, row, pack, rows)])
+            said = [faults.nothing_there(table, row, column) for column in gone] if gone else [_why(exc, table, row, pack, rows)]
+            found.extend((key_of(table, row), one) for one in said)
         broken = conn.execute("PRAGMA foreign_key_check").fetchall()
         if not broken:
             return found
@@ -215,9 +216,9 @@ class SqliteStore(ByWords, ByName, Stored):
             column = next(k[3] for k in conn.execute(f"PRAGMA foreign_key_list({stored})") if k[0] == number)
             named = {held: name for name, (_, held) in REFERENCES.get(table, {}).items()}.get(column)
             if named is None:
-                found.append(faults.unknown_word(table, row, column, _allowed(pack, table, column)))
+                found.append((key_of(table, row), faults.unknown_word(table, row, column, _allowed(pack, table, column))))
             elif conn.execute(f"SELECT {column} FROM {stored} WHERE uid = ?", (uid,)).fetchone()[0] == 0:
-                found.append(faults.nothing_there(table, row, named))
+                found.append((key_of(table, row), faults.nothing_there(table, row, named)))
         return found
 
     def _copy_aside(self, label: str) -> Path:
@@ -319,7 +320,7 @@ class SqliteStore(ByWords, ByName, Stored):
                 if table in NAMED:
                     self._insert_unchecked(db, table, [row for _, row, _ in bad], numbers, every)
         if found := self._faults(conn, rows, pack, refused, every, numbers):
-            raise faults.RowsRefused(found)
+            raise faults.RowsRefused([said for _, said in found], [key for key, _ in found])
         return numbers
 
     def fill(
@@ -419,15 +420,21 @@ class SqliteStore(ByWords, ByName, Stored):
                 found[group][member] = size, frozenset(json.loads(held))
         return found
 
-def faults_of(rows: Rows, pack: Pack) -> list[str]:
-    """Every rule that these rows break, in sentences: looked at in a database in memory, without its search tables."""
+def refusal_of(rows: Rows, pack: Pack, uids: Mapping[Any, int]) -> faults.RowsRefused | None:
+    """What a database in memory, without its search tables, refuses of these rows."""
     from kagkit.adapters.store.rows import Writing
 
     with closing(sqlite3.connect(":memory:", isolation_level=None)) as conn:
         db = Writing(conn)
         try:
             with db.atomic():
-                SqliteStore(":memory:").put_rows(db, rows, pack, {})
+                SqliteStore(":memory:").put_rows(db, rows, pack, uids)
         except faults.RowsRefused as exc:
-            return list(exc.every)
-    return []
+            return exc
+    return None
+
+
+def faults_of(rows: Rows, pack: Pack) -> list[str]:
+    """Every rule that these rows break, in sentences."""
+    found = refusal_of(rows, pack, {})
+    return [] if found is None else list(found.every)

@@ -23,7 +23,6 @@ from kagkit.adapters.store import dump_lines, import_files, living, stamps  # no
 from kagkit.adapters.store.import_files import Aside, FileImport, ShortWay  # noqa: E402
 from kagkit.adapters.store.living import SAME, LivingDatabase, rows_in  # noqa: E402
 from kagkit.domain import tsid  # noqa: E402
-from kagkit.domain.faults import RowsRefused  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.stale_note import note_lines, note_number, subject_of  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
@@ -176,6 +175,8 @@ class ImportFilesTest(unittest.TestCase):
         return why
 
     def test_each_reason_to_step_aside(self) -> None:
+        empty = self.files / "former_name.sql"
+        empty.write_bytes(b"")
         self.way.bring_up()
         was = {path: path.read_bytes() for path in self.files.glob("*.sql")}
         node, term = self.lines("node"), self.lines("term")
@@ -188,7 +189,7 @@ class ImportFilesTest(unittest.TestCase):
 
         more = node[0].replace(node[0].split("VALUES ('")[1].split("'")[0], "cla.zz")
         cases = {
-            "a file is gone": lambda: (self.files / "term.sql").unlink(),
+            "a file is gone": empty.unlink,  # one with rows is refused
             "what other files mean: deleted_row": lambda: self.write("deleted_row", ["any line"]),
             "what other files mean: id-migration": lambda: (self.kb / "id-migration-1.json").write_text("{}"),
             "another order": lambda: self.write("node", [node[1], node[0], *node[2:]]),
@@ -235,10 +236,9 @@ class ImportFilesTest(unittest.TestCase):
     def test_when_the_whole_way_refuses_the_state_before_stays(self) -> None:
         self.way.bring_up()
         before = self.held()
-        self.write("node", self.lines("node")[1:])
-        with self.assertRaises(ValueError) as said:
+        self.write("node", [*self.lines("node"), "no line of ours"])
+        with self.assertRaisesRegex(ValueError, "node.sql:"):
             self.way.bring_up()
-        self.assertIsInstance(said.exception, RowsRefused)
         self.assertEqual(self.held(), before)
 
     def test_a_writer_between_the_look_and_the_commit(self) -> None:

@@ -65,7 +65,7 @@ def blob_of(data: bytes) -> str:
     return hashlib.sha1(b"blob %d\0" % len(content) + content, usedforsecurity=False).hexdigest()
 
 
-_EMPTY = blob_of(b"")
+EMPTY = blob_of(b"")
 
 
 def clock_at(path: Path) -> Callable[[], int]:
@@ -177,7 +177,7 @@ def state_of_blobs(blobs: Mapping[str, str]) -> str:
     """The same from table -> what its file holds. One that is empty says what one that is not there says."""
     told = hashlib.sha256()
     for name, blob in sorted(blobs.items()):
-        if blob != _EMPTY:
+        if blob != EMPTY:
             told.update(f"{name}\0{blob}\0".encode())
     return told.hexdigest()
 

@@ -48,9 +48,25 @@ class DumpFile(pw.Model):
         strict_tables = True
 
 
+class RefusedRow(pw.Model):
+    """A row that breaks a rule (`refused.py`). `key` and `held`, the row, are JSON: its values may be of a kind that no column takes."""
+
+    tbl = pw.TextField()
+    key = pw.TextField()
+    uid = pw.IntegerField()
+    held = pw.TextField()
+    reason = pw.TextField()
+
+    class Meta:
+        table_name = "refused_row"
+        legacy_table_names = False
+        strict_tables = True
+        primary_key = pw.CompositeKey("tbl", "key")
+
+
 TIME_LINE = _as_in_the_file("time_line", "row_time")
 GONE = _as_in_the_file("gone", "deleted_row", "uid")
-FILE_TABLES: tuple[type[pw.Model], ...] = (MODELS["note"], TIME_LINE, GONE, DumpFile)
+FILE_TABLES: tuple[type[pw.Model], ...] = (MODELS["note"], TIME_LINE, GONE, DumpFile, RefusedRow)
 
 
 def drop_file_tables(db: Writing) -> None:

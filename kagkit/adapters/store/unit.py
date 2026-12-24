@@ -16,7 +16,7 @@ from typing import Any
 
 from kagkit.adapters.codec.journal import _replace
 from kagkit.adapters.codec.sqldump import Beside, refuse_newer, side_files
-from kagkit.adapters.codec.units import Ending, FileChange, changing, checked
+from kagkit.adapters.codec.units import Ending, changing, checked
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
 from kagkit.adapters.store.dump_lines import file_of
 from kagkit.adapters.store.file_tables import TIME_LINE
@@ -26,12 +26,12 @@ from kagkit.adapters.store.import_files import (
 from kagkit.adapters.store.living import SAME, WRITTEN, NotLiving, end_rows, put_sum
 from kagkit.adapters.store.look import ALL, LivingUnit, Where, rows_about
 from kagkit.adapters.store.rows import Writing
+from kagkit.adapters.store.refused import any_refused
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, placed, staged, untouched
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import apply, difference
 from kagkit.domain import former_names
 from kagkit.domain.disclosure import KIND_COLUMNS
-from kagkit.domain.faults import RowsRefused
 from kagkit.domain.model import TABLE_ORDER, DumpState, Rows, row_pk_tuple
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Deletions
@@ -51,6 +51,7 @@ class LivingChange(Ending, LivingUnit):
     ) -> None:
         self._unit, self._db = begun
         super().__init__(self._db.connection(), files, clock)
+        self._refused = any_refused(self._opened)
         self._way, self._others, self._codec = way, others, codec
         self._new: dict[str, dict[Key, Row | None]] = {table: {} for table in TABLE_ORDER}  # None: taken out
 
@@ -138,6 +139,8 @@ class LivingChange(Ending, LivingUnit):
                 for row in rows.table(table):
                     refuse_newer(table, row)
             try:
+                if self._refused:
+                    self._codec.refuse_new_faults(state.rows, rows)
                 with unquoted(self._way.database.path):
                     files = self._into_sqlite(state, rows, beside, alone)
                 break
@@ -175,9 +178,9 @@ class LivingChange(Ending, LivingUnit):
 
     def _is_enough(self, around: DumpState, why: Why) -> bool:
         """Whether the rules need no more than the changed rows and what is around them. They do where names move or a row comes back, for
-        notes on a text that any evidence may cite, until a line says that all rows have times, and after a change that no write of ours made."""
+        notes on a text that any evidence may cite, while rows are refused, until a line says that all rows have times, and after a change that no write of ours made."""
         others = why.moved or why.restored or why.deletions is not None or why.seen.differs or around.notes or self._codec.attaches
-        return not others and SINCE in around.times and self._tidy
+        return not others and not self._refused and SINCE in around.times and self._tidy
 
     def _around(self) -> tuple[DumpState, Rows]:
         """The changed rows with their owners, evidence, reviews, former names and all that they refer to: as they are stored, and as they
@@ -228,7 +231,7 @@ class LivingChange(Ending, LivingUnit):
             self._put_alone(state, after)
         else:
             self._take_back()
-            self._unit = self._way.become(after, self._begun)
+            self._unit = self._way.become(after, self._begun, self._refused)
         tables = {t for t in TABLE_ORDER if state.rows.table(t) != rows.table(t)} | {key[0] for key, _ in state.uids.items() ^ beside.uids.items()}
         files: dict[str, bytes] = {}
         for table in (t for t in TABLE_ORDER if not same or t in tables or t not in self._known):
@@ -290,16 +293,15 @@ def _sorted(table: str, rows: list[Row]) -> list[Row]:
     return sorted(rows, key=lambda row: row_pk_tuple(table, row))
 
 
-def _begun(ways: Sequence[FileImport], codec: Any, files: Path, clock: Clock) -> LivingChange | FileChange:
-    """In the first place that serves. Over the files where every place refuses them: they break a rule, and this may be the repair."""
+def _begun(ways: Sequence[FileImport], codec: Any, files: Path, clock: Clock) -> LivingChange:
+    """In the first place that serves."""
     for at, way in enumerate(ways):
         try:
             return LivingChange(way, ways[at + 1:], codec, files, clock, way.begin())
-        except RowsRefused:
-            break
         except (NotLiving, sqlite3.Error):
-            continue
-    return FileChange(codec, str(files))
+            if way is ways[-1]:
+                raise
+    raise NotLiving("no place for the rows")
 
 
 @contextmanager
