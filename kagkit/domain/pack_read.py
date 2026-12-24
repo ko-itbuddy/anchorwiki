@@ -23,8 +23,12 @@ from kagkit.domain.relation_catalogue import MAY_SAY
 Table = dict[str, Any]
 
 
-def _words(raw: Table, key: str) -> tuple[str, ...]:
-    return tuple(str(x) for x in raw.get(key, []))
+def _words(raw: Table, key: str, table: str) -> tuple[str, ...]:
+    found = raw.get(key, [])
+    if not isinstance(found, list):  # a single text would be read letter by letter, a table by its keys
+        written = f'["{found}"]' if isinstance(found, str) else '["name", "other"]'
+        raise ValueError(f"{table}: `{key}` is no list; write it in square brackets: {key} = {written}")
+    return tuple(str(x) for x in found)
 
 
 def texts(table: Table) -> dict[str, str]:
@@ -61,8 +65,8 @@ def _rel(key: str, raw: Table) -> RelSpec:
     return RelSpec(
         key=key,
         label_ko=str(raw.get("label_ko", key)),
-        src=_words(raw, "src"),
-        dst=_words(raw, "dst"),
+        src=_words(raw, "src", f"types.toml [rels.{key}]"),
+        dst=_words(raw, "dst", f"types.toml [rels.{key}]"),
         writer=str(raw.get("writer", "")),
         role=str(raw.get("role", "")),
         said={k: v for k, v in raw.items() if k in MAY_SAY},
@@ -73,7 +77,7 @@ def _evidence_kind(key: str, raw: Table) -> EvidenceKindSpec:
     return EvidenceKindSpec(
         key=key,
         adapter=str(raw.get("adapter", key)),
-        node_types=_words(raw, "node_types"),
+        node_types=_words(raw, "node_types", f"evidence.toml [kinds.{key}]"),
         locator_schema=texts(raw.get("locator_schema", {})),
         settings=dict(raw.get("settings", {})),
         authority=int(raw.get("authority", 0)),
@@ -84,7 +88,7 @@ def _chunker(number: int, raw: Table) -> ChunkerRule:
     return ChunkerRule(
         name=str(raw.get("name", f"chunker_{number}")),
         source_kind=str(raw.get("source_kind", "")),
-        globs=_words(raw, "globs"),
+        globs=_words(raw, "globs", f"extract.toml chunker {number + 1}"),
         strategy=str(raw.get("strategy", "")),
     )
 
@@ -93,7 +97,7 @@ def _extractor(number: int, raw: Table) -> ExtractorRule:
     return ExtractorRule(
         name=str(raw.get("name", f"extractor_{number}")),
         source_kind=str(raw.get("source_kind", "")),
-        globs=_words(raw, "globs"),
+        globs=_words(raw, "globs", f"extract.toml extractor {number + 1}"),
         node_type=str(raw.get("node_type", "")),
         pattern=str(raw.get("pattern", "")),
         kind=str(raw.get("kind", "symbol")),
@@ -117,13 +121,17 @@ def pack_content(types: Table, evidence: Table, extract: Table, terms: Table) ->
     return {
         "node_types": {key: _node_type(key, raw) for key, raw in types.get("types", {}).items()},
         "rels": {key: _rel(key, raw) for key, raw in types.get("rels", {}).items()},
-        "concept_rels": _words(types, "concept_rels"),
+        "concept_rels": _words(types, "concept_rels", "types.toml"),
         "evidence_kinds": {key: _evidence_kind(key, raw) for key, raw in evidence.get("kinds", {}).items()},
         "chunkers": tuple(_chunker(i, raw) for i, raw in enumerate(extract.get("chunkers", []))),
         "extractors": tuple(_extractor(i, raw) for i, raw in enumerate(extract.get("extractors", []))),
         "term_rules": tuple(
-            TermRuleSpec(kind=str(raw.get("kind", "")), node_types=_words(raw, "node_types"), field_name=str(raw.get("field_name", "")))
-            for raw in terms.get("rules", [])
+            TermRuleSpec(
+                kind=str(raw.get("kind", "")),
+                node_types=_words(raw, "node_types", f"terms.toml rule {number}"),
+                field_name=str(raw.get("field_name", "")),
+            )
+            for number, raw in enumerate(terms.get("rules", []), 1)
         ),
         "term_seeds": _term_seeds(terms.get("seed", {})),
     }

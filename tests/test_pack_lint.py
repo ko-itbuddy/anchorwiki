@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.domain.pack_read import pack_content  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from kagkit.domain.row_hash import (  # noqa: E402
     compute_row_sha256,
@@ -36,6 +37,12 @@ class TestPackLint(unittest.TestCase):
             self.loader.scaffold("custom-pack", str(dest))
             pack = self.loader.load(str(dest))
             self.assertEqual(lint_pack(pack), [])
+
+    def test_a_single_text_where_a_list_belongs_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, r'\[rels\.has\]: `src` is no list; .*src = \["item"\]'):
+            pack_content({"rels": {"has": {"src": "item"}}}, {}, {}, {})
+        with self.assertRaisesRegex(ValueError, "`globs` is no list"):
+            pack_content({}, {}, {"extractors": [{"globs": "*.py"}]}, {})
 
     def test_missing_reviewer_checklist_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
