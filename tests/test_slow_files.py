@@ -18,6 +18,7 @@ from unittest import mock
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters import slow_files
 from kagkit.application import cut_files
+from kagkit.domain import now_reading
 from kagkit.domain.now_reading import one_by_one, unwatch, watch
 from kagkit.domain.route_map import MapConfig
 from scripts import add_source, extract, fetch, ingest, init, update
@@ -26,6 +27,13 @@ from tests.test_peers import run
 from tests.effort import must_end  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def time_is_up() -> None:
+    """What the clock does after `AFTER` seconds, at a moment that the test chooses."""
+    watcher = now_reading._watchers[0]
+    assert isinstance(watcher, slow_files.SlowFiles)
+    watcher.tell()
 
 
 class SlowFilesTest(unittest.TestCase):
@@ -54,7 +62,7 @@ class SlowFilesTest(unittest.TestCase):
 
         def slowly(source: str, name: str, text: str):
             if name == "slow.md":
-                time.sleep(0.5)
+                time_is_up()
                 print("the file is done", file=sys.stderr)
                 ended.append(name)
             return split(source, name, text)
@@ -62,7 +70,7 @@ class SlowFilesTest(unittest.TestCase):
         for command in (ingest, update):
             with self.subTest(command.__name__):
                 name = command.__name__.rpartition(".")[2]
-                with mock.patch.object(slow_files, "AFTER", 0.2), mock.patch.object(cut_files, "chunk_markdown_sections", slowly):
+                with mock.patch.object(slow_files, "AFTER", 3600), mock.patch.object(cut_files, "chunk_markdown_sections", slowly):
                     out = self.said(command)[1]
                 self.assertLess(out.index(f"note {name}: still reading shop:slow.md"), out.index("the file is done"), out)
                 self.assertRegex(out, rf"note {name}: shop:slow\.md took \d+ s")
@@ -78,17 +86,26 @@ class SlowFilesTest(unittest.TestCase):
         parse, facts = reader.parse_code, python_ast._Source.facts
 
         def slow_parse(name: str, *rest):
-            time.sleep(0.5)
+            time_is_up()
             return parse(name, *rest)
 
         def slow_facts(self, path: str):
-            time.sleep(0.5)
+            time_is_up()
             return facts(self, path)
 
-        with mock.patch.object(slow_files, "AFTER", 0.2), mock.patch.object(reader, "parse_code", slow_parse), \
+        with mock.patch.object(slow_files, "AFTER", 3600), mock.patch.object(reader, "parse_code", slow_parse), \
                 mock.patch.object(python_ast._Source, "facts", slow_facts):
             self.assertIn("note extract: still reading shop:tool.py", self.said(extract)[1])
             self.assertIn("note map: still reading src/Slow.java", self.said(map_command, "--servers", "off")[1])
+
+    def test_the_clock_speaks_where_there_is_no_signal(self) -> None:
+        spoke = threading.Event()
+        watcher = slow_files.SlowFiles("ingest")
+        watcher.by_signal = False
+        with mock.patch.object(slow_files, "AFTER", 0.01), mock.patch.object(watcher, "say", lambda text: spoke.set()):
+            watcher.begins("docs:a.md")
+            self.addCleanup(watcher.stop)
+            self.assertTrue(spoke.wait(60))  # it ends as soon as the clock has spoken
 
     @unittest.skipUnless(hasattr(slow_files.signal, "setitimer"), "no signal tells the time on Windows")
     def test_it_speaks_while_one_expression_runs(self) -> None:
