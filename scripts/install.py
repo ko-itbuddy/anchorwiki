@@ -60,7 +60,8 @@ def _modes_payload() -> dict[str, object]:
     return {
         "plugin_mode": {
             "claude_codex_marketplace": ".claude-plugin/marketplace.json",
-            "agy_plugin": "agy plugin validate . --strict",
+            # Not --strict: agy warns about files and tool names that other tools need, so the strict check cannot pass.
+            "agy_plugin": "agy plugin validate .",
             "gemini_extension": "gemini-extension.json",
         },
         "orchestrator_collab_mode": "uv run scripts/collab.py detect",
