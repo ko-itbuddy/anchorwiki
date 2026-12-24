@@ -26,6 +26,7 @@ from kagkit.adapters.peers import replace_file
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir
 from kagkit.domain.links import stored_address
 from kagkit.domain.peers import Identity, identity_of
+from kagkit.domain.signs import is_commit
 
 RAN, FOUND, BESIDE = "ran", "found", "beside"  # a command ran in it, a search met it, it lies beside such a one
 _FRESH = 24 * 3600  # a note is written again, and the folders beside looked at, once a day
@@ -292,7 +293,7 @@ def _origin(config: str) -> str:
         if line.lstrip().startswith("["):
             section = _SECTION.fullmatch(line)
             inside = section is not None and re.fullmatch(r'(?i:remote)\s+"origin"', section[1]) is not None
-        elif inside and re.match(r"\s*url\s*=", line, re.IGNORECASE):
+        elif inside and "=" in line and line.partition("=")[0].strip().lower() == "url":
             found = _URL_LINE.fullmatch(line)
             return (found[1] or found[2] or "") if found else ""
     return ""
@@ -311,7 +312,7 @@ def commit_of(kb: Path) -> str:
             else:
                 with _ordinary(shared / "packed-refs", _MOST_REFS) as packed:
                     head = next(line.split()[0] for line in packed.read().splitlines() if line.endswith(f" {ref}"))
-        return head if re.fullmatch(r"[0-9a-f]{40,64}", head) else ""
+        return head if is_commit(head) else ""
     except (*_PROBLEMS, StopIteration, IndexError):
         return ""
 

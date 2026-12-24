@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 
@@ -19,7 +18,6 @@ LARGEST = (1 << 63) - 1
 _START = datetime(2020, 1, 1, tzinfo=timezone.utc)
 _MILLISECOND = timedelta(milliseconds=1)
 _LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-_TEXT = re.compile(r"[0-7][0-9A-HJKMNP-TV-Z]{12}")
 _LOOKS_LIKE = str.maketrans("OIL", "011")
 _FOR_INT = str.maketrans(_LETTERS, "0123456789abcdefghijklmnopqrstuv")  # the digits that int() knows
 
@@ -59,6 +57,6 @@ def to_text(value: int) -> str:
 def from_text(text: str) -> int:
     """Small letters are read too, and O, I and L as the digits they look like."""
     plain = text.upper().translate(_LOOKS_LIKE)
-    if len(text) != 13 or not _TEXT.fullmatch(plain):
+    if len(text) != 13 or plain[0] not in "01234567" or not set(plain) <= set(_LETTERS):
         raise ValueError(f"{text!r} is no id: it has 13 letters and digits, begins with 0 to 7, and has no U")
     return int(plain.translate(_FOR_INT), 32)

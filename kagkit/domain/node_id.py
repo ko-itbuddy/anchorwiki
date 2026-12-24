@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import unquote
 
 from kagkit.domain.model import Rows, canonical_json
 from kagkit.domain.pack_schema import Pack
@@ -26,19 +26,33 @@ NODE_REFERENCES = {"edge": ("src", "dst"), "node_concept": ("node_id",), "chunk_
 NODE_POSITIONS = {"node": (0,), "edge": (0, 2), "node_concept": (0,), "chunk_node": (1,)}
 
 
-def _escape(text: str, extra: str = "") -> str:
-    return re.sub(r"[%|:\x00-\x1f\x7f" + extra + "]", lambda m: "%%%02X" % ord(m.group()), text)
+# Signs with a meaning in an id or in a row, and control characters.
+_ESCAPED = {ord(sign): f"%{ord(sign):02X}" for sign in ("%", "|", ":", "\x7f", *map(chr, range(0x20)))}
+_ESCAPED_IN_SOURCE = _ESCAPED | {ord("/"): "%2F"}
+
+
+def _escape(text: str) -> str:
+    return text.translate(_ESCAPED)
+
+
+def _unescape(text: str) -> str:
+    return unquote(text, encoding="latin-1")  # one sign for each `%..`, as it was written
+
+
+def _dashed(text: str, also: str = "") -> str:
+    """ASCII letters, digits, `_`, `-` and the signs of `also`; one `-` for whatever stands between."""
+    return "-".join("".join(c if c.isascii() and c.isalnum() or c in "_-" + also else " " for c in text).split())
 
 
 def new_id(node_type: str, source: str, path: str, qualname: str = "") -> str:
-    head = f"{KIND_PREFIX.get(node_type, node_type)}.{_escape(source, '/')}/{_escape(path)}"
+    head = f"{KIND_PREFIX.get(node_type, node_type)}.{source.translate(_ESCAPED_IN_SOURCE)}/{_escape(path)}"
     return f"{head}::{_escape(qualname)}" if qualname else head
 
 
 def source_of(node_id: str) -> str:
     """The source named in an id made by `new_id`."""
     name = node_id.split("/", 1)[0].split(".", 1)[1]
-    return re.sub(r"%([0-9A-F]{2})", lambda m: chr(int(m.group(1), 16)), name)
+    return _unescape(name)
 
 
 def place_of(node_id: str) -> tuple[str, str, str, str] | None:
@@ -48,14 +62,14 @@ def place_of(node_id: str) -> tuple[str, str, str, str] | None:
     if not dot or not slash:
         return None
     path, _, name = rest.partition("::")
-    plain = (re.sub(r"%([0-9A-F]{2})", lambda m: chr(int(m.group(1), 16)), part) for part in (source, path, name))
+    plain = (_unescape(part) for part in (source, path, name))
     return (kind, *plain)
 
 
 def in_file(node_id: str, source: str, old_path: str, new_path: str) -> str | None:
     """The id after its file moved; None: it is of another file."""
     kind = node_id.partition(".")[0]
-    old, new = (f"{kind}.{_escape(source, '/')}/{_escape(path)}" for path in (old_path, new_path))
+    old, new = (f"{kind}.{source.translate(_ESCAPED_IN_SOURCE)}/{_escape(path)}" for path in (old_path, new_path))
     return new + node_id[len(old):] if node_id == old or node_id.startswith(f"{old}::") else None
 
 
@@ -77,15 +91,15 @@ def search_text(node_id: str) -> str:
 def old_ids(node_type: str, source: str, path: str, name: str) -> set[str]:
     """Every id the old rule could give the definition `name` of `source`'s `path`."""
     stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
-    clean_source = re.sub(r"[^A-Za-z0-9_-]+", "-", source).strip("-") or "src"
+    clean_source = _dashed(source).strip("-") or "src"
     parent = ""
     if "/" in path:
-        parent = re.sub(r"[^A-Za-z0-9_.-]+", "-", path.rsplit("/", 1)[0].replace("/", ".")).strip(".-")
+        parent = _dashed(path.rsplit("/", 1)[0].replace("/", "."), ".").strip(".-")
     found: set[str] = set()
     for first in ("", clean_source):
         for second in ("", parent):
             scope = ".".join(p for p in (first, second) if p)
-            scope = re.sub(r"[^A-Za-z0-9_.-]+", "-", scope).strip(".-")
+            scope = _dashed(scope, ".").strip(".-")
             base = f"{scope}.{stem}" if scope else stem
             if node_type == "module":
                 found.add(f"mod.{base}")

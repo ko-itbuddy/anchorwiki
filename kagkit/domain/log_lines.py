@@ -13,7 +13,6 @@ import re
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date
 from typing import Any
 
 from kagkit.domain.chunking import chunk_list_lines, headings_of
@@ -21,6 +20,7 @@ from kagkit.domain.decision import NOT_RECORDED, OPEN, VALID
 from kagkit.domain.model import TOOL_CHECKED, canonical_json
 from kagkit.domain.redaction import find_values
 from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.signs import is_date
 
 DONE, DECISION, TODO, WAITING, LESSON = "done", "decision", "todo", "waiting", "lesson"
 SECTIONS = {
@@ -106,14 +106,7 @@ class WrongLine(ValueError):
 
 
 def is_day(name: str) -> bool:
-    return re.fullmatch(r"\d{4}-\d{2}-\d{2}\.md", name) is not None and _is_date(name[:10])
-
-
-def _is_date(value: str) -> bool:
-    try:
-        return re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) is not None and bool(date.fromisoformat(value))
-    except ValueError:
-        return False
+    return name.endswith(".md") and is_date(name[:-3])
 
 
 def conflict_line(text: str) -> int:
@@ -188,7 +181,7 @@ def _lesson(said: str) -> tuple[str, str] | None:
 
 def _check(kind: str, said: str, keys: Mapping[str, tuple[str, ...]]) -> None:
     for key in _DATES:
-        if key in keys and not _is_date(keys[key][0]):
+        if key in keys and not is_date(keys[key][0]):
             raise WrongLine(f"{key!r} is no date like 2026-12-18")
     for key in _REFS:
         if any(not _REFS_ONLY.fullmatch(value) for value in keys.get(key, ())):

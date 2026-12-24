@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -53,7 +52,7 @@ def normalize_skill_frontmatter(text: str) -> str:
         return text.replace("\r\n", "\n")
     name = meta.get("name", "")
     desc = meta.get("description", "")
-    desc_safe = re.sub(r"\s+", " ", desc).strip()
+    desc_safe = " ".join(desc.split())
     lines = ["---"]
     if name:
         lines.append(f"name: {name}")

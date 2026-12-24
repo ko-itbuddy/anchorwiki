@@ -279,7 +279,7 @@ def new_table(fs: WorkspaceFS, kb_dir: str, fingerprint: str) -> tuple[str, list
     The names follow the content of the dumps, so they tell no order. A run on the same dumps as an
     earlier one takes the place of its table, unless other ids moved after that.
     """
-    found = {re.split(r"[\\/]", path)[-1]: fs.read_json(path) for path in fs.list_files(kb_dir, "id-migration-*.json")}
+    found = {path.replace("\\", "/").rpartition("/")[2]: fs.read_json(path) for path in fs.list_files(kb_dir, "id-migration-*.json")}
     followed = {name for table in found.values() for name in table.get("after", ())}
     name, number = f"id-migration-{fingerprint}.json", 1
     while name in followed:

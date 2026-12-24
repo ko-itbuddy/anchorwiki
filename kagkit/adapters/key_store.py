@@ -14,6 +14,7 @@ import sys
 from typing import Any
 
 from kagkit.adapters.on_path import on_path
+from kagkit.domain.signs import is_number
 from kagkit.ports.protocols import KeyStorePort
 
 SERVICE = "anchorwiki"
@@ -73,8 +74,8 @@ class _Pieces:
     def _head(self, account: str) -> tuple[int, int] | None:
         if not _NAME.fullmatch(account):
             raise ValueError(f"not a name for the key store: {account!r}")
-        found = re.fullmatch(r"(\d{1,3})-(\d{1,3})", self._get(account) or "")
-        return (int(found[1]), int(found[2])) if found else None
+        first, _, second = (self._get(account) or "").partition("-")
+        return (int(first), int(second)) if is_number(first, 3) and is_number(second, 3) else None
 
     def _forget(self, account: str, head: tuple[int, int] | None) -> None:
         for i in range(head[1] if head else 0):

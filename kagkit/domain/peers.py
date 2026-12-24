@@ -2,19 +2,27 @@
 
 from __future__ import annotations
 
-import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from kagkit.domain.signs import is_hex
 
 PRIVATE = "private"
 PUBLIC = "public"
 VISIBILITIES = (PRIVATE, PUBLIC)
 
-_RULES = {
-    "id": (re.compile(r"[0-9a-f]{32}"), "32 characters 0-9 a-f, written by the program"),
-    "name": (re.compile(r"[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?"), "at most 40 characters a-z, 0-9 and -, not - at an end"),
-    "visibility": (re.compile("|".join(VISIBILITIES)), " or ".join(VISIBILITIES)),
+_IN_A_NAME = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
+
+
+def _is_name(value: str) -> bool:
+    return 0 < len(value) <= 40 and _IN_A_NAME.issuperset(value) and value.strip("-") == value
+
+
+_RULES: dict[str, tuple[Callable[[str], bool], str]] = {
+    "id": (lambda value: is_hex(value, 32), "32 characters 0-9 a-f, written by the program"),
+    "name": (_is_name, "at most 40 characters a-z, 0-9 and -, not - at an end"),
+    "visibility": (VISIBILITIES.__contains__, " or ".join(VISIBILITIES)),
 }
 
 
@@ -40,7 +48,7 @@ class ListedKB:
 def problem_with(key: str, value: object) -> str:
     """Why `value` cannot stand for `key` in `[kb]`, or ""."""
     rule, wanted = _RULES[key]
-    return "" if isinstance(value, str) and rule.fullmatch(value) else f"{key} must be {wanted}"
+    return "" if isinstance(value, str) and rule(value) else f"{key} must be {wanted}"
 
 
 def identity_problems(table: object) -> list[str]:

@@ -13,8 +13,10 @@ from kagkit.adapters.vcs.git_vcs import _is_ref  # noqa: E402
 from kagkit.adapters.vcs.server_turns import server_of  # noqa: E402
 from kagkit.domain.cache_policy import is_denied_cache_path  # noqa: E402
 from kagkit.domain.git_address import Parts, parts_of  # noqa: E402
+from kagkit.domain.link_scan import _site_and_rest  # noqa: E402
+from kagkit.domain.node_id import new_id, place_of  # noqa: E402
 from kagkit.domain.publicity import address_of  # noqa: E402
-from kagkit.domain.signs import is_commit, is_number  # noqa: E402
+from kagkit.domain.signs import is_commit, is_date, is_number, is_ticket_key, without_line  # noqa: E402
 
 
 class PrivateFileTest(unittest.TestCase):
@@ -81,6 +83,25 @@ class AddressTest(unittest.TestCase):
     def test_numbers_and_commits(self) -> None:
         self.assertEqual([t for t in ("0", "12", "123", "", "-1", "\N{SUPERSCRIPT TWO}", "\N{FULLWIDTH DIGIT ONE}", "1\n") if is_number(t, 2)], ["0", "12"])
         self.assertEqual([is_commit(t) for t in ("a" * 40, "0" * 64, "a" * 41, "A" * 40, "a" * 39 + "\n", "")], [True, True, False, False, False, False])
+
+    def test_dates_tickets_and_places(self) -> None:
+        self.assertEqual([t for t in ("2026-02-28", "2026-02-30", "20260228", "2026-W09-6", "2026-2-28", "2026-02-28\n") if is_date(t)], ["2026-02-28"])
+        self.assertEqual([t for t in ("SHOP-12", "A_1-2", "shop-1", "1A-2", "SHOP-", "SHOP-1-2", "SHOP-\N{FULLWIDTH DIGIT ONE}") if is_ticket_key(t)], ["SHOP-12", "A_1-2"])
+        self.assertEqual([without_line(t) for t in ("src/a.py:12", "src/a.py", "12", "a:b", "a:1:2")], ["src/a.py", "src/a.py", "12", "a:b", "a:1"])
+
+    def test_any_sign_of_a_path_comes_back_out_of_an_id(self) -> None:
+        for path in ("a%b|c:d.py", "a%25.py", "a\nb.py", "기능/é.py", "a%C3%A9.py"):
+            self.assertEqual(place_of(new_id("function", "my/shop", path, "A::b")), ("fn", "my/shop", path, "A::b"))
+
+    def test_the_site_of_a_page(self) -> None:
+        for address, site in {
+            " HTTPS://u:" "p@Wiki.example.org.:443/x/1?a=b#c ": ("wiki.example.org", "/x/1", "a=b"),
+            "http://wiki.example.org:8080": ("wiki.example.org:8080", "", ""),
+            "https://wiki.example.org:99999/x/1": ("", "", ""), "https://wiki.example.org/x\n/1": ("", "", ""),
+            "https://wi ki.example.org/x": ("", "", ""), "https://[::1]/x": ("", "", ""), "ftp://wiki.example.org/x": ("", "", ""),
+        }.items():
+            with self.subTest(address=address):
+                self.assertEqual(_site_and_rest(address), site)
 
 
 if __name__ == "__main__":

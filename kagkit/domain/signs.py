@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 _HEX = frozenset("0123456789abcdef")
 # Letters that a careless comparison takes for `i`, and that `casefold` keeps apart from it.
 _I = str.maketrans({"\N{LATIN CAPITAL LETTER I WITH DOT ABOVE}": "i", "\N{LATIN SMALL LETTER DOTLESS I}": "i"})
@@ -25,3 +27,23 @@ def is_commit(text: str) -> bool:
 def in_any_case(text: str) -> str:
     """To compare with a small ASCII word so that no letter that only looks like another one passes a guard."""
     return text.translate(_I).casefold()
+
+
+def is_date(text: str) -> bool:
+    """A day of the calendar, written `2026-01-31`."""
+    try:
+        return len(text) == 10 and text[4] == text[7] == "-" and bool(date.fromisoformat(text))
+    except ValueError:
+        return False
+
+
+def is_ticket_key(text: str) -> bool:
+    """`SHOP-12`, in capital letters."""
+    project, dash, number = text.partition("-")
+    return bool(dash) and is_number(number) and project.isascii() and project[:1].isalpha() and project.replace("_", "A").isalnum() and project == project.upper()
+
+
+def without_line(place: str) -> str:
+    """`src/a.py:12` as `src/a.py`."""
+    path, colon, line = place.rpartition(":")
+    return path if colon and is_number(line) else place

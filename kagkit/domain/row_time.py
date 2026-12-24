@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime, timezone, tzinfo
 from functools import lru_cache
@@ -11,12 +10,17 @@ from typing import Any
 
 from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, Rows
 from kagkit.domain.row_hash import content_key, row_key_for_row
+from kagkit.domain.signs import is_hex, is_number
 from kagkit.domain.source_date import EXACT, UNKNOWN
 
 _FORMAT = "%Y-%m-%dT%H:%M:%SZ"  # UTC, whole seconds: the order of the texts is the order of the times
-_SHAPE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
-_SAID = re.compile(r"(?:\d+:)?[0-9a-f]{16}")  # a number in front: another way to work it out than `said_by`
+
+def _is_said(value: str) -> bool:
+    """A number in front: another way to work it out than `said_by`."""
+    way, colon, digest = value.rpartition(":")
+    return is_hex(digest, 16) and (not colon or is_number(way))
+
 
 # Git keeps the lines of both sides of a merge. A bare repository, as a server has, does not read this file.
 # Reviews are only ever added, so git may keep the lines of both sides by itself. Not those of evidence: a line that a person has
@@ -50,10 +54,8 @@ def shown(text: str, zone: tzinfo | None = None) -> str:
 
 @lru_cache(maxsize=4096)  # one run stamps many rows with one time
 def _is_time(value: str) -> bool:
-    if not _SHAPE.fullmatch(value):
-        return False
     try:
-        datetime.strptime(value, _FORMAT)
+        return f"{datetime.strptime(value, _FORMAT).isoformat()}Z" == value
     except ValueError:
         return False
     return True
@@ -72,7 +74,7 @@ def line_problem(table: str, row: dict[str, Any]) -> str:
             continue
         if column.endswith("_at") and not (isinstance(value, str) and _is_time(value)):
             return f"{column} is no time like 2026-01-31T09:30:00Z"
-        if column == "said" and not (isinstance(value, str) and _SAID.fullmatch(value)):
+        if column == "said" and not (isinstance(value, str) and _is_said(value)):
             return f"{column} is no hash of a content"
     return ""
 

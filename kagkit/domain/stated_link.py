@@ -16,8 +16,10 @@ _LINE = re.compile(rf"\s*(?:[-*+>]\s+)*(?:\*\*|__)?(?:{'|'.join(LABELS)})(?:\*\*
 _START = re.compile(r"https?://", re.IGNORECASE)
 # What may stand in an address here. Everything that could end a link or a cell of a table is left out.
 _ADDRESS = re.compile(r"https?://(?P<host>[A-Za-z0-9.-]+(?::\d{1,5})?)(?:[/?#][^\s<>\[\]()|\"'`\\]*)?", re.IGNORECASE)
-_AFTER = re.compile(r"[\s>)\],;]|$")
-_FENCE = re.compile(r"\s*(?:```|~~~)")
+
+
+def _ends_there(rest: str) -> bool:
+    return not rest or rest[0].isspace() or rest[0] in ">)],;"
 
 
 def _addresses(text: str) -> list[str]:
@@ -26,7 +28,7 @@ def _addresses(text: str) -> list[str]:
     for start in _START.finditer(text):
         whole = _ADDRESS.match(text, start.start())
         address = whole[0].rstrip(".,;") if whole else ""
-        fits = whole and _AFTER.match(text, whole.end()) and re.search("[A-Za-z0-9]", whole["host"]) and "@" not in address
+        fits = whole and _ends_there(text[whole.end():]) and any(c.isalnum() for c in whole["host"]) and "@" not in address
         found.append(address if fits and not find_values(address) else "")
     return found
 
@@ -43,7 +45,7 @@ def link_of(paragraphs: Iterable[tuple[int, str]]) -> str:
     in_code = False
     for _, text in ordered:
         for line in text.splitlines():
-            if _FENCE.match(line):
+            if line.lstrip().startswith(("```", "~~~")):
                 in_code = not in_code
             elif not in_code and (said := _LINE.fullmatch(line)):
                 found.update(_addresses(said["rest"]))

@@ -7,11 +7,12 @@ names the folder that is used.
 from __future__ import annotations
 
 import os
-import re
 import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
+
+from kagkit.domain.signs import is_number
 
 SHIPPED = ".shipped"  # the paths that came in the archive, written by install.sh
 _AUTO = "auto-update-is-on"
@@ -21,9 +22,14 @@ _NEWS = "news.txt"  # what the last automatic update did, until a command has sa
 _DAY = 24 * 60 * 60
 
 
+def _is_example_db(path: str) -> bool:
+    parts = path.split("/")
+    return len(parts) == 4 and parts[0] == "examples" and parts[2] == "kb" and parts[3].startswith("kb.db")
+
+
 def number(version: str) -> tuple[int, int, int] | None:
-    found = re.fullmatch(r"(\d{1,9})\.(\d{1,9})\.(\d{1,9})", version, re.ASCII)
-    return (int(found[1]), int(found[2]), int(found[3])) if found else None
+    parts = version.split(".")
+    return (int(parts[0]), int(parts[1]), int(parts[2])) if len(parts) == 3 and all(is_number(part, 9) for part in parts) else None
 
 
 def home_of(root: Path) -> Path | None:
@@ -128,6 +134,6 @@ def not_shipped(root: Path) -> list[str]:
         folders[:] = [f for f in folders if f != "__pycache__" and not (f == ".venv" and inside == Path())]
         for name in files:
             path = (inside / name).as_posix()
-            if path not in shipped and not re.fullmatch(r"examples/[^/]+/kb/kb\.db.*", path):
+            if path not in shipped and not _is_example_db(path):
                 found.append(path)
     return sorted(found)

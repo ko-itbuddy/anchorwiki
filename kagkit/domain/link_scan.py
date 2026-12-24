@@ -7,20 +7,16 @@ same site, held by exactly one item on each side. What is only nearly so is a ga
 from __future__ import annotations
 
 import json
-import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
+from urllib.parse import urlsplit
 
-_TICKET = re.compile(r"[A-Z][A-Z0-9_]*-\d+")
-_PAGE = re.compile(r"\d+")
-_FRAME = re.compile(r"\d+-\d+")
-_PAGE_PART = re.compile(r"/(?:spaces|pages|display|x|rest)/")
-_PAGE_IN_PATH = re.compile(r"/pages/(\d+)(?:/|$)")
-_PAGE_IN_QUERY = re.compile(r"(?:^|&)pageId=(\d+)(?=&|$)")
-# Whoever asks (`user:password@`) is matched and never kept.
-_WEB = re.compile(r"(https?)://(?:[^/?#]*@)?([\w.-]+)(?::(\d+))?(/[^?#]*)?(?:\?([^#]*))?(?:#.*)?", re.IGNORECASE)
-_PORTS = {"http": "80", "https": "443"}
+from kagkit.domain.signs import is_number, is_ticket_key
+
+_IN_A_WIKI = frozenset({"spaces", "pages", "display", "x", "rest"})  # what follows the site in the address of a page
+_PORTS = {"http": 80, "https": 443}
 FIGMA = "figma"  # one service gives all file keys
 
 SEVERAL, NO_SITE, IN_ADDRESS, OTHER_SITE = "several", "site", "address", "sites"
@@ -55,16 +51,21 @@ class Matched:
 
 def _site_and_rest(address: str) -> tuple[str, str, str]:
     """(host with port, path, query), all "" for what is no web address. Never who asks."""
-    if not (found := _WEB.fullmatch(address.strip())):
+    address = address.strip()
+    try:
+        found = urlsplit(address)
+        host, port = found.hostname or "", found.port
+    except ValueError:
         return "", "", ""
-    scheme, host, port, path, query = found.groups()
-    port = "" if port in (None, _PORTS[scheme.lower()]) else f":{port}"
-    return host.lower().rstrip(".") + port, path or "", query or ""
+    # `urlsplit` leaves out line ends and tabs, and takes nearly any sign for a part of the host.
+    if found.scheme not in _PORTS or not host or not address.isprintable() or not all(c.isalnum() or c in "_.-" for c in host):
+        return "", "", ""
+    return host.rstrip(".") + (f":{port}" if port not in (None, _PORTS[found.scheme]) else ""), found.path, found.query
 
 
 def _ticket(attrs: dict[str, str]) -> tuple[str, str, bool] | None:
     key = attrs.get("ticket_key", "").strip().upper()
-    if not _TICKET.fullmatch(key):
+    if not is_ticket_key(key):
         return None
     host, path, _ = _site_and_rest(attrs.get("origin_url", ""))
     before, browse, named = path.partition("/browse/")
@@ -76,16 +77,18 @@ def _ticket(attrs: dict[str, str]) -> tuple[str, str, bool] | None:
 def _page(attrs: dict[str, str]) -> tuple[str, str, bool] | None:
     stated = attrs.get("page_id", "").strip()
     host, path, query = _site_and_rest(attrs.get("origin_url", ""))
-    part = _PAGE_PART.search(path) if host else None
-    named = (_PAGE_IN_PATH.search(path) or _PAGE_IN_QUERY.search(query)) if part else None
-    in_address = named[1] if named else ""
-    if stated and not _PAGE.fullmatch(stated):
+    parts = path.split("/")
+    site = next((i for i, part in enumerate(parts[:-1]) if i and part in _IN_A_WIKI), 0) if host else 0
+    given = [number for name, number in pairwise(parts) if name == "pages"] + [
+        value for name, _, value in (part.partition("=") for part in query.split("&")) if name == "pageId"]
+    in_address = next(filter(is_number, given), "") if site else ""
+    if stated and not is_number(stated):
         return None
-    if not (key := stated or in_address) or not _PAGE.fullmatch(key):
+    if not (key := stated or in_address):
         return None
-    if part is None or in_address not in ("", key):
+    if not site or in_address not in ("", key):
         return key, "", False
-    return key, host + path[: part.start()], bool(stated)
+    return key, host + "/".join(parts[:site]), bool(stated)
 
 
 def _frame(attrs: dict[str, str]) -> tuple[str, str, bool] | None:
@@ -93,7 +96,7 @@ def _frame(attrs: dict[str, str]) -> tuple[str, str, bool] | None:
     node = node.removeprefix(f"{file}/")
     if not file or not node or "/" in node or "/" in file:
         return None
-    return f"{file}/{node.replace('-', ':') if _FRAME.fullmatch(node) else node}", FIGMA, True
+    return f"{file}/{node.replace('-', ':') if node.count('-') == 1 and all(map(is_number, node.split('-'))) else node}", FIGMA, True
 
 
 _KEYS: dict[str, tuple[str, Callable[[dict[str, str]], tuple[str, str, bool] | None]]] = {
