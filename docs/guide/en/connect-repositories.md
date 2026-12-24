@@ -77,10 +77,10 @@ The bookshop example takes about 20 seconds the first time. Look at these two li
 
 ```text
 ok map calls=2 routes=2 links=0 open_gaps=1 ...
-ok tables table=2 column=4 references=1 reads=0 writes=0 open_gaps=1 ...
+ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 writes=0 open_gaps=1 ...
 ```
 
-It found 2 requests from the screen, 2 APIs the server receives and 2 tables. But the number of links made (`links`) is 0. The screen code says only `/api`, so the tool cannot be sure which server the request goes to. `reads` and `writes` are the numbers of links where a function reads or writes a table. They are 0 because which DB it is has not been decided yet.
+It found 2 requests from the screen, 2 APIs the server receives and 2 tables. But the number of links made (`links`) is 0. The screen code says only `/api`, so the tool cannot be sure which server the request goes to. `reads` is the number of links where a function reads a table; `creates`, `updates` and `deletes` count those where it adds, changes or removes rows. `writes` counts those where the code does not say which, such as `save`. They are 0 because which DB it is has not been decided yet.
 
 ## 4. See what was not linked
 

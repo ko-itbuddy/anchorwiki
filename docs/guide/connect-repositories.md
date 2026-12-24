@@ -77,10 +77,10 @@ uv run scripts/build.py --kb ../team-wiki/kb
 
 ```text
 ok map calls=2 routes=2 links=0 open_gaps=1 ...
-ok tables table=2 column=4 references=1 reads=0 writes=0 open_gaps=1 ...
+ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 writes=0 open_gaps=1 ...
 ```
 
-화면의 요청 2개, 서버가 받는 API 2개, 테이블 2개를 찾았습니다. 그런데 이어진 것(`links`)은 0개입니다. 화면 코드에는 `/api`라고만 적혀 있어서, 그 요청이 어느 서버로 가는지 도구가 확신할 수 없기 때문입니다. `reads`와 `writes`는 함수가 테이블을 읽고 쓰는 연결의 수입니다. 어느 DB인지 아직 정해지지 않아 0입니다.
+화면의 요청 2개, 서버가 받는 API 2개, 테이블 2개를 찾았습니다. 그런데 이어진 것(`links`)은 0개입니다. 화면 코드에는 `/api`라고만 적혀 있어서, 그 요청이 어느 서버로 가는지 도구가 확신할 수 없기 때문입니다. `reads`는 함수가 테이블을 읽는 연결의 수이고, `creates`·`updates`·`deletes`는 행을 넣고 고치고 지우는 연결의 수입니다. `writes`는 `save`처럼 넣는지 고치는지 코드에 적혀 있지 않은 연결입니다. 어느 DB인지 아직 정해지지 않아 0입니다.
 
 ## 4. 못 이은 곳 보기
 
