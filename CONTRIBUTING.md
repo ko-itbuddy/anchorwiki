@@ -51,7 +51,7 @@
 - 버전은 `MAJOR.MINOR.PATCH` 형식입니다.
 - 이미 만든 지식 베이스를 쓰는 사람이 무언가 해야 하는 변경이 "호환이 깨지는 변경"입니다.
 - 1.0.0 전에는 호환이 깨지는 변경이 있으면 `MINOR`를 올립니다.
-- 릴리스는 세 가지를 갖춥니다: 버전 필드 갱신, [`CHANGELOG.md`](CHANGELOG.md) 항목, Windows, Linux, macOS의 검사를 모두 통과한 커밋에 붙인 git 태그 `vX.Y.Z`.
+- 릴리스는 세 가지를 갖춥니다: 버전 필드 갱신, [`CHANGELOG.md`](CHANGELOG.md) 항목, 전체 검사를 통과한 커밋에 붙인 git 태그 `vX.Y.Z`. 1.0.0 전에는 한 운영체제(macOS)에서 통과하면 되고, 1.0.0부터는 Windows, Linux, macOS에서 모두 통과해야 합니다.
 - 버전의 기준은 `kagkit/__init__.py`의 `__version__`입니다. 바꾼 뒤 `pyproject.toml`을 맞추고 `uv lock`과 `uv run scripts/project.py`를 실행합니다.
 - 태그와 릴리스까지의 순서, 되돌리는 방법은 [새 버전 내기](docs/releasing.md)에 있습니다.
 
