@@ -64,6 +64,10 @@ class Piece:
     def part(self, begin: int, end: int) -> Piece:
         return Piece(self.data[begin:end], self.start, self.shifts, self.skipped + begin)
 
+    def reading(self, data: bytes) -> Piece:
+        """The same place, with other signs of the same length."""
+        return Piece(data, self.start, self.shifts, self.skipped)
+
 
 def piece(data: bytes, begin: int, end: int) -> Piece:
     raw = data[begin:end]
@@ -201,13 +205,17 @@ def _tag(data: bytes, node: Node, name: _Name, empty: bool) -> Tag:
 def markup(data: bytes, finder: Finder, empty: frozenset[str]) -> Iterator[tuple[str, Tag | Shown | None]]:
     """`open`, `shown` and `close`, in the order of the text; each `open` that is not empty has its `close`."""
     calm, names = _calm(data)
+    signs, done = list(names), set()  # places of `<a` and `</a`; what is covered already
     for turn in range(_TURNS):
         root = parse_loosely("html", bytes(calm))
         past, covered = 0, False
         for node, begin, end in _runs(root, len(data)):
             at = max(begin, past)
             while node is None and at < end and (found := finder(data, at, end)) is not None:
-                if found.stop > end:  # tags were read inside it
+                sign = bisect_right(signs, found.start)
+                inside = sign < len(signs) and signs[sign] < found.stop
+                if found.start not in done and (inside or found.stop > end):  # HTML saw a tag in it, whole or broken
+                    done.add(found.start)
                     calm[found.start:found.stop] = b"x" * (found.stop - found.start)
                     past, covered = found.stop, True
                 at = found.stop
@@ -215,7 +223,7 @@ def markup(data: bytes, finder: Finder, empty: frozenset[str]) -> Iterator[tuple
                 break
         if not covered:
             break
-    past, inside, count = 0, [], Counter()
+    past, still, count = 0, [], Counter()
     for node, begin, end in _runs(root, len(data)):
         if node is None:
             at = max(begin, past)
@@ -228,16 +236,16 @@ def markup(data: bytes, finder: Finder, empty: frozenset[str]) -> Iterator[tuple
             tag = _tag(data, node, name, name.text in empty)
             yield "open", tag
             if not tag.empty:
-                inside.append(name.text)
+                still.append(name.text)
                 count[name.text] += 1
         elif count[name.text]:  # an end tag of nothing that is open is no more than text
             while True:
-                last = inside.pop()
+                last = still.pop()
                 count[last] -= 1
                 yield "close", None
                 if last == name.text:
                     break
-    for _ in inside:
+    for _ in still:
         yield "close", None
 
 
