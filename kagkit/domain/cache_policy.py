@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import re
-
 from kagkit.domain.redaction import find_values, is_code_path
+from kagkit.domain.signs import in_any_case
 
 MAX_CACHE_BYTES = 2 * 1024 * 1024  # 2 MiB
 DEFAULT_CACHE_CAP_BYTES = 512 * 1024 * 1024  # 512 MiB
@@ -33,20 +32,11 @@ DEFAULT_CODE_ALLOW_EXTENSIONS: frozenset[str] = frozenset(
     }
 )
 
-_DENY_BASENAME_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^\.env", re.IGNORECASE),
-    re.compile(r"\.ya?ml$", re.IGNORECASE),
-    re.compile(r"\.properties$", re.IGNORECASE),
-    re.compile(r"\.ini$", re.IGNORECASE),
-    re.compile(r"\.pem$", re.IGNORECASE),
-    re.compile(r"\.key$", re.IGNORECASE),
-    re.compile(r"\.p12$", re.IGNORECASE),
-    re.compile(r"\.jks$", re.IGNORECASE),
-    re.compile(r"\.keystore$", re.IGNORECASE),
-    re.compile(r"^id_rsa", re.IGNORECASE),
-    re.compile(r"secret", re.IGNORECASE),
-    re.compile(r"credential", re.IGNORECASE),
-)
+# Compared with the name of the file in any case. A line end behind an ending changes nothing.
+_DENIED_STARTS = (".env", "id_rsa")
+_DENIED_ENDINGS = (".yaml", ".yml", ".properties", ".ini", ".pem", ".key", ".p12", ".jks", ".keystore")
+_DENIED_WORDS = ("secret", "credential")
+
 
 def _basename(path: str) -> str:
     norm = path.replace("\\", "/")
@@ -68,9 +58,9 @@ def is_denied_cache_path(path: str) -> str | None:
     norm = norm.lstrip("/")
     base = _basename(norm)
     parts = [p.lower() for p in norm.split("/")]
-    for pat in _DENY_BASENAME_PATTERNS:
-        if pat.search(base):
-            return f"denied filename pattern: {base}"
+    plain = in_any_case(base).rstrip("\r\n")
+    if plain.startswith(_DENIED_STARTS) or plain.endswith(_DENIED_ENDINGS) or any(word in plain for word in _DENIED_WORDS):
+        return f"denied filename pattern: {base}"
     if base.lower().endswith(".toml") and "packs" not in parts:
         return f"denied toml outside packs/: {norm}"
     if base.lower().endswith(".json") and any(

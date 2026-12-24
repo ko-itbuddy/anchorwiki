@@ -27,18 +27,16 @@ from typing import IO, Any
 
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.file_lock import try_lock
+from kagkit.domain.git_address import SCHEMES, parts_of
+from kagkit.domain.signs import is_number
 from kagkit.domain.steps import in_step, step
 
 LIMIT = "KAG_GIT_AT_ONCE"
 WAIT = 120.0  # seconds: as long as a git command may take that asks for new commits
 _AT_ONCE = 6  # more could be refused by a git server
 _REFUSED, _FIRST, _LONGEST, _DAY = 600.0, 30.0, 600.0, 86_400.0
-_SERVER = re.compile(
-    r"(?:https?|ssh|git)://(?:[^/@\s]*@)?(?P<host>[^/\s]+)|(?:[\w.+-]+@)?(?P<short>[A-Za-z0-9][\w.-]+):(?!//)"
-)
 _TRACE = re.compile(r"\d\d:\d\d:\d\d\.\d{6} \S+:\d+ ")
-_STATUS = re.compile(r"<= Recv header: HTTP/\S+ (\d{3})")
-_AFTER = re.compile(r"<= Recv header: retry-after:\s*(.+?)\s*$", re.IGNORECASE)
+_RECEIVED = "<= Recv header: "
 _SENT = "=> Send header"
 _said: set[str] = set()
 _saying = threading.Lock()
@@ -53,7 +51,7 @@ class _Late(Exception):
 
 def at_once() -> int:
     given = os.environ.get(LIMIT, "")
-    if re.fullmatch(r"[1-9]\d?", given):
+    if is_number(given, 2) and not given.startswith("0"):
         return int(given)
     if given:
         _note(f"{LIMIT} is not a number from 1 to 99, so {_AT_ONCE} is used")
@@ -62,8 +60,11 @@ def at_once() -> int:
 
 def server_of(address: str) -> str:
     """The server an address names, "" for a folder of this computer."""
-    found = _SERVER.match(address)
-    return (found["host"] or found["short"]).lower() if found else ""
+    scheme, web, rest = address.partition("://")
+    if web:
+        return rest.partition("/")[0].rpartition("@")[2].lower() if scheme.lower() in SCHEMES else ""
+    found = parts_of(address)
+    return found.host.lower() if found and len(found.host) > 1 else ""  # one letter is a drive of Windows
 
 
 def ask_server(address: str, asker: str, args: list[str], git: Git) -> Answer:
@@ -174,10 +175,12 @@ def _start(folder: Path | None, server: str, address: str, args: list[str], git:
         return answer
     status, after = 0, None
     for line in lines:
-        if found := _STATUS.search(line):
-            status, after = int(found[1]), None
-        elif found := _AFTER.search(line):
-            after = _seconds(found[1])
+        name, _, value = line.partition(_RECEIVED)[2].partition(":")
+        if name.startswith("HTTP/"):
+            code = name.split()[1:2]
+            status, after = int(code[0]) if code and is_number(code[0], 3) else 0, None
+        elif name.lower() == "retry-after":
+            after = _seconds(value.strip())
     if status == 429 or status >= 500:
         _leave_alone(folder, server, f"answered HTTP {status}", after, _REFUSED if status == 429 else _FIRST)
     elif web and not status and any(_SENT in line for line in lines):
@@ -189,7 +192,7 @@ def _seconds(value: str) -> float | None:
     """`Retry-After` is a number of seconds or a date."""
     import email.utils
 
-    if re.fullmatch(r"\d{1,9}", value):
+    if is_number(value, 9):
         return min(float(value), _DAY)
     try:
         return min(max(email.utils.parsedate_to_datetime(value).timestamp() - time.time(), 0.0), _DAY)

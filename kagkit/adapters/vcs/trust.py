@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import stat
 import tempfile
 from collections.abc import Collection, Iterable
@@ -19,6 +18,7 @@ from pathlib import Path
 
 from kagkit.domain import shell_words
 from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.signs import is_hex
 
 shell_words.on_windows = os.name == "nt"
 
@@ -155,7 +155,10 @@ def remember(folder: Path, facts: Iterable[str]) -> None:
     add_to_own(file, "\n" * cut + _line(folder, facts) + "\n")
 
 
-_ACCEPTED = re.compile(r"[0-9a-f]{64} (.+)")
+def _folder_in(line: str) -> str:
+    """The folder that a line of the list accepts, "" for a line of another form."""
+    seen, _, folder = line.strip().partition(" ")
+    return folder if is_hex(seen, 64) else ""
 
 
 def accepted() -> list[str]:
@@ -164,7 +167,7 @@ def accepted() -> list[str]:
         lines = trust_file().read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         return []
-    return [m.group(1) for line in lines if (m := _ACCEPTED.fullmatch(line.strip()))]
+    return [folder for line in lines if (folder := _folder_in(line))]
 
 
 def missing(folders: Iterable[str]) -> list[str]:
@@ -186,7 +189,7 @@ def take_back(folders: Collection[str]) -> int:
     if not file.exists():
         return 0
     lines = file.read_bytes().decode("utf-8").splitlines(keepends=True)  # line ends stay as they are
-    kept = [x for x in lines if not ((m := _ACCEPTED.fullmatch(x.strip())) and m.group(1) in folders)]
+    kept = [x for x in lines if not ((folder := _folder_in(x)) and folder in folders)]
     if len(kept) < len(lines):
         handle, name = tempfile.mkstemp(dir=file.parent)  # only the user can read or write it
         with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:

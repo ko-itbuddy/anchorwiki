@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import shlex
 import tomllib
 from collections.abc import Iterable
@@ -16,6 +15,7 @@ from kagkit.adapters.vcs.trust import trust_file
 from kagkit.domain.model import UntrustedRepositoryError
 from kagkit.domain.peers import identity_of, identity_problems
 from kagkit.domain.publicity import kb_configs
+from kagkit.domain.signs import is_commit
 from kagkit.ports.push_check import NO_ID, NotSeen, PushedKB
 
 MARK = "# AnchorWiki push check 1"
@@ -155,9 +155,9 @@ class GitPushHook:
     @staticmethod
     def _of_another_clone(text: str) -> bool:
         """The same hook of another AnchorWiki folder that is still there does the same."""
-        named = re.search(r"^root=(.*)$", text, re.MULTILINE)
+        named = next((line.removeprefix("root=") for line in text.split("\n") if line.startswith("root=")), "")
         try:
-            root = "".join(shlex.split(named[1])) if named else ""
+            root = "".join(shlex.split(named))
         except ValueError:
             return False
         return bool(root) and text == hook_text(root) and (Path(root) / "scripts" / "push_check.py").is_file()
@@ -230,7 +230,7 @@ class GitPushedTrees:
             raise NotSeen(str(exc) or type(exc).__name__) from exc
 
     def _kbs(self, pushed: list[str]) -> list[PushedKB]:
-        if not all(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", name) for name in pushed):
+        if not all(is_commit(name) for name in pushed):
             raise ValueError("git named something that is no commit")
         roots, commits = [], []
         said = self._cat("--batch-check=%(objecttype) %(objectname)", [f"{name}^{{}}" for name in pushed]).decode("ascii", "replace")
