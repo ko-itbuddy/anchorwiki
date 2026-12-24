@@ -15,6 +15,7 @@ from kagkit.adapters.store.sqlite_store import SqliteStore
 from scripts import build, init, pack, record
 from scripts._wiring import load_kb_context
 from tests import sourced  # noqa: E402
+from tests.test_files_opened import reading
 from tests.test_map_kb import run as run_script
 
 SOME = {"origin": "agent", "confidence": "heuristic"}
@@ -92,10 +93,10 @@ class FittingRelations(unittest.TestCase):
             conn.set_trace_callback(asked.append)
             return conn
 
-        codec = type(load_kb_context(self.kb, sources="skip").codec)
-        with unittest.mock.patch.object(SqliteStore, "_connect", traced), \
-                unittest.mock.patch.object(codec, "load", side_effect=AssertionError("read whole")):
+        self.assertEqual(self.between("ticket.a", "fn.a")[0], 0)  # whoever comes first after a write takes the files in
+        with unittest.mock.patch.object(SqliteStore, "_connect", traced), reading(Path(self.kb)) as opened:
             self.assertEqual(self.between("ticket.a", "fn.a")[0], 0)
+        self.assertEqual(dict(opened), {})
         of_nodes = [sql for sql in asked if re.search(r"(?i)\bfrom\s+\"?node\b", sql)]
         self.assertTrue(of_nodes, asked)
         conn = connect(load_kb_context(self.kb, sources="skip").store)

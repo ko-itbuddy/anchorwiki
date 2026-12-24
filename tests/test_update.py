@@ -21,6 +21,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
+from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
 from kagkit.adapters.vcs.trust import quoted  # noqa: E402
 from kagkit.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult  # noqa: E402
@@ -429,7 +430,7 @@ class TestUpdate(KbCase):
         self.update()
         before = self.stored(self.kb)
         commit(self.root / "tool", {"rates.py": TOOL + "\n\ndef late():\n    return 1\n"})
-        with mock.patch.object(SqlDumpCodec, "write", side_effect=ValueError("row does not survive a dump round trip")):
+        with mock.patch.object(LivingChange, "keep", side_effect=ValueError("row does not survive a dump round trip")):
             out, err = self.update(stop="evidence", code=1)
         self.assertIn("STOPPED at evidence: the KB itself is not sound. Stored: fetch. Not run: ingest, map", err)
         self.assertEqual(self.stored(self.kb), before)

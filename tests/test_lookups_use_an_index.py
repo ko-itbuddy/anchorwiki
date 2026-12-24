@@ -32,8 +32,9 @@ from scripts import answer, build, fetch, query  # noqa: E402
 from scripts._filters import NodesByKey  # noqa: E402
 
 LIBRARY = ROOT / "examples" / "town-library"
-# As large as the pack and its settings, however much is written down.
-SMALL = frozenset({"meta", "source", "node_type", "rel_type", "sqlite_master", "sqlite_schema", "schema_migration", "cache_entry"})  # the cache has a limit
+# As large as the pack and its settings, however much is written down. `dump_file` has one row for each SQL file, never for an item, and
+# whether the database holds what the files say needs every one of them: by their names it would be the same rows and a count that is a scan too.
+SMALL = frozenset({"dump_file", "meta", "source", "node_type", "rel_type", "sqlite_master", "sqlite_schema", "schema_migration", "cache_entry"})  # the cache has a limit
 RELATION = {"question": "이용규칙", "steps": [
     {"op": "Seed", "args": {"text": "이용규칙"}, "out": "s"},
     {"op": "Expand", "args": {"var": "s", "dir": "both", "depth": 2}, "out": "g"},

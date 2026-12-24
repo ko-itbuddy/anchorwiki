@@ -23,6 +23,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
 from kagkit.application.migrate_uc import MigrationStatus, apply_pending_migrations  # noqa: E402
@@ -216,10 +217,10 @@ class TestWritePaths(unittest.TestCase):
         (self.src / "m.py").write_text("def ok():\n    return 1\n", encoding="utf-8")
         self._init("code")
         entry = Refusal("node", "node:x", "s1", "m.py:5", "assignment")
-        real = SqlDumpCodec.write
+        real = LivingChange.keep
 
-        def write(codec, dump_dir, rows, *by_hand, **more):
-            real(codec, dump_dir, rows, *by_hand, **more)
+        def keep(unit, *why):
+            real(unit, *why)
             return (entry,)
 
         def run(main, *args: str) -> None:
@@ -232,7 +233,7 @@ class TestWritePaths(unittest.TestCase):
             run(migrate_cli.main)
         with mock.patch.object(connect_cli, "sync_remote_unit", side_effect=RefusedContent(entry)):
             run(connect_cli.main, "jira", "sync", "https://example.atlassian.net/browse/ABC-1", "--source", "s1")
-        with mock.patch.object(SqlDumpCodec, "write", write):
+        with mock.patch.object(LivingChange, "keep", keep):
             run(extract_cli.main)
             run(refresh_cli.main)
             (self.src / "m.py").write_text("def ok():\n    return 2\n", encoding="utf-8")
