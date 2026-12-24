@@ -53,7 +53,7 @@ class CodexProjection:
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
                 desc = meta.get("description", "").replace('"', '\\"')
                 tier = meta.get("model_tier", "fast")
-                if name == "kb-reader":
+                if name in ("kb-reader", "kb-part-reader", "kb-finder"):
                     model = models["reader_model"]
                     effort = "low"
                 elif tier == "strong":

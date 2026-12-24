@@ -1,7 +1,8 @@
 """Link client HTTP calls to server route handlers across repositories.
 
 With a knowledge base (stores routes, links, gaps and the index of each source):
-  uv run --extra map scripts/map.py --kb <dir> [--source <name> ...] [--dry-run] [--full]
+  uv run --extra map scripts/map.py --kb <dir> [--source <name> ...] [--full]
+  uv run --extra map scripts/map.py --kb <dir> --dry-run [--source <name> ...] [--json]
   uv run scripts/map.py --kb <dir> --status
   uv run scripts/map.py --kb <dir> --gaps [--reason <code>] [--json]
   uv run scripts/map.py --kb <dir> --gaps --fillable [--limit 20] [--after <gap id>] [--source <name>]
@@ -18,7 +19,8 @@ version is not stored. Parsing in its place needs a reason in kb.toml:
 `--gaps --fillable` prints JSON: the open gaps a model may fill, uncertain calls among them, a
 batch at a time; `next` goes into --after. Each has the row to complete for scripts/record.py.
 Also stored: which function calls which inside each source, and which method stands for an
-interface method. What did not change since the last run is not read again; `--full` reads it all.
+interface method. `--dry-run` writes nothing and lists what would vanish, with the reason; `--json`
+gives the whole list. What did not change since the last run is not read again; `--full` reads it all.
 
 Without one (a preview; writes nothing):
   uv run --extra map scripts/map.py --source <name>=<dir> [--source ...] [--config <file>] [--json]
@@ -39,11 +41,12 @@ was not read (its stored rows stay as they were), 2 = bad arguments or config, 4
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
@@ -72,20 +75,22 @@ from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa:
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.base_uc import offered_prefixes  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
-from kagkit.application.map_kb_uc import draw_map  # noqa: E402
+from kagkit.application.map_kb_uc import NOT_READ, draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
+from kagkit.application.map_write_uc import Vanishing  # noqa: E402
 from kagkit.domain.earlier_answers import answered_before  # noqa: E402
-from kagkit.domain.route_map import Call, MapConfig, Route, show_path  # noqa: E402
+from kagkit.domain.route_map import Call, MapConfig, Route, Unread, show_path  # noqa: E402
 from kagkit.domain.told import one_line, told  # noqa: E402
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
 from kagkit.ports.call_graph import CallReader  # noqa: E402
 from kagkit.ports.lsp import Servers, ServerUse  # noqa: E402
-from kagkit.ports.route_map import RouteMapReader  # noqa: E402
+from kagkit.ports.route_map import Readings, RouteMapReader  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -99,6 +104,10 @@ from scripts._wiring import (  # noqa: E402
     report_refused,
 )
 from scripts.ddl import draw_tables_into_kb  # noqa: E402
+
+_NAMED = 10  # files that were not read, in one run
+_GENERATED = "taken for a generated file: a line over 5,000 characters, or made by webpack"
+SHOWN = 20  # items of a preview; the rest is counted
 
 
 def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
@@ -118,9 +127,9 @@ def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:
 AFTER_DRAW: tuple[Callable[..., int], ...] = (draw_tables_into_kb,)
 
 
-def make_servers(choice: str) -> Servers | None:
+def make_servers(choice: str, readings: Readings | None = None, full: bool = False) -> Servers | None:
     """The language servers of this machine; None with `--servers off`."""
-    return LocalServers() if choice == "auto" else None
+    return LocalServers(store=readings, fresh=full) if choice == "auto" else None
 
 
 def server_line(use: ServerUse) -> str:
@@ -208,8 +217,8 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         parser.error("--limit starts at 1")
     if args.source and args.gaps and not args.fillable:
         parser.error("with --gaps, --source needs --fillable")
-    if args.json and not args.gaps:
-        parser.error("with --kb, --json goes with --gaps")
+    if args.json and not (args.gaps or args.dry_run and not args.status):
+        parser.error("with --kb, --json goes with --gaps or --dry-run")
     reads_only = args.status or args.gaps
     if not reads_only:
         try:
@@ -228,7 +237,38 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         return print_gaps(ctx, args.reason, args.json)
     if args.status:
         return print_status(ctx)
-    return draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full)
+    if not args.json:
+        return draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full)
+    previews: list[dict[str, object]] = []
+    with contextlib.redirect_stdout(sys.stderr):
+        code = draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full, preview=previews)
+    print(json.dumps(previews[0] if previews else {"vanishing": None, "not_read": None}, ensure_ascii=False, indent=2))
+    return code
+
+
+def left_unread(unread: Iterable[Unread]) -> list[Unread]:
+    """Files whose items stay as they are, because nobody could look into them."""
+    files = {(u.repo, u.file): u for u in unread if u.reason in NOT_READ or u.reason.startswith("parse_error")}
+    return [files[at] for at in sorted(files)]  # several readers may have tried one file
+
+
+def print_vanishing(items: Sequence[Vanishing], files: Sequence[Unread]) -> None:
+    own = [v for v in items if v.reviewed or not v.goes_with]
+    if own:
+        print(f"would vanish: {len(own)}")
+    for v in own[:SHOWN]:
+        mark = "reviewed, would stay as heuristic: " if v.stays else "reviewed: " if v.reviewed else ""
+        print(one_line(f"  {mark}{v.kind} {v.name} ({v.file}): {v.reason}"))
+    if len(own) > SHOWN:
+        print(f"  and {len(own) - SHOWN} more (--json lists all)")
+    if with_them := len(items) - len(own):
+        print(f"  relations that go with them: {with_them}")
+    if files:
+        print(f"could not be read, their items stay: {len(files)}")
+    for u in files[:SHOWN]:
+        print(one_line(f"  {u.repo}:{u.file}: {u.reason}"))
+    if len(files) > SHOWN:
+        print(f"  and {len(files) - SHOWN} more (--json lists all)")
 
 
 def _pairs(items: dict[str, object]) -> str:
@@ -269,6 +309,29 @@ def print_status(ctx: KBContext) -> int:
             f" | open {sum(sum(s.open_gaps.values()) for s in statuses)}, for a model {len(gaps)}"
         )
     return 1 if any(s.problem for s in statuses) else 0
+
+
+WAITING_SHOWN = 5
+
+
+def print_waiting(ctx: KBContext, only: list[str]) -> None:
+    """One line for each address that nobody has tied to a server: without it a map without links looks finished."""
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    source = {e["row_key"]: e["source"] for e in rows.table("evidence") if int(e["seq"]) == 1}
+    open_ones = [
+        (int(attrs["waits"]), str(source.get(f"node:{node['id']}", "?")), str(attrs.get("base") or "?"))
+        for node in rows.table("node")
+        if node["type"] == GAP and (attrs := attrs_of(node))["state"] == OPEN and attrs["reason"] == "base-unbound"
+    ]
+    waiting = sorted((x for x in open_ones if not only or x[1] in only), key=lambda x: (-x[0], x[1:]))
+    for count, name, base in waiting[:WAITING_SHOWN]:
+        kind = ("table use", "database") if base.startswith("db:") else ("call", "server")
+        print(f"WAIT map {told(one_line(name))}: {count} {kind[0]}{'s' * (count != 1)} {'wait' if count != 1 else 'waits'} for "
+              f"{told(one_line(base))}: which {kind[1]} is it?")
+    if len(waiting) > WAITING_SHOWN:
+        print(f"WAIT map {len(waiting) - WAITING_SHOWN} more")
+    if waiting:
+        print(f"  to answer{in_powershell(str(ctx.kb_dir))}: uv run scripts/map.py --kb {quoted(str(ctx.kb_dir))} --gaps --reason base-unbound")
 
 
 def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
@@ -330,12 +393,14 @@ def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: i
 def draw_into_kb(
     ctx: KBContext, only: list[str], dry_run: bool, choice: str, full: bool, last: bool = True,
     leave: Mapping[str, str] | None = None, failed: list[tuple[str, str]] | None = None,
+    preview: list[dict[str, object]] | None = None,
 ) -> int:
-    """`last`: no other step follows, so the state and the next command are printed. `leave`: sources not to
+    """`preview` receives the whole list of a dry run. `last`: no other step follows, so the state and the next command are printed. `leave`: sources not to
     open, with the reason. `failed` receives (source or "", why) of what went wrong."""
     failed = [] if failed is None else failed
     vcs = make_vcs_by_kind()["code"]
-    servers = make_servers(choice)
+    readings = make_readings(ctx.cfg, ctx.kb_dir)
+    servers = make_servers(choice, readings, full)
     try:
         done = draw_map(
             ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
@@ -343,7 +408,7 @@ def draw_into_kb(
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
             callers=make_callers(servers), full=full, dry_run=dry_run,
-            readings=make_readings(ctx.cfg, ctx.kb_dir), leave=leave,
+            readings=readings, leave=leave,
         )
     finally:
         if servers is not None:
@@ -376,12 +441,12 @@ def draw_into_kb(
     if not written.ok:
         return 1
     other = {f"{u.repo}:{u.file}": language for u in done.found.unread if (language := language_without_reader(u.file))}
-    not_read = sum(u.reason.startswith("parse_error") for u in done.found.unread)
+    not_read = [u for u in done.found.unread if u.reason.startswith("parse_error")]
     print(
         f"{'ok' if not done.failed else 'FAIL'} map{' (dry run, nothing written)' if dry_run else ''}"
         f" calls={done.calls} routes={written.routes} links={written.links} open_gaps={written.gaps}"
         f" function_calls={written.calls} overrides={written.overrides}"
-        f" uncalled_routes={len(done.found.uncalled)} files_failed_to_parse={not_read} files_in_other_languages={len(other)}"
+        f" uncalled_routes={len(done.found.uncalled)} files_failed_to_parse={len(not_read)} files_in_other_languages={len(other)}"
         f" deleted={len(written.deleted)} lowered={len(written.lowered)} contradicted={len(written.contradicted)}"
         f" refused={len(written.refused)}"
     )
@@ -391,14 +456,27 @@ def draw_into_kb(
               '  [types.schedule]\n  label_ko = "예약 시각"\n  fields = { when = "text", setting = "text?" }\n  writer = "tool"\n'
               '  [rels.runs_at]\n  label_ko = "정해진 시각에 시작"\n  src = ["function"]\n  dst = ["schedule"]\n  writer = "tool"\n'
               '  and "schedule" to node_types of [kinds.code] in its evidence.toml; then run map.py again')
+    passed_over = [u for u in left_unread(done.found.unread) if u in not_read or u.reason == "generated_file"]
+    for item in passed_over[:_NAMED]:
+        why = _GENERATED if item.reason == "generated_file" else item.reason.removeprefix("parse_error: ")
+        print(one_line(f"  not read {item.repo}:{item.file}: {why}"))
+    if len(passed_over) > _NAMED:
+        print(f"  not read: {len(passed_over) - _NAMED} more, {len(passed_over)} in all")
     if other and dry_run:
         print(_other_languages(list(other), other))
     for label, items in (("lowered", written.lowered), ("contradicted", written.contradicted)):
         for item in items:
             print(one_line(f"  {label} {item}"))
+    if dry_run:
+        files = left_unread(done.found.unread)
+        print_vanishing(written.vanishing, files)
+        if preview is not None:
+            preview.append({"vanishing": [asdict(v) for v in written.vanishing], "not_read": [asdict(u) for u in files]})
     code = report_refused(written.refused)
     for step in AFTER_DRAW:
         code = max(code, step(ctx, only, dry_run, full, leave, failed))
+    if not dry_run:
+        print_waiting(ctx, only)
     if dry_run or not last:
         return 1 if done.failed else code
     print_status(ctx)
@@ -409,6 +487,7 @@ def draw_into_kb(
 
 
 @closes_snapshots("map")
+@telling_slow_files("map")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Map client HTTP calls to server routes.")
     add_kb_option(parser, preview=True, what="KB folder, or a name on your list; without it the map is only printed")

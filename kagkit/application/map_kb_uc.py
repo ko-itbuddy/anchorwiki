@@ -21,7 +21,8 @@ from kagkit.application.map_write_uc import MapOutcome, holds_schedules, stored_
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import language_without_reader
 from kagkit.domain.code_map import (
-    CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex, is_test_file,
+    CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
+    is_test_file,
 )
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
@@ -45,7 +46,7 @@ _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a li
 _NOTHING_TO_OFFER = ("not a function of this source", "its class shows no such member")
 _REL_OF_FACT = {"calls": "calls", "implements": "overrides"}
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
-_NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name"})
+NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name", "generated_file"})
 # Reader reason -> gap reason of the pack. Every other call reason is `url-dynamic`, every other
 # route reason `path-not-literal`.
 _ROUTE_REASONS = {
@@ -186,7 +187,7 @@ class _Translator:
         self.methods: dict[str, dict[str, str]] = {}
         self.unread: dict[str, dict[str, str]] = {name: {} for name in plan.sources}  # file -> reason
         for item in found.unread:
-            if item.reason in _NOT_READ or item.reason.startswith("parse_error"):
+            if item.reason in NOT_READ or item.reason.startswith("parse_error"):
                 self.unread[item.repo][item.file] = item.reason
         for health in found.health:
             if health.status == "empty":
@@ -256,7 +257,7 @@ class _Translator:
             for r in self.callers for u in self.uses[name] if u.language == r.server and self._read(name, r)
         }
         seen = any(f.refs or f.symbols for files in facts.values() for f in files)
-        broken = any(f.error.startswith("parse_error") for files in facts.values() for f in files)
+        broken = any(f.error for files in facts.values() for f in files)
         partial = name in self.other_code or broken or "parse" in ways or bool(self.inside[name].uncertain)
         self.coverage[name][_CALLS] = "partial" if partial else "full" if seen else "none"
         self.methods[name][_CALLS] = "mixed" if len(ways) == 2 else next(iter(ways), "none")
@@ -394,6 +395,7 @@ class _Translator:
                 method=route.verb,
                 template=show_path(route.path),
                 exact=(call.repo, call.base) in self.plan.reviewed,
+                said=call.said,
             ))
         for gap in self.found.gaps:
             if gap.side != "call" or gap.repo in self.failed:
@@ -544,11 +546,15 @@ class _Translator:
                    u.type, u.owner, u.name, u.attrs)
             for u in self.found.uses if u.repo not in self.failed
         )
+        screens = tuple(
+            MapScreen(s.repo, s.file, s.line, s.line_end, s.titles) for s in self.found.screens if s.repo not in self.failed
+        )
         calls = sum(self.found.calls.get(name, 0) for name in read)
         accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message"))
         inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
         return Translated(
-            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls), self.failed, calls, accounted, self.inside
+            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens), self.failed, calls, accounted,
+            self.inside,
         )
 
 

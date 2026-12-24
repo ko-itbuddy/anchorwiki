@@ -27,6 +27,7 @@ from kagkit.adapters.route_map.spring_routes import _SHORTCUTS, _arguments, _Mar
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value, lit, literal_text
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import Call, Gap, MapConfig, Unread
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
@@ -73,7 +74,7 @@ class SpringClientReader:
     ) -> ReadResult:
         result = ReadResult()
         java = JavaCode(server)
-        for name, source in sorted(files.items()):
+        for name, source in one_by_one(sorted(files.items())):
             if is_settings(name):
                 continue
             try:
