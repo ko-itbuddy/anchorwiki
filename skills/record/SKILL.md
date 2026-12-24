@@ -14,7 +14,7 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 1. Never edit `kb/**/dumps/*` or `kb.db*` directly.
 2. Call `anc record <table> --kb <dir> --json '{...}' --evidence '<place>'` with `confidence: "heuristic"` and `origin: "agent"`.
-   Point, never copy: what a skill, document or code already says becomes one item with one sentence and its place; its text stays where it is. Asked "is it recorded?", answer with the place; one line that points there is no gap.
+   Point, never copy: what a skill, document or code already says becomes one item with one sentence and its place; its text stays where it is. Asked "is it recorded?", answer with the place; one line that points there is no gap. A `copied text` warning: rewrite that part as one sentence of your own.
    No row without a source: a new item or relation needs `--evidence` at a registered source; only what is written nowhere yet goes into a document in a git folder first (commit, `anc add_source`, cite it). Search words, reviews and open gaps need none.
    An `edge` joins two items. Which relation, and which way: `anc record relations --between '<id>' '<id>' --kb <dir>` prints each that fits, with its row.
    A place is `<source>:<path>:<line>` or `<source>:<path>:<first>-<last>` in code, `<source>:<document>:<heading>` in a document, `<source>:<number or name>` for a whole ticket, page or screen (`tickets:SHOP-7`). The place that an answer printed can be given back as it is. Repeat `--evidence` for more than one.

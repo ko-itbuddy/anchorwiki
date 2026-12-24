@@ -2,8 +2,9 @@
 
 Supports sources exposing a revision number (e.g., remote document tools or design
 files with version IDs) via `RevisionedDocPort`. For revisioned docs, the anchor is
-`{doc_id, revision, sha256}`, remote text is cached only under section 8 rules, and
-remote content is never committed to git or dumps.
+`{doc_id, revision, sha256}`, and remote text is cached only under section 8 rules. A file that a command saved from a
+service is a file of its source and is committed with it. Whether the SQL files in git hold the text of a passage is a
+matter of their format (`kagkit/domain/model.LOCAL_COLUMNS`), not of this adapter.
 """
 
 from __future__ import annotations
