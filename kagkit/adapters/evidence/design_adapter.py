@@ -20,6 +20,7 @@ from kagkit.domain.design_unit import (
     sanitize_unit_slug,
 )
 from kagkit.domain.model import Anchor, CachePolicy, Drift, DriftStatus, Locator, Source
+from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.source_date import FILE, NOT_STORED, OR_EARLIER, PAGE, TICKET, SourceDate, moment_of, unknown
 
 __all__ = ["DesignEvidenceAdapter", "DesignImageCache"]
@@ -39,6 +40,12 @@ def _unit_snippet(spec: DesignUnitSpec) -> str:
     if spec.title:
         return f"# {spec.title}\n{spec.body}".strip()
     return spec.body.strip()
+
+
+def _not_known(unread: dict[str, str]) -> None:
+    """A unit that is not found may be in a file that cannot be read: nothing is then said about it."""
+    if unread:
+        raise ValueError("; ".join(f"{rel} cannot be read: {why}" for rel, why in unread.items()))
 
 
 class DesignEvidenceAdapter:
@@ -171,23 +178,28 @@ class DesignEvidenceAdapter:
             return f"jira:{ticket_key} ({unit_id}@{version}){suffix}{url_tag}"
         return f"design:{unit_id}@{version}{suffix}{url_tag}"
 
-    def _iter_units(self, src: Source) -> list[tuple[str, DesignUnitSpec, str]]:
-        """Every unit of `src`, read once per command."""
+    def _iter_units(self, src: Source) -> tuple[list[tuple[str, DesignUnitSpec, str]], dict[str, str]]:
+        """Every unit of `src`, read once per command, and why each file that cannot be read has none here."""
         return once(("design_units", src.location), lambda: self._read_units(src))
 
-    def _read_units(self, src: Source) -> list[tuple[str, DesignUnitSpec, str]]:
+    def _read_units(self, src: Source) -> tuple[list[tuple[str, DesignUnitSpec, str]], dict[str, str]]:
         base = Path(src.location).resolve()
         out: list[tuple[str, DesignUnitSpec, str]] = []
+        unread: dict[str, str] = {}
         for p in files_under(base, "*.unit.md"):
             rel = p.name if base.is_file() else p.relative_to(base).as_posix()
-            raw = read_text(p)
+            try:
+                raw = read_text(p)
+            except (OSError, UnicodeDecodeError) as exc:
+                unread[rel] = why_unreadable(exc)
+                continue
             fallback = p.name.split(".", 1)[0]
             spec = parse_unit_markdown(raw, fallback_unit_id=fallback)
             out.append((rel, spec, raw))
-        return out
+        return out, unread
 
     def _resolve_unit(self, src: Source, loc: Locator) -> tuple[str, DesignUnitSpec, str]:
-        units = self._iter_units(src)
+        units, unread = self._iter_units(src)
         target_file = str(loc.data.get("file") or "")
         target_uid = str(loc.data.get("unit_id") or "")
         target_fk = str(loc.data.get("file_key") or "")
@@ -195,6 +207,8 @@ class DesignEvidenceAdapter:
         target_pid = str(loc.data.get("page_id") or "")
         target_tkey = str(loc.data.get("ticket_key") or "").upper()
 
+        if target_file in unread:
+            _not_known({target_file: unread[target_file]})
         if target_file and target_uid:
             for rel, spec, raw in units:
                 if rel == target_file and spec.unit_id == target_uid:
@@ -219,6 +233,7 @@ class DesignEvidenceAdapter:
             for rel, spec, raw in units:
                 if spec.ticket_key.upper() == target_tkey:
                     return rel, spec, raw
+        _not_known(unread)
         raise FileNotFoundError(
             f"design unit not found: file={target_file!r} unit_id={target_uid!r} "
             f"figma={target_fk}/{target_nid} page_id={target_pid!r} ticket_key={target_tkey!r}"
@@ -265,7 +280,9 @@ class DesignEvidenceAdapter:
         expected_pid = str(loc.data.get("page_id") or "")
         expected_tkey = str(loc.data.get("ticket_key") or "").upper()
 
-        units = self._iter_units(src)
+        units, unread = self._iter_units(src)
+        if expected_file in unread:
+            _not_known({expected_file: unread[expected_file]})
         matched: tuple[str, DesignUnitSpec, str] | None = None
         if expected_file:
             matched = next((u for u in units if u[0] == expected_file), None)
@@ -288,6 +305,7 @@ class DesignEvidenceAdapter:
                         new_locator=new_loc,
                         new_anchor=new_anc,
                     )
+            _not_known(unread)
             return Drift(status=DriftStatus.GONE, detail="design unit missing")
 
         rel, spec, _ = matched
@@ -330,11 +348,15 @@ class DesignEvidenceAdapter:
         expected_img = str(anc.data.get("image_sha256") or "")
         if not expected_sha:
             return False
+        units, unread = self._iter_units(src)
         servable = once(
             ("design_hashes", src.location),
-            lambda: {(sha256_text(_unit_snippet(spec)), spec.image_sha256) for _, spec, _ in self._iter_units(src)},
+            lambda: {(sha256_text(_unit_snippet(spec)), spec.image_sha256) for _, spec, _ in units},
         )
-        return (expected_sha, expected_img) in servable
+        if (expected_sha, expected_img) not in servable:
+            _not_known(unread)
+            return False
+        return True
 
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy:
         fk = str(loc.data.get("file_key") or "")
