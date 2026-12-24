@@ -87,10 +87,10 @@ public class Use<T> {
 """,
         }
         self.assertEqual(told(JavaCallReader(), files, "p/Use.java"), {
-            "field": None, "same_name_elsewhere": None, "interface": ["SqlStore.save", "Store.save"],
-            "may_be_a_job": ["Job.run"], "list": None, "element": OPEN, "type_parameter": OPEN, "library_result": None,
-            "given_a_class": OPEN, "own_result": ["Item.save"], "inferred": ["Item.save"], "generated_getter": ["Tag.save"],
-            "loop": ["Tag.save"], "lambda": OPEN, "shadowed": ["Tag.save"], "not_a_member": "nothing",
+            "field": None, "same_name_elsewhere": None, "interface": ["SqlStore.save(Item)", "Store.save(Item)"],
+            "may_be_a_job": ["Job.run()"], "list": None, "element": OPEN, "type_parameter": OPEN, "library_result": None,
+            "given_a_class": OPEN, "own_result": ["Item.save()"], "inferred": ["Item.save()"], "generated_getter": ["Tag.save()"],
+            "loop": ["Tag.save()"], "lambda": OPEN, "shadowed": ["Tag.save()"], "not_a_member": "nothing",
         })
 
     def test_php(self) -> None:

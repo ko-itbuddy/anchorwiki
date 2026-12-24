@@ -187,3 +187,5 @@ class CodeMap:
     # (source, path) -> every definition of a file whose calls were read
     defined: Mapping[tuple[str, str], tuple[CodePlace, ...]] = field(default_factory=dict)
     unplaced: tuple[str, ...] = ()  # sentences: a name that several definitions have, and no line tells which is meant
+    # The same for named files of a source whose calls are kept: for names and signatures, not for comments or renames.
+    declared: Mapping[tuple[str, str], tuple[CodePlace, ...]] = field(default_factory=dict)
