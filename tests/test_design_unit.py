@@ -30,9 +30,9 @@ from kagkit.application.fetch_uc import STAMP_REL  # noqa: E402
 from kagkit.application.gateway import init_kb, record_row  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from kagkit.adapters.cache.image_cache import inspect_image_bytes  # noqa: E402
 from kagkit.domain.design_unit import (  # noqa: E402
     DesignUnitSpec,
-    inspect_image_bytes,
     parse_figma_url,
     resolve_and_validate_origin_url,
     parse_unit_markdown,
@@ -149,6 +149,22 @@ class TestDesignUnit(unittest.TestCase):
             inspect_image_bytes(b"\xff\xd8\xff\xd9", ".jpg")
         with self.assertRaises(ValueError):
             inspect_image_bytes(b"<div>not svg</div>", ".svg")
+
+    def test_an_image_has_to_hold_what_its_ending_says(self) -> None:
+        for data, ext, kind in ((_make_png(8, 8), ".jpg", "JPEG"), (_make_jpeg(8, 8), ".webp", "WEBP"), (_make_webp_vp8l(8, 8), ".png", "PNG"),
+                                (b"GIF89a\x08\x00\x08\x00", ".png", "PNG")):
+            with self.subTest(ext=ext, data=data[:4]), self.assertRaisesRegex(ValueError, f"unrecognized {kind} header"):
+                inspect_image_bytes(data, ext)
+
+    def test_a_broken_image_is_refused(self) -> None:
+        for data, ext in ((_make_png(8, 8)[:20], ".png"), (_make_jpeg(8, 8)[:8], ".jpg"), (_make_webp_vp8x(8, 8)[:24], ".webp")):
+            with self.subTest(ext), self.assertRaisesRegex(ValueError, "corrupt or unrecognized"):
+                inspect_image_bytes(data, ext)
+
+    def test_a_header_that_names_a_very_large_image(self) -> None:
+        for data, ext in ((_make_png(2**31, 2**32 - 1), ".png"), (_make_jpeg(65535, 65535), ".jpg"), (_make_webp_vp8x(2**24, 2**24), ".webp")):
+            with self.subTest(ext), self.assertRaisesRegex(ValueError, "exceed unit limit"):
+                inspect_image_bytes(data, ext)
 
     def test_render_parse_unit_markdown_rejects_abs_path(self) -> None:
         spec = DesignUnitSpec(

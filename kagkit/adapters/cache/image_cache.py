@@ -3,18 +3,81 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import shutil
+import sys
 from pathlib import Path
 
 from kagkit.adapters.cache._paths import default_cache_dir
+from kagkit.adapters.program import starter
 from kagkit.adapters.vcs.inside import refuse_link_out
 from kagkit.domain.cache_policy import has_secret_content
 from kagkit.domain.design_unit import (
+    ALLOWED_IMAGE_EXTS,
     MAX_UNIT_DIMENSION_PX,
-    inspect_image_bytes,
+    MAX_UNIT_IMAGE_BYTES,
     sanitize_unit_slug,
+    svg_size,
 )
+
+
+class ImageReaderMissing(SystemExit):
+    """Ends the command: a picture whose size nobody could read is not stored."""
+
+
+def _holds(data: bytes, ext: str) -> bool:
+    """Whether the file starts as its ending says; the reader of sizes goes by the content alone."""
+    if ext == ".png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext == ".webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return data.startswith(b"\xff\xd8")
+
+
+def _raster_size(data: bytes, ext: str) -> tuple[int, int]:
+    try:
+        import imagesize
+    except ImportError:
+        raise ImageReaderMissing(
+            "FAIL sizes of pictures are read with the package imagesize, which this Python does not have "
+            f"({sys.executable}). Run: {starter(Path(__file__).resolve().parents[3])} install parsers --yes"
+        ) from None
+    if _holds(data, ext):  # bytes in memory only: a text would be opened as a file or an address
+        width, height = imagesize.get(io.BytesIO(data), exif_rotation=False)
+        if (width, height) != (-1, -1):
+            return width, height
+    kind = "JPEG" if ext in (".jpg", ".jpeg") else ext[1:].upper()
+    raise ValueError(f"corrupt or unrecognized {kind} header")
+
+
+def inspect_image_bytes(
+    data: bytes,
+    ext: str,
+    *,
+    max_px: int = MAX_UNIT_DIMENSION_PX,
+    max_bytes: int = MAX_UNIT_IMAGE_BYTES,
+) -> tuple[int, int]:
+    """Width and height of an image that may be stored: its kind, its bytes and its sides within the limits."""
+    norm_ext = ext.lower().strip()
+    if norm_ext and not norm_ext.startswith("."):
+        norm_ext = "." + norm_ext
+    if norm_ext not in ALLOWED_IMAGE_EXTS:
+        raise ValueError(f"unsupported image extension: {ext!r}")
+    if not data:
+        raise ValueError("empty image data")
+    if len(data) > max_bytes:
+        raise ValueError(f"image exceeds {max_bytes} bytes")
+
+    width, height = svg_size(data) if norm_ext == ".svg" else _raster_size(data, norm_ext)
+    if width <= 0 or height <= 0:
+        raise ValueError(f"invalid image dimensions: {width}x{height}px")
+    if width > max_px or height > max_px:
+        raise ValueError(
+            f"image dimensions {width}x{height}px exceed unit limit ({max_px}px); "
+            "export individual Frame/Component units instead of full canvas"
+        )
+    return width, height
 
 
 class DesignImageCache:
