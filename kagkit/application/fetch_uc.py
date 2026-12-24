@@ -8,12 +8,19 @@ from datetime import datetime, timedelta, timezone
 
 from kagkit.application.snapshot_uc import is_emptied
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.model import Rows
 from kagkit.domain.not_seen import FOLDER_EMPTY
 from kagkit.domain.writer_rules import SOURCE_FIRST
 from kagkit.ports.protocols import Clock, DumpCodec, VersionControl, WorkspaceFS
 
 STAMP_REL = ".state/fetch-stamp.json"
 _CLOCKS_DIFFER = timedelta(minutes=5)  # the file can come from another computer
+
+
+def all_rows(codec: DumpCodec, dump_dir: str) -> Rows:
+    """Every row of the KB, as it is stored now."""
+    with codec.look(dump_dir) as look:
+        return look.everything()
 
 
 @dataclass(frozen=True)
