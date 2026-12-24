@@ -29,6 +29,8 @@ from scripts._wiring import (  # noqa: E402
     with_fetch_line,
 )
 
+_PARTS_AT_MOST = 20
+
 
 @closes_snapshots("extract")
 def main(argv: list[str] | None = None) -> int:
@@ -78,6 +80,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     for item in res.dropped:
         print(one_line(f"dropped (it was read from another file): {item}"))
+    shown_in: dict[str, list[str]] = {}
+    for screen, part in res.parts_not_stored:
+        shown_in.setdefault(part, []).append(screen)
+    for part, screens in list(shown_in.items())[:_PARTS_AT_MOST]:
+        more = f" and {len(screens) - 1} more" if len(screens) > 1 else ""
+        print(one_line(f"open {part}: {screens[0]}{more} shows this component, and it is not stored; connect.py figma stores it"))
+    if len(shown_in) > _PARTS_AT_MOST:
+        print(f"open: {len(shown_in) - _PARTS_AT_MOST} more components that are shown and not stored")
     for label, items in (("unparsed", res.unparsed), ("downgraded", res.downgraded), ("stranded", res.stranded)):
         for item in items:
             print(one_line(f"{label}: {item}"))
