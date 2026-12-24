@@ -6,9 +6,15 @@
 
 아직 내지 않은 버전입니다. 바뀐 점은 합쳐지는 대로 여기에 적습니다.
 
+### 고친 점
+
+- **여러 세션이 함께 쓸 때:** 같은 지식 베이스에 동시에 적으면 가끔 하나가 `No such file or directory`로 실패했습니다. 이제 실패하지 않습니다. 읽기만 하는 명령끼리는 서로 기다리지 않습니다([#142](https://github.com/ko-itbuddy/anchorwiki/issues/142)).
+
 ### 0.4.3 in English
 
 This version is not released yet. Changes are written here as they are merged.
+
+- **Several sessions at once:** when sessions wrote to one knowledge base at the same time, one of them sometimes failed with `No such file or directory`. It no longer does. Commands that only read do not wait for each other ([#142](https://github.com/ko-itbuddy/anchorwiki/issues/142)).
 
 ## 0.4.2
 
