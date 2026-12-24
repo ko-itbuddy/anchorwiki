@@ -8,11 +8,14 @@
 
 - **기여하는 사람을 위한 검사:** `security_audit.py --include-git-history`가 커밋 메시지에 든 토큰과 키도 찾습니다. `ready_for_pr.py`는 AI가 시작할 때 읽는 글의 크기를 재고, 다른 컴퓨터에서 실행되는 파일을 바꿨으면 알려 줍니다([#60](https://github.com/ko-itbuddy/anchorwiki/issues/60), [#45](https://github.com/ko-itbuddy/anchorwiki/issues/45), [#57](https://github.com/ko-itbuddy/anchorwiki/issues/57)).
 - **버전을 내는 관리자를 위한 검사:** `check_release.py ready`가 릴리스 브랜치, 마일스톤, 고정한 이슈가 GitHub에 있는지 확인합니다. 새 명령 `check_release.py push`는 확인을 모두 통과한 커밋만 릴리스 브랜치에 올립니다([#61](https://github.com/ko-itbuddy/anchorwiki/issues/61)).
+- **오래 걸리는 파일:** 파일 하나를 읽는 데 10초가 넘으면 `ingest.py`, `extract.py`, `map.py`, `update.py`가 그 파일의 이름과 걸린 시간을 적습니다([#77](https://github.com/ko-itbuddy/anchorwiki/issues/77)).
 
 ### 고친 점
 
 - **테이블을 읽지 않은 이유:** 등록된 테이블 정의가 없으면 `ddl.py`, `map.py`, `update.py`가 그 사실과 등록하는 방법이 적힌 문서를 한 줄로 알려 줍니다([#34](https://github.com/ko-itbuddy/anchorwiki/issues/34)).
 - **회사 네트워크에서 언어 서버 설치:** `anc install`이 인증서 때문에 실패하면 어느 환경 변수에 회사 인증서 파일을 지정할지 알려 줍니다([#37](https://github.com/ko-itbuddy/anchorwiki/issues/37)).
+- **겹이 깊은 코드 파일:** 이름 안에 이름이 100겹 넘게 든 파일은 읽지 않고 바로 넘어가며, `map.py`와 `update.py`가 그 파일의 이름을 적습니다([#58](https://github.com/ko-itbuddy/anchorwiki/issues/58)).
+- **기호가 많은 답:** `#` 같은 기호가 수천 개 이어진 답도 바로 검사합니다([#78](https://github.com/ko-itbuddy/anchorwiki/issues/78)).
 
 ### 0.5.1 in English
 
@@ -20,11 +23,14 @@
 
 - **Checks for contributors:** `security_audit.py --include-git-history` also finds tokens and keys in commit messages. `ready_for_pr.py` measures what an AI program reads at each start, and names changed files that run on other computers ([#60](https://github.com/ko-itbuddy/anchorwiki/issues/60), [#45](https://github.com/ko-itbuddy/anchorwiki/issues/45), [#57](https://github.com/ko-itbuddy/anchorwiki/issues/57)).
 - **Checks for maintainers who release:** `check_release.py ready` looks whether the release branch, the milestone and the pinned issue are on GitHub. The new command `check_release.py push` brings only commits that pass every check to the release branch ([#61](https://github.com/ko-itbuddy/anchorwiki/issues/61)).
+- **Files that take long:** when one file takes more than 10 seconds to read, `ingest.py`, `extract.py`, `map.py` and `update.py` print its name and the time ([#77](https://github.com/ko-itbuddy/anchorwiki/issues/77)).
 
 #### Fixed
 
 - **Why no table was read:** when no table definitions are registered, `ddl.py`, `map.py` and `update.py` say so in one line, with the page that tells how to register them ([#34](https://github.com/ko-itbuddy/anchorwiki/issues/34)).
 - **Language servers on a company network:** when `anc install` fails because of a certificate, it says which environment variable has to name your company's certificate file ([#37](https://github.com/ko-itbuddy/anchorwiki/issues/37)).
+- **Deeply nested code files:** a file with more than 100 names within names is passed over at once, and `map.py` and `update.py` name it ([#58](https://github.com/ko-itbuddy/anchorwiki/issues/58)).
+- **Answers with many signs:** an answer with thousands of signs such as `#` in a row is checked at once ([#78](https://github.com/ko-itbuddy/anchorwiki/issues/78)).
 
 ## 0.4.2
 
