@@ -19,6 +19,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from scripts import add_source, answer, build, fetch, ingest, init, query  # noqa: E402
 import test_leads  # noqa: E402
 import test_search_filters as filters_of  # noqa: E402
+from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -148,6 +149,7 @@ class MixedTest(unittest.TestCase):
         adapter = filters_of.WORK.evidence_kinds["doc"].adapter
         plan = QueryPlan(text, (PlanStep("Seed", {}, "s1"), PlanStep("Output", {"vars": ["s1"]}, "o")))
         done = execute_query(
+            decisions=decisions_in(store, filters_of.WORK),
             fs=LocalFS(), codec=SqlDumpCodec("sqldump-3"), store=store, clock=SystemClock(), pack=filters_of.WORK, evidence_adapters={adapter: Dates(**dates)}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, plan=plan, where=where,
         )

@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests.asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
@@ -122,6 +123,7 @@ class TestQueryAlignment(unittest.TestCase):
             }
         )
         res = execute_query(
+            decisions=decisions_in(store, pack),
             fs=fs,
             codec=codec,
             store=store,
@@ -138,6 +140,7 @@ class TestQueryAlignment(unittest.TestCase):
         # Stale fetch clock (+2 hours) returns exit code 4 when Source/Drift step runs.
         future_clock = FixedClock(datetime.now(timezone.utc) + timedelta(hours=2))
         stale_res = execute_query(
+            decisions=decisions_in(store, pack),
             fs=fs,
             codec=codec,
             store=store,
@@ -176,6 +179,7 @@ class TestQueryAlignment(unittest.TestCase):
             }
         )
         pres = execute_query(
+            decisions=decisions_in(store, pack),
             fs=fs,
             codec=codec,
             store=store,
@@ -193,6 +197,7 @@ class TestQueryAlignment(unittest.TestCase):
 
         # Default plan surfaces confirmed fn.shop-code/refunds.py::check_refund_window inside top-5 Source excerpts.
         dres = execute_query(
+            decisions=decisions_in(store, pack),
             fs=fs,
             codec=codec,
             store=store,
@@ -267,6 +272,7 @@ class TestQueryAlignment(unittest.TestCase):
                     bres = build_kb(codec, store, clock, dump_dir, pack)
                     self.assertTrue(bres.ok, bres.errors)
                     qres = execute_query(
+                        decisions=decisions_in(store, pack),
                         fs=fs,
                         codec=codec,
                         store=store,
