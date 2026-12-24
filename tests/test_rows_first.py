@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,8 @@ from kagkit.adapters.codec import journal  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from kagkit.adapters.store.living import LivingDatabase, Taken  # noqa: E402
+from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
+from kagkit.adapters.store.rows import Writing  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.store.sync import compare  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
@@ -110,6 +112,13 @@ class RowsFirstTest(unittest.TestCase):
         with mock.patch("kagkit.adapters.codec.sqldump._replace", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "disk full"):
             self.add(node("fn.new::a"))
         self.assertEqual((self.bytes(), told(self.database.path)), (files, rows))
+        self.same()
+
+    def test_a_database_that_cannot_keep_the_rows_does_not_stop_a_write_that_is_done(self) -> None:
+        with mock.patch.object(Writing, "commit", side_effect=sqlite3.OperationalError("disk full")):
+            self.add(node("fn.new::a"))
+        self.assertIn(b"fn.new::a", self.bytes()["node.sql"])
+        self.assertEqual(self.bring_up(), "changed")  # it was taken back there, and the next command brings it up
         self.same()
 
     def ended(self, moment: str) -> None:
@@ -214,7 +223,7 @@ if __name__ == "__main__":
             conn.execute("PRAGMA cache_size = 1")
             return conn
 
-        with mock.patch.object(os, "replace", replace), mock.patch.object(LivingDatabase, "_connect", small), mock.patch.object(Taken, "keep", lambda self: os._exit(9)):
+        with mock.patch.object(os, "replace", replace), mock.patch.object(LivingDatabase, "_connect", small), mock.patch.object(Writing, "commit", lambda self: os._exit(9)):
             own = SqlDumpCodec(FORMAT, first=RowsFirst(lambda: home / "rows", PACK))
             all_rows = own.load(str(home / "kb" / "dumps")).rows
             all_rows.upsert("node", node("fn.new::ended"))

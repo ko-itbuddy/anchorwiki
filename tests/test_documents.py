@@ -134,14 +134,12 @@ class Drawn(Wiki):
         from dataclasses import replace
         import sqlite3
         from kagkit.adapters.store.sqlite_store import SqliteStore
-        from kagkit.adapters.store.tables import generate_sqlite_ddl
+        from kagkit.adapters.store.rows import Writing
         types = {**ctx.pack.node_types, "policy_rule": replace(ctx.pack.node_types["policy_rule"], original="burn")}
         wrong = replace(ctx.pack, node_types=types)
         self.assertTrue([e for e in lint_pack(wrong) if "original" in e])
-        with sqlite3.connect(":memory:") as conn:
-            conn.execute(generate_sqlite_ddl(ctx.pack)[0])
-            with self.assertRaises(sqlite3.IntegrityError):
-                SqliteStore._populate_vocab(None, conn, wrong)
+        with sqlite3.connect(":memory:") as conn, self.assertRaises(sqlite3.IntegrityError):
+            SqliteStore._make_tables(Writing(conn), wrong)
 
 
 class Asked(Wiki):

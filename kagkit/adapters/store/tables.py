@@ -1,12 +1,10 @@
-"""The tables of the store in SQLite: what is stored, what a build makes of it, and the constraints and triggers that hold the rules."""
+"""The rules and the views of the store in SQLite that Peewee has no words for: triggers and views. The tables themselves are models
+(`models.py` for the stored rows, `built_tables.py` for what a build makes of them)."""
 
 from __future__ import annotations
 
 from kagkit.domain.pack_schema import FieldSpec, Pack
 from kagkit.domain.validator import joined_types, supported_types
-
-_BLANK = ", ".join(str(n) for n in range(0x3001) if chr(n).isspace())  # what `str.strip` takes away; `trim` alone knows the space only
-
 
 def _named(table: str, name: str, more: str = "") -> list[str]:
     """The triggers that keep `item` in step with a table: every row that can be reviewed or has times stands in `item` under its number."""
@@ -16,162 +14,10 @@ def _named(table: str, name: str, more: str = "") -> list[str]:
     ]
 
 
-# The stored rows. Each has its number as primary key and its natural key as UNIQUE; a reference holds the number of the row it means.
+# Each stored row has its number as primary key and its natural key as UNIQUE; a reference holds the number of the row it means.
 # Where a table refers to others it is called `<table>_row`, and `<table>` is a view with the names in place of the numbers: that is
 # what everything reads, a SELECT of a caller too. No table may be filled through a view.
-CORE_TABLES: tuple[str, ...] = (
-    """CREATE TABLE item (
-        uid INTEGER PRIMARY KEY,
-        row_key TEXT NOT NULL,
-        CONSTRAINT item_natural UNIQUE (row_key)
-    ) STRICT""",
-    """CREATE TABLE row_time (
-        uid INTEGER PRIMARY KEY REFERENCES item(uid) ON DELETE CASCADE,
-        created_at TEXT,
-        updated_at TEXT,
-        elsewhere INTEGER NOT NULL CHECK (elsewhere IN (0, 1))
-    ) STRICT""",
-    """CREATE TABLE source (
-        uid INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        kind TEXT NOT NULL REFERENCES vocab_evidence_kind(key),
-        location TEXT NOT NULL,
-        main_branch TEXT,
-        settings_json TEXT NOT NULL CONSTRAINT settings_json CHECK (json_valid(settings_json)),
-        CONSTRAINT key_form CHECK (instr(name, '|') = 0 AND instr(name, char(10)) = 0 AND instr(name, char(13)) = 0),
-        CONSTRAINT source_natural UNIQUE (name)
-    ) STRICT""",
-    """CREATE TABLE node (
-        uid INTEGER PRIMARY KEY,
-        id TEXT NOT NULL,
-        type TEXT NOT NULL REFERENCES vocab_node_type(key),
-        label TEXT NOT NULL,
-        summary TEXT NOT NULL,
-        attrs_json TEXT NOT NULL CONSTRAINT attrs_json CHECK (json_valid(attrs_json) AND json_type(attrs_json) = 'object'),
-        origin TEXT NOT NULL REFERENCES vocab_origin(key),
-        confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-        CONSTRAINT key_form CHECK (instr(id, '|') = 0 AND instr(id, char(10)) = 0 AND instr(id, char(13)) = 0),
-        CONSTRAINT tool_checked_by_tool CHECK (confidence <> 'tool-checked' OR origin = 'extract'),
-        CONSTRAINT node_natural UNIQUE (id)
-    ) STRICT""",
-    """CREATE TABLE edge_row (
-        uid INTEGER PRIMARY KEY,
-        src INTEGER NOT NULL REFERENCES node(uid),
-        rel TEXT NOT NULL REFERENCES vocab_rel(key),
-        dst INTEGER NOT NULL REFERENCES node(uid),
-        origin TEXT NOT NULL REFERENCES vocab_origin(key),
-        confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-        CONSTRAINT edge_natural UNIQUE (src, rel, dst),
-        CONSTRAINT tool_checked_by_tool CHECK (confidence <> 'tool-checked' OR origin = 'extract'),
-        CONSTRAINT to_itself CHECK (src <> dst OR src = 0)
-    ) STRICT""",
-    """CREATE TABLE evidence_row (
-        uid INTEGER PRIMARY KEY,
-        item INTEGER NOT NULL REFERENCES item(uid),
-        seq INTEGER NOT NULL CONSTRAINT count_from_one CHECK (seq >= 1),
-        kind TEXT NOT NULL REFERENCES vocab_evidence_kind(key),
-        source INTEGER NOT NULL REFERENCES source(uid),
-        locator_json TEXT NOT NULL CONSTRAINT locator_json CHECK (json_valid(locator_json)),
-        anchor_json TEXT NOT NULL CONSTRAINT anchor_json CHECK (json_valid(anchor_json)),
-        CONSTRAINT evidence_natural UNIQUE (item, seq)
-    ) STRICT""",
-    """CREATE TABLE chunk_row (
-        uid INTEGER PRIMARY KEY,
-        chunk_id TEXT NOT NULL,
-        source INTEGER NOT NULL REFERENCES source(uid),
-        locator_json TEXT NOT NULL CONSTRAINT locator_json CHECK (json_valid(locator_json)),
-        anchor_json TEXT NOT NULL CONSTRAINT anchor_json CHECK (json_valid(anchor_json)),
-        parent INTEGER REFERENCES chunk_row(uid),
-        text TEXT NOT NULL,
-        CONSTRAINT key_form CHECK (instr(chunk_id, '|') = 0 AND instr(chunk_id, char(10)) = 0 AND instr(chunk_id, char(13)) = 0),
-        CONSTRAINT chunk_natural UNIQUE (chunk_id)
-    ) STRICT""",
-    """CREATE TABLE chunk_node_row (
-        uid INTEGER PRIMARY KEY,
-        chunk INTEGER NOT NULL REFERENCES chunk_row(uid),
-        node INTEGER NOT NULL REFERENCES node(uid),
-        origin TEXT NOT NULL REFERENCES vocab_origin(key),
-        confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-        CONSTRAINT tool_checked_by_tool CHECK (confidence <> 'tool-checked' OR origin = 'extract'),
-        CONSTRAINT chunk_node_natural UNIQUE (chunk, node)
-    ) STRICT""",
-    """CREATE TABLE concept (
-        uid INTEGER PRIMARY KEY,
-        key TEXT NOT NULL,
-        phrase TEXT NOT NULL,
-        confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-        CONSTRAINT key_form CHECK (instr(key, '|') = 0 AND instr(key, char(10)) = 0 AND instr(key, char(13)) = 0),
-        CONSTRAINT key_empty CHECK (trim(key, char(""" + _BLANK + """)) <> ''),
-        CONSTRAINT tool_checked_by_tool CHECK (confidence <> 'tool-checked'),
-        CONSTRAINT concept_natural UNIQUE (key)
-    ) STRICT""",
-    """CREATE TABLE concept_rel_row (
-        uid INTEGER PRIMARY KEY,
-        src INTEGER NOT NULL REFERENCES concept(uid),
-        rel TEXT NOT NULL REFERENCES vocab_concept_rel(key),
-        dst INTEGER NOT NULL REFERENCES concept(uid),
-        evidence TEXT NOT NULL,
-        confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-        CONSTRAINT tool_checked_by_tool CHECK (confidence <> 'tool-checked'),
-        CONSTRAINT concept_rel_natural UNIQUE (src, rel, dst)
-    ) STRICT""",
-    """CREATE TABLE term_row (
-        uid INTEGER PRIMARY KEY,
-        term TEXT NOT NULL CONSTRAINT word_small CHECK (term = lower(term)),
-        concept INTEGER NOT NULL REFERENCES concept(uid),
-        origin TEXT NOT NULL REFERENCES vocab_origin(key),
-        evidence TEXT NOT NULL,
-        confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-        CONSTRAINT key_form CHECK (instr(term, '|') = 0 AND instr(term, char(10)) = 0 AND instr(term, char(13)) = 0),
-        CONSTRAINT tool_checked_by_tool CHECK (confidence <> 'tool-checked' OR origin = 'extract'),
-        CONSTRAINT term_natural UNIQUE (term, concept)
-    ) STRICT""",
-    """CREATE TABLE node_concept_row (
-        uid INTEGER PRIMARY KEY,
-        node INTEGER NOT NULL REFERENCES node(uid),
-        concept INTEGER NOT NULL REFERENCES concept(uid),
-        evidence TEXT NOT NULL,
-        confidence TEXT NOT NULL REFERENCES vocab_confidence(key),
-        CONSTRAINT tool_checked_by_tool CHECK (confidence <> 'tool-checked'),
-        CONSTRAINT node_concept_natural UNIQUE (node, concept)
-    ) STRICT""",
-    """CREATE TABLE former_name_row (
-        uid INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        node INTEGER NOT NULL REFERENCES node(uid),
-        CONSTRAINT former_name_natural UNIQUE (name, node)
-    ) STRICT""",
-    "CREATE INDEX former_name_by_node ON former_name_row (node)",
-    """CREATE TABLE review_row (
-        uid INTEGER PRIMARY KEY,
-        item INTEGER NOT NULL REFERENCES item(uid),
-        round INTEGER NOT NULL CONSTRAINT count_from_one CHECK (round >= 1),
-        verdict TEXT NOT NULL REFERENCES vocab_verdict(key),
-        row_sha256 TEXT NOT NULL CONSTRAINT review_hash CHECK (length(row_sha256) = 64 AND row_sha256 NOT GLOB '*[^0-9a-f]*' AND instr(row_sha256, char(0)) = 0),
-        reason TEXT NOT NULL,
-        reviewer_checklist_version TEXT NOT NULL,
-        reviewed_at TEXT NOT NULL,
-        CONSTRAINT review_natural UNIQUE (item, round)
-    ) STRICT""",
-    """CREATE TABLE schema_migration (
-        uid INTEGER PRIMARY KEY,
-        version TEXT NOT NULL,
-        pack TEXT NOT NULL,
-        applied_at TEXT NOT NULL,
-        sha256 TEXT NOT NULL,
-        CONSTRAINT key_form CHECK (instr(version, '|') = 0 AND instr(version, char(10)) = 0 AND instr(version, char(13)) = 0),
-        CONSTRAINT schema_migration_natural UNIQUE (version)
-    ) STRICT""",
-    # A foreign key needs an index at its own end too: without one, deleting a row reads the whole table that refers to it.
-    # The UNIQUE keys above serve the first column of each; these serve the others.
-    "CREATE INDEX edge_by_dst ON edge_row (dst, rel)",
-    "CREATE INDEX evidence_by_source ON evidence_row (source)",
-    "CREATE INDEX chunk_by_doc ON chunk_row (source, json_extract(locator_json, '$.doc_id'))",
-    "CREATE INDEX chunk_by_parent ON chunk_row (parent) WHERE parent IS NOT NULL",
-    "CREATE INDEX chunk_node_by_node ON chunk_node_row (node, chunk)",
-    "CREATE INDEX concept_rel_by_dst ON concept_rel_row (dst)",
-    "CREATE INDEX term_by_concept ON term_row (concept)",
-    "CREATE INDEX node_concept_by_concept ON node_concept_row (concept)",
+CORE_RULES: tuple[str, ...] = (
     *_named("source", "'source:' || NEW.name"),
     *_named("node", "'node:' || NEW.id"),
     *_named("concept", "'concept:' || NEW.key"),
@@ -255,14 +101,10 @@ def _edge_endpoint_triggers(timing: str) -> str:
     )
 
 
-def _evidence_ddl(pack: Pack) -> list[str]:
-    pairs = supported_types(pack)
-    if not pairs:
+def _evidence_triggers(pack: Pack) -> list[str]:
+    if not supported_types(pack):
         return []
-    listed = ", ".join(f"({_sql_quote(k)}, {_sql_quote(t)})" for k, t in pairs)
     return [
-        "CREATE TABLE vocab_evidence_type (kind TEXT, node_type TEXT, PRIMARY KEY (kind, node_type)) STRICT, WITHOUT ROWID",
-        f"INSERT INTO vocab_evidence_type VALUES {listed}",
         *(f"CREATE TRIGGER trg_evidence_type_{timing.lower()} BEFORE {timing} ON evidence_row\n"
         "WHEN EXISTS (SELECT 1 FROM vocab_evidence_type WHERE kind = NEW.kind)\nBEGIN\n"
         "  SELECT RAISE(ABORT, 'evidence_kind') FROM node n WHERE n.uid = NEW.item\n"
@@ -271,14 +113,10 @@ def _evidence_ddl(pack: Pack) -> list[str]:
     ]
 
 
-def _pair_ddl(pack: Pack) -> list[str]:
-    pairs = joined_types(pack)
-    if not pairs:
+def _pair_triggers(pack: Pack) -> list[str]:
+    if not joined_types(pack):
         return []
-    listed = ", ".join(f"({', '.join(map(_sql_quote, pair))})" for pair in pairs)
     return [
-        "CREATE TABLE vocab_rel_pair (rel TEXT, src TEXT, dst TEXT, PRIMARY KEY (rel, src, dst)) STRICT, WITHOUT ROWID",
-        f"INSERT INTO vocab_rel_pair VALUES {listed}",
         *(
             f"CREATE TRIGGER trg_edge_pair_{timing.lower()}\nBEFORE {timing} ON edge_row\n"
             f"WHEN EXISTS (SELECT 1 FROM vocab_rel_pair WHERE rel = NEW.rel)\n"
@@ -293,190 +131,26 @@ def _pair_ddl(pack: Pack) -> list[str]:
     ]
 
 
-_VOCABULARY_TABLES = (
-        """CREATE TABLE vocab_node_type (
-            key TEXT PRIMARY KEY,
-            label_ko TEXT NOT NULL,
-            fields_json TEXT NOT NULL CHECK (json_valid(fields_json)),
-            original TEXT NOT NULL CHECK (original IN ('keep', 'follow'))
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE vocab_rel (
-            key TEXT PRIMARY KEY,
-            label_ko TEXT NOT NULL,
-            src_types_json TEXT NOT NULL CHECK (json_valid(src_types_json)),
-            dst_types_json TEXT NOT NULL CHECK (json_valid(dst_types_json))
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE vocab_concept_rel (
-            key TEXT PRIMARY KEY
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE vocab_evidence_kind (
-            key TEXT PRIMARY KEY,
-            adapter TEXT NOT NULL,
-            locator_schema_json TEXT NOT NULL CHECK (json_valid(locator_schema_json))
-        ) WITHOUT ROWID, STRICT""",
-    *(
-        f"""CREATE TABLE vocab_{name} (
-            key TEXT PRIMARY KEY
-        ) WITHOUT ROWID, STRICT"""
-        for name in ("confidence", "origin", "verdict")
-    ),
-)
-# The tables a build fills, their indexes, and what keeps a review.
-_BUILT_TABLES = (
-        """CREATE TABLE build_info (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE term_rule (
-            term TEXT NOT NULL,
-            node_id TEXT NOT NULL,
-            rule_kind TEXT NOT NULL,
-            PRIMARY KEY (term, node_id, rule_kind)
-        ) WITHOUT ROWID, STRICT""",
-        # What a search filters by: one row for each attribute that has a value. A field has one kind among the types asked for.
-        """CREATE TABLE node_attr (
-            field TEXT NOT NULL,
-            node_id TEXT NOT NULL,
-            val ANY NOT NULL,
-            PRIMARY KEY (field, node_id)
-        ) WITHOUT ROWID, STRICT""",
-        "CREATE INDEX node_attr_by_val ON node_attr (field, val)",
-        """CREATE TABLE node_source (
-            source TEXT NOT NULL,
-            node_id TEXT NOT NULL,
-            PRIMARY KEY (source, node_id)
-        ) WITHOUT ROWID, STRICT""",
-        # The latest review that counts; `person` is a pass that a person gave. Without a row: not reviewed.
-        """CREATE TABLE node_review (
-            node_id TEXT PRIMARY KEY,
-            verdict TEXT NOT NULL
-        ) WITHOUT ROWID, STRICT""",
-        "CREATE INDEX node_review_by_verdict ON node_review (verdict)",
-        # The rows that can be members of a calculated group, filled when groups are stored. A row that review refuted is in none
-        # of them, so every number that comes from here is one of rows that may be shown.
-        """CREATE TABLE group_row (
-            no INTEGER PRIMARY KEY,
-            id TEXT NOT NULL UNIQUE,
-            words INTEGER NOT NULL
-        ) STRICT""",
-        """CREATE TABLE group_word (
-            word TEXT NOT NULL,
-            no INTEGER NOT NULL,
-            PRIMARY KEY (word, no)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE group_member (
-            grp TEXT NOT NULL,
-            no INTEGER NOT NULL,
-            PRIMARY KEY (grp, no)
-        ) WITHOUT ROWID, STRICT""",
-        "CREATE INDEX group_member_by_row ON group_member (no, grp)",
-        """CREATE TABLE group_size (
-            grp TEXT PRIMARY KEY,
-            members INTEGER NOT NULL
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE chunk_node_rule (
-            chunk_id TEXT NOT NULL,
-            node_id TEXT NOT NULL,
-            matched_literal TEXT NOT NULL,
-            PRIMARY KEY (chunk_id, node_id)
-        ) WITHOUT ROWID, STRICT""",
-        "CREATE INDEX node_by_type ON node (type, confidence)",
-        "CREATE INDEX node_by_label ON node (label)",
-        "CREATE INDEX concept_by_phrase ON concept (phrase)",
-        # The primary key serves lookups by passage; this one serves lookups by row.
-        "CREATE INDEX chunk_node_rule_by_node ON chunk_node_rule (node_id, chunk_id)",
-        # By what a row can be called (`keys_of_row`), in small letters as Python makes them.
-        """CREATE TABLE node_name (
-            name TEXT NOT NULL,
-            node_id TEXT NOT NULL,
-            PRIMARY KEY (name, node_id)
-        ) WITHOUT ROWID, STRICT""",
-        # How a concept can be named, written as a question is compared with it: without spaces, signs or capitals.
-        """CREATE TABLE concept_name (
-            name TEXT NOT NULL,
-            concept TEXT NOT NULL,
-            PRIMARY KEY (name, concept)
-        ) WITHOUT ROWID, STRICT""",
-        # Every word a question could name, and its letter pairs: what looks like a misspelt word is found by the pairs they share.
-        """CREATE TABLE known_word (
-            no INTEGER PRIMARY KEY,
-            word TEXT NOT NULL,
-            pairs INTEGER NOT NULL
-        ) STRICT""",
-        """CREATE TABLE word_pair (
-            pair TEXT NOT NULL,
-            no INTEGER NOT NULL,
-            PRIMARY KEY (pair, no)
-        ) WITHOUT ROWID, STRICT""",
-        # The search indexes hold no text (`content = ''`): `*_fts_key` maps their row numbers to ids.
-        """CREATE TABLE node_fts_key (
-            docid INTEGER PRIMARY KEY,
-            id TEXT NOT NULL
-        ) STRICT""",
-        "CREATE INDEX node_fts_key_by_id ON node_fts_key (id)",
-        """CREATE TABLE chunk_fts_key (
-            docid INTEGER PRIMARY KEY,
-            chunk_id TEXT NOT NULL,
-            document INTEGER NOT NULL
-        ) STRICT""",
-        "CREATE INDEX chunk_fts_key_by_id ON chunk_fts_key (chunk_id)",
-        "CREATE INDEX chunk_fts_key_by_document ON chunk_fts_key (document)",
-        # The paths of documents, and every letter and pair of letters in them (small): a name is looked for inside a path too.
-        """CREATE TABLE document (
-            no INTEGER PRIMARY KEY,
-            path TEXT NOT NULL
-        ) STRICT""",
-        """CREATE TABLE document_letters (
-            letters TEXT NOT NULL,
-            document INTEGER NOT NULL,
-            PRIMARY KEY (letters, document)
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE VIRTUAL TABLE node_fts USING fts5(
-            id_tokens,
-            label,
-            summary,
-            words,
-            content = '',
-            tokenize = 'unicode61'
-        )""",
-        # Everyday words that nobody has reviewed; its row numbers are those of node_fts.
-        """CREATE VIRTUAL TABLE said_fts USING fts5(
-            words,
-            content = '',
-            tokenize = 'unicode61'
-        )""",
-        """CREATE VIRTUAL TABLE chunk_fts USING fts5(
-            title,
-            body,
-            content = '',
-            tokenize = 'unicode61'
-        )""",
-        "CREATE INDEX concept_name_by_length ON concept_name (length(name))",
-        "CREATE UNIQUE INDEX document_by_path ON document (path)",
-        "CREATE UNIQUE INDEX known_word_by_word ON known_word (word)",
-        # Holds a line only inside the transaction that brings the database up to the files: the files may take a review back, nobody else.
-        "CREATE TABLE syncing (n INTEGER PRIMARY KEY) STRICT",
-    *(
-        f"""CREATE TRIGGER trg_review_no_{what.lower()}
-        BEFORE {what} ON review_row WHEN NOT EXISTS (SELECT 1 FROM syncing)
-        BEGIN
-          SELECT RAISE(ABORT, 'review_stays');
-        END"""
-        for what in ("UPDATE", "DELETE")
-    ),
+# A review stays, except inside the transaction that brings the database up to the files.
+_REVIEW_STAYS = tuple(
+    f"""CREATE TRIGGER trg_review_no_{what.lower()}
+    BEFORE {what} ON review_row WHEN NOT EXISTS (SELECT 1 FROM syncing)
+    BEGIN
+      SELECT RAISE(ABORT, 'review_stays');
+    END"""
+    for what in ("UPDATE", "DELETE")
 )
 
 
-def generate_sqlite_ddl(pack: Pack) -> list[str]:
-    """Generate STRICT, WITHOUT ROWID SQLite DDL + triggers from `pack`."""
+def rules_and_views(pack: Pack) -> list[str]:
+    """The statements that go into a database when its tables are made."""
     return [
-        *_VOCABULARY_TABLES,
-        *CORE_TABLES,
-        *_BUILT_TABLES,
+        *CORE_RULES,
+        *_REVIEW_STAYS,
         _edge_endpoint_triggers("INSERT"),
         _edge_endpoint_triggers("UPDATE"),
         *_node_attrs_triggers(pack, "INSERT"),
         *_node_attrs_triggers(pack, "UPDATE"),
-        *_pair_ddl(pack),
-        *_evidence_ddl(pack),
+        *_pair_triggers(pack),
+        *_evidence_triggers(pack),
     ]

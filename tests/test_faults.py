@@ -15,9 +15,9 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from kagkit.domain import faults  # noqa: E402
-from kagkit.adapters.store.tables import CORE_TABLES  # noqa: E402
+from kagkit.adapters.store.models import STORED  # noqa: E402
+from tests.made_tables import make_core  # noqa: E402
 
-VOCAB = ("evidence_kind", "node_type", "rel", "concept_rel", "origin", "confidence", "verdict")
 NODE = {"id": "fn.a", "type": "t", "label": "a", "summary": "", "attrs_json": "{}", "origin": "extract", "confidence": "heuristic"}
 SOURCE = {"name": "app", "kind": "k", "location": ".", "settings_json": "{}"}
 CONCEPT = {"key": "order", "phrase": "order", "confidence": "heuristic"}
@@ -43,10 +43,7 @@ AS_READ = {"edge_row": {"src": "fn.a", "dst": "fn.b"}, "evidence_row": {"row_key
 class FaultsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.conn = self.enterContext(closing(sqlite3.connect(":memory:")))
-        for name in VOCAB:
-            self.conn.execute(f"CREATE TABLE vocab_{name} (key TEXT PRIMARY KEY)")
-        for statement in CORE_TABLES:
-            self.conn.execute(statement)
+        make_core(self.conn)
         for uid, table, row in ((1, "node", NODE), (2, "node", NODE | {"id": "fn.b"}), (3, "concept", CONCEPT), (4, "source", SOURCE)):
             self.put(table, {"uid": uid, **row})
 
@@ -63,10 +60,11 @@ class FaultsTest(unittest.TestCase):
             self.assertIn(re.split(r"\{\w+(?:!r)?\}", faults.SAYS[rule])[1].strip(": "), told, begins)
 
     def test_every_rule_of_the_tables_has_a_sentence(self) -> None:
-        text = "\n".join(CORE_TABLES)
-        named = set(re.findall(r"CONSTRAINT (\w+) CHECK", text)) | set(re.findall(r"RAISE\(ABORT, '(\w+)'\)", text))
+        text = "\n".join(sql for (sql,) in self.conn.execute(
+            f"SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND tbl_name IN ({', '.join('?' for _ in STORED)})", [m._meta.table_name for m in STORED]))
+        named = set(re.findall(r'CONSTRAINT "(\w+)" CHECK', text)) | set(re.findall(r"RAISE\(ABORT, '(\w+)'\)", text))
         self.assertEqual({n for n in named if not n.endswith("_json")} - set(faults.SAYS), set())
-        self.assertEqual(re.findall(r"(?<!_json )(?<!\w )CHECK \((?!elsewhere)[^\n]*", text), [], "a CHECK without a name says nothing to a person")
+        self.assertEqual(re.findall(r'(?<!" )CHECK \((?!elsewhere)[^\n]*', text), [], "a CHECK without a name says nothing to a person")
 
     def test_the_number_of_a_row_stays(self) -> None:
         with self.assertRaisesRegex(sqlite3.IntegrityError, "number_stays"):

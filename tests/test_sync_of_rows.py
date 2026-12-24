@@ -19,6 +19,7 @@ import tests  # noqa: E402,F401
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.rows import Writing  # noqa: E402
 from kagkit.adapters.store.sync import apply, compare  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple  # noqa: E402
 from kagkit.domain.record_date import RowTimes  # noqa: E402
@@ -154,10 +155,10 @@ class SyncOfRows(unittest.TestCase):
     def sync(self, place: Path, dates: RowTimes) -> int:
         with closing(sqlite3.connect(place, isolation_level=None)) as conn:
             conn.execute("PRAGMA foreign_keys = ON")
-            conn.execute("BEGIN IMMEDIATE")
-            change = compare(conn, self.rows, self.uids, dates)
-            apply(conn, PACK, change)
-            conn.execute("COMMIT")
+            db = Writing(conn)
+            with db.atomic():
+                change = compare(conn, self.rows, self.uids, dates)
+                apply(db, PACK, change)
             return len(change)
 
     def test_random_changes_give_the_same_as_a_full_build(self) -> None:
@@ -188,6 +189,40 @@ class SyncOfRows(unittest.TestCase):
         self.uids[("node", (node,))] = 77
         self.sync(place, dates)
         self.assertEqual(told(place), told(self.build("fresh", dates)))
+
+    def test_the_same_number_with_another_name_keeps_its_times(self) -> None:
+        old = next(e["src"] for e in self.rows.table("edge") if e["src"].startswith("fn."))
+        key, now = f"node:{old}", ["2026-01-05T00:00:00+00:00", None, False]
+        place = self.build("kept", RowTimes("2026-01-01", {key: now}))
+        self.uids[("node", ("fn.new::name",))] = number = self.uids.pop(("node", (old,)))
+        for table, columns in (("node", ("id",)), ("edge", ("src", "dst")), ("node_concept", ("node_id",)), ("chunk_node", ("node_id",))):
+            for row in self.rows.table(table):
+                before = row_pk_tuple(table, row)
+                row.update({c: "fn.new::name" for c in columns if row[c] == old})
+                if (table, before) in self.uids:
+                    self.uids[(table, row_pk_tuple(table, row))] = self.uids.pop((table, before))
+        for table in ("evidence", "review"):
+            self.rows.set_table(table, [r for r in self.rows.table(table) if old not in r["row_key"]])
+        with closing(sqlite3.connect(place, isolation_level=None)) as conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            db = Writing(conn)
+            with db.atomic():
+                apply(db, PACK, compare(conn, self.rows, self.uids, None))
+            self.assertEqual(conn.execute("SELECT id FROM node WHERE uid = ?", (number,)).fetchone(), ("fn.new::name",))
+            self.assertEqual(conn.execute("SELECT created_at, updated_at, elsewhere FROM row_time WHERE uid = ?", (number,)).fetchone(), tuple(now))
+            self.assertEqual(conn.execute("SELECT 1 FROM row_time WHERE uid = ?", (number,)).fetchall(), [(1,)])
+
+    def test_another_type_has_to_fit_the_relations_that_stay(self) -> None:
+        dates = RowTimes("2026-01-01", {})
+        place = self.build("kept", dates)
+        before = told(place)
+        edge = next(e for e in self.rows.table("edge") if e["rel"] == "calls")
+        for node in self.rows.table("node"):
+            if node["id"] == edge["dst"]:
+                node.update(type="policy_rule", attrs_json=json.dumps({"doc_id": "d.md", "section": "s"}))
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "end_type|evidence_kind"):
+            self.sync(place, dates)
+        self.assertEqual(told(place), before)
 
     def test_a_broken_row_leaves_the_database_as_it_was(self) -> None:
         place = self.build("kept", RowTimes("2026-01-01", {}))

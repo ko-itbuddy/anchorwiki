@@ -1,7 +1,7 @@
 """The stored tables as Peewee sees them. Their columns come from `TABLE_SPECS`, `SIDE_SPECS` and `REFERENCES`: there is no second list.
 
-An empty database gets from them the tables, keys, rules and indexes that `tables.py` makes, without the triggers. `note` and
-`deleted_row` stand only in the files of a knowledge base; `tables.py` makes no table of them. No command uses this module yet.
+An empty database gets its tables, keys, rules and indexes from them; the triggers and views are in `tables.py`. `note` and
+`deleted_row` stand only in the files of a knowledge base: `STORED` leaves them out.
 """
 
 from __future__ import annotations
@@ -11,10 +11,11 @@ from typing import Any
 
 import peewee as pw
 
-from kagkit.adapters.store.tables import _BLANK
+from kagkit.adapters.store.built_tables import VOCABULARIES
 from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS
 from kagkit.domain.stored_tables import NAMED, REFERENCES
 
+_BLANK = ", ".join(str(n) for n in range(0x3001) if chr(n).isspace())  # what `str.strip` takes away; `trim` alone knows the space only
 # What the lists of columns do not say: which may be empty, which counts from one, and which vocabulary holds its values.
 _NULLABLE = {
     "source": ("main_branch",), "chunk": ("parent_id",), "row_time": ("created_at", "updated_at"),
@@ -23,7 +24,8 @@ _NULLABLE = {
 _COUNTED = ("seq", "round")
 _VOCABULARY = {"type": "node_type", "kind": "evidence_kind", "rel": "rel", "origin": "origin", "confidence": "confidence", "verdict": "verdict"}
 _KEY_IS_A_TEXT = ("source", "node", "chunk", "concept", "term", "schema_migration")  # it stands in row keys: no `|`, no line end
-# Indexes over plain columns; the two of `chunk` are below.
+# Indexes over plain columns; the two of `chunk` are below. A foreign key needs an index at its own end too: without one, deleting a
+# row reads the whole table that refers to it. The natural keys serve the first column of each; these serve the others.
 _INDEXES: dict[str, tuple[tuple[str, ...], ...]] = {
     "node": (("node_by_type", "type", "confidence"), ("node_by_label", "label")),
     "edge": (("edge_by_dst", "dst", "rel"),),
@@ -61,8 +63,7 @@ def _unique(table: str, columns: Sequence[str]) -> pw.SQL:
     return pw.SQL(f'CONSTRAINT "{table}_natural" UNIQUE ({", ".join(columns)})')
 
 
-# Tables that rows refer to and that a build makes: the vocabularies of a pack, and the numbers of all rows.
-VOCABULARIES = {name: _model(f"vocab_{name}", {"key": pw.TextField(primary_key=True)}) for name in (*_VOCABULARY.values(), "concept_rel")}
+# The numbers of all rows that can be reviewed or have times.
 ITEM = _model("item", {"uid": _number(), "row_key": pw.TextField()}, (_unique("item", ("row_key",)),))
 
 
@@ -184,3 +185,4 @@ def named_model(table: str, vocabulary: Mapping[str, Sequence[str]]) -> tuple[ty
 MODELS: dict[str, type[pw.Model]] = {
     **_row_models(), **{table: _time_model() if table == "row_time" else _side_model(table) for table in SIDE_SPECS},
 }
+STORED = (ITEM, *(model for table, model in MODELS.items() if table not in ("note", "deleted_row")))

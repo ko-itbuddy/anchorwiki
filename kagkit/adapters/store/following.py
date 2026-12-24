@@ -11,7 +11,6 @@ from typing import Any
 
 from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving, drop_old_words, sound, unharmed
 from kagkit.adapters.store.sqlite_store import SqliteStore, remove_unfinished
-from kagkit.adapters.store.sync import apply, compare, write_filter_times
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RowTimes
@@ -92,24 +91,27 @@ class SeededStore(SqliteStore):
         self, rows: Rows, pack: Pack, fingerprint: str, times: Mapping[str, Mapping[str, str]], groups: Mapping[str, Collection[str]],
         refuted: Collection[str], uids: Mapping[Any, int], dates: RowTimes | None,
     ) -> bool:
+        from kagkit.adapters.store.built_tables import BUILD_INFO, GROUPS
+        from kagkit.adapters.store.rows import Writing, note, take
+        from kagkit.adapters.store.sync import apply, compare, write_filter_times
+
         with closing(sqlite3.connect(self.db_path, isolation_level=None)) as conn:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("PRAGMA temp_store = MEMORY")
-            conn.execute("BEGIN IMMEDIATE")
-            change = compare(conn, rows, numbers_for(rows, uids), dates)
-            if len(change) * WHOLE > sum(len(rows.table(t)) for t in TABLE_ORDER):
-                return False
-            apply(conn, pack, change)
-            write_filter_times(conn, times)
-            for table in ("group_member", "group_size", "group_word", "group_row"):
-                conn.execute(f"DELETE FROM {table}")
-            conn.execute("DELETE FROM build_info WHERE key IN ('made_by', 'content_hash', 'fingerprint', 'times_since', 'group_rows', 'groups', 'group_members')")
-            self._insert_groups(conn, rows, pack, groups, refuted)
-            said = {"fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)})
-            conn.executemany("INSERT INTO build_info (key, value) VALUES (?, ?)", said.items())
-            if change.takes_out:
-                drop_old_words(conn)
-            conn.execute("COMMIT")
+            db = Writing(conn)
+            with db.atomic():
+                change = compare(conn, rows, numbers_for(rows, uids), dates)
+                if len(change) * WHOLE > sum(len(rows.table(t)) for t in TABLE_ORDER):
+                    return False
+                apply(db, pack, change)
+                write_filter_times(db, times)
+                for model in GROUPS:
+                    model.delete().execute(db)
+                take(db, BUILD_INFO, ("made_by", "content_hash", "times_since", "group_rows", "groups", "group_members"))
+                self._insert_groups(db, rows, pack, groups, refuted)
+                note(db, {"fingerprint": fingerprint} | ({} if dates is None else {"times_since": json.dumps(dates.since)}))
+                if change.takes_out:
+                    drop_old_words(db)
             if change.takes_out:  # a view is kept: nothing of what was taken out may stay in its pages
                 conn.execute("VACUUM")
         return True

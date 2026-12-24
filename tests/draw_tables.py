@@ -22,7 +22,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain.stored_tables import REFERENCES  # noqa: E402
 from kagkit.domain.model import INT_COLUMNS, REVIEWABLE_TABLES, SIDE_SPECS, TABLE_SPECS  # noqa: E402
 from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
-from kagkit.adapters.store.tables import generate_sqlite_ddl  # noqa: E402
+from tests.made_tables import statements  # noqa: E402
 
 SPECS = {**TABLE_SPECS, **SIDE_SPECS}
 ANY_ROW = "any_row"  # no table: what a `row_key` points at
@@ -117,7 +117,7 @@ def _read_schema() -> dict[str, tuple[dict[str, str], dict[str, str], set[str]]]
     """Table -> (column -> type, column -> the stored table it is a foreign key to, columns that may be empty), as SQLite reads our own text."""
     db = sqlite3.connect(":memory:")
     try:
-        for statement in generate_sqlite_ddl(TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))):
+        for statement in statements(TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))):
             db.execute(statement)
         found = {}
         for table, (columns, _) in SPECS.items():

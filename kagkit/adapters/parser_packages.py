@@ -1,4 +1,4 @@
-"""Where the packages lie that read code (`anc map`, `anc ddl`, `anc update`) and Markdown, and how a script is started with them.
+"""Where the packages lie that read code (`anc map`, `anc ddl`, `anc update`), read Markdown and write rows, and how a script is started with them.
 
 A clone has them in its own `.venv`, as always. For a program that somebody only uses (a plugin, a copy, a folder that
 cannot be written) they lie in the cache folder: nothing is written into the folder of the program, and they are
@@ -17,6 +17,7 @@ from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.program import kind_of, starter
 
 EXTRAS = ("map", "ddl")
+PLAIN = ("markdown_it", "peewee", "pydantic")  # what reads Markdown, writes rows into SQLite and checks them
 SIZE = "4.9 MB from pypi.org, pinned in uv.lock"
 
 
@@ -59,8 +60,8 @@ def start(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]]:
 
 
 def start_plain(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]] | None:
-    """The same for a script that needs only what reads Markdown; None when this Python has it or nobody can give it."""
-    if importlib.util.find_spec("markdown_it"):
+    """The same for a script that needs only `PLAIN`; None when this Python has it or nobody can give it."""
+    if all(importlib.util.find_spec(name) for name in PLAIN):
         return None
     if place := environment(root):
         return start(root, uv, script) if (place / "complete").is_file() else None
