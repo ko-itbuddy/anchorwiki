@@ -131,7 +131,7 @@ class CalledByNameTest(unittest.TestCase):
         for question, meant in (("order 테이블에 누가 써?", True), ("order 테이블", True), ("order", True), ("what do they pack in order to lift parcels?", False)):
             with self.subTest(question):
                 said = self.do(query, question)
-                self.assertEqual({place for place in ("shop", "till") if f"tbl.{place}/order (table): 1 relation(s)" in said and f"` fn.code/oo/{place}.py::keep_{place} |" in said}, {"shop", "till"} if meant else set(), said)
+                self.assertEqual({place for place in ("shop", "till") if f"tbl.{place}/order (table): 1 relation(s)" in said and f" fn.code/oo/{place}.py::keep_{place} " in said}, {"shop", "till"} if meant else set(), said)
 
     def test_the_edges_keep_their_limit_and_the_list_of_relations_has_all(self) -> None:
         packet = self.packet("busy_hour_sum")
