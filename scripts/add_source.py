@@ -23,14 +23,13 @@ stop_if_too_old("add_source")  # before an import that such a Python cannot do
 
 from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND  # noqa: E402
 from kagkit.adapters.own_source import folders_of  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, may_read, outside_fact, quoted, remember  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.application.source_address_uc import place_to_keep  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
-from scripts._wiring import REPO_ROOT, KBContext, add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, packs_that_know  # noqa: E402
 
 # An address of a repository or page: https://host/x, ssh://host/x, git@host:x. Not a drive (C:/x).
 _ADDRESS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+://|[^/\\\s]+@[^/\\\s]+:")
@@ -64,14 +63,6 @@ def _address(ctx: KBContext, name: str) -> int:
     return 1
 
 
-def _who_has(kind: str) -> str:
-    """The packs of the program that know this kind, and how one gets into the KB."""
-    loader = TomlPackLoader()
-    packs = [p.parent for p in sorted((REPO_ROOT / "packs").glob("*/pack.toml"))]
-    having = [f"packs/{p.name}" for p in packs if kind in loader.load(str(p)).evidence_kinds] if kind not in (PEER_KIND, PEER_EVIDENCE) else []
-    return f". {', '.join(having)} know it: `uv run scripts/pack.py add <pack> --kb <dir>` brings one into this KB" if having else ""
-
-
 @closes_snapshots("add_source")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Register a source in the KB.")
@@ -103,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.kind not in ctx.pack.evidence_kinds or args.kind in (PEER_KIND, PEER_EVIDENCE):  # those are for link.py
         print(
-            f"FAIL add_source kind {args.kind!r} not allowed by pack {ctx.pack.name!r}{_who_has(args.kind)}",
+            f"FAIL add_source kind {args.kind!r} not allowed by pack {ctx.pack.name!r}{packs_that_know('evidence_kinds', args.kind)}",
             file=sys.stderr,
         )
         return 1

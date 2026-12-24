@@ -3,7 +3,9 @@
      uv run scripts/record.py show --row ROW_KEY [--kb DIR]   (a stored row as one line, to change and give back as --json)
 
 PLACE is <source>:<path>:<line> or <source>:<path>:<first>-<last> in code, and
-<source>:<document>:<heading> in documents (#2 behind it: its second paragraph). Commit and hash are worked out from the pushed state.
+<source>:<document>:<heading> in documents (#2 behind it: its second paragraph).
+A ticket, page or screen is cited whole: <source>:<number or name>, as in tickets:SHOP-7.
+The place exactly as an answer prints it is taken for every kind of source. Commit and hash are worked out from the pushed state.
 
 A decision has a state in its attrs_json. Name a role, not a person:
   open:  {"state": "open", "question": "...", "owner": "<role that decides>", "default": "<what is used until then, or none>"}
@@ -40,7 +42,7 @@ from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, packs_that_know  # noqa: E402
 
 
 def _chunk_kind(ctx, source: str) -> str:
@@ -92,6 +94,13 @@ def _show(key: str, kb: str) -> int:
         return 1
     print(json.dumps(row, ensure_ascii=False))
     return 0
+
+
+def _pack_for(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
+    """For a type or a relation that no pack of the KB has."""
+    part, column = {"node": ("node_types", "type"), "edge": ("rels", "rel")}.get(table, ("", ""))
+    key = str(row.get(column) or "")
+    return packs_that_know(part, key) if key and key not in getattr(ctx.pack, part) else ""
 
 
 def _deleted_ends(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
@@ -276,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL record {mask_values(str(exc))}", file=sys.stderr)
         return 1
     if not res.ok:
-        print(f"FAIL record {mask_values(res.error)}{_deleted_ends(ctx, args.table, row_data)}", file=sys.stderr)
+        print(f"FAIL record {mask_values(res.error)}{_deleted_ends(ctx, args.table, row_data)}{_pack_for(ctx, args.table, row_data)}", file=sys.stderr)
         return 1
     print(f"ok record {args.table} applied={res.applied}")
     if args.table == "node" and row_data.get("type") in decision_types(ctx.pack):

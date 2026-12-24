@@ -53,7 +53,7 @@ from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.links_uc import Originals
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.disclosure import Guard
+from kagkit.domain.disclosure import Guard, RESERVED
 from kagkit.domain.freshness import RUN_FETCH
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY
@@ -497,6 +497,15 @@ def resolve_packs(cfg: KBConfig, kb_dir: Path | None = None) -> list[Path]:
 def open_packs(loader: TomlPackLoader, places: Sequence[Path]) -> Pack:
     """The packs of a KB, read as one."""
     return merge_packs([loader.load(str(place), beside=len(places) > 1) for place in places], loader.catalogue())
+
+
+def packs_that_know(part: str, key: str) -> str:
+    """The packs of the program that have this type, relation or kind of evidence, and how one gets into the KB; "" for none."""
+    loader, having = TomlPackLoader(), []
+    if not key.startswith(RESERVED):
+        places = sorted(p.parent for p in (REPO_ROOT / "packs").glob("*/pack.toml"))
+        having = [f"packs/{p.name}" for p in places if key in getattr(loader.load(str(p)), part)]
+    return f". {', '.join(having)} know it: `uv run scripts/pack.py add <pack> --kb <dir>` brings one into this KB" if having else ""
 
 
 def pack_as_written(pack: Path, kb_dir: Path) -> str:
