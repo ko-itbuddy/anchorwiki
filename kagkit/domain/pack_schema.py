@@ -29,6 +29,8 @@ VALID_WRITERS: frozenset[str] = frozenset({"", "tool", "tool-only"})
 VALID_GAP_CLOSERS: frozenset[str] = frozenset({"model", "person", "tool"})
 MIGRATION_NAME_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)$")
 DECISION, REPLACES, SAME_SUBJECT = "decision", "replaces", "same-subject"
+# What a type is, across domains. The catalogue of relations says which roles a relation joins.
+ROLES = ("code", "door", "queue", "data", "work", "text", "view", "rule", DECISION, "option", "penalty", "group")
 _DECISION_FIELDS = {
     "state": "text", "question": "text", "owner": "text", "default": "text", "decided_on": "date", "decided_by": "text",
 }
@@ -106,7 +108,8 @@ class RelSpec:
     writer: str = ""
     role: str = ""  # REPLACES or SAME_SUBJECT, between decisions
     said: dict[str, Any] = field(default_factory=dict)  # what the pack itself says about the meaning
-    meaning: RelationMeaning | None = None  # None: one-way, with the label of the pack alone
+    own: RelationMeaning | None = None  # read from `said`
+    shared: RelationMeaning | None = None  # what the catalogue says of this name; ask `Pack.meaning`, never this
 
 
 @dataclass(frozen=True)
@@ -193,6 +196,17 @@ class Pack:
     def all_concept_rels(self) -> frozenset[str]:
         return frozenset(CORE_CONCEPT_RELS) | frozenset(self.concept_rels)
 
+    def meaning(self, rel: str, src: str, dst: str) -> RelationMeaning | None:
+        """What `rel` means between these two types. None: one-way, with the label of the pack and nothing else.
+
+        The name alone does not decide: a relation of somebody's own may have a name of the catalogue by chance.
+        """
+        spec = self.rels.get(rel)
+        if spec is None:
+            return None
+        ends = [self.node_types[t].part if t in self.node_types else "" for t in (src, dst)]
+        return spec.shared if spec.shared and all(ends) and spec.shared.joins(*ends) else spec.own
+
 
 def _check_type_ref(label: str, key: str, known_types: set[str], errors: list[str]) -> None:
     if key not in known_types:
@@ -203,7 +217,7 @@ def _role_errors(pack: Pack) -> list[str]:
     errors: list[str] = []
     decisions = {key for key, spec in pack.node_types.items() if spec.role == DECISION}
     for key, spec in sorted(pack.node_types.items()):
-        if spec.role not in ("", DECISION):
+        if spec.role not in ("", *ROLES):
             errors.append(f"node type {key!r} has invalid role {spec.role!r}")
         if spec.role == DECISION:
             for name, wanted in _DECISION_FIELDS.items():

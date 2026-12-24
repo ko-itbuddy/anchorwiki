@@ -24,7 +24,6 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import PeerReading
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import Refusal
-from kagkit.domain.relation_catalogue import Catalogue
 from kagkit.domain.removal import Content, Deletions, Held
 from kagkit.domain.source_date import SourceDate
 from kagkit.domain.stale_note import Seen
@@ -36,7 +35,6 @@ class Clock(Protocol):
 
 class PackLoader(Protocol):
     def load(self, path: str) -> Pack: ...
-    def catalogue(self) -> Catalogue: ...
     def scaffold(self, name: str, dest: str) -> None: ...
 
 

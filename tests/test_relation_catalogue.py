@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 import tomllib
@@ -104,13 +105,13 @@ class InAPack(unittest.TestCase):
 
     def test_a_shared_relation_brings_its_meaning(self) -> None:
         pack = self.with_relation('[rels.holds_up]\nsrc = ["errand"]\ndst = ["errand"]\n')
-        self.assertEqual(pack.rels["holds_up"].meaning.waits, "dst")
+        self.assertEqual(pack.meaning("holds_up", "errand", "errand").waits, "dst")
         self.assertEqual(pack.node_types["errand"].part, "work")
         self.assertNotIn("holds_up", self.warnings())
 
     def test_a_relation_of_its_own_works_as_it_is_and_lint_only_warns(self) -> None:
         pack = self.with_relation('[rels.carries]\nlabel_ko = "나름"\nsrc = ["errand"]\ndst = ["note"]\n')
-        self.assertIsNone(pack.rels["carries"].meaning)
+        self.assertIsNone(pack.meaning("carries", "errand", "note"))
         self.assertEqual(pack.rels["carries"].label_ko, "나름")
         self.assertTrue(lint_pack_at(self.loader, str(self.pack))[0])
         self.assertIn("'carries' is not in packs/relations.toml", self.warnings())
@@ -120,7 +121,7 @@ class InAPack(unittest.TestCase):
             '[rels.carries]\nsrc = ["errand"]\ndst = ["note"]\nway = "one"\n'
             'at_src = { ko = "나르는 것", en = "carries" }\nat_dst = { ko = "나르는 이", en = "carried by" }\n'
         )
-        self.assertEqual(pack.rels["carries"].meaning.at_dst.en, "carried by")
+        self.assertEqual(pack.meaning("carries", "errand", "note").at_dst.en, "carried by")
         self.assertNotIn("carries", self.warnings())
 
     def test_a_pack_cannot_turn_a_shared_relation_round(self) -> None:
@@ -131,14 +132,102 @@ class InAPack(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "'carries': way = 'sideways' is none of"):
             self.with_relation('[rels.carries]\nsrc = ["errand"]\ndst = ["note"]\nway = "sideways"\n')
 
-    def test_types_the_meaning_does_not_cover_are_told(self) -> None:
-        self.with_relation('[rels.holds_up]\nsrc = ["errand"]\ndst = ["note"]\n')
-        self.assertIn("'holds_up' joins errand -> note, which its meaning does not cover", self.warnings())
+    def test_the_meaning_holds_for_each_pair_apart(self) -> None:
+        pack = self.with_relation('[rels.holds_up]\nlabel_ko = "잡음"\nsrc = ["errand"]\ndst = ["errand", "note"]\n')
+        self.assertIsNotNone(pack.meaning("holds_up", "errand", "errand"))
+        self.assertIsNone(pack.meaning("holds_up", "errand", "note"))
+        self.assertIn("'holds_up' is shown by its plain name for errand -> note", self.warnings())
+
+    def test_own_words_stay_where_no_pair_is_shared(self) -> None:
+        pack = self.with_relation('[rels.holds_up]\nsrc = ["note"]\ndst = ["note"]\nway = "two"\n')
+        self.assertEqual(pack.meaning("holds_up", "note", "note").way, "two")
+        self.assertNotIn("holds_up", self.warnings())
 
     def test_a_changed_meaning_makes_a_saved_view_old(self) -> None:
         before = self.loader.load(str(self.pack)).raw_fingerprint
         self.relations.write_text(WAITING + TWIN, encoding="utf-8")
         self.assertNotEqual(self.loader.load(str(self.pack)).raw_fingerprint, before)
+
+
+
+SHIPPED = sorted(p.parent for p in (ROOT / "packs").glob("*/types.toml"))
+# `decides` says this, and rows with the older name are in use.
+PLAIN = {("jira-tickets", "specifies", "decision", "ticket")}
+_ENDINGS = re.compile(r"(하는|되는|은|는|을|를|에서|에|의|으로|로|이|가|한|된)$")
+
+
+def pairs(pack):
+    return {
+        (name, src, dst): pack.meaning(name, src, dst)
+        for name, rel in pack.rels.items() if not name.startswith("ext.") for src in rel.src for dst in rel.dst
+    }
+
+
+def bare(name: str) -> set[str]:
+    """A Korean name without the word for the thing asked about, endings, and 것 or 곳."""
+    left = re.sub(r"(이것|여기)\S*|이 \S+", " ", name).split()
+    return {_ENDINGS.sub("", w) for w in left} - {"것", "곳", ""}
+
+
+class Shipped(unittest.TestCase):
+    def test_every_pair_of_every_pack_has_a_meaning(self) -> None:
+        self.assertEqual(len(SHIPPED), 5)
+        without = set()
+        for folder in SHIPPED:
+            pack = TomlPackLoader().load(str(folder))
+            without |= {(folder.name, *pair) for pair, meaning in pairs(pack).items() if meaning is None}
+        self.assertEqual(without, PLAIN)
+
+    def test_the_names_tell_who_acts(self) -> None:
+        for r in TomlPackLoader().catalogue().relations.values():
+            if r.now or r.way == "two":
+                continue
+            with self.subTest(r.name):
+                for name in (r.at_src.ko, r.at_dst.ko):
+                    self.assertRegex(name, r"이것|여기|(^|\s)이 \S")
+                self.assertNotEqual(bare(r.at_src.ko), bare(r.at_dst.ko))
+
+
+class Copies(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_a_changed_copy_without_roles_keeps_the_meanings(self) -> None:
+        for folder in SHIPPED:
+            with self.subTest(folder.name):
+                copy = self.tmp / folder.name
+                shutil.copytree(folder, copy)
+                types = copy / "types.toml"
+                said = re.sub(r'(?m)^role = .*\n', "", types.read_text(encoding="utf-8"))
+                types.write_text(said + '\n[types.own_thing]\nlabel_ko = "내 것"\n', encoding="utf-8")
+                self.assertEqual(pairs(TomlPackLoader().load(str(copy))), pairs(TomlPackLoader().load(str(folder))))
+
+    def test_a_relation_with_a_shared_name_by_chance_stays_the_own_one(self) -> None:
+        own = self.tmp / "clinic"
+        loader = TomlPackLoader()
+        loader.scaffold("clinic", str(own))
+        types = own / "types.toml"
+        start = types.read_text(encoding="utf-8")
+
+        def with_role(role: str):
+            types.write_text(
+                f'{start}\n[types.symptom]\nlabel_ko = "증상"\n{role}\n[types.illness]\nlabel_ko = "병"\n{role}\n'
+                '[rels.causes]\nlabel_ko = "일으킴"\nsrc = ["symptom"]\ndst = ["illness"]\n', encoding="utf-8")
+            return loader.load(str(own))
+
+        pack = with_role("")
+        self.assertIsNone(pack.meaning("causes", "symptom", "illness"))
+        self.assertEqual(pack.rels["causes"].label_ko, "일으킴")
+        self.assertEqual(lint_pack_at(loader, str(own)), (True, []))
+        told = "\n".join(pack_warnings_at(loader, str(own)))
+        self.assertIn("'causes' is shown by its plain name for symptom -> illness", told)
+        self.assertIn("give a role to illness, symptom; if not, give the relation another name", told)
+
+        pack = with_role('role = "work"')
+        self.assertEqual(pack.meaning("causes", "symptom", "illness").at_dst.en, "caused by")
+        self.assertEqual(lint_pack_at(loader, str(own)), (True, []))
+        self.assertNotIn("causes", "\n".join(pack_warnings_at(loader, str(own))))
 
 
 if __name__ == "__main__":

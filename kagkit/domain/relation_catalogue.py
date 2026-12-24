@@ -2,7 +2,8 @@
 
 `packs/relations.toml` holds it. A pack only says which of its types a relation joins, so two packs cannot
 drift apart about its direction. The program asks for the properties and knows no relation by its name.
-A relation that is not in the catalogue is one-way and has only the label of its pack.
+The meaning holds for pairs of types whose roles the catalogue names (`Pack.meaning`). Every other pair is
+one-way and has only the label of its pack, or what the pack itself says.
 """
 
 from __future__ import annotations
@@ -11,12 +12,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from kagkit.domain.pack_schema import DECISION, RESERVED, TWO_WAY, VALID_FIELD_TYPES, VALID_WRITERS, FieldSpec, Names, Pack, RelationMeaning
+from kagkit.domain.pack_schema import RESERVED, ROLES, TWO_WAY, VALID_FIELD_TYPES, VALID_WRITERS, FieldSpec, Names, Pack, RelationMeaning
 
 PURPOSES = ("structure", "execution", "data", "rule", "change", "order", "conflict", "sameness", "undecided")
 WAYS = ("one", TWO_WAY)
 ENDS = ("src", "dst")
-PARTS = ("code", "door", "queue", "data", "work", "text", "view", "rule", DECISION)  # what a type is, across domains
 _KNOWN = frozenset(RelationMeaning.__dataclass_fields__) - {"name"}
 MAY_SAY = _KNOWN - {"writer", "now"}  # of a relation in a pack; `writer` is a word of the pack itself
 
@@ -88,7 +88,7 @@ def _wrong(r: RelationMeaning, known: Mapping[str, RelationMeaning]) -> Iterable
         yield f"under = {r.under!r} is no wider relation in use"
     if not r.between:
         yield "between is missing"
-    for part in sorted({p for pair in r.between for p in pair} - {"*", *PARTS}):
+    for part in sorted({p for pair in r.between for p in pair} - {"*", *ROLES}):
         yield f"between names the unknown role {part!r}"
 
 
@@ -101,7 +101,7 @@ def read_catalogue(raw: Mapping[str, Any]) -> Catalogue:
         {str(name): str(part) for name, part in raw.get("roles", {}).items()},
     )
     wrong = [f"relation {r.name!r}: {what}" for r in made.relations.values() for what in _wrong(r, made.relations)]
-    wrong += [f"type {name!r}: unknown role {part!r}" for name, part in made.parts.items() if part not in PARTS]
+    wrong += [f"type {name!r}: unknown role {part!r}" for name, part in made.parts.items() if part not in ROLES]
     if wrong:
         raise ValueError("; ".join(wrong))
     return made
@@ -111,50 +111,62 @@ def read_catalogue(raw: Mapping[str, Any]) -> Catalogue:
 _FIXED = ("way", "purpose", "waits", "follows")
 
 
+def _pairs(pack: Pack, name: str) -> tuple[list[str], list[str]]:
+    """The pairs of types that have the shared meaning of the relation, and the others."""
+    rel, fits, others = pack.rels[name], [], []
+    for src in rel.src:
+        for dst in rel.dst:
+            held = rel.shared is not None and pack.meaning(name, src, dst) is rel.shared
+            (fits if held else others).append(f"{src} -> {dst}")
+    return fits, others
+
+
 def with_meanings(pack: Pack, catalogue: Catalogue) -> Pack:
-    """The pack with the meaning of each of its relations and what each of its types is."""
+    """The pack with what the catalogue says of its relations and types."""
     wrong, rels = [], {}
     for name, rel in pack.rels.items():
-        own, shared = rel.said, catalogue.of(name)
-        if shared is not None:
-            wrong += [
-                f"relation {name!r}: {what} = {own[what]!r}, but packs/relations.toml says {getattr(shared, what) or 'none'!r}; "
-                "give the relation of this pack another name"
-                for what in _FIXED if what in own and own[what] != getattr(shared, what)
-            ]
-            rels[name] = replace(rel, meaning=shared)
-        elif own:
+        own = None
+        if rel.said:
             try:
-                rels[name] = replace(rel, meaning=_meaning(name, own))
-                wrong += [f"relation {name!r}: {what}" for what in _values(rels[name].meaning) if not what.startswith("purpose = ''")]
+                own = _meaning(name, rel.said)
+                wrong += [f"relation {name!r}: {what}" for what in _values(own) if not what.startswith("purpose = ''")]
             except (TypeError, ValueError) as exc:
                 wrong.append(str(exc))
-        else:
-            rels[name] = rel
+        rels[name] = replace(rel, own=own, shared=catalogue.of(name))
+    types = {name: replace(spec, part=spec.role or catalogue.parts.get(name, "")) for name, spec in pack.node_types.items()}
+    made = replace(pack, rels=rels, node_types=types)
+    for name, rel in rels.items():
+        if rel.shared and rel.own and _pairs(made, name)[0]:
+            wrong += [
+                f"relation {name!r}: {what} = {rel.said[what]!r}, but packs/relations.toml says {getattr(rel.shared, what) or 'none'!r}; "
+                "give the relation of this pack another name"
+                for what in _FIXED if what in rel.said and rel.said[what] != getattr(rel.shared, what)
+            ]
     if wrong:
         raise ValueError("; ".join(wrong))
-    types = {name: replace(spec, part=spec.role or catalogue.parts.get(name, "")) for name, spec in pack.node_types.items()}
-    return replace(pack, rels=rels, node_types=types)
+    return made
 
 
-def meaning_warnings(pack: Pack, catalogue: Catalogue) -> list[str]:
-    """Relations of a pack that work and say less, or something else, than its author may expect."""
+def meaning_warnings(pack: Pack) -> list[str]:
+    """Relations of a pack that work and say less than its author may expect."""
     found = []
     for name, rel in sorted(pack.rels.items()):
         if name.startswith(RESERVED):
             continue
-        shared = catalogue.of(name)
-        if shared is None:
-            if rel.meaning is None:
+        fits, others = _pairs(pack, name)
+        if rel.shared is None:
+            if rel.own is None:
                 found.append(f"relation {name!r} is not in packs/relations.toml and says neither its way nor a name for each end")
             continue
-        if shared.name != name:
-            found.append(f"relation {name!r} is retired; use {shared.name!r}")
-        if rel.writer != shared.writer:
-            found.append(f"relation {name!r} is written by {rel.writer or 'anyone'!r} here and by {shared.writer or 'anyone'!r} elsewhere")
-        for src in rel.src:
-            for dst in rel.dst:
-                ends = [pack.node_types[t].part if t in pack.node_types else "" for t in (src, dst)]
-                if all(ends) and not shared.joins(*ends):
-                    found.append(f"relation {name!r} joins {src} -> {dst}, which its meaning does not cover: {shared.means}")
+        if others and rel.own is None:
+            bare = sorted({t for t in (*rel.src, *rel.dst) if t in pack.node_types and not pack.node_types[t].part})
+            meant = f"give a role to {', '.join(bare)}" if bare else "use a relation that joins these types"
+            found.append(
+                f"relation {name!r} is shown by its plain name for {', '.join(others)}: packs/relations.toml means "
+                f"{rel.shared.means!r} by it, between other roles. If that is meant, {meant}; if not, give the relation another name"
+            )
+        if fits and rel.shared.name != name:
+            found.append(f"relation {name!r} is retired; use {rel.shared.name!r}")
+        if fits and rel.shared.writer and not rel.writer:
+            found.append(f"relation {name!r} may be written by anyone here; in packs/relations.toml it is for {rel.shared.writer!r}")
     return found

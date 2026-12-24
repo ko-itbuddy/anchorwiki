@@ -42,8 +42,7 @@ def _parse_toml(path: Path) -> dict[str, Any]:
 
 def _compute_pack_fingerprint(pack_dir: Path, relations: Path) -> str:
     h = hashlib.sha256()
-    if relations.is_file():  # its meanings are shown with the rows of the pack
-        h.update(relations.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8") + b"\0")
+    h.update(relations.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8") + b"\0")  # shown with the rows
     for p in sorted(pack_dir.rglob("*")):
         if not p.is_file() or "__pycache__" in p.parts:
             continue
@@ -67,8 +66,6 @@ class TomlPackLoader:
 
     def catalogue(self) -> Catalogue:
         """The relations all packs share; it comes with the program, also for a pack that lies elsewhere."""
-        if not self._relations.is_file():
-            return Catalogue()
         try:
             return read_catalogue(_parse_toml(self._relations))
         except (TypeError, ValueError) as exc:

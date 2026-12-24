@@ -1,0 +1,383 @@
+# What each relation means, for all packs. A pack says only which of its types a relation joins.
+#
+# Read a relation as a sentence: `source verb destination`. The source acts, names or claims.
+# `at_src` is the name of the list seen from the source, `at_dst` seen from the destination.
+# `between` holds pairs of roles. A pair of types gets the meaning only when its roles stand there.
+# `follows` is the end to look at when the other one changes, `waits` the end that cannot go on.
+
+# What a type with a known name is. A type of another name says it itself: role = "work"
+[roles]
+module = "code"
+class = "code"
+function = "code"
+route = "door"
+queue = "queue"
+database = "data"
+schema = "data"
+table = "data"
+column = "data"
+ticket = "work"
+page = "text"
+section = "text"
+screen = "view"
+component = "view"
+flow = "view"
+regulation = "rule"
+article = "rule"
+obligation = "rule"
+policy_rule = "rule"
+spec_rule = "rule"
+requirement = "rule"
+decision = "decision"
+option = "option"
+penalty = "penalty"
+cluster = "group"
+
+# ---- structure
+
+[relations.contains]
+purpose = "structure"
+means = "dst is a part of src"
+way = "one"
+at_src = { ko = "이것 안에 든 부분", en = "contains" }
+at_dst = { ko = "이것이 속한 상위 항목", en = "is in" }
+between = [["*", "*"]]
+
+[relations.has]
+now = "contains"
+
+[relations.groups]
+purpose = "structure"
+means = "the program counted dst into the group src"
+way = "one"
+at_src = { ko = "이 묶음의 구성원", en = "groups" }
+at_dst = { ko = "이것이 속한 묶음", en = "in group" }
+between = [["group", "*"]]
+writer = "tool-only"
+
+# ---- execution
+
+[relations.calls]
+purpose = "execution"
+means = "src calls dst"
+way = "one"
+at_src = { ko = "이것이 부르는 대상", en = "calls" }
+at_dst = { ko = "이것을 부르는 곳", en = "called by" }
+between = [["code", "code"]]
+writer = "tool"
+follows = "src"
+
+[relations.imports]
+purpose = "execution"
+means = "src loads dst to use it"
+way = "one"
+at_src = { ko = "이것이 가져다 쓰는 대상", en = "imports" }
+at_dst = { ko = "이것을 가져다 쓰는 곳", en = "imported by" }
+between = [["code", "code"]]
+writer = "tool"
+follows = "src"
+
+[relations.overrides]
+purpose = "execution"
+means = "src is the method that runs in place of the declared method dst"
+way = "one"
+at_src = { ko = "이것이 따르는 상위 메서드", en = "overrides" }
+at_dst = { ko = "이것을 구현한 하위 메서드", en = "overridden by" }
+between = [["code", "code"]]
+writer = "tool"
+follows = "src"
+
+[relations.requests]
+purpose = "execution"
+means = "src sends a request to the API dst"
+way = "one"
+at_src = { ko = "이것이 요청하는 API", en = "requests" }
+at_dst = { ko = "이 API를 요청하는 곳", en = "requested by" }
+between = [["code", "door"], ["view", "door"]]
+follows = "src"
+
+[relations.routes]
+purpose = "execution"
+means = "a request to the API src is handled by the code dst"
+way = "one"
+at_src = { ko = "이 API를 처리하는 코드", en = "handled by" }
+at_dst = { ko = "이 코드가 처리하는 API", en = "handles" }
+between = [["door", "code"]]
+writer = "tool"
+follows = "src"
+
+[relations.publishes]
+purpose = "execution"
+means = "src sends messages to the queue dst"
+way = "one"
+at_src = { ko = "이것이 메시지를 보내는 큐", en = "sends to" }
+at_dst = { ko = "이 큐에 메시지를 보내는 곳", en = "sent by" }
+between = [["code", "queue"]]
+writer = "tool"
+follows = "dst"
+
+[relations.consumes]
+purpose = "execution"
+means = "src takes messages out of the queue dst"
+way = "one"
+at_src = { ko = "이것이 메시지를 꺼내 오는 큐", en = "receives from" }
+at_dst = { ko = "이 큐에서 메시지를 꺼내 가는 곳", en = "received by" }
+between = [["code", "queue"]]
+writer = "tool"
+follows = "src"
+
+[relations.uses_component]
+purpose = "execution"
+means = "src shows the component dst inside itself"
+way = "one"
+at_src = { ko = "이것이 사용하는 부품", en = "uses" }
+at_dst = { ko = "이 부품을 사용하는 곳", en = "used by" }
+between = [["view", "view"]]
+follows = "src"
+
+[relations.navigates_to]
+purpose = "execution"
+means = "a person can go from src to the screen dst"
+way = "one"
+at_src = { ko = "여기서 갈 수 있는 다음 화면", en = "goes to" }
+at_dst = { ko = "여기로 넘어오는 이전 화면", en = "reached from" }
+between = [["view", "view"]]
+
+[relations.draws]
+purpose = "execution"
+means = "the code src draws the screen or component dst"
+way = "one"
+at_src = { ko = "이 코드가 그리는 화면", en = "draws" }
+at_dst = { ko = "이 화면을 그리는 코드", en = "drawn by" }
+between = [["code", "view"]]
+proof = "both"
+follows = "both"
+
+# ---- data
+
+[relations.creates]
+purpose = "data"
+means = "src puts new rows into the table dst"
+way = "one"
+at_src = { ko = "이 코드가 행을 넣는 테이블", en = "creates" }
+at_dst = { ko = "이 테이블에 행을 넣는 코드", en = "created by" }
+between = [["code", "data"]]
+writer = "tool"
+follows = "src"
+under = "writes"
+
+[relations.reads]
+purpose = "data"
+means = "src reads rows of the table dst"
+way = "one"
+at_src = { ko = "이 코드가 읽는 테이블", en = "reads" }
+at_dst = { ko = "이 테이블을 읽는 코드", en = "read by" }
+between = [["code", "data"]]
+writer = "tool"
+follows = "src"
+
+[relations.updates]
+purpose = "data"
+means = "src changes rows that are in the table dst"
+way = "one"
+at_src = { ko = "이 코드가 행을 고치는 테이블", en = "updates" }
+at_dst = { ko = "이 테이블의 행을 고치는 코드", en = "updated by" }
+between = [["code", "data"]]
+writer = "tool"
+follows = "src"
+under = "writes"
+
+[relations.deletes]
+purpose = "data"
+means = "src takes rows out of the table dst"
+way = "one"
+at_src = { ko = "이 코드가 행을 지우는 테이블", en = "deletes from" }
+at_dst = { ko = "이 테이블의 행을 지우는 코드", en = "deleted by" }
+between = [["code", "data"]]
+writer = "tool"
+follows = "src"
+under = "writes"
+
+[relations.writes]
+purpose = "data"
+means = "src changes the content of the table dst; whether it creates, updates or deletes is not decided"
+way = "one"
+at_src = { ko = "이 코드가 내용을 바꾸는 테이블", en = "writes" }
+at_dst = { ko = "이 테이블의 내용을 바꾸는 코드", en = "written by" }
+between = [["code", "data"]]
+writer = "tool"
+follows = "src"
+
+[relations.references]
+purpose = "data"
+means = "src points to dst: a foreign key, or a text that names another one"
+way = "one"
+at_src = { ko = "이것이 참조하는 대상", en = "refers to" }
+at_dst = { ko = "이것을 참조하는 곳", en = "referred to by" }
+between = [["data", "data"], ["text", "text"], ["text", "rule"]]
+follows = "src"
+
+# ---- rule
+
+[relations.specifies]
+purpose = "rule"
+means = "the rule src says how dst has to be"
+way = "one"
+at_src = { ko = "이 규칙이 정하는 대상", en = "specifies" }
+at_dst = { ko = "이것을 정하는 규칙", en = "specified by" }
+between = [
+  ["rule", "code"], ["rule", "door"], ["rule", "queue"], ["rule", "data"],
+  ["rule", "work"], ["rule", "text"], ["rule", "view"], ["rule", "decision"],
+]
+follows = "dst"
+
+[relations.documents]
+now = "specifies"
+
+[relations.implements]
+purpose = "rule"
+means = "src does what the rule dst says"
+way = "one"
+at_src = { ko = "이것이 구현하는 규칙", en = "implements" }
+at_dst = { ko = "이 규칙을 구현하는 곳", en = "implemented in" }
+between = [["code", "rule"], ["view", "rule"]]
+follows = "src"
+
+[relations.violates]
+purpose = "rule"
+means = "src does or says something that the rule dst forbids"
+way = "one"
+at_src = { ko = "이것이 어기는 규칙", en = "violates" }
+at_dst = { ko = "이 규칙을 어기는 곳", en = "violated by" }
+between = [["code", "rule"], ["view", "rule"], ["text", "rule"]]
+proof = "both"
+follows = "src"
+
+[relations.decides]
+purpose = "rule"
+means = "the decision src says how dst has to be"
+way = "one"
+at_src = { ko = "이 결정이 정한 대상", en = "decides" }
+at_dst = { ko = "이것을 정한 결정", en = "decided by" }
+between = [["decision", "*"]]
+follows = "dst"
+
+[relations.requires]
+purpose = "rule"
+means = "the article src lays the obligation dst on somebody"
+way = "one"
+at_src = { ko = "이 조항이 부과하는 의무", en = "requires" }
+at_dst = { ko = "이 의무를 부과하는 조항", en = "required by" }
+between = [["rule", "rule"]]
+follows = "dst"
+
+[relations.penalises]
+purpose = "rule"
+means = "the article src sets the penalty dst"
+way = "one"
+at_src = { ko = "이 조항이 정한 제재", en = "penalises with" }
+at_dst = { ko = "이 제재를 정한 조항", en = "penalised by" }
+between = [["rule", "penalty"]]
+follows = "dst"
+
+[relations.option_of]
+purpose = "rule"
+means = "src is one of the choices for the decision dst"
+way = "one"
+at_src = { ko = "이 선택지가 걸린 결정", en = "option of" }
+at_dst = { ko = "이 결정에서 고를 수 있는 선택지", en = "options" }
+between = [["option", "decision"]]
+
+# ---- change
+
+[relations.replaces]
+purpose = "change"
+means = "src holds now in place of dst, which no longer holds"
+way = "one"
+at_src = { ko = "이것으로 바뀌기 전의 옛것", en = "replaces" }
+at_dst = { ko = "이것을 대신하는 새것", en = "replaced by" }
+between = [["decision", "decision"], ["rule", "rule"], ["text", "text"]]
+
+[relations.amends]
+purpose = "change"
+means = "src changes a part of the regulation dst; the rest of dst still holds"
+way = "one"
+at_src = { ko = "이 개정이 고친 규정", en = "amends" }
+at_dst = { ko = "이 규정을 고친 개정", en = "amended by" }
+between = [["rule", "rule"]]
+
+[relations.changes]
+purpose = "change"
+means = "the work src changes dst"
+way = "one"
+at_src = { ko = "이 티켓이 바꾸는 대상", en = "changes" }
+at_dst = { ko = "이것을 바꾸는 티켓", en = "changed by" }
+between = [["work", "code"], ["work", "door"], ["work", "data"], ["work", "view"], ["work", "text"], ["work", "rule"]]
+
+[relations.causes]
+purpose = "change"
+means = "dst came up because of src"
+way = "one"
+at_src = { ko = "이것 때문에 생긴 일", en = "causes" }
+at_dst = { ko = "이것의 원인", en = "caused by" }
+between = [["work", "work"]]
+
+# ---- order
+
+[relations.blocks]
+purpose = "order"
+means = "dst cannot go on until src is done"
+way = "one"
+at_src = { ko = "이것 때문에 기다리는 일", en = "blocks" }
+at_dst = { ko = "이것을 막고 있는 일", en = "blocked by" }
+between = [["work", "work"]]
+waits = "dst"
+
+# ---- conflict, sameness
+
+[relations.contradicts]
+purpose = "conflict"
+means = "src and dst cannot both hold"
+way = "two"
+at_src = { ko = "이것과 어긋나는 것", en = "contradicts" }
+between = [
+  ["rule", "rule"], ["rule", "decision"], ["rule", "text"], ["rule", "work"], ["decision", "decision"],
+  ["decision", "text"], ["decision", "work"], ["text", "text"], ["text", "work"], ["work", "work"],
+]
+proof = "both"
+
+[relations.same_subject]
+purpose = "sameness"
+means = "src and dst decide about the same subject"
+way = "two"
+at_src = { ko = "이것과 같은 주제인 결정", en = "same subject" }
+between = [["decision", "decision"]]
+
+[relations.duplicates]
+purpose = "sameness"
+means = "src is a copy of the original dst"
+way = "one"
+at_src = { ko = "이것의 원본", en = "duplicate of" }
+at_dst = { ko = "이것의 중복본", en = "duplicated by" }
+between = [["work", "work"]]
+
+# ---- undecided
+
+# An answer shows the word of the service for that end. These names stand in when it gave none.
+[relations.links_to]
+purpose = "undecided"
+means = "a service links src to dst with a word of its own that no other relation covers"
+way = "one"
+at_src = { ko = "이것에 적힌 링크 대상", en = "links to" }
+at_dst = { ko = "이것을 링크로 적은 항목", en = "linked from" }
+between = [["work", "work"], ["work", "text"], ["text", "work"], ["text", "text"]]
+writer = "tool-only"
+
+[relations.relates_to]
+purpose = "undecided"
+means = "somebody linked the two and did not say why"
+way = "two"
+at_src = { ko = "관련(까닭 없음)", en = "related, reason not said" }
+between = [["work", "work"]]
+writer = "tool"
+weak = true

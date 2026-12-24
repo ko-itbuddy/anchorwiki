@@ -18,7 +18,7 @@ def lint_pack_at(loader: PackLoader, path: str) -> tuple[bool, list[str]]:
 
 def pack_warnings_at(loader: PackLoader, path: str) -> list[str]:
     pack = loader.load(path)
-    return lint_warnings(pack) + meaning_warnings(pack, loader.catalogue())
+    return lint_warnings(pack) + meaning_warnings(pack)
 
 
 def create_pack(loader: PackLoader, name: str, dest: str) -> None:
