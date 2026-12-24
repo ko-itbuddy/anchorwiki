@@ -9,7 +9,8 @@ from typing import Any
 from kagkit.application.findings import KeepsFindings
 from kagkit.application.index_uc import never_read
 from kagkit.application.parts_uc import waiting
-from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence, QueryOutcome
+from kagkit.application.wiki_reads import CitedEvidence
+from kagkit.domain.found_rows import FOUND, NOTHING, UNDECIDED, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.application.view_uc import CheckedView, dates_of, drift_detail_of, drift_of, open_view, query_view, refresh_stamp, warnings_of_rows

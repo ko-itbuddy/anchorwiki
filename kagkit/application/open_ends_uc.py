@@ -136,8 +136,7 @@ def code_not_read(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
     """`source:path` -> language, of the code files in the newest state of each code source that no reader understands."""
     found: dict[str, str] = {}
     for raw in own_sources(rows.table("source")):
-        kind = pack.evidence_kinds.get(str(raw["kind"]))
-        if (kind.adapter if kind else raw["kind"]) != "code":
+        if pack.adapter_of(str(raw["kind"])) != "code":
             continue
         src = resolve_source(raw, kb_dir, fs)
         try:

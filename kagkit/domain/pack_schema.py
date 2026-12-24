@@ -211,6 +211,10 @@ class Pack:
     def all_concept_rels(self) -> frozenset[str]:
         return frozenset(CORE_CONCEPT_RELS) | frozenset(self.concept_rels)
 
+    def adapter_of(self, kind: str) -> str:
+        """The name of what reads this kind of evidence or source."""
+        return self.evidence_kinds[kind].adapter if kind in self.evidence_kinds else kind
+
     def person_refutes(self, node_type: str | None) -> bool:
         """Whether only a person refutes a proven or confirmed row of this type: the pack that brings the type says so.
 

@@ -81,8 +81,7 @@ def compare(
     raw = rows.get("source", (name,))
     if raw is None:
         return unchecked(f"no source {name!r} is registered")
-    spec = pack.evidence_kinds.get(str(ev["kind"]))
-    adapter_name = spec.adapter if spec else str(ev["kind"])
+    adapter_name = pack.adapter_of(str(ev["kind"]))
     adapter = adapters.get(adapter_name)
     if adapter is None:
         return unchecked(f"nothing here reads {adapter_name!r}")

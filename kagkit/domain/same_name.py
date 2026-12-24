@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Collection
 
 _SHOWN = 10
+SEVERAL = "several_definitions"  # the key of the sentence at a row or relation of an answer
 
 
 def describe_definitions(lines: Collection[int]) -> str:

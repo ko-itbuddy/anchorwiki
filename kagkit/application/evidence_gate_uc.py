@@ -41,8 +41,7 @@ def stale_items(
             continue
         # The item of a link is found by the name of the other KB, which has no place in this one.
         src = Source(name, PEER_KIND, "", None, str(raw["settings_json"] or "{}")) if raw["kind"] == PEER_KIND else resolve_source(raw, kb_dir, fs)
-        spec = pack.evidence_kinds.get(str(ev["kind"]))
-        adapter_name = spec.adapter if spec else str(ev["kind"])
+        adapter_name = pack.adapter_of(str(ev["kind"]))
         adapter = evidence_adapters.get(adapter_name)
         if adapter is None:
             problems.append((ev, f"source {name!r}: evidence cannot be checked (nothing here reads {adapter_name!r})"))

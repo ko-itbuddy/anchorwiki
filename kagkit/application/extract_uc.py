@@ -100,10 +100,6 @@ def _concept_names(rows: Rows) -> dict[str, set[str]]:
     return names
 
 
-def _adapter_of(pack: Pack, raw: dict[str, Any]) -> str:
-    return spec.adapter if (spec := pack.evidence_kinds.get(str(raw["kind"]))) else str(raw["kind"])
-
-
 @locks_dumps
 def extract_sources(
     fs: WorkspaceFS,
@@ -182,8 +178,7 @@ def extract_sources(
     shown_parts: dict[str, Shown] = {}
     for raw in sources:
         src = resolve_source(raw, kb_dir, fs)
-        kind_spec = pack.evidence_kinds.get(src.kind)
-        adapter_name = kind_spec.adapter if kind_spec else src.kind
+        adapter_name = pack.adapter_of(src.kind)
         if adapter_name == "law":
             vcs_law = vcs_by_kind.get("law") or vcs_by_kind.get("none")
             ad_law = evidence_adapters.get("law")
@@ -439,7 +434,7 @@ def extract_sources(
 
     failed: list[str] = []
     texts = vcs_by_kind.get("doc") or vcs_by_kind.get("none")
-    of_documents = {str(raw["name"]) for raw in sources if _adapter_of(pack, raw) == "doc"}
+    of_documents = {str(raw["name"]) for raw in sources if pack.adapter_of(str(raw["kind"])) == "doc"}
 
     def with_documents_drawn(before: Rows) -> tuple[Rows, int, int]:
         return draw_documents(fs, pack, texts, before, kb_dir=kb_dir) if texts is not None else (before, 0, 0)
