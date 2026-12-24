@@ -1,4 +1,4 @@
-"""The keywords of a design unit: which concept each one means."""
+"""The keywords of a design unit: which concept each one means, and what goes when a unit no longer says one."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
+from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 
 NODE = "component.cart-modal"
@@ -64,6 +65,22 @@ class KeywordsOfUnitsTest(unittest.TestCase):
             [("kw.basket", "Basket"), ("kw.order-list", "order-list")],
         )
         self.assertEqual(self.linked(), ["kw.basket", "kw.order-list"])
+
+    def test_a_keyword_taken_out_of_the_file_takes_its_link_along(self) -> None:
+        self.say("basket,coupon,parcel,payment")
+        self.assertEqual(self.linked(), ["kw.basket", "kw.coupon", "kw.parcel", "kw.payment"])
+        ctx, rows = self.rows()
+        links = {link["concept"]: link for link in rows.table("node_concept")}
+        rows.upsert("node_concept", links["kw.coupon"] | {"confidence": "confirmed"})
+        rows.upsert("node_concept", links["kw.parcel"] | {"evidence": "a person"})
+        rows.upsert("review", {
+            "row_key": f"node_concept:{NODE}|kw.payment", "round": 1, "verdict": "unresolved", "reason": "not sure",
+            "row_sha256": compute_row_sha256("node_concept", links["kw.payment"], []),
+            "reviewer_checklist_version": "1", "reviewed_at": "2000-01-01",
+        })
+        self.assertFalse(ctx.codec.write(str(ctx.dump_dir), rows))
+        self.say("")
+        self.assertEqual(self.linked(), ["kw.coupon", "kw.parcel", "kw.payment"])
 
 
 if __name__ == "__main__":
