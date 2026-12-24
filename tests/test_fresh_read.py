@@ -228,13 +228,19 @@ class FreshReadTest(GitKBCase):
         self.assertIn("thirty", cp.stdout)
         self.assertNotIn("fourteen", cp.stdout)
 
-    def test_force_pushed_commit_is_not_current(self) -> None:
+    def test_the_same_lines_in_a_force_pushed_commit(self) -> None:
+        """The answer reads them where they stand now; the stored commit is not servable until the next update."""
         self.register()
         git(self.author, "commit", "-q", "--amend", "-m", "rewritten")
         git(self.author, "push", "-qf", "origin", "HEAD:main")
         cp = self.cli("check")
         self.assertEqual(cp.returncode, 1, cp.stdout + cp.stderr)
         self.assertIn("not servable", cp.stdout)
+        fact = json.loads(self.ok("answer", "apply_refund", "--format", "json"))["facts"][0]
+        self.assertIn(f"git:{git(self.author, 'rev-parse', 'HEAD')[:12]} ", fact["evidence"][0]["version"])
+        commit_push(self.author, {"code/app.py": CODE_V2}, "another text")
+        git(self.author, "commit", "-q", "--amend", "-m", "rewritten again")
+        git(self.author, "push", "-qf", "origin", "HEAD:main")
         self.assertIn("is not in the history", self.ok("answer", "apply_refund", "--format", "json"))
 
 
