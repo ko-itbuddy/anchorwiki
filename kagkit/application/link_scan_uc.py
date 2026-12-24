@@ -19,15 +19,16 @@ from kagkit.application.removal_uc import reason_problem
 from kagkit.domain.disclosure import PEER_ITEM, REFERS_TO, SAME_AS, STAND_IN
 from kagkit.domain.link_scan import OTHER_SITE, Gap, Keyed, key_of, matched
 from kagkit.domain.links import OTHER_SYSTEMS, Link, link_rows, links_of, older_copy, stand_in, two_systems, unfit, without_unused
-from kagkit.domain.model import Change, DumpState, Rows, canonical_json, row_pk_tuple
+from kagkit.domain.model import Change, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import PeerReading
 from kagkit.domain.peers import PRIVATE, PUBLIC, Identity
 from kagkit.domain.refuted import refuted_rows
-from kagkit.domain.removal import LIVE, take_out
+from kagkit.domain.removal import LIVE, Deletions, take_out
 from kagkit.domain.row_time import as_text, times_of
 from kagkit.domain.shell_words import quoted
 from kagkit.ports.protocols import Clock, DumpCodec, RowChecker, WorkspaceFS
+from kagkit.ports.rows import Change as Unit, Look, Why
 
 GAPS_REL = ".state/link-gaps.json"
 _FORMAT = 2
@@ -72,9 +73,8 @@ def _answered_sites(rows: Rows, name: str) -> set[tuple[str, str, str]]:
     return {(str(x.get("kind")), str(x.get("here")), str(x.get("there"))) for x in two_systems(rows, name)}
 
 
-def _plan(state: DumpState, reading: PeerReading, name: str, *, answered_too: bool = False) -> Scan:
+def _plan(rows: Rows, deletions: Deletions, reading: PeerReading, name: str, *, answered_too: bool = False) -> Scan:
     """`answered_too`: also the questions about two sites that a person has answered."""
-    rows = state.rows
     refuted, reviewed = refuted_rows(rows), {str(r["row_key"]) for r in rows.table("review")}
     links = [link for link in links_of(rows) if link.kb_id == reading.peer.id]
     own = {
@@ -89,7 +89,7 @@ def _plan(state: DumpState, reading: PeerReading, name: str, *, answered_too: bo
     def closed(mine: Keyed, theirs: Keyed) -> bool:
         there = stand_in(name, theirs.id)
         return (mine.id, theirs.id) in decided or any(
-            state.deletions.state_of(key)[0] != LIVE for key in (f"edge:{mine.id}|{SAME_AS}|{there}", f"node:{there}"))
+            deletions.state_of(key)[0] != LIVE for key in (f"edge:{mine.id}|{SAME_AS}|{there}", f"node:{there}"))
 
     def answered(gap: Gap) -> bool:
         if gap.why == OTHER_SITE and _sites(gap) <= two:
@@ -112,7 +112,6 @@ def _plan(state: DumpState, reading: PeerReading, name: str, *, answered_too: bo
     )
 
 
-@locks_dumps
 def scan_links(
     codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, reading: PeerReading, *, me: Identity, fs: WorkspaceFS, kb_dir: str,
     name: str = "", kept: Kept = Kept(), apply: bool = False,
@@ -120,28 +119,41 @@ def scan_links(
     """Without `apply` nothing is written, neither rows nor the list of gaps."""
     if problem := _why_not(reading, me):
         return Scan(problem)
-    state = codec.load(dump_dir)
-    here, problem = name_here(state.rows, reading, name, "")
-    if problem:
-        return Scan(problem)
-    plan = _plan(state, reading, here)
     if not apply:
-        return plan
-    if plan.added or plan.updated or plan.removed:
-        made = _rows_of((*plan.added, *plan.updated), state.rows, reading, here, kept, by_tool=True)
-        rows, done = apply_gateway_changes(state.rows, [Change("upsert", table, row) for (table, _), row in made.items()], pack, check_rows, by_tool=True)
-        if not done.ok:
-            return Scan(done.error)
-        rows = take_out(rows, [link.row_key for link in plan.removed])[0]
-        rows = without_unused(rows, [tables for _, tables in state.deletions.held()], [stand_in(x.kb, x.item) for x in plan.removed])[0]
-        try:
-            refused = codec.write(dump_dir, rows, set(made))
-        except ValueError as exc:
-            return Scan(str(exc))
-        if refused:
-            return Scan("; ".join(r.format() for r in refused))
-    _keep_gaps(fs, kb_dir, reading, plan.gaps)
+        with codec.look(dump_dir) as seen:
+            return _planned(seen, reading, name)[1]
+    with codec.change(dump_dir) as unit:
+        here, plan = _planned(unit, reading, name)
+        if plan.error:
+            return plan
+        if (plan.added or plan.updated or plan.removed) and (problem := _store(unit, pack, check_rows, reading, here, kept, plan)):
+            return Scan(problem)
+        _keep_gaps(fs, kb_dir, reading, plan.gaps)
     return Scan(added=plan.added, updated=plan.updated, removed=plan.removed, gaps=plan.gaps, unfit=plan.unfit, older=plan.older, applied=True)
+
+
+def _planned(unit: Look, reading: PeerReading, wanted: str) -> tuple[str, Scan]:
+    """(the name of the other KB here, what a scan would do). Where there is no name, the error of the scan says why."""
+    rows = unit.everything()
+    here, problem = name_here(rows, reading, wanted, "")
+    return here, Scan(problem) if problem else _plan(rows, unit.deletions(), reading, here)
+
+
+def _store(unit: Unit, pack: Pack, check_rows: RowChecker, reading: PeerReading, here: str, kept: Kept, plan: Scan) -> str:
+    """Write the links of the plan. Why nothing was written, or ""."""
+    stored = unit.everything()
+    made = _rows_of((*plan.added, *plan.updated), stored, reading, here, kept, by_tool=True)
+    rows, done = apply_gateway_changes(stored, [Change("upsert", table, row) for (table, _), row in made.items()], pack, check_rows, by_tool=True)
+    if not done.ok:
+        return done.error
+    rows = take_out(rows, [link.row_key for link in plan.removed])[0]
+    rows = without_unused(rows, [tables for _, tables in unit.deletions().held()], [stand_in(x.kb, x.item) for x in plan.removed])[0]
+    unit.become(rows)
+    try:
+        refused = unit.keep(Why(by_hand=set(made)))
+    except ValueError as exc:
+        return str(exc)
+    return "; ".join(r.format() for r in refused)
 
 
 def _seal(kb_id: str) -> str:
@@ -188,7 +200,7 @@ def answer_none(
     here, problem = name_here(rows, reading, name, "")
     if problem := problem or ("" if ask_again else reason_problem(codec, state, reason)):
         return Answered(problem)
-    gaps = [g for g in _plan(state, reading, here, answered_too=ask_again).gaps if g.value in (value, value.upper())]
+    gaps = [g for g in _plan(rows, state.deletions, reading, here, answered_too=ask_again).gaps if g.value in (value, value.upper())]
     sites = {s for g in gaps if g.why == OTHER_SITE for s in _sites(g)}
     if ask_again:
         sites &= _answered_sites(rows, here)
@@ -231,7 +243,9 @@ def answer_none(
             return Answered("; ".join(r.format() for r in refused))
     except ValueError as exc:
         return Answered(str(exc))
-    _keep_gaps(fs, kb_dir, reading, _plan(codec.load(dump_dir), reading, here).gaps)
+    with codec.look(dump_dir) as seen:
+        left = _plan(seen.everything(), seen.deletions(), reading, here).gaps
+    _keep_gaps(fs, kb_dir, reading, left)
     return Answered(pairs=tuple((m.id, t.id) for m, t in pairs), sites=tuple(sorted(sites)), named=named)
 
 
