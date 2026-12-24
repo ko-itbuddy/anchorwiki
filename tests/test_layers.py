@@ -35,7 +35,6 @@ LEFT_LONG = {
     "scripts/design_unit.py:_cmd_import_dir": 149,
     "scripts/log.py:main": 102,
     "scripts/map.py:draw_into_kb": 112,
-    "scripts/record.py:_write": 124,
     "scripts/sync.py:main": 130,
 }
 
@@ -51,7 +50,6 @@ LEFT_WHOLE = {
     "kagkit/application/view_uc.py": 7,
     "scripts/check.py": 1,
     "scripts/group.py": 2,
-    "scripts/record.py": 12,
 }
 
 # How a statement begins. The words of a statement stand in a string; a message that only names one does not begin with it, or stands below.

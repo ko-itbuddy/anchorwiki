@@ -25,7 +25,8 @@ from kagkit.domain.model import (
 from kagkit.domain.pack_schema import TWO_WAY, Pack
 from kagkit.domain.pack_steps import add_seed_words, numbered
 from kagkit.domain.peers import Identity
-from kagkit.domain.removal import take_out
+from kagkit.domain.redaction import Refusal
+from kagkit.domain.removal import not_deleted, take_out
 from kagkit.domain.row_hash import compute_row_sha256, deciding, row_key_for_row
 from kagkit.domain.signatures import carried, hand_problem as signature_problem
 from kagkit.domain.row_time import with_merge_attributes
@@ -132,20 +133,21 @@ def _source_problem(unit: Unit, before: Rows, after: Rows, written: Sequence[tup
     return f"{', '.join(bare[:5])}: no row without a source; {SOURCE_FIRST}" if bare else ""
 
 
-def _stored(
+def _refused(error: str) -> tuple[ApplyResult, Why]:
+    return ApplyResult(ok=False, error=error), Why()
+
+
+def _put(
     unit: Unit, before: Rows, after: Rows, changes: list[Change], allow_confirmed: bool, result: ApplyResult,
-) -> ApplyResult:
-    """Writes what `record_in` has found good, unless it cites nothing or the files refuse it."""
+) -> tuple[ApplyResult, Why]:
+    """Puts what `put_row` has found good into the unit, unless it cites nothing."""
     by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
     # Cited just now: the text holds again, also when an earlier change of it was noted.
     cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
     if problem := _source_problem(unit, before, after, by_hand):
-        return ApplyResult(ok=False, error=problem)
+        return _refused(problem)
     unit.become(after)
-    refused = unit.keep(Why(by_hand=by_hand, seen=Seen(holds=cited), whole=True))
-    if refused:
-        return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
-    return result
+    return result, Why(by_hand=by_hand, seen=Seen(holds=cited), whole=True)
 
 
 def _faults_of_touched(before: Rows, after: Rows, pack: Pack, check_rows: RowChecker, touched: Sequence[tuple[str, tuple[Any, ...]]]) -> list[str]:
@@ -407,14 +409,48 @@ def record_row(
     found: Sequence[Change] = (),
     also: Sequence[Change] = (),
 ) -> ApplyResult:
-    """Write one row, in a unit of work of its own. The arguments are those of `record_in`."""
+    """Write one row, in a unit of work of its own. The arguments are those of `put_row`."""
     with codec.change(dump_dir) as unit:
-        return record_in(
+        result, why = put_row(
             unit, pack, check_rows, table, row_data, evidence_list,
             allow_confirmed=allow_confirmed, by_person=by_person, gap_id=gap_id, found=found, also=also)
+        refused = unit.keep(why) if result.ok else ()
+        return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result
 
 
-def record_in(
+class Batch:
+    """Many rows in one unit of work: each is checked as if it were written alone and sees those before it. `keep` writes all, or none."""
+
+    def __init__(self, codec: DumpCodec, unit: Unit) -> None:
+        self._codec, self._unit = codec, unit
+        self._by_hand: set[tuple[str, tuple[Any, ...]]] = set()
+        self._holds: set[str] = set()
+
+    def add(
+        self, pack: Pack, check_rows: RowChecker, table: str, row_data: dict[str, Any], evidence_list: list[dict[str, Any]] | None = None,
+        *, gap_id: str = "", found: Sequence[Change] = (), also: Sequence[Change] = (),
+    ) -> ApplyResult:
+        """The arguments of `put_row`. What is refused, also by a ValueError, leaves the unit as it was."""
+        unit, before, good = self._unit, self._unit.everything(), None
+        try:
+            result, why = put_row(unit, pack, check_rows, table, row_data, evidence_list, gap_id=gap_id, found=found, also=also)
+            if result.ok:
+                there = not_deleted(unit.everything(), unit.deletions(), why.by_hand)
+                rows, refused = self._codec.screen(there, before, why.by_hand)
+                if refused:
+                    return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
+                good = rows
+                self._by_hand.update(why.by_hand)
+                self._holds.update(why.seen.holds)
+            return result
+        finally:
+            unit.become(before if good is None else good)
+
+    def keep(self) -> tuple[Refusal, ...]:
+        return self._unit.keep(Why(by_hand=self._by_hand, seen=Seen(holds=frozenset(self._holds)), whole=True))
+
+
+def put_row(
     unit: Unit,
     pack: Pack, check_rows: RowChecker,
     table: str,
@@ -426,8 +462,9 @@ def record_in(
     gap_id: str = "",
     found: Sequence[Change] = (),
     also: Sequence[Change] = (),
-) -> ApplyResult:
-    """Write one row and keep the unit. `gap_id` names the open gap that a hand-written code relation fills.
+) -> tuple[ApplyResult, Why]:
+    """One row, checked and put into the unit, and what `keep` has to be told of it. `gap_id` names the open gap that a hand-written
+    code relation fills. A refused row can leave a part of it in the unit.
 
     `found` are tool rows that go in with it: a gap that was no row yet, and the definitions it
     names. A relation that fills a gap cites the gap's statement and its target by itself.
@@ -436,30 +473,30 @@ def record_in(
     if found:
         rows, added = apply_gateway_changes(rows, list(found), pack, check_rows, by_tool=True)
         if not added.ok:
-            return added
+            return added, Why()
         unit.become(rows)
     try:
         changes = _own_changes(unit, pack, table, row_data, evidence_list, gap_id)
     except (ValueError, KeyError, TypeError) as exc:
-        return ApplyResult(ok=False, error=str(exc))
+        return _refused(str(exc))
     norm_row = changes[0].row
 
     if problem := hand_problem(rows, pack, table, norm_row):
-        return ApplyResult(ok=False, error=problem)
+        return _refused(problem)
     # A promotion changes only the grade of a row that already passed this rule.
     if table in ("node", "edge") and not allow_confirmed:
         written = [c.row for c in changes if c.table == "evidence"]
         if problem := hand_write_problem(rows, pack, table, norm_row, written, gap_id):
-            return ApplyResult(ok=False, error=problem)
+            return _refused(problem)
         if table == "node" and (problem := _type_problem(rows, pack, norm_row)):
-            return ApplyResult(ok=False, error=problem)
+            return _refused(problem)
         quoted = bool(written) or bool(unit.find("evidence", row_key=row_key_for_row(table, norm_row)))
         if problem := decision_problem(rows, pack, table, norm_row, quoted):
-            return ApplyResult(ok=False, error=problem)
+            return _refused(problem)
         if gap_id and _refuted_as_is(unit, table, norm_row, written):
-            return ApplyResult(ok=False, error=f"{row_key_for_row(table, norm_row)} was refuted by review; give another target or new evidence")
+            return _refused(f"{row_key_for_row(table, norm_row)} was refuted by review; give another target or new evidence")
     elif gap_id:
-        return ApplyResult(ok=False, error="--gap is only for relations and node types that tools write")
+        return _refused("--gap is only for relations and node types that tools write")
 
     changes = [*changes, *also]  # written with the row, under the same rules
     updated, result = apply_gateway_changes(
@@ -481,7 +518,7 @@ def record_in(
                 if int(e["seq"]) > 1]
         updated, done = apply_gateway_changes(updated, reopened, pack, check_rows, by_tool=True)
         if not done.ok:
-            return done
+            return done, Why()
     if result.ok and gap_id:
         gap = unit.get("node", (gap_id,)) or {}
         attrs = {**attrs_of(gap), "state": FILLED, "filled_by": row_key_for_row(table, norm_row)}
@@ -490,7 +527,7 @@ def record_in(
         fill = Change(op="upsert", table="node", row={**gap, "attrs_json": canonical_json(attrs)})
         updated, filled = apply_gateway_changes(updated, [fill], pack, check_rows, by_tool=True)
         if not filled.ok:
-            return filled
+            return filled, Why()
     if not result.ok:
-        return result
-    return _stored(unit, rows, updated, changes, allow_confirmed, result)
+        return result, Why()
+    return _put(unit, rows, updated, changes, allow_confirmed, result)

@@ -37,7 +37,7 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.record_date import RecordDate, RowTimes, all_times, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
-from kagkit.domain.removal import Content, Deletions
+from kagkit.domain.removal import Content, Deletions, not_deleted
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
 from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, stamp
@@ -626,7 +626,7 @@ class SqlDumpCodec:
                 deletions = self.settled(state)
             if self._attach is not None:  # before the deletions are looked at: what a person deleted is not attached again
                 rows = self._attach(state.rows, rows, _new_or_changed(state.rows, rows))
-            rows, refused = self.screen(deleted.not_deleted(rows, deletions, by_hand), state.rows, by_hand)
+            rows, refused = self.screen(not_deleted(rows, deletions, by_hand), state.rows, by_hand)
             if refused and whole:
                 return refused
             if former_names.TABLE in self.tables:  # after the screen: only the nodes that are written have former names

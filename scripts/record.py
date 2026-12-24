@@ -25,7 +25,7 @@ import io
 import json
 import sys
 from pathlib import Path
-from dataclasses import replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,7 +41,7 @@ from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.fitting_relations import fitting  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
-from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, normalize_row  # noqa: E402
+from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Rows, normalize_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
@@ -53,43 +53,55 @@ from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, named_row, packs_that_know, tell_personal  # noqa: E402
 
 if TYPE_CHECKING:
+    from kagkit.application.gateway import Batch
+    from kagkit.ports.rows import Look
     from scripts._wiring import KBContext
 
 
-def _chunk_kind(ctx, source: str) -> str:
-    rows = ctx.codec.read(str(ctx.dump_dir)).table("source")
-    return next((str(r["kind"]) for r in rows if r["name"] == source), "")
+class _Refused(Exception):
+    """Why a row is not written: what to print, a line for each, and the exit code of a single call."""
+
+    def __init__(self, *said: str, code: int = 1) -> None:
+        super().__init__(*said)
+        self.code = code
 
 
-def _cited(ctx, values: list[str]) -> list[dict]:
+def _cited_in(ctx: KBContext, rows: Rows, values: list[str]) -> list[dict]:
     """The evidence rows of --evidence; ValueError when one cannot be cited or is not what the source says now."""
-    from kagkit.application.cite_uc import NotInDocument, evidence_at
+    from kagkit.application.cite_uc import evidence_at
 
     if not values:
         return []
-    adapters = make_evidence_adapters(ctx.kb_dir)
-    read: set[str] = set()
-    while True:
-        try:
-            found = evidence_at(values, ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir), adapters)
-            break
-        except NotInDocument as exc:
-            if exc.source in read:
-                raise
-            read.add(exc.source)
-            _read_again(ctx, exc.source, adapters)
+    found = evidence_at(values, rows, ctx.pack, ctx.fs, str(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir))
     for ev in found:
         normalize_row("evidence", {"row_key": "node:_check", "seq": int(ev.get("seq", 1)), **{
             k: ev[k] for k in ("kind", "source", "locator_json", "anchor_json")}})
     return found
 
 
-def _read_again(ctx: KBContext, source: str, adapters: dict[str, Any]) -> None:
+def _cited(ctx: KBContext, values: list[str]) -> list[dict]:
+    """The same from what is stored. A source whose pieces are older than a place asked for is read again, once."""
+    from kagkit.application.cite_uc import NotInDocument
+
+    read: set[str] = set()
+    while values:
+        try:
+            with ctx.codec.look(str(ctx.dump_dir)) as seen:
+                return _cited_in(ctx, seen.everything(), values)
+        except NotInDocument as exc:
+            if exc.source in read:
+                raise
+            read.add(exc.source)
+            _read_again(ctx, exc.source)
+    return []
+
+
+def _read_again(ctx: KBContext, source: str) -> None:
     """What `update` does for this source, told in notes. ValueError: it cannot be read now."""
     from kagkit.application.cite_uc import read_again
 
     done = read_again(
-        source, ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), adapters,
+        source, ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir),
     )
     print(f"note record source {source!r} was read again, because a place asked for is not in the pieces read last")
@@ -111,11 +123,10 @@ def _masked_fields(row: dict) -> list[str]:
     return found
 
 
-def _replaced(ctx: KBContext, table: str, row: dict[str, Any], numbers: list[int]) -> tuple[list[Change], str]:
+def _replaced(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], numbers: list[int]) -> tuple[list[Change], str]:
     """The deletions that --instead-of asks for; a piece that may stand refuses all of them."""
     from kagkit.application.changed_evidence_uc import NO_LONGER_STANDS, compare
 
-    rows = ctx.codec.read(str(ctx.dump_dir))
     key = row_key_for_row(table, normalize_row(table, row))
     stored = {int(e["seq"]): e for e in rows.table("evidence") if e["row_key"] == key}
     adapters = make_evidence_adapters(ctx.kb_dir)
@@ -139,7 +150,8 @@ def _show(key: str, kb: str) -> int:
         if (key := named_row(ctx, key, key=True)) is None:
             return 0
         table, pk = parse_row_key(key)
-        row = ctx.codec.read(str(ctx.dump_dir)).get(table, pk)
+        with ctx.codec.look(str(ctx.dump_dir), table) as seen:
+            row = seen.get(table, pk)
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL record show {exc}", file=sys.stderr)
         return 1
@@ -175,13 +187,13 @@ def _between(ctx: KBContext, ends: list[str]) -> list[str]:
     return _joining(ctx, [(kinds.get(end, end), end) for end in ends])
 
 
-def _relations_for(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
+def _relations_for(ctx: KBContext, seen: Look, table: str, row: dict[str, Any]) -> str:
     """For a relation that is unknown or does not join these two: those that do."""
     if table != "edge":
         return ""
     ends = [str(row.get("src")), str(row.get("dst"))]
-    # The write that was refused has read these rows already; the built KB may not hold them yet.
-    kinds = {str(n["id"]): str(n["type"]) for n in ctx.codec.read_table(str(ctx.dump_dir), "node") if n["id"] in ends}
+    # From the rows the write was refused with; the built KB may not hold them yet.
+    kinds = {str(n["id"]): str(n["type"]) for n in seen.find("node", id=ends)}
     rel = ctx.pack.rels.get(str(row.get("rel")))
     if not all(end in kinds for end in ends) or (rel and rel.allows(kinds[ends[0]], kinds[ends[1]])):
         return ""
@@ -195,17 +207,22 @@ def _pack_for(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
     return packs_that_know(part, key) if key and key not in getattr(ctx.pack, part) else ""
 
 
-def _deleted_ends(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
+def _deleted_ends(seen: Look, table: str, row: dict[str, Any]) -> str:
     """For a row that names a node which is not there, because it was deleted."""
     named = {f"node:{row.get(c)}" for c in {"edge": ("src", "dst"), "node_concept": ("node_id",), "chunk_node": ("node_id",)}.get(table, ())}
-    deletions = ctx.codec.load(str(ctx.dump_dir)).deletions
+    deletions = seen.deletions()
     return "".join(
         f"; {key} was deleted" + (" for good" if deletions.status(key) == PURGED else f"{in_powershell(key)}: uv run scripts/restore.py {quoted(key)} brings it back")
         for key in sorted(named & deletions.keys()))
 
 
+def _with_hints(ctx: KBContext, seen: Look, error: str, table: str, row: dict[str, Any]) -> str:
+    """Why the row was refused, and what helps."""
+    return f"{mask_values(error)}{_deleted_ends(seen, table, row)}{_pack_for(ctx, table, row)}{_relations_for(ctx, seen, table, row)}"
+
+
 def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) -> int:
-    from kagkit.application.evidence_gate_uc import stale_evidence
+    from kagkit.application.evidence_gate_uc import stale_items
     from kagkit.application.gap_uc import prepare_none
     from kagkit.application.gateway import record_none
 
@@ -213,16 +230,13 @@ def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) 
         ctx = load_kb_context(kb, sources="read")
         if (gap_id := named_row(ctx, gap_id, ("record.py", argv))) is None:
             return 2
-        evidence = _cited(ctx, values)
-        if stale := stale_evidence(
-            ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), evidence,
-            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir),
-        ):
-            raise ValueError("; ".join(stale))
-        among, found, problem = prepare_none(
-            ctx.fs, ctx.codec.read(str(ctx.dump_dir)), ctx.pack, make_vcs_by_kind()["code"],
-            make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir), gap_id, evidence,
-        )
+        evidence, adapters = _cited(ctx, values), make_evidence_adapters(ctx.kb_dir)
+        with ctx.codec.look(str(ctx.dump_dir)) as seen:
+            rows = seen.everything()
+            if stale := stale_items(ctx.fs, rows, ctx.pack, adapters, evidence, kb_dir=str(ctx.kb_dir)):
+                raise ValueError("; ".join(said for _, said in stale))
+            among, found, problem = prepare_none(
+                ctx.fs, rows, ctx.pack, make_vcs_by_kind()["code"], adapters["code"], str(ctx.kb_dir), gap_id, evidence)
         if not problem:
             done = record_none(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, gap_id, among, found)
             problem = "" if done.ok else done.error
@@ -283,80 +297,139 @@ def _line(text: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
     new = given.get("new_keyword")
     if (given.get("keywords") or new is not None) and table != "node":
         raise ValueError("keywords and new_keyword go with node")
-    return table, row, {
-        "places": places, "gap": given.get("gap", ""), "instead_of": numbers, "keywords": given.get("keywords", ""),
-        "new_keyword": "" if new is None else json.dumps(new),
-    }
+    return table, row, {"places": places, "options": {
+        "gap": given.get("gap", ""), "instead_of": numbers, "keywords": given.get("keywords", ""), "new_keyword": "" if new is None else json.dumps(new)}}
+
+
+Line = tuple[int, str, dict[str, Any], dict[str, Any]]  # its number, table, row and options
+
+
+@dataclass
+class _Round:
+    """What came of the lines of a file in one unit of work."""
+
+    refused: dict[int, str] = field(default_factory=dict)  # line -> why
+    behind: dict[str, int] = field(default_factory=dict)  # source whose pieces are older than a place asked for -> the first such line
+    notes: list[str] = field(default_factory=list)
+    applied: int = 0
+
+
+def _add(ctx: KBContext, seen: Look, batch: Batch, table: str, row: dict[str, Any], places: list[str], options: dict[str, Any]) -> tuple[int, list[str]]:
+    """One line, taken into the batch: how many rows it changes, and what is to be said of it."""
+    from kagkit.application.cite_uc import NotInDocument
+
+    try:
+        cited = _cited_in(ctx, seen.everything(), places)
+    except NotInDocument:
+        raise
+    except (ValueError, KeyError, TypeError) as exc:
+        raise _Refused(f"invalid --evidence: {exc}") from exc
+    ready = _ready(ctx, seen.everything(), table, row, cited, **options)
+    done = batch.add(ctx.pack, ctx.check_rows, table, row, ready.evidence, gap_id=ready.gap, found=ready.found, also=ready.also)
+    if not done.ok:
+        raise _Refused(_with_hints(ctx, seen, done.error, table, row))
+    return done.applied, _notes(ctx, seen.everything(), table, row, ready)
+
+
+def _round(ctx: KBContext, lines: list[Line], write: bool) -> _Round:
+    """All lines in one unit of work, which is kept when `write` and no line was refused. ValueError: nothing was written."""
+    from kagkit.application.cite_uc import NotInDocument
+    from kagkit.application.gateway import Batch
+
+    done = _Round()
+    with ctx.codec.change(str(ctx.dump_dir)) as unit:
+        batch = Batch(ctx.codec, unit)
+        for number, table, row, options in lines:
+            told = io.StringIO()  # what an id that means several rows can stand for
+            try:
+                with contextlib.redirect_stderr(told):
+                    applied, notes = _add(ctx, unit, batch, table, row, **options)
+            except NotInDocument as exc:
+                done.behind.setdefault(exc.source, number)
+                done.refused[number] = f"invalid --evidence: {exc}"
+            except _Refused as exc:
+                done.refused[number] = "\n".join(exc.args) or told.getvalue().strip()
+            except Exception as exc:  # noqa: BLE001  the line is named, and nothing is written
+                done.refused[number] = mask_values(str(exc))
+            else:
+                done.applied += applied
+                done.notes += [f"note record line {number}: {note}" for note in notes]
+        if write and not done.refused and (problems := batch.keep()):
+            raise ValueError("; ".join(p.format() for p in problems))
+    return done
+
+
+def _read_for_line(ctx: KBContext, source: str, number: int) -> list[str]:
+    """`_read_again` before the lines are tried another time. Its notes, with the number of the line that asked for it."""
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        _read_again(ctx, source)
+    return [line.replace("note record ", f"note record line {number}: ", 1) for line in said.getvalue().splitlines()]
+
+
+def _written(ctx: KBContext, lines: list[Line], write: bool) -> _Round:
+    """The lines, tried again after each reading of a source that turned out to be older than a place they cite."""
+    read: dict[str, list[str]] = {}
+    failed: dict[int, str] = {}
+    while True:
+        done = _round(ctx, lines, write)
+        if failed or not (behind := {source: number for source, number in done.behind.items() if source not in read}):
+            done.refused |= failed
+            done.notes = [note for notes in read.values() for note in notes] + done.notes
+            return done
+        for source, number in behind.items():
+            read[source] = []
+            try:
+                read[source] = _read_for_line(ctx, source, number)
+            except ValueError as exc:
+                failed[number], write = f"invalid --evidence: {exc}", False
 
 
 def _many(kb: str, path: str) -> int:
-    """Every line of the file as one call would take it, kept in memory, and written at the end if none was refused."""
-    from kagkit.adapters.codec.staged import Staged
-
+    """Every line of the file as one call would take it, all in one unit of work: written at its end if none was refused."""
     try:
-        lines = [(n, text) for n, text in enumerate(Path(path).read_text(encoding="utf-8-sig").split("\n"), 1) if text.strip()]
+        texts = [(n, text) for n, text in enumerate(Path(path).read_text(encoding="utf-8-sig").split("\n"), 1) if text.strip()]
     except (OSError, UnicodeError) as exc:
         print(f"FAIL record many: the file cannot be read ({type(exc).__name__})", file=sys.stderr)
         return 2
-    if not lines:
+    if not texts:
         print("FAIL record many: the file has no rows", file=sys.stderr)
         return 2
     refused: dict[int, str] = {}
-    rows: list[tuple[int, str, dict[str, Any], dict[str, Any]]] = []
-    for number, text in lines:
+    lines: list[Line] = []
+    for number, text in texts:
         try:
-            rows.append((number, *_line(text)))
+            lines.append((number, *_line(text)))
         except ValueError as exc:
             refused[number] = str(exc)
-    notes: list[str] = []
-    applied = 0
-    if rows:
+    done = _Round()
+    if lines:
         try:
-            reads = any(o["places"] or o["gap"] or table == "chunk" for _, table, _, o in rows)
+            reads = any(o["places"] or o["options"]["gap"] or table == "chunk" for _, table, _, o in lines)
             ctx = load_kb_context(kb, sources="read" if reads else "skip")
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL record {exc}", file=sys.stderr)
             return 1
         try:
-            with ctx.codec.locked(str(ctx.dump_dir)):
-                staged = Staged(ctx.codec, str(ctx.dump_dir))
-                one = replace(ctx, codec=staged)
-                for number, table, row, options in rows:
-                    said, failed = io.StringIO(), io.StringIO()
-                    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(failed):
-                        try:
-                            code = _write(one, table, row, **options)
-                        except Exception as exc:  # noqa: BLE001  the line is named, and nothing is written
-                            code = 1
-                            print(f"FAIL record {mask_values(str(exc))}", file=sys.stderr)
-                    if code:
-                        refused[number] = failed.getvalue().strip().replace("FAIL record ", "")
-                        continue
-                    for line in said.getvalue().splitlines():
-                        if line.startswith("note record "):
-                            notes.append(f"note record line {number}: {line.removeprefix('note record ')}")
-                        else:
-                            applied += int(line.rpartition("applied=")[2])
-                if not refused and (problems := staged.commit()):
-                    print(f"FAIL record many: nothing was written; {mask_values('; '.join(p.format() for p in problems))}", file=sys.stderr)
-                    return 1
+            done = _written(ctx, lines, write=not refused)
         except (ValueError, OSError, RuntimeError) as exc:
             print(f"FAIL record many: nothing was written; {mask_values(str(exc))}", file=sys.stderr)
             return 1
-    if refused:
+    if refused := refused | done.refused:
         for number, why in sorted(refused.items()):
             print(f"FAIL record line {number}: {why}", file=sys.stderr)
-        print(f"FAIL record many: nothing was written; {len(refused)} of {len(lines)} rows were refused", file=sys.stderr)
+        print(f"FAIL record many: nothing was written; {len(refused)} of {len(texts)} rows were refused", file=sys.stderr)
         return 1
-    print(f"ok record many rows={len(lines)} applied={applied}")
-    for note in notes:
+    print(f"ok record many rows={len(texts)} applied={done.applied}")
+    for note in done.notes:
         print(note)
     return 0
 
 
 def _brings_an_address(ctx, row: dict) -> bool:
     """Whether the row names a repository that the stored one does not: only a look at the folder and its server may."""
-    stored = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == row["name"]), {})
+    with ctx.codec.look(str(ctx.dump_dir), "source") as seen:
+        stored = seen.get("source", (row["name"],)) or {}
     given = repository_in(row)
     return bool(given) and given != repository_in(stored)
 
@@ -451,129 +524,150 @@ def main(argv: list[str] | None = None) -> int:
                   keywords=args.keywords, new_keyword=args.new_keyword, argv=argv)
 
 
-def _write(
-    ctx: KBContext, table: str, row_data: dict[str, Any], *, places: list[str], gap: str, instead_of: list[int],
-    keywords: str, new_keyword: str, argv: list[str] | None = None,
-) -> int:
-    """One row, checked and written through the codec of `ctx`. What it says is printed; the exit code is returned."""
+@dataclass(frozen=True)
+class _Ready:
+    """What goes in with a row, worked out from the stored rows and the originals."""
+
+    evidence: list[dict] | None
+    gap: str  # the id that the gap has now
+    found: list[Change]  # rows of a tool, and evidence that goes
+    also: list[Change]  # links to keywords
+    unproven: str  # why promote.py will refuse this binding
+
+
+def _fills(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], cited: list[dict], gap: str) -> tuple[list[dict], list[Change], str]:
+    """For the row that fills a gap: its evidence, the rows of the gap, and why the binding is not proven yet."""
     from kagkit.application.base_uc import binding_evidence, binding_problem
-    from kagkit.application.evidence_gate_uc import stale_evidence
     from kagkit.application.gap_uc import prepare_call_fill
+    from kagkit.application.proof_uc import CitedCode, host_problem
+
+    vcs, adapter, kb_dir, unproven = make_vcs_by_kind()["code"], make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir), ""
+    try:
+        found, problem = prepare_call_fill(ctx.fs, rows, ctx.pack, vcs, adapter, kb_dir, gap, row, cited)
+        if table == "node" and row.get("type") == "binding" and not problem:
+            cited = [*cited, *binding_evidence(ctx.fs, rows, vcs, adapter, kb_dir, row)]
+            stored = [e for e in rows.table("evidence") if e["row_key"] == f"node:{row.get('id')}"]
+            host = host_problem(row, [*cited, *stored], CitedCode(ctx.fs, rows, ctx.pack, adapter, kb_dir))
+            unproven = binding_problem(ctx.fs, rows, kb_dir, row, host=host)
+    except (RuntimeError, OSError) as exc:
+        problem = str(exc)
+    if problem:
+        raise _Refused(problem)
+    return cited, found, unproven
+
+
+def _of_a_call(ctx: KBContext, rows: Rows, row: dict[str, Any], cited: list[dict]) -> list[Change]:
+    """For a call that fills no gap: the stored evidence of it that has changed since. A review could never pass it."""
+    from kagkit.application.evidence_gate_uc import stale_items
+    from kagkit.application.proof_uc import CitedCode, kept_call_problem
+
+    if not fills_no_gap(rows, ctx.pack, normalize_row("edge", row)):
+        return []
+    adapters = make_evidence_adapters(ctx.kb_dir)
+    if problem := kept_call_problem(row, cited, evidence_by_key(rows), CitedCode(ctx.fs, rows, ctx.pack, adapters["code"], str(ctx.kb_dir))):
+        raise _Refused(problem)
+    old = [e for e in rows.table("evidence") if e["row_key"] == row_key_for_row("edge", row)]
+    return [Change("delete", "evidence", e) for e, _ in stale_items(ctx.fs, rows, ctx.pack, adapters, old, kb_dir=str(ctx.kb_dir))]
+
+
+def _keywords(rows: Rows, row: dict[str, Any], keywords: str, new_keyword: str) -> list[Change]:
+    from kagkit.application.keywords_uc import given_when_saved
+
+    if not (keywords or new_keyword):
+        return []
+    try:
+        new = json.loads(new_keyword) if new_keyword else None
+        if new_keyword and not isinstance(new, dict):
+            raise ValueError("--new-keyword must be an object")
+        also, problem = given_when_saved(rows, row, keywords, new, limits=Limits())
+    except ValueError as exc:
+        problem = str(exc)
+    if problem:
+        raise _Refused(mask_values(problem))
+    return also
+
+
+def _ready(
+    ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], cited: list[dict], *, gap: str, instead_of: list[int],
+    keywords: str, new_keyword: str, argv: list[str] | None = None,
+) -> _Ready:
+    """The row checked against the originals and `rows`, the stored ones. Writes nothing; `_Refused` says why it may not be written."""
+    from kagkit.application.evidence_gate_uc import stale_items
+
+    found: list[Change] = []
+    unproven = ""
+    if gap:
+        if (now := named_row(ctx, gap, ("record.py", argv), rows=rows)) is None:
+            raise _Refused(code=2)
+        gap = now
+        cited, found, unproven = _fills(ctx, rows, table, row_data, cited, gap)
+    elif table == "edge" and cited and row_data.get("rel") == "calls" and row_data.get("origin") == "agent":
+        found = _of_a_call(ctx, rows, row_data, cited)
+
+    if instead_of:
+        replaced, problem = _replaced(ctx, rows, table, row_data, instead_of)
+        if problem:
+            raise _Refused(mask_values(problem))
+        found = [*found, *(c for c in replaced if c.row not in [known.row for known in found])]
+
+    if claims := cited + ([row_data] if table == "chunk" else []):
+        kinds = {str(s["name"]): str(s["kind"]) for s in rows.table("source")}
+        claims = [dict(c, kind=c.get("kind") or kinds.get(str(c.get("source")), "")) for c in claims]
+        if stale := stale_items(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir), claims, kb_dir=str(ctx.kb_dir)):
+            raise _Refused(*(said for _, said in stale))
+    return _Ready(cited or None, gap, found, _keywords(rows, row_data, keywords, new_keyword), unproven)
+
+
+def _notes(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], ready: _Ready) -> list[str]:
+    """What to say of a row that was taken. `rows` hold it."""
+    from kagkit.application.keywords_uc import words_leading_nowhere
+
+    notes = []
+    if table == "node" and not ready.also and (lost := words_leading_nowhere(rows, normalize_row("node", row_data), Limits())):
+        notes.append(f"words of the name that lead to no keyword: {mask_values(', '.join(lost))}")
+    if table == "node" and row_data.get("type") in decision_types(ctx.pack):
+        notes += [f"{name} looks like an e-mail address; write a role (for example \"product owner\") instead"
+                  for name in named_by_mail(attrs_of(normalize_row("node", row_data)))]
+    if ready.unproven:
+        notes.append(f"promote.py will refuse this binding: {ready.unproven}")
+    return notes
+
+
+def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[str], **options: Any) -> int:
+    """One row, checked and written. What it says is printed; the exit code is returned."""
     from kagkit.application.gateway import record_row
-    from kagkit.application.keywords_uc import given_when_saved, words_leading_nowhere
-    from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem
 
     if table == "source" and _brings_an_address(ctx, normalize_row("source", row_data)):
         name = str(row_data["name"])
         print(f"FAIL record {REPOSITORY!r} may not stand in settings_json: it is read from the folder. When the source is registered{in_powershell(name)}: "
               f"uv run scripts/add_source.py {quoted(name)} --address", file=sys.stderr)
         return 2
-
     try:
-        ev_list = _cited(ctx, places) or None
+        cited = _cited(ctx, places)
     except (ValueError, KeyError, TypeError) as exc:
         print(f"FAIL record invalid --evidence: {exc}", file=sys.stderr)
         return 2
-
-    found: list[Change] = []
-    unproven = ""
-    if gap:
-        if (gap := named_row(ctx, gap, ("record.py", argv))) is None:
-            return 2
-        rows = ctx.codec.read(str(ctx.dump_dir))
-        vcs, adapter = make_vcs_by_kind()["code"], make_evidence_adapters(ctx.kb_dir)["code"]
-        try:
-            found, problem = prepare_call_fill(
-                ctx.fs, rows, ctx.pack, vcs, adapter, str(ctx.kb_dir), gap, row_data, ev_list or [],
-            )
-            if table == "node" and row_data.get("type") == "binding" and not problem:
-                stated = binding_evidence(ctx.fs, rows, vcs, adapter, str(ctx.kb_dir), row_data)
-                ev_list = [*(ev_list or []), *stated] or None
-                cited = [*(ev_list or []), *(e for e in rows.table("evidence") if e["row_key"] == f"node:{row_data.get('id')}")]
-                host = host_problem(row_data, cited, CitedCode(ctx.fs, rows, ctx.pack, adapter, str(ctx.kb_dir)))
-                unproven = binding_problem(ctx.fs, rows, str(ctx.kb_dir), row_data, host=host)
-        except (RuntimeError, OSError) as exc:
-            problem = str(exc)
-        if problem:
-            print(f"FAIL record {problem}", file=sys.stderr)
-            return 1
-
-    elif table == "edge" and ev_list and row_data.get("rel") == "calls" and row_data.get("origin") == "agent":
-        rows = ctx.codec.read(str(ctx.dump_dir))
-        if fills_no_gap(rows, ctx.pack, normalize_row("edge", row_data)):
-            code = CitedCode(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
-            if problem := kept_call_problem(row_data, ev_list, evidence_by_key(rows), code):
-                print(f"FAIL record {problem}", file=sys.stderr)
-                return 1
-            # What it cited before may have changed since: a review could never pass it.
-            old = [e for e in rows.table("evidence") if e["row_key"] == row_key_for_row("edge", row_data)]
-            found = [Change("delete", "evidence", e) for e in old if stale_evidence(
-                ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), [e], kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))]
-
-    if instead_of:
-        replaced, problem = _replaced(ctx, table, row_data, instead_of)
-        if problem:
-            print(f"FAIL record {mask_values(problem)}", file=sys.stderr)
-            return 1
-        found = [*found, *(c for c in replaced if c.row not in [known.row for known in found])]
-
-    claims = list(ev_list or []) + ([row_data] if table == "chunk" else [])
-    if claims:
-        evidence = [
-            dict(c, kind=c.get("kind") or _chunk_kind(ctx, str(c.get("source"))))
-            for c in claims
-        ]
-        problems = stale_evidence(
-            ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), evidence,
-            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir),
-        )
-        if problems:
-            for problem in problems:
-                print(f"FAIL record {problem}", file=sys.stderr)
-            return 1
-
-    also: list[Change] = []
-    if keywords or new_keyword:
-        try:
-            new = json.loads(new_keyword) if new_keyword else None
-            if new_keyword and not isinstance(new, dict):
-                raise ValueError("--new-keyword must be an object")
-            also, problem = given_when_saved(
-                ctx.codec.read(str(ctx.dump_dir)), row_data, keywords, new, limits=Limits())
-        except ValueError as exc:
-            problem = str(exc)
-        if problem:
-            print(f"FAIL record {mask_values(problem)}", file=sys.stderr)
-            return 1
-
+    codec, dump_dir = ctx.codec, str(ctx.dump_dir)
+    try:
+        with codec.look(dump_dir) as seen:
+            ready = _ready(ctx, seen.everything(), table, row_data, cited, **options)
+    except _Refused as exc:
+        for said in exc.args:
+            print(f"FAIL record {said}", file=sys.stderr)
+        return exc.code
     try:
         res = record_row(
-            ctx.codec,
-            str(ctx.dump_dir),
-            ctx.pack, ctx.check_rows,
-            table,
-            row_data,
-            ev_list,
-            gap_id=gap,
-            found=found,
-            also=also,
-        )
+            codec, dump_dir, ctx.pack, ctx.check_rows, table, row_data, ready.evidence, gap_id=ready.gap, found=ready.found, also=ready.also)
     except ValueError as exc:  # such as a row that was deleted: the message names restore.py
         print(f"FAIL record {mask_values(str(exc))}", file=sys.stderr)
         return 1
-    if not res.ok:
-        print(f"FAIL record {mask_values(res.error)}{_deleted_ends(ctx, table, row_data)}{_pack_for(ctx, table, row_data)}{_relations_for(ctx, table, row_data)}", file=sys.stderr)
-        return 1
-    print(f"ok record {table} applied={res.applied}")
-    if table == "node" and not also:
-        lost = words_leading_nowhere(ctx.codec.read(str(ctx.dump_dir)), normalize_row("node", row_data), Limits())
-        if lost:
-            print(f"note record words of the name that lead to no keyword: {mask_values(', '.join(lost))}")
-    if table == "node" and row_data.get("type") in decision_types(ctx.pack):
-        for name in named_by_mail(attrs_of(normalize_row("node", row_data))):
-            print(f"note record {name} looks like an e-mail address; write a role (for example \"product owner\") instead")
-    if unproven:
-        print(f"note record promote.py will refuse this binding: {unproven}")
+    with codec.look(dump_dir) as seen:
+        if not res.ok:
+            print(f"FAIL record {_with_hints(ctx, seen, res.error, table, row_data)}", file=sys.stderr)
+            return 1
+        print(f"ok record {table} applied={res.applied}")
+        for note in _notes(ctx, seen.everything(), table, row_data, ready):
+            print(f"note record {note}")
     return 0
 
 
