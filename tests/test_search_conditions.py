@@ -113,6 +113,9 @@ class CommandTest(unittest.TestCase):
     def left_out(text: str) -> int:
         return sum(int(line.split()[0]) for line in text.splitlines() if " passage(s) of the originals " in line)
 
+    def condition_line(self, *args: str) -> str:
+        return next(line for line in self.answer(*args)["about"] if line.startswith("거른 조건: "))
+
     def test_every_condition_option_of_query_has_a_case(self) -> None:
         self.assertEqual(options_of(query) - OTHERS - set(CONDITIONS), set(), "a new option needs a case here: does it hold for passages too?")
         self.assertEqual(set(CONDITIONS) - options_of(query), set())
@@ -139,6 +142,17 @@ class CommandTest(unittest.TestCase):
         found = self.answer("rye price", "--type", "policy_rule")
         self.assertEqual([f["id"] for f in found["facts"] if MENU in f["summary"]], [])
         self.assertEqual(found["filter"][0]["passages"], 1)
+
+    def test_the_line_on_the_conditions_keeps_rows_and_passages_apart(self) -> None:
+        for name, args, numbers in (
+            ("both", ["rye price", "--source", "docs"], "(기록된 행 1건, 문서 문단 1건)"),
+            ("only rows", ["zebra", "--type", "policy_rule"], "(기록된 행 1건, 문서 문단 0건)"),
+            ("only passages", ["zebra", "--source", "other"], "(기록된 행 0건, 문서 문단 1건)"),
+            ("none", ["quartz", "--source", "other"], "(기록된 행 0건, 문서 문단 0건)"),
+        ):
+            with self.subTest(name):
+                line = self.condition_line(*args)
+                self.assertTrue(line.startswith("거른 조건: ") and line.endswith(numbers), line)
 
 
 class StepsTest(unittest.TestCase):
