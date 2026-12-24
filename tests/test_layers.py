@@ -22,10 +22,7 @@ from kagkit.domain.layer_rules import (  # noqa: E402
 
 LONG = 100
 # The functions that are still longer. A line leaves this list, or its number goes down; none is added.
-LEFT_LONG = {
-    "kagkit/application/extract_uc.py:extract_sources": 402,
-    "kagkit/application/ingest_uc.py:chunk_rows": 359,
-}
+LEFT_LONG: dict[str, int] = {}
 
 # The calls that still read or write the whole knowledge base through the codec, outside the adapters. A file takes rows from
 # `codec.look` and `codec.change` instead. No file has more than its number here, and a file that is not here has none; who joins

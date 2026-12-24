@@ -1,0 +1,146 @@
+"""Which pieces of the originals are stored, which stored ones stay, and where the links of a piece go when only the cut changed.
+
+A piece is a row of the table `chunk`."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from typing import Any
+
+from kagkit.domain.chunking import RawChunk, stable_chunk_id
+from kagkit.domain.model import canonical_json
+from kagkit.domain.pack_schema import ChunkerRule
+from kagkit.domain.path_pattern import path_matches
+from kagkit.domain.personal_data import Settings, find_personal, piece_texts, values_of
+from kagkit.domain.redaction import Refusal, find_values, is_code_path
+
+Piece = dict[str, Any]
+
+
+def rule_of(file: str, rules: Iterable[ChunkerRule]) -> ChunkerRule | None:
+    """The first rule that takes this file."""
+    return next((rule for rule in rules if any(path_matches(file, glob) for glob in rule.globs)), None)
+
+
+def without_sensitive(source: str, path: str, text: str, chunks: Iterable[RawChunk]) -> tuple[list[RawChunk], list[Refusal]]:
+    """(the chunks of one file that hold no sensitive value, the others by the line of the file that holds it)."""
+    code = is_code_path(path)
+    # A multi-line private key may be split over chunks: match its long lines too.
+    key_lines = {
+        line.strip(): finding
+        for finding in find_values(text, code=code)
+        if finding.kind == "private_key"
+        for line in text[finding.start : finding.end].split("\n")
+        if len(line.strip()) >= 16
+    }
+    kept: list[RawChunk] = []
+    refused: dict[Refusal, None] = {}
+    for chunk in chunks:
+        inside = [finding for line, finding in key_lines.items() if line in chunk.text]
+        own = find_values(chunk.text, code=code)
+        if not inside and not own:
+            kept.append(chunk)
+            continue
+        if inside:
+            at_line, kind = inside[0].line, inside[0].kind
+        else:
+            at = text.find(chunk.text[own[0].start : own[0].end])
+            at_line = text.count("\n", 0, at) + 1 if at >= 0 else own[0].line
+            kind = own[0].kind
+        refused[Refusal("chunk", "chunk", source, f"{path}:{at_line}", kind)] = None
+    return kept, list(refused)
+
+
+def new_personal_data(
+    settings: Settings, source: str, document: str, text: str, stored: Iterable[Piece]
+) -> list[tuple[str, str, int, str]]:
+    """The finds that keep this document from being stored: none when it is allowed, or `stored` holds every value."""
+    if (source, document) in settings.allowed or not (finds := find_personal(text, settings.patterns)):
+        return []
+    held: set[str] = set()
+    for piece in stored:
+        for part in piece_texts(str(piece["text"]), json.loads(str(piece["locator_json"]))):
+            held |= values_of(part, settings.patterns)
+    if values_of(text, settings.patterns) <= held:
+        return []
+    return [(source, document, found.line, found.kind) for found in dict.fromkeys(finds)]
+
+
+def cut_elsewhere(old: Iterable[Piece], new: Sequence[Piece], text: str) -> dict[str, Piece]:
+    """Id of an old piece whose text still stands in the file word for word -> the new piece that holds its first line."""
+    ids, whole = {c["chunk_id"] for c in new}, text.replace("\r\n", "\n")
+    spans = [(json.loads(str(c["locator_json"])), c) for c in new]
+    found: dict[str, Piece] = {}
+    for piece in old:
+        if piece["chunk_id"] in ids or (at := whole.find(str(piece["text"]))) < 0:
+            continue
+        line = whole.count("\n", 0, at) + 1
+        if home := next((c for place, c in spans if place["line"] <= line <= place["line_end"]), None):
+            found[str(piece["chunk_id"])] = home
+    return found
+
+
+def of_unread(
+    stored: Iterable[Piece], new: Iterable[Piece], unread: Collection[tuple[str, str]], names_file: Mapping[str, str]
+) -> list[Piece]:
+    """The stored pieces that stay because their file, or a folder above it, could not be read.
+
+    `unread` holds (source, file, or folder with a / at its end), `names_file` for each source the part of a locator that
+    names its file. Where it is "", each piece stays that no new one takes the place of.
+    """
+    nameless = {source for source, _ in unread if not names_file[source]}
+    places = {_place(piece) for piece in new}
+    kept = []
+    for piece in stored:
+        source = piece["source"]
+        if source in nameless:
+            stays = _place(piece) not in places
+        else:
+            file = json.loads(piece["locator_json"]).get(names_file.get(source, ""))
+            stays = any(
+                name == source and (file == at or at.endswith("/") and str(file).startswith(at)) for name, at in unread)
+        if stays:
+            kept.append(dict(piece))
+    return kept
+
+
+def not_replaced(stored: Iterable[Piece], new: Iterable[Piece]) -> list[Piece]:
+    """The stored pieces whose place no new one takes."""
+    places = {_place(piece) for piece in new}
+    return [dict(piece) for piece in stored if _place(piece) not in places]
+
+
+def number_repeats(pieces: Iterable[Piece]) -> None:
+    """Identical blocks under identical headings would share an id: the second and later ones get their own."""
+    seen: dict[str, int] = {}
+    for piece in pieces:
+        shared = str(piece["chunk_id"])
+        seen[shared] = seen.get(shared, 0) + 1
+        if seen[shared] > 1:
+            piece["chunk_id"] = stable_chunk_id(str(piece["source"]), f"{shared}#{seen[shared]}", str(piece["text"]))
+
+
+def same_cut(old: Iterable[Piece], new: Iterable[Piece]) -> bool:
+    """Whether both have the same pieces at the same places."""
+    def identity(pieces: Iterable[Piece]) -> list[tuple[str, str]]:
+        return sorted((str(p["chunk_id"]), canonical_json(json.loads(str(p["locator_json"])))) for p in pieces)
+
+    return identity(old) == identity(new)
+
+
+def links_now(links: Sequence[dict[str, Any]], ids: Collection[str], moved: Mapping[str, Piece]) -> list[dict[str, Any]]:
+    """The links to pieces that are there (`ids`). One to a piece that is only cut otherwise goes to its new piece (`moved`)."""
+    kept = [link for link in links if link["chunk_id"] in ids]
+    linked = {(link["chunk_id"], link["node_id"]) for link in kept}
+    for link in links:
+        if link["chunk_id"] in ids or (home := moved.get(str(link["chunk_id"]))) is None:
+            continue
+        if (home["chunk_id"], link["node_id"]) not in linked:
+            linked.add((home["chunk_id"], link["node_id"]))
+            kept.append({**link, "chunk_id": home["chunk_id"]})
+    return kept
+
+
+def _place(piece: Piece) -> tuple[str, str]:
+    return piece["source"], piece["locator_json"]

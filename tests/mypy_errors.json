@@ -2,7 +2,5 @@
  "kagkit/adapters/store/following.py": 1,
  "kagkit/adapters/store/living.py": 1,
  "kagkit/adapters/store/sqlite_store.py": 2,
- "kagkit/adapters/store/sync.py": 2,
- "kagkit/application/extract_uc.py": 7,
- "kagkit/application/ingest_uc.py": 2
+ "kagkit/adapters/store/sync.py": 2
 }

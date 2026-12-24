@@ -9,7 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.application import sync_uc
 from scripts import add_source, fetch, ingest, init, refresh, update
+from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind
 from tests.test_peers import run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +69,17 @@ class FileThatCannotBeReadTest(unittest.TestCase):
                 self.told_once(out, "UTF-8")
                 for text, there in (("Ten days", True), ("four trees", True), ("lamp is broken", True), ("lamp shines", False)):
                     self.assertEqual(text in self.pieces(), there, text)
+
+    def test_a_sync_names_it_also_when_nothing_else_changed(self) -> None:
+        self.assertEqual(self.run_it(ingest)[0], 0)
+        self.write("first/odd.md", "휴가는 열흘입니다.", "cp949")
+        before, ctx, done = self.pieces(), load_kb_context(str(self.kb), sources="skip"), sync_uc._Changed()
+        sync_uc._chunk_again(done, ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
+                             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), sources=frozenset({"first"}))
+        self.assertEqual(len(done.errors), 1)
+        for word in ("'first'", "odd.md", "UTF-8", "What was read from it before stays"):
+            self.assertIn(word, done.errors[0])
+        self.assertEqual(self.pieces(), before)
 
     def test_refresh_names_it_when_the_source_gave_passages_only(self) -> None:
         self.assertEqual(self.run_it(ingest)[0], 0)

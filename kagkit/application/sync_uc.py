@@ -16,6 +16,7 @@ from kagkit.domain.redaction import Refusal
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import FETCH_FRESHNESS_MAX_SECONDS, require_fresh_fetch
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.told import one_line
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -178,6 +179,8 @@ def _chunk_again(
             kb_dir=kb_dir, dump_dir=dump_dir, source_filter=name, only_if_changed=True,
         )
         done.errors.extend(ires.errors)
+        done.errors.extend(f"source {source!r}: {one_line(place)} cannot be read: {why}. What was read from it before stays"
+                           for (source, place), why in ires.unread.items())
         done.refused.extend(ires.refused)
         done.personal.extend(ires.personal)
 

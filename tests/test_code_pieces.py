@@ -28,7 +28,7 @@ from kagkit.adapters.lsp.definitions import ServerDefinitions, agreed  # noqa: E
 from kagkit.adapters.lsp.installer import Installer  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
-from kagkit.application import ingest_uc  # noqa: E402
+from kagkit.application import cut_files  # noqa: E402
 from kagkit.domain.chunking import RawChunk, chunk_code_symbols, stable_chunk_id  # noqa: E402
 from kagkit.domain.model import DriftStatus, Locator, Source  # noqa: E402
 from kagkit.ports.lsp import ServerFailed, ServerUse, Symbol  # noqa: E402
@@ -238,7 +238,7 @@ class FilledBefore(unittest.TestCase):
         source = {"name": "shop", "kind": "code", "location": str(self.code), "main_branch": "main", "settings_json": "{}"}
         self.run_ok(record, "source", "--json", json.dumps(source))
         self.run_ok(fetch)
-        with mock.patch.object(ingest_uc, "chunk_code_symbols", _as_before):
+        with mock.patch.object(cut_files, "chunk_code_symbols", _as_before):
             self.run_ok(ingest)
 
     def run_ok(self, command, *args: str) -> str:

@@ -333,7 +333,10 @@ class CodeEvidence(EvidenceAdapter, Protocol):
         """Ask the language servers about all files that `defined` is asked about next. Returns what a person should know."""
         ...
 
-    def defined(self, path: str, text: str) -> tuple[Defined, ...]: ...
+    def defined(self, path: str, text: str) -> tuple[Defined, ...]:
+        """Where the pieces of a file begin. Empty for a file with an error. Raises RuntimeError that says which parsers to install."""
+        ...
+
     def definitions(self, src: Source, commit: str, paths: list[str]) -> dict[str, dict[tuple[str, str], tuple[int, ...]] | None]:
         """path -> (function | class, name) -> first line of each definition. None: nobody looked."""
         ...
@@ -345,7 +348,6 @@ def of_code(adapter: EvidenceAdapter) -> CodeEvidence:
     if not isinstance(adapter, CodeEvidence):
         raise TypeError(f"the adapter for code cannot tell what a file defines: {type(adapter).__name__}")
     return adapter
-
 
 class ViewCache(Protocol):
     """Keeps the files of the last checked view between commands, with what a question needs beside them and what a new check needs."""

@@ -17,7 +17,7 @@ from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters import slow_files
-from kagkit.application import ingest_uc
+from kagkit.application import cut_files
 from kagkit.domain.now_reading import one_by_one, unwatch, watch
 from kagkit.domain.route_map import MapConfig
 from scripts import add_source, extract, fetch, ingest, init, update
@@ -50,7 +50,7 @@ class SlowFilesTest(unittest.TestCase):
 
     def test_ingest_and_update_name_the_file_before_it_is_read(self) -> None:
         self.kb("policy-docs", "doc", {"a.md": "# A\n\nThe court has trees.\n", "slow.md": "# S\n\nThe lamp shines.\n"})
-        split, ended = ingest_uc.chunk_markdown_sections, []
+        split, ended = cut_files.chunk_markdown_sections, []
 
         def slowly(source: str, name: str, text: str):
             if name == "slow.md":
@@ -62,7 +62,7 @@ class SlowFilesTest(unittest.TestCase):
         for command in (ingest, update):
             with self.subTest(command.__name__):
                 name = command.__name__.rpartition(".")[2]
-                with mock.patch.object(slow_files, "AFTER", 0.2), mock.patch.object(ingest_uc, "chunk_markdown_sections", slowly):
+                with mock.patch.object(slow_files, "AFTER", 0.2), mock.patch.object(cut_files, "chunk_markdown_sections", slowly):
                     out = self.said(command)[1]
                 self.assertLess(out.index(f"note {name}: still reading shop:slow.md"), out.index("the file is done"), out)
                 self.assertRegex(out, rf"note {name}: shop:slow\.md took \d+ s")

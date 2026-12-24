@@ -29,7 +29,6 @@
  "kagkit/adapters/vcs/worktree_snapshot.py": 2,
  "kagkit/application/cite_uc.py": 3,
  "kagkit/application/db_write_uc.py": 1,
- "kagkit/application/extract_uc.py": 1,
  "kagkit/application/keywords_uc.py": 1,
  "kagkit/application/migrate_uc.py": 3,
  "kagkit/application/part_files_uc.py": 1,
