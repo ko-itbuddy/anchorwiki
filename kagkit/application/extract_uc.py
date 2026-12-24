@@ -56,6 +56,8 @@ class ExtractOutcome:
     unread: tuple[tuple[str, str, str], ...] = ()  # source, file and why it cannot be read; its rows stay
     parts_not_stored: tuple[tuple[str, str], ...] = ()  # (screen, "<file>/<node>") of a component that it shows
     nothing_matched: bool = False  # no rule of the pack reads anything in these sources
+    without_code: tuple[str, ...] = ()  # code sources that were read whole and hold no program code
+    tables_only: tuple[str, ...] = ()  # the same, and the map reads their table definitions
 
 
 def _draw(working: Rows, table: str, row: dict[str, Any], kind: str, source: str, where: Locator, anchor: Anchor) -> None:
@@ -429,18 +431,24 @@ def extract_sources(
         nodes_added += code.nodes
         edges_added += code.edges
 
+    failed: list[str] = []
     if matches == 0 or nodes_added == 0:
         kinds = {spec.adapter if (spec := pack.evidence_kinds.get(str(raw["kind"]))) else str(raw["kind"]) for raw in sources}
-        gives_rows = bool(kinds & {"code", "law", "design"})
-        return ExtractOutcome(
-            ok=not gives_rows,
-            exit_code=int(gives_rows),
-            nodes_written=0,
-            edges_written=0,
-            errors=["empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts"] if gives_rows and not unread else [],
-            unread=tuple(unread),
-            nothing_matched=True,
-        )
+        whole = {*code.without_code, *code.tables_only}
+        gives_rows = bool(kinds & {"law", "design"}) or any(s.name not in whole for s in all_code_sources)
+        if gives_rows and not unread:
+            failed.append("empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts")
+        if not code.without_code:  # that such a source was read is kept, whatever the others give
+            return ExtractOutcome(
+                ok=not gives_rows,
+                exit_code=int(gives_rows),
+                nodes_written=0,
+                edges_written=0,
+                errors=failed,
+                unread=tuple(unread),
+                nothing_matched=True,
+                tables_only=tuple(code.tables_only),
+            )
 
     # Pass 2a: resolve cross-source law amends edges using actual source kind.
     for src_reg, target_act, sname, skind, aloc, aanc in law_pending_amends:
@@ -458,11 +466,12 @@ def extract_sources(
     working = keep_stored_anchors(rows, working, {s.name: s for s in all_code_sources}, vcs)
     refused = codec.write(dump_dir, working)
     return ExtractOutcome(
-        ok=True,
-        exit_code=0,
+        ok=not failed,
+        exit_code=int(bool(failed)),
         nodes_written=nodes_added,
         edges_written=edges_added,
-        errors=[],
+        errors=failed,
+        nothing_matched=bool(failed),
         refused=refused,
         unresolved=code.unresolved,
         redefined=code.redefined,
@@ -472,4 +481,6 @@ def extract_sources(
         dropped=tuple(dropped),
         unread=tuple(unread),
         parts_not_stored=shown.not_stored,
+        without_code=tuple(code.without_code),
+        tables_only=tuple(code.tables_only),
     )
