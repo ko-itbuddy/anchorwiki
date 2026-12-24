@@ -101,6 +101,7 @@ def _kind_from_figma_type(ftype: str) -> str:
 
 class FigmaConnector:
     kind = "figma"
+    reader = "2"  # raise it when the same answer is stored as another text
 
     def __init__(
         self,
@@ -314,6 +315,7 @@ class FigmaConnector:
             version=ver,
             changed_at=moment_of(meta.get("lastModified")),
             connector="figma",
+            reader=self.reader,
             origin_url=origin_url,
             file_key=file_key,
             node_id=node_id,

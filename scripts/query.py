@@ -37,6 +37,7 @@ from scripts._wiring import (  # noqa: E402
     make_vcs_by_kind,
     make_view,
     originals_of,
+    with_fetch_line,
 )
 
 
@@ -134,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         ).outcome
     if not res.ok:
         for err in res.errors:
-            print(f"FAIL query {err}", file=sys.stderr)
+            print(f"FAIL query {with_fetch_line(err, ctx.kb_dir)}", file=sys.stderr)
         return res.exit_code
     print(res.rendered_text)
     listed = [str(n.get("id")) for v in res.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
