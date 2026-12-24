@@ -1,5 +1,11 @@
 # 변경 기록 (Changelog)
 
+## 0.6.0
+
+[English](#060-in-english)
+
+### 0.6.0 in English
+
 ## 0.5.1
 
 [English](#051-in-english)
