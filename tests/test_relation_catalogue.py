@@ -151,7 +151,7 @@ class InAPack(unittest.TestCase):
 
 
 SHIPPED = sorted(p.parent for p in (ROOT / "packs").glob("*/types.toml"))
-# `decides` says this, and rows with the older name are in use.
+# Kept for rows that have it; `decides` joins the same types.
 PLAIN = {("jira-tickets", "specifies", "decision", "ticket")}
 _ENDINGS = re.compile(r"(하는|되는|은|는|을|를|에서|에|의|으로|로|이|가|한|된)$")
 
@@ -175,6 +175,8 @@ class Shipped(unittest.TestCase):
         without = set()
         for folder in SHIPPED:
             pack = TomlPackLoader().load(str(folder))
+            if folder.name == "jira-tickets":
+                self.assertEqual(pack.meaning("decides", "decision", "ticket").name, "decides")
             without |= {(folder.name, *pair) for pair, meaning in pairs(pack).items() if meaning is None}
         self.assertEqual(without, PLAIN)
 
