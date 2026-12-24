@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 import publish_examples as publisher  # noqa: E402
+import tests  # noqa: E402, F401 - settings of its own
 
 from kagkit.adapters.peers import read_identity, write_identity  # noqa: E402
 

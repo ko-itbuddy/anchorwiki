@@ -7,9 +7,15 @@ set, or the form of a pattern (`test_patterns_end.py`). How fast the program is,
 from __future__ import annotations
 
 import ast
+import sys
 import textwrap
 import unittest
 from pathlib import Path
+
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import tests  # noqa: E402, F401 - settings of its own
 
 TESTS = Path(__file__).resolve().parent
 CLOCKS = {name + unit for name in ("monotonic", "perf_counter", "process_time", "thread_time", "time") for unit in ("", "_ns")}

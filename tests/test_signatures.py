@@ -16,7 +16,8 @@ for entry in (str(ROOT), str(ROOT / "scripts"), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer  # noqa: E402
-from kagkit.adapters.call_graph.reader import _Given, _Named  # noqa: E402
+from kagkit.adapters.call_graph.reader import _Given  # noqa: E402
+from kagkit.domain.model import Source  # noqa: E402
 from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
@@ -62,7 +63,7 @@ class Python(unittest.TestCase):
 
     def both(self, text: str) -> list[dict[str, object]]:
         """What each of the two Python readers says."""
-        facts = PythonAstAnalyzer(_Given({"a.py": text})).analyze(_Named(), "", ["a.py"])[0]
+        facts = PythonAstAnalyzer(_Given({"a.py": text})).analyze(Source(name="", kind="", location=""), "", ["a.py"])[0]
         other = {s.qualname: json.loads(s.signature) if s.signature else None for s in one_per_name(facts.symbols) if s.kind == "function"}
         mapped = {name: value for name, value in read("a.py", text).items() if name in other}
         return [mapped, other]

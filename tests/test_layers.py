@@ -23,19 +23,8 @@ from kagkit.domain.layer_rules import (  # noqa: E402
 LONG = 100
 # The functions that are still longer. A line leaves this list, or its number goes down; none is added.
 LEFT_LONG = {
-    "kagkit/application/db_kb_uc.py:draw_tables": 124,
-    "kagkit/application/extract_uc.py:extract_sources": 403,
-    "kagkit/application/ingest_uc.py:chunk_rows": 360,
-    "kagkit/application/map_uc.py:build_route_map": 120,
-    "kagkit/application/map_write_uc.py:write_map": 121,
-    "kagkit/application/relations_uc.py:_collected": 122,
-    "kagkit/application/sync_uc.py:sync_kb": 126,
-    "kagkit/application/unit_uc.py:save_unit": 119,
-    "scripts/add_source.py:main": 110,
-    "scripts/design_unit.py:_cmd_import_dir": 149,
-    "scripts/log.py:main": 102,
-    "scripts/map.py:draw_into_kb": 112,
-    "scripts/sync.py:main": 130,
+    "kagkit/application/extract_uc.py:extract_sources": 402,
+    "kagkit/application/ingest_uc.py:chunk_rows": 359,
 }
 
 # The calls that still read or write the whole knowledge base through the codec, outside the adapters. A file takes rows from
