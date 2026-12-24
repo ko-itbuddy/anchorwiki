@@ -22,6 +22,7 @@ from kagkit.domain.refuted import refuted_rows, without_refuted  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row  # noqa: E402
 from scripts import answer, build, check, extract, fetch, ingest, query, record, refresh, review  # noqa: E402
 from tests.test_map_kb import commit, git, run  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 SHOP = ROOT / "examples" / "shop"
 FN = "fn.shop-code/"
@@ -65,7 +66,7 @@ class TestRefutedRows(unittest.TestCase):
         return done[1]
 
     def refute(self, key: str, verdict: str = "refuted") -> None:
-        self.ok(review, "add", "--row-key", key, "--verdict", verdict, "--reason", "read it")
+        self.ok(review, "add", "--row-key", key, *read_of(self.kb, key), "--verdict", verdict, "--reason", "read it")
 
     def plan(self, *steps: tuple[str, dict, str]) -> str:
         path = self.root / "plan.json"

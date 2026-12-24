@@ -39,6 +39,7 @@ from kagkit.domain.node_id import pending_old_ids  # noqa: E402
 from kagkit.domain.rekey import History, Rekey, UnaccountedError  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, parse_row_key  # noqa: E402
 from scripts._wiring import make_code_analyzers, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from tests.hashes import sha_of  # noqa: E402
 
 CODE = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 ALPHA = (
@@ -81,7 +82,7 @@ class _KB:
 
     def review(self, key: str, verdict: str = "pass") -> None:
         self.clock = FixedClock(self.clock.now() + timedelta(minutes=1))
-        result = add_review_verdict(self.codec, self.clock, self.dumps, self.pack, faults_of, row_key=key, verdict=verdict, reason="checked")
+        result = add_review_verdict(self.codec, self.clock, self.dumps, self.pack, faults_of, row_key=key, expected_sha256=sha_of(self.dumps, key), verdict=verdict, reason="checked")
         assert result.ok, result.error
 
     def promote(self, key: str) -> None:

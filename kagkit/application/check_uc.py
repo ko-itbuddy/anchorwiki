@@ -266,7 +266,7 @@ def _hand_relations(
         detail += (
             ". Is a relation right: cite the line of the call (record.py show --row '<this relation>' prints the row;"
             " record.py edge --json '<that row>' --evidence <source>:<path>:<line>),"
-            " then review.py add --verdict pass and promote.py; for a relation of a person (origin owner) cite the document that says so"
+            " then have it reviewed (review.py next --row-key '<this relation>') and promote.py; for a relation of a person (origin owner) cite the document that says so"
             " instead (--evidence <source>:<document>:<heading>). Is it wrong: review.py add --verdict refuted")
     if unproven:
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])

@@ -37,6 +37,7 @@ from kagkit.application.gateway import init_kb, record_row  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
+from tests.hashes import sha_of  # noqa: E402
 
 
 class TestEvidenceContract(unittest.TestCase):
@@ -324,7 +325,7 @@ class TestEvidenceContract(unittest.TestCase):
                 add_review_verdict(
                     codec,
         clock, dump_dir, pack, faults_of,
-                    row_key=f"node:{nid}", verdict="pass", reason="verified",
+                    row_key=f"node:{nid}", expected_sha256=sha_of(dump_dir, f"node:{nid}"), verdict="pass", reason="verified",
                 )
                 promote_row(codec, dump_dir, pack, faults_of, f"node:{nid}")
 

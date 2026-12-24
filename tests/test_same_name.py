@@ -15,6 +15,7 @@ from kagkit.adapters.route_map.syntax import MissingParsers
 from kagkit.domain.model import Source
 from kagkit.domain.same_name import describe_definitions
 from tests.test_fresh_read import GitKBCase, commit_push
+from tests.hashes import read_of  # noqa: E402
 
 POM = (
     "<project><artifactId>shop</artifactId><dependencies><dependency><groupId>org.springframework.boot</groupId>"
@@ -157,7 +158,7 @@ class TestAnswers(GitKBCase):
     def test_nothing_is_stored_and_reviewed_rows_stay(self) -> None:
         self.draw()
         for name, verdict in ((".of(int)", "pass"), (".Price(int)", "refuted")):
-            self.ok("review", "add", "--row-key", f"node:{PRICE_ID}{name}", "--verdict", verdict, "--reason", "read")
+            self.ok("review", "add", "--row-key", f"node:{PRICE_ID}{name}", *read_of(self.kb, f"node:{PRICE_ID}{name}"), "--verdict", verdict, "--reason", "read")
         self.ok("promote", f"node:{PRICE_ID}.of(int)")
         before = self.dumps()
         self.draw()

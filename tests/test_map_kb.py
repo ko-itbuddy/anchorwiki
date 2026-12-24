@@ -45,6 +45,7 @@ from scripts._wiring import load_kb_context  # noqa: E402
 from tests import sourced  # noqa: E402
 from test_map_write import CLOCK, PACK, commit, git  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
+from tests.hashes import read_of, sha_of  # noqa: E402
 
 WEB = """export function list() {
   return fetch(`${API_URL}/orders`);
@@ -378,7 +379,7 @@ class TestCallsInsideASource(KbCase):
     def test_a_dry_run_puts_reviewed_items_first(self) -> None:
         self.map()
         key = f"node:{self.DONE}"
-        done = run(review.main, "add", "--kb", str(self.kb), "--row-key", key, "--verdict", "pass", "--reason", "read it")
+        done = run(review.main, "add", "--kb", str(self.kb), "--row-key", key, *read_of(self.kb, key), "--verdict", "pass", "--reason", "read it")
         self.assertEqual(done[0], 0, done)
         lines = STORE.splitlines(keepends=True)
         commit(self.root / "api", {"src/Store.java": "".join(x for x in lines if "void done" not in x and "void check" not in x)})
@@ -626,7 +627,7 @@ class TestFillingUncertainCalls(KbCase):
         for name in set(self.bytes()) - set(before):
             (Path(self.dumps) / name).unlink()
 
-        passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", key, "--verdict", "pass", "--reason", "x")
+        passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", key, *read_of(self.kb, key), "--verdict", "pass", "--reason", "x")
         self.assertEqual((passed[0], "has no evidence" in passed[2]), (1, True), passed)  # without its line no review is enough
         self.assertIn("FAIL C16", self.c16())
         self.assertIn("cite the line of the call", self.record("edge", old)[2])
@@ -1105,7 +1106,7 @@ class TestMapIntoKb(KbCase):
         self.assertEqual(self.gaps("base-unbound"), [])
 
         done = add_review_verdict(
-            SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, faults_of, row_key=f"node:{BIND}", verdict="pass", reason="read both"
+            SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, faults_of, row_key=f"node:{BIND}", expected_sha256=sha_of(self.dumps, f"node:{BIND}"), verdict="pass", reason="read both"
         )
         self.assertTrue(done.ok, done.error)
         self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, faults_of, f"node:{BIND}").ok)
@@ -1116,7 +1117,7 @@ class TestMapIntoKb(KbCase):
         self.assertEqual(self.bytes(), before)
 
     def confirm(self) -> tuple[int, str, str]:
-        passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{BIND}", "--verdict", "pass", "--reason", "x")
+        passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{BIND}", *read_of(self.kb, f"node:{BIND}"), "--verdict", "pass", "--reason", "x")
         self.assertEqual(passed[0], 0, passed)
         return run(promote.main, f"node:{BIND}", "--kb", str(self.kb))
 
@@ -1152,7 +1153,7 @@ class TestMapIntoKb(KbCase):
         rows = ctx.codec.read(str(ctx.dump_dir))  # as stored earlier, when a row could cite nothing
         rows.set_table("evidence", [e for e in rows.table("evidence") if e["row_key"] != f"node:{BIND}"])
         self.assertFalse(ctx.codec.write(str(ctx.dump_dir), rows))
-        passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{BIND}", "--verdict", "pass", "--reason", "x")
+        passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{BIND}", *read_of(self.kb, f"node:{BIND}"), "--verdict", "pass", "--reason", "x")
         self.assertEqual((passed[0], "has no evidence" in passed[2]), (1, True), passed)
         self.assertEqual(run(promote.main, f"node:{BIND}", "--kb", str(self.kb))[0], 1)
         self.assertEqual(self.by_a_person()[0], 0)
@@ -1202,7 +1203,7 @@ class TestMapIntoKb(KbCase):
             return done[1]
 
         def promoted(*who: str) -> tuple[int, str]:
-            passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{node}", "--verdict", "pass", "--reason", "x", *who)
+            passed = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"node:{node}", *read_of(self.kb, f"node:{node}"), "--verdict", "pass", "--reason", "x", *who)
             self.assertEqual(passed[0], 0, passed)
             code, _, err = run(promote.main, f"node:{node}", "--kb", str(self.kb))
             return code, err

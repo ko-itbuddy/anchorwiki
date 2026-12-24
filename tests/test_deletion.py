@@ -38,6 +38,7 @@ from scripts import map as map_script  # noqa: E402
 from scripts._wiring import load_kb_context, make_codec, make_vcs_by_kind  # noqa: E402
 from tests.test_map_kb import commit, git, run  # noqa: E402
 from tests.test_removal import edge, ends, key_of, node, proof, rows_of, verdict  # noqa: E402
+from tests.hashes import sha_of  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 START = datetime(2026, 12, 2, 3, 4, 5, tzinfo=timezone.utc)
@@ -275,7 +276,7 @@ class TestCommands(_KB):
 
     def test_a_restored_row_is_reviewed_again_and_others_stay_confirmed(self) -> None:
         def judge(key: str, said: str) -> bool:
-            return add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, verdict=said, reason="looked").ok
+            return add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, expected_sha256=sha_of(self.dumps, key), verdict=said, reason="looked").ok
 
         def confirmed() -> list[str]:
             return [n["id"] for n in self.codec.read(self.dumps).table("node") if n["confidence"] == "confirmed"]

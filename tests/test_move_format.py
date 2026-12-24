@@ -37,6 +37,7 @@ from scripts._wiring import load_kb_context  # noqa: E402
 from folders import remove_tree  # noqa: E402
 from test_map_kb import run  # noqa: E402
 from test_source_dates import git  # noqa: E402
+from tests.hashes import sha_of  # noqa: E402
 
 TABLES = (*(t for t in TABLE_ORDER if t != "former_name"), "row_time", "note", "deleted_row")
 SIDE = ("row_time", "note", "deleted_row")
@@ -533,7 +534,7 @@ class RenamedFileTest(unittest.TestCase):
         self.ok(migrate, "--format")
         codec, clock = SqlDumpCodec(), SystemClock()
         pack = load_kb_context(str(self.kb), sources="skip").pack
-        said = add_review_verdict(codec, clock, str(self.kb / "dumps"), pack, faults_of, row_key="node:fn.s/a.py::refund", verdict="pass", reason="looked")
+        said = add_review_verdict(codec, clock, str(self.kb / "dumps"), pack, faults_of, row_key="node:fn.s/a.py::refund", expected_sha256=sha_of(str(self.kb / "dumps"), "node:fn.s/a.py::refund"), verdict="pass", reason="looked")
         self.assertTrue(said.ok, said)
         before = self.carried("a.py")
         self.git(self.code, "mv", "a.py", "b.py")

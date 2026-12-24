@@ -25,6 +25,7 @@ from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
 from kagkit.domain.pack_schema import ChunkerRule  # noqa: E402
 from scripts import answer, build, check, fetch, ingest, init, promote, query, record, review  # noqa: E402
 from scripts._wiring import load_kb_context, make_codec, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 BARE = ("---", "***", "___", "- - -", "|---|:--:|", "...", "—", "```", "> \n>", "• • •")
 GUIDE = "# Crawler\n\n---\n\nThe crawler reads one page.\n\n***\n\n## Speed\n\n|---|---|\n\nThe crawler needs one minute.\n\n---\n"
@@ -72,7 +73,7 @@ class EmptyPiecesTest(unittest.TestCase):
                  "anchor_json": json.dumps({"sha256": ingest_uc._sha256_text(text)})}
         self.run_ok(record, "node", "--json", json.dumps(row), "--evidence", json.dumps(place))
         for _ in range(3):
-            self.run_ok(review, "add", "--row-key", f"node:rule.{name}", "--verdict", "pass", "--reason", "it says so")
+            self.run_ok(review, "add", "--row-key", f"node:rule.{name}", *read_of(self.kb, f"node:rule.{name}"), "--verdict", "pass", "--reason", "it says so")
         self.run_ok(promote, f"node:rule.{name}")
 
     def test_what_says_something(self) -> None:

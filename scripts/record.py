@@ -238,7 +238,7 @@ def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) 
 def _unwritable(table: str, row: Any) -> str:
     """Why this table and row are refused whatever the knowledge base holds, or ''."""
     if table == "review":
-        return "a verdict is not written here: uv run scripts/review.py add --row-key <row key> --verdict <pass|refuted|unresolved> --reason <why>"
+        return "a verdict is not written here: uv run scripts/review.py next --row-key <row key> prints the row and the command for the verdict"
     if table == "schema_migration":
         return "which steps of the pack were applied is written only by scripts/migrate.py"
     if table not in TABLE_SPECS:

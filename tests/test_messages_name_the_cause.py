@@ -13,6 +13,7 @@ from unittest import mock
 from kagkit.domain.model import SourceUnreachableError
 from scripts import add_source, answer, check, init, promote, query, record, review, update
 from tests.test_peers import run
+from tests.hashes import read_of  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,7 +68,7 @@ class MessagesTest(unittest.TestCase):
                "origin": "agent", "confidence": "heuristic"}
         self.do(record, 0, "node", "--json", json.dumps(row), "--evidence", "notes:refund.md:Refund")
         key = "node:rule.refund"
-        self.do(review, 0, "add", "--row-key", key, "--verdict", "pass", "--reason", "read the line")
+        self.do(review, 0, "add", "--row-key", key, *read_of(self.kb, key), "--verdict", "pass", "--reason", "read the line")
         self.do(promote, 0, key)
         self.assertIn("ok C9_confirmed_reviewed", self.do(check, None))
         (self.notes / "refund.md").write_text("# Refund\n\nA refund takes nine days.\n", encoding="utf-8")

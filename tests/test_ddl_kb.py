@@ -36,6 +36,7 @@ from scripts import map as map_cli  # noqa: E402
 from test_map_kb import CLOCK, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
+from tests.hashes import sha_of  # noqa: E402
 
 DDL = """CREATE TABLE orders (
   id BIGINT NOT NULL AUTO_INCREMENT,
@@ -545,7 +546,7 @@ COMMENT ON TABLE orders IS 'what was sold';
             line = next(e for e in rows.table("evidence") if e["row_key"] == f"node:{gap}")
             rows.upsert("evidence", {**line, "row_key": f"node:{binding}", "seq": 1})
             codec.write(dumps, rows)
-        done = add_review_verdict(codec, CLOCK, dumps, ctx.pack, faults_of, row_key=f"node:{binding}", verdict="pass", reason="read it")
+        done = add_review_verdict(codec, CLOCK, dumps, ctx.pack, faults_of, row_key=f"node:{binding}", expected_sha256=sha_of(dumps, f"node:{binding}"), verdict="pass", reason="read it")
         self.assertTrue(done.ok, done.error)
         done = promote_row(codec, dumps, ctx.pack, faults_of, f"node:{binding}")
         self.assertTrue(done.ok, done.error)

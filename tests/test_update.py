@@ -37,6 +37,7 @@ from test_fresh_read import CODE_V1, CODE_V2, GitKBCase, commit_push, git as run
 from test_map_kb import API, WEB, KbCase, git, run  # noqa: E402
 from test_map_write import CLOCK, PACK, commit  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
+from tests.hashes import read_of, sha_of  # noqa: E402
 
 SIDE_FILES = [f"{table}.sql" for table in SIDE_SPECS]
 TOOL = "def rate(x):\n    return x\n\n\ndef total(x):\n    return rate(x)\n"
@@ -188,7 +189,7 @@ class TestUpdate(KbCase):
         for verdict, waits in (("unresolved", {C9, C10}), ("pass", {C10})):
             with self.subTest(verdict):
                 codec.write(self.dumps, kept)
-                done = run(review.main, "add", "--row-key", key, "--verdict", verdict, "--reason", "read it", "--kb", str(self.kb))
+                done = run(review.main, "add", "--row-key", key, *read_of(self.kb, key), "--verdict", verdict, "--reason", "read it", "--kb", str(self.kb))
                 self.assertEqual(done[0], 0, done)
                 self.assertEqual(set(not_begun(codec.read(self.dumps), empty.values(), self.records())), waits)
                 out, _ = self.update(code=0 if C9 in waits else 1)
@@ -455,7 +456,7 @@ class TestUpdate(KbCase):
         self.update()
         keys = [f"node:fn.tool/rates.py::{name}" for name in ("rate", "total")]
         for key in keys:
-            self.assertTrue(add_review_verdict(SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, faults_of, row_key=key, verdict="pass", reason="x").ok)
+            self.assertTrue(add_review_verdict(SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, faults_of, row_key=key, expected_sha256=sha_of(self.dumps, key), verdict="pass", reason="x").ok)
             self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, faults_of, key).ok)
         own = {"id": "mod.own", "type": "module", "label": "Own", "summary": "mine", "attrs_json": '{"path": "own"}', "origin": "owner"}
         self.assertEqual(self.record("node", own, "", "--evidence", "docs:guide.md:Guide")[2], "")

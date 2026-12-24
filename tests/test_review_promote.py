@@ -26,6 +26,7 @@ from kagkit.application.review_uc import (  # noqa: E402
     next_review_item,
     promote_row,
 )
+from tests.hashes import sha_of  # noqa: E402
 
 
 class TestReviewPromote(unittest.TestCase):
@@ -107,7 +108,7 @@ class TestReviewPromote(unittest.TestCase):
             self.assertFalse(promote_row(codec, dump_dir, pack, faults_of, rk).ok)
 
             def verdict(verdict: str, reason: str):
-                return add_review_verdict(codec, clock, dump_dir, pack, faults_of, row_key=rk, verdict=verdict, reason=reason)
+                return add_review_verdict(codec, clock, dump_dir, pack, faults_of, row_key=rk, expected_sha256=sha_of(dump_dir, rk), verdict=verdict, reason=reason)
 
             def say(summary: str) -> None:
                 row = dict(codec.read(dump_dir).get("node", ("fn.a",)), summary=summary, origin="agent", confidence="heuristic")
@@ -128,7 +129,7 @@ class TestReviewPromote(unittest.TestCase):
             self.assertTrue(
                 add_review_verdict(
                     codec,
-        clock, dump_dir, pack, faults_of, row_key=rk, verdict="pass", reason="re-verified"
+        clock, dump_dir, pack, faults_of, row_key=rk, expected_sha256=sha_of(dump_dir, rk), verdict="pass", reason="re-verified"
                 ).ok
             )
             ok_p = promote_row(codec, dump_dir, pack, faults_of, rk)
@@ -174,7 +175,7 @@ class TestReviewPromote(unittest.TestCase):
             # Pass the seeded rows that sort ahead, so the queue shows the node.
             while (item := next_review_item(codec.read(dump_dir))).row_key != rk:
                 res = add_review_verdict(
-                    codec, clock, dump_dir, pack, faults_of, row_key=item.row_key, verdict="pass", reason="ok"
+                    codec, clock, dump_dir, pack, faults_of, row_key=item.row_key, expected_sha256=sha_of(dump_dir, item.row_key), verdict="pass", reason="ok"
                 )
                 self.assertTrue(res.ok, res.error)
             for _ in range(3):

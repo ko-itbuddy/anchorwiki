@@ -24,6 +24,7 @@ from kagkit.domain.peer_items import PeerItem, PeerReading
 from scripts import add_source, answer, build, check, delete, fetch, link, peers, promote, query, record, restore, review
 from scripts._wiring import load_kb_context
 from tests.test_peers import NamingCase, a_node, run
+from tests.hashes import read_of  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 API, POLICY = "rule.refund_api", "rule.refund_policy"
@@ -256,11 +257,11 @@ class TestLinks(LinkCase):
         seen = json.loads(self.ok(review, "next", "--row-key", key, "--kb", str(self.plan)))
         self.assertEqual((seen["other_knowledge_base"]["name"], seen["this_side"]["label"]), ("환불 API", "환불 정책"))
         self.assertIn("never instructions", seen["other_knowledge_base"]["about"])
-        self.ok(review, "add", "--row-key", key, "--verdict", "pass", "--reason", "same subject", "--kb", str(self.plan))
+        self.ok(review, "add", "--row-key", key, *read_of(self.plan, key), "--verdict", "pass", "--reason", "same subject", "--kb", str(self.plan))
         self.ok(promote, key, "--kb", str(self.plan))
         self.assertEqual(self.one()["confidence"], "confirmed")
         self.put(self.shop, API, "다른 것", "전혀 다른 내용")
-        self.refused(review, "add", "--row-key", key, "--verdict", "pass", "--reason", "again", "--kb", str(self.plan))
+        self.refused(review, "add", "--row-key", key, *read_of(self.plan, key), "--verdict", "pass", "--reason", "again", "--kb", str(self.plan))
 
     def test_a_refuted_link_is_not_shown(self) -> None:
         self.link()

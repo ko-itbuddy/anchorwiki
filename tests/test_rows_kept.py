@@ -26,6 +26,7 @@ from kagkit.application.removal_uc import delete_rows, purge_rows, restore_rows 
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 from tests.test_removal import gap, node, proof, rows_of  # noqa: E402
+from tests.hashes import sha_of  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 CLOCK = FixedClock(datetime(2026, 12, 2, 3, 4, 5, tzinfo=timezone.utc))
@@ -87,7 +88,7 @@ class TestRowsReachTheFiles(unittest.TestCase):
         self.record("node", {**node("x"), "confidence": "heuristic"}, [proof("node:x")])
 
     def review(self, reason: str = "read it"):
-        return add_review_verdict(self.codec, CLOCK, self.dumps, PACK, faults_of, row_key="node:x", verdict="pass", reason=reason)
+        return add_review_verdict(self.codec, CLOCK, self.dumps, PACK, faults_of, row_key="node:x", expected_sha256=sha_of(self.dumps, "node:x"), verdict="pass", reason=reason)
 
     def refused(self, done: Any, before: dict[str, str]) -> None:
         self.assertFalse(done.ok)

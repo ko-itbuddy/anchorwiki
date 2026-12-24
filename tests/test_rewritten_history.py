@@ -20,6 +20,7 @@ from kagkit.adapters.evidence import code_adapter  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source  # noqa: E402
 from test_fresh_read import GitKBCase, git  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 CODE = "def refund(days):\n    limit = 14\n    return days <= limit\n\n\ndef cancel(days):\n    return days <= 1\n"
 KEY = "node:fn.app.refund-window"
@@ -127,7 +128,7 @@ class UpdateTest(GitKBCase):
         row = {"id": KEY[5:], "type": "function", "label": "refund window", "summary": "14 days", "attrs_json": '{"path":"app.py","symbol":"refund"}', "origin": "agent", "confidence": "heuristic"}
         proof = {"kind": "code", "source": "app", "locator_json": json.dumps({"path": "app.py", "line": 2, "line_end": 3})}
         self.ok("record", "node", "--json", json.dumps(row), "--evidence", json.dumps(proof))
-        self.ok("review", "add", "--row-key", KEY, "--verdict", "pass", "--reason", "the lines say it")
+        self.ok("review", "add", "--row-key", KEY, *read_of(self.kb, KEY), "--verdict", "pass", "--reason", "the lines say it")
         self.ok("promote", KEY)
         self.assertEqual(self.confidence(), "confirmed")
         old = git(self.author, "rev-parse", "HEAD")

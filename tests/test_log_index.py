@@ -24,6 +24,7 @@ from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa
 from kagkit.domain.model import Rows  # noqa: E402
 from scripts import add_source, answer, build, check, init, log, peers, record, update  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
+from tests.hashes import sha_of  # noqa: E402
 
 DAY, NEXT = "2026-12-14.md", "2026-12-15.md"
 FULL = """# 2026-12-14
@@ -130,7 +131,7 @@ class TestTheGrade(LogCase):
         place, key = str(ctx.dump_dir), "node:log.2026-12-14.a1"
         for by_person, expected in ((False, "heuristic"), (True, "confirmed")):
             self.assertTrue(add_review_verdict(
-                ctx.codec, ctx.clock, place, ctx.pack, faults_of, row_key=key, verdict="pass", reason="x", by_person=by_person).ok)
+                ctx.codec, ctx.clock, place, ctx.pack, faults_of, row_key=key, expected_sha256=sha_of(place, key), verdict="pass", reason="x", by_person=by_person).ok)
             self.assertTrue(promote_row(ctx.codec, place, ctx.pack, faults_of, key).ok)
             self.index()
             self.assertEqual(self.nodes()["a1"]["confidence"], expected)

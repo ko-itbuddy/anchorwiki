@@ -26,6 +26,7 @@ from tests.test_confirmed_by import Typed
 from tests.test_links import API, POLICY, LinkCase
 from tests.test_peers import ROOT, a_node, run
 from kagkit.domain.model import normalize_row  # noqa: E402
+from tests.hashes import read_of, sha_of  # noqa: E402
 
 BARE = "node:rule.bare"
 SPELLED = ("person", "Person", " person", "person\n", "PERSON ", "\uff50erson", "per\u200bson")
@@ -103,7 +104,7 @@ class OnlyAPersonTest(LinkCase):
             with self.subTest(name):
                 pack = replace(self.ctx.pack, checklist_version=name)
                 self.assertTrue(any("checklist_version" in e for e in lint_pack(pack)))
-                done = add_review_verdict(self.ctx.codec, self.ctx.clock, self.dumps, pack, faults_of, row_key=f"node:{POLICY}", verdict="pass", reason="x")
+                done = add_review_verdict(self.ctx.codec, self.ctx.clock, self.dumps, pack, faults_of, row_key=f"node:{POLICY}", expected_sha256=sha_of(self.dumps, f"node:{POLICY}"), verdict="pass", reason="x")
                 self.assertFalse(done.ok)
                 self.assertIn("checklist_version", done.error)
                 folder = self.tmp / "pack"
@@ -129,7 +130,7 @@ class OnlyAPersonTest(LinkCase):
         self.assertIn(BARE, checked_by_person(self.rows()))
 
     def by_a_model(self, verdict: str = "pass") -> tuple[int, str]:
-        return run(review, "add", "--row-key", f"node:{POLICY}", "--verdict", verdict, "--reason", "x", *self.at)
+        return run(review, "add", "--row-key", f"node:{POLICY}", *read_of(self.kb, f"node:{POLICY}"), "--verdict", verdict, "--reason", "x", *self.at)
 
     def test_what_a_person_refuted_no_model_passes(self) -> None:
         key = f"node:{POLICY}"
@@ -201,7 +202,7 @@ class OnlyAPersonTest(LinkCase):
             ("link", ("scan", "shop", "--apply"), 0),
             ("link", ("remove", POLICY, "shop", API, "--reason", "person"), 0),
             ("restore", (edge, "--apply"), 0),
-            ("review", ("add", "--row-key", f"node:{POLICY}", "--verdict", "pass", "--reason", "person"), 0),
+            ("review", ("add", "--row-key", f"node:{POLICY}", *read_of(self.kb, f"node:{POLICY}"), "--verdict", "pass", "--reason", "person"), 0),
             ("review", ("add", "--row-key", f"node:{POLICY}", "--verdict", "pass", "--reason", "x", "--by-person"), None),
             ("promote", (f"node:{POLICY}",), None),
             ("delete", (BARE, "--reason", "x", "--apply"), 0),

@@ -161,8 +161,8 @@ def tell_renamed(renamed: Mapping[str, str], unclear: Sequence[str], again: Mapp
         print(one_line(f"  {said}"))
     for old, new in sorted(again.items()):
         was, now = (i.partition("::")[2] for i in (old, new))
-        print(one_line(f"  `{was}` is called `{now}` now; its confirmation has to be given again: uv run scripts/review.py add"
-                       f" --row-key {quoted(f'node:{new}')} --verdict pass --reason '<what you saw>' --kb {quoted(kb_dir)}"))
+        print(one_line(f"  `{was}` is called `{now}` now; its confirmation has to be given again: uv run scripts/review.py next"
+                       f" --row-key {quoted(f'node:{new}')} --kb {quoted(kb_dir)}"))
 
 
 def draw_tables_into_kb(

@@ -20,6 +20,7 @@ from scripts import eval as evaluate
 from scripts import map as map_script
 from tests.test_peers import ID, PeersCase, run
 from tests import sourced  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SAYS = "needs a newer version of AnchorWiki"
@@ -51,7 +52,7 @@ class TestReserved(PeersCase):
             (query, "refund"), (answer, "refund"), (answer, "refund", "--format", "json"), (check,), (check, "--gate", "merge"),
             (build,), (build, "--discard-db-changes"), (fetch,), (update,), (update, "--no-map"), (refresh,), (ingest,), (extract,), (map_script,),
             (map_script, "--gaps"), (sync, "once"), (sync, "plan"), (migrate,), (migrate, "--ids"), (migrate, "--ids", "--apply"),
-            (review, "next"), (review, "add", "--row-key", key, "--verdict", "pass", "--reason", "x"), (promote, key),
+            (review, "next"), (review, "add", "--row-key", key, *read_of(self.kb, key), "--verdict", "pass", "--reason", "x"), (promote, key),
             (delete, key, "--reason", "x", "--apply"), (delete, "--purge", key, "--apply"), (restore, key, "--apply"),
             (link, "list"), (link, "add", "rule.a", "shop", "rule.x"), (link, "remove", "rule.a", "shop", "rule.x", "--reason", "x"),
             (add_source, "docs", docs, "--kind", "doc"), (record, "node", "--json", json.dumps(row)), 

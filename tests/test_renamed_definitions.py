@@ -36,6 +36,7 @@ from scripts._wiring import make_codec, make_evidence_adapters, make_vcs_by_kind
 from tests.test_lsp import HAS_PARSERS  # noqa: E402
 from tests.test_map_write import PACK, commit, git  # noqa: E402
 from tests.test_peers import run  # noqa: E402
+from tests.hashes import read_of, sha_of  # noqa: E402
 
 FILE = "src/Card.tsx"
 CARD = """import { memo } from 'react'
@@ -114,7 +115,7 @@ class RenamedCase(unittest.TestCase):
 
     def approve(self, *keys: str) -> None:
         for key in keys:
-            done = add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, verdict="pass", reason="read it")
+            done = add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, expected_sha256=sha_of(self.dumps, key), verdict="pass", reason="read it")
             self.assertTrue(done.ok, done.error)
             done = promote_row(self.codec, self.dumps, PACK, faults_of, key)
             self.assertTrue(done.ok, done.error)
@@ -253,7 +254,7 @@ class TestWholeUpdate(unittest.TestCase):
         with patch.object(sites, "wrapped", lambda *_: None), patch.object(TsFunctionCallReader, "version", "4"):
             done(update)
         old, new = (f"fn.shop/src/Card.tsx::{name}" for name in ("save", "Card.save"))
-        done(review, "add", "--row-key", f"node:{old}", "--verdict", "pass", "--reason", "read it")
+        done(review, "add", "--row-key", f"node:{old}", *read_of(self.kb, f"node:{old}"), "--verdict", "pass", "--reason", "read it")
         done(promote, f"node:{old}")
         self.assertIn(f"renamed {old} -> {new}", done(update))
         rows = make_codec(tomllib.loads(config.read_text(encoding="utf-8"))["codec"]).read(str(root / "kb" / "dumps"))

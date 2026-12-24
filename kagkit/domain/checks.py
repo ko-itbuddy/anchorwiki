@@ -156,10 +156,10 @@ def confirmed_reviewed(rows: Rows) -> CheckResult:
         shown = ", ".join(passed[:3]) + (f" and {len(passed) - 3} more" if len(passed) > 3 else "")
         return CheckResult(C9, False, (
             f"no fact is confirmed now, although a review passed: {shown}. Confirm it: uv run scripts/promote.py {quoted(passed[0])}. When that is refused, "
-            "its original or the fact has changed since, or a later review refuted it. Then compare it with the original first: "
-            f"uv run scripts/review.py add --row-key {quoted(passed[0])} --verdict pass --reason '<what you saw>'"), empty=True)
+            "its original or the fact has changed since, or a later review refuted it. Then have it reviewed again: "
+            f"uv run scripts/review.py next --row-key {quoted(passed[0])}"), empty=True)
     if not confirmed:
-        return CheckResult(C9, False, "empty input (expected on a new KB until a row is reviewed and promoted via review.py add + promote.py)", empty=True)
+        return CheckResult(C9, False, "empty input (expected on a new KB until a row is reviewed and promoted via review.py next + promote.py)", empty=True)
     fails = [f"{key}: {why}" for key, why in confirmed_problems(rows).items()]
     if fails:
         return CheckResult(C9, False, "; ".join(fails[:5]))

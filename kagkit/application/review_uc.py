@@ -14,6 +14,7 @@ from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, Apply
 from kagkit.domain.pack_merge import pack_of
 from kagkit.domain.pack_schema import CHECKLIST_OF_A_PERSON, Pack
 from kagkit.domain.row_hash import FACT_TABLES, checked_by_person, compute_row_sha256, parse_row_key, refuted_by_person, refused_as_is, row_key_for_row
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
 from kagkit.ports.protocols import Clock, DumpCodec, RowChecker
 
@@ -69,6 +70,10 @@ def _refused(row_key: str, reviews: Collection[Mapping[str, Any]], row_sha256: s
     )
 
 
+def _read_again(row_key: str) -> str:
+    return f"Read it again{in_powershell(row_key)}: uv run scripts/review.py next --row-key {quoted(row_key)}"
+
+
 def _unproven(table: str, row_key: str, evidence: Collection[dict[str, Any]], by_person: bool) -> str:
     """Why a pass does not confirm this row: a model has nothing to check a fact against that cites nothing."""
     if table not in FACT_TABLES or evidence or by_person:
@@ -85,12 +90,12 @@ def gap_fillers(rows: Rows) -> frozenset[str]:
     return frozenset(str(a["filled_by"]) if a["state"] == FILLED else key for key, a in gaps if a["state"] in (FILLED, NONE))
 
 
-def next_review_item(rows: Rows, only: Collection[str] | None = None) -> ReviewItem | None:
+def next_review_item(rows: Rows, only: Collection[str] | None = None, also_confirmed: bool = False) -> ReviewItem | None:
     """Return the next heuristic row needing review (< 3 rounds on its current content), with NO writer notes.
 
-    `only` limits it to these row keys.
+    `only` limits it to these row keys. `also_confirmed`: a confirmed row too, when no pass backs it as it stands.
     """
-    return next(_open_items(rows, only), None)
+    return next(_open_items(rows, only, also_confirmed), None)
 
 
 def why_not_offered(rows: Rows, row_key: str) -> str:
@@ -111,8 +116,8 @@ def count_review_items(rows: Rows) -> int:
     return sum(1 for _ in _open_items(rows, None))
 
 
-def _open_items(rows: Rows, only: Collection[str] | None) -> Iterator[ReviewItem]:
-    return (i for i in _items(rows, only, REVIEWABLE_TABLES) if only is not None or not _is_own(i.table, i.row))
+def _open_items(rows: Rows, only: Collection[str] | None, also_confirmed: bool = False) -> Iterator[ReviewItem]:
+    return (i for i in _items(rows, only, REVIEWABLE_TABLES, also_confirmed) if only is not None or not _is_own(i.table, i.row))
 
 
 def review_items(rows: Rows, table: str) -> Iterator[ReviewItem]:
@@ -125,12 +130,13 @@ def _is_own(table: str, row: dict[str, Any]) -> bool:
     return any(str(row.get(c, "")).startswith(OWN_WORDS) for c in {"term": ("concept",), "node_concept": ("concept",), "concept": ("key",)}.get(table, ()))
 
 
-def _items(rows: Rows, only: Collection[str] | None, tables: Collection[str]) -> Iterator[ReviewItem]:
+def _items(rows: Rows, only: Collection[str] | None, tables: Collection[str], also_confirmed: bool = False) -> Iterator[ReviewItem]:
+    grades = ("heuristic", "confirmed") if also_confirmed else ("heuristic",)
     ev_map = _ev_by_key(rows)
     rv_map = _rv_by_key(rows)
     for table in sorted(tables):
         for r in rows.table(table):
-            if r.get("confidence") != "heuristic":
+            if r.get("confidence") not in grades:
                 continue
             rk = row_key_for_row(table, r)
             if only is not None and rk not in only:
@@ -166,7 +172,9 @@ def add_review_verdict(
     expected_sha256: str | None = None,
     by_person: bool = False,
 ) -> ApplyResult:
-    """Add a verdict. The limit of rounds is for models: a person can always decide."""
+    """Add a verdict. The limit of rounds is for models: a person can always decide.
+
+    `expected_sha256`: the hash of what was read; a row that has another one now takes no verdict. A model's pass needs it."""
     if verdict not in VERDICT_VALUES:
         return ApplyResult(ok=False, error=f"invalid verdict {verdict!r}; must be one of {VERDICT_VALUES}")
     if not by_person and any(says_person(p.checklist_version) for p in pack.parts or (pack,)):
@@ -187,10 +195,9 @@ def add_review_verdict(
             evs = kb.find("evidence", row_key=row_key)
             cur_sha = compute_row_sha256(table, target, evs)
             if expected_sha256 and expected_sha256 != cur_sha:
-                return ApplyResult(
-                    ok=False,
-                    error=f"row_sha256 mismatch (given {expected_sha256[:12]}, current {cur_sha[:12]})",
-                )
+                return ApplyResult(ok=False, error=(
+                    f"{row_key} has changed since it was read (read {expected_sha256[:12]}, now {cur_sha[:12]}); nothing was written. "
+                    f"{_read_again(row_key)}"))
 
             existing_revs = sorted(kb.find("review", row_key=row_key), key=lambda x: int(x["round"]))
             next_round = (int(existing_revs[-1]["round"]) + 1) if existing_revs else 1
@@ -211,6 +218,10 @@ def add_review_verdict(
             # Stored, such a pass would confirm nothing and only take the row off the list of what waits for a review.
             if verdict == "pass" and (problem := hand_problem(rows, pack, table, target) or _unproven(table, row_key, evs, by_person)):
                 return ApplyResult(ok=False, error=problem)
+
+            if verdict == "pass" and not by_person and not expected_sha256:
+                return ApplyResult(ok=False, error=(
+                    f"a model passes only what it has read: add --sha256 with the row_sha256 of the text of {row_key} that was read. {_read_again(row_key)}"))
 
             rev_row = {
                 "row_key": row_key,

@@ -13,6 +13,7 @@ from scripts import answer, build, check, delete, init, link, peers, promote, re
 from scripts._wiring import load_kb_context
 from tests.test_peers import PeersCase, a_node, run
 from tests import sourced  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 SITE = "https://jira.example.org/browse/"
 WIKI = "https://wiki.example.org"
@@ -185,7 +186,7 @@ class TestScan(ScanCase):
         self.assertIn("would update ticket.a", self.scan())
         self.apply()
         self.assertEqual(self.one()["status"], "same")
-        self.ok(review, "add", "--row-key", self.EDGE, "--verdict", "pass", "--reason", "same key", "--kb", str(self.plan))
+        self.ok(review, "add", "--row-key", self.EDGE, *read_of(self.plan, self.EDGE), "--verdict", "pass", "--reason", "same key", "--kb", str(self.plan))
         self.ok(promote, self.EDGE, "--kb", str(self.plan))
         self.ok(build, "--kb", str(self.plan))
         self.assertFalse(self.one()["waits_for_review"])

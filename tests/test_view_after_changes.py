@@ -31,6 +31,7 @@ from test_fresh_read import commit_push  # noqa: E402
 from test_living_database import one_file, with_a_changed_letter  # noqa: E402
 from test_sync_of_rows import told  # noqa: E402
 from test_view_reuse import _KeptCase  # noqa: E402
+from tests.hashes import read_of  # noqa: E402
 
 GROUPS = ("group_row", "group_word", "group_member", "group_size")
 
@@ -104,7 +105,7 @@ class ViewAfterChanges(_KeptCase):
             if kind == "delete":
                 self.ok("delete", key, "--reason", "not needed", "--apply")
             else:
-                self.cli("review", "add", "--row-key", key, "--verdict", r.choice(["pass", "refuted"]), "--reason", "read")
+                self.cli("review", "add", "--row-key", key, *read_of(self.kb, key), "--verdict", r.choice(["pass", "refuted"]), "--reason", "read")
         elif kind == "doc":
             (self.notes / "guide.md").write_text(f"# Refund rule\n\nThe refund window is {r.choice(['thirty', 'ten'])} days.\n", encoding="utf-8")
         elif kind == "code":
