@@ -138,7 +138,7 @@ def _printed(value: str, rows: Rows, pack: Pack, adapters: Mapping[str, Evidence
         if len(found) > 1:
             found = _whole(found)
         if len(found) > 1:
-            told = next((names for i in (0, 1) if len(names := sorted({f[i] for f in found.values()})) > 1), [])
+            told = next((choices for i in (0, 1) if len(choices := sorted({f[i] for f in found.values()})) > 1), [])
             raise ValueError(f"{value!r} fits more than one place" + (f"; write one of: {'; '.join(told[:5])}" if told else ""))
         for source, where_json, anchor_json in found:
             return {"kind": cited, "source": source, "locator_json": where_json, "anchor_json": anchor_json}
