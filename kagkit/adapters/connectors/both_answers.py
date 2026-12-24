@@ -6,13 +6,13 @@ What is told are kinds and counts, never a word of the content, so that somebody
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any
 
+from kagkit.domain.confluence_md import is_struck, storage_elements
 from kagkit.domain.given_and_stored import Given, bare
 
 DONE, OPEN, STRUCK, PICTURE, TABLE, HEADING, CODE = SIGNS = (
@@ -21,16 +21,8 @@ DONE, OPEN, STRUCK, PICTURE, TABLE, HEADING, CODE = SIGNS = (
 _ADF = {"media": PICTURE, "mediaInline": PICTURE, "table": TABLE, "heading": HEADING, "codeBlock": CODE}
 _HTML = {"s": STRUCK, "del": STRUCK, "strike": STRUCK, "img": PICTURE, "table": TABLE, "pre": CODE,
          **{f"h{level}": HEADING for level in range(1, 7)}}
-_STORAGE = (
-    (DONE, re.compile(r"<ac:task-status>\s*complete\s*<")),
-    (OPEN, re.compile(r"<ac:task-status>\s*incomplete\s*<")),
-    (STRUCK, re.compile(r"<(?:s|del|strike)\b|text-decoration:\s*line-through")),
-    (PICTURE, re.compile(r"<ac:image\b")),
-    (TABLE, re.compile(r"<table\b")),
-    (HEADING, re.compile(r"<h[1-6]\b")),
-    (CODE, re.compile(r'<ac:structured-macro\b[^>]*ac:name="(?:code|noformat)"')),
-)
-_CDATA = re.compile(r"<!\[CDATA\[.*?\]\]>", re.DOTALL)
+_STORAGE = {"ac:image": PICTURE, "table": TABLE, **{f"h{level}": HEADING for level in range(1, 7)}}
+_TASKS = {"complete": DONE, "incomplete": OPEN}
 _SHOWN = ("href", "alt", "title", "datetime")
 
 
@@ -51,8 +43,16 @@ def adf_signs(node: Any) -> Counter[str]:
 
 
 def storage_signs(xhtml: str) -> Counter[str]:
-    outside = _CDATA.sub("", xhtml)  # a tag inside a piece of code is text
-    return Counter({kind: len(pattern.findall(outside)) for kind, pattern in _STORAGE})
+    found: Counter[str] = Counter()
+    for element in storage_elements(xhtml):
+        if element.name in _STORAGE:
+            found[_STORAGE[element.name]] += 1
+        elif element.name == "ac:task-status" and (state := element.text().strip()) in _TASKS:
+            found[_TASKS[state]] += 1
+        elif element.name == "ac:structured-macro" and element.attrs.get("ac:name") in ("code", "noformat"):
+            found[CODE] += 1
+        found[STRUCK] += is_struck(element)
+    return found
 
 
 class _Html(HTMLParser):

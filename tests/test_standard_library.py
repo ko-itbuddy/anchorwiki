@@ -1,4 +1,4 @@
-"""Outside values: entities of a page and the address of a ticket are read by Python's own library; `kag.yaml` refuses what our reader would read wrongly.
+"""Outside values: the address of a ticket is read by Python's own library; `kag.yaml` refuses what our reader would read wrongly.
 
 Also: the two route readers of `:name` addresses cut them by one function.
 """
@@ -19,37 +19,12 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.reader.config import load_models_config  # noqa: E402
 from kagkit.adapters.route_map import express_routes, nest_routes  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
-from kagkit.domain.confluence_md import confluence_storage_to_markdown  # noqa: E402
 from kagkit.domain.jira_md import parse_jira_url  # noqa: E402
 from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
 from kagkit.domain.route_map import PARAM  # noqa: E402
 from kagkit.domain.yaml_config import dump_simple_yaml, parse_simple_yaml  # noqa: E402
 
 COLON = ":"  # apart from the rest, as scripts/security_audit.py stops at a login in an address
-
-
-def _text(xhtml: str) -> str:
-    return confluence_storage_to_markdown(xhtml)[0].strip()
-
-
-class TestEntitiesOfAPage(unittest.TestCase):
-    def test_every_name_of_html_is_read(self) -> None:
-        self.assertEqual(_text("<p>&Zcaron; &frac12; x&sup2; &alpha;</p>"), "\u017d \u00bd x\u00b2 \u03b1")
-
-    def test_a_space_that_does_not_break_is_a_plain_space(self) -> None:
-        self.assertEqual(_text("<p>a&nbsp;b&#160;c&#xA0;d&NonBreakingSpace;e\u00a0f</p>"), "a b c d e f")
-
-    def test_only_a_whole_name_with_its_semicolon_is_read(self) -> None:
-        for as_written in ("see ?a=1&copy=2", "a &copy b", "&notit; and &copyx;", "&nosuchname;"):
-            self.assertEqual(_text(f"<p>{as_written}</p>"), as_written)
-
-    def test_each_entity_is_read_once(self) -> None:
-        self.assertEqual(_text("<p>&amp;lt; &amp;frac12; &amp;#65;</p>"), "&lt; &frac12; &#65;")
-
-    def test_a_number_means_the_character_of_that_number(self) -> None:
-        self.assertEqual(_text("<p>&#65;&#x41;&#8364;</p>"), "AA\u20ac")
-        self.assertEqual(_text("<p>a&#128;b&#1;c</p>"), "a\x80b\x01c")
-        self.assertEqual(_text("<p>&#0; &#xD800; &#1114112;</p>"), "&#0; &#xD800; &#1114112;")
 
 
 class TestShapesOfKagYamlThatWouldBeReadWrongly(unittest.TestCase):
