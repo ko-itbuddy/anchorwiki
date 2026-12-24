@@ -22,6 +22,8 @@ from kagkit.adapters.lsp.catalog import Pinned, find, load_catalog  # noqa: E402
 from kagkit.adapters.lsp.installer import RECEIPT, Installer  # noqa: E402
 from kagkit.adapters.lsp.patience import Patience  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
+from kagkit.adapters.lsp.workspace import _named_imports, read_jsonc  # noqa: E402
+from kagkit.adapters.route_map.ts_calls import script_of  # noqa: E402
 from kagkit.ports.lsp import ServerFailed  # noqa: E402
 
 HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("tree_sitter", "tree_sitter_html", "tree_sitter_typescript"))
@@ -173,6 +175,23 @@ class FakeServerTest(unittest.TestCase):
         (use,) = servers.uses()
         self.assertEqual(use.state, "used")
         self.assertIn("with the Vue plugin the server failed", use.reason)
+
+
+@unittest.skipUnless(HAS_PARSERS, "parsers missing")
+class WhatStandsInStringsAndCommentsTest(unittest.TestCase):
+    def test_a_script_block_in_a_comment_is_none(self) -> None:
+        script, grammar = script_of('<!-- <script lang="ts"> no() </script> -->\n<script lang=ts>yes()</script>\n')
+        self.assertEqual((script.split(), grammar), (["yes()"], "typescript"))
+
+    def test_an_import_in_a_string_is_none(self) -> None:
+        source = "const example = `import { No } from 'a'`; // import { Nor } from 'b'\nimport X, { Yes as Y } from 'c';\n"
+        self.assertEqual(list(_named_imports(source)), [("c", "Yes")])
+
+    def test_a_config_keeps_what_its_strings_say(self) -> None:
+        text = '{/* a */ "a": "//x, }", "b": [1, 2,], // c\n "c": {"d": 1,},}'
+        self.assertEqual(read_jsonc(text), {"a": "//x, }", "b": [1, 2], "c": {"d": 1}})
+        with self.assertRaises(ValueError):
+            read_jsonc("{'a': 1}")
 
 
 if __name__ == "__main__":

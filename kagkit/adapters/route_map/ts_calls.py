@@ -46,16 +46,19 @@ _FUNCTIONS = ("function_declaration", "generator_function_declaration", "arrow_f
               "function_expression", "method_definition", "generator_function")
 _CLASSES = ("class_declaration", "class", "abstract_class_declaration")
 _SCOPES = ("program", "statement_block")
-_ENV_OBJECT = re.compile(r"(env|environment|config|settings)$", re.IGNORECASE)
-_HTTPISH = re.compile(r"fetch|request|http|api", re.IGNORECASE)
-_CONFIG = re.compile(r"(^|/)[jt]sconfig[\w.-]*\.json$")
+_ENV_OBJECTS = ("env", "environment", "config", "settings")  # how the name of such an object ends
+_HTTPISH = ("fetch", "request", "http", "api")
+_CONFIG = re.compile(r"(^|/)[jt]sconfig[\w.-]*\.json$")  # other readers of these files search with it too
+_SERVED = (".js", ".jsx", ".cjs", ".cjsx", ".mjs", ".mjsx")  # endings an import writes for a file of another one
 _DEPTH = 40
 _LIBRARIES = {
     "axios::AxiosInstance": "axios",
     "axios::AxiosStatic": "axios",
     "@angular/common/http::HttpClient": "angular",
 }
-_ASSETS = re.compile(r"\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|json|html|graphql|gql|md|woff2?)(\?.*)?$")
+_ASSETS = (".css", ".scss", ".sass", ".less", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".json", ".html",
+           ".graphql", ".gql", ".md", ".woff", ".woff2")
+_FULL_ADDRESS = ("//", "http://", "https://")
 # Lines that look like an HTTP request in a plain text search.
 _SITE = re.compile(
     r"\bfetch\(|\baxios(?:\s*\.\s*\w+)?\(|\b\w*(?:http|api|client|agent|requests?)\w*\s*\.\s*"
@@ -365,7 +368,8 @@ class Project:
             return None
         if stem in self.modules:
             return stem
-        bare = re.sub(r"\.[cm]?jsx?$", "", stem)
+        bare, ending = posixpath.splitext(stem)
+        bare = bare if ending in _SERVED else stem
         candidates = [*(bare + e for e in _EXTENSIONS), *(f"{stem}/index{e}" for e in _EXTENSIONS)]
         found = {c for c in candidates if c in self.modules}
         return found.pop() if len(found) == 1 else None
@@ -378,7 +382,7 @@ class Project:
                 if node.type not in ("import_statement", "export_statement"):
                     continue
                 source = child(node, "source")
-                if source is None or _ASSETS.search(where := _string(source)):
+                if source is None or (where := _string(source)).endswith(_ASSETS) or where.partition("?")[0].endswith(_ASSETS):
                     continue
                 local = where.startswith((".", "@/", "~/", "src/")) or (
                     "/" in where and where.split("/", 1)[0] in roots)
@@ -765,7 +769,7 @@ class Project:
         value = self.value(found.ref, depth + 1)
         whole = literal_text(value)
         if whole is not None and (
-            re.match(r"(https?:)?//", whole) or (whole.startswith("/") and len(whole) > 1 and is_baseish(name))
+            whole.startswith(_FULL_ADDRESS) or (whole.startswith("/") and len(whole) > 1 and is_baseish(name))
         ):
             return (("base", whole),)
         if value == OPAQUE or (len(value) == 1 and value[0][0] == "value"):
@@ -774,7 +778,7 @@ class Project:
 
     def _member(self, at: Ref, depth: int) -> Value:
         node = at.node
-        chain = re.sub(r"\s+", "", text(node)).replace("?.", ".")
+        chain = "".join(text(node).split()).replace("?.", ".")
         if node.type == "subscript_expression":
             return (("value", chain),)
         target, name = child(node, "object"), text(child(node, "property"))
@@ -792,7 +796,7 @@ class Project:
         if found and found.kind in ("param", "value"):
             return (("value", chain),)
         # A setting read from an environment object stays symbolic: the binding decides it.
-        if not _ENV_OBJECT.search(chain.rsplit(".", 1)[0]):
+        if not chain.rsplit(".", 1)[0].lower().endswith(_ENV_OBJECTS):
             there = self.of_module(at)
             asked = self._asked_member(at) if there is None else None
             holder = self.object_literal(at.at(target)) if asked is None and there is None else None
@@ -804,7 +808,7 @@ class Project:
             if entry is not None:
                 value = self.value(entry, depth + 1)
                 whole = literal_text(value)
-                return (("base", whole),) if whole and re.match(r"(https?:)?//", whole) else value
+                return (("base", whole),) if whole and whole.startswith(_FULL_ADDRESS) else value
             if found and found.kind == "var":
                 return (("value", chain),)
         return (("name", chain),)
@@ -1075,7 +1079,7 @@ class Project:
         urls, conditions = [], []
         for node in walk(function.node):
             if node.type in ("if_statement", "ternary_expression", "switch_statement"):
-                conditions.append(text(child(node, "condition") or node))
+                conditions.append(child(node, "condition") or node)
             elif node.type == "call_expression" and _callee(node) == f"{request}.clone":
                 for argument in _arguments(node)[:1]:
                     literal = self.object_literal(function.at(argument))
@@ -1084,8 +1088,7 @@ class Project:
                         urls.append(entries["url"])
         if not urls:
             return None
-        guarded = bool(conditions) and all(
-            re.search(r"startsWith\(\s*['\"`]http|\^https\?", c) for c in conditions)
+        guarded = bool(conditions) and all(map(_asks_for_a_full_address, conditions))
         if len(urls) != 1 or (conditions and not guarded):
             return Interceptor(problem="conditional_interceptor")
         node = _unwrap(urls[0].node)
@@ -1108,6 +1111,17 @@ class Project:
         if len(prefix) != 1 or prefix[0][0] not in ("lit", "base", "name"):
             return Interceptor(problem="unreadable_interceptor")
         return Interceptor(prefix[0][1] if prefix[0][0] == "name" else clean_base(prefix[0][1]), guarded)
+
+
+def _asks_for_a_full_address(condition: Node) -> bool:
+    """`url.startsWith('http')`, or a pattern that begins `^https?`."""
+    for node in walk(condition):
+        if node.type in ("regex_pattern", "string_fragment") and text(node).startswith("^https?"):
+            return True
+        if node.type == "call_expression" and _callee(node).endswith(".startsWith"):
+            if any(text(given)[1:].startswith("http") for given in _arguments(node)[:1]):
+                return True
+    return False
 
 
 def _enclosing(call: Ref) -> Iterator[Ref]:
@@ -1195,7 +1209,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
         if verb not in _VERBS and verb != "request":
             return
         label = text(child(function, "object"))
-    elif function.type == "identifier" and _HTTPISH.search(text(function)):
+    elif function.type == "identifier" and any(word in text(function).lower() for word in _HTTPISH):
         verb, label = "", text(function)
     else:
         return
@@ -1203,7 +1217,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
         return
     value = project.value(call.at(args[0]))
     if any(p[0] == "lit" and p[1].startswith("/") for p in value[:2]):
-        label = label if re.fullmatch(r"[\w$.]+", label) else ""
+        label = label if all(c.isalnum() or c in "_$." for c in label) else ""
         verb = verb.upper() if verb != "request" else ""
         name, name_lines = enclosing_function(call)
         result.gaps.append(Gap("call", "unknown_client", repo, call.file, _site_line(call), verb, "", label,
