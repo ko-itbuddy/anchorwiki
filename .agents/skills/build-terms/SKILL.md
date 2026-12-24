@@ -17,7 +17,7 @@ Words only help a search to find a row. They are never evidence and never cited.
      - `term`: `{"term": "<other word>", "concept": "<key>", "origin": "agent", "evidence": "<place>", "confidence": "heuristic"}`
      - `node_concept`: `{"node_id": "<id>", "concept": "<key>", "evidence": "<place>", "confidence": "heuristic"}`
      - `concept_rel`: `{"src": "<key>", "rel": "isA", "dst": "<key>", "evidence": "<place>", "confidence": "heuristic"}`
-3. Add everyday words: `uv run scripts/words.py --kb <dir> --row '<id>' --add 'word; two words'`. For many rows, take them from `--missing` and give `--file words.json` with `{"<id>": ["word", "two words"]}`.
+3. Add everyday words: `uv run scripts/words.py --kb <dir> --row '<id>' --add 'word; two words'`. `--missing --count` gives the numbers by type. For many rows, take them from `--missing` and give `--file words.json` with `{"<id>": ["word", "two words"]}`.
    - 6 to 10 short phrases for a row, 1 to 4 words each, as people who do not know the official name would say it. Name what sets this row apart from the rows beside it.
    - Add no fact, number or rule that the row does not state.
    - A word that already belongs to a term or another row is refused. Choose a word that means only this row. A word that was refuted for this row is refused for good; do not try it again in another spelling. Use `--reason '<why both have it>'` only when both really have it.

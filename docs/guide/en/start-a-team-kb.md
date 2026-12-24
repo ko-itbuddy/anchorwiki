@@ -31,6 +31,28 @@ uv run scripts/init.py --pack packs/code-repo --kb ../team-wiki/kb
 
 `packs/code-repo` is the basic template for handling code and documents together.
 
+### One per repository, or one for several
+
+- **One per repository:** when the questions are about the code and documents of one repository, keep the knowledge base inside it.
+- **One for several:** when questions cross repositories, such as a screen and its server, keep a wiki repository of its own beside them.
+
+Inside a repository:
+
+```bash
+uv run scripts/init.py --pack code-repo --name <name> --visibility private --kb <repository folder>/kb
+uv run scripts/add_source.py <name> .. --kind code --branch main --kb <repository folder>/kb
+```
+
+Beside the repositories. `<folder>` is the name of a repository folder that lies next to the wiki folder; run `add_source.py` once for each repository.
+
+```bash
+git init -b main ../<name>-wiki
+uv run scripts/init.py --pack code-repo --name <name> --visibility private --kb ../<name>-wiki/kb
+uv run scripts/add_source.py <folder> ../../<folder> --kind code --branch main --kb ../<name>-wiki/kb
+```
+
+The folder that you give to `add_source.py` is seen from the knowledge base folder (`kb`). Either way you commit the files of `kb/`. Inside a repository they go into the same repository as the code, so whoever reads it reads the wiki too. Beside the repositories they go into the wiki repository only, and nothing is made in the code repositories. Either way AnchorWiki stops a push to a public repository. With `uv run scripts/peers.py add <kb folder>` the wiki is on your list, and its name can stand after `--kb` in place of the folder.
+
 ## 2. Know what goes into the repository
 
 The originals are the SQL files in `kb/dumps/`. `kb.db` can be rebuilt from those files at any time, so it is not committed. The `kb/.gitignore` that `init.py` made leaves out `kb.db` and the `.state/` folder, which is only for this computer.

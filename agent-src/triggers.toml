@@ -45,8 +45,10 @@ match = [
 ]
 
 [add-source]
-say = ["이 저장소도 넣어줘", "이 문서도 추가", "add this repo"]
+say = ["위키 만들어 줘", "이 저장소도 넣어줘", "add this repo"]
 match = [
+  "위키 만들어", "위키 만들자", "위키 만들고", "위키를 만들어", "위키를 만들고", "make wiki", "make a wiki", "create wiki", "create a wiki", "set up wiki", "set up a wiki", "start wiki", "위키 시작하", "create a knowledge base", "make a knowledge base",
+  "문서도 추가",
   "저장소 넣어", "저장소 추가", "레포 넣어", "레포 추가", "폴더 넣어", "폴더 추가", "문서 넣어", "문서도 추가", "규정 넣어", "규정 추가", "논문 넣어", "논문 추가",
   "add repo", "add repository", "add folder wiki", "add source", "add document* wiki", "index repo",
 ]
@@ -86,7 +88,7 @@ match = ["탭에 맡겨", "탭에서 돌려", "스페이스 맡겨", "스페이�
 
 [new-pack]
 say = ["우리 분야용으로", "new domain pack"]
-match = ["우리 분야", "새 팩", "팩 만들", "도메인 팩", "new pack", "domain pack", "create pack"]
+match = ["우리 분야", "새 팩", "팩 만들", "도메인 팩", "new pack", "domain pack", "create pack", "우리 분야 위키"]
 
 [ask]
 say = ["어디서 처리해?", "근거가 뭐야?", "지난주 결정", "where is this handled?"]

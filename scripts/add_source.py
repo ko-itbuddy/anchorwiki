@@ -1,6 +1,9 @@
 """CLI: uv run scripts/add_source.py NAME LOCATION --kind KIND [--branch main] [--kb DIR]
      uv run scripts/add_source.py NAME --address [--kb DIR]   keep the address of its repository, or take it out
 
+A code source with files that define tables, whose settings have no `ddl`, gets a note with the command that names the
+schema. Only the names of the files are listed for it.
+
 Where the repository of a source can be fetched is kept with it (domain/repository.py). A knowledge base that does not
 state that it is private keeps it only when `--address` found, at the server and without a login, that anyone can read it.
 """
@@ -26,14 +29,49 @@ from kagkit.adapters.own_source import folders_of  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, may_read, outside_fact, quoted, remember  # noqa: E402
+from kagkit.application.definition_files_uc import Found, definition_files  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.application.source_address_uc import place_to_keep  # noqa: E402
+from kagkit.application.sources import resolve_source  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
-from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, packs_that_know  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
+from scripts._wiring import (  # noqa: E402
+    KBContext,
+    add_kb_option,
+    closes_snapshots,
+    load_kb_context,
+    make_vcs_by_kind,
+    packs_that_know,
+)
 
 # An address of a repository or page: https://host/x, ssh://host/x, git@host:x. Not a drive (C:/x).
 _ADDRESS = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+://|[^/\\\s]+@[^/\\\s]+:")
 _READ_FROM_A_FOLDER = ("code", "doc", "doc_lines")
+_TO_FILL = {"schema": "<schema>", "dialect": "<mysql or postgres>"}  # a person knows them; they are not guessed
+
+
+def _tables_note(ctx: KBContext, args: argparse.Namespace, row: dict, given: dict) -> None:
+    """Say that files define tables which are not read, and the command that has them read. No file is opened."""
+    try:
+        src = resolve_source(row, str(ctx.kb_dir), ctx.fs)
+        vcs = make_vcs_by_kind()["code"]
+        found = definition_files(vcs.list_files(src, vcs.head(src)))
+    except Exception:  # noqa: BLE001 - the row is written; a source that cannot be listed gets no note
+        return
+
+    def said(what: str, files: Found) -> str:
+        more = f" and {files.more} more folder(s)" if files.more else ""
+        return f"{files.count} {what} in {one_line(', '.join(files.folders))}{more}"
+
+    kinds = (("SQL file(s)", found.sql), ("Laravel migration(s)", found.migrations))
+    if not (seen := ", ".join(said(what, files) for what, files in kinds if files.count)):
+        return
+    branch = f" --branch {quoted(args.branch)}" if args.branch else ""
+    settings = json.dumps(given | {"ddl": _TO_FILL}, ensure_ascii=False)
+    shell = in_powershell(args.name, args.location, args.branch or "", settings, args.kb)
+    print(f"note: {seen}. Their tables are NOT read until the schema is named{shell}:\n"
+          f"  uv run scripts/add_source.py {quoted(args.name)} {quoted(args.location)} --kind {quoted(args.kind)}{branch} "
+          f"--settings {quoted(settings)} --kb {quoted(args.kb)}")
 
 
 def _address(ctx: KBContext, name: str) -> int:
@@ -128,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     why = ""
+    given = dict(settings_obj) if isinstance(settings_obj, dict) else {}
     if ctx.pack.evidence_kinds[args.kind].adapter in _READ_FROM_A_FOLDER and isinstance(settings_obj, dict):
         known = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == args.name), {})
         address, folder = repository_of(resolved)
@@ -152,6 +191,8 @@ def main(argv: list[str] | None = None) -> int:
     if why:
         print(f"note: the address of its repository is not kept: {why}. This looks, and keeps it if it is: "
               f"uv run scripts/add_source.py {quoted(args.name)} --address --kb {quoted(args.kb)}")
+    if ctx.pack.evidence_kinds[args.kind].adapter == "code" and "ddl" not in given:
+        _tables_note(ctx, args, row, given)
     return 0
 
 

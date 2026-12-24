@@ -154,6 +154,27 @@ class ReadyTest(unittest.TestCase):
         self.commit("feat(grouper): group by calls", "-s")
         self.assertIn("note    the code changed and no test did", self.said(0))
 
+    def test_a_new_file_and_other_arguments_choose_their_tests(self) -> None:
+        self.git("switch", "-q", BASE)
+        self.write("kagkit/adapters/grouper/old.py", "def name(a):\n    return a\n")
+        self.write("tests/test_walks.py", "import unittest\nfrom pathlib import Path\nclass T(unittest.TestCase):\n    def test_it(self):\n"
+                   "        self.assertEqual([p.name for p in (Path(__file__).parents[1] / 'kagkit').rglob('*.py')], ['old.py'])\n")
+        self.write("tests/test_stands_in.py", "import unittest\nfrom unittest import mock\nfrom kagkit.adapters import grouper\nclass T(unittest.TestCase):\n    def test_it(self):\n"
+                   "        with mock.patch.object(grouper, 'name', lambda a: a, create=True):\n            pass\n")
+        self.commit("feat: more tests")
+        self.git("switch", "-q", "feat/group-by-calls")
+        self.git("merge", "-q", BASE)
+        self.write("kagkit/adapters/grouper/old.py", "def name(a):\n    return a + 1\n")
+        self.commit("feat(grouper): one more", "-s")
+        self.assertNotRegex(self.said(0), "test_walks|test_stands_in")
+        self.write("kagkit/adapters/grouper/old.py", "def name(a, b):\n    return a + b\n")
+        self.commit("feat(grouper): two", "-s")
+        out = self.said(0)
+        self.assertIn("test_stands_in", out)
+        self.assertNotIn("test_walks", out)
+        self.good()
+        self.assertIn("test_walks fails", self.said(1))
+
     def test_the_repair_of_the_sign_off_works(self) -> None:
         self.good()
         self.git("commit", "-q", "--amend", "--no-signoff", "-m", "feat(grouper): group by calls")
@@ -350,9 +371,65 @@ class ChosenTestsTest(unittest.TestCase):
             self.assertTrue((ROOT / "tests" / f"{name}.py").is_file(), name)
 
 
+    def test_a_new_file_gets_the_tests_that_walk_over_its_folder(self) -> None:
+        walkers = {"test_links", "test_printed_commands", "test_patterns_end", "test_on_path"}  # none of them names a file that is new
+        for added, wanted in (("kagkit/application/wholly_new.py", walkers), ("scripts/wholly_new.py", {"test_printed_commands", "test_old_python", "test_only_a_person_says_so"}),
+                              ("packs/wholly_new/types.toml", {"test_links", "test_several_packs", "test_relation_catalogue"})):
+            with self.subTest(added):
+                run, left = ready_for_pr.tests_for([added], ROOT / "tests", added=[added])
+                self.assertLessEqual(wanted, set(run))
+                self.assertFalse(set(run) & set(left))
+
+    def test_a_function_with_other_arguments_gets_the_tests_with_its_stand_ins(self) -> None:
+        name = "kagkit/adapters/pack/no_such_file.py"
+        self.assertNotIn("test_first_search_cut", ready_for_pr.tests_for([name], ROOT / "tests")[0])
+        self.assertIn("test_first_search_cut", ready_for_pr.tests_for([name], ROOT / "tests", altered={"load"})[0])
+
+
+class WalksTest(unittest.TestCase):
+    HEAD = "import tests\nfrom pathlib import Path\nROOT = Path(__file__).resolve().parents[1]\n"
+
+    def meets(self, source: str, name: str) -> bool:
+        return any(ready_for_pr.lists(walk, name) for walk in ready_for_pr.walks(self.HEAD + source))
+
+    def test_the_ways_to_walk(self) -> None:
+        for source in ('(ROOT / "kagkit").rglob("*.py")', 'for top in ("kagkit", "scripts"):\n    for p in sorted((ROOT / top).rglob("*.py")):\n        pass',
+                       '[p for top in ("kagkit", "scripts") for p in (ROOT / top).rglob("*.py")]', '(ROOT / "kagkit" / "domain").glob("*.py")', '(ROOT / "kagkit/domain").iterdir()',
+                       'CODE = ROOT / "kagkit"\nCODE.rglob("*")', '(Path(__file__).parents[1] / "kagkit").rglob("*.py")', '(Path(__file__).parent.parent / "kagkit").glob("**/*.py")',
+                       '(ROOT / "kagkit").rglob(PATTERN)', 'import os\nos.walk(ROOT / "kagkit")', 'for folder in (ROOT / "kagkit").iterdir():\n    folder.glob("*.py")'):
+            with self.subTest(source):
+                self.assertTrue(self.meets(source, "kagkit/domain/new.py"))
+
+    def test_what_walks_elsewhere(self) -> None:
+        for source in ('(ROOT / "scripts").rglob("*.py")', '(ROOT / "kagkit").glob("*.py")', '(ROOT / "kagkit").rglob("*.toml")', '(self.tmp / "kagkit").rglob("*.py")',
+                       'for folder in ("kagkit", "scripts"):\n    print(folder)\nfolder.rglob("*.py")', '(ROOT / "kagkit" / "domains").iterdir()', 'ROOT = ROOT / "x"\nROOT / "kagkit"'):
+            with self.subTest(source):
+                self.assertFalse(self.meets(source, "kagkit/domain/new.py"))
+        self.assertEqual(ready_for_pr.walks("x = ("), set())
+
+
+class StandInsTest(unittest.TestCase):
+    def test_functions_that_take_other_arguments(self) -> None:
+        old = "def same(a): return 1\ndef more(a): pass\ndef gone(): pass\nclass Loader:\n    def __init__(self): pass\n    def load(self, path): pass\n    def text(self): pass\n"
+        new = "def same(a): return 2\ndef more(a, *, b=1): pass\ndef new(): pass\nclass Loader:\n    def __init__(self, root): pass\n    def load(self, path, lang='en'): pass\n    def text(self): pass\n"
+        self.assertEqual(ready_for_pr.altered(old, new), {"more", "gone", "Loader", "load"})
+        self.assertEqual((ready_for_pr.altered("", new), ready_for_pr.altered(old, "x = (")), (set(), set()))
+
+    def test_stand_ins_of_a_test(self) -> None:
+        head = "from unittest import mock\nfrom unittest.mock import patch\nimport subprocess, json as j\nfrom pathlib import Path\nfrom kagkit.adapters import pack\nfrom kagkit.adapters.pack import Loader\n"
+        for source in ('mock.patch.object(Loader, "load", other)', 'patch.object(Loader, "load")', 'mock.patch("kagkit.adapters.pack.Loader.load")', "mock.patch.multiple(Loader, load=other)",
+                       '@mock.patch.object(pack.Loader, "load", autospec=True)\ndef f(): pass', "Loader.load = other", "def f():\n    pack.Loader.load = lambda *a: None"):
+            with self.subTest(source):
+                self.assertEqual(ready_for_pr.stand_ins(head + source), {"load"})
+        for source in ('mock.patch.object(subprocess, "load")', 'mock.patch.object(j, "load")', 'mock.patch.object(Path, "load")', 'mock.patch("json.load")', "self.load = other", 'mock.patch.dict(x, load=1)',
+                       'mock.patch.object(Loader, name)', 'Loader.load()', "x = ("):
+            with self.subTest(source):
+                self.assertEqual(ready_for_pr.stand_ins(head + source), set())
+
+
 class PagesTest(unittest.TestCase):
     PAGES = ("CONTRIBUTING.md", "docs/i18n/CONTRIBUTING.en.md", "docs/contributing/first-contribution.md", "docs/contributing/first-contribution.en.md",
-             "docs/contributing/areas.md", "agent-src/contributor/contribute/SKILL.md")
+             "docs/contributing/areas.md", "docs/tips-for-contributors.md", "docs/i18n/tips-for-contributors.en.md", "agent-src/contributor/contribute/SKILL.md")
 
     def test_every_link_and_every_file_is_there(self) -> None:
         for page in self.PAGES:
@@ -363,11 +440,13 @@ class PagesTest(unittest.TestCase):
                 self.assertTrue((ROOT / name).exists(), f"{page}: {name}")
 
     def test_both_languages_name_the_same_commands_and_steps(self) -> None:
-        korean, english = ((ROOT / f"docs/contributing/first-contribution{end}.md").read_text(encoding="utf-8") for end in ("", ".en"))
         commands = lambda text: [re.sub(r"<[^>]*>", "<>", line.strip()) for block in re.findall(r"```bash\n(.*?)```", text, re.S) for line in block.splitlines()]
-        self.assertEqual(commands(korean), commands(english))
-        self.assertEqual(len(re.findall(r"(?m)^## ", korean)), len(re.findall(r"(?m)^## ", english)))
-        self.assertGreater(len(commands(korean)), 10)
+        for pages in (("docs/contributing/first-contribution.md", "docs/contributing/first-contribution.en.md"), ("docs/tips-for-contributors.md", "docs/i18n/tips-for-contributors.en.md")):
+            with self.subTest(pages[0]):
+                korean, english = ((ROOT / page).read_text(encoding="utf-8") for page in pages)
+                self.assertEqual(commands(korean), commands(english))
+                self.assertEqual(re.findall(r"(?m)^##+ ", korean), re.findall(r"(?m)^##+ ", english))
+                self.assertGreater(len(commands(korean)), 10)
 
 
 if __name__ == "__main__":

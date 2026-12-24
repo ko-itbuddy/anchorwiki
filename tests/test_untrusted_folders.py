@@ -425,6 +425,7 @@ class TestSettingsThatCameWithGit(Case):
         with mock.patch.dict(os.environ, GIT_EXEC_PATH=str(self.tmp)):  # git sets it for its hooks
             self.assertEqual(self.said(self.beside()), "")
 
+    @POSIX
     def test_git_is_asked_once_where_it_is_installed(self) -> None:
         """The repository itself is looked at again each time; a git that was replaced is asked anew."""
         asked: list[str] = []
