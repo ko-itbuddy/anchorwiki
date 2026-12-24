@@ -988,6 +988,8 @@ class TestMapIntoKb(KbCase):
     def test_one_binding_turns_waiting_calls_into_links(self) -> None:
         out, _ = self.map()
         self.assertIn("ok map calls=4 routes=3 links=0", out)
+        self.assertIn("WAIT map web: 3 calls wait for API_URL: which server is it?\n  to answer", out)
+        self.assertNotIn("WAIT", self.map("--dry-run")[0])
         gap = self.gaps("base-unbound")
         self.assertEqual([(g["waits"], g["base"], g["at"]) for g in gap], [(3, "API_URL", "web:src/orders.ts:2")])
         self.assertEqual(self.edges("requests"), {})
@@ -1000,7 +1002,7 @@ class TestMapIntoKb(KbCase):
         )
 
         self.bind(cited=True)
-        self.map()
+        self.assertNotIn("WAIT", self.map()[0])
         links = {("fn.web/src/orders.ts::list", LIST), ("fn.web/src/orders.ts::one", ONE)}
         # The binding is a model's and not reviewed: neither are the links that rest on it.
         self.assertEqual(self.edges("requests"), dict.fromkeys(links, "heuristic"))
