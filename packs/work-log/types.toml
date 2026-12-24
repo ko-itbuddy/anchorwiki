@@ -42,18 +42,33 @@ label_ko = "프로젝트"
 src = ["done", "decision", "todo", "waiting", "lesson"]
 dst = ["project"]
 writer = "tool"
+purpose = "structure"
+means = "src is a line that was written for the project dst"
+way = "one"
+at_src = { ko = "이것이 적힌 프로젝트", en = "in project" }
+at_dst = { ko = "여기에 적힌 일지 줄", en = "journal lines" }
 
 [rels.follows]
 label_ko = "이어서"
 src = ["done", "decision", "todo", "waiting"]
 dst = ["done", "decision", "todo", "waiting", "lesson"]
 writer = "tool"
+purpose = "order"
+means = "src goes on from the line dst: it names dst with from:, or it is the finished work that ends it with ends:"
+way = "one"
+at_src = { ko = "이것이 이어받은 줄", en = "follows" }
+at_dst = { ko = "여기서 이어진 줄", en = "followed by" }
 
 [rels.learned_from]
 label_ko = "얻은 곳"
 src = ["lesson"]
 dst = ["done", "decision", "todo", "waiting", "lesson"]
 writer = "tool"
+purpose = "change"
+means = "the lesson src was learned from what the line dst tells"
+way = "one"
+at_src = { ko = "이 교훈을 얻은 줄", en = "learned from" }
+at_dst = { ko = "여기서 얻은 교훈", en = "lessons learned here" }
 
 [rels.replaces]
 label_ko = "대체"
@@ -67,6 +82,11 @@ label_ko = "바로잡음"
 src = ["lesson"]
 dst = ["lesson"]
 writer = "tool"
+purpose = "change"
+means = "src is written to set right the earlier lesson dst; dst holds until a person wrote or confirmed src, or its commit proves it"
+way = "one"
+at_src = { ko = "이것이 바로잡는 옛 교훈", en = "corrects" }
+at_dst = { ko = "이것을 바로잡는 새 교훈", en = "corrected by" }
 
 [rels.option_of]
 label_ko = "선택지"

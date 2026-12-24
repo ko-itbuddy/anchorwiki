@@ -410,7 +410,7 @@ class TestSettingsThatCameWithGit(Case):
                 done.stdout = f"{scope}\0{origin}\0credential.helper\nosxkeychain\0{done.stdout}"
             return done
 
-        with mock.patch("subprocess.run", run):
+        with mock.patch("subprocess.run", run), mock.patch.dict(git_env._PROGRAMS_OF_GIT, clear=True):  # another git each time
             try:
                 git_env._prepared(folder or self.user, ["status"])
             except UntrustedRepositoryError as exc:
@@ -424,6 +424,28 @@ class TestSettingsThatCameWithGit(Case):
         self.assertEqual(self.said(self.beside()), "")
         with mock.patch.dict(os.environ, GIT_EXEC_PATH=str(self.tmp)):  # git sets it for its hooks
             self.assertEqual(self.said(self.beside()), "")
+
+    def test_git_is_asked_once_where_it_is_installed(self) -> None:
+        """The repository itself is looked at again each time; a git that was replaced is asked anew."""
+        asked: list[str] = []
+        real = git_env._ask
+
+        def ask(cwd: Path, *args: str, **how: Any) -> subprocess.CompletedProcess[str]:
+            asked.append(args[0])
+            return real(cwd, *args, **how)
+
+        program = self.tmp / "git"
+        program.write_text(f'#!/bin/sh\nexec "{git_env._program()}" "$@"\n', encoding="utf-8")
+        program.chmod(0o755)
+        with mock.patch.object(git_env, "_ask", ask), mock.patch.object(git_env, "_program", lambda: str(program)), \
+                mock.patch.dict(git_env._PROGRAMS_OF_GIT, clear=True):
+            for _ in range(3):
+                git_env._settings_beside_git(self.user)
+                git_env.repository_at(self.user)
+            self.assertEqual((asked.count("--exec-path"), asked.count("config") >= 3), (1, True), asked)
+            os.utime(program, ns=(1, 1))
+            git_env._settings_beside_git(self.user)
+            self.assertEqual(asked.count("--exec-path"), 2)
 
     def test_a_folder_without_a_repository(self) -> None:
         plain = self.tmp / "no-repository"
@@ -845,6 +867,7 @@ class TestValues(Case):
         self.assertEqual(sorted(p for p in named if p != "kagkit/adapters/vcs/git_env.py"), [
             "kagkit/adapters/vcs/git_vcs.py",  # the name of the adapter
             "kagkit/domain/log_lines.py",  # who wrote a line: `by: git`
+            "kagkit/domain/personal_data.py",  # the user name in `git@host`, which is no person
             *["scripts/install.py"] * 3,  # whether it is installed
         ])
         self.assertEqual(starting, {

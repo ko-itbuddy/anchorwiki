@@ -17,7 +17,7 @@ MAX_UNIT_DIMENSION_PX = 4096
 MAX_UNIT_IMAGE_BYTES = 10 * 1024 * 1024
 VALID_UNIT_KINDS: frozenset[str] = frozenset({"screen", "component", "section", "page", "ticket"})
 EXTERNAL_CONNECTORS: frozenset[str] = frozenset({"figma", "confluence", "jira"})
-_URL_CREDS_RE = re.compile(r"https?://[^/\s:@]+:[^/\s@]+@")
+_URL_CREDS_RE = re.compile(r"https?://[^/\s:@]+:[^/\s@]+@", re.IGNORECASE)
 ALLOWED_IMAGE_EXTS: frozenset[str] = frozenset({".png", ".jpg", ".jpeg", ".webp", ".svg"})
 
 _WIN_RESERVED_NAMES: frozenset[str] = frozenset(

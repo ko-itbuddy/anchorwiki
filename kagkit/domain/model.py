@@ -110,8 +110,14 @@ SIDE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
 }
 DUMP_FORMATS: dict[str, tuple[str, ...]] = {
-    "sqldump": _TABLES_2, "sqldump-2": _TABLES_2, "sqldump-3": (*_TABLES_2, *SIDE_SPECS),
+    "sqldump": _TABLES_2, "sqldump-2": _TABLES_2,
+    # It can be read and written; no command moves a wiki to it. So it stands before the newest form, which is the last entry.
+    "sqldump-4": (*_TABLES_2, *SIDE_SPECS),
+    "sqldump-3": (*_TABLES_2, *SIDE_SPECS),
 }
+# In these every stored row but those of `row_time` has a number of its own, `uid`, the last column of its line. It is no column of
+# TABLE_SPECS: `Rows` never hold it (`domain/row_uids.py`).
+UID_FORMATS: frozenset[str] = frozenset({"sqldump-4"})
 
 
 def way_to_times(stored_as: str) -> str:
@@ -586,6 +592,7 @@ class DumpState:
     notes: dict[str, str] = field(default_factory=dict)  # cited text -> when its change was first noticed
     deletions: Any = None  # `domain.removal.Deletions`; what they hide is in no reader's rows
     beside: dict[str, Any] = field(default_factory=dict)  # deleted key -> what a merge brought beside it
+    uids: dict[Any, int] = field(default_factory=dict)  # (table, primary key) -> the number of the row, in UID_FORMATS
 
 
 @dataclass(frozen=True)

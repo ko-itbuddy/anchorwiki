@@ -351,6 +351,26 @@ class TestVerify(unittest.TestCase):
         self.assertEqual(done.returncode, 2, done.stderr)
         self.assertIn("could not run", done.stderr)
 
+    def test_git_is_started_without_the_wrapper_of_macos(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            real, work = Path(tmp, "real-git"), Path(tmp, "git-itself")
+            real.write_text("")
+            env = {"PATH": "/usr/bin:/bin"}
+
+            def asked(answer: str, code: int = 0, system: str = "Darwin", git: str = "/usr/bin/git") -> dict[str, str]:
+                done = subprocess.CompletedProcess([], code, answer, "")
+                with mock.patch.object(verify.platform, "system", return_value=system), \
+                        mock.patch.object(verify.shutil, "which", return_value=git), \
+                        mock.patch.object(verify.subprocess, "run", return_value=done):
+                    return verify.git_itself(work, env)
+
+            for nothing in (asked(f"{real}\n", system="Linux"), asked(f"{real}\n", git="/opt/homebrew/bin/git"), asked("", 1),
+                            asked("git\n"), asked(f"{tmp}/not-there\n")):
+                self.assertEqual(nothing, {})
+            self.assertFalse(work.exists())
+            self.assertEqual(asked(f"{real}\n"), {"PATH": f"{work}{os.pathsep}/usr/bin:/bin"})
+            self.assertEqual((work / "git").resolve(), real.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,8 +18,8 @@ from kagkit.ports.protocols import WorkspaceFS
 _NOT_FROM_A_KB = ("unverified_badge", "require_locator", "require_commit_or_version")
 
 
-def _of_the_kb(text: str) -> dict[str, Any]:
-    override = parse_simple_yaml(text)
+def _of_the_kb(text: str, path: str) -> dict[str, Any]:
+    override = parse_simple_yaml(text, path)
     if isinstance(answer := override.get("answer"), dict):
         override["answer"] = {key: value for key, value in answer.items() if key not in _NOT_FROM_A_KB}
     return override
@@ -32,10 +32,10 @@ def load_effective_kag_config(
 ) -> tuple[dict[str, Any], list[str]]:
     override: dict[str, Any] = {}
     if fs.exists(root_yaml_path):
-        override = parse_simple_yaml(fs.read_text(root_yaml_path))
+        override = parse_simple_yaml(fs.read_text(root_yaml_path), root_yaml_path)
     merged = merge_kag_config(override)
     if kb_yaml_path and fs.exists(kb_yaml_path):
-        merged = deep_merge_dicts(merged, _of_the_kb(fs.read_text(kb_yaml_path)))
+        merged = deep_merge_dicts(merged, _of_the_kb(fs.read_text(kb_yaml_path), kb_yaml_path))
     return merged, validate_kag_config(merged)
 
 
@@ -45,7 +45,7 @@ def idle_settings(fs: WorkspaceFS, root_yaml_path: str, kb_yaml_path: str) -> di
     for path in dict.fromkeys((root_yaml_path, kb_yaml_path)):
         if not fs.exists(path):
             continue
-        override = parse_simple_yaml(fs.read_text(path))
+        override = parse_simple_yaml(fs.read_text(path), path)
         idle = settings_without_effect(override)
         if path != root_yaml_path:
             for section, names in (("answer", _NOT_FROM_A_KB), ("models", tuple(DEFAULT_KAG_CONFIG["models"])), ("context", tuple(DEFAULT_KAG_CONFIG["context"]))):
@@ -81,11 +81,11 @@ def explain_kag_config(
     _flatten_sources("", DEFAULT_KAG_CONFIG, "default", sources)
     override: dict[str, Any] = {}
     if fs.exists(root_yaml_path):
-        override = parse_simple_yaml(fs.read_text(root_yaml_path))
+        override = parse_simple_yaml(fs.read_text(root_yaml_path), root_yaml_path)
         _flatten_sources("", override, "project/kag.yaml", sources)
     merged = merge_kag_config(override)
     if kb_yaml_path and fs.exists(kb_yaml_path):
-        kb_override = _of_the_kb(fs.read_text(kb_yaml_path))
+        kb_override = _of_the_kb(fs.read_text(kb_yaml_path), kb_yaml_path)
         _flatten_sources("", kb_override, "kb/kag.yaml", sources)
         merged = deep_merge_dicts(merged, kb_override)
     env_map = env or {}
