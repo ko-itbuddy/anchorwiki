@@ -7,11 +7,12 @@ text of a ticket or a page can pass for one.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from typing import Any
 from urllib.parse import urlsplit
+
+from kagkit.domain.signs import is_ticket_key
 
 # The words of a kind of link for its two ends -> the relation. Any other pair keeps its own words.
 _RELATION = {
@@ -22,8 +23,7 @@ _RELATION = {
 }
 OWN_WORDS, PART, NAMES, LEADS = "links_to", "contains", "references", "navigates_to"
 TICKET, PAGE, SCREEN = "ticket", "page", "screen"
-_KEY = re.compile(r"[A-Z][A-Z0-9_]*-\d+")
-_VIEW = re.compile(r"[^\s/]+/[^\s/]+")
+
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ class UnitLink:
 def link_of(kind: Mapping[str, Any], outward: bool, other: str) -> UnitLink | None:
     """One entry of `issuelinks`: the kind of link, and whether the other ticket is its `outwardIssue`."""
     key = other.strip().upper()
-    if not _KEY.fullmatch(key):
+    if not is_ticket_key(key):
         return None
     words, back = (" ".join(str(kind.get(name) or "").split()) for name in ("outward", "inward"))
     if rel := _RELATION.get((words.lower(), back.lower())):
@@ -60,13 +60,13 @@ def link_of(kind: Mapping[str, Any], outward: bool, other: str) -> UnitLink | No
 def part_of(other: str, parent: bool) -> UnitLink | None:
     """The parent or a subtask: the parent contains."""
     key = other.strip().upper()
-    return UnitLink(PART, not parent, key) if _KEY.fullmatch(key) else None
+    return UnitLink(PART, not parent, key) if is_ticket_key(key) else None
 
 
 def ticket_at(key: str, url: str = "") -> UnitLink | None:
     """A ticket that a page names by a macro (without an address) or by its address."""
     key = key.strip().upper()
-    return UnitLink(OWN_WORDS, True, key, url=url) if _KEY.fullmatch(key) else None
+    return UnitLink(OWN_WORDS, True, key, url=url) if is_ticket_key(key) else None
 
 
 def page_at(number: str = "", *, title: str = "", space: str = "", url: str = "", parent: bool = False) -> UnitLink | None:
@@ -81,10 +81,15 @@ def screen_at(file: str, node: str, by: str = "") -> UnitLink | None:
     return link if _holds(link) else None
 
 
+def _is_view(text: str) -> bool:
+    file, _, node = text.partition("/")
+    return bool(file and node) and "/" not in node and not any(c.isspace() for c in text)
+
+
 def _holds(link: UnitLink) -> bool:
     if link.kind == PAGE:
         return link.other.isdecimal() or not link.other and bool(link.title)
-    return bool({TICKET: _KEY, SCREEN: _VIEW}[link.kind].fullmatch(link.other)) if link.kind in (TICKET, SCREEN) else False
+    return bool({TICKET: is_ticket_key, SCREEN: _is_view}[link.kind](link.other)) if link.kind in (TICKET, SCREEN) else False
 
 
 def host_of(url: str) -> str:

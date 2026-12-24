@@ -25,7 +25,6 @@ _PARAMETER = re.compile(r'<ac:parameter\b[^>]*ac:name="([^"]*)"[^>]*>(.*?)</ac:p
 _SHOWN_PARAMETERS = frozenset({"title", "key"})
 _IN_ATTRIBUTES = re.compile(r'(ri:content-title|ri:filename|datetime|ac:emoji-fallback|\bhref)="([^"]*)"')
 _ENTITY = re.compile(r"&(#\d+|#[xX][0-9A-Fa-f]+|\w+);")
-_SIGNS = re.compile(r"[\s\\]|~~")
 _ADF_TEXTS = ("text", "title", "url", "alt")
 
 Given = tuple[str, str, bool]  # the text, what kind of place it stood in, and whether the page hides it
@@ -48,7 +47,7 @@ class Comparison:
 
 def bare(text: str) -> str:
     """Without what only gives a text its form: spaces, escapes and the marks of struck text."""
-    return _SIGNS.sub("", text)
+    return "".join(text.replace("~~", "").replace("\\", "").split())
 
 
 def figma_texts(node: dict[str, Any], hidden: bool = False) -> Iterator[Given]:

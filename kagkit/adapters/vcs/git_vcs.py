@@ -18,6 +18,7 @@ from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
 from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.model import Source, SourceUnreachableError, unsafe_relpath
 from kagkit.domain.shell_words import quoted
+from kagkit.domain.signs import is_commit, is_hex
 from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
 
 
@@ -55,14 +56,20 @@ def _newest(lines: list[tuple[int, bool, str]]) -> SourceDate:
     _, starts_there, at = max(lines)
     return SourceDate(at, OR_EARLIER if starts_there else EXACT)
 
-_COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-# A branch, tag or remote branch as `git check-ref-format` allows it, and nothing else: no range,
-# no `@{...}`, no `:path`, no option.
-_REF = re.compile(r"(?!-)(?!.*(?:\.\.|@\{|//|/\.|\.lock(?:/|$)))[^\x00-\x20\x7f~^:?*\[\\]+(?<![./])")
+
+_NOT_IN_REF = frozenset("~^:?*[\\\x7f")
+
+
+def _is_ref(name: str) -> bool:
+    """A branch, tag or remote branch as `git check-ref-format` allows it, and nothing else: no range,
+    no `@{...}`, no `:path`, no option."""
+    return not (
+        not name or name.startswith("-") or name.endswith((".", "/")) or any(part in name for part in ("..", "@{", "//", "/."))
+        or any(c <= " " or c in _NOT_IN_REF for c in name) or any(part.endswith(".lock") for part in name.split("/")))
 
 
 def plain_ref(name: str) -> str:
-    if not _REF.fullmatch(name):
+    if not _is_ref(name):
         raise RuntimeError(f"{shown(name)!r} is not the name of a branch or a commit")
     return name
 
@@ -155,7 +162,7 @@ class GitVersionControl:
 
     def _at(self, src: Source, sha: str) -> str:
         """A recorded commit is an id (old rows may hold a short one), or the name the source is read at."""
-        if re.fullmatch(r"[0-9a-f]{7,64}", sha):
+        if is_hex(sha, 7, 64):
             return sha
         if sha in ("HEAD", src.main_branch):
             return self._branch(self._repo_and_prefix(src)[0], src, plain_ref(sha))
@@ -341,7 +348,7 @@ class GitVersionControl:
         """(whether the clone is shallow, the commit), from one start of git; ("", "") when the name says no commit."""
         cp = self._run(repo_root, ["rev-parse", "--is-shallow-repository", name])
         shallow, _, commit = cp.stdout.strip().partition("\n")
-        if cp.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+        if cp.returncode != 0 or not is_commit(commit):
             return "", ""
         # The rest of the command must read this commit, even if the branch moves meanwhile.
         for args, out in (["rev-parse", name], commit), (["rev-parse", f"{commit}^{{commit}}"], commit), (["rev-parse", "--is-shallow-repository"], shallow):
@@ -355,7 +362,7 @@ class GitVersionControl:
         except RuntimeError:
             return False
         ref = self._ref(repo_root, src, branch)
-        if (history := self._history(repo_root, src, ref)) is not None and _COMMIT.fullmatch(commit):
+        if (history := self._history(repo_root, src, ref)) is not None and is_commit(commit):
             return commit in history
         cp = self._run(repo_root, ["merge-base", "--is-ancestor", commit, ref])
         return cp.returncode == 0
@@ -390,7 +397,7 @@ class GitVersionControl:
         except RuntimeError:
             return None
         ref = self._ref(repo_root, src, branch)
-        history = self._history(repo_root, src, ref) if _COMMIT.fullmatch(commit) else None
+        history = self._history(repo_root, src, ref) if is_commit(commit) else None
         if history is not None and commit in history:
             return True
         complete = self._run(repo_root, ["rev-parse", "--is-shallow-repository"]).stdout.strip() == "false"
@@ -687,7 +694,7 @@ class GitVersionControl:
         and so is a name beyond ASCII, which git may read in another form."""
         prefix = self._repo_and_prefix(src)[1]
         for sha, paths in missing.items():
-            if len(paths) < 2 or not _COMMIT.fullmatch(sha):
+            if len(paths) < 2 or not is_commit(sha):
                 continue
             try:
                 listed = [e.partition(b"\t")[2] for e in self._listing(repo_root, sha, prefix).split(b"\0")]

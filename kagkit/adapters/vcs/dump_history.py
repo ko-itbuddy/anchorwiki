@@ -12,11 +12,11 @@ from kagkit.adapters.vcs.commit_date import from_printed
 from kagkit.adapters.vcs.git_env import stream_git
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.model import Source
+from kagkit.domain.signs import is_commit
 from kagkit.ports.record_history import DumpChange, DumpLine
 
 _NAME = re.compile(rb"(?:\+\+\+ b|--- a)/([^/]+)\.[a-z]+\s*")  # not in a folder below
 _ANCHOR_COMMIT = re.compile(rb'"commit":"[0-9a-f]*"')
-_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _MOVED_IDS = re.compile(rb'(?:.*/)?id-migration-[^/]*\.json"?')
 _DIFF = ["diff-tree", "--stdin", "--root", "-U0", "--relative", "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H", "--", "."]
 
@@ -102,7 +102,7 @@ class GitDumpHistory:
         commits = self._commits()
         moved = self._moving_ids(commits[-1][0]) if commits else set()
         last_use = {parent: commit for commit, _, parents in commits for parent in parents}
-        if not all(_ID.fullmatch(name) for commit, _, parents in commits for name in (commit, *parents)):
+        if not all(is_commit(name) for commit, _, parents in commits for name in (commit, *parents)):
             raise RuntimeError("git log named something that is no commit")
         with tempfile.TemporaryFile() as pairs:
             # Each commit with the parent to compare it with; git would show a merge against any of them.

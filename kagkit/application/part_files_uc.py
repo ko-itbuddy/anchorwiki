@@ -23,7 +23,7 @@ def _readings(fs: WorkspaceFS, kb_dir: str) -> dict[str, tuple[datetime, str]]:
     root = fs.join_path(kb_dir, *FOLDER)
     found = {}
     for path in fs.list_files(root) if fs.is_dir(root) else ():
-        for name in re.split(r"[\\/]", path[len(root):]):
+        for name in path[len(root):].replace("\\", "/").split("/"):
             if m := _NAME.fullmatch(name):
                 found[fs.join_path(root, name)] = (datetime.strptime(m[1], _WHEN).replace(tzinfo=timezone.utc), m[2])
                 break

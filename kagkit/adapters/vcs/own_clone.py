@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,6 +9,7 @@ from pathlib import Path
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.domain.log_commits import Commit
 from kagkit.domain.log_lessons import same_file
+from kagkit.domain.signs import is_hex
 
 _ALONE = {"GIT_NO_LAZY_FETCH": "1"}  # a partial clone would load what is missing by itself
 
@@ -44,7 +44,7 @@ def changed_since(folder: str, files: Sequence[str], day: str, commits: Sequence
     if listed is None or ask_clone(folder, "rev-parse", "--quiet", "HEAD^{commit}") is None:
         raise RuntimeError("git cannot read it")
     held = [name for name in listed.split("\0") if name]
-    start = next((c for c in reversed(commits) if re.fullmatch(r"[0-9a-f]{7,64}", c) and ask_clone(folder, "rev-parse", "--quiet", f"{c}^{{commit}}")), "")
+    start = next((c for c in reversed(commits) if is_hex(c, 7, 64) and ask_clone(folder, "rev-parse", "--quiet", f"{c}^{{commit}}")), "")
     changed, gone = [], []
     for file in files:
         paths = [name for name in held if same_file(name, file)]

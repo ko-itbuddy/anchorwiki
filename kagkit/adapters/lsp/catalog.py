@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.on_path import on_path
+from kagkit.domain.signs import is_hex
 from kagkit.ports.lsp import ServerFailed
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -75,7 +76,7 @@ def load_catalog(path: Path = CATALOG) -> dict[str, Pinned]:
         server = Pinned(name=name, **lists)
         if not _NAME.fullmatch(name) or server.kind not in _KINDS:
             raise ValueError(f"{path.name}: bad name or kind of {name}")
-        if not re.fullmatch(r"[0-9a-f]{64}", server.sha256) or not re.fullmatch(r"[\w.-]+", server.version):
+        if not is_hex(server.sha256, 64) or not re.fullmatch(r"[\w.-]+", server.version):
             raise ValueError(f"{path.name}: {name} needs a sha256 and an exact version")
         if not server.source.startswith("https://"):
             raise ValueError(f"{path.name}: {name} needs an https source")

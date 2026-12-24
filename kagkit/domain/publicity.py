@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.domain.git_address import is_scheme, on_a_drive, parts_of
 from kagkit.domain.peers import PUBLIC as DECLARED
 from kagkit.domain.peers import identity_of
 
@@ -15,12 +15,6 @@ PUBLIC, NOT_PUBLIC, UNKNOWN = "public", "not public", "unknown"
 # The owner's choice: when nobody can tell whether the repository is public, or what is pushed, the push stops until a person has answered.
 UNKNOWN_STOPS = True
 
-_HOST = r"(\[[0-9A-Fa-f:.]+\]|[^/:@?#\s\\\[\]]+)"
-# Everything up to the last `@` before the path is a login, also when a password holds an `@`.
-_URL = re.compile(rf"(https?|ssh|git|git\+ssh|ssh\+git)://(?:[^/]*@)?{_HOST}(?::(\d+))?(/[^?#]*)?", re.IGNORECASE | re.DOTALL)
-_SCP = re.compile(rf"(?:[^/:]*@)?{_HOST}:(.+)", re.DOTALL)
-_HELPER = re.compile(r"[A-Za-z0-9+.-]+::")
-_START = re.compile(r"[A-Za-z0-9+.-]+:(?://|:)")
 _GIT_ANSWER = "application/x-git-upload-pack-advertisement"
 
 
@@ -35,24 +29,24 @@ class Address:
 
 def address_of(pushed_to: str, windows: bool = False) -> Address | None:
     """None = a folder on this computer. Git's own rules tell a folder from a server."""
-    if _HELPER.match(pushed_to):
+    helper, double, _ = pushed_to.partition("::")
+    if double and is_scheme(helper):
         return Address(_without_login(pushed_to))  # another program brings it somewhere
     if "://" in pushed_to:
         if pushed_to.lower().startswith("file://"):
             return None
-        if not (found := _URL.fullmatch(pushed_to)):
+        if not (found := parts_of(pushed_to)):
             return Address(_without_login(pushed_to))
-        scheme, host, port, path = found.groups()
-        web = scheme.lower().startswith("http")
-        return _web(scheme.lower() if web else "https", host + (f":{port}" if port and web else ""), path or "", not web)
-    if windows and re.match(r"[A-Za-z]:[\\/]", pushed_to):
+        web = found.scheme.startswith("http")
+        return _web(found.scheme if web else "https", found.host + (f":{found.port}" if found.port and web else ""), found.path, not web)
+    if windows and on_a_drive(pushed_to):
         return None
     before, colon, _ = pushed_to.partition(":")
     if not colon or "/" in before or (windows and "\\" in before):
         return None
-    if not (found := _SCP.fullmatch(pushed_to)):
+    if not (found := parts_of(pushed_to)):
         return Address(_without_login(pushed_to))
-    return _web("https", found[1], "/" + found[2].lstrip("/"), True)
+    return _web("https", found.host, "/" + found.path.lstrip("/"), True)
 
 
 def _web(scheme: str, host: str, path: str, guessed: bool) -> Address:
@@ -62,8 +56,10 @@ def _web(scheme: str, host: str, path: str, guessed: bool) -> Address:
 
 def _without_login(text: str) -> str:
     """For an address that cannot be read: a login can only stand before an `@`."""
-    start = found[0] if (found := _START.match(text)) else ""
-    return _printable(start + re.split(r"[?#]", text[len(start):].rsplit("@", 1)[-1])[0])
+    scheme, _, rest = text.partition(":")
+    behind = next((sign for sign in ("//", ":") if is_scheme(scheme) and rest.startswith(sign)), "")
+    start = f"{scheme}:{behind}" if behind else ""
+    return _printable(start + text[len(start):].rpartition("@")[2].partition("?")[0].partition("#")[0])
 
 
 def _printable(text: str) -> str:

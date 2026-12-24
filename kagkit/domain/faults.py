@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -85,5 +84,5 @@ def of_sqlite(name: str, said: str, table: str, row: Mapping[str, Any], values: 
     if name == "SQLITE_CONSTRAINT_UNIQUE":
         return say("same_name", table, row)
     if name == "SQLITE_CONSTRAINT_NOTNULL":
-        return say("missing", table, row, column=re.sub(r"^\w+\.", "", about))
+        return say("missing", table, row, column=about.partition(".")[2] or about)
     return say("wrong_kind", table, row, said=said)

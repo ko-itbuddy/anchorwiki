@@ -869,6 +869,7 @@ class TestValues(Case):
                     self.assertFalse([a.name for a in node.names if a.name in ("subprocess", "os") and a.asname], where)
         self.assertEqual(sorted(p for p in named if p != "kagkit/adapters/vcs/git_env.py"), [
             "kagkit/adapters/vcs/git_vcs.py",  # the name of the adapter
+            "kagkit/domain/git_address.py",  # an address that begins with `git://`
             "kagkit/domain/log_lines.py",  # who wrote a line: `by: git`
             "kagkit/domain/personal_data.py",  # the user name in `git@host`, which is no person
             *["scripts/install.py"] * 3,  # whether it is installed

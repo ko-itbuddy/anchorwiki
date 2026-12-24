@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -142,7 +141,8 @@ def _piece(
         now = adapter.read(src, loc, bare) or None
     except (OSError, RuntimeError, KeyError, ValueError):
         now = None
-    place = f"{src.name}:" + re.sub(r"@[\w.:-]+$", "", adapter.format(loc, bare))
+    shown, _, version = adapter.format(loc, bare).rpartition("@")
+    place = f"{src.name}:" + (shown if version and all(c.isalnum() or c in "_.:-" for c in version) and shown else adapter.format(loc, bare))
     cite, replaces = ("", False) if now is None else _citable(fs, rows, pack, adapters, ev, found.adapter_name, kb_dir)
     return Piece(
         int(ev["seq"]), src.name, str(ev["kind"]), place, then, day, now,

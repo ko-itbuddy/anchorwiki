@@ -40,7 +40,7 @@ The [README]({url}/blob/v{version}/docs/i18n/README.en.md) says how to install. 
 
 
 def release_notes(changelog: str, version: str, commit: str) -> str:
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+    if not (len(commit) == 40 and set(commit) <= set("0123456789abcdef")):
         raise ValueError(f"{commit!r} is not the full id of a commit; `git rev-parse HEAD` prints it")
     found = re.search(rf"^## {re.escape(version)}[ \t]*\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
     if not found or not found.group(1).strip():

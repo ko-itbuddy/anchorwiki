@@ -3,7 +3,6 @@ through a keyword, its words and the name; no link is made from a name."""
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -37,7 +36,7 @@ def plain(word: str) -> str:
 
 def spoken(text: str) -> str:
     """`refundPayments` and `REFUND_PAYMENT` as `refund payment`; Korean stays as it is."""
-    return " ".join(" ".join(map(plain, split_identifier(t))) if t.isascii() else t for t in re.split(r"\s+", text) if t)
+    return " ".join(" ".join(map(plain, split_identifier(t))) if t.isascii() else t for t in text.split())
 
 
 class Names:

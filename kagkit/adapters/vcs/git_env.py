@@ -31,7 +31,9 @@ from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
 from kagkit.adapters.vcs.server_turns import ask_server
 from kagkit.adapters.vcs.trust import Question, add_to_own, how_to_trust, is_trusted, settings_dir, shown, spelled
+from kagkit.domain.git_address import on_a_drive
 from kagkit.domain.model import UntrustedRepositoryError
+from kagkit.domain.signs import is_number
 from kagkit.domain.steps import in_step, step
 
 _REDIRECT_VARS = (
@@ -102,7 +104,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "worktree add": ((), frozenset({"--quiet", "--detach"})),
     "worktree remove": ((), frozenset({"--force"})),
 }
-_LINES = re.compile(r"-L[0-9]+,[0-9]+")  # the only option with a value of its own, and only for `blame`
+
 _ASKS_ALONE = {("rev-parse", "--show-toplevel"), ("rev-parse", "--git-common-dir"), ("rev-parse", "--is-shallow-repository")}
 
 _NAME = r"(?!-)[^\0-\x20\x7f~^:?*\[\\]+"  # of a remote or a branch, in any script: never an option
@@ -198,10 +200,23 @@ def _pattern_harmless() -> tuple:
     )
 
 
-_PROTOCOL_KEY = re.compile(r"protocol\..*", re.IGNORECASE | re.DOTALL)
 _REMOTE_KEY = re.compile(rf"remote\.({_NAME})\.(url|promisor)", re.IGNORECASE)
-_PULLED_FROM = re.compile(r"branch\..+\.remote", re.IGNORECASE | re.DOTALL)
-_LOCAL_ADDRESS = re.compile(r"file://.*|[A-Za-z]:[\\/].*|\.{0,2}[\\/].*|(?!-)[^:]+", re.IGNORECASE | re.DOTALL)
+
+
+def _is_range(option: str) -> bool:
+    """`-L3,7`: the only option with a value of its own, and only for `blame`."""
+    first, comma, last = option.removeprefix("-L").partition(",")
+    return option.startswith("-L") and bool(comma) and is_number(first) and is_number(last)
+
+
+def _names_where_it_pulls(key: str) -> bool:
+    small = key.lower()
+    return small.startswith("branch.") and small.endswith(".remote") and len(small) > len("branch..remote")
+
+
+def _is_folder(address: str) -> bool:
+    return (address.lower().startswith(("file://", "/", "\\", "./", ".\\", "../", "..\\")) or on_a_drive(address)
+            or bool(address) and ":" not in address and not address.startswith("-"))
 
 
 @dataclass(frozen=True)
@@ -251,7 +266,7 @@ def _checked(args: list[str]) -> list[str]:
         raise ValueError(f"git {name}: a value holds a zero byte")
     cut = rest.index("--") if "--" in rest else len(rest)
     options = 0
-    while options < cut and (rest[options] in known or name == "blame" and _LINES.fullmatch(rest[options])):
+    while options < cut and (rest[options] in known or name == "blame" and _is_range(rest[options])):
         options += 1
     values, paths = rest[options:cut], rest[cut:]
     if any(value.startswith("-") for value in values):
@@ -418,7 +433,7 @@ def _look(cwd: Path, where: subprocess.CompletedProcess[str], lines: list[str]) 
             continue
         elif not any(k.fullmatch(key) and v.fullmatch(value) for k, v in _pattern_harmless()):
             odd[_as_fact(key, value)] = (key, value)
-            if (m := _REMOTE_KEY.fullmatch(key)) and m.group(2).lower() == "url" and _LOCAL_ADDRESS.fullmatch(value):
+            if (m := _REMOTE_KEY.fullmatch(key)) and m.group(2).lower() == "url" and _is_folder(value):
                 local.add(key)
     places = list(dict.fromkeys(_odd_places(top, git_dir, common)))
     facts = (*odd, *places)
@@ -440,11 +455,11 @@ def _look(cwd: Path, where: subprocess.CompletedProcess[str], lines: list[str]) 
         folder,
         frozenset(
             [value for m, value in found if m.group(2).lower() == "url"]
-            + [value for key, value in own if _PULLED_FROM.fullmatch(key) and is_address(value)]
+            + [value for key, value in own if _names_where_it_pulls(key) and is_address(value)]
         ),
         trusted,
         lazy=any(m.group(2).lower() == "promisor" for m, _ in found),
-        own_protocols=any(_PROTOCOL_KEY.fullmatch(key) for _, _, key, _ in entries),
+        own_protocols=any(key.lower().startswith("protocol.") for _, _, key, _ in entries),
         top=Path(lines[0]),
         common=common,
         settings={key: value for _, _, key, value in entries},

@@ -22,7 +22,6 @@ from kagkit.domain.chunking import (
     stable_chunk_id,
     chunk_web_sections,
     says_something,
-    glob_matches,
 )
 from kagkit.domain.documents import DOCUMENT, FILE_HASH
 from kagkit.domain.model import Rows, Anchor, Locator, canonical_json
@@ -34,6 +33,7 @@ from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, in_the_cloud, is_lfs_pointer
 from kagkit.domain.pack_schema import ChunkerRule, Pack
+from kagkit.domain.path_pattern import path_matches
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 
@@ -309,7 +309,7 @@ def chunk_rows(
         for folder in vcs.closed_folders(src) if hasattr(vcs, "closed_folders") else ():
             unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
         def rule_for(rel: str, rules: list[ChunkerRule] = rules) -> ChunkerRule | None:
-            return next((r for r in rules if any(glob_matches(rel, g) for g in r.globs)), None)
+            return next((r for r in rules if any(path_matches(rel, g) for g in r.globs)), None)
 
         chunked = [(rel, rule) for rel in rel_files if (rule := rule_for(rel))]
         not_here = {real: IN_THE_CLOUD for rel in rel_files if (real := in_the_cloud(rel)) and real not in rel_files and rule_for(real)}

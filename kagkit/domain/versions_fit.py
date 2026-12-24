@@ -5,16 +5,15 @@ Only the judgment is here. Reading files and starting the guard belong to `scrip
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
 from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS
+from kagkit.domain.signs import is_number
 
 FITS, NOTE, WRONG = "ok", "note", "wrong"
 _STEP = {"sqldump": "--ids --apply", "sqldump-2": "--format", "sqldump-3": "--format"}  # the way out of an older form
-_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(\.dev\d+)?")
 
 
 @dataclass(frozen=True)
@@ -32,8 +31,11 @@ class Finding:
 
 def order(version: str) -> tuple[int, int, int, int] | None:
     """Sorts versions; a `.dev` comes before its release. None for what is no version of ours."""
-    found = _VERSION.fullmatch(version)
-    return (int(found[1]), int(found[2]), int(found[3]), 0 if found[4] else 1) if found else None
+    release, dev, count = version.partition(".dev")
+    parts = release.split(".")
+    if len(parts) != 3 or not all(map(is_number, parts)) or dev and not is_number(count):
+        return None
+    return int(parts[0]), int(parts[1]), int(parts[2]), 0 if dev else 1
 
 
 def is_older(one: str, other: str) -> bool:

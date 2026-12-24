@@ -201,7 +201,8 @@ def extract_sources(
                 act = str(lchunks[0].locator["act"])
                 eff = str(lchunks[0].locator.get("effective_from", ""))
                 ver = str(lchunks[0].locator.get("version", "v1"))
-                slug = re.sub(r"[^a-zA-Z0-9가-힣_]+", "_", rel.rsplit(".", 1)[0]).strip("_")
+                kept = (c if c == "_" or c.isascii() and c.isalnum() or "가" <= c <= "힣" else " " for c in rel.rsplit(".", 1)[0])
+                slug = "_".join("".join(kept).split()).strip("_")
                 reg_id = f"reg.{slug}"
                 law_reg_by_act[act] = reg_id
                 first_loc = Locator(kind="law", data=dict(lchunks[0].locator))

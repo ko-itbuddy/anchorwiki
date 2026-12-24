@@ -8,7 +8,6 @@ places of the wide search (`wide_uc`) stand in the same list; that search has an
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -22,6 +21,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.passages import document_of, one_for_each_heading, place_of
 from kagkit.domain.peer_items import BOOKKEEPING
 from kagkit.domain.redaction import mask_tree, mask_values
+from kagkit.domain.signs import without_line
 from kagkit.domain.themes import Place, file_of
 from kagkit.domain.told import in_text
 from kagkit.ports.protocols import KnowledgeStore
@@ -146,7 +146,7 @@ def quick_text(store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | Non
         evidence = store.evidence(f"node:{node_id}")
         at = _place_of(evidence) or (wide.at.get(node_id, "") if wide else "")
         cited.update((e["source"], e["locator_json"]) for e in evidence)
-        documents.add(re.sub(r":\d+$", "", mask_tree(at)))
+        documents.add(without_line(mask_tree(at)))
         return f"[{rows[node_id]['confidence']}]{old} {in_text(mask_tree(node_id))}" + (f" ({in_text(mask_tree(at))})" if at else "")
 
     lines = ["[words] added by the word tables of this wiki: " + in_text(mask_values(", ".join(quick.added))) if quick.added

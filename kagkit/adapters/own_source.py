@@ -18,9 +18,9 @@ from kagkit.adapters.vcs.git_env import is_address, run_git
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import may_read
 from kagkit.domain.model import Rows, SourceUnreachableError
+from kagkit.domain.signs import is_hex
 from kagkit.domain.telling import PLACES, addresses_as_written
 
-_IS_COMMIT = re.compile(r"[0-9a-f]{7,40}")
 _FILES = ("path", "file", "doc_id")
 _Cited = tuple[str, str, str]  # source, file, commit
 
@@ -88,7 +88,7 @@ class OwnSource:
     def has(self, text: str) -> bool:
         """`text` is a file, a commit, an address, a name or the id of a node, as the other KB writes it."""
         folders = self._folders.values()
-        if _IS_COMMIT.fullmatch(text):
+        if is_hex(text, 7, 40):
             return any(_git_says(folder, ["cat-file", "-e", text]) is not None for folder in folders)
         if "\0" not in text and len(text) < 1000 and any(is_inside(f, f / text) and isfile(f / text) for f in folders):
             return True
@@ -143,7 +143,7 @@ class OwnSource:
                         texts.append((folder / file).read_text(encoding="utf-8", errors="replace"))
                 except OSError:
                     pass
-                if _IS_COMMIT.fullmatch(commit):
+                if is_hex(commit, 7, 40):
                     texts.append(_git_says(folder, ["cat-file", "blob", f"{commit}:./{file}"]) or "")
             self._files[cited] = tuple(_even(f"{source} {file} {text}") for text in texts if text)
         return self._files[cited]

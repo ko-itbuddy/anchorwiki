@@ -19,13 +19,12 @@ from xml.sax.saxutils import quoteattr
 _STUBS = Path(__file__).resolve().parent / "stubs"
 STUB_DIR = "anchorwiki-stubs"
 _PACKAGE = re.compile(r"^\s*package\s+([\w.]+)\s*;", re.MULTILINE)
-_CONFIG = re.compile(r"(^|/)(tsconfig|jsconfig)\.json$")
 _NAMED_IMPORT = re.compile(r"import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['\"]([^'\".][^'\"]*)['\"]")
 _JSON_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*+(?:(?://[^\n]*+|(?>/\*.*?\*/))\s*+)*+[}\]])', re.DOTALL)
 
 
 def is_ts_config(name: str) -> bool:
-    return bool(_CONFIG.search(name))
+    return posixpath.basename(name) in ("tsconfig.json", "jsconfig.json")
 
 
 def read_jsonc(text: str) -> Any:
@@ -102,9 +101,10 @@ class Workspace:
             for listed, module in _NAMED_IMPORT.findall(text):
                 found = {part.split(" as ")[0].strip().removeprefix("type ") for part in listed.split(",")}
                 names.setdefault(module, set()).update(n for n in found if n.isidentifier())
+        declared = set("".join(c if c.isalnum() or c == "_" else " " for c in core).split())
         core += "".join(
             f"export declare class {n} {{}}\n" for n in sorted(names.pop("@angular/core", ()))
-            if not re.search(rf"\b{n}\b", core))
+            if n not in declared)
         folders = {part for name in self.files for part in name.split("/")[:-1]}
         aliases = [alias.rstrip("*") for name in self.files if is_ts_config(name)
                    for alias in _compiler_options(self.files, name).get("paths", {})]
@@ -113,7 +113,7 @@ class Workspace:
             if module.split("/")[0] in folders or any(module.startswith(a) for a in aliases):
                 continue
             classes = "".join(f"  export class {n} {{}}\n" for n in sorted(names[module]))
-            label = re.sub(r"\W", "-", module)
+            label = "".join(c if c.isalnum() or c == "_" else "-" for c in module)
             self._write(f"{STUB_DIR}/{label}.d.ts", f"declare module '{module}' {{\n{classes}}}\n")
         self._write(f"{package}/package.json", json.dumps(
             {"name": "@angular/core", "version": "22.3.4", "types": "index.d.ts"}))
@@ -210,7 +210,7 @@ class Workspace:
             text = self.files.get(name)
             if text is None:
                 text = (self.root / name).read_text(encoding="utf-8")
-            self._lines[name] = re.split(r"\r\n|\r|\n", text)
+            self._lines[name] = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         lines = self._lines[name]
         return lines[row] if row < len(lines) else ""
 

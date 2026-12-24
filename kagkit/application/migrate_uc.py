@@ -11,7 +11,6 @@ from typing import Any
 
 from kagkit.application.locking import locks_dumps
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.chunking import glob_matches
 from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain import former_names
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, canonical_json, row_pk_tuple
@@ -19,6 +18,7 @@ from kagkit.domain.node_id import evidence_by_key, held_rows, in_file, new_id, o
 from kagkit.domain.old_refs import id_mapping, left_copies, translate
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.pack_steps import add_seed_words, number_gaps, numbered, unknown_step
+from kagkit.domain.path_pattern import path_matches
 from kagkit.domain.qualified_name import last
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import LIVE, take_out
@@ -279,7 +279,7 @@ def new_table(fs: WorkspaceFS, kb_dir: str, fingerprint: str) -> tuple[str, list
     The names follow the content of the dumps, so they tell no order. A run on the same dumps as an
     earlier one takes the place of its table, unless other ids moved after that.
     """
-    found = {re.split(r"[\\/]", path)[-1]: fs.read_json(path) for path in fs.list_files(kb_dir, "id-migration-*.json")}
+    found = {path.replace("\\", "/").rpartition("/")[2]: fs.read_json(path) for path in fs.list_files(kb_dir, "id-migration-*.json")}
     followed = {name for table in found.values() for name in table.get("after", ())}
     name, number = f"id-migration-{fingerprint}.json", 1
     while name in followed:
@@ -364,7 +364,7 @@ class _SourceHistory:
 
     def _by_rules(self, path: str) -> bool:
         """Does `extract.py` make the ids of this file? Otherwise only the map does."""
-        return path.endswith(".py") or any(r.kind == "symbol" and glob_matches(path, g) for r in self.rules for g in r.globs)
+        return path.endswith(".py") or any(r.kind == "symbol" and path_matches(path, g) for r in self.rules for g in r.globs)
 
     def _drawn(self, src: Source, commit: str, path: str, node_type: str, name: str) -> list[SymbolFact]:
         """The definitions of `name` the map would draw from this file."""
@@ -411,7 +411,7 @@ class _SourceHistory:
         return any(
             match.group(1) == name
             for rule in self.rules
-            if rule.kind == "symbol" and rule.node_type == node_type and any(glob_matches(path, g) for g in rule.globs)
+            if rule.kind == "symbol" and rule.node_type == node_type and any(path_matches(path, g) for g in rule.globs)
             for match in re.finditer(rule.pattern, text, re.MULTILINE)
         )
 
@@ -427,7 +427,7 @@ class _SourceHistory:
         ending = recorded.rsplit("/", 1)[-1].rpartition(".")[2]
 
         def possible(path: str) -> bool:
-            if any(glob_matches(path, g) for g in globs):
+            if any(path_matches(path, g) for g in globs):
                 return True
             drawn = self.definitions is not None and self.definitions.reads(path)
             return by_hand and (drawn or path.endswith(f".{ending}"))

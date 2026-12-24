@@ -23,6 +23,7 @@ from kagkit.adapters.vcs.git_vcs import plain_ref
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.model import SourceUnreachableError, UntrustedRepositoryError
+from kagkit.domain.signs import is_commit
 
 _TIMEOUT_SECONDS = 120
 # Lines of .lfsconfig that name no address: which files to load, and how many at once.
@@ -224,9 +225,14 @@ class GitWorktreeSnapshotter:
         if cp.returncode != 0:
             self._unreachable[repo] = cp.stderr.strip() or f"git ls-remote exit {cp.returncode}"
             return self._unreachable[repo]
-        if match := re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", cp.stdout, re.MULTILINE):
-            self._default_branches[repo] = match.group(1)
-        for sha, name in re.findall(r"^([0-9a-f]{40,64})\t(\S+)$", cp.stdout, re.MULTILINE):
+        told = [line.split("\t") for line in cp.stdout.split("\n")]
+        named = [(first, rest[0]) for first, *rest in told if len(rest) == 1]
+        for first, name in named:
+            if name == "HEAD" and first.startswith("ref: refs/heads/"):
+                self._default_branches[repo] = first.removeprefix("ref: refs/heads/")
+        for sha, name in named:
+            if not is_commit(sha):
+                continue
             if name == "HEAD" and repo in self._default_branches:
                 self._tips[(repo, self._default_branches[repo])] = sha
             elif name.startswith("refs/heads/"):
@@ -298,7 +304,7 @@ class GitWorktreeSnapshotter:
         """`gh pr checkout` gives a branch the address of a fork, and no remote branch to compare with."""
         listed = self._git(repo, "ls-remote", address, merge)
         there = [sha for sha, _, ref in (line.partition("\t") for line in listed.stdout.splitlines()) if ref == merge]
-        if listed.returncode != 0 or len(there) != 1 or not re.fullmatch(r"[0-9a-f]{40,64}", there[0]):
+        if listed.returncode != 0 or len(there) != 1 or not is_commit(there[0]):
             return unchecked
         if self._git(repo, "merge-base", "--is-ancestor", there[0], "HEAD").returncode == 0:
             return None

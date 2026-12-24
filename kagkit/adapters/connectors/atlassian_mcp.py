@@ -17,6 +17,7 @@ from typing import Any
 from kagkit import __version__
 from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused
 from kagkit.adapters.connectors.atlassian_sign_in import _OPENER, TOKEN_WAY, Places
+from kagkit.domain.signs import is_date
 
 # Reads of one ticket, page or space. They cost nothing; search and the tools that Atlassian calls Enriched cost Rovo credits:
 # https://support.atlassian.com/rovo/docs/rovo-usage-limits/
@@ -71,7 +72,7 @@ class AtlassianMcp:
             return
         about = {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "AnchorWiki", "version": __version__}}
         agreed = str(self._request("initialize", about).get("protocolVersion") or "")
-        if not re.fullmatch(r"\d{4}-\d\d-\d\d", agreed):
+        if not is_date(agreed):
             raise ServiceRefused(0, "the server speaks another protocol")
         self._protocol = agreed
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
