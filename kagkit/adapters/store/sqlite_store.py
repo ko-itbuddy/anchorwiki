@@ -42,10 +42,9 @@ from kagkit.domain.names import keys_of_row
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.passages import document_of
 from kagkit.domain.record_date import RowTimes
-from kagkit.domain.row_hash import node_verdicts, parse_row_key, row_key_for_row
-from kagkit.domain.row_time import TIMED_TABLES
+from kagkit.domain.row_hash import node_verdicts, parse_row_key
 from kagkit.domain.row_uids import key_of
-from kagkit.domain.stored_tables import NAMED, REFERENCES, numbers_for
+from kagkit.domain.stored_tables import REFERENCES, numbers_by_name, numbers_for
 from kagkit.domain.validator import generate_sqlite_ddl, faults_without_sqlite, validate_attrs
 
 
@@ -243,14 +242,10 @@ class SqliteStore:
 
     @staticmethod
     def _insert_rows(conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> list[Refused]:
-        """`numbers`: kind of row -> its name -> its number, filled here table by table; a table comes after those it refers to."""
+        """`numbers`: kind of row -> its name -> its number, of all rows that go in."""
         cols, _ = TABLE_SPECS[table]
         refers = REFERENCES.get(table, {})
         own = [uids[key_of(table, row)] for row in rows]
-        if table in NAMED:
-            numbers.setdefault(table, {}).update((row[NAMED[table]], uid) for row, uid in zip(rows, own))
-        if table in TIMED_TABLES:
-            numbers.setdefault("item", {}).update((row_key_for_row(table, row), uid) for row, uid in zip(rows, own))
 
         def held(row: dict[str, Any], col: str) -> Any:
             if col not in refers or row[col] is None:
@@ -369,15 +364,15 @@ class SqliteStore:
             if found := faults_without_sqlite(rows):
                 raise faults.RowsRefused(found)
             conn.execute("PRAGMA defer_foreign_keys = ON")  # holds for the open transaction: a row may stand before the one it refers to
-            numbers: dict[str, dict[Any, int]] = {}
             every = numbers_for(rows, uids or {})
+            numbers = numbers_by_name(rows, every)
             refused = [x for table in TABLE_ORDER for x in self._insert_rows(conn, table, rows.table(table), numbers, every)]
             if found := self._faults(conn, rows, pack, refused, every):
                 raise faults.RowsRefused(found)
             if dates is not None:
                 conn.executemany("INSERT INTO row_time (uid, created_at, updated_at, elsewhere) VALUES (?, ?, ?, ?)", (
                     (uid, created, updated, int(elsewhere)) for key, (created, updated, elsewhere) in dates.rows.items()
-                    if (uid := numbers.get("item", {}).get(key)) is not None))
+                    if (uid := numbers["item"].get(key)) is not None))
                 conn.execute("INSERT INTO build_info (key, value) VALUES ('times_since', ?)", (json.dumps(dates.since),))
 
             # Derived tables

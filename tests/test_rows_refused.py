@@ -15,7 +15,10 @@ import tests  # noqa: E402,F401
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.domain.faults import SHOWN, RowsRefused  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.model import REVIEWABLE_TABLES, Rows  # noqa: E402
+from kagkit.domain.record_date import RowTimes  # noqa: E402
+from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -91,6 +94,21 @@ class RowsRefusedTest(unittest.TestCase):
     def test_good_rows_go_in(self) -> None:
         self.assertEqual(validate_rows(rows_with("node"), PACK), [])
         self.store.rebuild(rows_with("node"), PACK, "x")
+
+    def test_every_kind_of_row_takes_what_hangs_on_it(self) -> None:
+        """Evidence, reviews and times; a search word and a concept link hang on their concept."""
+        rows = rows_with("node")
+        rows.set_table("concept_rel", [{"src": "a spare one", "rel": "isA", "dst": "order", "evidence": "", "confidence": "heuristic"}])
+        kinds = sorted(REVIEWABLE_TABLES)
+        keys = [row_key_for_row(table, rows.table(table)[0]) for table in kinds]
+        for name in ("evidence", "review"):
+            rows.set_table(name, [dict(GOOD[name][0], row_key=key) for key in keys])
+        timed = {row_key_for_row(table, row): ["2026-02-03T04:05:06+00:00", None, False] for table in TIMED_TABLES for row in rows.table(table)}
+        self.store.rebuild(rows, PACK, "x", dates=RowTimes("2026-01-01", timed))
+        back = self.store.load_all()
+        for name in ("evidence", "review"):
+            self.assertEqual(sorted(r["row_key"] for r in back.table(name)), sorted(keys), name)
+        self.assertEqual(self.store.row_times(timed).rows, timed)
 
     def test_every_rule_is_told_in_one_sentence(self) -> None:
         for table, change, sentence in PROBES:

@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from kagkit.domain import tsid
 from kagkit.domain.model import TABLE_ORDER, Rows
+from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.row_time import TIMED_TABLES
 from kagkit.domain.row_uids import Key, Uids, first_key, key_of
 
 # Column that names another row -> (what it names, how the column with its number is called).
@@ -221,4 +226,20 @@ def numbers_for(rows: Rows, uids: Uids) -> dict[Key, int]:
                     turn += 1
                 taken.add(uid)
             found[key] = uid
+    return found
+
+
+def numbers_by_name(rows: Rows, numbers: Mapping[Key, int]) -> dict[str, dict[Any, int]]:
+    """Kind of row -> the name it is referred to by -> its number. Of all rows at once: evidence stands before the rows that
+    it supports, so no table may be filled with what only the tables before it have told."""
+    found: dict[str, dict[Any, int]] = {kind: {} for kind in (*NAMED, "item")}
+    for table in TABLE_ORDER:
+        if table not in NAMED and table not in TIMED_TABLES:
+            continue
+        for row in rows.table(table):
+            uid = numbers[key_of(table, row)]
+            if table in NAMED:
+                found[table][row[NAMED[table]]] = uid
+            if table in TIMED_TABLES:
+                found["item"][row_key_for_row(table, row)] = uid
     return found
