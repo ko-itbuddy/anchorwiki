@@ -284,7 +284,7 @@ class InGit(Wiki):
         self.commit()
         ended, out, err = run_script(update.main, "--no-map", "--kb", self.kb)
         self.assertEqual(ended, 4, out + err)
-        self.assertRegex(out, r"its folder is gone, and nothing was changed(.|\n)*add_source\.py docs \S*manual --kind doc")
+        self.assertRegex(out, r'its folder is gone, and nothing was changed(.|\n)*add_source\.py docs "?\S*manual"? --kind doc')
         self.assertEqual(self.documents(), before)
 
     def test_a_folder_that_cannot_be_read_deletes_nothing(self) -> None:
