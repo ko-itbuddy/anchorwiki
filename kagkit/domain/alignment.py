@@ -277,7 +277,7 @@ def names_in(question: str) -> list[str]:
     when they are missing, and naming them stood above 145 of 204 questions that were answered.
     """
     words = _TOKEN_RE.findall(question)
-    korean, found = 2 * sum(bool(_HANGUL_RE.search(w)) for w in words) >= len(words), {}
+    korean, found = 2 * sum(bool(_HANGUL_RE.search(w)) for w in words) >= len(words), dict[str, None]()
     for m in _TOKEN_RE.finditer(question):
         raw = m.group()
         noun = _AT.fullmatch(raw)
@@ -471,13 +471,13 @@ def expand(question: str, rows: Rows, term_rules: TermRules | None = None) -> Ex
     phrases: dict[str, set[str]] = defaultdict(set)
     words_of: dict[str, set[str]] = defaultdict(set)
     own_words: dict[bool, dict[str, set[str]]] = {True: defaultdict(set), False: defaultdict(set)}  # reviewed?
-    for concept in rows.table("concept"):
-        if concept["key"].startswith(OWN_WORDS) or concept["key"] == NOTHING:
+    for row in rows.table("concept"):
+        if row["key"].startswith(OWN_WORDS) or row["key"] == NOTHING:
             continue  # the words of a single row are looked for in a pass of their own
-        for phrase in (str(concept["phrase"]), str(concept["key"]).replace("_", " ")):
+        for phrase in (str(row["phrase"]), str(row["key"]).replace("_", " ")):
             if phrase.strip():
-                phrases[phrase.lower().strip()].add(concept["key"])
-                words_of[concept["key"]].add(phrase.lower().strip())
+                phrases[phrase.lower().strip()].add(row["key"])
+                words_of[row["key"]].add(phrase.lower().strip())
     for term in rows.table("term"):
         if term["concept"] == NOTHING:
             continue

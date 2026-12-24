@@ -20,5 +20,21 @@ map = [
 # Parser of scripts/ddl.py, pinned the same way.
 ddl = ["sqlglot==30.41.0"]
 
+# Only for those who change the program: `uv run --group dev ...`; tests/verify.py and CI ask for it.
+[dependency-groups]
+dev = ["mypy==2.5.0"]
+
+# The counts of tests/mypy_errors.json hold for one platform, so it is named: every system counts the same.
+[tool.mypy]
+python_version = "3.11"
+platform = "linux"
+files = ["kagkit", "scripts"]
+
+# Packages that ship no types, named one by one.
+[[tool.mypy.overrides]]
+module = ["yaml"]
+ignore_missing_imports = true
+
 [tool.uv]
 package = false
+default-groups = []

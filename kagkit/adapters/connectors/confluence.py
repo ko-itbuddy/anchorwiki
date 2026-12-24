@@ -11,17 +11,13 @@ from typing import Any, Callable, Iterator
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._cloud import CloudDoor, is_cloud
-from kagkit.adapters.connectors._facts import LEFT_OUT, with_facts
 from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused, safe_get_bytes, safe_get_json, same_origin
-from kagkit.adapters.vcs.inside import write_unit
-from kagkit.domain.redaction import RefusedContent, refusal_for
+from kagkit.adapters.connectors._unit import refuse, stored_images, written
 from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
     DesignUnitSpec,
-    ensure_structured_unit_body,
     normalize_keywords,
-    render_unit_markdown,
     resolve_and_validate_origin_url,
     sanitize_unit_slug,
 )
@@ -265,9 +261,7 @@ class ConfluenceConnector:
         if above := _parent(data):
             links.insert(0, above)
         named = "\n".join(filter(None, (part for link in links for part in (link.title, link.url))))
-        refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}\n{named}")
-        if refusal:
-            raise RefusedContent(refusal)
+        refuse(source_name, uid, f"{title}\n{raw_body}\n{named}")
         labels = [
             str(lb.get("name") or "")
             for lb in self._all_results((data.get("metadata") or {}).get("labels") or {}, base, headers)
@@ -282,32 +276,13 @@ class ConfluenceConnector:
             if fname and dl:
                 att_map[fname] = f"{base}{dl}" if dl.startswith("/") else dl
 
-        cache = self._cache or DesignImageCache()
-        cached_rel = ""
-        img_sha = ""
-        width = 0
-        height = 0
-        extra_rels: list[str] = []
-        for idx, fname in enumerate(attached_names):
-            dl_url = att_map.get(fname)
-            if not dl_url:
-                continue
-            ext = Path(fname).suffix.lower() or ".png"
-            img_bytes = self._door.bytes(dl_url, headers, base)
-            rel, sha, w, h = cache.store_image(
-                source_name,
-                uid if idx == 0 else f"{uid}-{idx}",
-                img_bytes,
-                ext,
-                version=version,
-                max_px=max_px,
-            )
-            if idx == 0:
-                cached_rel, img_sha, width, height = rel, sha, w, h
-            else:
-                extra_rels.append(rel)
+        pictures = (
+            (number, self._door.bytes(att_map[name], headers, base), Path(name).suffix.lower() or ".png")
+            for number, name in enumerate(attached_names) if att_map.get(name)
+        )
+        images = stored_images(self._cache or DesignImageCache(), source_name, uid, pictures, version=version, max_px=max_px)
 
-        got = 1 + len(extra_rels) if cached_rel else 0
+        got = 1 + len(images["extra_images"]) if images["cached_image_rel"] else 0
         if got < len(attached_names):
             away.append(f"본문의 그림 {len(attached_names) - got}개")
         if unread := len(att_map.keys() - set(attached_names)):
@@ -317,29 +292,15 @@ class ConfluenceConnector:
             more = " 이상" if (comments.get("_links") or {}).get("next") else ""
             away.append(f"댓글 {count}개{more}는 읽지 않음")
         self.answer = data
-        self.left_out = tuple(away)
-        facts = {"page_id": page_id, LEFT_OUT: ", ".join(away)}
-        body = with_facts(ensure_structured_unit_body("confluence", raw_body, origin_url=origin_url, extra_meta=facts), facts)
-
-        spec = DesignUnitSpec(
-            unit_id=uid,
+        return written(
+            self, source_dir, uid=uid, origin_url=origin_url, raw_body=raw_body, facts={"page_id": page_id}, left_out=away,
             title=title,
             unit_kind="page",
             version=version,
             changed_at=moment_of((data.get("version") or {}).get("when")),
-            connector="confluence",
-            reader=self.reader,
-            origin_url=origin_url,
             page_id=page_id,
             space_key=_space_of(data, origin_url),
             links=tuple(links),
-            image_sha256=img_sha,
-            image_width=width,
-            image_height=height,
-            cached_image_rel=cached_rel,
-            extra_images=tuple(extra_rels),
             keywords=keywords,
-            body=body,
+            **images,
         )
-        write_unit(source_dir, f"{sanitize_unit_slug(uid)}.unit.md", render_unit_markdown(spec))
-        return spec

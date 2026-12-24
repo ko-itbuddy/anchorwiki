@@ -10,7 +10,7 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import _CONFIG, _FUNCTIONS, Ref, Symbol, _arguments, _string, _unwrap, enclosing_function
 from kagkit.adapters.route_map.ts_packages import Linked
@@ -130,7 +130,7 @@ def _configures(rel_path: str) -> bool:
 
 
 def _awaited(call: Node) -> bool:
-    if child(call, "function").type == "await_expression":  # `await a.b<T>()` parses with the `await` inside
+    if required(call, "function").type == "await_expression":  # `await a.b<T>()` parses with the `await` inside
         return True
     node = call.parent
     while node is not None and node.type in _AROUND:
@@ -140,7 +140,7 @@ def _awaited(call: Node) -> bool:
 
 def _returns(function: Node) -> list[tuple[Node, Node | None]]:
     """(statement, value) of each return that belongs to this function; an arrow with an expression is one."""
-    body = child(function, "body")
+    body = required(function, "body")
     if body.type != "statement_block":
         return [(body, body)]
     found, stack = [], named(body)[::-1]
@@ -642,7 +642,7 @@ class _Reader:
         node = _unwrap(at.node)
         if node.type == "member_expression":
             name = text(child(node, "property"))
-        elif node.type == "subscript_expression" and child(node, "index").type == "string":
+        elif node.type == "subscript_expression" and required(node, "index").type == "string":
             name = _string(child(node, "index"))
         else:
             return None
@@ -787,7 +787,7 @@ class _Reader:
                 return ""
             callee = _unwrap(child(node, "function"))
             found = self.project.lookup(text(callee), function.at(callee)) if callee.type == "identifier" else None
-            ours = found is not None and found.kind == "param" and found.owner.ident == function.ident
+            ours = found is not None and found.kind == "param" and found.scope.ident == function.ident
             return text(callee) if ours and text(callee) in params else ""
 
         def defaults(node: Node, operators: tuple[str, ...]) -> tuple[Node, str] | None:
@@ -841,7 +841,7 @@ class _Reader:
             found = self.project.lookup(text(node), function.at(node))
             if found is None:
                 continue
-            if found.kind == "param" and found.owner.ident == function.ident:
+            if found.kind == "param" and found.scope.ident == function.ident:
                 if node == root:  # a caller can hand over anything: its type has to say what
                     declared = self._declared(function.at(kept))
                     return declared is not None and declared.kind == kind
@@ -863,7 +863,7 @@ class _Reader:
             if kept.type == "member_expression":
                 name = text(child(kept, "property"))
             else:
-                index_node = child(kept, "index")
+                index_node = required(kept, "index")
                 name = _string(index_node) if index_node.type == "string" else literals.get(text(index_node), "")
             return bool(name) and self._only(name, kind, depth + 1, besides=function)
         return self._filled_here_only(function, kept)
@@ -992,7 +992,7 @@ class _Reader:
         else:
             first, last = lines(found[1])
             entity.table = TableName(schema, name or typeorm_table(entity.name))
-            entity.named = NamedAt(cls.file, first, last if name else label.end_point.row + 1, "" if name else entity.name)
+            entity.named = NamedAt(cls.file, first, last if name or label is None else label.end_point.row + 1, "" if name else entity.name)
         return entity
 
     def _literal(self, at: Ref) -> str | None:
@@ -1191,7 +1191,7 @@ class _Reader:
             does.append((UPDATE, "orUpdate"))
         aliases: dict[str, Entity | None] = {}
         main = holds.entity
-        mine = {id(c) for c in ()}
+        mine: set[int] = set()
         node = _unwrap(at.node)
         while node.type == "call_expression":  # the steps written here; earlier ones were read at their own place
             mine.add(node.id)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import re
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.analyzer.python_signature import is_overload, python_signature
@@ -13,7 +13,7 @@ from kagkit.adapters.call_graph.java_parameters import java_types
 from kagkit.adapters.call_graph.signatures import signature
 from kagkit.adapters.call_graph.comments import comment_of, described, first_line, joined
 from kagkit.adapters.route_map.react import ReactNames, react_names, wrapped
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, SymbolFact
 from kagkit.domain.qualified_name import parts
@@ -46,6 +46,7 @@ class Site:
     unsure: str = ""  # why this is no certain call, whatever the name turns out to be
     rel: str = "calls"  # or USES_COMPONENT
     holder: str = ""  # `<a.b.C/>`: the object the component is taken from, `a.b`
+    written: tuple[int, int] | None = None  # row and column where a template writes the name
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class FileCode:
     imported: set[tuple[int, int]] = field(default_factory=set)  # where import statements write names
     aliases: set[str] = field(default_factory=set)  # names that imports give to something else
     others: list[OtherName] = field(default_factory=list)
+    tags: list[Site] = field(default_factory=list)  # tags of a template that may be components; a server decides
 
 
 @dataclass(frozen=True)
@@ -124,7 +126,7 @@ def _definition(
     routine = None if kind in _TYPES else child(node, "value") if kind in _HOLDERS else node
     symbol = SymbolFact("class" if kind in _TYPES else "function", inner.caller, first, last, comment_of(node), header,
                         signature(routine, grammar) if routine is not None else "", abstract)
-    return Definition(symbol, *name.start_point, abstract, first_line(node), node.parent is not None and node.parent.type == "object"), inner
+    return Definition(symbol, name.start_point.row, name.start_point.column, abstract, first_line(node), node.parent is not None and node.parent.type == "object"), inner
 
 
 _NAMES = ("identifier", "property_identifier", "private_property_identifier")
@@ -137,33 +139,33 @@ def _wrapped(node: Node, around: _Around, react: ReactNames) -> tuple[Definition
     name, inside = found.name, found.inside
     is_default = node.type == "export_statement"
     if inside.type == "identifier":
-        here = node if is_default else name
+        here = node if is_default or name is None else name
         return None, around, [OtherName("" if is_default else text(name), *here.start_point, *inside.start_point)]
     if inside.type not in _FUNCTION_VALUES or name is None:
         return None
     inner = around.inside(text(name))
     first, last = lines(inside if is_default else node)
     symbol = SymbolFact("function", inner.caller, first, last, comment_of(node),
-                        signature_end=max(first, child(inside, "body").start_point.row + 1), signature=signature(inside, "tsx"))
+                        signature_end=max(first, required(inside, "body").start_point.row + 1), signature=signature(inside, "tsx"))
     # A server ends at the statement of a default export, and at the name inside for a call from within.
     places = [("", inside), *([("", node)] if is_default else [])]
     if (own := child(inside, "name")) is not None and not is_default:
         places.append((text(own), own))
     others = [OtherName(known, *place.start_point, *name.start_point) for known, place in places]
-    return Definition(symbol, *name.start_point, top=first_line(node)), inner, others
+    return Definition(symbol, name.start_point.row, name.start_point.column, top=first_line(node)), inner, others
 
 
 def _assigned(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
     """`this.save = () => {}`, when nothing else in the class gives `save` a meaning."""
     if node.type != "assignment_expression" or not around.owner or around.rebound:
         return None
-    left, value = child(node, "left"), child(node, "right")
-    if left.type != "member_expression" or value.type not in _FUNCTION_VALUES or child(left, "object").type != "this":
+    left, value = required(node, "left"), required(node, "right")
+    if left.type != "member_expression" or value.type not in _FUNCTION_VALUES or required(left, "object").type != "this":
         return None
     body = node.parent
     while body is not None and body.type != "class_body":
         body = body.parent
-    name = child(left, "property")
+    name = required(left, "property")
     if body is None or name.type != "property_identifier":
         return None
     members = [text(child(n, "name") or child(n, "property")) for n in named(body)]
@@ -175,7 +177,7 @@ def _assigned(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
     inside = child(value, "body")
     header = max(first, inside.start_point.row + 1) if inside is not None else first
     symbol = SymbolFact("function", inner.caller, first, last, comment_of(node), header, signature(value, "tsx"))
-    return Definition(symbol, *name.start_point, top=first_line(node)), inner
+    return Definition(symbol, name.start_point.row, name.start_point.column, top=first_line(node)), inner
 
 
 def _called(node: Node) -> tuple[Node, str] | None:
@@ -186,11 +188,11 @@ def _called(node: Node) -> tuple[Node, str] | None:
         if function.type == "identifier":
             return function, "bare"
         if function.type == "member_expression":
-            holder = child(function, "object")
+            holder = required(function, "object")
             return child(function, "property"), "self" if holder.type == "this" else "other"
     elif kind == "new_expression":
-        made = child(node, "constructor")
-        made = child(made, "property") if made.type == "member_expression" else made
+        made = required(node, "constructor")
+        made = required(made, "property") if made.type == "member_expression" else made
         return (made, "new") if made.type in ("identifier", "property_identifier") else None
     elif kind == "method_invocation":
         holder = child(node, "object")
@@ -202,11 +204,11 @@ def _called(node: Node) -> tuple[Node, str] | None:
             made = parts[-1] if parts else None
         return (made, "new") if made is not None and made.type in ("type_identifier", "name") else None
     elif kind in ("member_call_expression", "nullsafe_member_call_expression", "scoped_call_expression"):
-        name = child(node, "name")
+        name = required(node, "name")
         holder = text(child(node, "object") or child(node, "scope"))
         return (name, "self" if holder in ("$this", "self", "static") else "other") if name.type == "name" else None
     elif kind == "function_call_expression":
-        function = child(node, "function")
+        function = required(node, "function")
         if function.type == "qualified_name":
             function = named(function)[-1]
         return (function, "bare") if function.type == "name" else None
@@ -240,7 +242,7 @@ def _handlers(node: Node) -> Iterator[tuple[Node, str, str]]:
         if value.type == "identifier" and text(value) != "undefined":
             yield value, "bare", "" if host else HANDED_OVER
         elif value.type == "member_expression":
-            form = "self" if child(value, "object").type == "this" else "other"
+            form = "self" if required(value, "object").type == "this" else "other"
             yield child(value, "property"), form, "" if host else HANDED_OVER
 
 
@@ -255,11 +257,11 @@ def _component(node: Node) -> Site | None:
     if name is None or name.type == "jsx_namespace_name":
         return None
     if name.type == "member_expression":
-        name, holder = child(name, "property"), text(child(name, "object"))
+        name, holder = required(name, "property"), text(child(name, "object"))
     elif text(name)[:1].islower() or "-" in text(name):
         return None
     first, last = lines(node)
-    return Site(text(name), *name.start_point, first, last, "", "", "other" if holder else "bare",
+    return Site(text(name), name.start_point.row, name.start_point.column, first, last, "", "", "other" if holder else "bare",
                 OF_OBJECT if holder else "", USES_COMPONENT, holder)
 
 
@@ -285,13 +287,13 @@ def syntax_code(root: Node, types: Callable[[Node], str] | None = None, grammar:
             name, form = called
             first, last = lines(node)
             code.sites.append(Site(
-                text(name), *name.start_point, first, last, around.caller, around.owner,
+                text(name), name.start_point.row, name.start_point.column, first, last, around.caller, around.owner,
                 "other" if form == "self" and around.rebound else form))
         if (used := _component(node)) is not None:
             code.sites.append(replace(used, caller=around.caller, owner=around.owner))
         for name, form, unsure in _handlers(node):
             code.sites.append(Site(
-                text(name), *name.start_point, name.start_point.row + 1, name.end_point.row + 1, around.caller,
+                text(name), name.start_point.row, name.start_point.column, name.start_point.row + 1, name.end_point.row + 1, around.caller,
                 around.owner, "other" if form == "self" and around.rebound else form, unsure))
         if (found := _definition(node, around, types, grammar) or _assigned(node, around)) is not None:
             code.definitions.append(found[0])
@@ -304,7 +306,7 @@ def syntax_code(root: Node, types: Callable[[Node], str] | None = None, grammar:
                 "object_creation_expression", "class", "anonymous_class"):
             around = around.inside(ANONYMOUS, is_class=True)
         elif node.type in ("variable_declarator", "pair") and (value := child(node, "value")) is not None:
-            label = child(node, "name") or child(node, "key")
+            label = child(node, "name") or required(node, "key")
             if _unwrap(value).type == "object" and label.type in ("identifier", "property_identifier"):
                 around = around.inside(text(label), is_class=True)
         if node.type in ("function_expression", "function_declaration") and around.owner:
@@ -341,7 +343,7 @@ def python_code(source: str) -> FileCode:
                                 signature_end=max(node.lineno, node.body[0].lineno - 1),
                                 signature=python_signature(node), bodyless=is_overload(node))
             code.definitions.append(Definition(symbol, node.lineno - 1, column, top=_python_top(node, rows)))
-            parts = node.body
+            parts: Iterable[ast.AST] = node.body
         else:
             parts = ast.iter_child_nodes(node)
         for part in parts:
@@ -376,6 +378,7 @@ def _python_site(call: ast.Call, around: _Around) -> Site | None:
         place = function.id, function.lineno - 1, function.col_offset, "bare"
     elif isinstance(function, ast.Attribute):
         # The attribute ends where the whole expression ends.
+        assert function.end_lineno is not None and function.end_col_offset is not None  # the parser gives every node its end
         size = len(function.attr.encode("utf-8"))
         place = function.attr, function.end_lineno - 1, function.end_col_offset - size, "other"
     else:

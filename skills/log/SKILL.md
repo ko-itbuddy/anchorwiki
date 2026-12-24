@@ -12,7 +12,7 @@ Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of Anch
 
 In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
-The work log is the user's private knowledge base of what they did, decided, put off, wait for and learned, one line each. You add lines and ask. Making the log (`anc log init`), confirming a line (`anc log confirm`) and changing the file of a day are for the user: show the command and let them run it in their own terminal window.
+The work log is the user's private knowledge base of what they did, decided, put off, wait for and learned, one line each. You add lines and ask; the first line you add makes the log, private and on this computer only. Choosing another folder for it (`anc log init`), confirming a line (`anc log confirm`) and changing the file of a day are for the user: show the command and let them run it in their own terminal window.
 
 `@work` below is the name that the log has unless the user chose another one; `anc peers list` shows it.
 

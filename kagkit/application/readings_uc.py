@@ -71,7 +71,7 @@ class Shelf:
     ) -> None:
         """Only what the pinned servers answered: parsing in their place is read again each time."""
         mine = [u for u in uses if u.source == source and u.language in languages]
-        if any(u.state != "used" or u.version != self.pinned.get(u.server, u.version) for u in mine):
+        if any(u.state != "used" or u.reason or u.version != self.pinned.get(u.server, u.version) for u in mine):
             return
         if not isinstance(found, ReadResult) and any(f.unaccounted for f in found):
             return  # a miscount is read again, not repeated

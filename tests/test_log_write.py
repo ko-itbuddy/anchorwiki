@@ -78,12 +78,30 @@ class WriteCase(unittest.TestCase):
 
 
 class TestInit(WriteCase):
+    def test_the_first_line_makes_a_private_log_without_a_person(self) -> None:
+        self.add("done", "[shop] 고침 ^a1")
+        who = read_identity(self.kb)
+        self.assertEqual((who.name, who.visibility), ("work", "private"))
+        self.run_as(0, "index")
+        self.assertEqual(self.grades(), {"a1": "heuristic"})
+
+    def test_it_is_not_made_where_something_is_already(self) -> None:
+        self.kb.mkdir(parents=True)
+        (self.kb / "mine.txt").write_text("mine", encoding="utf-8")
+        before = self.everything()
+        self.assertIn("uv run scripts/log.py init", self.add("done", "[shop] 고침", expected=4))
+        self.assertEqual(self.everything(), before)
+
+    def test_it_is_not_made_in_a_repository_with_a_remote(self) -> None:
+        for args in (("init", "-q", str(self.home)), ("-C", str(self.home), "remote", "add", "origin", "https://example.com/dots.git")):
+            subprocess.run(["git", *args], check=True, capture_output=True)
+        self.assertIn("uv run scripts/log.py init", self.add("done", "[shop] 고침", expected=4))
+        self.assertFalse(self.kb.exists())
+
     def test_nothing_happens_before_a_yes(self) -> None:
-        for args in (("add", "done", "[shop] 고침"), ("index",), ("confirm", "k3f9")):
-            out = self.run_as(4, *args)
-            self.assertIn("uv run scripts/log.py init", out)
-            out = self.run_as(4, *args, typed="y\ny\n")
-            self.assertIn("uv run scripts/log.py init", out)
+        for args in (("index",), ("confirm", "k3f9")):
+            for typed in (None, "y\ny\n"):
+                self.assertIn("uv run scripts/log.py add", self.run_as(4, *args, typed=typed))
         self.assertIn("uv run scripts/log.py init", self.run_as(4, "init"))
         self.run_as(4, "init", typed="n\n")
         self.run_as(4, "init", typed="")

@@ -14,16 +14,15 @@ A value is a tuple of parts:
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
+from string import ascii_uppercase, digits
+from urllib.parse import urlsplit
 
 from kagkit.domain.route_map import PARAM, SAME_ORIGIN, Path, split_path
 
 Value = tuple
-_CONSTANT = re.compile(r"[A-Z][A-Z0-9_]+$")
-_BASEISH = re.compile(r"(url|uri|base|root|host|origin|api|endpoint|server)_?$", re.IGNORECASE)
-_PATHISH = re.compile(r"^(url|uri|path|endpoint|resource|route)$", re.IGNORECASE)
-_ORIGIN = re.compile(r"(?:[a-zA-Z][\w+.-]*:)?//[^/]*")
+_BASES = ("url", "uri", "base", "root", "host", "origin", "api", "endpoint", "server")
+_PATHS = frozenset({"url", "uri", "path", "endpoint", "resource", "route"})
 
 OPAQUE: Value = (("opaque", ""),)
 
@@ -46,12 +45,34 @@ class Interceptor:
 
 
 def is_baseish(name: str) -> bool:
-    return bool(_BASEISH.search(name.rsplit(".", 1)[-1]))
+    return name.rsplit(".", 1)[-1].lower().removesuffix("_").endswith(_BASES)
+
+
+def _is_constant(name: str) -> bool:
+    """`API_URL`: written as a constant is."""
+    return len(name) > 1 and name[0] in ascii_uppercase and not name.strip(ascii_uppercase + digits + "_")
+
+
+def _origin(text: str) -> str:
+    """`https://host` or `//host` at the start of the text; "" without one."""
+    try:
+        parts = urlsplit(text)
+    except ValueError:  # an address in brackets that is none
+        return ""
+    start = len(parts.scheme) + 1 if parts.scheme else 0
+    return text[:start + 2 + len(parts.netloc)] if text.startswith("//", start) else ""
+
+
+def _before_marks(text: str) -> str:
+    """The text before its query or fragment."""
+    return text.partition("?")[0].partition("#")[0]
 
 
 def clean_base(text: str) -> str:
     """A literal base URL without user info and without a trailing slash."""
-    return re.sub(r"//[^/@]*@", "//", text).rstrip("/") or SAME_ORIGIN
+    first, *others = text.split("//")
+    others = [piece[piece.index("@") + 1:] if "@" in piece.partition("/")[0] else piece for piece in others]
+    return "//".join([first, *others]).rstrip("/") or SAME_ORIGIN
 
 
 def literal_text(value: Value) -> str | None:
@@ -72,7 +93,7 @@ def _before_query(value: Value) -> Value:
         if part[0] != "lit":
             found.append(part)
             continue
-        head = re.split(r"[?#]", part[1], maxsplit=1)[0]
+        head = _before_marks(part[1])
         if found and found[-1][0] == "lit":
             found[-1] = ("lit", found[-1][1] + head)
         elif head:
@@ -143,7 +164,7 @@ def _shapes(parts: list, fn: object) -> bool:
             continue
         before = parts[i - 1] if i else None
         after = parts[i + 1] if i + 1 < len(parts) else None
-        if _PATHISH.match(part[3]) or before is None or before[0] != "lit" or not before[1].endswith("/"):
+        if part[3].lower() in _PATHS or before is None or before[0] != "lit" or not before[1].endswith("/"):
             return True
         if before[1] == "/" and (i == 1 or parts[i - 2][0] in ("name", "base")):
             return True  # the first segment after the base
@@ -156,7 +177,7 @@ def _client_base(base: Value) -> str:
     parts = _merged(settle(base))
     if len(parts) == 1 and parts[0][0] in ("lit", "base"):
         text = parts[0][1]
-        if not (text.startswith("/") or _ORIGIN.match(text)):
+        if not (text.startswith("/") or _origin(text)):
             raise Unreadable("relative_path", "baseURL")
         return clean_base(text)
     if len(parts) == 1 and parts[0][0] == "name":
@@ -173,12 +194,12 @@ def _leading(parts: list) -> tuple[str, list]:
     if head[0] == "name":
         if is_baseish(head[1]) or after[:1] in ("/", "?"):
             return head[1], parts[1:]
-        constant = _CONSTANT.match(head[1].rsplit(".", 1)[-1])
+        constant = _is_constant(head[1].rsplit(".", 1)[-1])
         raise Unreadable("constant_reference" if constant else "non_literal_path", head[1])
-    if head[0] == "lit" and (origin := _ORIGIN.match(head[1])):
-        if origin.end() == len(head[1]) and len(parts) > 1 and not after:
+    if head[0] == "lit" and (origin := _origin(head[1])):
+        if origin == head[1] and len(parts) > 1 and not after:
             raise Unreadable("non_literal_base", "<origin>")
-        return clean_base(origin.group()), [("lit", head[1][origin.end():]), *parts[1:]]
+        return clean_base(origin), [("lit", head[1][len(origin):]), *parts[1:]]
     return "", parts
 
 
@@ -190,7 +211,7 @@ def _segments(parts: list) -> Path:
         else:
             joined += "\0"
             values.append(part)
-    joined = re.split(r"[?#]", joined, maxsplit=1)[0]
+    joined = _before_marks(joined)
     found: list[str] = []
     used = 0
     for segment in split_path(joined):
@@ -199,7 +220,7 @@ def _segments(parts: list) -> Path:
             used += 1
             kind = part[0]
             name = str(part[3] if kind == "arg" else part[1])
-            if kind in ("name", "value") and _CONSTANT.match(name.rsplit(".", 1)[-1]):
+            if kind in ("name", "value") and _is_constant(name.rsplit(".", 1)[-1]):
                 raise Unreadable("constant_reference", name)
             # A parameter as the first segment could stand for any resource: not linked.
             if kind not in ("value", "arg") or not found:
@@ -219,12 +240,12 @@ def assemble(url: Value, base: Value | None, interceptor: Interceptor | None) ->
     parts = _merged(settle(url))
     if not any(p[0] in ("lit", "base", "name") for p in parts):
         names = [p[1] if p[0] == "value" else p[3] for p in parts if p[0] in ("value", "arg")]
-        if names and _CONSTANT.match(names[0].rsplit(".", 1)[-1]):
+        if names and _is_constant(names[0].rsplit(".", 1)[-1]):
             raise Unreadable("constant_reference", names[0])
         raise Unreadable("non_literal_path", names[0] if names else "")
     head = parts[0]
     # A lone unknown global (`fetch(url)`) is not a setting that declares a URL.
-    if len(parts) == 1 and head[0] == "name" and "." not in head[1] and not _CONSTANT.match(head[1]):
+    if len(parts) == 1 and head[0] == "name" and "." not in head[1] and not _is_constant(head[1]):
         raise Unreadable("non_literal_path", head[1])
     front, rest = _leading(parts)
     if not front and head[0] not in ("lit", "value", "arg"):

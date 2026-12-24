@@ -672,7 +672,7 @@ def migrate_ids(
                 named = {old: new for old in deletions.node_ids() - there if (new := in_file(old, source, old_path, new_path))}
                 followed = any(new in there and deletions.status(f"node:{old}") != LIVE for old, new in named.items())
                 try:
-                    move = move_path(final, pack, source, old_path, new_path)
+                    move = move_path(final, source, old_path, new_path)
                 except ResolveError:
                     if not followed:
                         raise

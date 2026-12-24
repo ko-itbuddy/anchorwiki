@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.syntax import Node, named, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import Node, named, parse_loosely, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 
 _TURNS = 12  # of reading again after covering; the first ones cover one piece each
@@ -115,6 +115,7 @@ class Tag:
     name: str
     attributes: tuple[tuple[str, Piece | None], ...]
     empty: bool  # nothing stands inside it
+    at: int = 0  # where its name begins
 
 
 # (text, from, to) -> the first thing that starts there, wherever it ends
@@ -199,7 +200,7 @@ def _tag(data: bytes, node: Node, name: _Name, empty: bool) -> Tag:
                 quoted = last.type == "quoted_attribute_value"
                 value = piece(data, last.start_byte + quoted, last.end_byte - quoted)
             found.append((label.decode("utf-8", "replace").strip(), value))
-    return Tag(name.text, tuple(found), empty or node.type == "self_closing_tag")
+    return Tag(name.text, tuple(found), empty or node.type == "self_closing_tag", node.start_byte + 1)
 
 
 def markup(data: bytes, finder: Finder, empty: frozenset[str]) -> Iterator[tuple[str, Tag | Shown | None]]:
@@ -373,7 +374,7 @@ class Expression:
                 if found is not None:
                     yield found
             right = child(node, "right") if filters and node.type == "binary_expression" \
-                and child(node, "operator").type == "|" else None
+                and required(node, "operator").type == "|" else None
             stack.extend((n, hidden, right is None or n != right) for n in reversed(node.named_children))
 
 

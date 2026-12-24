@@ -16,9 +16,10 @@ import posixpath
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
+from html.parser import HTMLParser
 
 from kagkit.adapters.route_map.react import names_around, wrapped
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import (
     OPAQUE,
@@ -47,17 +48,19 @@ _FUNCTIONS = ("function_declaration", "generator_function_declaration", "arrow_f
               "function_expression", "method_definition", "generator_function")
 _CLASSES = ("class_declaration", "class", "abstract_class_declaration")
 _SCOPES = ("program", "statement_block")
-_ENV_OBJECT = re.compile(r"(env|environment|config|settings)$", re.IGNORECASE)
-_HTTPISH = re.compile(r"fetch|request|http|api", re.IGNORECASE)
-_SCRIPT = re.compile(r"<script\b([^>]*)>(.*?)</script>", re.DOTALL | re.IGNORECASE)
-_CONFIG = re.compile(r"(^|/)[jt]sconfig[\w.-]*\.json$")
+_ENV_OBJECTS = ("env", "environment", "config", "settings")  # how the name of such an object ends
+_HTTPISH = ("fetch", "request", "http", "api")
+_CONFIG = re.compile(r"(^|/)[jt]sconfig[\w.-]*\.json$")  # other readers of these files search with it too
+_SERVED = (".js", ".jsx", ".cjs", ".cjsx", ".mjs", ".mjsx")  # endings an import writes for a file of another one
 _DEPTH = 40
 _LIBRARIES = {
     "axios::AxiosInstance": "axios",
     "axios::AxiosStatic": "axios",
     "@angular/common/http::HttpClient": "angular",
 }
-_ASSETS = re.compile(r"\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|json|html|graphql|gql|md|woff2?)(\?.*)?$")
+_ASSETS = (".css", ".scss", ".sass", ".less", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".json", ".html",
+           ".graphql", ".gql", ".md", ".woff", ".woff2")
+_FULL_ADDRESS = ("//", "http://", "https://")
 # Lines that look like an HTTP request in a plain text search.
 _SITE = re.compile(
     r"\bfetch\(|\baxios(?:\s*\.\s*\w+)?\(|\b\w*(?:http|api|client|agent|requests?)\w*\s*\.\s*"
@@ -66,14 +69,42 @@ _SITE = re.compile(
 )
 
 
+class _Scripts(HTMLParser):
+    """Where the script blocks of a .vue file begin and end, and the language each one names."""
+
+    def __init__(self, source: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self.blocks: list[tuple[int, int, str]] = []
+        self._open: tuple[int, str] | None = None
+        self._starts = [0]
+        while (at := source.find("\n", self._starts[-1])) >= 0:
+            self._starts.append(at + 1)
+        try:
+            self.feed(source)
+        except AssertionError:  # `<![` with a word it does not know: what was found before it stands
+            pass
+
+    def _at(self) -> int:
+        number, column = self.getpos()
+        return self._starts[number - 1] + column
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script":
+            self._open = self._at() + len(self.get_starttag_text() or ""), dict(attrs).get("lang") or ""
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._open:
+            self.blocks.append((self._open[0], self._at(), self._open[1]))
+            self._open = None
+
+
 def script_of(source: str) -> tuple[str, str]:
     """The script blocks of a .vue file, everything else blanked so lines stay put."""
     kept = [c if c == "\n" else " " for c in source]
-    typed = False
-    for block in _SCRIPT.finditer(source):
-        kept[block.start(2):block.end(2)] = source[block.start(2):block.end(2)]
-        typed = typed or bool(re.search(r"lang=['\"]ts['\"]", block.group(1)))
-    return "".join(kept), "typescript" if typed else "tsx"
+    blocks = _Scripts(source).blocks
+    for start, end, _ in blocks:
+        kept[start:end] = source[start:end]
+    return "".join(kept), "typescript" if any(language == "ts" for *_, language in blocks) else "tsx"
 
 
 @dataclass(frozen=True)
@@ -99,6 +130,16 @@ class Symbol:
     source: str = ""  # import specifier
     name: str = ""  # imported name
     owner: Ref | None = None  # function of a parameter, scope of a variable
+
+    @property
+    def declared(self) -> Ref:
+        assert self.ref is not None  # a function, class or parameter is always made with its node
+        return self.ref
+
+    @property
+    def scope(self) -> Ref:
+        assert self.owner is not None  # a variable or parameter is always made with its owner
+        return self.owner
 
 
 @dataclass(frozen=True)
@@ -165,27 +206,9 @@ def _type_name(annotated: Node) -> str:
     return next((text(n) for n in walk(annotation) if n.type == "type_identifier"), "")
 
 
-def server_name(name: str, typed: bool) -> str:
-    """The script of `x.vue` is shown to the server as `x.vue.ts`, which `./x.vue` imports."""
-    return f"{name}.ts" if typed else f"{name}.js"
-
-
-def for_server(files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
-    """(files as the server gets them, name in the source -> name at the server where they differ)."""
-    given, shown = {}, {}
-    for name, source in files.items():
-        if name.endswith(".vue"):
-            source, grammar = script_of(source)
-            shown[name] = server_name(name, grammar == "typescript")
-        given[shown.get(name, name)] = source
-    return given, shown
-
-
 class Project:
-    def __init__(self, server: LanguageServer | None = None, shown: dict[str, str] | None = None) -> None:
+    def __init__(self, server: LanguageServer | None = None) -> None:
         self.server = server
-        self._shown = shown or {}  # file -> its name at the server, when that differs
-        self._real = {v: k for k, v in self._shown.items()}
         self.modules: dict[str, Module] = {}
         self.interceptor: Interceptor | None = None
         self.default_bases: list[Value] = []
@@ -207,10 +230,10 @@ class Project:
             return []
         point = at.node.start_point
         column = point.column + (at.node.type == "string")
-        return self.server.definition(self._shown.get(at.file, at.file), point.row, column)
+        return self.server.definition(at.file, point.row, column)
 
     def _name_node(self, place: Place) -> Ref | None:
-        module = self.modules.get(self._real.get(place.file, place.file))
+        module = self.modules.get(place.file)
         if module is None:
             return None
         node = module.root.node.descendant_for_point_range(
@@ -228,7 +251,7 @@ class Project:
         for place in self._ask(at.at(site)):
             if place.library:
                 module, _, member = place.library.partition("::")
-                symbol = Symbol("import", source=module, name="default" if member == module else member)
+                symbol: Symbol | None = Symbol("import", source=module, name="default" if member == module else member)
             elif (declared := self._name_node(place)) is None:
                 continue
             else:
@@ -288,7 +311,7 @@ class Project:
             for item in named(node):
                 if item.type != "variable_declarator":
                     continue
-                target, value = child(item, "name"), child(item, "value")
+                target, value = required(item, "name"), child(item, "value")
                 if target.type != "identifier":
                     found.update({each: Symbol("value") for each in _names(target)})
                 elif value is not None and value.type in _FUNCTIONS:
@@ -322,29 +345,29 @@ class Project:
             module.exports = {}
             for node in named(module.root.node):
                 if node.type == "export_statement":
-                    self._export(module, node)
+                    self._export(module.exports, module.root, node)
         return module.exports
 
-    def _export(self, module: Module, node: Node) -> None:
+    def _export(self, exports: dict[str, object], root: Ref, node: Node) -> None:
         declaration, value = child(node, "declaration"), child(node, "value")
         default = any(c.type == "default" for c in node.children)
         if declaration is not None:
             target = child(declaration, "name")
             if default:
-                module.exports["default"] = text(target) if target is not None else module.root.at(declaration)
+                exports["default"] = text(target) if target is not None else root.at(declaration)
             elif target is not None:
-                module.exports[text(target)] = text(target)
+                exports[text(target)] = text(target)
             else:
                 for item in named(declaration):
                     if item.type == "variable_declarator":
-                        module.exports.update({n: n for n in _names(child(item, "name"))})
+                        exports.update({n: n for n in _names(child(item, "name"))})
         elif value is not None:
-            module.exports["default"] = text(value) if value.type == "identifier" else module.root.at(value)
+            exports["default"] = text(value) if value.type == "identifier" else root.at(value)
         else:
             for clause in named(node):
                 for item in named(clause) if clause.type == "export_clause" else []:
                     local = child(item, "name")
-                    module.exports[text(child(item, "alias") or local)] = text(local)
+                    exports[text(child(item, "alias") or local)] = text(local)
 
     def module_of(self, importer: str, specifier: str) -> str | None:
         """A file of the same repository named by a relative or `@/` import."""
@@ -357,7 +380,8 @@ class Project:
             return None
         if stem in self.modules:
             return stem
-        bare = re.sub(r"\.[cm]?jsx?$", "", stem)
+        bare, ending = posixpath.splitext(stem)
+        bare = bare if ending in _SERVED else stem
         candidates = [*(bare + e for e in _EXTENSIONS), *(f"{stem}/index{e}" for e in _EXTENSIONS)]
         found = {c for c in candidates if c in self.modules}
         return found.pop() if len(found) == 1 else None
@@ -370,7 +394,7 @@ class Project:
                 if node.type not in ("import_statement", "export_statement"):
                     continue
                 source = child(node, "source")
-                if source is None or _ASSETS.search(where := _string(source)):
+                if source is None or (where := _string(source)).endswith(_ASSETS) or where.partition("?")[0].endswith(_ASSETS):
                     continue
                 local = where.startswith((".", "@/", "~/", "src/")) or (
                     "/" in where and where.split("/", 1)[0] in roots)
@@ -433,7 +457,7 @@ class Project:
 
     def of_module(self, access: Ref) -> Symbol | None:
         """What `Net.send` is when `Net` is a whole module: `import * as Net from "./net"`."""
-        holder, name = child(access.node, "object"), child(access.node, "property")
+        holder, name = required(access.node, "object"), child(access.node, "property")
         if name is None or holder.type != "identifier":
             return None
         module = self.lookup(text(holder), access)
@@ -462,10 +486,10 @@ class Project:
         value = None
         for member in named(child(cls.node, "body")):
             if member.type == "method_definition":
-                label = text(child(member, "name"))
-                if label == name:
+                method = text(required(member, "name"))
+                if method == name:
                     return "method", cls.at(member)
-                if label != "constructor":
+                if method != "constructor":
                     continue
                 for parameter in self.parameters(cls.at(member)):
                     pattern = child(parameter, "pattern")
@@ -492,7 +516,7 @@ class Project:
         """What `a.name` is: the server's answer, else a member of the class around `this`."""
         if (asked := self._asked_member(access)) is not None:
             return asked
-        if child(access.node, "object").type != "this":
+        if required(access.node, "object").type != "this":
             return None
         cls = self.enclosing_class(access)
         return self.member_of_class(cls, text(child(access.node, "property"))) if cls else None
@@ -534,7 +558,7 @@ class Project:
 
     def property_of(self, literal: Ref, entry: Node) -> tuple[str, Ref] | None:
         if entry.type == "pair":
-            label = child(entry, "key")
+            label = required(entry, "key")
             if label.type == "computed_property_name":
                 return None
             return _label(label), literal.at(child(entry, "value"))
@@ -568,7 +592,7 @@ class Project:
             if found.kind == "var" and found.ref:
                 return self.instance_class(found.ref, depth + 1)
             if found.kind == "param":
-                return self.class_named(_type_name(found.ref.node), found.ref)
+                return self.class_named(_type_name(found.declared.node), found.declared)
         if node.type == "member_expression":
             member = self.member(at.at(node))
             if member and member[0] == "type":
@@ -601,7 +625,7 @@ class Project:
             if asked[0] == "value":
                 return self.function_of(asked[1], depth + 1)
             return asked[1] if asked[0] == "method" else None
-        target, name = child(node, "object"), text(child(node, "property"))
+        target, name = required(node, "object"), text(required(node, "property"))
         if holder := self.object_literal(at.at(target)):
             entry = self.entries(holder)[0].get(name)
             return self.function_of(entry, depth + 1) if entry else None
@@ -618,7 +642,7 @@ class Project:
         if node.type == "identifier":
             return self._named_client(text(node), at.at(node), depth)
         if node.type == "call_expression":
-            function, args = _function(node), _arguments(node)
+            function, args = _unwrap(required(node, "function")), _arguments(node)
             if _callee(node) == "inject" and args:
                 return self._angular(text(args[0]), at.at(node))
             if function.type == "member_expression":
@@ -651,7 +675,7 @@ class Project:
                 return Client("axios")
             return Client("superagent") if found.source == "superagent" else None
         if found.kind == "param":
-            return self._angular(_type_name(found.ref.node), found.ref)
+            return self._angular(_type_name(found.declared.node), found.declared)
         if found.kind != "var" or not found.ref:
             return None
         client = self.client_of(found.ref, depth + 1)
@@ -731,8 +755,7 @@ class Project:
     def _gives_query(self, called: Ref, depth: int) -> bool:
         """Whether a function of this repository returns only the part of an address after `?`."""
         function = self.function_of(called, depth + 1)
-        body = child(function.node, "body") if function is not None else None
-        if body is None:
+        if function is None or (body := child(function.node, "body")) is None:
             return False
         given = [body]
         if body.type == "statement_block":
@@ -745,7 +768,7 @@ class Project:
         if found is None or found.kind == "import":
             return (("name", name),)
         if found.kind == "param":
-            return (("arg", found.owner.ident, found.index, name),)
+            return (("arg", found.scope.ident, found.index, name),)
         if found.kind != "var" or found.ref is None:
             return (("value", name),)
         for change in self.assignments(found.owner, name) if found.owner else []:
@@ -757,7 +780,7 @@ class Project:
         value = self.value(found.ref, depth + 1)
         whole = literal_text(value)
         if whole is not None and (
-            re.match(r"(https?:)?//", whole) or (whole.startswith("/") and len(whole) > 1 and is_baseish(name))
+            whole.startswith(_FULL_ADDRESS) or (whole.startswith("/") and len(whole) > 1 and is_baseish(name))
         ):
             return (("base", whole),)
         if value == OPAQUE or (len(value) == 1 and value[0][0] == "value"):
@@ -766,13 +789,13 @@ class Project:
 
     def _member(self, at: Ref, depth: int) -> Value:
         node = at.node
-        chain = re.sub(r"\s+", "", text(node)).replace("?.", ".")
+        chain = "".join(text(node).split()).replace("?.", ".")
         if node.type == "subscript_expression":
             return (("value", chain),)
-        target, name = child(node, "object"), text(child(node, "property"))
+        target, name = required(node, "object"), text(required(node, "property"))
         head = node
         while head.type in ("member_expression", "subscript_expression", "call_expression"):
-            head = child(head, "object") or child(head, "function")
+            head = child(head, "object") or required(head, "function")
         if target.type == "this":
             member = self.member(at)
             if member and member[0] == "value":
@@ -784,7 +807,7 @@ class Project:
         if found and found.kind in ("param", "value"):
             return (("value", chain),)
         # A setting read from an environment object stays symbolic: the binding decides it.
-        if not _ENV_OBJECT.search(chain.rsplit(".", 1)[0]):
+        if not chain.rsplit(".", 1)[0].lower().endswith(_ENV_OBJECTS):
             there = self.of_module(at)
             asked = self._asked_member(at) if there is None else None
             holder = self.object_literal(at.at(target)) if asked is None and there is None else None
@@ -796,7 +819,7 @@ class Project:
             if entry is not None:
                 value = self.value(entry, depth + 1)
                 whole = literal_text(value)
-                return (("base", whole),) if whole and re.match(r"(https?:)?//", whole) else value
+                return (("base", whole),) if whole and whole.startswith(_FULL_ADDRESS) else value
             if found and found.kind == "var":
                 return (("value", chain),)
         return (("name", chain),)
@@ -832,8 +855,7 @@ class Project:
         for entry in named(literal.node):
             if entry.type == "spread_element":
                 spread = named(entry)[0]
-                same = before is not None and text(spread) == name
-                found = before(found) if same else self._option(literal.at(spread), prop, found, depth + 1)
+                found = before(found) if before is not None and text(spread) == name else self._option(literal.at(spread), prop, found, depth + 1)
             elif (value := self.property_of(literal, entry)) is not None and value[0] == prop:
                 found = self.value(value[1], depth + 1)
         return found
@@ -857,14 +879,14 @@ class Project:
             literal = self.object_literal(first) if first is not None else None
             return self._literal_option(literal, prop, given, depth + 1) if literal is not None else OPAQUE
 
-        values = {self._assigned_option(found.owner, change, name, prop, default, depth, before) for change in whole}
+        values = {self._assigned_option(found.scope, change, name, prop, default, depth, before) for change in whole}
         if first is not None:
             values.add(before(default))
         return values.pop() if len(values) == 1 else OPAQUE
 
     def _passed_option(self, found: Symbol, name: str, prop: str, default: Value, depth: int) -> Value:
         """An option of a parameter, after what the function itself does with it."""
-        owner = found.owner
+        owner = found.scope
 
         def before(given: Value) -> Value:
             return (("prop", owner.ident, found.index, prop, given),)
@@ -1067,7 +1089,7 @@ class Project:
         urls, conditions = [], []
         for node in walk(function.node):
             if node.type in ("if_statement", "ternary_expression", "switch_statement"):
-                conditions.append(text(child(node, "condition") or node))
+                conditions.append(child(node, "condition") or node)
             elif node.type == "call_expression" and _callee(node) == f"{request}.clone":
                 for argument in _arguments(node)[:1]:
                     literal = self.object_literal(function.at(argument))
@@ -1076,8 +1098,7 @@ class Project:
                         urls.append(entries["url"])
         if not urls:
             return None
-        guarded = bool(conditions) and all(
-            re.search(r"startsWith\(\s*['\"`]http|\^https\?", c) for c in conditions)
+        guarded = bool(conditions) and all(map(_asks_for_a_full_address, conditions))
         if len(urls) != 1 or (conditions and not guarded):
             return Interceptor(problem="conditional_interceptor")
         node = _unwrap(urls[0].node)
@@ -1100,6 +1121,17 @@ class Project:
         if len(prefix) != 1 or prefix[0][0] not in ("lit", "base", "name"):
             return Interceptor(problem="unreadable_interceptor")
         return Interceptor(prefix[0][1] if prefix[0][0] == "name" else clean_base(prefix[0][1]), guarded)
+
+
+def _asks_for_a_full_address(condition: Node) -> bool:
+    """`url.startsWith('http')`, or a pattern that begins `^https?`."""
+    for node in walk(condition):
+        if node.type in ("regex_pattern", "string_fragment") and text(node).startswith("^https?"):
+            return True
+        if node.type == "call_expression" and _callee(node).endswith(".startsWith"):
+            if any(text(given)[1:].startswith("http") for given in _arguments(node)[:1]):
+                return True
+    return False
 
 
 def _enclosing(call: Ref) -> Iterator[Ref]:
@@ -1132,7 +1164,7 @@ def enclosing_function(call: Ref) -> tuple[str, Lines]:
             value = child(node, "value")
             if value is not None and value.type in (*_FUNCTIONS, "object"):
                 label = child(node, "name")
-        elif node.type == "pair" and (value := child(node, "value")).type in (*_FUNCTIONS, "object"):
+        elif node.type == "pair" and (value := required(node, "value")).type in (*_FUNCTIONS, "object"):
             label = child(node, "key")
         elif node.type in ("public_field_definition", "field_definition"):
             label, value = child(node, "name") or child(node, "property"), child(node, "value")
@@ -1187,7 +1219,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
         if verb not in _VERBS and verb != "request":
             return
         label = text(child(function, "object"))
-    elif function.type == "identifier" and _HTTPISH.search(text(function)):
+    elif function.type == "identifier" and any(word in text(function).lower() for word in _HTTPISH):
         verb, label = "", text(function)
     else:
         return
@@ -1195,7 +1227,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
         return
     value = project.value(call.at(args[0]))
     if any(p[0] == "lit" and p[1].startswith("/") for p in value[:2]):
-        label = label if re.fullmatch(r"[\w$.]+", label) else ""
+        label = label if all(c.isalnum() or c in "_$." for c in label) else ""
         verb = verb.upper() if verb != "request" else ""
         name, name_lines = enclosing_function(call)
         result.gaps.append(Gap("call", "unknown_client", repo, call.file, _site_line(call), verb, "", label,
@@ -1226,25 +1258,22 @@ class TsCallReader:
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         if self._servers is None:
-            return self._read(repo, files, None, {})
-        given, shown = for_server(files)
-        server = self._servers.open(repo, "typescript", given)
+            return self._read(repo, files, None)
+        server = self._servers.open(repo, "typescript", files)
         if server is None:
-            return self._read(repo, files, None, {})
+            return self._read(repo, files, None)
         try:
-            return self._read(repo, files, server, shown)
+            return self._read(repo, files, server)
         except ServerFailed:
-            return self._read(repo, files, None, {})  # nothing of a failed server is kept
+            return self._read(repo, files, None)  # nothing of a failed server is kept
         finally:
             self._servers.done(server)
 
-    def _read(
-        self, repo: str, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
-    ) -> ReadResult:
+    def _read(self, repo: str, files: dict[str, str], server: LanguageServer | None) -> ReadResult:
         from kagkit.adapters.route_map.ts_screens import ScreenWords  # it reads with the `Project` of this file
 
         result = ReadResult()
-        project = Project(server, shown)
+        project = Project(server)
         for name, source in one_by_one(sorted(files.items())):
             if name.endswith(".json"):
                 continue
@@ -1295,5 +1324,8 @@ class TsCallReader:
                 item = replace(item, said=said.get((ident, item), ()))
             if item not in seen:
                 seen.add(item)
-                (result.calls if isinstance(item, Call) else result.gaps).append(item)
+                if isinstance(item, Call):
+                    result.calls.append(item)
+                else:
+                    result.gaps.append(item)
         return result

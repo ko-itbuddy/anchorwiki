@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Set
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass
 
 
@@ -20,19 +20,23 @@ class Outline:
     headings: Mapping[int, Heading]  # first line -> heading
     items: Mapping[int, int]  # first line of an item of a list -> its last line
     fenced: Set[int]  # lines of fenced code, its fences too
+    # Filled only when `inline` is asked for: reading inside the lines takes longer.
+    links: Sequence[tuple[int, str]] = ()  # (line, destination) of each link, then of each link definition
+    spans: Sequence[tuple[int, str]] = ()  # (line where it begins, content) of code in backticks
+    said: Sequence[str] = ()  # each line without what is in a block of code or in a comment of HTML
 
 
-_reader: list[Callable[[str], Outline]] = []
+_reader: list[Callable[[str, bool], Outline]] = []
 
 
-def read_with(reader: Callable[[str], Outline]) -> None:
+def read_with(reader: Callable[[str, bool], Outline]) -> None:
     _reader[:] = [reader]
 
 
-def outline_of(text: str) -> Outline:
+def outline_of(text: str, inline: bool = False) -> Outline:
     if not _reader:
         raise RuntimeError("no reader of Markdown was given: import kagkit.adapters")
-    return _reader[0](text)
+    return _reader[0](text, inline)
 
 
 def headings_by_line(text: str) -> dict[int, Heading]:

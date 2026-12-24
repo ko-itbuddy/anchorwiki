@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
 from contextvars import copy_context
+from functools import partial
 from pathlib import Path
 from typing import NoReturn
 
@@ -22,7 +23,9 @@ from kagkit.adapters.vcs.git_env import _Repository, is_address, not_accepted, r
 from kagkit.adapters.vcs.git_vcs import plain_ref
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import shown
+from kagkit.domain.left_out import LeftOut
 from kagkit.domain.model import SourceUnreachableError, UntrustedRepositoryError
+from kagkit.domain.shell_words import quoted
 from kagkit.domain.signs import is_commit
 
 _TIMEOUT_SECONDS = 120
@@ -49,6 +52,10 @@ def _there(path: Path) -> bool:
     return True
 
 
+def _is_empty(folder: Path) -> bool:
+    return folder.is_dir() and all(p.name == ".git" for p in folder.iterdir())
+
+
 class GitWorktreeSnapshotter:
     def __init__(self, warn: Callable[[str], None]) -> None:
         self._warn = warn
@@ -63,6 +70,8 @@ class GitWorktreeSnapshotter:
         self._read: dict[str, tuple[str, str]] = {}
         self._branches: dict[str, str] = {}  # source -> the branch that was read for it
         self._large_files: dict[tuple[Path, str], str] = {}  # why those of a commit were not loaded
+        self._left: dict[str, LeftOut] = {}
+        self._untracked: set[str] = set()  # sources whose folder no git keeps
 
     def _git(self, repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         try:
@@ -119,12 +128,17 @@ class GitWorktreeSnapshotter:
     def snapshot(
         self, name: str, location: str, branch: str | None, *, kb_dir: str, require_path: bool
     ) -> str | None:
-        """Return the path to read instead of `location`, or None when it is not a git/origin source."""
+        """The path to read instead of `location`, or None when the folder itself is read: no git keeps it, or
+        it holds exactly the committed state that is wanted. From a repository only committed content is read."""
         target = Path(location).resolve()
         repo = self._repo_root(name, target)
-        # Sources in the KB's own repository move with the KB: read the working tree.
-        if repo is None or repo == self._kb_repo or not self._has_origin(repo):
+        if repo is None:
+            if target.exists():
+                self._untracked.add(name)
             return None
+        # A source in the KB's own repository moves with the KB: the commit here is read, not that of origin.
+        if repo == self._kb_repo or not self._has_origin(repo):
+            return self._committed(name, repo, target, branch, kb_dir=kb_dir, require_path=require_path)
         rel = target.relative_to(repo).as_posix()
         tree, commit, remote_branch = self._tree(name, repo, branch)
         if require_path and not (tree / rel).exists():
@@ -133,12 +147,143 @@ class GitWorktreeSnapshotter:
             self._fail(name, f"path {rel!r} on origin/{remote_branch} is a link that leads out of the repository")
         if said := self._large_files.pop((repo, commit), ""):
             self._warn(f"source {name!r}: {said}")
-        self._warn_unread(name, repo, rel, commit, remote_branch)
+        self._note_left_out(name, repo, target, kb_dir, commit, ("HEAD", f"refs/heads/{remote_branch}"))
+        self._warn_submodules(name, repo, rel, commit)
         self._branches[name] = remote_branch
+        self._note_read(name, repo, commit)
+        return str(tree / rel)
+
+    def _committed(
+        self, name: str, repo: Path, target: Path, branch: str | None, *, kb_dir: str, require_path: bool
+    ) -> str | None:
+        """A source without a pushed state to read: the commit that is checked out, or of the branch it names."""
+        rel = target.relative_to(repo).as_posix()
+        wanted = _short(branch).removeprefix("refs/heads/")
+        head, commit = self._here(repo, "HEAD"), ""
+        if wanted:
+            self._plain(name, wanted)
+            for ref in (f"refs/heads/{wanted}", f"refs/remotes/origin/{wanted}", wanted):
+                if commit := self._here(repo, ref):
+                    break
+        else:
+            commit = head
+        if not commit:
+            if not head and _is_empty(target):
+                return None  # a new repository, as `git init` leaves it: a folder without texts, and no reason to stop
+            if not head:
+                raise SourceUnreachableError(
+                    f"source {name!r}: its repository has no commit yet, so nothing of it was read; "
+                    "commit the files (git add, git commit) and run update again"
+                )
+            how = f"; run: git -C {quoted(str(repo))} fetch origin {quoted(f'+refs/heads/{wanted}:refs/remotes/origin/{wanted}')}"
+            raise SourceUnreachableError(
+                f"source {name!r}: branch {wanted!r} not found in {repo}{how if repo == self._kb_repo else ''}"
+            )
+        dirty = self._note_left_out(name, repo, target, kb_dir, commit, ())
+        if commit == head and not dirty and self._only_plain_files(repo, rel):
+            return None
+        if rel != "." and not self._git(repo, "ls-tree", commit, "--", rel).stdout:
+            if not target.exists():
+                return None  # it is gone, not merely uncommitted: said as for any folder that is away
+            if require_path:
+                raise SourceUnreachableError(
+                    f"source {name!r}: {rel!r} is not committed (new, or named in .gitignore), so nothing of it was read; "
+                    "commit it (git add, git commit) and run update again"
+                )
+        if (key := (repo, f"\0{wanted}")) not in self._trees:
+            label = wanted
+            if not label and repo != self._kb_repo:  # each branch somebody works on would write itself into all evidence
+                label = self._git(repo, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+            tree = self._add(name, repo, commit)
+            self._pinned[tree] = commit
+            self._trees[key] = (tree, commit, label)
+            git_facts.forget()
+        tree = self._trees[key][0]
+        if not is_inside(tree, tree / rel):
+            self._fail(name, f"path {rel!r} is a link that leads out of the repository")
+        if said := self._large_files.pop((repo, commit), ""):
+            self._warn(f"source {name!r}: {said}")
+        self._warn_submodules(name, repo, rel, commit)
+        self._note_read(name, repo, commit)
+        return str(tree / rel)
+
+    def _note_read(self, name: str, repo: Path, commit: str) -> None:
         self._read[name] = (commit, git_facts.once(
             ("committed", str(repo), commit), lambda: self._git(repo, "log", "-1", "--format=%cI", commit).stdout.strip()
         ))
-        return str(tree / rel)
+
+    def _only_plain_files(self, repo: Path, rel: str) -> bool:
+        """No link or submodule, whose content git does not compare, and no file git was told not to look at."""
+        listed = self._git(repo, "ls-files", "-z", "--stage", "-v", "--", rel)
+        return listed.returncode == 0 and all(
+            line.startswith(("H 100644 ", "H 100755 ")) for line in listed.stdout.split("\0") if line
+        )
+
+    def _note_left_out(
+        self, name: str, repo: Path, target: Path, kb_dir: str, commit: str, ahead: Sequence[str]
+    ) -> bool:
+        """Keep what of `target` differs from the commit checked out, or stands only in the refs `ahead` of
+        `commit`. True when the folder differs or git does not say."""
+        rel = target.relative_to(repo).as_posix()
+        status = self._git(
+            repo, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--", rel,
+            env={"GIT_OPTIONAL_LOCKS": "0"},  # nothing of the user is written, the index neither
+        )
+        kb = Path(kb_dir).resolve() if kb_dir else None
+        own = f"{kb.relative_to(repo).as_posix()}/" if kb and kb != target and kb.is_relative_to(target) else None
+
+        def named(path: str) -> str:
+            return target.name if path == rel else path.removeprefix("" if rel == "." else f"{rel}/")
+
+        found: dict[str, set[str]] = {"changed": set(), "new": set(), "unpushed": set()}
+        ignored, entries = 0, iter(status.stdout.split("\0"))
+        for entry in entries:
+            code, path = entry[:2], entry[3:]
+            if "R" in code or "C" in code:
+                next(entries, None)  # the name it had before
+            if not entry or (own and path.startswith(own)):  # the files of the KB itself are no source
+                continue
+            if code == "!!":
+                ignored += 1
+            else:
+                found["new" if code == "??" or code[0] == "A" else "changed"].add(named(path))
+        for ref in ahead:
+            log = self._git(repo, "log", "--format=%x00", "--name-only", "-z", f"{commit}..{ref}", "--", rel)
+            if log.returncode == 0:
+                found["unpushed"] |= {named(p) for line in log.stdout.split("\0") if (p := line.strip("\n"))}
+        found["unpushed"] -= found["changed"] | found["new"]
+        left = LeftOut(tuple(sorted(found["changed"])), tuple(sorted(found["new"])), tuple(sorted(found["unpushed"])), ignored)
+        if left != LeftOut():
+            self._left[name] = left
+        return status.returncode != 0 or bool(status.stdout)
+
+    def look(self, name: str, location: str, branch: str | None, *, kb_dir: str) -> None:
+        """Only note what `snapshot` would leave out, from what is on this computer: nothing is fetched or copied."""
+        target = Path(location).resolve()
+        repo = self._repo_root(name, target)
+        if repo is None:
+            if target.exists():
+                self._untracked.add(name)
+            return
+        if not self._here(repo, "HEAD"):
+            if _is_empty(target):
+                return
+            raise SourceUnreachableError(
+                f"source {name!r}: its repository has no commit yet, so nothing of it is read; "
+                "commit the files (git add, git commit) and run update again"
+            )
+        kb_repo = self._repo_root("KB", Path(kb_dir).resolve())
+        tracked = ""
+        if repo != kb_repo and self._has_origin(repo):
+            ref = f"refs/remotes/origin/{_short(branch)}" if _short(branch) else "@{upstream}"
+            tracked = self._here(repo, ref)
+        self._note_left_out(name, repo, target, kb_dir, tracked or "HEAD", ("HEAD",) if tracked else ())
+
+    def left_out(self) -> dict[str, LeftOut]:
+        return dict(self._left)
+
+    def untracked(self) -> frozenset[str]:
+        return frozenset(self._untracked)
 
     def prepare(self, kb_dir: str, places: Sequence[tuple[str, str | None]]) -> None:
         """Ask the remotes of the KB and of every (location, branch) at once.
@@ -172,7 +317,7 @@ class GitWorktreeSnapshotter:
                 continue  # also a repository the user has not accepted: `snapshot` raises it with the source's name
             wanted.setdefault(repo, set()).add(_short(branch))
         for repo, branches in wanted.items():
-            jobs.setdefault(groups[repo], []).append(lambda r=repo, b=sorted(branches): self._read_ahead(r, b))
+            jobs.setdefault(groups[repo], []).append(partial(self._read_ahead, repo, sorted(branches)))
         if jobs:
             # Worktrees of one repository share its refs, so their jobs run one after another.
             with ThreadPoolExecutor(max_workers=min(server_turns.at_once(), len(jobs))) as pool:
@@ -392,13 +537,7 @@ class GitWorktreeSnapshotter:
         )
         return {"GIT_LFS_SKIP_SMUDGE": "1"}
 
-    def _warn_unread(self, name: str, repo: Path, rel: str, commit: str, branch: str) -> None:
-        unread = bool(self._git(repo, "status", "--porcelain", "--", rel).stdout.strip())
-        for ref in ("HEAD", f"refs/heads/{branch}"):
-            cp = self._git(repo, "log", "-1", "--format=%H", f"{commit}..{ref}", "--", rel)
-            unread = unread or (cp.returncode == 0 and bool(cp.stdout.strip()))
-        if unread:
-            self._warn(f"source {name!r}: uncommitted or unpushed changes under {repo / rel} were not read")
+    def _warn_submodules(self, name: str, repo: Path, rel: str, commit: str) -> None:
         listing = self._git(repo, "ls-tree", "-r", commit, "--", rel).stdout
         if any(line.startswith("160000 ") for line in listing.splitlines()):
             self._warn(f"source {name!r}: submodule contents under {repo / rel} were not read")
@@ -454,5 +593,7 @@ class GitWorktreeSnapshotter:
         self._unreachable.clear()
         self._read.clear()
         self._branches.clear()
+        self._left.clear()
+        self._untracked.clear()
         self._pinned.clear()
         git_facts.forget()

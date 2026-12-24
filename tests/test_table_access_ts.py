@@ -218,6 +218,10 @@ class TestTypeOrm(Base):
                 self.assertEqual(self.orm(code), expected)
                 self.assertEqual(self.gaps, gaps)
 
+    def test_an_entity_class_without_a_name_does_not_stop_the_reading(self) -> None:
+        use = 'import { EntityManager } from "typeorm";\nimport Anon from "./anon";\nexport class S { async f(m: EntityManager) { await m.find(Anon) } }\n'
+        self.links({"src/anon.ts": 'import { Entity } from "typeorm";\n@Entity()\nexport default class {}\n', "src/a.ts": use}, "S.f")
+
     def test_a_naming_rule_of_its_own(self) -> None:
         own = {"src/db.ts": 'import { DataSource } from "typeorm"; export const d = new DataSource({ type: "postgres", namingStrategy: new Own() });'}
         self.assertEqual(self.orm("this.ds.getRepository(OrderItem).find(); this.orders.find()", **own), {"reads orders"})

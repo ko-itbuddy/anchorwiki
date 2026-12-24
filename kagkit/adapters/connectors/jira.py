@@ -10,17 +10,13 @@ from typing import Any, Callable
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._cloud import CloudDoor
-from kagkit.adapters.connectors._facts import LEFT_OUT, with_facts
 from kagkit.adapters.connectors._http import NotSetUp, safe_get_bytes, safe_get_json
-from kagkit.adapters.vcs.inside import write_unit
-from kagkit.domain.redaction import RefusedContent, refusal_for
+from kagkit.adapters.connectors._unit import refuse, stored_images, written
 from kagkit.domain.design_unit import (
     ALLOWED_IMAGE_EXTS,
     MAX_UNIT_DIMENSION_PX,
     DesignUnitSpec,
-    ensure_structured_unit_body,
     normalize_keywords,
-    render_unit_markdown,
     resolve_and_validate_origin_url,
     sanitize_unit_slug,
 )
@@ -169,9 +165,7 @@ class JiraConnector:
 
         away: list[str] = []
         desc_md = jira_adf_to_markdown(fields.get("description"), away)
-        refusal = refusal_for(source_name, uid, uid, f"{summary}\n{desc_md}")
-        if refusal:
-            raise RefusedContent(refusal)
+        refuse(source_name, uid, f"{summary}\n{desc_md}")
 
         def named(issue: Any) -> str:
             other = str((issue or {}).get("key") or "").strip()
@@ -193,37 +187,14 @@ class JiraConnector:
         comps = [str(c.get("name") or "") for c in fields.get("components") or [] if isinstance(c, dict) and c.get("name")]
         keywords = normalize_keywords([*labels, *comps, status_name] if status_name else [*labels, *comps])
 
-        cache = self._cache or DesignImageCache()
-        cached_rel = ""
-        img_sha = ""
-        width = 0
-        height = 0
-        extra_rels: list[str] = []
-        img_idx = 0
-        unread = 0
-        for att in fields.get("attachment") or []:
-            if not isinstance(att, dict):
-                continue
-            fname = str(att.get("filename") or "")
-            ext = Path(fname).suffix.lower()
-            dl_url = str(att.get("content") or "")
-            if ext not in ALLOWED_IMAGE_EXTS or not dl_url:
-                unread += 1
-                continue
-            img_bytes = self._door.bytes(dl_url, headers, base)
-            rel, sha, w, h = cache.store_image(
-                source_name,
-                uid if img_idx == 0 else f"{uid}-{img_idx}",
-                img_bytes,
-                ext,
-                version=updated,
-                max_px=max_px,
-            )
-            if img_idx == 0:
-                cached_rel, img_sha, width, height = rel, sha, w, h
-            else:
-                extra_rels.append(rel)
-            img_idx += 1
+        attached = [
+            (str(att.get("content") or ""), Path(str(att.get("filename") or "")).suffix.lower())
+            for att in fields.get("attachment") or [] if isinstance(att, dict)
+        ]
+        wanted = [(url, ext) for url, ext in attached if ext in ALLOWED_IMAGE_EXTS and url]
+        unread = len(attached) - len(wanted)
+        pictures = ((number, self._door.bytes(url, headers, base), ext) for number, (url, ext) in enumerate(wanted))
+        images = stored_images(self._cache or DesignImageCache(), source_name, uid, pictures, version=updated, max_px=max_px)
 
         comment = fields.get("comment") or {}
         comments = max(int(comment.get("total") or 0), len(comment.get("comments") or []))
@@ -234,29 +205,15 @@ class JiraConnector:
         if int((fields.get("issuetype") or {}).get("hierarchyLevel") or 0) > 0:
             away.append("이 티켓 아래에 든 티켓 목록")
         self.answer = data
-        self.left_out = tuple(away)
-        facts[LEFT_OUT] = ", ".join(away)
-        body = with_facts(ensure_structured_unit_body("jira", desc_md, origin_url=origin_url, extra_meta=facts), facts)
-
-        spec = DesignUnitSpec(
-            unit_id=uid,
+        return written(
+            self, source_dir, uid=uid, origin_url=origin_url, raw_body=desc_md, facts=facts, left_out=away,
             title=f"[{key}] {summary}",
             unit_kind="ticket",
             version=updated,
-            connector="jira",
-            reader=self.reader,
-            origin_url=origin_url,
             ticket_key=key,
             ticket_status=status_name,
             ticket_state=str(((fields.get("status") or {}).get("statusCategory") or {}).get("key") or ""),
             links=_links(fields),
-            image_sha256=img_sha,
-            image_width=width,
-            image_height=height,
-            cached_image_rel=cached_rel,
-            extra_images=tuple(extra_rels),
             keywords=keywords,
-            body=body,
+            **images,
         )
-        write_unit(source_dir, f"{sanitize_unit_slug(uid)}.unit.md", render_unit_markdown(spec))
-        return spec

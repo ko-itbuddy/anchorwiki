@@ -25,7 +25,7 @@ from kagkit.adapters.call_graph.templates import for_server as template_server_t
 from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, text
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, text, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
 from kagkit.domain.now_reading import one_by_one
@@ -100,20 +100,17 @@ class _Read:
         return sorted((file, one) for one in found if without_types(one) == name) or [target]
 
 
-def _declared(
-    read: _Read, file: str, site: Site, server: LanguageServer, shown: dict[str, str], real: dict[str, str],
-) -> list[Place]:
+def _declared(read: _Read, file: str, row: int, column: int, server: LanguageServer) -> list[Place]:
     """Where the name is declared; another name for a component leads on to that component."""
     found: list[Place] = []
-    waiting, asked = [(file, site.row, site.column)], set()
+    waiting, asked = [(file, row, column)], set()
     while waiting:
         at = waiting.pop()
         if at in asked:  # a name that is only given to itself
             continue
         asked.add(at)
-        for place in server.definition(shown.get(at[0], at[0]), at[1], at[2]):
-            origin = real.get(place.file, place.file)
-            meant = read.others.get((origin, place.row, place.column))
+        for place in server.definition(*at):
+            meant = read.others.get((place.file, place.row, place.column))
             if meant is None:
                 found.append(place)
             elif meant in read.places:
@@ -126,7 +123,8 @@ def _declared(
 def _own_name(node: Node | None, name: str) -> Node | None:
     """The function around `node` that calls itself `name`: `function Row() { Row() }` as a value."""
     while node is not None:
-        if node.type == "function_expression" and text(child(node, "name")) == name:
+        label = child(node, "name") if node.type == "function_expression" else None
+        if label is not None and text(label) == name:
             return node
         node = node.parent
     return None
@@ -150,15 +148,50 @@ def _by_definitions(read: _Read, site: Site, found: RefFact) -> RefFact:
     return _call(site, ends[0]) if len(ends) == 1 else _call(site, None, SEVERAL, ends)
 
 
+def _in_template(read: _Read, file: str, site: Site, written: tuple[int, int], server: LanguageServer) -> RefFact | Outside | None:
+    """What the server says where the template writes the name; None when that is no definition."""
+    places = _declared(read, file, *written, server)
+    if places and not any(p.file for p in places):
+        return Outside.BY_SERVER
+    items = [(p.file, read.places.get((p.file, p.row, p.column))) for p in places]
+    found = {(origin, item.symbol.qualname) for origin, item in items if item is not None}
+    if not items or any(item is None for _, item in items):
+        return None
+    return _call(site, next(iter(found)) if len(found) == 1 else None, SEVERAL, found)
+
+
+def _component(read: _Read, file: str, tag: Site, server: LanguageServer) -> RefFact | Outside | None:
+    """The component a tag of a template stands for; None when the server does not say, as for a tag of HTML."""
+    # A component of an object the server knows where the script names it, and not always at the tag.
+    for at in (tag.written, (tag.row, tag.column) if tag.row >= 0 else None):
+        places = _declared(read, file, *at, server) if at else []
+        if places and not any(p.file for p in places):
+            return Outside.BY_SERVER
+        found: set[Target] = set()
+        for place in places:
+            item = read.places.get((place.file, place.row, place.column))
+            if place.file.endswith(".vue") and place.file != file:
+                found.add((place.file, ""))  # a component that is a whole file
+            elif item is not None:
+                found.add((place.file, item.symbol.qualname))
+        if len(found) == 1:
+            return _call(tag, found.pop())
+    return None
+
+
 def _resolve(
-    read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
-    real: dict[str, str], fallback: Fallback, receivers: Receivers | None, components: Components | None,
+    read: _Read, file: str, site: Site, server: LanguageServer | None,
+    fallback: Fallback, receivers: Receivers | None, components: Components | None,
 ) -> RefFact | Outside:
+    named_here = site.name in read.names or site.name in read.codes[file].aliases
+    if server is not None and site.written is not None and server.templates and named_here:
+        if (told := _in_template(read, file, site, site.written, server)) is not None:
+            return told if isinstance(told, Outside) else _by_definitions(read, site, told)
     judge = components if site.rel == USES_COMPONENT else None
     # What holds a component may show that it is a library's, whatever is called the same here.
     if judge is not None and site.holder and judge(file, site, "") is Outside.BY_RECEIVER:
         return Outside.BY_RECEIVER
-    found = _look_up(read, file, site, server, shown, real, fallback, receivers)
+    found = _look_up(read, file, site, server, fallback, receivers)
     if judge is not None and not isinstance(found, Outside) and found.target is None and found.reason == NOT_HERE:
         reason = judge(file, site, NOT_HERE)  # no such name is defined here, yet the tag may hold a value of ours
         found = found if reason == NOT_HERE else replace(found, reason=reason)
@@ -170,20 +203,20 @@ def _resolve(
 
 
 def _look_up(
-    read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
-    real: dict[str, str], fallback: Fallback, receivers: Receivers | None,
+    read: _Read, file: str, site: Site, server: LanguageServer | None,
+    fallback: Fallback, receivers: Receivers | None,
 ) -> RefFact | Outside:
     """The call as a reference, or that it certainly leaves this source."""
     # A name nobody here defines or renames cannot be a call to this source.
     if server is not None and (site.name in read.names or site.name in read.codes[file].aliases):
-        places = _declared(read, file, site, server, shown, real)
+        places = _declared(read, file, site.row, site.column, server)
         if places and not any(p.file for p in places):
             return Outside.BY_SERVER
         if places:
             found: set[Target] = set()
             unknown = False
             for place in places:
-                origin = real.get(place.file, place.file)
+                origin = place.file
                 item = read.places.get((origin, place.row, place.column))
                 if item is not None:
                     found.add((origin, item.symbol.qualname))
@@ -205,15 +238,14 @@ def _look_up(
     return _call(site, target, NO_ANSWER if site.name in read.names else NOT_HERE)
 
 
-def _implementations(read: _Read, server: LanguageServer, shown: dict[str, str], real: dict[str, str]
-                     ) -> dict[str, list[RefFact]]:
+def _implementations(read: _Read, server: LanguageServer) -> dict[str, list[RefFact]]:
     found: dict[str, list[RefFact]] = {}
     for file, code in read.codes.items():
         for item in code.definitions:
             if not item.abstract:
                 continue
-            for place in server.implementations(shown.get(file, file), item.row, item.column):
-                origin = real.get(place.file, place.file)
+            for place in server.implementations(file, item.row, item.column):
+                origin = place.file
                 body = read.places.get((origin, place.row, place.column))
                 if body is not None and body is not item:
                     found.setdefault(origin, []).append(RefFact(
@@ -223,7 +255,8 @@ def _implementations(read: _Read, server: LanguageServer, shown: dict[str, str],
 
 
 def _facts(
-    read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[tuple[str, Outside]]]
+    read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[tuple[str, Outside]]],
+    tags: Mapping[str, int],
 ) -> list[FileFacts]:
     result = [FileFacts(name, error=error) for name, error in read.errors.items()]
     for name, code in read.codes.items():
@@ -232,7 +265,7 @@ def _facts(
             name, tuple(d.symbol for d in code.definitions), tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
             line_count=files[name].count("\n") + 1, calls_read=len(code.sites) - shown,
             outside_by_server=outside["calls", Outside.BY_SERVER], outside_by_receiver=outside["calls", Outside.BY_RECEIVER],
-            components_read=shown,
+            components_read=shown + tags.get(name, 0),
             components_outside=outside[USES_COMPONENT, Outside.BY_SERVER] + outside[USES_COMPONENT, Outside.BY_RECEIVER]))
     return sorted(result, key=lambda f: f.path)
 
@@ -248,22 +281,22 @@ class _Reader:
 
     def read(self, source: str, files: dict[str, str]) -> list[FileFacts]:
         read = self._parse(files)
-        given, shown = self._given(files)
-        server = self._servers.open(source, self.server, given) if self._servers is not None else None
+        server = self._servers.open(source, self.server, self._given(files)) if self._servers is not None else None
         if self._servers is None or server is None:
-            return self._answer(read, files, None, {})
+            return self._answer(read, files, None)
         try:
-            return self._answer(read, files, server, shown)
+            return self._answer(read, files, server)
         except ServerFailed:
-            return self._answer(read, files, None, {})  # nothing of a failed server is kept
+            return self._answer(read, files, None)  # nothing of a failed server is kept
         finally:
             self._servers.done(server)
 
     def declared(self, files: dict[str, str]) -> list[FileFacts]:
         return [FileFacts(name, tuple(d.symbol for d in code.definitions)) for name, code in self._parse(files).codes.items()]
 
-    def _given(self, files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
-        return files, {}
+    def _given(self, files: dict[str, str]) -> dict[str, str]:
+        """The files as the server gets them."""
+        return files
 
     def _grammar(self, name: str) -> str:
         return self.server
@@ -304,19 +337,20 @@ class _Reader:
         """Where the language has components written as tags; asked for after `_fallback`."""
         return None
 
-    def _answer(
-        self, read: _Read, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
-    ) -> list[FileFacts]:
-        real = {there: here for here, there in shown.items()}
+    def _answer(self, read: _Read, files: dict[str, str], server: LanguageServer | None) -> list[FileFacts]:
         fallback, receivers = self._fallback(read, files), self._receivers(read, files)
         components = self._components(read, files)
-        refs = _implementations(read, server, shown, real) if server and self.asks_implementations else {}
+        refs = _implementations(read, server) if server and self.asks_implementations else {}
         left: dict[str, Counter[tuple[str, Outside]]] = {}
+        tags: dict[str, int] = {}
         for file, code in read.codes.items():
-            made = [(s.rel, _resolve(read, file, s, server, shown, real, fallback, receivers, components)) for s in code.sites]
+            made = [(s.rel, _resolve(read, file, s, server, fallback, receivers, components)) for s in code.sites]
+            if server is not None and code.tags and server.templates:
+                told = [(t.rel, one) for t in code.tags if (one := _component(read, file, t, server)) is not None]
+                tags[file], made = len(told), made + told
             refs.setdefault(file, []).extend(r for _, r in made if isinstance(r, RefFact))
             left[file] = Counter((rel, r) for rel, r in made if isinstance(r, Outside))
-        return _facts(read, files, refs, left)
+        return _facts(read, files, refs, left, tags)
 
 
 class JavaCallReader(_Reader):
@@ -352,15 +386,12 @@ class PhpCallReader(_Reader):
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"8+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"9+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "typescript"
     asks_implementations = True
 
     def language(self, rel_path: str) -> str | None:
         return ts_calls.TsCallReader(self._servers).language(rel_path)
-
-    def _given(self, files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
-        return ts_calls.for_server(files)
 
     def _grammar(self, name: str) -> str:
         return "typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx"
@@ -401,7 +432,7 @@ class TsFunctionCallReader(_Reader):
             found, given = project.resolve(site.name, at), 0
             if (own := _own_name(at.node, site.name)) is not None and (
                     found is None or found.ref is not None and not _holds(own, found.ref.node)):
-                place = read.others.get((file, *child(own, "name").start_point), ("", 0, 0))
+                place = read.others.get((file, *required(own, "name").start_point), ("", 0, 0))
                 return (file, read.places[place].symbol.qualname) if place in read.places else None
             while found is not None and found.kind == "var" and found.ref is not None:
                 inside = within(found.ref.node, names_around(found.ref.node))
@@ -529,7 +560,7 @@ class AngularTemplateReader(_Reader):
             return []
         return super().read(source, files)
 
-    def _given(self, files: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+    def _given(self, files: dict[str, str]) -> dict[str, str]:
         given = {}
         for name, source in files.items():
             if name.endswith(".ts") and "@angular/core" in source:
@@ -538,7 +569,7 @@ class AngularTemplateReader(_Reader):
                 except ParseFailed:
                     continue
             given[name] = source
-        return given, {}
+        return given
 
     def _parse(self, files: dict[str, str]) -> _Read:
         """Definitions of the scripts, but the calls of the templates only."""
@@ -576,10 +607,8 @@ class AngularTemplateReader(_Reader):
 
         return answer
 
-    def _answer(
-        self, read: _Read, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
-    ) -> list[FileFacts]:
-        facts = super()._answer(read, files, server, shown)
+    def _answer(self, read: _Read, files: dict[str, str], server: LanguageServer | None) -> list[FileFacts]:
+        facts = super()._answer(read, files, server)
         return [replace(f, symbols=()) for f in facts if f.refs or f.calls_read]
 
 

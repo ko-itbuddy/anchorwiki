@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.colon_address import colon_segments
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import Project, Ref, TsCallReader, _arguments, _function, _unwrap
 from kagkit.adapters.route_map.ts_values import literal_text
@@ -84,7 +84,7 @@ class NestRouteReader:
 
     @staticmethod
     def _read(repo: str, files: dict[str, str], config: MapConfig, server: LanguageServer | None) -> ReadResult:
-        result, project = ReadResult(), Project(server, {})
+        result, project = ReadResult(), Project(server)
         for name, source in one_by_one(sorted(files.items())):
             if name.endswith(".json"):
                 continue
@@ -194,7 +194,7 @@ class _Reading:
         """The class of `X`, `X.forRoot(..)` and `forwardRef(() => X)`."""
         node = _unwrap(at.node)
         if node.type == "call_expression":
-            function = _function(node)
+            function = _unwrap(required(node, "function"))
             if self._from(at, function, _COMMON) == "forwardRef" and _arguments(node):
                 body = child(_arguments(node)[0], "body")
                 return self._class(at.at(body)) if body is not None else None
@@ -236,14 +236,14 @@ class _Reading:
 
     def _of_another_app(self, call: Ref, apps: list[tuple[_App, Ref]]) -> bool:
         """An app made in a way that is not read, as in compiled files that lie beside the source."""
-        holder = child(_function(call.node), "object")
+        holder = required(_unwrap(required(call.node, "function")), "object")
         found = self.project.lookup(text(holder), call.at(holder)) if holder.type == "identifier" else None
         return found is not None and found.ref is not None and found.kind == "var" \
             and "NestFactory" in text(found.ref.node) and not any(
                 call.file == made.file and found.ref.node.start_byte <= made.node.start_byte < found.ref.node.end_byte for _, made in apps)
 
     def _app_of(self, call: Ref, apps: list[tuple[_App, Ref]]) -> _App | None:
-        holder = child(_function(call.node), "object")
+        holder = required(_unwrap(required(call.node, "function")), "object")
         found = self.project.lookup(text(holder), call.at(holder)) if holder.type == "identifier" else None
         if found is not None and found.ref is not None:
             value = _unwrap(found.ref.node)
@@ -261,9 +261,9 @@ class _Reading:
             verb = ANY_VERB
             if self.project.object_literal(one) is not None:
                 entry = self._options(one)
-                one = entry.get("path")
-                if one is None:
+                if (given := entry.get("path")) is None:
                     raise _Unsure("options_not_literal")
+                one = given
                 if (method := entry.get("method")) is not None:
                     verb = text(method.node).rpartition(".")[2].replace("ALL", ANY_VERB)
             written = self._text(one)
@@ -304,7 +304,8 @@ class _Reading:
                 continue
             seen.add(module.ident)
             mark = self._mark(module, "Module")
-            literal = self.project.object_literal(self._argument(mark, 0)) if mark is not None and _arguments(mark.node) else None
+            first = self._argument(mark, 0) if mark is not None else None
+            literal = self.project.object_literal(first) if first is not None else None
             if literal is None:
                 continue
             entries, _ = self.project.entries(literal)
@@ -344,9 +345,9 @@ class _Reading:
                 else:
                     entry = self._options(one)
                     front = f"{above}/{self._text(entry['path'])}" if "path" in entry else above
-                    module, below = entry.get("module"), entry.get("children")
-                if module is not None:
-                    if (cls := self._class(module)) is None:
+                    inner, below = entry.get("module"), entry.get("children")
+                if inner is not None:
+                    if (cls := self._class(inner)) is None:
                         raise _Unsure("unmapped_route_prefix")
                     fronts[cls.ident] = front
                 if below is not None:
@@ -412,8 +413,8 @@ class _Reading:
                 raise _Unsure(problem)
             ends = self._texts(self._argument(call, 0))
             own = self._mark(method, "Version")
-            if own is not None:
-                version = self._versions(self._argument(own, 0))
+            if own is not None and (given := self._argument(own, 0)) is not None:
+                version = self._versions(given)
         except _Unsure as error:
             self._gap(str(error), cls, method, call.node, verb)
             return

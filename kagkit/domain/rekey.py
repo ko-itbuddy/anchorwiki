@@ -632,7 +632,88 @@ class Rekey:
         return errors + [m for m in self.check(result) if m not in known]
 
 
-def move_path(rows: Rows, pack: Pack, source: str, old_path: str, new_path: str) -> Move:
+class _Moving:
+    """The rows while ids change: what stands under an old key is dropped or carried to its new key."""
+
+    def __init__(self, rows: Rows) -> None:
+        self.rows = rows
+        self.out = {t: {row_pk_tuple(t, r): r for r in rows.table(t)} for t in TABLE_ORDER}
+        self.evidence = evidence_by_key(rows)
+        self.reviews: dict[str, list[Row]] = {}
+        for review in rows.table("review"):
+            self.reviews.setdefault(str(review["row_key"]), []).append(review)
+        self.lowered: list[str] = []
+        self.deleted: list[str] = []
+
+    def drop(self, table: str, key: str, pk: tuple[Any, ...]) -> None:
+        self.out[table].pop(pk, None)
+        for item in self.evidence.get(key, []):
+            self.out["evidence"].pop(row_pk_tuple("evidence", item), None)
+
+    def carry_evidence(self, old_key: str, new_key: str, machine: bool) -> None:
+        """Everything a person added goes along; a fresh seq 1 replaces the extractor's old one."""
+        have = [e for (key, _), e in self.out["evidence"].items() if key == new_key]
+        seq = max((int(e["seq"]) for e in have), default=0)
+        for item in self.evidence.get(old_key, []):
+            if machine and int(item["seq"]) == 1 and have:
+                continue
+            seq += 1
+            self.out["evidence"][(new_key, seq)] = dict(item, row_key=new_key, seq=seq)
+
+    def demote(self, table: str, new_pk: tuple[Any, ...], new_key: str, was: Row) -> None:
+        row = self.out[table][new_pk]
+        if "confirmed" in (was["confidence"], row["confidence"]):
+            self.out[table][new_pk] = dict(row, confidence="heuristic")
+            self.lowered.append(new_key)
+
+    def carry_history(self, old_key: str, new_key: str) -> None:
+        last = max((int(r["round"]) for r in self.rows.table("review") if r["row_key"] == new_key), default=0)
+        for number, review in enumerate(sorted(self.reviews.get(old_key, []), key=lambda r: int(r["round"])), last + 1):
+            self.out["review"].pop((old_key, int(review["round"])), None)
+            self.out["review"][(new_key, number)] = dict(review, row_key=new_key, round=number)
+
+    def is_hand(self, table: str, row: Row, key: str) -> bool:
+        return (
+            table == "node_concept"
+            or row.get("origin") != "extract"
+            or row["confidence"] == "confirmed"
+            or bool(self.reviews.get(key))
+            or len(self.evidence.get(key, [])) > 1
+        )
+
+    def node(self, old: str, node: Row, target: str, new_path: str) -> None:
+        old_key, new_key = format_row_key("node", (old,)), format_row_key("node", (target,))
+        if self.is_hand("node", node, old_key):
+            if node["origin"] != "extract":
+                attrs = dict(json.loads(node["attrs_json"] or "{}"), path=new_path)
+                self.out["node"][(target,)] = dict(node, id=target, attrs_json=canonical_json(attrs))
+            self.carry_evidence(old_key, new_key, node["origin"] == "extract")
+            self.carry_history(old_key, new_key)
+            self.demote("node", (target,), new_key, node)
+        self.drop("node", old_key, (old,))
+
+    def reference(self, table: str, columns: tuple[str, ...], row: Row, mapping: dict[str, str]) -> None:
+        old_key, pk = row_key_for_row(table, row), row_pk_tuple(table, row)
+        renamed = dict(row, **{c: mapping.get(str(row[c]), row[c]) for c in columns})
+        if not self.is_hand(table, row, old_key):
+            self.drop(table, old_key, pk)
+            if row_pk_tuple(table, renamed) not in self.out[table]:  # extraction did not make it again
+                self.deleted.append(old_key)
+            return
+        self.out[table].pop(pk, None)
+        renamed["confidence"] = "heuristic"
+        new_key, new_pk = row_key_for_row(table, renamed), row_pk_tuple(table, renamed)
+        existing = self.out[table].get(new_pk)
+        if existing is None or renamed.get("origin", "agent") != "extract":
+            self.out[table][new_pk] = renamed
+        self.carry_evidence(old_key, new_key, row.get("origin") == "extract")
+        for item in self.evidence.get(old_key, []):
+            self.out["evidence"].pop(row_pk_tuple("evidence", item), None)
+        self.carry_history(old_key, new_key)
+        self.demote(table, new_pk, new_key, row)
+
+
+def move_path(rows: Rows, source: str, old_path: str, new_path: str) -> Move:
     """`--resolve-path`: a person says a file moved.
 
     Only ids whose counterpart already exists under the new path move. Moved hand-written rows
@@ -653,86 +734,16 @@ def move_path(rows: Rows, pack: Pack, source: str, old_path: str, new_path: str)
     if not mapping:
         raise ResolveError(f"nothing under {source}:{old_path} has a counterpart at {new_path} (run extract first)")
 
-    out = {t: {row_pk_tuple(t, r): r for r in rows.table(t)} for t in TABLE_ORDER}
-    evidence = evidence_by_key(rows)
-    reviews: dict[str, list[Row]] = {}
-    for review in rows.table("review"):
-        reviews.setdefault(str(review["row_key"]), []).append(review)
-
-    lowered: list[str] = []
-    deleted: list[str] = []
-
-    def drop(table: str, key: str, pk: tuple[Any, ...]) -> None:
-        out[table].pop(pk, None)
-        for item in evidence.get(key, []):
-            out["evidence"].pop(row_pk_tuple("evidence", item), None)
-
-    def carry_evidence(old_key: str, new_key: str, machine: bool) -> None:
-        """Everything a person added goes along; a fresh seq 1 replaces the extractor's old one."""
-        have = [e for (key, _), e in out["evidence"].items() if key == new_key]
-        seq = max((int(e["seq"]) for e in have), default=0)
-        for item in evidence.get(old_key, []):
-            if machine and int(item["seq"]) == 1 and have:
-                continue
-            seq += 1
-            out["evidence"][(new_key, seq)] = dict(item, row_key=new_key, seq=seq)
-
-    def demote(table: str, new_pk: tuple[Any, ...], new_key: str, was: Row) -> None:
-        row = out[table][new_pk]
-        if "confirmed" in (was["confidence"], row["confidence"]):
-            out[table][new_pk] = dict(row, confidence="heuristic")
-            lowered.append(new_key)
-
-    def carry_history(old_key: str, new_key: str) -> None:
-        last = max((int(r["round"]) for r in rows.table("review") if r["row_key"] == new_key), default=0)
-        for number, review in enumerate(sorted(reviews.get(old_key, []), key=lambda r: int(r["round"])), last + 1):
-            out["review"].pop((old_key, int(review["round"])), None)
-            out["review"][(new_key, number)] = dict(review, row_key=new_key, round=number)
-
-    def is_hand(table: str, row: Row, key: str) -> bool:
-        return (
-            table == "node_concept"
-            or row.get("origin") != "extract"
-            or row["confidence"] == "confirmed"
-            or bool(reviews.get(key))
-            or len(evidence.get(key, [])) > 1
-        )
-
+    moving = _Moving(rows)
     for old, target in mapping.items():
-        old_key, new_key = format_row_key("node", (old,)), format_row_key("node", (target,))
-        if is_hand("node", nodes[old], old_key):
-            if nodes[old]["origin"] != "extract":
-                attrs = dict(json.loads(nodes[old]["attrs_json"] or "{}"), path=new_path)
-                out["node"][(target,)] = dict(nodes[old], id=target, attrs_json=canonical_json(attrs))
-            carry_evidence(old_key, new_key, nodes[old]["origin"] == "extract")
-            carry_history(old_key, new_key)
-            demote("node", (target,), new_key, nodes[old])
-        drop("node", old_key, (old,))
+        moving.node(old, nodes[old], target, new_path)
     for table, columns in NODE_REFERENCES.items():
         for row in rows.table(table):
-            if not any(str(row[c]) in mapping for c in columns):
-                continue
-            old_key, pk = row_key_for_row(table, row), row_pk_tuple(table, row)
-            renamed = dict(row, **{c: mapping.get(str(row[c]), row[c]) for c in columns})
-            if not is_hand(table, row, old_key):
-                drop(table, old_key, pk)
-                if row_pk_tuple(table, renamed) not in out[table]:  # extraction did not make it again
-                    deleted.append(old_key)
-                continue
-            out[table].pop(pk, None)
-            renamed["confidence"] = "heuristic"
-            new_key, new_pk = row_key_for_row(table, renamed), row_pk_tuple(table, renamed)
-            existing = out[table].get(new_pk)
-            if existing is None or renamed.get("origin", "agent") != "extract":
-                out[table][new_pk] = renamed
-            carry_evidence(old_key, new_key, row.get("origin") == "extract")
-            for item in evidence.get(old_key, []):
-                out["evidence"].pop(row_pk_tuple("evidence", item), None)
-            carry_history(old_key, new_key)
-            demote(table, new_pk, new_key, row)
-    result = Rows({table: [items[pk] for pk in sorted(items)] for table, items in out.items()})
+            if any(str(row[c]) in mapping for c in columns):
+                moving.reference(table, columns, row, mapping)
+    result = Rows({table: [items[pk] for pk in sorted(items)] for table, items in moving.out.items()})
     _check_moved(rows, result)
-    return Move(result, mapping, lowered, deleted)
+    return Move(result, mapping, moving.lowered, moving.deleted)
 
 
 def _check_moved(before: Rows, after: Rows) -> None:

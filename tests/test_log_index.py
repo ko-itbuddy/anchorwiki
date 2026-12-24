@@ -48,7 +48,7 @@ FULL = """# 2026-12-14
 class LogCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.tmp / "settings"), "KAG_CACHE_DIR": str(self.tmp / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(self.tmp), "USERPROFILE": str(self.tmp), "KAG_CONFIG_DIR": str(self.tmp / "settings"), "KAG_CACHE_DIR": str(self.tmp / "cache")}))
         self.kb = self.tmp / "work"
         self.run_ok(init, "--pack", "packs/work-log", "--kb", str(self.kb))
         self.run_ok(peers, "name", "--name", "work", "--visibility", "private", "--kb", str(self.kb))

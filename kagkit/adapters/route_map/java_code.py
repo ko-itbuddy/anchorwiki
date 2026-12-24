@@ -7,7 +7,7 @@ from collections.abc import Collection, Iterator
 
 from kagkit.adapters.route_map.backend import Spot, placeholders, variables
 from kagkit.adapters.route_map.spring_routes import _annotation_nodes, _arguments, _Java, _simple
-from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
+from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import OPAQUE, Value, lit
 
@@ -149,7 +149,7 @@ class JavaCode(_Java):
         """The name to look up in `x` or `this.x`."""
         if node.type == "identifier":
             return node
-        if node.type == "field_access" and child(node, "object").type == "this":
+        if node.type == "field_access" and required(node, "object").type == "this":
             return child(node, "field")
         return None
 

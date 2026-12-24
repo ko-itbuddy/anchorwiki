@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
@@ -362,7 +362,7 @@ class _Source:
                 why = "it is a pivot model" if pivot else "the plural of its name is not settled"
                 return _Model(None, base, f"{kind.qualname} has no $table; {why}")
             head = kind.node.start_point.row + 1
-            return _Model(TableName("", name), base, named=NamedAt(kind.path, head, child(kind.node, "name").end_point.row + 1, kind.qualname))
+            return _Model(TableName("", name), base, named=NamedAt(kind.path, head, required(kind.node, "name").end_point.row + 1, kind.qualname))
         name = _string(child(declared, "default_value"))
         owner = next(c for c in self._chain(kind.full_name) if c.property("table") is declared or c.property("table") == declared)
         return _Model(self._table(name), base, named=NamedAt(owner.path, *lines(declared))) if name else _Model(None, base, f"{kind.qualname} has a $table that is no literal")
@@ -439,7 +439,7 @@ class _Source:
         """The call is the start of a longer chain, which is read as a whole."""
         parent = node.parent
         return parent is not None and parent.type in ("member_call_expression", "nullsafe_member_call_expression") \
-            and child(parent, "object").id == node.id
+            and required(parent, "object").id == node.id
 
     def _chain_call(self, node: Node, around: _Around) -> None:
         links: list[tuple[str, list[Node]]] = []
@@ -500,14 +500,14 @@ class _Source:
                 if model in self.models and not any(re.search(rf"->\s*{n}\(", between) for n in self.relation_names):
                     return model
             if text(child(call, "name")) in ("create", "find", "findOrFail", "first", "firstOrFail", "save") and call.type == "member_call_expression":
-                holder = child(call, "object")
+                holder = required(call, "object")
                 if holder.type == "member_call_expression" and depth < 3:
                     owner = self._kind_of(child(holder, "object"), around, depth + 1)
                     relation = self._relation(owner, text(child(holder, "name"))) if owner in self.models else None
                     if relation is not None and text(child(call, "name")) in ("create", "first", "firstOrFail"):
                         return relation.related
         if node.type == "scoped_call_expression" and text(child(node, "name")) in ("find", "findOrFail", "firstOrFail", "create", "firstOrCreate", "updateOrCreate", "make"):
-            scope = child(node, "scope")
+            scope = required(node, "scope")
             if scope.type in ("name", "qualified_name") and text(scope) not in ("self", "static"):
                 given = _given(node)
                 many = text(child(node, "name")).startswith("find") and given and given[0].type not in ("variable_name", "integer", "member_access_expression")
@@ -529,7 +529,7 @@ class _Source:
             return False
         if node.type == "scoped_call_expression":
             return self._full(around.file, child(node, "scope")) in ("Illuminate\\Support\\Facades\\Auth", "Auth")
-        holder = child(node, "object")
+        holder = required(node, "object")
         if holder.type == "function_call_expression":
             return text(child(holder, "function")) in ("auth", "request")
         kind = self.typed.get(text(holder), "") if holder.type == "variable_name" and text(holder) not in self.assigned else ""

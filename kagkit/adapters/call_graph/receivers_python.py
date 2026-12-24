@@ -18,8 +18,19 @@ _PASSING = frozenset("copy deepcopy replace cast reduce partial wraps choice".sp
 _PLAIN_TYPES = frozenset("str bytes int float bool bytearray open".split())
 
 
+def _end(node: ast.expr) -> tuple[int, int]:
+    """(last line, column after it)."""
+    assert node.end_lineno is not None and node.end_col_offset is not None  # a parsed tree has both
+    return node.end_lineno, node.end_col_offset
+
+
+def _class(info: ClassInfo) -> ast.ClassDef:
+    assert isinstance(info.node, ast.ClassDef)  # this reader lists nothing else as a class
+    return info.node
+
+
 class PythonReceivers(Receivers):
-    def __init__(self, codes: Mapping[str, FileCode], tree: Callable[[str], object], files: Iterable[str]) -> None:
+    def __init__(self, codes: Mapping[str, FileCode], tree: Callable[[str], ast.Module], files: Iterable[str]) -> None:
         super().__init__(codes, tree)
         self.roots = {part.removesuffix(".py") for name in files for part in name.split("/")}
         self._parents: dict[str, dict[ast.AST, ast.AST]] = {}
@@ -36,21 +47,26 @@ class PythonReceivers(Receivers):
                         b.id if isinstance(b, ast.Name) else b.attr for b in supers if isinstance(b, (ast.Name, ast.Attribute)))))
                 visit(part, inner)
 
-        visit(self.tree(file), ())
+        visit(self.parsed(file), ())
 
-    def _parent(self, file: str, node: ast.AST) -> ast.AST | None:
+    def _parent(self, file: str, node: ast.AST | None) -> ast.AST | None:
         if file not in self._parents:
-            self._parents[file] = {c: p for p in ast.walk(self.tree(file)) for c in ast.iter_child_nodes(p)}
-        return self._parents[file].get(node)
+            self._parents[file] = {c: p for p in ast.walk(self.parsed(file)) for c in ast.iter_child_nodes(p)}
+        return self._parents[file].get(node) if node is not None else None
+
+    def parsed(self, file: str) -> ast.Module:
+        found = self.tree(file)  # kept by the base class: one tree for each file
+        assert isinstance(found, ast.Module)  # this reader is made with `ast.parse`
+        return found
 
     def _call(self, file: str, site: Site) -> ast.Call | None:
-        for node in ast.walk(self.tree(file)):
+        for node in ast.walk(self.parsed(file)):
             if isinstance(node, ast.Call):
                 f = node.func
                 if isinstance(f, ast.Name) and (f.id, f.lineno - 1, f.col_offset) == (site.name, site.row, site.column):
                     return node
-                if isinstance(f, ast.Attribute) and f.attr == site.name and f.end_lineno - 1 == site.row and (
-                        f.end_col_offset - len(site.name.encode("utf-8")) == site.column):
+                if isinstance(f, ast.Attribute) and f.attr == site.name and _end(f)[0] - 1 == site.row and (
+                        _end(f)[1] - len(site.name.encode("utf-8")) == site.column):
                     return node
         return None
 
@@ -64,11 +80,13 @@ class PythonReceivers(Receivers):
                 return self._top_level(site.name)
             found = self._import(file, bound) if isinstance(bound, (ast.Import, ast.ImportFrom)) else None
             return found if found is not None and not found.names else None
-        if isinstance(call.func.value, ast.Name) and isinstance(self._bound(file, call.func.value), (ast.Import, ast.ImportFrom)):
-            found = self._import(file, self._bound(file, call.func.value))
+        func = call.func
+        assert isinstance(func, ast.Attribute)  # `_call` finds a name or an attribute, nothing else
+        if isinstance(func.value, ast.Name) and isinstance(bound := self._bound(file, func.value), (ast.Import, ast.ImportFrom)):
+            found = self._import(file, bound)
             if found is None:  # a module of the source: its own functions and classes
                 return None
-        return self._origin(file, call.func.value, 0)
+        return self._origin(file, func.value, 0)
 
     def _import(self, file: str, node: ast.Import | ast.ImportFrom) -> Origin | None:
         """OUT for a library; None for something of the source."""
@@ -117,7 +135,7 @@ class PythonReceivers(Receivers):
     def _type_named(self, file: str, node: ast.expr) -> Origin | None:
         """What a class name written in the code stands for."""
         if isinstance(node, ast.Attribute):
-            root = node
+            root: ast.expr = node
             while isinstance(root, ast.Attribute):
                 root = root.value
             found = self._type_named(file, root) if isinstance(root, ast.Name) else None
@@ -173,7 +191,7 @@ class PythonReceivers(Receivers):
             return self._result(file, node, depth)
         return None
 
-    def _own_class(self, file: str, node: ast.AST) -> ast.ClassDef | None:
+    def _own_class(self, file: str, node: ast.AST | None) -> ast.ClassDef | None:
         while node is not None and not isinstance(node, ast.ClassDef):
             node = self._parent(file, node)
         return node
@@ -191,9 +209,10 @@ class PythonReceivers(Receivers):
                 return self._typed(file, bound.annotation)
             function = self._parent(file, self._parent(file, bound))
             own = self._parent(file, function) if function is not None else None
-            first = isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and function.args.args[:1] == [bound]
-            return inside(own.name) if first and isinstance(own, ast.ClassDef) and not any(
-                isinstance(d, ast.Name) and d.id == "staticmethod" for d in function.decorator_list) else None
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) or function.args.args[:1] != [bound]:
+                return None
+            static = any(isinstance(d, ast.Name) and d.id == "staticmethod" for d in function.decorator_list)
+            return inside(own.name) if isinstance(own, ast.ClassDef) and not static else None
         holder = self._parent(file, bound)
         if isinstance(holder, ast.AnnAssign):
             return self._typed(file, holder.annotation)
@@ -206,9 +225,11 @@ class PythonReceivers(Receivers):
 
     def _attribute(self, owner: Origin, name: str, depth: int) -> Origin | None:
         for info in self.classes.family(owner.names):
-            given: list[ast.AST] = []
-            for node in ast.walk(info.node):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+            given: list[ast.Assign | ast.AnnAssign] = []
+            for node in ast.walk(_class(info)):
+                if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    continue
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                 for t in targets:
                     own = isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self" and t.attr == name
                     if own or isinstance(t, ast.Name) and t.id == name and self._parent(info.file, node) is info.node:
@@ -217,7 +238,7 @@ class PythonReceivers(Receivers):
             if typed:
                 return self._typed(info.file, typed[0].annotation)
             if given:
-                return self._origin(info.file, given[0].value, depth + 1) if len(given) == 1 else None
+                return self._origin(info.file, given[0].value, depth + 1) if len(given) == 1 and given[0].value is not None else None
         return None
 
     def _result(self, file: str, call: ast.Call, depth: int) -> Origin | None:
@@ -237,7 +258,7 @@ class PythonReceivers(Receivers):
             owner = self._origin(file, f.value, depth + 1)
             if owner is not None and owner.names:
                 for info in self.classes.family(owner.names):
-                    for part in info.node.body:
+                    for part in _class(info).body:
                         if isinstance(part, (ast.FunctionDef, ast.AsyncFunctionDef)) and part.name == name:
                             return self._typed(info.file, part.returns)
                 return None

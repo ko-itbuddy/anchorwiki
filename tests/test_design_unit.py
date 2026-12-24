@@ -34,6 +34,7 @@ from kagkit.domain.design_unit import (  # noqa: E402
     DesignUnitSpec,
     inspect_image_bytes,
     parse_figma_url,
+    resolve_and_validate_origin_url,
     parse_unit_markdown,
     render_unit_markdown,
     sanitize_unit_slug,
@@ -601,6 +602,46 @@ class TestDesignUnit(unittest.TestCase):
             self.assertIn("imported=2", reimp.stdout)
             re_spec = parse_unit_markdown((ui_src2 / "refund-modal.unit.md").read_text(encoding="utf-8"))
             self.assertIn("확인버튼", re_spec.keywords)
+
+
+SIZES = {  # an SVG -> its size, None when it is refused
+    "a comment and a type before the root": (b'<!DOCTYPE svg [<!ENTITY a "<svg width=1 height=1>">]><!-- <svg width="2" height="2"> --><svg width="30px" height="4.2">', (30, 5)),
+    "a prefix and a view box": (b'<svg:svg xmlns:svg="x" viewBox="0,0,250 125">', (250, 125)),
+    "a `>` in an attribute": (b'<svg data-a="a>b" width="3" height="4">', (3, 4)),
+    "another unit takes the view box": (b'<svg width="100%" height="4em" viewBox="0 0 7 8">', (7, 8)),
+    "no tag that ends": (b'<svg width="1" height="1"', None),
+    "another element": (b'<svgx width="1" height="1">', None),
+}
+ORIGINS = (  # connector, address, ticket or page, accepted
+    ("jira", "https://a.example/browse/shop-7?x=1", "SHOP-7", True),
+    ("jira", "https://a.example/x?to=/browse/SHOP-7", "SHOP-7", False),
+    ("jira", "https://a.example/browse/SHOP-7a", "", False),
+    ("confluence", "https://a.example/wiki/spaces/S/pages/12/Title", "12", True),
+    ("confluence", "https://a.example/pages/viewpage.action?pageId=12", "12", True),
+    ("confluence", "https://a.example/wiki/spaces/S/pages/123", "12", False),
+    ("confluence", "https://a.example/x?xpageId=12", "12", False),
+)
+
+
+class TestWhatOtherFormatsSay(unittest.TestCase):
+    def test_the_size_of_an_svg(self) -> None:
+        for name, (data, size) in SIZES.items():
+            with self.subTest(name):
+                if size:
+                    self.assertEqual(inspect_image_bytes(data, ".svg"), size)
+                else:
+                    with self.assertRaises(ValueError):
+                        inspect_image_bytes(data, ".svg")
+
+    def test_an_address_has_to_name_its_page_or_ticket(self) -> None:
+        for connector, url, wanted, accepted in ORIGINS:
+            with self.subTest(url):
+                given = {"ticket_key": wanted} if connector == "jira" else {"page_id": wanted}
+                if accepted:
+                    self.assertEqual(resolve_and_validate_origin_url(connector, url, **given), url)
+                else:
+                    with self.assertRaises(ValueError):
+                        resolve_and_validate_origin_url(connector, url, **given)
 
 
 if __name__ == "__main__":

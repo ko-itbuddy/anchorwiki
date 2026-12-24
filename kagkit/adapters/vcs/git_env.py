@@ -90,7 +90,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
             "--branches", "--no-merges", "--format=%H%x00%P%x00%ae%x00%at%x00%aI%x00%ct%x00%s%x00",  # own_clone.py
         }),
     ),
-    "ls-files": ((), frozenset({"-z"})),
+    "ls-files": ((), frozenset({"-z", "--stage", "-v"})),
     "ls-remote": ((), frozenset({"--symref"})),
     "ls-tree": ((), frozenset({"-r", "-z", "--name-only"})),
     "merge-base": ((), frozenset({"--is-ancestor"})),
@@ -99,7 +99,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "rev-parse": (("--verify",), frozenset({"--quiet", "--is-shallow-repository", "--symbolic-full-name"})),
     "rev-list": ((), frozenset({"-1", "--count", "--full-history"})),
     # Git would run the filters of a submodule by the settings of that submodule.
-    "status": (("--ignore-submodules=all",), frozenset({"--porcelain"})),
+    "status": (("--ignore-submodules=all",), frozenset({"--porcelain", "-z", "--untracked-files=all", "--ignored=matching"})),
     "symbolic-ref": ((), frozenset({"--quiet", "--short"})),
     "worktree add": ((), frozenset({"--quiet", "--detach"})),
     "worktree remove": ((), frozenset({"--force"})),

@@ -581,20 +581,8 @@ class Catalog:
     def _one(self, table: Table, action: Action, current: str, place: Place) -> None:
         postgres = table.dialect == POSTGRES
         match action:
-            case AddColumn(column, after):
-                if table.column(column.name) is not None:
-                    if action.if_missing:
-                        return
-                    known = next((i for i, c in enumerate(table.columns) if c.name == column.name), None)
-                    if known is not None and any(child is table for child, _, _ in self._inherited):
-                        above = table.columns[known]  # its own words for a column it also inherits
-                        table.columns[known] = replace(
-                            column, nullable=bool(column.nullable and above.nullable), has_default=column.has_default or above.has_default)
-                        return
-                    raise _Refused("duplicate-column", column.name)
-                self._place(table, column, after, len(table.columns))
-                for more in action.keys:
-                    self._one(table, more, current, place)
+            case AddColumn():
+                self._add_column(table, action, current, place)
             case ChangeColumn(old, column, after):
                 index = self._index(table, old)
                 if index is None:
@@ -611,32 +599,12 @@ class Catalog:
                         raise _Refused("duplicate-column", new)
                     table.columns[index] = replace(table.columns[index], name=new)
                 self._renamed_column(table, old, new)
-            case DropColumn(name):
-                if action.if_exists and table.column(name) is None:
-                    return
-                index = self._index(table, name)
+            case DropColumn():
+                self._drop_column(table, action)
+            case ColumnDefault() | ColumnFacts():
+                index = self._index(table, action.name)
                 if index is not None:
-                    table.columns.pop(index)
-                if postgres:  # whatever uses the column goes with it
-                    table.keys = [k for k in table.keys if name not in k.columns]
-                    table.foreign_keys = [f for f in table.foreign_keys if name not in f.columns]
-                    for other, _, foreign in list(self._pointing_at(table)):
-                        if name in foreign.ref_columns:
-                            other.foreign_keys = [f for f in other.foreign_keys if f is not foreign]
-                    return
-                kept = []
-                for key in table.keys:
-                    left = tuple(c for c in key.columns if not _same(c, name))
-                    if left or key.has_expression:
-                        kept.append(replace(key, columns=left))
-                table.keys = kept
-            case ColumnDefault(name, has_default):
-                index = self._index(table, name)
-                if index is not None:
-                    table.columns[index] = replace(table.columns[index], has_default=has_default)
-            case ColumnFacts(name, facts):
-                index = self._index(table, name)
-                if index is not None:
+                    facts = action.facts if isinstance(action, ColumnFacts) else {"has_default": action.has_default}
                     table.columns[index] = replace(table.columns[index], **facts)  # type: ignore[arg-type]
             case AddKey(key):
                 if not (action.if_missing and key.name and any(k.name == key.name for k in table.keys)):
@@ -679,6 +647,43 @@ class Catalog:
                     self._rename(table, (table.group, name.schema or table.schema, name.name or table.name))
                 else:
                     self._rename(table, self._key(table.group, current, name))
+
+    def _add_column(self, table: Table, action: AddColumn, current: str, place: Place) -> None:
+        column, after = action.column, action.after
+        if table.column(column.name) is not None:
+            if action.if_missing:
+                return
+            known = next((i for i, c in enumerate(table.columns) if c.name == column.name), None)
+            if known is not None and any(child is table for child, _, _ in self._inherited):
+                above = table.columns[known]  # its own words for a column it also inherits
+                table.columns[known] = replace(
+                    column, nullable=bool(column.nullable and above.nullable), has_default=column.has_default or above.has_default)
+                return
+            raise _Refused("duplicate-column", column.name)
+        self._place(table, column, after, len(table.columns))
+        for more in action.keys:
+            self._one(table, more, current, place)
+
+    def _drop_column(self, table: Table, action: DropColumn) -> None:
+        name = action.name
+        if action.if_exists and table.column(name) is None:
+            return
+        index = self._index(table, name)
+        if index is not None:
+            table.columns.pop(index)
+        if table.dialect == POSTGRES:  # whatever uses the column goes with it
+            table.keys = [k for k in table.keys if name not in k.columns]
+            table.foreign_keys = [f for f in table.foreign_keys if name not in f.columns]
+            for other, _, foreign in list(self._pointing_at(table)):
+                if name in foreign.ref_columns:
+                    other.foreign_keys = [f for f in other.foreign_keys if f is not foreign]
+            return
+        kept = []
+        for key in table.keys:
+            left = tuple(c for c in key.columns if not _same(c, name))
+            if left or key.has_expression:
+                kept.append(replace(key, columns=left))
+        table.keys = kept
 
     def _drop_references_to(self, table: Table, gone: Key) -> None:
         """Foreign keys rest on a unique key; the server refuses to drop it unless they go too."""

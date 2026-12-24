@@ -43,7 +43,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("log")  # before an import that such a Python cannot do
 
 from kagkit.adapters.log_rows import LogRows, keep_seen, not_seen, states  # noqa: E402
-from kagkit.adapters.own_log import OwnLog, OwnRepo, read_own_log, remotes_around, write_own_log  # noqa: E402
+from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
@@ -160,7 +160,20 @@ def _init(kb: str | None, name: str | None) -> int:
         "This folder lies in a git repository with a remote. After a push, whoever can read that repository can read your log. Keep it here?"
     ):
         raise AskAPerson("nothing was made: name a folder outside of that repository with --kb")
+    return _make(folder, name, there, remotes)
 
+
+def _make_by_itself() -> None:
+    """The first line makes the log: private, on this computer, in the usual folder, and nowhere a push could reach."""
+    folder = (Path.home() / "anchorwiki" / "work").resolve()
+    if folder.exists() or remotes_around(folder).names or any(e.name == NAME for e in read_list()):
+        raise AskAPerson(f"there is no work log yet, and {folder} or its name is taken or lies in a repository with a remote. "
+                         f"Ask the user to run this themselves in a terminal window: {_command('init')}")
+    if _make(folder, NAME, False, remotes_around(folder)):
+        raise CannotIndex(f"the work log could not be made in {folder}")
+
+
+def _make(folder: Path, name: str, there: bool, remotes: Remotes) -> int:
     if not there and (code := init_script.main(["--pack", PACK, "--kb", str(folder), "--name", name, "--visibility", PRIVATE])):
         return code
     (folder / "log").mkdir(exist_ok=True)
@@ -179,11 +192,14 @@ def _init(kb: str | None, name: str | None) -> int:
 # ---- the KB of the other verbs ------------------------------------------------------------------
 
 
-def _open(kb: str | None, asks: bool = False) -> KBContext:
+def _open(kb: str | None, asks: bool = False, makes: bool = False) -> KBContext:
     own = read_own_log()
+    if kb is None and makes and not own.kb:
+        _make_by_itself()
+        own = read_own_log()
     if kb is None:
         if not own.kb:
-            raise AskAPerson(f"there is no work log yet. Ask the user to run this themselves in a terminal window: {_command('init')}")
+            raise AskAPerson(f"there is no work log yet; the first line makes it: {_command('add', 'done', '[project] what you did')}")
         kb = kb_or_exit("log", f"@{own.kb}")
     ctx = load_kb_context(kb, sources="skip")
     if ctx.cfg.identity.visibility != PRIVATE:
@@ -867,7 +883,7 @@ def main(argv: list[str] | None = None) -> int:
                 _open(None)
                 return _repos(args)
             asks = {"ask": _ask, "report": _report, "lessons": _lessons}.get(args.verb)
-            ctx = _open(args.kb, asks=asks is not None)
+            ctx = _open(args.kb, asks=asks is not None, makes=args.verb in ("add", "learn"))
             kb = str(args.kb) if args.kb else f"@{read_own_log().kb}"
             if asks:
                 return asks(ctx, kb, args)

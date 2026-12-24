@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.application.sources import own_sources
+from kagkit.domain.left_out import LeftOut
 from kagkit.domain.model import SourceUnreachableError
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.told import one_line
@@ -21,6 +22,8 @@ class SnapshotPlan:
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
     branches: tuple[tuple[str, str], ...] = ()  # (source, the branch that was read)
+    left: tuple[tuple[str, LeftOut], ...] = ()
+    untracked: frozenset[str] = frozenset()
 
 
 def _ago(then: str, now: datetime) -> str:
@@ -41,7 +44,7 @@ def age_of_read(
 ) -> str:
     """One line: which commit of each source was read and how old it is, "" without sources.
 
-    Sources of the KB's own repository and plain folders are read as they are on this machine.
+    A folder that is read in place (no git, or nothing in it differs from the commit) is told as from this machine.
     `unread` could not be read and are left to `age_of_unread`.
     """
     notes = notes or {}
@@ -104,6 +107,7 @@ def snapshot_sources(
     reason is put there, and its place is `nowhere`, so that its local content is not read by mistake."""
     redirects: dict[str, str] = {}
     names: set[str] = set()
+    in_place: set[str] = set()
     rows = own_sources(codec.read_table(dump_dir, "source"))
     places = [
         (str(raw["name"]), str(raw["location"]), fs.resolve_path(kb_dir, str(raw["location"])),
@@ -122,12 +126,14 @@ def snapshot_sources(
             unreached[name] = str(exc).removeprefix(f"source {name!r}: ")
             path = nowhere
         if path is None:
-            continue
-        if redirects.get(resolved, path) != path:
+            in_place.add(resolved)
+        if resolved in (redirects if path is None else in_place) or path is not None and redirects.get(resolved, path) != path:
             raise SourceUnreachableError(
                 f"source {name!r}: another source reads {location!r} from a different branch"
             )
-        redirects[resolved] = path
-        names.add(name)
+        if path is not None:
+            redirects[resolved] = path
+            names.add(name)
     return SnapshotPlan(redirects, frozenset(names), (note,) if note else (), read=tuple((name, *at) for name, at in sorted(snapshotter.commits_read().items())),
-                        branches=tuple(sorted(snapshotter.branches_read().items())))
+                        branches=tuple(sorted(snapshotter.branches_read().items())),
+                        left=tuple(sorted(snapshotter.left_out().items())), untracked=snapshotter.untracked())

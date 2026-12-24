@@ -20,18 +20,34 @@ GUIDE = "# 반품 안내\n\n반품은 7일 안에 받는다. [배송](ship/fees.
 FEES = "# 배송비\n\n기본은 3,000원이다.\n"
 
 
+WRITTEN = {  # what a document holds -> (files its links lead to from /d, ticket keys, names in backticks)
+    "a link, an image, a web address, the root": ("[b](../b.md#x) ![c](c.md) [w](https://e.com/e.md) [h](//e.com/x.md) [r](/root.md)", ["/b.md"], [], []),
+    "an image in a link, brackets, an escape": ("[![i](i.png)](p.md) [a [b]](q(1).md) [c](r\\_s.md)", ["/d/p.md", "/d/q(1).md", "/d/r_s.md"], [], []),
+    "a link in backticks or in a block of code": ("`[d](d.md)`\n\n```\n[f](f.md)\n\n[g](g.md) SHOP-1 `Card`\n```\n\n    [c](c.md) SHOP-2\n", [], [], []),
+    "comments": ("<!-- [h](h.md) SHOP-1\n\n[i](i.md) `Card` -->\n\ntext <!-- SHOP-2\nSHOP-3 --> SHOP-4 <!---->[y](y.md)", ["/d/y.md"], ["SHOP-4"], []),
+    "comments in a quote, a list and a table": ("> - a <!-- SHOP-1\n> SHOP-2 --> SHOP-3\n\n| SHOP-4<!--x--> | SHOP-5 <!-- SHOP-6 --> |\n|--|--|\n", [], ["SHOP-3", "SHOP-4", "SHOP-5"], []),
+    "a comment that is only named": ("`<!--` SHOP-1 [y](y.md) -->", ["/d/y.md"], ["SHOP-1"], []),
+    "link definitions": ("[ref]: j.md\n\n> [q]: <k l.md>\n\n[^1]: n.md\n\nsee [it][ref]\n[not]: m.md", ["/d/j.md", "/d/k l.md"], [], []),
+    "an address that is none": ("[x](//[y) [z](z.md)", ["/d/z.md"], [], []),
+    "ticket keys": ("SHOP-7은 끝, XSHOP-7a, SHOP-8-fix, x-SHOP-1, A_B2-30-, (SHOP-9) SHOP- 7-1", [], ["SHOP-7", "A_B2-30", "SHOP-9"], []),
+    "names": ("`save()`와 `Card.save`, `a b`, ``x``, `ab`, `1st`, \\`no` `a\nb`", [], [], ["save", "Card.save"]),
+}
+
+
 class Texts(unittest.TestCase):
     def test_what_a_text_certainly_names(self) -> None:
-        text = "# A\n\n[b](../b.md#x) ![c](c.md) `[d](d.md)` [w](https://example.com/e.md) [r](/root.md)\n\n```\n[f](f.md)\n\n[g](g.md)\n```\n\n<!-- [h](h.md)\n\n[i](i.md) -->\n\n[ref]: j.md\n"
-        found = [p for b in blocks_of("s", "a.md", text) for p in linked_paths(b.said, "/docs/in")]
-        self.assertEqual(found, ["/docs/b.md", "/docs/in/j.md"])
-        self.assertEqual(ticket_keys("SHOP-7은 끝, XSHOP-7a, SHOP-8-fix, (SHOP-9)."), ["SHOP-7", "SHOP-9"])
-        self.assertEqual(quoted_names("`save()`와 `Card.save`, `a b`, ``x``, `ab`"), ["save", "Card.save"])
+        for name, (text, files, keys, names) in WRITTEN.items():
+            with self.subTest(name):
+                found = blocks_of("s", "a.md", text)
+                self.assertEqual([p for b in found for p in linked_paths(b.links, "/d")], files)
+                self.assertEqual([k for b in found for k in ticket_keys(b.said)], keys)
+                self.assertEqual([n for b in found for n in quoted_names(b.spans)], names)
         self.assertEqual(title_of("```\n# no\n```\n# yes\n"), "yes")
 
-    def test_a_heading_inside_an_example_does_not_shift_the_passages(self) -> None:
-        text = "# A\n\n```sh\n# install\nrun [x](x.md)\n```\n\nsee [y](y.md)\n"
-        self.assertEqual([p for b in blocks_of("s", "a.md", text) for p in linked_paths(b.said, "")], ["y.md"])
+    def test_each_passage_says_what_stands_in_it(self) -> None:
+        text = "---\ntask: SHOP-1\n---\n# A SHOP-2\n\n```sh\n# install\nrun [x](x.md)\n```\n\nsee [y](y.md) `Card`\n"
+        found = [(b.section, b.links, b.spans, ticket_keys(b.said)) for b in blocks_of("s", "a.md", text)]
+        self.assertEqual(found, [("root", (), (), ["SHOP-1"]), ("A SHOP-2", (), (), []), ("A SHOP-2", ("y.md",), ("Card",), [])])
 
 
 class Wiki(unittest.TestCase):
@@ -170,12 +186,13 @@ class InGit(Wiki):
         cited = [json.loads(e["locator_json"])["doc_id"] for e in rows.table("evidence") if e["row_key"] == "node:policy_rule.food"]
         self.assertEqual(cited, ["cost.md"])
 
-    def test_a_rename_that_was_read_before_it_was_committed_is_still_one_row(self) -> None:
+    def test_a_rename_is_read_only_once_it_is_committed_and_is_still_one_row(self) -> None:
         self.update()
         number = self.number("ship/fees.md")
         (self.docs / "ship/fees.md").rename(self.docs / "cost.md")
-        self.assertIn("no commit says", self.update())
+        self.assertIn("아직 커밋 안 한 파일은 빠졌습니다, 1개: cost.md", self.update())
         self.assertIn("ship/fees.md", self.documents())
+        self.assertNotIn("cost.md", self.documents())
         self.commit()
         self.update()
         self.assertNotIn("ship/fees.md", self.documents())

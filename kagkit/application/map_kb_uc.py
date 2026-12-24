@@ -327,6 +327,8 @@ class _Translator:
             for ref in item.refs:
                 target = places.get(ref.target) if ref.target else None
                 component = ref.rel == USES_COMPONENT
+                if component and ref.target and not ref.target[1]:  # a component that is a whole file
+                    target = self._place(name, ref.target[0])
                 if component and target is None:
                     if ref.target is None and ref.reason == _OTHER_PLACE:
                         count.components_outside += 1

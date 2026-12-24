@@ -8,28 +8,65 @@ from __future__ import annotations
 
 import json
 import posixpath
-import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 from xml.sax.saxutils import quoteattr
 
+from kagkit.adapters.route_map.syntax import MissingParsers, Node, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import field as child
+from kagkit.ports.lsp import ServerFailed
+
 _STUBS = Path(__file__).resolve().parent / "stubs"
 STUB_DIR = "anchorwiki-stubs"
-_PACKAGE = re.compile(r"^\s*package\s+([\w.]+)\s*;", re.MULTILINE)
-_NAMED_IMPORT = re.compile(r"import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['\"]([^'\".][^'\"]*)['\"]")
-_JSON_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*+(?:(?://[^\n]*+|(?>/\*.*?\*/))\s*+)*+[}\]])', re.DOTALL)
 
 
 def is_ts_config(name: str) -> bool:
     return posixpath.basename(name) in ("tsconfig.json", "jsconfig.json")
 
 
-def read_jsonc(text: str) -> Any:
-    """JSON with comments and trailing commas, as TypeScript configs are written."""
-    return json.loads(_JSON_TOKEN.sub(lambda m: m.group() if m.group().startswith('"') else " ", text))
+def read_jsonc(source: str) -> Any:
+    """JSON with comments and trailing commas, as TypeScript configs are written.
+
+    The TypeScript grammar says where the comments and those commas are; `json` reads what is left.
+    """
+    data = f"({source.removeprefix(chr(0xfeff))}\n)".encode("utf-8", "surrogateescape")
+    kept, stack = bytearray(data), [parse_loosely("typescript", data)]
+    while stack:
+        node = stack.pop()
+        stack.extend(node.children)
+        if node.type == "comment" or node.type == "," and _closes_next(node):
+            kept[node.start_byte:node.end_byte] = b" " * (node.end_byte - node.start_byte)
+    return json.loads(kept[1:-2].decode("utf-8", "surrogateescape"))
+
+
+def _closes_next(comma: Node) -> bool:
+    after = comma.next_sibling
+    while after is not None and after.type == "comment":
+        after = after.next_sibling
+    return after is not None and after.type in ("}", "]")
+
+
+def _package(source: str) -> str:
+    """The package a Java file says it is in; "" without one."""
+    for node in parse_loosely("java", source.encode("utf-8", "surrogateescape")).named_children:
+        if node.type == "package_declaration":
+            names = [one for one in node.named_children if one.type in ("identifier", "scoped_identifier")]
+            return "".join(text(names[-1]).split()) if names else ""
+    return ""
+
+
+def _named_imports(source: str) -> Iterator[tuple[str, str]]:
+    """(library, name) of each `import { name } from 'library'`."""
+    for node in walk(parse_loosely("typescript", source.encode("utf-8", "surrogateescape"))):
+        where = child(node, "source") if node.type == "import_statement" else None
+        module = text(where)[1:-1] if where is not None else ""
+        if module and not module.startswith("."):
+            for one in walk(node):
+                if one.type == "import_specifier" and (name := child(one, "name")) is not None:
+                    yield module, text(name)
 
 
 def _compiler_options(files: dict[str, str], name: str, seen: frozenset[str] = frozenset()) -> dict[str, Any]:
@@ -80,16 +117,19 @@ class Workspace:
         self.files = files
         self._lines: dict[str, list[str]] = {}
         root.mkdir(parents=True)
-        for name, text in files.items():
+        for name, content in files.items():
             if _inside(posixpath.normpath(name)) and not name.endswith(".json"):
-                self._write(name, text)
+                self._write(name, content)
         layout = {"java": self._java, "typescript": self._typescript, "angular": self._angular}
-        layout.get(language, lambda: None)()  # Python and PHP need only their files
+        try:
+            layout.get(language, lambda: None)()  # Python and PHP need only their files
+        except MissingParsers as error:  # without them the layout of a server cannot be made
+            raise ServerFailed(str(error)) from error
 
-    def _write(self, name: str, text: str) -> None:
+    def _write(self, name: str, content: str) -> None:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8", newline="")
+        path.write_text(content, encoding="utf-8", newline="")
 
     def _angular(self) -> None:
         """The compiler gives up a component whose constructor takes a type it cannot find, so
@@ -97,10 +137,10 @@ class Workspace:
         package = "node_modules/@angular/core"
         core = (_STUBS / "angular" / "index.d.ts").read_text(encoding="utf-8")
         names: dict[str, set[str]] = {}
-        for text in self.files.values():
-            for listed, module in _NAMED_IMPORT.findall(text):
-                found = {part.split(" as ")[0].strip().removeprefix("type ") for part in listed.split(",")}
-                names.setdefault(module, set()).update(n for n in found if n.isidentifier())
+        for source in self.files.values():
+            for module, name in _named_imports(source):
+                if name.isidentifier():
+                    names.setdefault(module, set()).add(name)
         declared = set("".join(c if c.isalnum() or c == "_" else " " for c in core).split())
         core += "".join(
             f"export declare class {n} {{}}\n" for n in sorted(names.pop("@angular/core", ()))
@@ -121,7 +161,8 @@ class Workspace:
         self._typescript(stubs=False)
 
     def _typescript(self, stubs: bool = True) -> None:
-        for stub in sorted((_STUBS / "ts").glob("*.d.ts")) if stubs else []:
+        folders_of_stubs = ["ts", *(["vue"] if any(n.endswith(".vue") for n in self.files) else [])]
+        for stub in [s for kind in folders_of_stubs for s in sorted((_STUBS / kind).glob("*.d.ts"))] if stubs else []:
             self._write(f"{STUB_DIR}/{stub.name}", stub.read_text(encoding="utf-8"))
         configs = [n for n in self.files if is_ts_config(n)]
         folders = {posixpath.dirname(n): n for n in sorted(configs)}  # tsconfig wins over jsconfig
@@ -159,11 +200,10 @@ class Workspace:
                 continue
             self._write(f"{STUB_DIR}/{stub.relative_to(_STUBS / 'java').as_posix()}", stub.read_text(encoding="utf-8"))
         roots = {STUB_DIR}
-        for name, text in self.files.items():
+        for name, content in self.files.items():
             if not name.endswith(".java") or not _inside(posixpath.normpath(name)):
                 continue
-            declared = _PACKAGE.search(text)
-            package = declared.group(1).replace(".", "/") if declared else ""
+            package = _package(content).replace(".", "/")
             folder = posixpath.dirname(name)
             if folder == package or folder.endswith("/" + package) or not package:
                 roots.add(folder[: len(folder) - len(package)].strip("/") if package else folder)
@@ -207,10 +247,10 @@ class Workspace:
 
     def _line(self, name: str, row: int) -> str:
         if name not in self._lines:
-            text = self.files.get(name)
-            if text is None:
-                text = (self.root / name).read_text(encoding="utf-8")
-            self._lines[name] = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            content = self.files.get(name)
+            if content is None:
+                content = (self.root / name).read_text(encoding="utf-8")
+            self._lines[name] = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         lines = self._lines[name]
         return lines[row] if row < len(lines) else ""
 
