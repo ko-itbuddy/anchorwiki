@@ -15,6 +15,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("review")  # before an import that such a Python cannot do
 
+from kagkit.adapters.call_graph.plain_code import without_comments  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
@@ -24,6 +25,7 @@ from kagkit.application.review_help import EveryFile, draw_sample, name_in_code,
 from kagkit.application.review_uc import ReviewItem, add_review_verdict, gap_fillers, next_review_item  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.links import links_of  # noqa: E402
+from kagkit.ports.route_map import SourceFiles  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -47,16 +49,23 @@ def _where_the_name_stands(ctx: KBContext, rows: Rows, item: ReviewItem) -> dict
     """For a function or class: whether anything uses it cannot be told from its own lines."""
     name = searched_name(item.row)
     cited = next((e["source"] for e in item.evidence if e["kind"] == "code"), None)
-    raw = next((s for s in own_sources(rows.table("source")) if s["name"] == cited), None)
-    if not name or raw is None:
+    if not name or cited is None:
         return None
-    vcs, src = make_vcs_by_kind()["code"], resolve_source(raw, str(ctx.kb_dir), ctx.fs)
-    try:
-        commit = vcs.head(src)
-        loaded = CommitSourceTree(vcs, {src.name: (src, commit)}).load(src.name, "", (EveryFile(),))
-    except (OSError, RuntimeError, ValueError) as error:
-        return {"about": f"the source could not be searched for the name: {error}", "name": name}
-    return name_in_code(name, commit, loaded, item.evidence)
+    vcs = make_vcs_by_kind()["code"]
+    read: dict[str, tuple[str, SourceFiles]] = {}
+    not_read: dict[str, str] = {}
+    for raw in own_sources(rows.table("source")):  # callers of a shared library stand in other sources
+        if raw["kind"] != "code":
+            continue
+        try:
+            src = resolve_source(raw, str(ctx.kb_dir), ctx.fs)
+            commit = vcs.head(src)
+            read[src.name] = commit, CommitSourceTree(vcs, {src.name: (src, commit)}).load(src.name, "", (EveryFile(),))
+        except (OSError, RuntimeError, ValueError) as error:
+            not_read[str(raw["name"])] = str(error)
+    return name_in_code(
+        name, str(cited), read, not_read, item.evidence, lambda path, text, strings: without_comments(path, text, strings=strings)
+    )
 
 
 @closes_snapshots("review")

@@ -229,11 +229,12 @@ class CodeEvidenceAdapter:
                 if not _defined(symbol, rel_path, full_tip):
                     return Drift(status=DriftStatus.GONE, detail=f"symbol {symbol} gone from {rel_path}")
             # A history that was written anew has other commits for the same code: what stands there word for word is
-            # taken over to the commit of now. `revision` keeps from where and when: like the commit it does not count for
+            # taken over to the commit of now. `revision` keeps from where and when it was taken over first: like the commit it does not count for
             # the hash of a review, in every version that reads this KB. A key of its own would undo each review there.
             rewritten = bool(commit) and self.vcs.ancestry(src, commit, tip) is False
             untouched = untouched or rewritten and old is None and bool(blob) and blob == self.vcs.blob_sha(src, tip, rel_path)
-            taken = {"revision": f"taken over from {commit} on {_today()}"} if rewritten else {k: v for k, v in anc.data.items() if k == "revision"}
+            first = anc.data.get("revision") or (f"taken over from {commit} on {_today()}" if rewritten else "")
+            taken = {"revision": first} if first else {}
 
             def moved_to(idx: int, span: int, detail: str) -> Drift:
                 return Drift(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application.review_help import searched_name  # noqa: E402
-from test_fresh_read import GitKBCase, commit_push  # noqa: E402
+from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
 ORDERS = "def round_price(p):\n    return round_price(p)\n\n\ndef add_fee(p):\n    return p + 300\n\n\ndef add_fees(p):\n    return p\n"
 
@@ -42,9 +43,33 @@ class ReviewHelpTest(GitKBCase):
     def test_the_lines_that_name_a_function(self) -> None:
         alone = self.next("--row-key", self.describe("round_price", 1))["name_in_code"]
         self.assertEqual((alone["places"], alone["places_not_shown"]), ([], 0))
-        self.assertEqual(alone["not_searched"].get("test_file"), 1)
+        self.assertEqual((alone["files_not_searched"].get("test_file"), list(alone["sources_searched"]), alone["sources_not_read"]), (1, ["app"], {}))
         used = self.next("--row-key", self.describe("add_fee", 5))["name_in_code"]
-        self.assertEqual(used["places"], ["app.py:1: from orders import add_fee", "app.py:3: total = add_fee(1)"])
+        self.assertEqual(used["places"], ["app:app.py:3: total = add_fee(1)", "app:app.py:1: from orders import add_fee"])
+
+    def test_a_caller_in_another_source_and_a_source_that_cannot_be_read(self) -> None:
+        commit_push(self.author, {"shop/main.py": "print(round_price(2))\n"}, "a shop")
+        git(self.user, "pull", "-q", "origin", "main")
+        self.ok("add_source", "shop", str(self.user / "shop"), "--kind", "code", "--branch", "main")
+        away = self.user.parent / "away"
+        git(self.author, "clone", "-q", git(self.author, "remote", "get-url", "origin"), str(away))
+        self.ok("add_source", "away", str(away), "--kind", "code", "--branch", "main")
+        shutil.rmtree(away)
+        found = self.next("--row-key", self.describe("round_price", 1))["name_in_code"]
+        self.assertEqual(found["places"], ["shop:main.py:1: print(round_price(2))"])
+        self.assertEqual((sorted(found["sources_searched"]), list(found["sources_not_read"])), (["app", "shop"], ["away"]))
+
+    def test_uses_come_before_strings_imports_and_comments(self) -> None:
+        notes = "".join(f"# add_fee {n}\n" for n in range(25))
+        commit_push(self.author, {"code/a_notes.py": notes + 'from orders import add_fee\nsaid = "add_fee"\ntotal = add_fee(1)\n', "code/app.py": "x = 1\n"}, "notes")
+        self.ok("fetch")
+        found = self.next("--row-key", self.describe("add_fee", 5))["name_in_code"]
+        self.assertEqual([p.split(":")[2] for p in found["places"][:4]], ["28", "27", "26", "1"])
+        self.assertEqual((len(found["places"]), found["places_not_shown"]), (20, 8))
+        self.assertNotIn("not looked at", found["about"])
+        commit_push(self.author, {"code/a_notes.py": notes}, "only notes")
+        self.ok("fetch")
+        self.assertIn("none of the lines shown looks like a use, and 5 more were not looked at", self.next("--row-key", "node:fn.add_fee")["name_in_code"]["about"])
 
     def test_only_what_can_be_called_is_searched(self) -> None:
         def row(kind: str, symbol: str) -> dict:
