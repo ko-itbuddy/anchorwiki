@@ -7,13 +7,15 @@ ruler in somebody's source is enough. The patterns run in a process of their own
 from __future__ import annotations
 
 import ast
+import faulthandler
+import functools
 import importlib
 import random
 import re
 import subprocess
 import sys
 import unittest
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from itertools import combinations, islice, product
 from pathlib import Path
 
@@ -28,6 +30,18 @@ from tests.test_redaction import KEY, VALUE  # noqa: E402
 LIMIT = 120  # seconds for all patterns together; they need a few
 SIGNS = "#-=*+_/\\.,:;~^|<>()[]{}'\"`!?@$%& \ta0A가"
 USES = {"compile", "search", "match", "fullmatch", "findall", "finditer", "split", "sub", "subn"}
+
+
+def ends_itself(work: Callable[[], None]) -> Callable[[], None]:
+    """For what runs in a process of its own: it ends a little after the limit, also when nobody waits for it any more.
+    A timer or a signal of Python would not come through while a pattern runs; this watch does not need Python."""
+    @functools.wraps(work)
+    def watched() -> None:
+        faulthandler.dump_traceback_later(LIMIT + 10, exit=True)
+        work()
+        faulthandler.cancel_dump_traceback_later()
+
+    return watched
 
 
 def lines() -> Iterator[str]:
@@ -99,6 +113,7 @@ def patterns() -> dict[tuple[str | bytes, int], tuple[str, re.Pattern]]:
     return ours
 
 
+@ends_itself
 def try_all() -> None:
     texts, found = list(lines()), patterns()
     if redaction._UNQUOTED_LINE.pattern not in {text for text, _ in found}:
@@ -133,6 +148,7 @@ def in_front() -> Iterator[str]:
         yield "".join(chance.choices((*pieces, "a", "export ", "\n"), k=chance.randint(5, 8)))
 
 
+@ends_itself
 def compare() -> None:
     old, new, found = before_0_4_1(), redaction._UNQUOTED_LINE, 0
     for front in in_front():
@@ -148,6 +164,7 @@ def compare() -> None:
     print("the same", found)
 
 
+@ends_itself
 def long_rows() -> None:
     """The patterns that go over a whole answer or a whole statement, on one line of 20,000 signs."""
     from kagkit.adapters.table_access.php import _ALIAS
@@ -164,6 +181,7 @@ def long_rows() -> None:
     print("all ended", flush=True)
 
 
+@ends_itself
 def same_places() -> None:
     """Each fast pattern says the same as the plain way to write it, on short texts mixed by chance."""
     from kagkit.adapters.table_access.php import _ALIAS
@@ -191,7 +209,19 @@ def run_apart(what: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, "-X", "utf8", "-c", child], cwd=ROOT, capture_output=True, encoding="utf-8", timeout=LIMIT)
 
 
+@ends_itself
+def run_without_end() -> None:
+    print("begun", flush=True)
+    re.match(r"(a|a)*b", "a" * 60)
+
+
 class PatternsEndTest(unittest.TestCase):
+    def test_what_nobody_waits_for_ends_itself(self) -> None:
+        child = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from tests import test_patterns_end as t; t.LIMIT = -9; t.run_without_end()"
+        done = subprocess.run([sys.executable, "-X", "utf8", "-c", child], cwd=ROOT, capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual((done.returncode, done.stdout), (1, "begun\n"), done.stderr[-2000:])
+        self.assertIn("Timeout", done.stderr)
+
     def test_the_repaired_pattern_finds_what_the_old_one_found(self) -> None:
         done = run_apart("compare")
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
