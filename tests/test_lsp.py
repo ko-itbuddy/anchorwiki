@@ -568,7 +568,8 @@ class RealServerCase(unittest.TestCase):
         self.addCleanup(servers.close)
         read = reader(servers).read("src", files, MapConfig())
         (use,) = servers.uses()
-        self.assertEqual((use.state, use.reason), ("used", ""))
+        self.assertEqual(use.state, "used")
+        self.assertIn(use.reason, ("", servers._vue_plugin()[1]))  # without the Vue plugin templates are read by the parser, and said so
         self.assertGreater(use.answered, 0)
         found = {f"{r.verb} {show_path(r.path)} {r.handler}" for r in read.routes}
         found |= {f"{c.verb} {c.base} {show_path(c.path)}" for c in read.calls}
