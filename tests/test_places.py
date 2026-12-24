@@ -17,6 +17,12 @@ from tests.test_peers import run
 
 KEY = "password = 'Violet7731Canary'"
 LAMP = "def lamp(day):\n    return day > 3\n"
+HIDDEN = "the lamp stands in the blue shed"  # no key by its look; only the name of the file says that nobody may read it
+CLOSED = (
+    "deep/.env", ".env.local", ".ENV.Production", "id_rsa", "ID_RSA.old", "id_ed25519", "shed.pem", "BIG.PEM", "shed.key", "my_credentials.txt",
+    "secret_santa.py", ".env/lamp.txt", "id_ed25519.d/lamp.txt",
+)
+OPEN = ("deep/.env.example", "keyboard.txt", "environment.txt", "secrets/lamp.txt", "credentials/lamp.txt")
 
 
 class TestPlaces(unittest.TestCase):
@@ -32,6 +38,12 @@ class TestPlaces(unittest.TestCase):
         (cls.code / "lamp.py").write_text(LAMP, encoding="utf-8")
         (cls.code / "keys.py").write_text(f"{KEY}\n", encoding="utf-8")
         (cls.tmp / "docs" / "shed.md").write_text("# Shed\n\nThe lamp of the shed is blue.\n", encoding="utf-8")
+        for folder in (cls.code, cls.tmp / "docs"):
+            for name in (*CLOSED, *OPEN):
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_text(f"{HIDDEN}\n", encoding="utf-8")
+        if os.name != "nt":  # a link needs a right of its own there
+            (cls.tmp / "docs" / "plain.txt").symlink_to("id_rsa")
         (cls.tmp / "outside.txt").write_text("not a part of any source\n", encoding="utf-8")
         cls.git("init", "-q", "-b", "main")
         cls.commit()
@@ -88,6 +100,23 @@ class TestPlaces(unittest.TestCase):
         self.assertNotIn("Violet7731", said)
         self.assertNotIn(MASK, said)  # it is left out, not shown with a mask
         self.assertIn("looks like a key or a password", said)
+
+    def test_a_file_that_is_closed_by_its_name_is_not_opened(self) -> None:
+        for source in ("code", "docs"):
+            said = self.look(*(f"{source}:{name}:1" for name in CLOSED), code=1)
+            self.assertNotIn(HIDDEN, said)
+            self.assertEqual(said.count("a file of this name is not opened"), len(CLOSED), said)
+
+    def test_a_file_beside_a_closed_one_is_still_found(self) -> None:
+        for source in ("code", "docs"):
+            said = json.loads(self.look(*(f"{source}:{name}:1" for name in (*CLOSED, *OPEN)), form="json"))
+            self.assertEqual([p["path"] for p in said["places"]], list(OPEN), said["dropped"])
+            self.assertEqual([d["place"] for d in said["dropped"]], [f"{source}:{name}:1" for name in CLOSED])
+            self.assertNotIn(HIDDEN, json.dumps(said["dropped"]))
+
+    @unittest.skipIf(os.name == "nt", "a link needs a right of its own there")
+    def test_a_link_to_a_closed_file_is_not_followed(self) -> None:
+        self.assertNotIn(HIDDEN, self.look("docs:plain.txt:1", code=1))
 
     def test_what_is_no_place_says_so(self) -> None:
         said = self.look("lamp.py", "other:lamp.py:1", "code:lamp.py:2-1", "code:lamp.py:1-900", "code:lamp.py:50", code=1)

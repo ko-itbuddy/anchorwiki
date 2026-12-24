@@ -158,6 +158,7 @@ def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
     return None
 
 
+# Looser than kagkit/domain/key_files.py on purpose: it runs in the folders of other projects, where `credentials.py` is code.
 _KEY_FILE = re.compile(
     r"\.env(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore)|id_(?:rsa|dsa|ecdsa|ed25519)|[._]netrc|\.npmrc|\.pypirc|\.pgpass|\.git-credentials", re.IGNORECASE)
 _CALLED_SO = re.compile(r"secret|credential", re.IGNORECASE)

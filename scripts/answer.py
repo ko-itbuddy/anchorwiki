@@ -80,7 +80,10 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
         file = folders[name] / path if name in folders else None
         return file.read_text(encoding="utf-8", errors="replace") if file is not None and file.is_file() else None
 
-    found, dropped = look_up(places, sources, make_vcs_by_kind(), in_folder)
+    def leads_to(name: str, path: str) -> str:
+        return (folders[name] / path).resolve().relative_to(folders[name]).as_posix() if name in folders else path
+
+    found, dropped = look_up(places, sources, make_vcs_by_kind(), in_folder, leads_to)
     if as_json:
         print(json.dumps({"places": [asdict(f) | {"text": told(f.text), "badge": f"heuristic:{badge}", "found_by": "model"} for f in found],
                           "dropped": [{"place": told(d.place), "why": d.why} for d in dropped]}, ensure_ascii=False, indent=2))

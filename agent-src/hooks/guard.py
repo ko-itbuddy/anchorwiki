@@ -53,6 +53,18 @@ try:
 
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import bounds
+
+    # Our own tree goes first: behind other places a folder `kagkit` of a stranger would be taken for ours.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from kagkit.domain.key_files import PATTERNS as _SECRET_PATTERNS
+    except ImportError as exc:
+        raise ImportError(
+            f"{Path(__file__).resolve().parents[2] / 'kagkit' / 'domain' / 'key_files.py'} is missing or broken; "
+            "a person can put it back in a terminal, for example by installing again"
+        ) from exc
+    finally:
+        del sys.path[0]
 except BaseException as exc:  # noqa: BLE001 - exit code 1 would let the call through
     sys.stderr.write(f"guard hook cannot start (fail-closed): {exc!r}\n")
     if {"agy", "gemini"} & set(sys.argv):  # these two read the decision from stdout
@@ -95,21 +107,6 @@ _SHELL_READ_OP_RE = re.compile(
     r"(?:\bcat\b|\bhead\b|\btail\b|\bless\b|\bmore\b|\bgrep\b|\brg\b|\bsed\s+-n|\bawk\b)"
 )
 
-_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^\.env(?!\.example$)", re.IGNORECASE),
-    re.compile(r"\.pem$", re.IGNORECASE),
-    re.compile(r"\.key$", re.IGNORECASE),
-    re.compile(r"\.p12$", re.IGNORECASE),
-    re.compile(r"\.jks$", re.IGNORECASE),
-    re.compile(r"\.keystore$", re.IGNORECASE),
-    re.compile(r"^id_rsa", re.IGNORECASE),
-    re.compile(r"^id_ed25519", re.IGNORECASE),
-    re.compile(r"^\.netrc$", re.IGNORECASE),
-    re.compile(r"^\.npmrc$", re.IGNORECASE),
-    re.compile(r"^\.pypirc$", re.IGNORECASE),
-    re.compile(r"secret", re.IGNORECASE),
-    re.compile(r"credential", re.IGNORECASE),
-)
 _SECRET_FILE_PATTERNS = _SECRET_PATTERNS[:-2]  # names of files; the two words also stand in ordinary text
 
 

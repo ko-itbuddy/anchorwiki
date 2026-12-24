@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from kagkit.domain.key_files import named
 from kagkit.domain.model import Source
 from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.redaction import find_values
@@ -42,14 +43,16 @@ class Dropped:
 
 def look_up(
     places: Sequence[str], sources: Mapping[str, Source], vcs_by_kind: Mapping[str, VersionControl], in_folder: Callable[[str, str], str | None],
+    leads_to: Callable[[str, str], str],
 ) -> tuple[list[Found], list[Dropped]]:
-    """`in_folder` gives the text of a file as whoever looked saw it; None when there is none."""
+    """`in_folder` gives the text of a file as whoever looked saw it; None when there is none.
+    `leads_to` gives the path in the source after links are followed."""
     found: list[Found] = []
     dropped = [Dropped(place, f"more than {MOST_PLACES} places in one call") for place in places[MOST_PLACES:]]
     files: dict[str, tuple[str, frozenset[str]]] = {}
     for place in dict.fromkeys(places[:MOST_PLACES]):
         try:
-            one = _one(place, sources, vcs_by_kind, in_folder, files)
+            one = _one(place, sources, vcs_by_kind, in_folder, leads_to, files)
         except (OSError, ValueError) as exc:
             one = Dropped(place, f"the original cannot be read ({type(exc).__name__})")
         if isinstance(one, Dropped):
@@ -61,7 +64,7 @@ def look_up(
 
 def _one(
     place: str, sources: Mapping[str, Source], vcs_by_kind: Mapping[str, VersionControl], in_folder: Callable[[str, str], str | None],
-    files: dict[str, tuple[str, frozenset[str]]],
+    leads_to: Callable[[str, str], str], files: dict[str, tuple[str, frozenset[str]]],
 ) -> Found | Dropped:
     if not (m := _PLACE.fullmatch(place.strip())):
         return Dropped(place, "no place: it is written as source:path:line or source:path:line-line")
@@ -77,6 +80,8 @@ def _one(
     head, there = files[name]
     if path not in there:  # also a path that leads out of the source
         return Dropped(place, "the original has no such file; it may stand only in the folder on this computer")
+    if part := named(path) or named(leads_to(name, path)):
+        return Dropped(place, f"a file of this name is not opened: {part!r} looks like keys or passwords by its name alone")
     try:
         lines = vcs.show(src, head, path).splitlines()
     except UnicodeDecodeError as exc:
