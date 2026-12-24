@@ -2,7 +2,7 @@
 
 The method is Louvain (moving nodes to raise the modularity, then the same on the merged parts). It visits the
 nodes in the order of their ids and counts with integers, so it needs no seed. Only `calls` count, without
-their direction and each pair once."""
+their direction and each pair once. A part with more than `MOST` members is divided again, by the calls inside it."""
 
 from __future__ import annotations
 
@@ -11,11 +11,12 @@ from collections.abc import Sequence
 from kagkit.domain.grouping import Group, GroupEdge, GroupNode
 
 Graph = dict[str, dict[str, int]]  # node -> neighbour -> weight; a self loop holds twice the weight inside
+MOST = 30  # a larger group is about too many things to name one
 
 
 class ByCalls:
     name = "by-calls"
-    version = "1"
+    version = "2"
 
     def group(self, nodes: Sequence[GroupNode], edges: Sequence[GroupEdge]) -> list[Group]:
         labels = {node.id: node.label for node in nodes}
@@ -25,14 +26,33 @@ class ByCalls:
                 linked.setdefault(src, set()).add(dst)
                 linked.setdefault(dst, set()).add(src)
         found = []
-        for community in _communities({a: dict.fromkeys(linked[a], 1) for a in linked}):
-            for members in _connected(community, linked):
+        for whole in _divided(set(linked), linked):
+            for members in _small(whole, linked):
                 if len(members) > 1:
                     # The key is the member with the most calls inside the group, then with the most calls at all,
                     # then the smallest id: a function added at the edge leaves it.
                     key = min(members, key=lambda m: (-len(linked[m] & members), -len(linked[m]), m))
                     found.append(Group(key, labels[key], tuple(sorted(members))))
         return sorted(found)
+
+
+def _divided(members: set[str], linked: dict[str, set[str]]) -> list[set[str]]:
+    """The communities among `members`, judged by the calls between them alone."""
+    graph = {a: dict.fromkeys(linked[a] & members, 1) for a in members}
+    return [part for community in _communities(graph) for part in _connected(community, linked)]
+
+
+def _small(members: set[str], linked: dict[str, set[str]]) -> list[set[str]]:
+    """`members` in parts of at most `MOST`; a part that the calls do not divide stays as it is."""
+    todo, done = [members], []
+    while todo:
+        part = todo.pop()
+        parts = _divided(part, linked) if len(part) > MOST else []
+        if len(parts) > 1:
+            todo += parts
+        else:
+            done.append(part)
+    return done
 
 
 def _communities(graph: Graph) -> list[set[str]]:

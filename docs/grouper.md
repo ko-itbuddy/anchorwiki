@@ -12,7 +12,7 @@
 
 ## 들어 있는 예: `by-calls`
 
-`kagkit/adapters/grouper/by_calls.py`는 서로 호출이 촘촘한 함수끼리 묶습니다(Louvain 방식). 관계는 `calls`만 보고, 방향과 횟수는 따지지 않습니다. 다른 함수와 호출로 이어지지 않은 함수는 어디에도 들어가지 않습니다.
+`kagkit/adapters/grouper/by_calls.py`는 서로 호출이 촘촘한 함수끼리 묶습니다(Louvain 방식). 관계는 `calls`만 보고, 방향과 횟수는 따지지 않습니다. 다른 함수와 호출로 이어지지 않은 함수는 어디에도 들어가지 않습니다. 구성원이 30개를 넘는 묶음은 그 안의 호출만 보고 다시 나눕니다. 나눌 틈이 없으면 그대로 둡니다.
 
 쓰려면 `kb.toml`에 `grouper = "by-calls"`를 적습니다.
 
