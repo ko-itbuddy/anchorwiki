@@ -39,6 +39,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator
+from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -53,6 +54,7 @@ stop_if_too_old("update")  # before an import that such a Python cannot do
 
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
+from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.own_source import folders_of  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
@@ -291,17 +293,23 @@ class Update:
         if not changed:
             return "nothing changed"
 
+        servers = LocalServers(store=self.readings, fresh=self.full)  # none starts before there is code to ask about
+        adapters = make_evidence_adapters(ctx.kb_dir, servers=servers)
+
         def run(names: list[str]) -> Any:
             res = ingest_sources(
-                ctx.fs, ctx.codec, ctx.pack, self.vcs, self.adapters, kb_dir=self.kb_dir, dump_dir=self.dump_dir,
+                ctx.fs, ctx.codec, ctx.pack, self.vcs, adapters, kb_dir=self.kb_dir, dump_dir=self.dump_dir,
                 source_filter=names, go_on=True,
             )
             if not res.ok:
                 raise ValueError("; ".join(res.errors))
             return res
 
-        done = self._each("ingest", [[name] for name in changed], run)
+        with closing(servers):
+            done = self._each("ingest", [[name] for name in changed], run)
         for res in done:
+            for line in res.told:
+                print(one_line(f"  note: {line}"))
             for (source, file), why in res.unread.items():
                 self.fail("ingest", source, f"{file} cannot be read: {why}")
             self._refused("ingest", res.refused)

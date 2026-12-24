@@ -24,7 +24,7 @@ from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.links_uc import view_links
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.answer_schema import extract_version_and_locator, grade_badge, render_stale, why_unchecked
-from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
+from kagkit.domain.chunking import Defined, chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.disclosure import Readable
 from kagkit.domain.faults import RowsRefused
@@ -188,10 +188,10 @@ def _with_old_text(
 Cut = Callable[[str, str, str], dict[Any, str]]
 
 
-def _symbol_texts(source: str, path: str, text: str) -> dict[Any, str]:
+def _symbol_texts(defined: Callable[[str, str], Sequence[Defined]], source: str, path: str, text: str) -> dict[Any, str]:
     """Symbol -> its text; of two with one name the first."""
     found: dict[Any, str] = {}
-    for chunk in chunk_code_symbols(source, path, text):
+    for chunk in chunk_code_symbols(source, path, text, defined(path, text)):
         found.setdefault(chunk.locator.get("symbol"), chunk.text)
     return found
 
@@ -478,7 +478,7 @@ def build_view(
     sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     view = View(rows, refuted=refuted, by_person=checked_by_person(stored), cut=cut)
 
-    cut_code = lru_cache(maxsize=64)(_symbol_texts)  # many rows cite one file, and they stand together
+    cut_code = lru_cache(maxsize=64)(partial(_symbol_texts, lambda path, text: evidence_adapters["code"].defined(path, text)))  # many rows cite one file, and they stand together
 
     def inspect(table: str, item: str, seq: int, kind: str, record: dict) -> dict:
         """Check one piece of evidence; record it when stale, re-anchor it when moved."""

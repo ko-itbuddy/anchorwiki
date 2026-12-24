@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 import kagkit.adapters  # noqa: E402, F401 - the reader of Markdown
+from kagkit.adapters.call_graph.definitions import defined_in
 from kagkit.domain.chunking import (  # noqa: E402
     chunk_code_symbols,
     chunk_law_articles,
@@ -24,8 +25,8 @@ from kagkit.domain.chunking import (  # noqa: E402
 class TestIngest(unittest.TestCase):
     def test_shop_code_chunks_stable(self) -> None:
         src = (ROOT / "examples" / "shop" / "code" / "refunds.py").read_text(encoding="utf-8")
-        c1 = chunk_code_symbols("shop-code", "refunds.py", src)
-        c2 = chunk_code_symbols("shop-code", "refunds.py", src)
+        c1 = chunk_code_symbols("shop-code", "refunds.py", src, defined_in("refunds.py", src) or ())
+        c2 = chunk_code_symbols("shop-code", "refunds.py", src, defined_in("refunds.py", src) or ())
         self.assertEqual([c.chunk_id for c in c1], [c.chunk_id for c in c2])
         syms = {c.locator["symbol"] for c in c1}
         self.assertTrue({"check_refund_window", "compute_refundable_amount", "request_refund"}.issubset(syms))

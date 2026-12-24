@@ -535,16 +535,18 @@ def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
     return opened
 
 
-def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | None = None) -> dict[str, Any]:
+def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | None = None, servers: Any = None) -> dict[str, Any]:
+    """`servers`: the language servers that confirm where the pieces of code begin; for a command that cuts and stores them."""
     from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
     from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
     from kagkit.adapters.evidence.folder_first import folder_first
     from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
+    from kagkit.adapters.lsp.definitions import ServerDefinitions
 
     git_vcs = vcs or GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch)
     adapters: dict[str, Any] = {
         "kb": KbItemEvidence(PeerFolders()),
-        "code": CodeEvidenceAdapter(git_vcs),
+        "code": CodeEvidenceAdapter(git_vcs, ServerDefinitions(servers) if servers is not None else None),
         "doc": DocEvidenceAdapter(),
         "doc_lines": DocLinesAdapter(),
     }

@@ -7,6 +7,8 @@ import re
 from kagkit.adapters.call_graph.sites import Definition, parse_code
 from kagkit.adapters.route_map.syntax import MissingParsers, ParseFailed
 from kagkit.adapters.route_map.ts_calls import script_of
+from kagkit.domain.chunking import Defined
+from kagkit.domain.qualified_name import around
 
 _GRAMMARS = {
     "py": "", "java": "java", "php": "php", "ts": "typescript", "mts": "typescript", "cts": "typescript",
@@ -63,3 +65,31 @@ def definitions_in(path: str, text: str) -> dict[tuple[str, str], tuple[int, ...
             continue
         starts.setdefault(key(item), set()).add(item.symbol.line)
     return {name: tuple(sorted(lines)) for name, lines in starts.items()}
+
+
+def defined_in(path: str, text: str) -> tuple[Defined, ...] | None:
+    """Every definition of the file in the order of its lines. None: no parser reads this language, or the file has an error.
+
+    Raises MissingParsers, which says what to install. Python needs nothing.
+    """
+    if not has_definitions(path):
+        return None
+    grammar = _GRAMMARS[_suffix(path)]
+    # The parsers count lines by the line feed alone, and a mark of the byte order is no code.
+    text = text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", " ")
+    if _suffix(path) == "vue":
+        text, grammar = script_of(text)
+    try:
+        code = parse_code("a.py" if not grammar else path, text, grammar)
+    except (ParseFailed, SyntaxError, ValueError, MemoryError, RecursionError):
+        return None
+    holders = {""}  # what is no function: a definition inside one has no piece of its own
+    found: list[Defined] = []
+    for item in sorted(code.definitions, key=lambda d: (d.row, d.column)):
+        name, is_class = item.symbol.qualname, item.symbol.kind == "class"
+        # A class of Python is one piece with its methods.
+        piece = around(name) in holders and not item.in_object and not (grammar == "" and around(name))
+        if piece and is_class:
+            holders.add(name)
+        found.append(Defined(name, item.top, item.symbol.line_end, piece, item.row + 1))
+    return tuple(found)

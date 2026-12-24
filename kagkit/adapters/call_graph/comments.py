@@ -36,12 +36,39 @@ def comment_of(node: Node) -> str:
     return joined([_operation(node), described(_above(node))])
 
 
-def _above(node: Node) -> str:
+def _whole(node: Node) -> Node | None:
+    """The statement that `node` is the first part of; None for the second name of `const a = …, b = …`."""
     while node.parent is not None and node.parent.type in _AROUND:
         first = next((n for n in named(node.parent) if n.type not in (*_COMMENTS, "decorator")), None)
         if first is None or first.start_byte != node.start_byte:
-            return ""  # the second name of `const a = …, b = …`
+            return None
         node = node.parent
+    return node
+
+
+def first_line(node: Node) -> int:
+    """Where a definition begins with what stands directly above it, from 1: decorators, comments, ways to call it."""
+    whole = _whole(node)
+    if whole is None:
+        return node.start_point.row + 1
+    top, before, name = whole.start_point.row, whole.prev_sibling, child(node, "name")
+    while before is not None and (before.type in (*_COMMENTS, "decorator") or _is_way_to_call(before, name)) and before.end_point.row >= top - 1:
+        above = before.prev_sibling
+        if above is not None and above.end_point.row == before.start_point.row:
+            break  # it stands behind other code on its line
+        top, before = before.start_point.row, above
+    return top + 1
+
+
+def _is_way_to_call(node: Node, name: Node | None) -> bool:
+    """`function open(file: string): void;` above the one with a body, in TypeScript."""
+    node = child(node, "declaration") or node
+    return name is not None and node.type in ("function_signature", "method_signature") and text(child(node, "name")) == text(name)
+
+
+def _above(node: Node) -> str:
+    if (node := _whole(node)) is None:
+        return ""
     top, before = node.start_point.row, node.prev_sibling
     while before is not None and before.type in (*_COMMENTS, "decorator") and before.end_point.row >= top - 1:
         if before.type != "decorator" and (said := text(before)).startswith("/**"):
