@@ -226,6 +226,7 @@ def remove_link(codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, *, no
     """
     with codec.look(dump_dir, "source", "edge") as unit:
         sources, edges = unit.find("source"), unit.find("edge", src=node)
+    keys: list[str] = []
     for name in dict.fromkeys([kb, *(x for x, who in claims(sources).items() if kb_id and who[0] == kb_id)]):
         there = stand_in(name, item_id)
         if keys := [row_key_for_row("edge", e) for e in edges if e["dst"] == there]:

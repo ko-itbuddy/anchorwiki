@@ -190,20 +190,19 @@ class GitVersionControl:
             raise RuntimeError(f"not a git repository: {src.location} (it is not on this computer, or closed to this user)")
         try:
             known = repository_at(search_dir)
-            if known:
-                repo_root = known.top.resolve()
-            else:
-                cp = self._run(search_dir, ["rev-parse", "--show-toplevel"])
+            told = known.top if known else self._run(search_dir, ["rev-parse", "--show-toplevel"])
         except FileNotFoundError as exc:  # git itself is not here
             if any((d / ".git").exists() for d in (search_dir, *search_dir.parents)):
                 raise SourceUnreachableError(f"source {src.name!r}: {exc}, and its folder lies in a repository") from exc
             raise RuntimeError(f"not a git repository: {src.location} ({exc})") from exc
-        if not known:
-            if cp.returncode != 0:
-                why = cp.stderr.strip() if within_reach(loc) else "it is not on this computer"
+        if isinstance(told, Path):
+            repo_root = told.resolve()
+        else:
+            if told.returncode != 0:
+                why = told.stderr.strip() if within_reach(loc) else "it is not on this computer"
                 way = "; put a clone of its repository there, or run `git init`, `git add -A` and `git commit` in it" if "not a git repository" in why else ""
                 raise RuntimeError(f"not a git repository: {src.location} ({why}){way}")
-            repo_root = Path(cp.stdout.strip()).resolve()
+            repo_root = Path(told.stdout.strip()).resolve()
         try:
             rel = loc.relative_to(repo_root).as_posix()
         except ValueError:

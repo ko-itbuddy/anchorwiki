@@ -14,7 +14,7 @@ import argparse
 import json
 import re
 import sys
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -201,6 +201,18 @@ def _listed_id(name: str) -> str:
 
 
 @closes_snapshots("link")
+def _tell_removed(keys: Sequence[str], peer: str) -> None:
+    print("\n".join(f"deleted {our_id(key)}; uv run scripts/restore.py {quoted(key)}{in_powershell(key)} brings it back" for key in keys))
+    purge = " ".join(quoted(key) for key in keys)
+    print(f"for that the name of the item and its address stay stored here. This takes them out, after which this link cannot be added again; "
+          f"the id of the item and what {peer} is called here stay for good, as the key of the deletion{in_powershell(*keys)}: uv run scripts/delete.py --purge {purge} --apply")
+
+
+def _failed(command: str, error: str) -> int:
+    print(f"FAIL link {command} {error}", file=sys.stderr)
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Links from an item of this knowledge base to one of another.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -274,7 +286,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "none":
         return _none(ctx, args, peer)
     if args.command == "remove":
-        res = remove_link(ctx.codec, dumps, ctx.pack, ctx.clock, node=args.node, kb=peer, item_id=args.item, reason=args.reason, kb_id=_listed_id(peer))
+        gone = remove_link(ctx.codec, dumps, ctx.pack, ctx.clock, node=args.node, kb=peer, item_id=args.item, reason=args.reason, kb_id=_listed_id(peer))
+        if not gone.ok:
+            return _failed(args.command, gone.error)
+        _tell_removed(gone.keys, peer)
+        applied = gone.applied
     else:
         reading = _named(ctx.folders, peer)
         first = reading.peer.id not in {who[0] for who in stored.values()}
@@ -283,21 +299,16 @@ def main(argv: list[str] | None = None) -> int:
             ctx.codec, dumps, ctx.pack, ctx.check_rows, reading, node=args.node, item_id=args.item, rel=RESERVED + args.rel, itself=ctx.cfg.identity.id,
             name=args.name, kept=Kept(address, folder, tuple(map(stored_address, args.address)), args.branch),
         )
-        if added.ok and first and reading.peer.visibility == PRIVATE == ctx.cfg.identity.visibility:
+        if not added.ok:
+            return _failed(args.command, added.error)
+        if first and reading.peer.visibility == PRIVATE == ctx.cfg.identity.visibility:
             print(f"note: both knowledge bases are private. Whoever can read this one will see the name of the linked item of {peer}")
-        if added.ok and first:
+        if first:
             _place_note(ctx, peer, {PEER_SOURCE + name for name in stored})
-        if added.ok and first and not (address or args.address):
+        if first and not (address or args.address):
             print(f"note: no address is stored for {peer}, so teammates cannot fetch it. Give one: the same command with --address <https or ssh address>")
-    if not res.ok:
-        print(f"FAIL link {args.command} {res.error}", file=sys.stderr)
-        return 1
-    if args.command == "remove":
-        print("\n".join(f"deleted {our_id(key)}; uv run scripts/restore.py {quoted(key)}{in_powershell(key)} brings it back" for key in res.keys))
-        purge = " ".join(quoted(key) for key in res.keys)
-        print(f"for that the name of the item and its address stay stored here. This takes them out, after which this link cannot be added again; "
-              f"the id of the item and what {peer} is called here stay for good, as the key of the deletion{in_powershell(*res.keys)}: uv run scripts/delete.py --purge {purge} --apply")
-    said = "" if res.applied else " (it says that already)"
+        applied = bool(added.applied)
+    said = "" if applied else " (it says that already)"
     print(f"ok link {args.command} {our_id(args.node)} -> {peer} {their_id(args.item)}{said}; run build.py next")
     return 0
 

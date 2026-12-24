@@ -255,18 +255,21 @@ class LivingChange(Ending, LivingUnit):
         self._codec.look_at_new(around.rows, new)
         if {path.name for path in migrations(self._files)} != _moves_in(self._known):
             return self._over_the_files(why)  # who moves ids writes that file before this, and the deletions follow it
-        for alone in (True, False) if self._is_enough(around, why) else (False,):
+        alone = self._is_enough(around, why)
+        while True:
             state, rows = (around, new) if alone else (self._state(super().everything(), super().uids(), self.times()), self.everything())
             state = self._with_deletions(state, why)
             deletions = state.deletions if why.deletions is None and self._tidy else why.deletions
             rows, refused, deletions = self._codec.ruled(state, rows, why.by_hand, why.moved, deletions)
             if refused and alone:
-                continue  # what is left out may take others along
+                alone = False  # what is left out may take others along
+                continue
             if refused and why.whole:
                 return refused
             beside = self._codec.beside(state, rows, deletions, why.moved, why.restored, why.seen)
             if not alone or not numbers_there(self._conn, set(beside.uids.values()) - set(state.uids.values())):
                 break
+            alone = False
         for table in KIND_COLUMNS:
             for row in rows.table(table):
                 refuse_newer(table, row)

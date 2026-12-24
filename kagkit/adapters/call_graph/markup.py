@@ -207,7 +207,8 @@ def markup(data: bytes, finder: Finder, empty: frozenset[str]) -> Iterator[tuple
     """`open`, `shown` and `close`, in the order of the text; each `open` that is not empty has its `close`."""
     calm, names = _calm(data)
     signs, done = list(names), set()  # places of `<a` and `</a`; what is covered already
-    for turn in range(_TURNS):
+    turn = 0
+    while True:
         root = parse_loosely("html", bytes(calm))
         past, covered = 0, False
         for node, begin, end in _runs(root, len(data)):
@@ -222,7 +223,8 @@ def markup(data: bytes, finder: Finder, empty: frozenset[str]) -> Iterator[tuple
                 at = found.stop
             if covered and turn < _ONE_EACH:
                 break
-        if not covered:
+        turn += 1
+        if not covered or turn == _TURNS:
             break
     past, still = 0, []
     count: Counter[str] = Counter()

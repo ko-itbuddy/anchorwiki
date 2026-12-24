@@ -919,6 +919,7 @@ class _Source:
     def _joined(self, spot: Spot, path: str, aliases: dict[str, str], own: str, package: str) -> bool:
         """`o.items` in a query: the entity that the field holds, and the table between the two."""
         first, *steps = path.split(".")
+        target = ""
         for _ in range(5):  # an alias may stand for another path
             if "." not in (target := aliases.get(first.lower(), "")):
                 break

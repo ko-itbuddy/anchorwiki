@@ -242,12 +242,13 @@ def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) 
         if not problem:
             done = record_none(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, gap_id, among, found)
             problem = "" if done.ok else done.error
+        said = f"ok record none of {len(among)} candidate(s) for {gap_id}"
     except Exception as exc:  # noqa: BLE001
-        problem = str(exc)
+        problem, said = str(exc) or type(exc).__name__, ""
     if problem:
         print(f"FAIL record {problem}", file=sys.stderr)
         return 1
-    print(f"ok record none of {len(among)} candidate(s) for {gap_id}")
+    print(said)
     return 0
 
 
@@ -552,7 +553,7 @@ def _fills(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], cited: l
             host = host_problem(row, [*cited, *stored], CitedCode(ctx.fs, rows, ctx.pack, adapter, kb_dir))
             unproven = binding_problem(ctx.fs, rows, kb_dir, row, host=host)
     except (RuntimeError, OSError) as exc:
-        problem = str(exc)
+        raise _Refused(str(exc)) from exc
     if problem:
         raise _Refused(problem)
     return cited, found, unproven
@@ -583,7 +584,7 @@ def _keywords(rows: Rows, row: dict[str, Any], keywords: str, new_keyword: str) 
             raise ValueError("--new-keyword must be an object")
         also, problem = given_when_saved(rows, row, keywords, new, limits=Limits())
     except ValueError as exc:
-        problem = str(exc)
+        raise _Refused(mask_values(str(exc))) from exc
     if problem:
         raise _Refused(mask_values(problem))
     return also

@@ -520,7 +520,9 @@ class GitWorktreeSnapshotter:
 
     def _add(self, name: str, repo: Path, commit: str) -> Path:
         env = self._lfs(repo, commit)
-        for left in reversed(range(_TRIES)):
+        left = _TRIES
+        while True:
+            left -= 1
             tree = make_folder("kag-snapshot-")
             self._created.append((repo, tree))
             cp = self._git(repo, "worktree", "add", "--quiet", "--detach", str(tree), commit, env=env)

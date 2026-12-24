@@ -242,6 +242,8 @@ class SqliteStore(ByWords, ByName, Stored):
         """
         if not self.db_path.is_file():
             return None
+        current = ""
+        old_rows: dict[str, list[tuple[Any, ...]]] = {}
         try:
             conn = sqlite3.connect(str(self.db_path))
             try:

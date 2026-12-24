@@ -183,6 +183,7 @@ def build_route_map(
             wanted = {f: t for f, t in loaded.files.items() if reader.language(f) is not None}
             key = shelf.key(repo, reader.name, reader.version, reader.servers, wanted, config) if shelf else ""
             kept = shelf.take(repo, reader.name, key) if shelf else None
+            gone: dict[str, str] = {}
             if kept:
                 read = kept.found
             else:

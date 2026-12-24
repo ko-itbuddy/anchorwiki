@@ -354,6 +354,8 @@ class _Reading:
             items = self._items(listed) if listed is not None else None
             if items is None or depth > _DEPTH:
                 raise _Unsure("unmapped_route_prefix")
+            inner: Ref | None
+            below: Ref | None
             for one in items:
                 if self.project.object_literal(one) is None:
                     inner, front, below = one, above, None
