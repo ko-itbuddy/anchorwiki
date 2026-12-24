@@ -7,6 +7,7 @@ from typing import Any, Callable, Collection, ContextManager as AbstractContextM
 
 from kagkit.domain.code_facts import FileFacts, SymbolFact
 from kagkit.domain.design_unit import DesignUnitSpec
+from kagkit.domain.disclosure import Readable
 from kagkit.domain.model import (
     Anchor,
     ApplyResult,
@@ -100,6 +101,10 @@ class PeerGuard(Protocol):
 
     def state(self) -> str:
         """Changes with everything the answers below depend on, besides the rows."""
+        ...
+
+    def compared(self, rows: Rows) -> Readable:
+        """What of `rows` may be shown, and how much was left out or could not be compared."""
         ...
 
     def readable(self, rows: Rows) -> Rows:

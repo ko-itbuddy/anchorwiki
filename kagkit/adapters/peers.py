@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.codec.deletions import TABLE as DELETIONS
-from kagkit.adapters.codec.sqldump import parse_line, read_apart
+from kagkit.adapters.codec.sqldump import mark_apart, parse_line, read_apart
 from kagkit.adapters.own_source import OwnSource, addresses_of, folders_of
 from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.adapters.vcs.inside import refuse_kb_link
@@ -24,6 +24,7 @@ from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir
 from kagkit.domain.disclosure import (
     KnownPeers,
     Peer,
+    Readable,
     RowKey,
     changed_rows,
     claims,
@@ -118,6 +119,14 @@ def id_of(name: str) -> str:
     return next((kb.id for kb in read_list() if kb.name == name), "")
 
 
+def _content(peer: Peer) -> str:
+    """Changes when that KB says something else: what was compared with it is compared again."""
+    try:
+        return peer.problem or mark_apart(Path(peer.path))
+    except (OSError, ValueError) as exc:
+        return type(exc).__name__
+
+
 class PeersOfThisMachine:
     """What a KB may say about others, by its own word and the user's list. Read once, when first needed."""
 
@@ -140,10 +149,20 @@ class PeersOfThisMachine:
     def state(self) -> str:
         if self._me.visibility == PRIVATE:
             return PRIVATE
-        return json.dumps([self.known.problem, [[p.name, p.id, p.visibility, p.problem] for p in self.known.peers]])
+        return json.dumps([
+            self.known.problem, [[p.name, p.id, p.visibility, p.problem] for p in self.known.peers], [_content(p) for p in self._closed]])
+
+    def compared(self, rows: Rows) -> Readable:
+        """The rows without those that C18 of `check.py` names. What cannot be compared stays, and is counted."""
+        if self._me.visibility == PRIVATE:
+            return Readable(rows)
+        open_to_us = [peer for peer in self._closed if not self._facts(peer)[1]]
+        texts = {key: texts_of(key[0], row) for key, row in written_by_hand(rows, graded=True).items()} if open_to_us else {}
+        gone = {*closed_rows(rows, self._me, self.known), *self._told(rows, texts, (), open_to_us)}
+        return Readable(leave_out(rows, gone), len(gone), len(self._closed) - len(open_to_us) + bool(self.known.problem))
 
     def readable(self, rows: Rows) -> Rows:
-        return leave_out(rows, closed_rows(rows, self._me, self.known)) if self._me.visibility != PRIVATE else rows
+        return self.compared(rows).rows
 
     def refuse(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> dict[RowKey, Refusal]:
         if self._me.visibility == PRIVATE:
@@ -172,10 +191,15 @@ class PeersOfThisMachine:
             return {}
         if blind := self.blind():
             return {key: blind for key in texts}
+        return self._told(rows, texts, by_hand, self._closed)
+
+    def _told(
+        self, rows: Rows, texts: Mapping[RowKey, Iterable[str]], by_hand: Collection[RowKey], others: Iterable[Peer]
+    ) -> dict[RowKey, str]:
         unproven = written_by_hand(rows, by_hand, graded=True)
         own = OwnSource(self._kb_dir, rows)
         found: dict[RowKey, str] = {}
-        for peer in self._closed:
+        for peer in others:
             for key, what in told(rows, texts, self._facts(peer)[0], unproven, own.has).items():
                 found.setdefault(key, f"tells {shown(what)!r} of the knowledge base {peer.name}, which does not state that it is public")
         return found

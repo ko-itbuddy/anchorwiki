@@ -174,6 +174,10 @@ def produce_answer(
     links, more_links = links_for(content_words(qres.question), view.links, listed, folders, originals, view.by_person)
     if links and qres.result == NOTHING:
         warnings.append(ONLY_THERE)
+    if view.left_out:
+        warnings.append(f"다른 지식 베이스의 이름이나 내용이 든 행 {view.left_out}개를 뺐습니다. 어떤 행인지는 `check.py`가 알려 줍니다.")
+    if view.not_compared:
+        warnings.append(f"목록에 있는 지식 베이스 {view.not_compared}개를 읽지 못해, 거기 내용이 섞였는지 확인하지 못했습니다.")
     if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
         warnings.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
     for rk in view.downgraded:

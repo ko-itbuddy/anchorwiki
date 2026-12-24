@@ -380,6 +380,18 @@ def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
     return tables
 
 
+def mark_apart(kb_dir: Path) -> str:
+    """A hash of what `read_apart` would read, just as quietly."""
+    for name in ("dumps", ".state"):
+        refuse_kb_link(kb_dir, name)
+    base = kb_dir / "dumps"
+    waiting = _files(_journal_dir(base)) if _is_plain(_journal_dir(base) / "COMMIT") else {}
+    told = hashlib.sha256()
+    for table, data in [*waiting.items(), *_files(base).items()]:
+        told.update(f"{table}\0{hashlib.sha256(data).hexdigest()}\0".encode())
+    return told.hexdigest()
+
+
 def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
     """The rows of these files, or ValueError for anything a write of this program would not have left."""
     tables, errors = _parse_files(files, known, strict=True)
