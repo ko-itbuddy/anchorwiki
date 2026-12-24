@@ -1,6 +1,6 @@
 ---
 name: add-source
-description: Add a repo, folder, document or page. "이 저장소도 넣어줘", "이 문서도 추가", "add this repo".
+description: Make a wiki, add a repo or document. "위키 만들어 줘", "이 저장소도 넣어줘", "add this repo".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
@@ -12,10 +12,18 @@ Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of Anch
 
 In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
-1. Register the source: `anc add_source '<name>' '<location>' --kind <kind> [--branch main] --kb <dir>`.
+0. No knowledge base yet? Look first: `anc peers list`, and `kb/kb.toml` in the folder of the project. There is one for this project: use it, make no second.
+   - Otherwise ask ONCE, all in one message, with a proposal for each: what goes in (code, documents, tickets, screens); one wiki in this project (`<project>/kb`, committed with the code) or one for several repositories (a folder of its own beside them, `../<name>-wiki/kb`); its name; and that it is private. Say what will be made and where. Several repositories named: propose the second.
+   - After the yes: `anc init --pack <pack> --name <name> --visibility private --kb <dir>`. Code: `code-repo`. Rules and regulations: `policy-docs`. For the others `anc init --pack '?'` shows the list. More than one kind: the first with `anc init`, each further one with `anc pack add packs/<pack> --kb <dir>`. Then put it on the list, so that a later session finds it: `anc peers add <dir>`, never with `--trust`.
+   - `public` is never chosen by you: when the user wants it, show them the command for their own terminal. Never run `anc trust`; its message goes to the user.
+1. Register the source: `anc add_source '<name>' '<location>' --kind <kind> [--branch main] --kb <dir>`. A folder as `<location>` is seen from `<dir>`, not from where you are: the project around `<project>/kb` is `..`, a repository beside `../<name>-wiki/kb` is `../../<repo>`.
+
+   When it prints `note: ... Their tables are NOT read until the schema is named`, tell the user, ask in one question for the schema and for MySQL or PostgreSQL, and run the printed command with both, before step 2. Propose a value only from a committed file that you may read, and name that file. Never open `.env` files or other files with passwords for it. The user does not know: leave it, and say that tables are missing.
 2. Read it: `anc update --kb <dir>`. Code that a web, Java or PHP project holds gets a map, which needs its language servers; `anc install <name>` shows source and size, and `--yes` needs the user's word. `--no-map` leaves the map out. A document source has no nodes yet: use `anc record` to record them with evidence.
 
    A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. The rest is stored. Pass on every other line under `NOT UP TO DATE` too.
 
 3. For a code repository that calls or serves HTTP APIs, continue with the `map` skill to see what it connects to.
 4. On a brand-new KB, `anc update` prints `NOT YET` for each check that has nothing to look at so far, with the next step, and ends with 0: nothing was checked there, so do not call it passed. `anc check` says the same. Before the first `anc update` it ends with 1 and `empty input`. `FAIL C3_inputs_present` with `chunks=0 from <source>` or `nodes=0 from <source>` in `anc update` is not: nothing in that source could be read. Look at its folder and its `--kind`, and tell the user.
+5. Everyday words: `anc words --kb <dir> --missing --count`. Say the number in one sentence ("함수 130개 중 120개에 사람이 쓰는 말이 아직 없습니다") and ask once whether to add them now. After the yes: the `build-terms` skill. After a no: do not ask again in this conversation.
+6. Try it: one question of the user, or one on a name that was just read, with the `ask` skill. The wiki is ready when that gives a cited row.

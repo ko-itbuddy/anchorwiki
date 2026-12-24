@@ -109,7 +109,10 @@ def _by_name(name: str) -> ChosenKB:
             raise WhichKBError(f"{name} is listed as {earlier}, its earlier name: write {earlier}, or remove it and add it again (scripts/peers.py)")
         names = ", ".join(kb.name for kb in listed) or "empty"
         add = _seen_at("One that calls itself so", "To put a KB on it: uv run scripts/peers.py add <its folder>", name=name)
-        raise WhichKBError(f"{shown(name)} is not on your list ({names}). {add}")
+        said = f"{shown(name)} is not on your list ({names}). {add}"
+        if not problem_with("name", name):
+            said += f" To make a new one here: uv run scripts/init.py --pack <pack> --kb {quoted(f'./{name}')}"
+        raise WhichKBError(said)
     if not (Path(entry.path) / "kb.toml").exists():
         now = _seen_at("A copy with its id", "If it was moved: uv run scripts/peers.py add <its folder now>", id=entry.id)
         raise WhichKBError(f"{name}: {entry.path} is gone or holds no kb.toml. {now}")

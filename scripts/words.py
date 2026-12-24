@@ -25,7 +25,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("words")  # before an import that such a Python cannot do
 
-from kagkit.application.words_uc import add_words, judge_words, next_words_review, without_words  # noqa: E402
+from kagkit.application.words_uc import add_words, count_without_words, judge_words, next_words_review, without_words  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
 
@@ -37,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--add", default="", help="Words or short phrases, separated by ';'")
     parser.add_argument("--file", default="", help='JSON file: {"<node id>": ["word", ...]}')
     parser.add_argument("--missing", action="store_true", help="List the rows that have no words yet, as JSON")
+    parser.add_argument("--count", action="store_true", help="With --missing: only how many rows, by type")
     parser.add_argument("--reason", default="", help="Why a word may also be a term or a word of another row")
     parser.add_argument("--review", action="store_true", help="Print a row (the one of --row) with its unreviewed words, as JSON")
     parser.add_argument("--judge", default="", metavar="FILE", help="JSON list of verdicts of an independent reviewer")
@@ -45,8 +46,14 @@ def main(argv: list[str] | None = None) -> int:
     if bool(args.add) + bool(args.file) + args.missing + args.review + bool(args.judge) != 1 or bool(args.row) != (bool(args.add) or args.review and bool(args.row)):
         print("FAIL words give --row with --add, or --file, --missing, --review, or --judge", file=sys.stderr)
         return 2
+    if args.count and not args.missing:
+        print("FAIL words --count goes with --missing", file=sys.stderr)
+        return 2
     try:
         ctx = load_kb_context(args.kb, sources="skip")
+        if args.count:
+            print(json.dumps(count_without_words(ctx.codec.read(str(ctx.dump_dir)), ctx.pack), ensure_ascii=False))
+            return 0
         if args.missing:
             print(json.dumps(without_words(ctx.codec.read(str(ctx.dump_dir)), ctx.pack), ensure_ascii=False, indent=1))
             return 0
