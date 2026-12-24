@@ -1,6 +1,8 @@
-"""CLI: uv run [--extra map] scripts/migrate.py [--kb DIR] [--format | --ids [--apply] [--resolve ...]]
+"""CLI: uv run [--extra map] scripts/migrate.py [--kb DIR] [--format [--without-text-of SOURCE] | --ids [--apply] [--resolve ...]]
 
-`--format` writes a KB of an older format in the newest one; it makes a backup first and compares every row before it exchanges.
+`--format` writes a KB of an older format in the newest one, whose files hold no text of passages; it makes a backup first, reads every
+text again from its original and compares every row before it exchanges. A text that does not come back stops it, unless `--without-text-of`
+names its source: that text stays on this computer alone.
 `--ids` carries rows along when the ids of code nodes change, as after a file has moved.
 `--extra map` brings the parsers that find the new ids of hand-written rows about Java, PHP and
 TypeScript code; without it those rows are held and the output says so.
@@ -12,6 +14,7 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,9 +36,11 @@ from kagkit.application.gateway import keep_out_of_git  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
 from kagkit.application.move_format_uc import move_format  # noqa: E402
 from kagkit.application.move_rest_uc import ANSWERS, NEED_LOOK, LinesLeft  # noqa: E402
+from kagkit.application.move_texts_uc import HISTORY, TextsLeft  # noqa: E402
 from kagkit.domain.pack_lines import lines_to_take_over  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from scripts._move_texts import OriginalsHere  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -84,14 +89,20 @@ def _may_stand(ctx, rows, texts: list[str]) -> list[bool]:  # noqa: ANN001
     ]
 
 
-def _move_format(kb: str, answers_file: str | None = None) -> int:
+def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str] = ()) -> int:
     folder = str(Path(kb).resolve())
-    again = f"then run this{in_powershell(folder)}: uv run scripts/migrate.py --format --kb {quoted(folder)}"
+
+    def command(answers: str | None, names: Sequence[str]) -> str:
+        parts = [f"{in_powershell(folder, *names, *([answers] if answers else []))}: uv run scripts/migrate.py --format"]
+        parts += [f"--without-text-of {quoted(name)}" for name in names]
+        parts += [f"--answers {quoted(answers)}"] if answers else []
+        return " ".join([*parts, f"--kb {quoted(folder)}"])
+
     try:
         ctx = load_kb_context(kb, sources="skip", moving=True)
         wiki = OldWiki(ctx.kb_dir, ctx.codec)
         lacking = lines_to_take_over(ctx.pack, TomlPackLoader().load(str(ROOT / "packs" / "code-repo")))
-        said = move_format(wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec,
+        said = move_format(wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, OriginalsHere(ctx), without_text_of=without, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec,
                            answers=json.loads(Path(answers_file).read_text(encoding="utf-8-sig")) if answers_file else None,
                            may_stand=lambda rows, texts: _may_stand(ctx, rows, texts))
         for line in (*said[:-1], *lacking, said[-1]):
@@ -101,13 +112,22 @@ def _move_format(kb: str, answers_file: str | None = None) -> int:
         for line in left.said:
             print(one_line(line), file=sys.stderr)
         answers = str(Path(str(left.path)).with_name(ANSWERS))
-        print(f"Answer each number of the list below in {one_line(answers)}, then run this{in_powershell(answers, folder)}: "
-              f"uv run scripts/migrate.py --format --answers {quoted(answers)} --kb {quoted(folder)}", file=sys.stderr)
+        print(f"Answer each number of the list below in {one_line(answers)}, then run this{command(answers, without)}", file=sys.stderr)
         print(one_line(str(left)), file=sys.stderr)
         return NEED_LOOK
+    except TextsLeft as left:
+        print("FAIL migrate format: nothing was changed. The new files hold no text of passages, and these did not come back from their "
+              "originals as they are here:", file=sys.stderr)
+        for line in left.said:
+            print(one_line(line), file=sys.stderr)
+        print(f"Put the originals back where the sources say, then run this{command(answers_file, without)}", file=sys.stderr)
+        print("Or let these texts leave the files: they stay in the database and the backup of this computer, and other computers will not have "
+              f"them. For that run this{command(answers_file, [*without, *left.sources])}", file=sys.stderr)
+        print(HISTORY, file=sys.stderr)
+        return 1
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL migrate format: {exc}".replace("<dir>", quoted(folder)), file=sys.stderr)
-        print(again, file=sys.stderr)
+        print(f"then run this{command(answers_file, without)}", file=sys.stderr)
         return 1
     return 0
 
@@ -176,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
     add_kb_option(parser)
     parser.add_argument("--format", action="store_true", help="Write a KB of an older format in the newest one (makes a backup first)")
     parser.add_argument("--answers", metavar="FILE", help="With --format: the answers for the lines that an earlier run left")
+    parser.add_argument("--without-text-of", action="append", default=[], metavar="SOURCE",
+                        help="With --format: move although texts of this source do not come back; only this computer keeps them")
     parser.add_argument("--ids", action="store_true", help="Move code node ids, as after a file has moved (preview by default)")
     parser.add_argument("--apply", action="store_true", help="With --ids: write the result")
     parser.add_argument("--resolve", action="append", default=[], metavar="ROW_KEY=NEW_ID", help="Choose for a held row")
@@ -189,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.format:
-        return _move_format(args.kb, args.answers)
+        return _move_format(args.kb, args.answers, list(dict.fromkeys(args.without_text_of)))
 
     try:
         ctx = load_kb_context(args.kb, sources="read" if args.ids else "skip")

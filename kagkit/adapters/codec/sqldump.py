@@ -280,6 +280,9 @@ def _look_at_text(row: dict[str, Any], local: tuple[str, ...]) -> None:
 
     if not local and row.get("text", "") is None:
         raise ValueError(NO_TEXT)
+    if not local and "text" not in row:
+        raise ValueError(f"{NO_TEXT}, as in the files of a newer format. If a move was stopped, this finishes it: "
+                         "uv run scripts/migrate.py --format --kb <dir>")
     if any(column in row for column in local):
         raise ValueError(HOLDS_TEXT)
     row.update(dict.fromkeys(local))
