@@ -1,7 +1,8 @@
 """API paths of a FastAPI service.
 
 A path is put together from the app, every router on the way and the function itself. A router that
-no app takes in, or a part that is not a plain text, gives a gap and never a shorter path.
+no app takes in, or a part that is not a plain text, gives a gap and never a shorter path. The default
+of a field in a settings class counts as its value; the path then says that it is the default one.
 """
 
 from __future__ import annotations
@@ -14,8 +15,9 @@ from dataclasses import dataclass
 
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.python_clients import _Import, _Module, _Source
+from kagkit.adapters.route_map.spring_settings import is_private
 from kagkit.adapters.route_map.ts_values import literal_text
-from kagkit.domain.route_map import PARAM, Gap, Lines, MapConfig, Path, Route, Unread, split_path
+from kagkit.domain.route_map import DEFAULT_ENVIRONMENT, PARAM, Gap, Lines, MapConfig, Path, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -43,9 +45,20 @@ class _Made:
 
 
 @dataclass(frozen=True)
+class _Text:
+    """A part of an address, and the lines of the settings whose defaults it holds."""
+
+    text: str
+    settings: tuple[tuple[str, int], ...] = ()
+
+    def __add__(self, more: _Text) -> _Text:
+        return _Text(f"{self.text}/{more.text}", tuple(dict.fromkeys((*self.settings, *more.settings))))
+
+
+@dataclass(frozen=True)
 class _Joined:
     parent: _Made | None  # None = not known
-    prefix: str | None
+    prefix: _Text | None
 
 
 _FOREIGN = "foreign"  # certainly neither an app nor a router of FastAPI
@@ -111,6 +124,7 @@ class _Reading:
         self.server = server
         self.root = self.config.prefix or ""
         self.joined: dict[_Made, list[_Joined]] = {}
+        self.bodies: dict[int, object] = {}  # class -> the scope of its body
         self.names = {id(node): (file, name) for file, module in source.modules.items() for name, node in _functions(module.tree)}
 
     def run(self) -> None:
@@ -218,15 +232,71 @@ class _Reading:
 
     # how they are put together
 
-    def _text(self, file: str, node: ast.expr | None) -> str | None:
+    def _text(self, file: str, node: ast.expr | None) -> _Text | None:
         if node is None or isinstance(node, ast.Constant) and node.value is None:
-            return ""
+            return _Text("")
+        if isinstance(node, ast.Attribute) and (given := self._default(file, node)) is not None:
+            return given
+        if isinstance(node, ast.JoinedStr):
+            parts = [self._text(file, p.value if isinstance(p, ast.FormattedValue) else p) for p in node.values]
+            if None in parts:
+                return None
+            return _Text("".join(p.text for p in parts), tuple(dict.fromkeys(s for p in parts for s in p.settings)))
         if isinstance(node, (ast.Name, ast.Attribute)):
             found = self._meant(file, node)
             if found is None or not isinstance(found[1], ast.expr):
                 return None
             file, node = found
-        return literal_text(self.source.value(file, node))
+        written = literal_text(self.source.value(file, node))
+        return _Text(written) if written is not None else None
+
+    def _default(self, file: str, node: ast.Attribute) -> _Text | None:
+        """`settings.api_prefix`, when the class of `settings` gives the field a plain text."""
+        cls = self._class_of(file, node.value)
+        if cls is None or is_private(node.attr):
+            return None
+        family = [cls, *self._above(*cls)]
+        given = [(f, c, v) for f, c in family if (v := self._field(f, c, node.attr))]
+        if not given or len(given[0][2]) != 1:
+            return None
+        where, owner, (value,) = given[0]
+        for other, module in self.source.modules.items():  # a class below may be the one in use, with a value of its own
+            for one in ast.walk(module.tree):
+                if isinstance(one, ast.ClassDef) and one is not owner and self._field(other, one, node.attr) \
+                        and any(c is owner for _, c in self._above(other, one)):
+                    return None
+        if not isinstance(value, ast.Constant) or not isinstance(value.value, str) or is_private(node.attr, value.value):
+            return None
+        return _Text(value.value, ((where, value.lineno),))
+
+    def _class_of(self, file: str, node: ast.AST, depth: int = 0) -> tuple[str, ast.ClassDef] | None:
+        """The class of an object: of `Settings()`, or the one a function says it returns."""
+        if depth > _DEPTH:
+            return None
+        if isinstance(node, ast.Call):
+            found = self._meant(file, node.func)
+            if found is not None and isinstance(found[1], _Function) and found[1].returns is not None:
+                told = found[1].returns
+                name = told.id if isinstance(told, ast.Name) else told.value if isinstance(told, ast.Constant) else None
+                found = self._top(found[0], name, 0) if isinstance(name, str) else None
+            return (found[0], found[1]) if found is not None and isinstance(found[1], ast.ClassDef) else None
+        found = self._meant(file, node) if isinstance(node, (ast.Name, ast.Attribute)) else None
+        return self._class_of(found[0], found[1], depth + 1) if found is not None and isinstance(found[1], ast.expr) else None
+
+    def _above(self, file: str, cls: ast.ClassDef, depth: int = 0) -> list[tuple[str, ast.ClassDef]]:
+        found = []
+        for base in cls.bases if depth < _DEPTH else ():
+            one = self._meant(file, base)
+            if one is not None and isinstance(one[1], ast.ClassDef) and one[1] is not cls:
+                found += [(one[0], one[1]), *self._above(one[0], one[1], depth + 1)]
+        return found
+
+    def _field(self, file: str, cls: ast.ClassDef, name: str) -> list[object]:
+        own = self.bodies.get(id(cls))
+        if own is None:
+            own = next((s for s in self.source.modules[file].scope_of.values() if s.node is cls), None)
+            self.bodies[id(cls)] = own
+        return own.names.get(name, []) if own is not None else []
 
     def _join(self, file: str, call: ast.Call) -> None:
         mount = call.func.attr == "mount"
@@ -240,21 +310,21 @@ class _Reading:
         prefix = self._text(file, _argument(call, "path", 0) if mount else _argument(call, "prefix"))
         self.joined.setdefault(child, []).append(_Joined(parent, prefix))
 
-    def _fronts(self, made: _Made, seen: tuple[_Made, ...] = ()) -> set[str | None]:
+    def _fronts(self, made: _Made, seen: tuple[_Made, ...] = ()) -> set[_Text | None]:
         """Every address under which an app or router answers; None for one that is not known."""
-        own = "" if made.app else self._text(made.file, _argument(made.node, "prefix"))
+        own = _Text("") if made.app else self._text(made.file, _argument(made.node, "prefix"))
         if own is None or made in seen or len(seen) > _DEPTH:
             return {None}
         declared = self.config.file_prefixes.get(made.file)
         if declared is not None and not made.app:
-            return {f"{declared}/{own}"}
+            return {_Text(declared) + own}
         joined = self.joined.get(made, [])
         if not joined:
-            return {self.root if made.app else None}
-        found: set[str | None] = set()
+            return {_Text(self.root) if made.app else None}
+        found: set[_Text | None] = set()
         for one in joined:
             above = self._fronts(one.parent, (*seen, made)) if one.parent is not None else {None}
-            found |= {None if a is None or one.prefix is None else f"{a}/{one.prefix}/{own}" for a in above}
+            found |= {None if a is None or one.prefix is None else a + one.prefix + own for a in above}
         return found
 
     # routes
@@ -274,8 +344,8 @@ class _Reading:
         first = verbs[0] if len(verbs) == 1 else ""
         if made is None:
             # Other libraries have `.get(...)` marks too, so only an address makes this one of ours.
-            if (text := self._text(file, _argument(call, "path", 0))) is not None and text.startswith("/"):
-                self._gap("unknown_router", file, call, first, text, _named(call.func.value))
+            if (text := self._text(file, _argument(call, "path", 0))) is not None and text.text.startswith("/"):
+                self._gap("unknown_router", file, call, first, text.text, _named(call.func.value))
             return
         given = _argument(call, "path", 0)
         text = self._text(file, given)
@@ -283,21 +353,23 @@ class _Reading:
             self._gap("path_not_literal", file, call, first, detail=_named(given))
             return
         if not verbs:
-            self._gap("verb_not_literal", file, call, path=text)
+            self._gap("verb_not_literal", file, call, path=text.text)
             return
         if handler is None:
-            self._gap("handler_unresolved", file, call, first, text, _named(_argument(call, "endpoint", 1)))
+            self._gap("handler_unresolved", file, call, first, text.text, _named(_argument(call, "endpoint", 1)))
             return
         name, where, function = handler
         lines: Lines = (function.lineno, function.end_lineno or function.lineno)
         for front in sorted(self._fronts(made), key=str):
-            path = _segments(f"{front}/{text}") if front is not None else None
+            whole = front + text if front is not None else None
+            path = _segments(whole.text) if whole is not None else None
             if front is None or path is None:
-                self._gap("unmapped_route_prefix" if front is None else "path_parameter_not_one_part", file, call, first, text, name)
+                self._gap("unmapped_route_prefix" if front is None else "path_parameter_not_one_part", file, call, first, text.text, name)
                 continue
             for verb in verbs:
                 route = Route(self.repo, file, call.lineno, verb, path, name, ordered=True,
-                              lines=(call.lineno, call.end_lineno or call.lineno), handler_file=where, handler_lines=lines)
+                              lines=(call.lineno, call.end_lineno or call.lineno), handler_file=where, handler_lines=lines,
+                              environment=DEFAULT_ENVIRONMENT if whole.settings else "", settings=whole.settings)
                 if route not in self.result.routes:
                     self.result.routes.append(route)
 
@@ -310,7 +382,7 @@ class _Reading:
         if not isinstance(given, (ast.List, ast.Tuple, ast.Set)):
             return []
         found = [self._text(file, one) for one in given.elts]
-        return sorted({v.upper() for v in found if v}) if all(found) else []
+        return sorted({v.text.upper() for v in found if v}) if all(v is not None and v.text for v in found) else []
 
     def _gap(self, reason: str, file: str, call: ast.Call, verb: str = "", path: str = "", detail: str = "") -> None:
         gap = Gap("route", reason, self.repo, file, call.lineno, verb, path, detail, line_end=call.end_lineno or call.lineno)

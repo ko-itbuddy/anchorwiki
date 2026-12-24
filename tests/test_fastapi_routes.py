@@ -108,6 +108,30 @@ class TestFastApiRoutes(unittest.TestCase):
         read = self.read(main='from flask import Flask\nweb = Flask("x")\n@web.get("/x")\ndef x(): ...\n')
         self.assertEqual(self.shown(read), (set(), []))
 
+    def test_the_default_of_a_settings_class(self) -> None:
+        main = "from fastapi import FastAPI\nfrom shop.config import settings\napp = FastAPI()\n" \
+               '@app.get(f"{settings.front}/x")\ndef x(): ...\n'
+        config = 'from pydantic_settings import BaseSettings\nclass Base(BaseSettings):\n    front: str = "/v1"\n' \
+                 "class Settings(Base):\n    size: int = 3\n"
+        for made in ("settings = Settings()\n", "def get() -> Settings:\n    return made_up()\nsettings = get()\n"):
+            with self.subTest(made):
+                read = self.read(shop__main=main, shop__config=config + made)
+                self.assertEqual(self.shown(read), ({"GET /v1/x x"}, []))
+                self.assertEqual((read.routes[0].environment, read.routes[0].settings), ("기본", (("shop/config.py", 3),)))
+        for more in ('class Test(Base):\n    front: str = "/test"\n', ""):
+            with self.subTest(more):
+                code = config if more else config.replace('front: str = "/v1"', "front: str")
+                read = self.read(shop__main=main, shop__config=code + more + "settings = Settings()\n")
+                self.assertEqual(self.shown(read), (set(), ["path_not_literal"]))
+
+    def test_a_private_setting_is_not_shown(self) -> None:
+        main = "from fastapi import FastAPI\nfrom shop.config import settings\napp = FastAPI()\n" \
+               '@app.post(f"/in/{settings.bot_token}")\ndef x(): ...\n@app.get(settings.front)\ndef y(): ...\n'
+        config = 'class Settings:\n    bot_token: str = "plumharbor"\n    front: str = "/y"\nsettings = Settings()\n'
+        read = self.read(shop__main=main, shop__config=config)
+        self.assertEqual(self.shown(read), ({"GET /y y"}, ["path_not_literal"]))
+        self.assertNotIn("plumharbor", repr(read))
+
     def test_a_router_of_an_unknown_library_is_named(self) -> None:
         self.assertEqual(self.one('from kites import users\napp.include_router(users.router())\n@app.get("/x")\ndef x(): ...\n'),
                          ({"GET /x x"}, ["unknown_router"]))
