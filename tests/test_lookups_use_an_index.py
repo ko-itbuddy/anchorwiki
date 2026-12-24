@@ -49,7 +49,9 @@ ASKED = {
 }
 # Who asks > method of the store: the tables read whole on purpose, because the answer is about all of them.
 ON_PURPOSE = {
-    "parts_uc.py collect > load_all": {"chunk", "node"},  # a reading in parts says how many there are of all, and how many changed
+    # A reading in parts divides the whole wiki among several readers, so it has to know every passage and every row:
+    # it says how many there are of all, and how many changed.
+    "parts_uc.py collect > load_all": {"chunk", "node"},
 }
 # The same for faults. This may only get shorter: what is gone has to leave it.
 KNOWN: dict[str, set[str]] = {}
@@ -60,8 +62,11 @@ _NAMED = re.compile(r'\b(?:FROM|JOIN)\s+"?(\w+)"?(?:\s+(?:AS\s+)?(?!(?:WHERE|JOI
 def whole_reads(conn: sqlite3.Connection, sql: str) -> list[str]:
     """The tables, and search tables, that this statement reads from the first row to the last."""
     named: dict[str, list[str]] = {}
+    views = dict(conn.execute("SELECT name, sql FROM sqlite_schema WHERE type = 'view'"))
     for table, alias in _NAMED.findall(sql):
         named.setdefault(alias or table, []).append(table)  # two parts of a statement may use one alias for two tables
+        for inner, short in _NAMED.findall(views.get(table, "")):  # the plan names the tables inside a view: the view is meant
+            named.setdefault(short or inner, []).append(inner if inner in SMALL else table)
     found = []
     for (_, _, _, step) in conn.execute("EXPLAIN QUERY PLAN " + sql):
         if not (scan := re.match(r"SCAN (\w+)(.*)", step)):
@@ -87,13 +92,13 @@ class Watch:
 
         def connect(path: str, *args: object, **more: object) -> sqlite3.Connection:
             conn = real(path, *args, **more)
-            conn.set_trace_callback(lambda sql: self._look(real, path, sql))
+            conn.set_trace_callback(lambda sql: self._look(real, path, bool(more.get("uri")), sql))
             return conn
 
         with mock.patch.object(sqlite3, "connect", connect):
             yield
 
-    def _look(self, real, path: str, sql: str) -> None:
+    def _look(self, real, path: str, uri: bool, sql: str) -> None:
         if not re.match(r"\s*(SELECT|WITH)\b", sql, re.I) or re.search(r"FROM 'main'\.'\w+_config'$", sql):
             return  # the second is what a search table asks itself
         stack = [f for f in reversed(traceback.extract_stack()) if Path(f.filename).parent.is_relative_to(ROOT) and Path(f.filename) != Path(__file__)]
@@ -104,7 +109,7 @@ class Watch:
         caller = next((f for f in stack if not f.filename.endswith("sqlite_store.py")), None)
         who = f"{Path(caller.filename).name} {caller.name}" if caller else "?"
         try:
-            conn = real(path)
+            conn = real(path, uri=uri)  # a file that is opened by its address is explained by its address
             try:
                 tables = whole_reads(conn, sql)
             finally:

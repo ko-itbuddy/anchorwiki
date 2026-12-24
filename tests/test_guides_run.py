@@ -21,7 +21,7 @@ NOT_RUN = {
     "git clone ": "needs a server", " push": "needs a server", " remote add ": "needs a server", " fetch origin": "needs a server",
     "origin/main": "needs a server", " switch ": "names a branch of the reader", " merge --abort": "only after a conflict", "<": "holds a value of the reader",
     "scripts/anc.py": "installs programs", "scripts/ddl.py": "needs the language servers", "scripts/map.py": "needs the language servers",
-    "bookshop/": "needs the language servers", "bind.web//api": "a gap of that map", "--row-key": "a person answers", "scripts/review.py next --filled": "needs the map",
+    "bookshop/": "needs the language servers", "bind.web//api": "a gap of that map", "--row-key": "a person answers", "scripts/eval.py --kb ../": "the questions of the reader", "scripts/review.py next --filled": "needs the map",
 }
 
 
@@ -40,7 +40,7 @@ class GuidesTest(PeersCase):
 
     def one(self, line: str) -> str:
         """Runs one line as if it had been typed in the folder of the program, with the folders beside it in a place of its own."""
-        line = line.replace("../", f"{self.tmp}/")
+        line = line.replace("../", f"{self.tmp}/").replace(" eval.try.json", f" {self.tmp}/eval.try.json")
         if not line.startswith("uv run "):
             done = subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=self.tmp)
             self.assertEqual(done.returncode, 0, f"{line}\n{done.stdout}{done.stderr}")
@@ -65,6 +65,8 @@ class GuidesTest(PeersCase):
                 self.tmp = self.tmp / language
                 (self.tmp / "docs").mkdir(parents=True)
                 (self.tmp / "docs" / "orders.md").write_text("# 주문 취소\n\n주문은 배송 전까지 취소할 수 있다. An order can be cancelled until it is sent.\n", encoding="utf-8")
+                questions = re.search(r"```json\n(\{\n  \"floor\".*?)```", (folder / "update.md").read_text(encoding="utf-8"), re.S)
+                (self.tmp / "eval.try.json").write_text(questions[1], encoding="utf-8")
                 ran, unused = [], set(NOT_RUN)
                 for name in ONE_WIKI:
                     for block in commands(folder / name):

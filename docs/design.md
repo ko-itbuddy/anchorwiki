@@ -152,7 +152,7 @@ schema_migration(version PK, pack, applied_at, sha256)
 build_info(key PK, value)
 ```
 
-All SQLite tables are `STRICT`, keyed tables `WITHOUT ROWID`. `confirmed` rows need a review (C7). `attrs_json` is checked against the type's `fields_json` by a generated trigger (SQLite) or the validator (`jsonfile`).
+All SQLite tables are `STRICT`. Stored rows have their number `uid` as key and refer to each other by it; `edge`, `evidence`, `chunk`, `chunk_node`, `concept_rel`, `term`, `node_concept` and `review` are views that show names. `confirmed` rows need a review (C7). `attrs_json` is checked against the type's `fields_json` by a generated trigger (SQLite) or the validator (`jsonfile`).
 
 Derived at build only: `node_fts` (node id pieces, label, summary) and a **separate** `chunk_fts` (title and body as two columns; a title word counts three times), so long prose does not drown short names. Korean is indexed as overlapping two-syllable pieces, so a word is found inside a compound (`환불` in `자동환불처리`). Groups (§3.5) are rows of `node` and `edge` as well, and no table is derived from them. Both hold no text of their own: `node_fts_key` and `chunk_fts_key` map their row numbers to ids. `edge_by_dst` serves lookups by edge destination. When any of this changes, raise `INDEX_VERSION` (`kagkit/domain/derived.py`) so older databases read as stale. Also derived: `term_rule` (identifier pieces from the pack's term rules); `chunk_node_rule` (pack-declared literal mentions).
 

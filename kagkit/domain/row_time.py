@@ -19,7 +19,9 @@ _SHAPE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 _SAID = re.compile(r"(?:\d+:)?[0-9a-f]{16}")  # a number in front: another way to work it out than `said_by`
 
 # Git keeps the lines of both sides of a merge. A bare repository, as a server has, does not read this file.
-MERGE_ATTRIBUTES = "".join(f"{table}.sql merge=union\n" for table in SIDE_SPECS)
+# Reviews are only ever added, so git may keep the lines of both sides by itself. Not those of evidence: a line that a person has
+# taken out would come back.
+MERGE_ATTRIBUTES = "".join(f"{table}.sql merge=union\n" for table in (*SIDE_SPECS, "review"))
 
 
 # Not the key of a row. That this line is there says that git has nothing more to tell about the rows: their

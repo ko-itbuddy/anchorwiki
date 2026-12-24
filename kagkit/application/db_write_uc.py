@@ -7,6 +7,7 @@ Functions belong to the map; one is added only when it is missing or no longer w
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -53,6 +54,8 @@ DDL, TABLE, DB = "ddl", "table", "db"
 GAP_KINDS = frozenset({DDL, TABLE, DB})
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 _KEY_ORDER = ("primary", "unique", "index", "fulltext", "spatial")
+# What the reader of TypeScript says of a client it could not follow to its making, with the place.
+_NOT_FOLLOWED = re.compile(r" on a client whose making was not followed: .*$")
 
 
 @dataclass(frozen=True)
@@ -193,7 +196,11 @@ class _Drawer:
         if table.among:
             said += f"; {', '.join('/'.join(k[:2]) for k in table.among)} 중 어느 쪽인지 모름"
         proof = [self._evidence(table.source, p.file, p.line, p.line_end) for p in dict.fromkeys(table.places)]
-        self._node(node_id, "table", name, f"Table {name}: {said}", {"database": UNKNOWN, "schema": schema}, proof)
+        summary, attrs = f"Table {name}: {said}", {"database": UNKNOWN, "schema": schema}
+        if table.engine:
+            summary = f"Collection {name}: {table.engine} 컬렉션, 이름은 코드에 적힌 것"
+            attrs = {"database": UNKNOWN, "schema": UNKNOWN, "engine": table.engine}
+        self._node(node_id, "table", name, summary, attrs, proof)
         for column, at in table.columns.items():
             proof = [self._evidence(table.source, at.file, at.line, at.line_end)]
             column_id = new_id("column", group, f"{schema}/{name}", column)
@@ -266,7 +273,9 @@ class _Drawer:
                     node_id = gap_id(source, "", "", DB, {"base": gap.base})
                 else:
                     attrs |= {"raw": gap.raw, "from": self._function(source, gap.spot)}
-                    node_id = gap_id(source, gap.spot.file, gap.spot.qualname, TABLE, {"rel": gap.rel, "raw": gap.raw})
+                    # The place in such a reason moves with the lines and must not change the id.
+                    known = _NOT_FOLLOWED.sub(" on an object of unknown type", gap.raw)
+                    node_id = gap_id(source, gap.spot.file, gap.spot.qualname, TABLE, {"rel": gap.rel, "raw": known})
                 if gap.candidates:
                     ids = [schema_id(*c) if len(c) == 2 else table_id((c[0], c[1], c[2])) for c in gap.candidates]
                     attrs["candidates"] = canonical_json(sorted(ids))

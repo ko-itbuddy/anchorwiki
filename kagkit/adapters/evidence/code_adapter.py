@@ -341,6 +341,33 @@ class CodeEvidenceAdapter:
 
         return since_missing(self.vcs.dated_versions(src, self.vcs.head(src), path), has_it) if path and sha else ""
 
+    def text_then(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str] | None:
+        """The cited lines at the recorded commit, only when they still have the recorded hash."""
+        path, commit, sha = str(loc.data.get("path") or ""), str(anc.data.get("commit") or ""), str(anc.data.get("sha256") or "")
+        if not (path and commit and sha):
+            return None
+        line = int(loc.data.get("line", 1))
+        try:
+            full = self.vcs.show(src, commit, path)
+        except (RuntimeError, OSError, ValueError):
+            return None
+        then = _slice_lines(full, line, int(loc.data.get("line_end", line)))
+        if _sha256_text(then) != sha:
+            return None
+        return then, self._last_day(src, path, then, _scope(full.replace("\r\n", "\n").split("\n"), line - 1))
+
+    def _last_day(self, src: Source, path: str, block: str, scope: tuple[str, ...]) -> str:
+        """The day of the newest version that has these lines in the same function or class."""
+        span = block.count("\n") + 1
+        try:
+            for at, text in self.vcs.dated_versions(src, self.vcs.head(src), path):
+                lines = [] if text is None else text.replace("\r\n", "\n").split("\n")
+                if any("\n".join(lines[idx : idx + span]) == block and _scope(lines, idx) == scope for idx in range(len(lines) - span + 1)):
+                    return at[:10]
+        except (RuntimeError, OSError, ValueError):
+            pass
+        return ""
+
     def is_servable(
         self, src: Source, anc: Anchor, as_of: date | None = None
     ) -> bool:

@@ -462,12 +462,12 @@ class TestStopping(LogCase):
         seen, real = [], subprocess.Popen.__init__
 
         def counted(process, args, *rest, **how):
-            seen.append(next(str(a) for a in args[1:] if str(a) in ("config", "rev-parse") or not str(a).startswith("-") and "=" not in str(a)))
+            seen.append(next(str(a) for a in args[1:] if str(a) == "--exec-path" or not str(a).startswith("-") and "=" not in str(a)))
             return real(process, args, *rest, **how)
 
         with mock.patch.object(subprocess.Popen, "__init__", counted), mock.patch("socket.socket", side_effect=AssertionError("the network was used")):
             self.index()
-        self.assertLessEqual(set(seen), {"config", "rev-parse"})
+        self.assertLessEqual(set(seen), {"config", "rev-parse", "--exec-path"})  # the last asks where git itself is installed
 
 
 if __name__ == "__main__":

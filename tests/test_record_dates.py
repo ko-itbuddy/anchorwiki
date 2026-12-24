@@ -26,7 +26,7 @@ from kagkit.application.record_dates_uc import dates_of_all  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.source_date import IN_FUTURE, day_of  # noqa: E402
-from kagkit.domain.record_date import ELSEWHERE, NOT_STORED as NO_LINE, RecordDate, RowTimes, Seen, describe_record, describe_record_korean, node_times  # noqa: E402
+from kagkit.domain.record_date import ELSEWHERE, NOT_STORED as NO_LINE, RecordDate, RowTimes, Seen, all_times, describe_record, describe_record_korean  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
 from test_leads import said  # noqa: E402
 from test_source_dates import git, rezone  # noqa: E402
@@ -294,7 +294,7 @@ class StoredDatesTest(unittest.TestCase):
         times.write_text("".join(lines), encoding="utf-8")
         keys = [key(), key("b"), key("c"), key("none")]
         state = self.codec.load(self.dumps)
-        nodes = node_times(state.rows, state.times)
+        nodes = all_times(state.rows, state.times).of_nodes()
         kept = RowTimes(**json.loads(json.dumps({"since": nodes.since, "rows": nodes.rows})))
         seen = set()
         for days in (-40, -1, 0, 1, 2, 9):

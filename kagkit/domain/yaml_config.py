@@ -77,6 +77,10 @@ def _strip_yaml_comment(line: str) -> str:
     return line.rstrip()
 
 
+class YamlShapeError(ValueError):
+    """A shape that would be read as something else than what is written. The message holds no value."""
+
+
 def _parse_scalar(raw: str) -> Any:
     val = raw.strip()
     if val == "":
@@ -88,6 +92,8 @@ def _parse_scalar(raw: str) -> Any:
         if val.startswith('"'):
             _esc = {'"': '"', "\\": "\\", "n": "\n", "r": "\r", "t": "\t"}
             inner = re.sub(r'\\(["\\nrt])', lambda m: _esc[m.group(1)], inner)
+        elif "''" in inner:
+            raise YamlShapeError('two quotes inside single quotes are not read as one. Write the value in double quotes, with one quote: "it\'s".')
         return inner
     if val.startswith("[") and val.endswith("]"):
         body = val[1:-1].strip()
@@ -119,6 +125,10 @@ def _parse_scalar(raw: str) -> Any:
         if buf:
             items.append(_parse_scalar("".join(buf)))
         return items
+    if val.startswith("{"):
+        raise YamlShapeError("{ } is not read as a mapping. Write one 'name: value' per line, indented below the name; if it is text, put it in quotes.")
+    if val.startswith("*"):
+        raise YamlShapeError("an alias (*name) is not read. Write the value itself here; if it is text, put it in quotes.")
     low = val.lower()
     if low == "true":
         return True
@@ -133,32 +143,41 @@ def _parse_scalar(raw: str) -> Any:
     return val
 
 
-def parse_simple_yaml(text: str) -> dict[str, Any]:
-    """Parse a clean indentation-based YAML subset into nested dicts/lists/scalars."""
-    tokens: list[tuple[int, str]] = []
-    for raw_line in text.replace("\r\n", "\n").splitlines():
+def parse_simple_yaml(text: str, name: str = "kag.yaml") -> dict[str, Any]:
+    """Parse a clean indentation-based YAML subset into nested dicts/lists/scalars.
+
+    `name` is the file that a `YamlShapeError` names, beside the line.
+    """
+    tokens: list[tuple[int, str, int]] = []
+    for number, raw_line in enumerate(text.replace("\r\n", "\n").splitlines(), 1):
         if "\t" in raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]:
             raise ValueError("tabs are not allowed for YAML indentation")
         cleaned = _strip_yaml_comment(raw_line)
         if not cleaned.strip():
             continue
         indent = len(cleaned) - len(cleaned.lstrip(" "))
-        tokens.append((indent, cleaned.lstrip(" ")))
+        tokens.append((indent, cleaned.lstrip(" "), number))
 
     if not tokens:
         return {}
 
     pos = 0
 
+    def scalar(raw: str, number: int) -> Any:
+        try:
+            return _parse_scalar(raw)
+        except YamlShapeError as exc:
+            raise YamlShapeError(f"{name} line {number}: {exc}") from None
+
     def parse_block(min_indent: int) -> Any:
         nonlocal pos
         if pos >= len(tokens):
             return {}
-        _, first = tokens[pos]
+        first = tokens[pos][1]
         if first.startswith("- "):
             arr: list[Any] = []
             while pos < len(tokens):
-                ind, txt = tokens[pos]
+                ind, txt, number = tokens[pos]
                 if ind < min_indent or not txt.startswith("- "):
                     break
                 item_raw = txt[2:].strip()
@@ -166,12 +185,12 @@ def parse_simple_yaml(text: str) -> dict[str, Any]:
                 if not item_raw:
                     arr.append(parse_block(ind + 1))
                 else:
-                    arr.append(_parse_scalar(item_raw))
+                    arr.append(scalar(item_raw, number))
             return arr
 
         mapping: dict[str, Any] = {}
         while pos < len(tokens):
-            ind, txt = tokens[pos]
+            ind, txt, number = tokens[pos]
             if ind < min_indent:
                 break
             if ind > min_indent:
@@ -182,6 +201,8 @@ def parse_simple_yaml(text: str) -> dict[str, Any]:
                 raise ValueError(f"expected 'key: value' near: {txt!r}")
             key, rest = txt.split(":", 1)
             key = key.strip()
+            if key[:1] in ("'", '"') and (len(key) == 1 or not key.endswith(key[0])):
+                raise YamlShapeError(f"{name} line {number}: a quoted name with ':' in it is cut at that ':'. Write the name without quotes and without ':'.")
             if key in mapping:
                 raise ValueError(f"duplicate YAML key: {key!r}")
             rest = rest.strip()
@@ -192,7 +213,7 @@ def parse_simple_yaml(text: str) -> dict[str, Any]:
                 else:
                     mapping[key] = {}
             else:
-                mapping[key] = _parse_scalar(rest)
+                mapping[key] = scalar(rest, number)
         return mapping
 
     parsed = parse_block(tokens[0][0])
@@ -218,7 +239,7 @@ def _format_scalar(val: Any) -> str:
         or any(ch in s for ch in (":", "#", "[", "]", ",", '"', "'", "\n", "\r", "\t"))
         or s.lower() in ("true", "false", "null", "none", "~")
         or bool(re.match(r"^-?\d+(?:\.\d+)?$", s))
-        or s.startswith(("-", " "))
+        or s.startswith(("-", " ", "{", "*"))
         or s.endswith(" ")
     ):
         return json.dumps(s, ensure_ascii=False)

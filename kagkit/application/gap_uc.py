@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from kagkit.application.db_kb_uc import ddl_setting
 from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
 from kagkit.application.map_write_uc import call_gap_changes
 from kagkit.application.gateway import same_place
@@ -115,7 +116,8 @@ def _empty_row(rel: str, pack: Pack, attrs: Mapping[str, Any], gap_id: str) -> d
     if rel == "binding":
         client, base = source_of(gap_id), str(attrs.get("base", ""))
         node_id, label = new_id("binding", client, base), base
-        values = {"client": client, "base": base, "server": "", "prefix": ""}
+        # A connection to a database is bound to a server and a schema, an address to a server and the path before it.
+        values = {"client": client, "base": base, "server": "", "schema" if base.startswith("db:") else "prefix": ""}
     else:
         node_id, label, values = "", "", {"method": attrs.get("method", ""), "path": ""}
     row = {"id": node_id, "type": rel, "label": label, "summary": "", "attrs_json": canonical_json(values), **by}
@@ -129,6 +131,28 @@ def _refuted_targets(rows: Rows) -> dict[tuple[str, str], set[str]]:
         table, pk = parse_row_key(key)
         if table == "edge" and review["verdict"] == "refuted":
             found.setdefault((pk[0], pk[1]), set()).add(pk[2])
+    return found
+
+
+def offered_places(rows: Rows, sources: Mapping[str, Source], candidates: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
+    """(server, schema) a binding of a database connection can name, one for each schema among the candidates.
+
+    The server is a source that defines the database of the schema, the first by name where several do. A schema whose
+    database no registered source defines is not offered.
+    """
+    servers: dict[str, str] = {}
+    for name, src in sorted(sources.items()):
+        try:
+            setting = ddl_setting(src)
+        except ValueError:
+            continue  # ddl.py refuses such settings and says so
+        if setting is not None:
+            servers.setdefault(setting.group, name)
+    found = []
+    for candidate in candidates:
+        node = rows.get("node", (candidate.get("id", ""),))
+        if node is not None and node["type"] == "schema" and (server := servers.get(str(attrs_of(node)["database"]))):
+            found.append({"server": server, "schema": str(node["label"])})
     return found
 
 

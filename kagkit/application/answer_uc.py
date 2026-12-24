@@ -24,6 +24,7 @@ from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.model import DriftStatus
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import MASK, mask_tree
+from kagkit.domain.relations import edges_in, ids_on_lines
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.steps import in_step, step
@@ -86,6 +87,16 @@ def about_others(view: CheckedView) -> list[str]:
     return said
 
 
+def _of_rows(view: CheckedView) -> list[tuple[str, str]]:
+    """(key of the row, warning) for every row counted lower than stored and every piece of evidence with a newer version."""
+    found = []
+    for rk in view.downgraded:
+        seen = any(e["status"] != DriftStatus.UNCHECKED.value for e in view.stale.get(rk, ()))
+        why = "원본이 바뀌어" if seen else "원본을 확인하지 못해" if rk in view.stale else "지금 내용은 검토를 통과한 적이 없어"
+        found.append((rk, f"{why} `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`"))
+    return found + [(item, f"대체된 구판 근거: `{span(item)}#{seq}` -> {told(cite)}") for (item, seq), cite in view.superseded.items()]
+
+
 @in_step("answer")
 def produce_answer(
     *,
@@ -119,6 +130,7 @@ def produce_answer(
     grouper: str = NO_GROUPER,
     folders: PeerKB | None = None,
     originals: OpenOriginals | None = None,
+    all_warnings: bool = False,
 ) -> AnswerOutcome:
     """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
     with step("check"):
@@ -189,15 +201,11 @@ def produce_answer(
     warnings.extend(about_others(view))
     if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
         warnings.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
-    for rk in view.downgraded:
-        seen = any(e["status"] != DriftStatus.UNCHECKED.value for e in view.stale.get(rk, ()))
-        why = "원본이 바뀌어" if seen else "원본을 확인하지 못해" if rk in view.stale else "지금 내용은 검토를 통과한 적이 없어"
-        warnings.append(f"{why} `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
+    at = len(warnings)  # here stand the warnings about rows, once it is known which rows the answer shows
 
     drift_by_ev: dict[tuple[str, int], tuple[str, str]] = {}
     for (item, seq), new_cite in view.superseded.items():
         drift_by_ev[(item, seq)] = ("superseded", new_cite)
-        warnings.append(f"대체된 구판 근거: `{span(item)}#{seq}` -> {told(new_cite)}")
     for item, entries in view.stale.items():
         for entry in entries:
             drift_by_ev[(item, int(entry["seq"]))] = (entry["status"], entry["detail"])
@@ -258,11 +266,21 @@ def produce_answer(
         unchecked=result.unchecked,
         gone=len({e["id"] for e in result.gone}),
         leads=qres.leads,
-        warnings=list(dict.fromkeys(warnings)),
         unverified_badge=unverified_badge,
     )
     passages = sum(fact.node_type == "chunk" for fact in packet.facts)  # those of the originals that are shown beside no row's own text
-    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), relations=tuple(result.relations), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near), left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(qres.only_parts), qres.missing))}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip(), passages)), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *_beside_the_rows(qres), *about()))
+    named = ids_on_lines(result.relations)
+    shown = {
+        *said,
+        *(fact.id for fact in packet.facts if fact.node_type == "chunk"),
+        *(format_row_key("edge", edge) for edge in edges_in(result.relations) if {edge[0], edge[2]} <= named),
+    }
+    doubted = _of_rows(view)
+    mine = [text for key, text in doubted if all_warnings or key in shown]
+    if others := len({text for _, text in doubted} - set(mine)):  # the packet shows equal texts once
+        mine.append(f"이 답에 나오지 않은 항목의 경고가 {others}개 더 있습니다. 같은 명령에 --all-warnings 를 붙이면 모두 보입니다.")
+    warnings[at:at] = mine
+    packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), relations=tuple(result.relations), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near), left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(qres.only_parts), qres.missing))}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip(), passages)), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *_beside_the_rows(qres), *about()), warnings=tuple(dict.fromkeys(warnings)))
     if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither
         if more := waiting(result.store, question, where, shown_in_text(packet)):
             packet = replace(packet, parts=more.to_dict())

@@ -326,6 +326,20 @@ class DocEvidenceAdapter:
         versions = self.vcs.dated_versions(place, self.vcs.head(place, "HEAD"), path_of[name])
         return since_missing(versions, lambda text: sha in self._blocks(src.name, name, text).by_sha)
 
+    def text_then(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str] | None:
+        """The cited block as git last had it, and the day of that commit; see `ports/earlier_text.py`."""
+        name, sha = str(loc.data.get("doc_id") or ""), str(anc.data.get("sha256") or "")
+        if self.revision_port is not None or not name or not sha:
+            return None
+        try:
+            place, path_of = self._as_files(src, {name})
+            for at, text in self.vcs.dated_versions(place, self.vcs.head(place, "HEAD"), path_of[name]):
+                if text is not None and (same := self._blocks(src.name, name, text).by_sha.get(sha)):
+                    return same[0][1], at[:10]
+        except (RuntimeError, OSError, ValueError):
+            pass  # a folder outside git, or a history that cannot be read
+        return None
+
     def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
         """A block has no line numbers of its own: it is looked up in the committed document."""
         if self.revision_port is not None:

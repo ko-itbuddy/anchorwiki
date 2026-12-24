@@ -40,7 +40,7 @@ from kagkit.domain.alignment import (
     telling,
     tokenize_question,
 )
-from kagkit.domain.decision import NOT_RECORDED, Standing, arranged, is_open, not_in_force, place, refuted_directly, standing
+from kagkit.domain.decision import NOT_RECORDED, Standing, arranged, is_open, not_in_force, place
 from kagkit.domain.decision import describe as describe_decision, stands_beside
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import require_fresh_fetch
@@ -413,12 +413,15 @@ def execute_query(
     refuted: Collection[str] = (),
     by_person: Collection[str] = (),
     addresses: Collection[Address] = (),
-    decisions: Mapping[str, Standing] | None = None,
+    decisions: Mapping[str, Standing],
     known_fields: bool = True,
     where: Where = Where(),
     page: Page | None = None,
 ) -> QueryOutcome:
     """`refuted` rows that the store still holds are marked, come last and join no path.
+
+    `decisions` is how every decision of the base stands (`decision.standing`): one question cannot work that out
+    without reading all rows, so who made the store hands it over.
 
     With `known_fields`, a plan that names a field which no row in hand has fails. Every search of the
     plan finds only rows that `where` leaves; what it adds as their neighbours may be others. A passage
@@ -477,9 +480,6 @@ def execute_query(
     searched: list[str] = []
     named_words: list[Named] = []
     concept_rows: list[Rows] = []  # what was read for each text that was searched for
-    if decisions is None:  # who has looked at the whole base hands them over
-        everything = store.load_all(without=("evidence",))
-        decisions = standing(everything, pack, refuted=refuted_directly(everything))
     known = decisions
     best: list[str] = []  # the best row in force of each search
     leads: dict[str, tuple[float, list[str]]] = {}  # row that only unreviewed everyday words lead to -> its fit, the words

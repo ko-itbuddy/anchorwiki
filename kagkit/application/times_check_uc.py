@@ -74,12 +74,19 @@ def times_and_deletions(
 ) -> tuple[bool, str, bool]:
     """(whether it holds, what is wrong or was counted, whether it is a warning). `again`: from `drawn_again`."""
     wrong = _wrong(state)
+    soft: list[str] = []
     path = fs.join_path(dump_dir, ".gitattributes")
     lines = fs.read_text(path).splitlines() if fs.exists(path) else []
     if missing := [line for line in MERGE_ATTRIBUTES.splitlines() if line not in lines]:
-        wrong.append(f"dumps/.gitattributes lacks {'; '.join(missing)}: without it every merge stops at these files")
+        lacks = f"dumps/.gitattributes lacks {'; '.join(missing)}"
+        how = (f"add the line{'s' * (len(missing) > 1)} to that file" if state.uids else
+               "`uv run scripts/migrate.py --format --kb <dir>` adds it, moving the KB to sqldump-4")
+        if not state.uids and missing == ["review.sql merge=union"]:  # without numbers git may as well stop there: no fault
+            soft.append(f"{lacks}: without it git stops when two branches each add a review; {how}")
+        else:
+            wrong.append(f"{lacks}: without it every merge stops at these files; {how}")
     if wrong:
         return False, "; ".join(wrong[:5]) + (f"; +{len(wrong) - 5} more" if len(wrong) > 5 else ""), False
-    if unclear := [*again[:5], *([f"+{len(again) - 5} more such rows"] if len(again) > 5 else []), *_unclear(state, now)]:
+    if unclear := [*soft, *again[:5],*([f"+{len(again) - 5} more such rows"] if len(again) > 5 else []), *_unclear(state, now)]:
         return True, "; ".join(unclear), True
     return True, str(len(state.times) + len(state.deletions.entries)), False

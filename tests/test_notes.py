@@ -1,4 +1,4 @@
-"""Since when a text that git does not follow is known to have changed: the table `note` of the format sqldump-3."""
+"""Since when a text that git does not follow is known to have changed: the table `note`."""
 
 from __future__ import annotations
 
@@ -240,18 +240,6 @@ class RefreshNotesTest(NoteCase):
 
 
 class OtherWaysTest(NoteCase):
-    def test_a_kb_of_the_older_format_gets_none(self) -> None:
-        old = self.root / "old" / "kb"
-        self.kb = old
-        self.ok(init, "--pack", "packs/code-repo", "--codec", "sqldump-4")
-        self.ok(add_source, "docs", str(self.docs), "--kind", "doc")
-        self.ok(fetch)
-        self.cite("fee", "fee.md")
-        self.write("fee.md", "The fee is 5000.")
-        self.ok(refresh)
-        self.assertFalse((old / "dumps" / "note.sql").exists())
-        self.assertNotIn("outdated_noticed_at", RefreshNotesTest.stale(self)[0])  # type: ignore[arg-type]
-
     def test_moving_ids_keeps_the_notes_and_the_format(self) -> None:
         self.write("fee.md", "The fee is 5000.")
         self.ok(refresh)

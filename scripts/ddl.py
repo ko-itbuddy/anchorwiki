@@ -130,17 +130,20 @@ def _make_readers():
     """The parsers are imported only when there is something to read."""
     from kagkit.adapters.ddl.by_file import DefinitionReader
     from kagkit.adapters.table_access.java import JavaTableReader
+    from kagkit.adapters.table_access.mongoose import MongooseReader
     from kagkit.adapters.table_access.php import PhpTableReader
     from kagkit.adapters.table_access.python import PythonTableReader
     from kagkit.adapters.table_access.typescript import TypeScriptTableReader
 
-    return DefinitionReader(), (JavaTableReader(), PhpTableReader(), PythonTableReader(), TypeScriptTableReader())
+    readers = (JavaTableReader(), PhpTableReader(), PythonTableReader(), TypeScriptTableReader(), MongooseReader())
+    return DefinitionReader(), readers
 
 
 def _names_tables(files: Mapping[str, str]) -> bool:
     from kagkit.adapters.table_access.java_names import names_tables
+    from kagkit.adapters.table_access.mongoose_names import loads_mongoose
 
-    return names_tables(files)
+    return names_tables(files) or loads_mongoose(files)
 
 
 def draw_tables_into_kb(

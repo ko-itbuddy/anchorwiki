@@ -10,8 +10,9 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Protocol
 
 from kagkit.domain import tsid
+from kagkit.domain.joined_lines import each_once, say_differently
 from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, row_pk_tuple
-from kagkit.domain.row_hash import content_key, format_row_key
+from kagkit.domain.row_hash import content_key, format_row_key, parse_row_key
 
 COLUMN = "uid"
 NUMBERED = {"evidence": "seq", "review": "round"}
@@ -20,6 +21,7 @@ Key = tuple[str, tuple[Any, ...]]  # table, primary key
 Uids = Mapping[Key, int]
 Held = tuple[str, Row, int | None]  # table, row, its number: a row that a deletion holds
 _TURNS = 4
+_STRICTER = {"pass": 0, "unresolved": 1, "refuted": 2}
 
 
 class Maker(Protocol):
@@ -152,3 +154,118 @@ def _by_owner(table: str, rows: Rows) -> dict[str, list[Row]]:
     for items in found.values():
         items.sort(key=lambda r: int(r[NUMBERED[table]]))
     return found
+
+
+# ---- after a merge --------------------------------------------------------------------------------
+
+
+def settle_lines(table: str, rows: list[Row], uids: list[int]) -> tuple[list[Row], list[int]]:
+    """The lines of one file that a merge has joined: every row once, `uids` beside `rows`. Neither side nor order matters.
+
+    Two pieces of evidence or two reviews with one count are both right: the later one gets the next count that is free."""
+    if table not in NUMBERED:
+        numbers: dict[tuple[Any, ...], set[int]] = {}
+        for row, uid in zip(rows, uids, strict=True):
+            numbers.setdefault(row_pk_tuple(table, row), set()).add(uid)
+        once = each_once(table, rows)
+        return once, [older(table, row, numbers[row_pk_tuple(table, row)]) for row in once]
+    number = NUMBERED[table]
+    by_uid: dict[tuple[str, int], int] = {}
+    for at, (row, uid) in enumerate(zip(rows, uids, strict=True)):
+        before = by_uid.setdefault((str(row["row_key"]), uid), at)
+        if rows[before] == row:
+            continue
+        if _said(table, rows[before]) != _said(table, row):
+            raise ValueError(say_differently(table, f"the {table} {tsid.to_text(uid)}", before, at))
+        by_uid[str(row["row_key"]), uid] = max(before, at, key=lambda n: (int(rows[n][number]), canonical_json(rows[n])))
+    same: dict[str, list[tuple[Row, int]]] = {}
+    for (_, uid), at in by_uid.items():
+        same.setdefault(canonical_json(rows[at]), []).append((rows[at], uid))
+    single = [(items[0][0], older(table, items[0][0], [uid for _, uid in items])) for items in same.values()]
+    single.sort(key=lambda x: (str(x[0]["row_key"]), int(x[0][number]), _STRICTER.get(str(x[0].get("verdict")), 0), x[1]))
+    last: dict[str, int] = {}
+    settled = []
+    for row, uid in single:
+        owner = str(row["row_key"])
+        last[owner] = max(last.get(owner, 0) + 1, int(row[number]))
+        settled.append(({**row, number: last[owner]}, uid))
+    return [row for row, _ in settled], [uid for _, uid in settled]
+
+
+def _said(table: str, row: Row) -> str:
+    return content_key(table, row) if table == "evidence" else canonical_json({k: v for k, v in row.items() if k != NUMBERED[table]})
+
+
+def drop_old_places(rows: dict[str, list[Row]], uids: dict[str, list[int]]) -> list[str]:
+    """Takes out of `rows` and `uids` a review that a merge has brought back at a key its row has left. Returns what a reader is told.
+
+    A review goes along when its row is renamed, and git may keep its line at the old key as well. It is that line when no row has its
+    key and another review has its number, whose row is there. Without such a twin it stays. Nothing goes while a table is not read."""
+    numbers = uids.get("review", [])
+    seen: set[int] = set()
+    shared = {uid for uid in numbers if uid in seen or seen.add(uid)}
+    if not shared:
+        return []
+    keys: dict[str, set[tuple[str, ...]]] = {}
+
+    def has_row(row: Row) -> bool | None:
+        table, pk = parse_row_key(str(row["row_key"]))
+        if table not in rows:
+            return None
+        if table not in keys:
+            keys[table] = {tuple(str(part) for part in row_pk_tuple(table, r)) for r in rows[table]}
+        return pk in keys[table]
+
+    reviews = list(zip(rows["review"], numbers, strict=True))
+    living = {uid: row for row, uid in reviews if uid in shared and has_row(row)}
+    left, told = [], []
+    for row, uid in reviews:
+        if uid in living and has_row(row) is False:
+            told.append(
+                f"{told_as(key_of('review', row))} is the older place of {told_as(key_of('review', living[uid]))}, which has the same "
+                f"number {tsid.to_text(uid)}: it is left out, and the next command that writes takes its line away")
+        else:
+            left.append((row, uid))
+    if told:
+        rows["review"], uids["review"] = [row for row, _ in left], [uid for _, uid in left]
+    return told
+
+
+def one_row_each(rows: Mapping[str, list[Row]], uids: dict[str, list[int]]) -> list[str]:
+    """Gives a number of its own to a row whose number another row has too, in `uids`. Returns what a reader is told.
+
+    The row that brought the number along from an earlier name keeps it: the other one can make a new one from its name.
+
+    Three branches that rename the same functions crosswise can, in rare cases, give other numbers in another order of joining.
+    Every row still has one number of its own, and what the person who joins commits holds for all."""
+    seen: dict[int, list[tuple[str, int]]] = {}
+    for table in TABLE_ORDER:
+        for at, uid in enumerate(uids.get(table, ())):
+            seen.setdefault(uid, []).append((table, at))
+    told = []
+    kept: set[str] = set()  # the rows that kept a number which another one had too: their evidence and reviews go before
+
+    def order(place: tuple[str, int]) -> tuple[bool, bool, int, list[str]]:
+        table, at = place
+        row = rows[table][at]
+        return (
+            _turn(table, row, uids[table][at]) is not None, table in NUMBERED and row["row_key"] not in kept,
+            TABLE_ORDER.index(table), first_key(table, row))
+
+    def turn_of(entry: tuple[int, list[tuple[str, int]]]) -> tuple[bool, int]:
+        return all(table in NUMBERED for table, _ in entry[1]), entry[0]
+
+    for uid, places in sorted(((u, p) for u, p in seen.items() if len(p) > 1), key=turn_of):
+        keeper, *others = sorted(places, key=order)
+        if keeper[0] not in NUMBERED:
+            kept.add(format_row_key(*key_of(keeper[0], rows[keeper[0]][keeper[1]])))
+        for table, at in others:
+            row, turn = rows[table][at], 0
+            while (fresh := tsid.from_key(table, first_key(table, row), turn)) in seen:
+                turn += 1
+            uids[table][at] = fresh
+            seen[fresh] = [(table, at)]
+            told.append(
+                f"{told_as(key_of(table, row))} has the number {tsid.to_text(fresh)} now: {tsid.to_text(uid)} belongs to "
+                f"{told_as(key_of(keeper[0], rows[keeper[0]][keeper[1]]))}, which had it first; the next command that writes stores this")
+    return told

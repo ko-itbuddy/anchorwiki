@@ -31,13 +31,14 @@ from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
 from kagkit.application.base_uc import binding_evidence, binding_problem  # noqa: E402
 from kagkit.application.cite_uc import evidence_at  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
+from kagkit.application.changed_evidence_uc import NO_LONGER_STANDS, compare  # noqa: E402
 from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E402
 from kagkit.application.gateway import record_none, record_row  # noqa: E402
 from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
 from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.fitting_relations import fitting  # noqa: E402
-from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, normalize_row  # noqa: E402
+from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, normalize_row  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
@@ -74,6 +75,26 @@ def _masked_fields(row: dict) -> list[str]:
         inner = [f"{name}.{k}" for k, v in mask_tree(attrs).items() if v != attrs[k]] if isinstance(attrs, dict) else []
         found += [mask_values(n) for n in inner] or [name]
     return found
+
+
+def _replaced(ctx: KBContext, table: str, row: dict[str, Any], numbers: list[int]) -> tuple[list[Change], str]:
+    """The deletions that --instead-of asks for; a piece that may stand refuses all of them."""
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    key = row_key_for_row(table, normalize_row(table, row))
+    stored = {int(e["seq"]): e for e in rows.table("evidence") if e["row_key"] == key}
+    adapters = make_evidence_adapters(ctx.kb_dir)
+    gone = []
+    for seq in dict.fromkeys(numbers):
+        if seq not in stored:
+            has = ", ".join(str(n) for n in sorted(stored)) or "none"
+            return [], f"--instead-of: {key} has no evidence with number {seq}; it has: {has}"
+        found = compare(ctx.fs, rows, ctx.pack, adapters, stored[seq], kb_dir=str(ctx.kb_dir)).drift
+        if found.status == DriftStatus.UNCHECKED:
+            return [], f"--instead-of: piece {seq} cannot be compared with its source, so it stays ({found.detail})"
+        if found.status not in NO_LONGER_STANDS:
+            return [], f"--instead-of: piece {seq} still says what was cited, so it stays ({found.status.value})"
+        gone.append(Change("delete", "evidence", stored[seq]))
+    return gone, ""
 
 
 def _show(key: str, kb: str) -> int:
@@ -198,8 +219,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--gap", default="", metavar="GAP_ID", help="The open gap this row fills (relations that tools write need one)"
     )
+    parser.add_argument(
+        "--instead-of", action="append", type=int, default=[], metavar="SEQ",
+        help="With --evidence, for node and edge: the stored piece with this number goes; only one that is changed or gone",
+    )
     add_kb_option(parser)
     args = parser.parse_args(argv)
+    if args.instead_of and (args.table not in ("node", "edge") or not args.places):
+        parser.error("--instead-of goes with --evidence, for node and edge")
 
     if args.table == "show":
         if not args.row or args.gap or args.row_json or args.places:
@@ -297,6 +324,13 @@ def main(argv: list[str] | None = None) -> int:
             old = [e for e in rows.table("evidence") if e["row_key"] == row_key_for_row("edge", row_data)]
             found = [Change("delete", "evidence", e) for e in old if stale_evidence(
                 ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), [e], kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))]
+
+    if args.instead_of:
+        replaced, problem = _replaced(ctx, args.table, row_data, args.instead_of)
+        if problem:
+            print(f"FAIL record {mask_values(problem)}", file=sys.stderr)
+            return 1
+        found = [*found, *(c for c in replaced if c.row not in [known.row for known in found])]
 
     claims = list(ev_list or []) + ([row_data] if args.table == "chunk" else [])
     if claims:

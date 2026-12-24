@@ -19,6 +19,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 import test_leads  # noqa: E402
+from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -106,6 +107,7 @@ class SearchDatesTest(unittest.TestCase):
         where = read_where(WORK, calendar=calendar_of("+00:00", "", NOW), times=times, **given)
         wanted = {"sort": None, "desc": False, "limit": None, "after": None, **(page or {})}
         return execute_query(
+            decisions=decisions_in(self.store, WORK),
             fs=LocalFS(), codec=make_codec(codec), store=self.store, clock=FixedClock(NOW), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, question=text or None, where=where, page=read_page(WORK, where, **wanted) if page else None,
         )
@@ -145,6 +147,7 @@ class SearchDatesTest(unittest.TestCase):
     def step(self, codec: str = "sqldump-4", **args: object) -> QueryOutcome:
         steps = (PlanStep("Seed", {"types": ["option"]}, "s1"), PlanStep(args.pop("do", "Filter"), {"var": "s1", **args}, "s2"), PlanStep("Output", {"vars": ["s2"]}, "out"))
         return execute_query(
+            decisions=decisions_in(self.store, WORK),
             fs=LocalFS(), codec=make_codec(codec), store=self.store, clock=FixedClock(NOW), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, question="gizmo", where=read_where(WORK, calendar=calendar_of("+00:00", "", NOW)),
             plan=QueryPlan(question="gizmo", steps=steps))

@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests.asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
@@ -87,6 +88,7 @@ class TestE2E(unittest.TestCase):
                     failed = [c.format() for c in checks if not c.ok]
                     self.assertEqual(failed, [], f"{example}/{store_name}: {failed}")
                     qres = execute_query(
+                        decisions=decisions_in(store, pack),
                         fs=fs, codec=codec, store=store, clock=clock, pack=pack,
                         evidence_adapters=adapters, kb_dir=str(kb_copy), dump_dir=str(kb_copy / "dumps"),
                         question=question,

@@ -96,4 +96,18 @@ open gaps (2)
 
 두 곳이 비어 있습니다. 첫 줄은 서버가 쓰는 DB가 어느 스키마인지, 둘째 줄은 화면의 `/api`가 어느 서버인지 모른다는 뜻입니다. `closed by model`은 AI에게 맡길 수 있다는 뜻이지 이미 채워졌다는 뜻이 아닙니다. `candidates`는 후보이고, `waits 2`는 이것이 정해지면 풀리는 곳이 2개라는 뜻입니다.
 
+## 5. 다른 팀 위키와 잇기
+
+다른 팀의 지식 베이스를 내 컴퓨터에 받아 둔 뒤 목록에 올립니다. `scan`은 두 위키에 같은 번호의 Jira 티켓, 위키 페이지, Figma 화면이 있는지 찾아 보여 주기만 하고, `--apply`를 붙이면 저장합니다.
+
+```bash
+uv run scripts/peers.py add <상대 위키의 kb 폴더>
+uv run scripts/link.py scan <상대 위키 이름> --kb ../team-wiki/kb
+uv run scripts/link.py scan <상대 위키 이름> --kb ../team-wiki/kb --apply
+```
+
+저장한 뒤에는 `build.py`를 실행합니다. 이렇게 이은 연결은 검토를 통과해야 확정됩니다.
+
+상대 항목이 바뀌거나 없어지면 답에 `changed`나 `gone`으로 나오고 `check.py`가 실패합니다. 내용을 확인한 뒤 `link.py add`를 다시 실행하면 지금 내용으로 맞춰집니다. 상대 위키가 내 컴퓨터에 없으면 `unchecked`로 나옵니다. 직접 잇는 방법은 [참고 문서](../reference.md)에 있습니다.
+
 다음: [빈 곳 채우기](fill-gaps.md)

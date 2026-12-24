@@ -7,6 +7,7 @@ Until a word is confirmed, a row that only it leads to says so; a refuted word l
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -38,6 +39,19 @@ def without_words(rows: Rows, pack: Pack) -> list[dict[str, str]]:
         {"id": n["id"], "type": n["type"], "label": n["label"], "summary": n["summary"]}
         for n in rows.table("node") if is_searchable(n, pack) and OWN_WORDS + n["id"] not in have
     ]
+
+
+def count_without_words(rows: Rows, pack: Pack) -> dict[str, dict[str, int]]:
+    """By type: how many of the rows a search can offer have no everyday words, and how many there are."""
+    have = {str(t["concept"]) for t in rows.table("term")}
+    without: Counter[str] = Counter()
+    offered: Counter[str] = Counter()
+    for node in rows.table("node"):
+        if is_searchable(node, pack):
+            offered[node["type"]] += 1
+            if OWN_WORDS + node["id"] not in have:
+                without[node["type"]] += 1
+    return {"without_words": dict(sorted(without.items())), "of": dict(sorted(offered.items()))}
 
 
 def _tidy(word: str) -> str:

@@ -1,4 +1,4 @@
-"""CLI: uv run scripts/review.py next|add [--kb DIR] ..."""
+"""CLI: uv run scripts/review.py next|add|changed [--kb DIR] ..."""
 
 from __future__ import annotations
 
@@ -19,7 +19,10 @@ stop_if_too_old("review")  # before an import that such a Python cannot do
 from kagkit.adapters.call_graph.plain_code import without_comments  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.redaction import mask_tree  # noqa: E402
+from kagkit.domain.redaction import is_code_path, mask_tree, mask_values  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
+from kagkit.application.changed_evidence_uc import ChangedFacts, ChangedRow, Piece, changed_rows  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.links_uc import look  # noqa: E402
 from kagkit.application.review_help import EveryFile, draw_sample, name_in_code, searched_name  # noqa: E402
@@ -86,6 +89,81 @@ def _where_the_name_stands(ctx: KBContext, rows: Rows, item: ReviewItem) -> dict
     )
 
 
+_LONGEST = 2000
+_SAME_PLACE = "`now` is what stands at the same place; if lines were added above, it may be about something else."
+
+
+def _changed(ctx: KBContext, only: set[str] | None, limit: int | None = None) -> ChangedFacts:
+    rows = ctx.codec.read(str(ctx.dump_dir))
+    if ctx.peers:  # as in `next`
+        rows = ctx.peers.readable(rows)
+    return changed_rows(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), only=only, limit=limit)
+
+
+def _see_changed(kb: str, row_key: str) -> str:
+    return (f"see the old and the new text and what can be done{in_powershell(kb, row_key)}: "
+            f"uv run scripts/review.py changed --row-key {quoted(row_key)} --kb {quoted(kb)}")
+
+
+def _text(value: str, piece: Piece) -> str:
+    """Masked first, then cut: a key that is cut in two is not found any more."""
+    value = mask_values(value, code=piece.kind == "code" or is_code_path(piece.place.rpartition(":")[0]))
+    return value if len(value) <= _LONGEST else f"{value[:_LONGEST]} [cut after {_LONGEST} of {len(value)} characters]"
+
+
+def _shown_piece(piece: Piece) -> dict[str, Any]:
+    shown: dict[str, Any] = {
+        "seq": piece.seq, "source": piece.source, "kind": piece.kind, "place": piece.place, "why": piece.why,
+        "then": _text(piece.then, piece), "then_day": piece.then_day, "now": None if piece.now is None else _text(piece.now, piece),
+    }
+    if not piece.then:
+        shown["then_note"] = "the earlier text cannot be read"
+    return shown
+
+
+def _ways(row: ChangedRow, kb: str) -> dict[str, list[str]]:
+    """What can be done with this row, as commands. A word in angle brackets is for whoever runs them to fill in."""
+    key, folder = quoted(row.row_key), quoted(kb)
+    show = f"uv run scripts/record.py show --row {key} --kb {folder}{in_powershell(row.row_key, kb)}"
+    write = f"uv run scripts/record.py {quoted(row.table)} --kb {folder} --json"
+    ways: dict[str, list[str]] = {}
+    if all(piece.cite for piece in row.pieces):
+        values = [piece.cite for piece in row.pieces]
+        cited = " ".join(f"--evidence {quoted(value)}" for value in values)
+        cited += "".join(f" --instead-of {quoted(str(piece.seq))}" for piece in row.pieces if not piece.replaces) + in_powershell(kb, *values)
+        ways["still_true"] = [show, f"{write} '<that row>' {cited}"]
+        ways["says_something_else"] = [show, f"{write} '<that row, corrected>' {cited}"]
+    if row.table in ("node", "edge"):
+        old = "".join(f" --instead-of {quoted(str(piece.seq))}" for piece in row.pieces)
+        ways["stands_elsewhere"] = [show, f"{write} '<that row>' --evidence '<new place>'{old}{in_powershell(kb)}"]
+    ways["no_longer_true"] = [f"uv run scripts/delete.py {key} --reason '<why>' --kb {folder}{in_powershell(row.row_key, kb)}"]
+    return ways
+
+
+def _print_changed(facts: ChangedFacts, kb: str, limit: int) -> None:
+    if not facts.rows:
+        print("ok review changed none")
+        for item in facts.not_compared[:limit]:
+            print(one_line(mask_values(f"  not compared: {item.row_key} piece {item.seq} of source {item.source}: {item.why}")))
+        if len(facts.not_compared) > limit:
+            print(f"  not compared, not listed: {len(facts.not_compared) - limit}")
+        if facts.of_tools:
+            print(f"  rows of tools with a changed original, not listed: {facts.of_tools}; the map and extract.py write them anew")
+        return
+    payload = {
+        "rows": [
+            {"row_key": row.row_key, "table": row.table, "changed": [_shown_piece(p) for p in row.pieces], "ways": _ways(row, kb)}
+            for row in facts.rows
+        ],
+        "note": _SAME_PLACE,
+        "not_compared": [vars(item) for item in facts.not_compared[:limit]],
+        "not_compared_not_shown": max(0, len(facts.not_compared) - limit),
+        "rows_not_shown": facts.more,
+        "rows_of_tools_left_out": facts.of_tools,
+    }
+    print(json.dumps(mask_tree(payload), ensure_ascii=False, indent=2, sort_keys=True))
+
+
 @closes_snapshots("review")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Inspect next review item or record a reviewer verdict.")
@@ -107,7 +185,14 @@ def main(argv: list[str] | None = None) -> int:
     p_add.add_argument("--by-person", action="store_true", help="A person gives this verdict; asks for a typed answer in a terminal")
     add_kb_option(p_add)
 
+    p_changed = sub.add_parser("changed", help="Rows whose original has changed: the old text, the new one and what can be done")
+    p_changed.add_argument("--row-key", help="only this row")
+    p_changed.add_argument("--limit", type=int, default=20, help="how many rows at most (default 20)")
+    add_kb_option(p_changed)
+
     args = parser.parse_args(argv)
+    if args.cmd == "changed" and args.limit < 1:
+        parser.error("--limit is 1 or more")
     if args.cmd == "add" and args.by_person and not _typed_by_person(args.row_key, args.verdict):
         print("FAIL review add --by-person needs a person who types the row key in a terminal", file=sys.stderr)
         return 1
@@ -116,6 +201,10 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL review {exc}", file=sys.stderr)
         return 1
+
+    if args.cmd == "changed":
+        _print_changed(_changed(ctx, {args.row_key} if args.row_key else None, args.limit), args.kb, args.limit)
+        return 0
 
     if args.cmd == "next":
         rows = ctx.codec.read(str(ctx.dump_dir))
@@ -130,6 +219,8 @@ def main(argv: list[str] | None = None) -> int:
             print("ok review next none")
             if args.row_key and (why := why_not_offered(rows, args.row_key)):
                 print(why)
+            if args.row_key and _changed(ctx, {args.row_key}).rows:
+                print(_see_changed(args.kb, args.row_key))
             return 0
         payload = {
             "row_key": item.row_key,
@@ -167,6 +258,8 @@ def main(argv: list[str] | None = None) -> int:
             if problems:
                 for problem in problems:
                     print(f"FAIL review add {problem}", file=sys.stderr)
+                if _changed(ctx, {args.row_key}).rows:
+                    print(_see_changed(args.kb, args.row_key), file=sys.stderr)
                 return 1
         res = add_review_verdict(
             ctx.codec,
