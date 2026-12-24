@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from kagkit.application.findings import KeepsFindings
+from kagkit.application.index_uc import never_read
 from kagkit.application.parts_uc import waiting
 from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
@@ -269,6 +270,9 @@ def produce_answer(
         mine.append(f"이 답에 나오지 않은 항목의 경고가 {others}개 더 있습니다. 같은 명령에 --all-warnings 를 붙이면 모두 보입니다.")
     warnings[at:at] = mine
     packet = replace(packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered), relations=tuple(result.relations), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near), left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out, about=(*((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(qres.only_parts), qres.missing))}",) if qres.missing else ()), *(line for f in qres.filtered for line in _filter_lines(f, not (qres.question or "").strip(), passages)), *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in qres.widened), *_beside_the_rows(qres), *about()), warnings=tuple(dict.fromkeys(warnings)))
+    if unread := never_read(view.current, pack, own_sources(rows.table("source"))):
+        line = f"아직 도구로 읽지 않은 저장소: {', '.join(told(u) for u in unread)} (그 코드의 함수와 관계는 답에 없음. 먼저 extract.py, 지도는 map.py)"
+        packet = replace(packet, about=(*packet.about, line))
     if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither
         if more := waiting(result.store, question, where, shown_in_text(packet)):
             packet = replace(packet, parts=more.to_dict())
