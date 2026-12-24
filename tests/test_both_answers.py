@@ -8,6 +8,7 @@ from __future__ import annotations
 import unittest
 from collections import Counter
 
+import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.connectors.both_answers import DONE, HEADING, OPEN, PICTURE, STRUCK, TABLE, adf_signs, both, storage_signs
 from kagkit.domain.given_and_stored import adf_texts, storage_texts
 
