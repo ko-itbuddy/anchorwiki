@@ -32,6 +32,7 @@
 - **git 서버에 묻는 횟수:** 한 컴퓨터의 모든 세션을 합해 동시에 6곳까지만 묻습니다. 수는 환경 변수 `KAG_GIT_AT_ONCE`로 바꿉니다. 같은 저장소를 함께 묻는 세션들은 결과를 같이 쓰고, 서버가 거절하면 정해진 시간 동안 다시 묻지 않습니다([#19](https://github.com/ko-itbuddy/anchorwiki/issues/19)).
 - **임시 폴더에 남던 사본:** 답을 만들다가 강제로 끝나도, 다음 질문이나 `update.py`가 남은 사본을 지웁니다([#56](https://github.com/ko-itbuddy/anchorwiki/issues/56)).
 - **시험용 지식 베이스:** 내 설정을 건드리지 않고 시험하는 방법을 문서에 적었습니다([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
+- **테이블을 바꾸는 코드:** `WITH` 안에서 지우거나 바꾸는 테이블, `MERGE`가 바꾸는 테이블, `SELECT … INTO`가 만드는 테이블, `@Modifying`이 붙은 메서드가 「쓰는 곳」으로 나옵니다. 읽는지 쓰는지 코드에 없는 곳은 「누가 써?」와 「누가 읽어?」 두 답에 모두 「더 있을 수 있는 곳」으로 나옵니다. 그런 곳에 이미 채운 답은 새 질문과 맞으면 그대로 남습니다([#166](https://github.com/ko-itbuddy/anchorwiki/issues/166)).
 
 ### 0.4.3 in English
 
@@ -63,6 +64,7 @@
 - **Questions to git servers:** all sessions of a computer together ask at most 6 servers at a time; the environment variable `KAG_GIT_AT_ONCE` changes the number. Sessions that ask for the same repository together share the result, and a server that refuses is not asked again for a set time ([#19](https://github.com/ko-itbuddy/anchorwiki/issues/19)).
 - **Copies left in the temporary folder:** when a command is killed while it makes an answer, the next question or `update.py` removes the copy it left ([#56](https://github.com/ko-itbuddy/anchorwiki/issues/56)).
 - **Trial knowledge bases:** the reference tells how to try things without touching your own settings ([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
+- **Code that changes a table:** a table changed inside `WITH`, the target of a `MERGE`, the table that `SELECT … INTO` makes and a method with `@Modifying` are now shown as writes. A place where the code does not say whether it reads or writes is named as possibly missing in both answers, who writes and who reads. What was filled in at such a place stays when it fits the new question ([#166](https://github.com/ko-itbuddy/anchorwiki/issues/166)).
 
 ## 0.4.2
 

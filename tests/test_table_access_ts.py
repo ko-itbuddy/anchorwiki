@@ -24,6 +24,10 @@ class Base(unittest.TestCase):
 
 @needs_parsers
 class TestSqlText(Base):
+    def test_text_from_a_variable_may_read_or_write(self) -> None:
+        self.links({"a.ts": 'import { Pool } from "pg";\nconst pool = new Pool();\nexport async function f(q: string) { await pool.query(q); }\n'})
+        self.assertEqual([u.rel for u in self.found.unsure], ["reads or writes"])
+
     def test_calls_that_run_sql(self) -> None:
         links = self.links({"a.ts": '''
             import { Pool } from "pg";
