@@ -552,8 +552,8 @@ class TestCollectionsInAKnowledgeBase(unittest.TestCase):
         self.source("db", {"V1__a.sql": SQL}, {"ddl": {"schema": "shop", "dialect": "mysql"}})
         self.draw()
         self.assertEqual(sorted(self.nodes("table")), [MONGO, "table.db/shop/orders"])
-        self.assertEqual({dst for who, _, dst in self.uses() if who != "Dao.add"}, {MONGO})
-        self.assertNotIn(MONGO, {dst for who, _, dst in self.uses() if who == "Dao.add"})
+        self.assertEqual({dst for who, _, dst in self.uses() if who != "Dao.add()"}, {MONGO})
+        self.assertNotIn(MONGO, {dst for who, _, dst in self.uses() if who == "Dao.add()"})
 
     def test_a_binding_of_the_sql_database_keeps_the_collections(self) -> None:
         self.source("api", {"src/order.ts": MODEL, "src/service.ts": SERVICE, "src/Dao.java": DAO})
@@ -566,7 +566,7 @@ class TestCollectionsInAKnowledgeBase(unittest.TestCase):
         self.assertEqual(done[0], 0, done)
         self.draw()
         self.assertEqual({dst for who, _, dst in self.uses() if who == "Dao.add()"}, {"table.db/shop/orders"})
-        self.assertEqual({dst for who, _, dst in self.uses() if who != "Dao.add"}, {MONGO})
+        self.assertEqual({dst for who, _, dst in self.uses() if who != "Dao.add()"}, {MONGO})
         self.assertIn(MONGO, self.nodes("table"))
 
     def test_without_mongoose_nothing_is_set_up(self) -> None:
