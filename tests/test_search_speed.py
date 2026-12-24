@@ -6,6 +6,7 @@ import collections
 import hashlib
 import io
 import json
+import re
 import os
 import sqlite3
 import sys
@@ -208,8 +209,9 @@ class QueryPlanTest(_TempCase):
         for name, call in calls.items():
             with self.subTest(name):
                 plan = self.plans(store, call)
-                # Full-text search is a "scan" of its own index, plus one read of its settings.
-                scans = [p for p in plan if p.startswith("SCAN") and "_fts VIRTUAL TABLE INDEX" not in p]
+                # Full-text search is a "scan" of its own index, plus one read of its settings. The letters after the number of the
+                # index say what it is asked with; without them the whole table is read.
+                scans = [p for p in plan if p.startswith("SCAN") and not re.search(r" VIRTUAL TABLE INDEX \d+:.", p)]
                 scans = [p for p in scans if not p.endswith("_fts_config") and not p.startswith("SCAN json_each ")]  # the list that the caller gives
                 self.assertEqual(scans, [], plan)
                 if name.startswith(("in", "both")):

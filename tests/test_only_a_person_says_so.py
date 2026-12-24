@@ -73,7 +73,7 @@ class OnlyAPersonTest(LinkCase):
             with self.subTest(by):
                 code, said = run(record, "review", "--json", json.dumps(self.forged(by)), *self.at)
                 self.assertNotEqual(code, 0, said)
-                self.assertIn("review.py add", said)
+                self.assertIn("review.py next", said)
         for table, given in (("review", [self.forged()]), ("node", [self.forged()]), ("REVIEW", self.forged()), ("review ", self.forged()),
                              ("deleted_row", self.forged()), ("row_time", self.forged())):
             with self.subTest(table):
@@ -130,7 +130,7 @@ class OnlyAPersonTest(LinkCase):
         self.assertIn(BARE, checked_by_person(self.rows()))
 
     def by_a_model(self, verdict: str = "pass") -> tuple[int, str]:
-        return run(review, "add", "--row-key", f"node:{POLICY}", *read_of(self.kb, f"node:{POLICY}"), "--verdict", verdict, "--reason", "x", *self.at)
+        return run(review, "add", "--row-key", f"node:{POLICY}", *read_of(self.plan, f"node:{POLICY}"), "--verdict", verdict, "--reason", "x", *self.at)
 
     def test_what_a_person_refuted_no_model_passes(self) -> None:
         key = f"node:{POLICY}"
@@ -202,7 +202,7 @@ class OnlyAPersonTest(LinkCase):
             ("link", ("scan", "shop", "--apply"), 0),
             ("link", ("remove", POLICY, "shop", API, "--reason", "person"), 0),
             ("restore", (edge, "--apply"), 0),
-            ("review", ("add", "--row-key", f"node:{POLICY}", *read_of(self.kb, f"node:{POLICY}"), "--verdict", "pass", "--reason", "person"), 0),
+            ("review", ("add", "--row-key", f"node:{POLICY}", *read_of(self.plan, f"node:{POLICY}"), "--verdict", "pass", "--reason", "person"), 0),
             ("review", ("add", "--row-key", f"node:{POLICY}", "--verdict", "pass", "--reason", "x", "--by-person"), None),
             ("promote", (f"node:{POLICY}",), None),
             ("delete", (BARE, "--reason", "x", "--apply"), 0),

@@ -227,7 +227,10 @@ class RealServers(unittest.TestCase):
         self.addCleanup(self.servers.close)
 
     def used(self) -> None:
-        self.assertEqual({(u.state, u.reason) for u in self.servers.uses()}, {("used", "")})
+        """The servers answered; that templates were read by the parser alone is said where the Vue plugin is not installed."""
+        uses = self.servers.uses()
+        self.assertEqual({u.state for u in uses}, {"used"})
+        self.assertLessEqual({u.reason for u in uses}, {"", self.servers._vue_plugin()[1]})
 
 
 @NEEDS_JAVA
