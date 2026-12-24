@@ -57,10 +57,12 @@ from kagkit.ports.protocols import (
 def stored_personal(pieces: Collection[Mapping[str, object]], settings: Settings) -> list[tuple[str, str, str, int]]:
     """(source, document, kind, number of different values) of the personal data in stored pieces.
 
-    Allowed documents and code are left out.
+    Allowed documents and code are left out, and pieces whose text is not here.
     """
     found: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
     for piece in pieces:
+        if piece["text"] is None:
+            continue
         try:
             locator = json.loads(str(piece["locator_json"]))
         except ValueError:  # the checks name such a piece

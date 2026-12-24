@@ -55,11 +55,12 @@ def without_sensitive(source: str, path: str, text: str, chunks: Iterable[RawChu
 def new_personal_data(
     settings: Settings, source: str, document: str, text: str, stored: Iterable[Piece]
 ) -> list[tuple[str, str, int, str]]:
-    """The finds that keep this document from being stored: none when it is allowed, or `stored` holds every value."""
+    """The finds that keep this document from being stored: none when it is allowed, or `stored` holds every value. A stored piece whose
+    text is not here holds none: nobody can tell that the value was accepted."""
     if (source, document) in settings.allowed or not (finds := find_personal(text, settings.patterns)):
         return []
     held: set[str] = set()
-    for piece in stored:
+    for piece in (p for p in stored if p["text"] is not None):
         for part in piece_texts(str(piece["text"]), json.loads(str(piece["locator_json"]))):
             held |= values_of(part, settings.patterns)
     if values_of(text, settings.patterns) <= held:
@@ -73,7 +74,7 @@ def cut_elsewhere(old: Iterable[Piece], new: Sequence[Piece], text: str) -> dict
     spans = [(json.loads(str(c["locator_json"])), c) for c in new]
     found: dict[str, Piece] = {}
     for piece in old:
-        if piece["chunk_id"] in ids or (at := whole.find(str(piece["text"]))) < 0:
+        if piece["chunk_id"] in ids or piece["text"] is None or (at := whole.find(piece["text"])) < 0:
             continue
         line = whole.count("\n", 0, at) + 1
         if home := next((c for place, c in spans if place["line"] <= line <= place["line_end"]), None):
@@ -112,13 +113,35 @@ def not_replaced(stored: Iterable[Piece], new: Iterable[Piece]) -> list[Piece]:
 
 
 def number_repeats(pieces: Iterable[Piece]) -> None:
-    """Identical blocks under identical headings would share an id: the second and later ones get their own."""
-    seen: dict[str, int] = {}
+    """Identical blocks under identical headings would share an id: the second and later ones get their own. Their text is the same, so
+    any of them says it for one whose text is not here."""
+    seen: dict[str, list[Piece]] = {}
     for piece in pieces:
         shared = str(piece["chunk_id"])
-        seen[shared] = seen.get(shared, 0) + 1
-        if seen[shared] > 1:
-            piece["chunk_id"] = stable_chunk_id(str(piece["source"]), f"{shared}#{seen[shared]}", str(piece["text"]))
+        same = seen.setdefault(shared, [])
+        same.append(piece)
+        if len(same) > 1 and (text := next((p["text"] for p in same if p["text"] is not None), None)) is not None:
+            piece["chunk_id"] = stable_chunk_id(str(piece["source"]), f"{shared}#{len(same)}", text)
+
+
+def texts_gone(before: Iterable[Piece], now: Iterable[Piece]) -> int:
+    """How many texts no piece has any more. One that is not here is there still where its piece is, or one with the hash of its anchor."""
+    had, texts, ids, unknown = set[str](), set[str | None](), set[str](), list[Piece]()
+    for piece in before:
+        if piece["text"] is None:
+            unknown.append(piece)
+        else:
+            had.add(piece["text"])
+    there = list(now)
+    for piece in there:
+        texts.add(piece["text"])
+        ids.add(str(piece["chunk_id"]))
+    hashes = {_hash(piece) for piece in there} - {""} if unknown else set()
+    return len(had - texts) + len({p["chunk_id"] for p in unknown if str(p["chunk_id"]) not in ids and _hash(p) not in hashes})
+
+
+def _hash(piece: Piece) -> str:
+    return str(json.loads(str(piece["anchor_json"])).get("sha256") or "")
 
 
 def same_cut(old: Iterable[Piece], new: Iterable[Piece]) -> bool:

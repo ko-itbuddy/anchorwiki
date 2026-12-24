@@ -9,6 +9,7 @@ NOT_REACHED = "its remote could not be reached"
 NOT_UTF8 = "it is not saved as UTF-8; save it as UTF-8"
 _KOREAN = {NOT_REACHED: "소스의 원격 저장소에 닿지 못함", FOLDER_EMPTY: "소스의 폴더가 지금 비어 있음. 디스크가 빠졌을 때 이렇게 됨", FOLDER_AWAY: "소스의 폴더가 이 컴퓨터에 없음", FOLDER_CLOSED: "이 컴퓨터에서 소스의 폴더를 열 권한이 없음. 폴더의 권한을 확인하세요"}
 
+NO_TEXT = "its text is not on this computer"
 
 
 def why_unreadable(error: Exception) -> str:

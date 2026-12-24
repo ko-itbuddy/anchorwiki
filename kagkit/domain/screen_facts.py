@@ -60,7 +60,7 @@ def _texts_of_screens(rows: Rows, screens: Mapping[str, dict[str, Any]]) -> dict
     found: dict[str, set[str]] = {view: set() for view in screens}
     for link in rows.table("chunk_node"):
         chunk = chunks.get((link["chunk_id"],)) if link["node_id"] in found else None
-        for line in str(chunk["text"]).split("\n") if chunk is not None else ():
+        for line in (chunk["text"] or "").split("\n") if chunk is not None else ():
             if line.startswith("- "):
                 found[link["node_id"]].update([_plain(line[2:]), *(w for w in _plain(line).split() if w.startswith("/"))])
     return found

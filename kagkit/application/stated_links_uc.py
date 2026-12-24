@@ -28,7 +28,8 @@ def documents_of(cited: Iterable[Mapping[str, Any]]) -> set[tuple[str, str]]:
 
 
 def stated_links(cited: Iterable[Mapping[str, Any]], chunks: Iterable[Mapping[str, Any]], drift: Mapping[Cited, str]) -> dict[Cited, str]:
-    """Nothing for a citation whose original has changed, and nothing from a heading with a changed passage."""
+    """Nothing for a citation whose original has changed, and nothing from a heading with a passage that has changed
+    or whose text is not here."""
     asked: dict[Place, list[Cited]] = defaultdict(list)
     for ev in cited:
         where: Cited = (str(ev["row_key"]), int(ev["seq"]))
@@ -46,6 +47,9 @@ def stated_links(cited: Iterable[Mapping[str, Any]], chunks: Iterable[Mapping[st
             continue
         if drift.get((str(chunk["chunk_id"]), 0), "same") in NOT_CURRENT:
             changed.add(found[0])
+        if chunk["text"] is None:  # it may name another address
+            changed.add(found[0])
+            continue
         paragraphs[found[0]].append((int(found[1].get("paragraph") or 0), str(chunk["text"])))
     links = {place: link_of(texts) for place, texts in paragraphs.items() if place not in changed}
     return {where: links[place] for place, places in asked.items() if links.get(place) for where in places}

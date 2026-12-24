@@ -18,7 +18,7 @@ from kagkit.domain.decision import OPEN, REPLACED, doubt_about, is_open, place, 
 from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.links import render_links
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
-from kagkit.domain.not_seen import reason_in_korean
+from kagkit.domain.not_seen import NO_TEXT, reason_in_korean
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.names import is_written_in
 from kagkit.domain.read_from import read_from
@@ -475,6 +475,7 @@ class _Packing:
         if any(ev.source == ch.get("source") and ev.locator == said and ev.excerpt for f in rows if not f.weak for ev in f.evidence):
             return None
         text = str(ch.get("text") or "")
+        pin = self.pin(ch.get("source"), kind, locator, anchor, (cid, 0), text[:400])
         return CitedFact(
             id=cid,
             node_type="chunk",
@@ -487,9 +488,9 @@ class _Packing:
             unknown=tuple(ch.get("unknown") or ()),
             undecided=tuple(ch.get("undecided") or ()),
             label=str(ch.get("source") or ""),
-            summary=text.splitlines()[0][:120] if text else "",
+            summary=NO_TEXT if ch.get("text") is None else text.splitlines()[0][:120] if text else "",
             confidence="heuristic",
-            evidence=(replace(self.pin(ch.get("source"), kind, locator, anchor, (cid, 0), text[:400]), superseded_by=""),),
+            evidence=(replace(pin, superseded_by="", read_error=NO_TEXT) if ch.get("text") is None else replace(pin, superseded_by=""),),
         )
 
 

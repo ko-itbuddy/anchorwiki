@@ -62,8 +62,9 @@ def collect(
     def asked(chunk: Mapping[str, Any]) -> bool:
         return not where.sources or chunk["source"] in where.sources
 
-    chunks = [dict(c) for c in rows.table("chunk") if asked(c)]
-    changed = sum(map(asked, view.full.load_all(without=all_but("chunk")).table("chunk"))) - len(chunks)
+    current = [dict(c) for c in rows.table("chunk") if asked(c)]
+    changed = sum(map(asked, view.full.load_all(without=all_but("chunk")).table("chunk"))) - len(current)
+    chunks = [c for c in current if c["text"] is not None]  # nobody can read the others here
     undated = 0
     if where.times:
         sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}

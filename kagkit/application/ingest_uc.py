@@ -15,7 +15,7 @@ from kagkit.application.sources import chosen_sources, own_sources, resolve_sour
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings
-from kagkit.domain.pieces import Piece, links_now, not_replaced, number_repeats, of_unread, same_cut
+from kagkit.domain.pieces import Piece, links_now, not_replaced, number_repeats, of_unread, same_cut, texts_gone
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
@@ -234,8 +234,7 @@ def ingest_sources(
             return None, outcome
         sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(stored.table("source"))}
         rows = keep_stored_anchors(stored, rows, sources, vcs_by_kind.get("code"))
-        before, now = ({str(c["text"]) for c in r.table("chunk")} for r in (stored, rows))
-        return rows, replace(outcome, gone=len(before - now))
+        return rows, replace(outcome, gone=texts_gone(stored.table("chunk"), rows.table("chunk")))
 
     with codec.look(dump_dir) as look:
         mark, (rows, outcome) = look.mark(), cut(look.everything())
