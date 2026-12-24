@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving
-from kagkit.adapters.store.sqlite_store import SqliteStore
+from kagkit.adapters.store.sqlite_store import SqliteStore, remove_unfinished
 from kagkit.adapters.store.sync import apply, compare, write_filter_times
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.pack_schema import Pack
@@ -30,7 +30,8 @@ class FollowingStore(SqliteStore):
         groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
         uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
     ) -> str | None:
-        built = self.db_path.with_name(f"{self.db_path.name}.new")
+        remove_unfinished(self.db_path)
+        built = self.db_path.with_name(f"{self.db_path.name}-new")  # git leaves out `kb.db-*`, and what SQLite puts beside it
         if times or groups or refuted or not self._copied(built, rows, pack, fingerprint, uids or {}, dates):
             return super().rebuild(rows, pack, fingerprint, discard, times, groups, refuted, uids, dates)
         try:

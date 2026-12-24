@@ -87,6 +87,14 @@ def _core_rows(conn: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
     return tables
 
 
+def remove_unfinished(db_path: Path) -> None:
+    """Removes the files of a build that did not come to its end. They hold text of the KB. The caller holds the lock of the SQL
+    files, so no build is under way."""
+    for stem in ("-new", "-tmp", ".new", ".tmp"):
+        for left in db_path.parent.glob(f"{db_path.name}{stem}*"):
+            left.unlink(missing_ok=True)
+
+
 def content_hash(conn: sqlite3.Connection) -> str:
     return hashlib.sha256(repr(_core_rows(conn)).encode("utf-8", "backslashreplace")).hexdigest()
 
@@ -350,9 +358,8 @@ class SqliteStore:
         uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
     ) -> str | None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = self.db_path.with_suffix(self.db_path.suffix + ".tmp")
-        if tmp_path.exists() or tmp_path.is_symlink():
-            tmp_path.unlink()
+        remove_unfinished(self.db_path)
+        tmp_path = self.db_path.with_name(f"{self.db_path.name}-tmp")  # git leaves out `kb.db-*`
         conn = sqlite3.connect(str(tmp_path))
         try:
             conn.execute("PRAGMA foreign_keys = ON")

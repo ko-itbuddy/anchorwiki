@@ -208,7 +208,7 @@ class LivingDatabase:
         """A plain database file of this state (None: of any), put in place of an old one. False: there is none, nothing is written."""
         if not self.path.is_file():
             return False
-        new = place.with_name(f"{place.name}.{time.time_ns()}.tmp")
+        new = place.with_name(f"{place.name}-{time.time_ns()}.tmp")
         try:
             with self.reading() as conn, closing(sqlite3.connect(new)) as copy:
                 made_by, holds = self._says(conn)

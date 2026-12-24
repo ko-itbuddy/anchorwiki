@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+import signal
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,10 +29,38 @@ from kagkit.adapters.store.living import LivingDatabase, holds_only  # noqa: E40
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
+from scripts._copies import clear_copies  # noqa: E402
 from tests.test_living_database import node  # noqa: E402
 from tests.test_sync_of_rows import told  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+# A build that is ended where it would put a file in the place of another: `which` time, with or without a living database.
+ENDED_BUILD = """
+import os, signal, sys
+from pathlib import Path
+import tests
+from kagkit.adapters.cache.view_cache import FolderViewCache
+from kagkit.adapters.clock import SystemClock
+from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from kagkit.adapters.store.following import FollowingStore
+from kagkit.adapters.store.sqlite_store import SqliteStore
+from kagkit.application.build_uc import build_kb
+from tests.test_following_store import PACK
+
+kb, cache, which, left = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], [int(sys.argv[4])]
+moved = Path.replace
+
+def replace(self, target):
+    if self.name.startswith("kb.db"):
+        left[0] -= 1
+        if not left[0]:
+            os.kill(os.getpid(), signal.SIGKILL)
+    return moved(self, target)
+
+Path.replace = replace
+store = FollowingStore(str(kb / "kb.db"), FolderViewCache(cache / "views", kb, kb).rows_folder) if which == "following" else SqliteStore(str(kb / "kb.db"))
+build_kb(SqlDumpCodec(), store, SystemClock(), str(kb / "dumps"), PACK)
+"""
 
 
 class Following(unittest.TestCase):
@@ -112,6 +144,44 @@ class Following(unittest.TestCase):
         self.assertTrue(self.cache.forget())
         self.assertFalse(self.cache.kept.exists())
 
+    @unittest.skipUnless(hasattr(signal, "SIGKILL"), "no SIGKILL on this system")
+    def test_a_build_that_is_killed_leaves_nothing_that_git_would_take(self) -> None:
+        (self.kb / ".gitignore").write_text(".state/\nkb.db\nkb.db-*\n", encoding="utf-8")
+
+        def git(*args: str) -> str:
+            who = ["-c", "user.name=someone", "-c", "user.email=someone@example.com"]
+            return subprocess.run(["git", "-C", str(self.kb), *who, *args], check=True, capture_output=True, text=True).stdout
+
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-qm", "begin")
+        self.add("fn.new::a")
+        for which, at in (("following", 1), ("following", 2), ("plain", 1)):
+            with self.subTest(which=which, at=at):
+                ended = subprocess.run([sys.executable, "-c", ENDED_BUILD, str(self.kb), str(self.home / "cache"), which, str(at)], cwd=ROOT, capture_output=True, text=True)
+                self.assertEqual(ended.returncode, -signal.SIGKILL, ended.stderr)
+                self.assertNotEqual(list(self.kb.glob("kb.db[-.]*")), [], "it was ended while a file was under way")
+                self.assertEqual([line for line in git("status", "--porcelain", "--untracked-files=all").splitlines() if line.startswith("??")], [])
+        self.assertTrue(self.build(self.store).ok)
+        self.assertEqual(list(self.kb.glob("kb.db[-.]*")), [])
+
+    def test_what_an_ended_build_left_goes_with_the_next_build_and_with_the_copies(self) -> None:
+        left = ["kb.db-new", "kb.db-new-2.tmp", "kb.db-new-2.tmp-wal", "kb.db-tmp", "kb.db.new", "kb.db.new.1.tmp", "kb.db.new.1.tmp-shm", "kb.db.tmp"]
+        stay = ["kb.db", "kb.db-legacy-1", "kb.db-recovery-1"]
+
+        def leave() -> None:
+            for name in left + stay[1:]:
+                (self.kb / name).write_bytes(b"x")
+
+        for store in (self.store, SqliteStore(str(self.kb / "kb.db"))):
+            leave()
+            self.assertTrue(self.build(store).ok)
+            self.assertEqual(sorted(p.name for p in self.kb.glob("kb.db*")), stay)
+        leave()
+        ctx = SimpleNamespace(kb_dir=self.kb, codec=self.codec, pack=PACK, dump_dir=self.kb / "dumps")
+        with mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.home / "cache"), "KAG_CONFIG_DIR": str(self.home / "config")}):
+            clear_copies(ctx)
+        self.assertEqual(sorted(p.name for p in self.kb.glob("kb.db*")), stay)
 
 if __name__ == "__main__":
     unittest.main()

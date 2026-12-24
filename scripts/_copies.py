@@ -7,6 +7,8 @@ from collections.abc import Sequence
 
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.kept_copies import KeptCopies
+from kagkit.adapters.state_lock import state_lock
+from kagkit.adapters.store.sqlite_store import remove_unfinished
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.told import one_line
 from scripts._wiring import KBContext
@@ -18,6 +20,9 @@ def clear_copies(ctx: KBContext, always: bool = False, building: bool = False, s
     """Clears them when the rows are not those of the last time. Returns (what was cleared, what may still hold an old text).
 
     `spare`: the living database may stay when it holds these rows and nothing older."""
+    if next(ctx.kb_dir.glob("kb.db[-.]*"), None) is not None:  # what a build that was ended has left beside `kb.db`
+        with state_lock(ctx.kb_dir):
+            remove_unfinished(ctx.kb_dir / "kb.db")
     copies = KeptCopies(default_cache_dir(), ctx.kb_dir)
     state = ctx.codec.fingerprint(str(ctx.dump_dir))
     if not always and copies.cleared_for(state):
