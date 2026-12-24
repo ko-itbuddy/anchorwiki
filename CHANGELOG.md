@@ -19,6 +19,8 @@
 - **커밋만 바뀌면 확인한 사실을 지킴:** 강제로 푸시해 커밋이 바뀌어도 근거가 된 줄이 그대로면 확인됨으로 남습니다. 원래 커밋과 옮긴 날짜도 적어 둡니다([#21](https://github.com/ko-itbuddy/anchorwiki/issues/21)).
 - **지도에서 사라질 항목 미리 보기:** `map.py --dry-run`이 사라질 항목의 이름, 파일, 이유를 보여 줍니다. `--json`을 붙이면 모두 나옵니다([#24](https://github.com/ko-itbuddy/anchorwiki/issues/24)).
 - **설명을 코드와 대조하는 검토:** 이름과 주석은 근거로 보지 않고, 부르는 곳을 찾지 못한 함수는 미확인으로 남깁니다. `review.py next --sample`은 먼저 검토할 설명 50개를 고릅니다([#27](https://github.com/ko-itbuddy/anchorwiki/issues/27)).
+- **언어 서버가 받지 못하는 파일:** 그런 파일이 있어도 나머지 소스의 지도를 만들고, `map.py`와 `update.py`가 읽지 못한 파일의 이름을 적습니다([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
+- **자동으로 만든 것으로 보고 넘어간 파일:** 한 줄이 5,000자를 넘는 코드 파일처럼 읽지 않고 넘어간 파일도 `map.py`와 `update.py`가 이름을 적습니다([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
 
 ### 0.5.1 in English
 
@@ -37,6 +39,8 @@
 - **Checked facts survive rewritten commits:** when a forced push only changes the commits and the cited lines are the same, a fact stays confirmed. The original commit and the day of the move are kept ([#21](https://github.com/ko-itbuddy/anchorwiki/issues/21)).
 - **See what would vanish from the map:** `map.py --dry-run` lists each item with its file and the reason; `--json` gives the whole list ([#24](https://github.com/ko-itbuddy/anchorwiki/issues/24)).
 - **Descriptions are checked against the code:** names and comments are no evidence, and a function without a known caller stays unconfirmed. `review.py next --sample` draws 50 descriptions to review first ([#27](https://github.com/ko-itbuddy/anchorwiki/issues/27)).
+- **Files a language server cannot take:** the rest of the source is still mapped, and `map.py` and `update.py` name the files that were not read ([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
+- **Files taken for generated ones:** `map.py` and `update.py` also name the code files they pass over, such as one with a line over 5,000 characters ([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
 
 ## 0.4.2
 
