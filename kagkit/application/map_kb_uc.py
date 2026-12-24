@@ -44,7 +44,7 @@ _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a li
 _NOTHING_TO_OFFER = ("not a function of this source", "its class shows no such member")
 _REL_OF_FACT = {"calls": "calls", "implements": "overrides"}
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
-_NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name"})
+NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name"})
 # Reader reason -> gap reason of the pack. Every other call reason is `url-dynamic`, every other
 # route reason `path-not-literal`.
 _ROUTE_REASONS = {
@@ -185,7 +185,7 @@ class _Translator:
         self.methods: dict[str, dict[str, str]] = {}
         self.unread: dict[str, dict[str, str]] = {name: {} for name in plan.sources}  # file -> reason
         for item in found.unread:
-            if item.reason in _NOT_READ or item.reason.startswith("parse_error"):
+            if item.reason in NOT_READ or item.reason.startswith("parse_error"):
                 self.unread[item.repo][item.file] = item.reason
         for health in found.health:
             if health.status == "empty":
