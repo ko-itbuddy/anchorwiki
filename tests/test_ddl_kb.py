@@ -22,7 +22,7 @@ from kagkit.domain.grouping import Group  # noqa: E402
 from kagkit.domain.table_paths import reach  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
-from scripts import add_source, build, check, ddl, init, record, review  # noqa: E402
+from scripts import add_source, answer, build, check, ddl, fetch, init, query, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
@@ -378,6 +378,24 @@ COMMENT ON TABLE orders IS 'what was sold';
         commit(self.root / "api", {"res/OrderMapper.xml": XML.replace("SELECT *", "SELECT id")})
         self.assertRegex(self.ddl("--touched-by", "showOrder"), re.compile(r"-reads->.*CHANGED since it was read"))
         self.ddl("--touched-by", "nobody", code=1)
+
+    def test_who_changes_a_table_names_the_job_and_the_job_its_time(self) -> None:
+        commit(self.root / "api", {"src/Nightly.java": """import org.springframework.scheduling.annotation.Scheduled;
+class Nightly {
+  private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+  @Scheduled(cron = "0 0 2 * * *")
+  void close() { jdbc.update("UPDATE orders SET id = 1"); }
+}
+"""})
+        self.ddl()
+        self.bind()
+        self.ddl()
+        for command, *more in ((map_cli.main, "--servers", "off"), (fetch.main,), (build.main,)):
+            done = run(command, "--kb", str(self.kb), *more)
+            self.assertEqual(done[0], 0, done)
+        for command in (query.main, answer.main):
+            self.assertIn("Nightly.close", run(command, "--kb", str(self.kb), "orders 테이블은 누가 바꿔?")[1])
+            self.assertIn("cron=0 0 2 * * *", run(command, "--kb", str(self.kb), "Nightly.close")[1])
 
     def test_the_checks_pass(self) -> None:
         self.ddl()

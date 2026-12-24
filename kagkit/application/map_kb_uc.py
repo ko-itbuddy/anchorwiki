@@ -17,7 +17,7 @@ from kagkit.application.gap_uc import OpenCalls, save_open_calls
 from kagkit.application.index_uc import SERVER, indexed_tree, up_to_date
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
 from kagkit.application.readings_uc import Shelf
-from kagkit.application.map_write_uc import MapOutcome, stored_counts, write_map
+from kagkit.application.map_write_uc import MapOutcome, holds_schedules, stored_counts, write_map
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_map import (
     CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex, is_test_file,
@@ -575,7 +575,7 @@ def stored_targets(rows: Rows) -> dict[str, set[str]]:
 
 def _inputs(
     plan: MapPlan, trees: Mapping[str, str], readers: Sequence[RouteMapReader], callers: Sequence[CallReader],
-    pinned: Mapping[str, str],
+    pinned: Mapping[str, str], pack: Pack,
 ) -> dict[str, dict[str, str]]:
     """For each source a hash of everything besides its own files that its rows depend on.
 
@@ -593,7 +593,7 @@ def _inputs(
         name: [c.prefix, dict(c.file_prefixes), {b: [t.server, t.prefix, (name, b) in plan.reviewed] for b, t in c.bindings.items()}]
         for name, c in plan.config.sources.items()
     }
-    routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config)
+    routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]))
     calls = digest(tools((r.name, r.version, (r.server,)) for r in callers))
     return {name: {"map": routes, **({_CALLS: calls} if callers else {})} for name in plan.sources}
 
@@ -628,11 +628,11 @@ def draw_map(
     except ValueError as exc:
         return DrawOutcome(MapOutcome(ok=False, errors=(str(exc),)))
     trees = {name: vcs.blob_sha(src, commit, "") for name, (src, commit) in plan.sources.items()}
-    inputs = _inputs(plan, trees, readers, callers, pinned or {})
+    inputs = _inputs(plan, trees, readers, callers, pinned or {}, pack)
     nested = {name: vcs.has_nested(src, commit) for name, (src, commit) in plan.sources.items()}
     # A source that cannot be read now is no change for the others: they were joined to what it held last.
     last = {n: tree for n in plan.failed if (tree := indexed_tree(rows, n))}
-    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}) if last else inputs
+    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}, pack) if last else inputs
     same = {n for n in trees if not full and any(up_to_date(rows, n, trees[n], i[n], nested[n]) for i in (inputs, before))}
     if trees and same == set(trees):
         return DrawOutcome(stored_counts(rows), plan.failed, unchanged=tuple(sorted(same)))
