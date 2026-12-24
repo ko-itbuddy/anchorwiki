@@ -121,6 +121,25 @@ class SlowFilesTest(unittest.TestCase):
         self.assertIn("coverage calls=partial", self.said(map_command, "--status")[1])
         self.assertIn("parse-error", self.said(map_command, "--gaps")[1])
 
+    def test_a_file_taken_for_a_generated_one_is_named(self) -> None:
+        good = {"src/Good.java": "class Good { int fee() { return 1; } }\n"}
+        self.kb("code-repo", "code", {**good, "src/Long.java": "class Long { int[] all = {" + "1," * 3000 + "}; }\n"})
+        with (self.top / "kb/kb.toml").open("a", encoding="utf-8") as settings:
+            settings.write('\n[fallback_ok]\nshop = "a test without a language server"\n')
+        code, out = self.said(update)
+        self.assertEqual(code, 0, out)
+        self.assertIn("not read shop:src/Long.java: taken for a generated file: a line over 5,000 characters", out)
+        self.assertNotIn("Good.java:", out)
+        self.assertIn("coverage calls=partial", self.said(map_command, "--status")[1])
+        self.assertIn("src/Long.java", self.said(map_command, "--gaps")[1])
+
+    def test_nothing_is_named_when_all_files_are_read(self) -> None:
+        self.kb("code-repo", "code", {"src/Good.java": "class Good { int fee() { return 1; } }\n"})
+        with (self.top / "kb/kb.toml").open("a", encoding="utf-8") as settings:
+            settings.write('\n[fallback_ok]\nshop = "a test without a language server"\n')
+        self.assertNotIn("not read shop", self.said(update)[1])
+        self.assertNotIn("parse-error", self.said(map_command, "--status")[1])
+
 
 if __name__ == "__main__":
     unittest.main()
