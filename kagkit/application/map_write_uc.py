@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -12,14 +12,16 @@ from kagkit.application.gateway import apply_gateway_changes, open_again
 from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
+from kagkit.application.migrate_uc import new_table
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex
 from kagkit.domain.grouping import is_calculated, stored_rows
-from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
+from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
-from kagkit.domain.row_hash import confirmed_problems, row_key_for_row
+from kagkit.domain.renamed import find_renames, take_along
+from kagkit.domain.row_hash import confirmed_problems, format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -45,6 +47,7 @@ class MapOutcome:
     deleted: tuple[str, ...] = ()  # row keys the tools no longer find
     lowered: tuple[str, ...] = ()  # kept because reviewed or used by other rows, now `heuristic`
     contradicted: tuple[str, ...] = ()  # hand-written relations the tools now disagree with
+    renamed: Mapping[str, str] = field(default_factory=dict)  # id of a definition -> the longer name it now has
     refused: tuple[Refusal, ...] = ()
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
 
@@ -426,6 +429,45 @@ def stored_counts(rows: Rows) -> MapOutcome:
     )
 
 
+def _stands(adapter: EvidenceAdapter, sources: Mapping[str, Source], evidence: Mapping[str, Any]) -> int | None:
+    """The line where the cited text is now; None when it no longer says the same."""
+    src = sources.get(str(evidence["source"]))
+    if src is None or evidence["kind"] != src.kind:
+        return None
+    locator = Locator(kind="code", data=json.loads(evidence["locator_json"]))
+    drift = adapter.is_current(src, locator, Anchor(kind="code", data=json.loads(evidence["anchor_json"])))
+    if drift.status in _NOT_CURRENT:
+        return None
+    line = (drift.new_locator or locator).data.get("line")
+    return int(line) if line is not None else None
+
+
+def _removed_nodes(state: DumpState) -> Iterator[tuple[str, list[dict[str, Any]]]]:
+    """The id of every deleted node with its evidence, as far as its text is still there."""
+    for key in state.deletions.keys() if state.deletions is not None else ():
+        table, ids = parse_row_key(key)
+        for entry in state.deletions.entries.get(key, ())[-1:] if table == "node" else ():
+            yield ids[0], [e for e in entry.content.rows.get("evidence", ()) if e["row_key"] == key]
+
+
+def _write_renamed(
+    fs: WorkspaceFS, codec: DumpCodec, kb_dir: str, dump_dir: str, rows: Rows, nodes: Mapping[str, str],
+    moved: Mapping[str, Collection[str]],
+) -> tuple[Refusal, ...]:
+    """Writes the dumps. New ids are written down beside them: deletions and other knowledge bases follow those."""
+    if not nodes:
+        return codec.write(dump_dir, rows, moved=moved)
+    path, after = new_table(fs, kb_dir, codec.fingerprint(dump_dir)[:8])
+    outcomes = [{"table": "node", "key": [old], "outcome": "mapped", "to": format_row_key("node", (new,))}
+                for old, new in sorted(nodes.items())]
+    fs.write_json(path, {"after": after, "outcomes": outcomes, "held": {}})
+    try:
+        return codec.write(dump_dir, rows, moved=moved)
+    except ValueError:
+        fs.write_json(path, {"failed": True, "after": after, "outcomes": [], "held": {}})
+        raise
+
+
 @locks_dumps
 def write_map(
     fs: WorkspaceFS,
@@ -444,7 +486,8 @@ def write_map(
     Tool rows of the indexed sources that `found` no longer has are deleted. A source that is
     not in `found.indexes` was not read: its rows stay and it gets no new index.
     """
-    rows = codec.read(dump_dir)
+    state = codec.load(dump_dir)
+    rows = state.rows
     if not found.indexes:
         return MapOutcome(ok=False, errors=("empty input: no source was indexed",))
     types = {INDEX, "route", GAP, *(u.type for u in found.uses)}
@@ -475,11 +518,15 @@ def write_map(
         # Last: a place that a route or a request already drew keeps the lines it had without the calls.
         for call in found.calls:
             drawer.call(call)
+        statements = [(open_call, *drawer.call_statement(open_call)) for open_call in found.open_calls]
+        renames = find_renames(
+            rows, _removed_nodes(state), found.defined, drawer.drawn.rows,
+            {node_id: (c.at, evidence) for c, node_id, evidence in statements}, lambda e: _stands(adapter, sources, e))
+        rows, moved = take_along(rows, renames) if renames.nodes or renames.edges else (rows, {})
         open_calls: dict[str, OpenCall] = {}
         stored = {str(n["id"]) for n in rows.table("node")}
         by_hand = {(e["src"], e["dst"]) for e in rows.table("edge") if e["rel"] == "calls" and e["origin"] != "extract"}
-        for open_call in found.open_calls:
-            node_id, evidence = drawer.call_statement(open_call)
+        for open_call, node_id, evidence in statements:
             if earlier := open_calls.get(node_id):
                 open_call = replace(earlier, waits=earlier.waits + open_call.waits)
             open_calls[node_id] = open_call
@@ -507,12 +554,13 @@ def write_map(
     if set(merge.stored) - after - set(stored_rows(rows, pack)) != set(merge.deleted):
         return MapOutcome(ok=False, errors=(f"planned {len(merge.deleted)} deletions, the result does not match",))
     updated = keep_stored_anchors(rows, updated, sources, vcs)
-    refused = () if dry_run else codec.write(dump_dir, updated)
+    refused = () if dry_run else _write_renamed(fs, codec, kb_dir, dump_dir, updated, renames.nodes, moved)
     return replace(
         stored_counts(updated),
         deleted=tuple(merge.deleted),
         lowered=tuple(merge.lowered),
         contradicted=tuple(merge.contradicted),
+        renamed={old: new for old, new in renames.nodes.items() if not old.startswith(f"{GAP}.")},
         refused=refused,
         open_calls=open_calls,
     )

@@ -178,6 +178,7 @@ class _Translator:
         self.found, self.plan, self.readers = found, plan, readers
         self.callers, self.inputs = callers, inputs or {}
         self.inside: dict[str, CallCount] = {}
+        self.defined: dict[tuple[str, str], tuple[CodePlace, ...]] = {}
         self.called: dict[str, tuple[list[MapCall], list[MapGap]]] = {}
         self.open_calls: dict[str, list[OpenCall]] = {}
         self.failed = dict(plan.failed)
@@ -274,6 +275,11 @@ class _Translator:
         named: dict[str, list[CodePlace]] = {}
         for (_, qualname), place in sorted(places.items()):
             named.setdefault(qualname.rpartition(".")[2], []).append(place)
+
+        by_file: dict[str, list[CodePlace]] = {f.path: [] for f in facts}
+        for (path, _), place in places.items():
+            by_file[path].append(place)
+        self.defined.update({(name, path): tuple(found) for path, found in by_file.items()})
 
         def around(path: str, qualname: str) -> CodePlace:
             """The definition a statement is in; an anonymous class or an object has no place of its own."""
@@ -542,7 +548,7 @@ class _Translator:
         accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message"))
         inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
         return Translated(
-            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls), self.failed, calls, accounted, self.inside
+            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, self.defined), self.failed, calls, accounted, self.inside
         )
 
 

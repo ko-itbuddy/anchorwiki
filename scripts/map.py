@@ -366,7 +366,10 @@ def draw_into_kb(
         f" uncalled_routes={len(done.found.uncalled)} files_failed_to_parse={not_read}"
         f" deleted={len(written.deleted)} lowered={len(written.lowered)} contradicted={len(written.contradicted)}"
         f" refused={len(written.refused)}"
+        f"{f' renamed={len(written.renamed)}' if written.renamed else ''}"
     )
+    for old, new in sorted(written.renamed.items()):
+        print(one_line(f"  renamed {old} -> {new}"))
     for label, items in (("lowered", written.lowered), ("contradicted", written.contradicted)):
         for item in items:
             print(one_line(f"  {label} {item}"))

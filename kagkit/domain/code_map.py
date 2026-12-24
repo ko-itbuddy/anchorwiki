@@ -167,3 +167,5 @@ class CodeMap:
     calls: tuple[MapCall, ...] = ()
     uses: tuple[MapUse, ...] = ()
     open_calls: tuple[OpenCall, ...] = ()
+    # (source, path) -> every definition of a file whose calls were read
+    defined: Mapping[tuple[str, str], tuple[CodePlace, ...]] = field(default_factory=dict)

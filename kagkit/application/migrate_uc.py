@@ -278,7 +278,7 @@ def _tables(fs: WorkspaceFS, kb_dir: str) -> list[dict[str, Any]]:
     return [fs.read_json(path) for path in fs.list_files(kb_dir, "id-migration-*.json")]
 
 
-def _new_table(fs: WorkspaceFS, kb_dir: str, fingerprint: str) -> tuple[str, list[str]]:
+def new_table(fs: WorkspaceFS, kb_dir: str, fingerprint: str) -> tuple[str, list[str]]:
     """Path of the table of this run, and the names of those that were there before it.
 
     The names follow the content of the dumps, so they tell no order. A run on the same dumps as an
@@ -703,7 +703,7 @@ def migrate_ids(
         table_path, after = "", []
         if apply:
             if changed or moved or stray or set(rekey.held) - listed_held(kb_fs, kb_dir):
-                table_path, after = _new_table(kb_fs, kb_dir, codec.fingerprint(dump_dir)[:8])
+                table_path, after = new_table(kb_fs, kb_dir, codec.fingerprint(dump_dir)[:8])
                 kb_fs.write_json(
                     table_path,
                     {
