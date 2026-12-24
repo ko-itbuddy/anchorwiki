@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -11,8 +12,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.call_graph.comments import MORE, MOST_LETTERS, described, joined  # noqa: E402
 from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
-from kagkit.domain.definition_text import MORE, MOST_LETTERS, comment_behind, described, joined, plain_summary, with_comment  # noqa: E402
+from kagkit.domain.definition_text import comment_behind, plain_summary, with_comment  # noqa: E402
 
 JAVA = '''/*
  * Copyright 2020 Somebody
@@ -139,6 +141,15 @@ class TestWords(unittest.TestCase):
 
     def test_markup_and_its_signs(self) -> None:
         self.assertEqual(described("/** Sorts<br>a &lt; b,<p>when a < c or b > 2 */"), "Sorts a < b, when a < c or b > 2")
+
+    def test_no_comment_takes_long(self) -> None:
+        for piece in ("*", "/*", "* ", "@", ":a", ":param ", "\\a", "{@", "{@a ", "{@link a", "<", "<a", "<a ", "</", "<!--", "<![", "&", "&#",
+                      "Args ", "Args:\n", " ", "\n", "* @description ", "a=", "key: ", "copyrigh"):
+            for raw in (piece * 30, "/** " + piece * (1_000_000 // len(piece)) + " */"):
+                with self.subTest(piece=piece, letters=len(raw)):
+                    began = time.process_time()
+                    joined([described(raw)])
+                    self.assertLess(time.process_time() - began, 0.2)
 
     def test_a_value_like_a_key_leaves_the_comment_out(self) -> None:
         self.assertEqual(joined([described('/** Calls it with password = "' + "hJ7kPq2" + 'Lw9ZxT4" */')]), "")

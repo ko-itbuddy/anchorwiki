@@ -8,12 +8,11 @@ import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from kagkit.adapters.call_graph.comments import comment_of
+from kagkit.adapters.call_graph.comments import comment_of, described, joined
 from kagkit.adapters.route_map.react import ReactNames, react_names, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import SymbolFact
-from kagkit.domain.definition_text import described, joined
 
 ANONYMOUS = "<anonymous>"
 
