@@ -149,6 +149,7 @@ class DoctorTest(_Settings):
         return code, {one["about"]: one for one in said["findings"]}
 
     def test_all_fits(self) -> None:
+        self.enterContext(mock.patch.object(doctor, "_code_page", lambda: 0))  # that of this computer tells nothing here
         self.kb("a/kb", "shop")
         code, found = self.asked()
         self.assertEqual((code, found["kb shop"]["state"]), (0, "ok"), found)
