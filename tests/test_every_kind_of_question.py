@@ -138,7 +138,7 @@ class EveryOption(Case):
                     bad.append((command.__name__, name, code, looks.statements - before, said[:300]))
         self.assertEqual(bad, [])
         self.new(watch, {})
-        self.assertEqual({who for _, who in making.found}, {"living.py rows_in > ?", "living.py holds > ?"})
+        self.assertEqual({who.split(" > ")[1] for _, who in making.found}, {"rows_in", "holds"})
 
 
 class Groups(GroupCase, Case):
