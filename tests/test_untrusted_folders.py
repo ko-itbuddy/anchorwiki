@@ -875,7 +875,7 @@ class TestValues(Case):
             *["scripts/install.py"] * 3,  # whether it is installed
         ])
         self.assertEqual(starting, {
-            "kagkit/adapters/collab/herdr_cli.py", "kagkit/adapters/collab/herdr_core.py", "kagkit/adapters/collab/orca_cli.py",
+            "kagkit/adapters/collab/command.py",
             "kagkit/adapters/grouper/child.py",  # this Python with scripts/group.py
             "kagkit/adapters/key_store.py",  # the key store of the system, by its full path; nothing of a knowledge base reaches it
             "kagkit/adapters/lsp/catalog.py", "kagkit/adapters/lsp/client.py", "kagkit/adapters/lsp/installer.py",
