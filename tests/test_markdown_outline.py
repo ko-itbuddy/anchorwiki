@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.markdown_outline import read_outline  # noqa: E402
 from kagkit.adapters import markdown_outline  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.vcs.source_files import sha256_text  # noqa: E402
@@ -124,6 +125,29 @@ class TestWithoutTheParser(unittest.TestCase):
         done = subprocess.run([sys.executable, "-c", f"import sys; sys.path[0] = {str(ROOT)!r}; {code}"], capture_output=True, text=True, check=False)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertIn("AnchorWiki", done.stdout)
+
+
+
+class HeadingBelowATagTest(unittest.TestCase):
+    """Instruction files for AI programs put a heading right below a line that holds only a tag."""
+
+    def titles(self, text: str) -> list[str]:
+        return [h.title for h in read_outline(text).headings.values()]
+
+    def test_it_is_a_heading(self) -> None:
+        for text, titles in (
+            ("# Shop\n\n<orders>\n## Orders\n\nfirst rule\n</orders>\n## Next\n", ["Shop", "Orders", "Next"]),
+            ("<div>\ntext\n## In\nmore\n</div>\n### After\n", ["In", "After"]),
+            ("<presto>\n## Yes\n", ["Yes"]),
+        ):
+            with self.subTest(text):
+                self.assertEqual(self.titles(text), titles)
+
+    def test_what_is_no_text_stays_none(self) -> None:
+        for text in ("<!-- a\n\n## no\n-->\n", "<pre>\n## no\n</pre>\n", "<script>\n# no\n\n# no\n</script>\n", "<rules>\n```\n# no\n```\n</rules>\n",
+                     "<a>\n#tag\n", "- <x>\n  ## in an item\n"):
+            with self.subTest(text):
+                self.assertEqual(self.titles(text), [])
 
 
 if __name__ == "__main__":
