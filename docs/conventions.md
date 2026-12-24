@@ -92,6 +92,8 @@ Atlassian Cloud에서는 **범위(scope)를 정하지 않은 API 토큰**을 씁
 
 추가 요금이 드는 기능은 쓰지 않습니다. Jira와 Confluence는 사이트의 기본 REST 호출로만 읽고, Rovo나 Atlassian Intelligence는 부르지 않습니다. Figma도 유료 추가 기능 없이 읽습니다.
 
+Confluence Cloud는 `/wiki/api/v2`로 읽고, 페이지 하나에 요청을 4번(본문, 첨부, 댓글 수 2번) 씁니다. Data Center는 `/rest/api`로 1번에 읽습니다. 그림은 하나에 1번씩 더 씁니다.
+
 Figma는 요금제와 자리에 따라 요청 수를 제한합니다. 화면 하나를 가져오는 데 제한되는 요청을 2번 씁니다. 보기 전용 자리(View, Collab)는 **한 달에 20번**까지라 화면 10개쯤이 한도입니다([Figma 안내](https://developers.figma.com/docs/rest-api/rate-limits/)). 서비스가 요청이 많다고 하면(429) 알려 준 시간만큼 기다렸다가 다시 묻습니다. 5분 넘게 기다려야 하면 멈추고 언제 다시 하면 되는지 말합니다.
 
 ### 내 계정으로 확인하기
@@ -106,6 +108,6 @@ uv run scripts/connect.py confluence check --from addresses.txt
 
 | 서비스 | 확인한 방법 | 결과 |
 |---|---|---|
-| Confluence Cloud | 2026-12-24, 로그인 없이 공개 페이지 12개 | 글자 묶음 2,126개 중 빠진 것 0개. 그림 내려받기는 확인하지 않음 |
+| Confluence Cloud | 2026-12-24, 로그인 없이 공개 페이지 4개를 `/wiki/api/v2`로 읽음 | 글자 묶음 623개 중 빠진 것 0개. 그림 내려받기는 확인하지 않음 |
 | Confluence Data Center | 확인하지 않음 | 공식 문서의 모양으로 만든 시험만 통과 |
 | Jira, Figma | 실제 계정으로 확인하지 않음 | 공식 문서의 모양으로 만든 시험만 통과 |

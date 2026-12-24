@@ -10,7 +10,7 @@ from typing import Any, Callable, Iterator
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._facts import LEFT_OUT, with_facts
-from kagkit.adapters.connectors._http import NotSetUp, filter_headers_for_url, safe_get_bytes, safe_get_json, same_origin
+from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused, filter_headers_for_url, safe_get_bytes, safe_get_json, same_origin
 from kagkit.adapters.vcs.inside import write_unit
 from kagkit.domain.redaction import RefusedContent, refusal_for
 from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url
@@ -37,6 +37,11 @@ def _default_get_json(url: str, headers: dict[str, str]) -> dict[str, Any]:
 
 def _default_get_bytes(url: str, headers: dict[str, str]) -> bytes:
     return safe_get_bytes(url, headers, allowed_origin_url=None)
+
+
+def _is_cloud(base: str) -> bool:
+    """Cloud is read with /api/v2, which Data Center does not have; Data Center with /rest/api."""
+    return (urllib.parse.urlsplit(base).hostname or "").endswith(".atlassian.net")
 
 
 class ConfluenceConnector:
@@ -68,7 +73,8 @@ class ConfluenceConnector:
                 "CONFLUENCE_BASE_URL environment variable is not set; export CONFLUENCE_BASE_URL "
                 "and CONFLUENCE_TOKEN in your shell before syncing Confluence pages."
             )
-        return raw.rstrip("/")
+        base = raw.rstrip("/")
+        return f"{base}/wiki" if _is_cloud(base) and not urllib.parse.urlsplit(base).path else base
 
     def keep_images_in(self, folder: Path) -> None:
         self._cache = DesignImageCache(folder)
@@ -115,14 +121,46 @@ class ConfluenceConnector:
             seen.add(further)
             answer = self._get_json(further, headers)
 
+    def _page(self, page_id: str, base: str, headers: dict[str, str], expand: str) -> dict[str, Any]:
+        """A page in the shape of /rest/api, whichever of the two calls gave it."""
+        name = urllib.parse.quote(page_id)
+        if not _is_cloud(base):
+            return self._get_json(f"{base}/rest/api/content/{name}?expand={expand}", headers)
+        asked = "?body-format=storage&include-labels=true" if "body" in expand else ""
+        place = f"{base}/api/v2/pages/{name}"
+        try:
+            page = self._get_json(place + asked, headers)
+        except ServiceRefused as exc:
+            if exc.code != 404:
+                raise
+            place = f"{base}/api/v2/blogposts/{name}"
+            page = self._get_json(place + asked, headers)
+        version = page.get("version") or {}
+        page = {**page, "version": {**version, "when": version.get("createdAt")}, "metadata": {"labels": page.get("labels") or {}}}
+        if "children" in expand:
+            attached, below, beside = (
+                self._get_json(f"{place}/{kind}?limit=250", headers) for kind in ("attachments", "footer-comments", "inline-comments")
+            )
+            further = next(filter(None, ((part.get("_links") or {}).get("next") for part in (below, beside))), None)
+            comments = [*(below.get("results") or []), *(beside.get("results") or [])]
+            page["children"] = {"attachment": attached, "comment": {"results": comments, "_links": {"next": further}}}
+        return page
+
     def _page_revision(self, page_id: str) -> str | None:
-        base = self._resolve_base_url()
-        data = self._get_json(
-            f"{base}/rest/api/content/{urllib.parse.quote(page_id)}?expand=version",
-            self._headers(),
-        )
-        ver = (data.get("version") or {}).get("number")
+        ver = (self._page(page_id, self._resolve_base_url(), self._headers(), "version").get("version") or {}).get("number")
         return str(ver) if ver is not None else None
+
+    def _pages_of(self, space_key: str, base: str, headers: dict[str, str]) -> Iterator[dict[str, Any]]:
+        if _is_cloud(base):
+            key = urllib.parse.quote(space_key)
+            spaces = self._get_json(f"{base}/api/v2/spaces?keys={key}", headers).get("results") or []
+            if not spaces:
+                raise ValueError("there is no space with this key, or this account may not see it")
+            first = f"{base}/api/v2/spaces/{spaces[0]['id']}/pages?limit=250&status=current"
+        else:
+            asked = urllib.parse.urlencode({"spaceKey": space_key, "type": "page", "limit": 200, "expand": "version"})
+            first = f"{base}/rest/api/content?{asked}"
+        return self._all_results(self._get_json(first, headers), base, headers)
 
     def current_revision(self, target: dict[str, Any] | Source, doc_id: str = "") -> str | None:
         if isinstance(target, Source):
@@ -138,10 +176,7 @@ class ConfluenceConnector:
         if not page_id:
             raise ValueError("Confluence page_id is required for fetch_doc")
         base = self._resolve_base_url()
-        data = self._get_json(
-            f"{base}/rest/api/content/{urllib.parse.quote(page_id)}?expand=body.storage,version",
-            self._headers(),
-        )
+        data = self._page(page_id, base, self._headers(), "body.storage,version")
         cur_ver = str((data.get("version") or {}).get("number") or "").lstrip("v")
         req_ver = str(revision or "").lstrip("v")
         if req_ver and cur_ver and cur_ver != req_ver:
@@ -161,11 +196,8 @@ class ConfluenceConnector:
             rev = self._page_revision(page_id)
             origin_url = str(target.get("origin_url") or f"{base}/pages/viewpage.action?pageId={page_id}")
             return [{"page_id": page_id, "title": target.get("slug") or page_id, "origin_url": origin_url, "unit_kind": "page", "version": f"v{rev}" if rev else "v1"}]
-        qs = urllib.parse.urlencode({"spaceKey": space_key, "type": "page", "limit": 200, "expand": "version"})
-        headers = self._headers()
-        data = self._get_json(f"{base}/rest/api/content?{qs}", headers)
         out: list[dict[str, Any]] = []
-        for item in self._all_results(data, base, headers):
+        for item in self._pages_of(space_key, base, self._headers()):
             pid = str(item.get("id") or "")
             ver = (item.get("version") or {}).get("number")
             webui = str((item.get("_links") or {}).get("webui") or "")
@@ -195,11 +227,7 @@ class ConfluenceConnector:
             raise ValueError("Confluence page_id is required; run list_units on the space URL first")
         base = self._resolve_base_url()
         headers = self._headers()
-        data = self._get_json(
-            f"{base}/rest/api/content/{urllib.parse.quote(page_id)}"
-            "?expand=body.storage,version,metadata.labels,children.attachment,children.comment",
-            headers,
-        )
+        data = self._page(page_id, base, headers, "body.storage,version,metadata.labels,children.attachment,children.comment")
         title = str(data.get("title") or f"Page {page_id}").strip()
         ver_num = (data.get("version") or {}).get("number")
         version = f"v{ver_num}" if ver_num is not None else "v1"
@@ -223,15 +251,15 @@ class ConfluenceConnector:
             str(lb.get("name") or "")
             for lb in self._all_results((data.get("metadata") or {}).get("labels") or {}, base, headers)
         ]
-        keywords = normalize_keywords(labels)
+        keywords = normalize_keywords(sorted(labels))  # the two calls give them in different orders
 
         att_map: dict[str, str] = {}
         children = data.get("children") or {}
         for att in self._all_results(children.get("attachment") or {}, base, headers):
             fname = str(att.get("title") or "")
-            dl = ((att.get("_links") or {}).get("download") or "")
+            dl = str((att.get("_links") or {}).get("download") or att.get("downloadLink") or "")
             if fname and dl:
-                att_map[fname] = f"{base}{dl}" if dl.startswith("/") else str(dl)
+                att_map[fname] = f"{base}{dl}" if dl.startswith("/") else dl
 
         cache = self._cache or DesignImageCache()
         cached_rel = ""
