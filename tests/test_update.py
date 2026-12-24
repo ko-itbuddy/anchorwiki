@@ -393,7 +393,7 @@ class TestUpdate(KbCase):
                 runs.append(len(nodes))
                 return super().__call__(nodes, edges, seed)
 
-        with mock.patch.object(update, "ChildRun", Counted):
+        with mock.patch.object(update, "ChildRun", Counted), mock.patch.object(update, "make_grouper"):
             out, _ = self.update()
             self.assertIn("by-file@1: groups=", self.step(out, "group"))
             self.assertIn("ok C21_groups", out)
