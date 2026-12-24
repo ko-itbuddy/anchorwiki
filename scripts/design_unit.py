@@ -175,6 +175,84 @@ def _cmd_save(args: argparse.Namespace) -> int:
     return 0
 
 
+def _said_of_unit(meta: dict[str, Any], args: argparse.Namespace, unit_id: str, title: str, connector: str) -> dict[str, Any]:
+    """What save_unit is told from meta.json or the manifest; `title` and `connector` count when those name none."""
+    return {
+        "unit_id": unit_id,
+        "title": str(meta.get("title") or title),
+        "unit_kind": str(meta.get("unit_kind") or args.unit_kind),
+        "version": str(meta.get("version") or args.version),
+        "connector": str(meta.get("connector") or connector),
+        **{key: str(meta.get(key) or "") for key in (
+            "origin_url", "file_key", "node_id", "page_id", "ticket_key", "ticket_status", "parent_unit_id")},
+        "keywords": meta.get("keywords") or (),
+    }
+
+
+def _bundle_unit(bdir: Path, args: argparse.Namespace) -> dict[str, Any]:
+    """The unit of one folder with a doc.md. ValueError says what is wrong with its meta.json."""
+    meta: dict[str, Any] = {}
+    mp = bdir / "meta.json"
+    if mp.is_file():
+        try:
+            meta = json.loads(mp.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise ValueError(f"invalid {bdir.name}/meta.json: {exc}") from exc
+        if not isinstance(meta, dict):
+            raise ValueError(f"invalid {bdir.name}/meta.json: it holds no object")
+    body = (bdir / "doc.md").read_text(encoding="utf-8")
+    # Preserve explicit meta.json["images"] order; else ensure `image.*` precedes `image-1.*`.
+    meta_imgs = meta.get("images")
+    imgs: list[Path] = []
+    if isinstance(meta_imgs, list) and meta_imgs:
+        for entry in meta_imgs:
+            fname = str(entry).strip()
+            if not fname or "/" in fname or "\\" in fname or ".." in fname:
+                raise ValueError(f"unsafe image filename in {bdir.name}/meta.json: {fname!r}")
+            cand = bdir / fname
+            if cand.is_file() and cand.suffix.lower() in ALLOWED_IMAGE_EXTS:
+                imgs.append(cand)
+    if not imgs:
+        imgs = sorted(
+            (p for p in bdir.iterdir() if p.is_file() and p.suffix.lower() in ALLOWED_IMAGE_EXTS),
+            key=lambda p: (0 if p.stem == "image" else 1, p.name),
+        )
+    unit_id = str(meta.get("unit_id") or bdir.name)
+    return _said_of_unit(meta, args, unit_id, unit_id, "local") | {
+        "body": body,
+        "image_bytes": imgs[0].read_bytes() if imgs else None,
+        "image_ext": imgs[0].suffix if imgs else ".png",
+        "extra_images": tuple((p.read_bytes(), p.suffix) for p in imgs[1:]),
+    }
+
+
+def _picture_unit(img_path: Path, meta: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    """The unit of a picture that lies loose in the folder; a .md or .txt file of the same name is its text."""
+    stem = img_path.stem
+    body = str(meta.get("body") or "")
+    for side_ext in (".md", ".txt"):
+        sc = img_path.parent / f"{stem}{side_ext}"
+        if sc.is_file():
+            body = sc.read_text(encoding="utf-8")
+            break
+    unit_id = str(meta.get("unit_id") or stem)
+    title = unit_id.replace("-", " ").replace("_", " ")
+    connector = "figma" if meta.get("file_key") else "local"
+    return _said_of_unit(meta, args, unit_id, title, connector) | {
+        "body": body, "image_bytes": img_path.read_bytes(), "image_ext": img_path.suffix}
+
+
+def _manifest_units(export_dir: Path) -> dict[str, dict[str, Any]]:
+    """What manifest.json says of each picture; ValueError when it is no JSON."""
+    manifest_path = export_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return {}
+    loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(loaded, dict) or not isinstance(loaded.get("units"), dict):
+        return {}
+    return {str(k): v for k, v in loaded["units"].items() if isinstance(v, dict)}
+
+
 def _cmd_import_dir(args: argparse.Namespace) -> int:
     export_dir = Path(args.export_dir)
     if not export_dir.is_dir():
@@ -187,16 +265,11 @@ def _cmd_import_dir(args: argparse.Namespace) -> int:
         print("FAIL design_unit import-dir empty input", file=sys.stderr)
         return 1
 
-    manifest_units: dict[str, dict[str, Any]] = {}
-    manifest_path = export_dir / "manifest.json"
-    if manifest_path.is_file():
-        try:
-            loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and isinstance(loaded.get("units"), dict):
-                manifest_units = {str(k): v for k, v in loaded["units"].items() if isinstance(v, dict)}
-        except ValueError as exc:
-            print(f"FAIL design_unit import-dir invalid manifest.json: {exc}", file=sys.stderr)
-            return 2
+    try:
+        manifest_units = _manifest_units(export_dir)
+    except ValueError as exc:
+        print(f"FAIL design_unit import-dir invalid manifest.json: {exc}", file=sys.stderr)
+        return 2
 
     try:
         ctx = load_kb_context(args.kb, sources="verify")
@@ -217,107 +290,28 @@ def _cmd_import_dir(args: argparse.Namespace) -> int:
     imported = 0
     refused: list[Any] = []
 
-    for bdir in bundle_dirs:
-        meta: dict[str, Any] = {}
-        mp = bdir / "meta.json"
-        if mp.is_file():
-            meta = json.loads(mp.read_text(encoding="utf-8"))
-        body = (bdir / "doc.md").read_text(encoding="utf-8")
-        # Preserve explicit meta.json["images"] order; else ensure `image.*` precedes `image-1.*`.
-        meta_imgs = meta.get("images")
-        imgs: list[Path] = []
-        if isinstance(meta_imgs, list) and meta_imgs:
-            for entry in meta_imgs:
-                fname = str(entry).strip()
-                if not fname or "/" in fname or "\\" in fname or ".." in fname:
-                    print(f"FAIL design_unit import-dir unsafe image filename in {bdir.name}/meta.json: {fname!r}", file=sys.stderr)
-                    return 2
-                cand = bdir / fname
-                if cand.is_file() and cand.suffix.lower() in ALLOWED_IMAGE_EXTS:
-                    imgs.append(cand)
-        if not imgs:
-            imgs = sorted(
-                (p for p in bdir.iterdir() if p.is_file() and p.suffix.lower() in ALLOWED_IMAGE_EXTS),
-                key=lambda p: (0 if p.stem == "image" else 1, p.name),
-            )
-        img_bytes = imgs[0].read_bytes() if imgs else None
-        img_ext = imgs[0].suffix if imgs else ".png"
-        extra_imgs = tuple((p.read_bytes(), p.suffix) for p in imgs[1:])
-        unit_id = str(meta.get("unit_id") or bdir.name)
+    for found in (*bundle_dirs, *images):  # the folders first; each is read when its turn comes
+        is_bundle = found.is_dir()
+        try:
+            unit = _bundle_unit(found, args) if is_bundle else _picture_unit(found, manifest_units.get(found.stem, {}), args)
+        except ValueError as exc:
+            print(f"FAIL design_unit import-dir {exc}", file=sys.stderr)
+            return 2
         res = save_unit(
             ctx.fs,
             cache,
             source_name=args.source,
             source_dir=src_dir,
-            unit_id=unit_id,
-            title=str(meta.get("title") or unit_id),
-            unit_kind=str(meta.get("unit_kind") or args.unit_kind),
-            version=str(meta.get("version") or args.version),
-            connector=str(meta.get("connector") or "local"),
-            origin_url=str(meta.get("origin_url") or ""),
-            file_key=str(meta.get("file_key") or ""),
-            node_id=str(meta.get("node_id") or ""),
-            page_id=str(meta.get("page_id") or ""),
-            ticket_key=str(meta.get("ticket_key") or ""),
-            ticket_status=str(meta.get("ticket_status") or ""),
-            parent_unit_id=str(meta.get("parent_unit_id") or ""),
-            keywords=meta.get("keywords") or (),
-            body=body,
-            image_bytes=img_bytes,
-            image_ext=img_ext,
-            extra_images=extra_imgs,
             max_px=args.max_px,
             cfg=cfg,
             tells_of_others=tells_of_others,
+            **unit,
         )
         if res.refused:
             refused.extend(res.refused)
             continue
         if not res.ok:
-            print(f"FAIL design_unit import-dir {bdir.name}: {res.message}", file=sys.stderr)
-            return res.exit_code
-        imported += 1
-
-    for img_path in images:
-        stem = img_path.stem
-        meta = manifest_units.get(stem, {})
-        body = str(meta.get("body") or "")
-        for side_ext in (".md", ".txt"):
-            sc = export_dir / f"{stem}{side_ext}"
-            if sc.is_file():
-                body = sc.read_text(encoding="utf-8")
-                break
-        unit_id = str(meta.get("unit_id") or stem)
-        res = save_unit(
-            ctx.fs,
-            cache,
-            source_name=args.source,
-            source_dir=src_dir,
-            unit_id=unit_id,
-            title=str(meta.get("title") or unit_id.replace("-", " ").replace("_", " ")),
-            unit_kind=str(meta.get("unit_kind") or args.unit_kind),
-            version=str(meta.get("version") or args.version),
-            connector=str(meta.get("connector") or ("figma" if meta.get("file_key") else "local")),
-            origin_url=str(meta.get("origin_url") or ""),
-            file_key=str(meta.get("file_key") or ""),
-            node_id=str(meta.get("node_id") or ""),
-            page_id=str(meta.get("page_id") or ""),
-            ticket_key=str(meta.get("ticket_key") or ""),
-            ticket_status=str(meta.get("ticket_status") or ""),
-            parent_unit_id=str(meta.get("parent_unit_id") or ""),
-            keywords=meta.get("keywords") or (),
-            body=body,
-            image_bytes=img_path.read_bytes(),
-            image_ext=img_path.suffix,
-            max_px=args.max_px,
-            cfg=cfg,
-            tells_of_others=tells_of_others,
-        )
-        if res.refused:
-            refused.extend(res.refused)
-            continue
-        if not res.ok:
-            print(f"FAIL design_unit import-dir {stem}: {res.message}", file=sys.stderr)
+            print(f"FAIL design_unit import-dir {found.name if is_bundle else found.stem}: {res.message}", file=sys.stderr)
             return res.exit_code
         imported += 1
 
