@@ -14,6 +14,7 @@ from kagkit.domain.code_map import CodePlace
 from kagkit.domain.definition_text import comment_behind, plain_summary, with_comment
 from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import evidence_by_key, new_id, place_of
+from kagkit.domain.qualified_name import parts
 from kagkit.domain.removal import Row, moved_row
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import TIMED_TABLES
@@ -39,8 +40,8 @@ def _first_line(evidence: Row) -> int:
 def _shorter(place: CodePlace, defined: Defined) -> list[str]:
     """The ids a statement of `place` could have been kept under: of the file, or without the names around it."""
     known = {p.qualname for p in defined.get((place.source, place.path), ())}
-    parts = place.qualname.split(".")
-    names = [".".join(parts[at:]) for at in range(1, len(parts))]
+    around_it = parts(place.qualname)
+    names = [".".join(around_it[at:]) for at in range(1, len(around_it))]
     return [new_id("module", place.source, place.path),
             *(new_id(place.kind, place.source, place.path, n) for n in names if n not in known)]
 

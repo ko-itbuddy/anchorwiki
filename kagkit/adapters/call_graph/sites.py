@@ -13,6 +13,7 @@ from kagkit.adapters.route_map.react import ReactNames, react_names, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import SymbolFact
+from kagkit.domain.qualified_name import parts
 
 ANONYMOUS = "<anonymous>"
 
@@ -158,7 +159,7 @@ def _assigned(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
     given = [n for n in walk(body) if n.type == "assignment_expression" and text(child(n, "left")) == text(left)]
     if text(name) in members or len(given) != 1:
         return None
-    inner = _Around(tuple(around.owner.split(".")), around.owner).inside(text(name))
+    inner = _Around(tuple(parts(around.owner)), around.owner).inside(text(name))
     first, last = lines(node)
     inside = child(value, "body")
     header = max(first, inside.start_point.row + 1) if inside is not None else first

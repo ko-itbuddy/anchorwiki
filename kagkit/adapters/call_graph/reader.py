@@ -29,6 +29,7 @@ from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version,
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import FileFacts, RefFact
 from kagkit.domain.now_reading import one_by_one
+from kagkit.domain.qualified_name import around, last
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 
 # A bundle or a minified library: its calls are not the source's own.
@@ -66,7 +67,7 @@ class _Read:
         self.codes[file] = code
         for item in code.definitions:
             self.places[(file, item.row, item.column)] = item
-            self.names.add(item.symbol.qualname.rpartition(".")[2])
+            self.names.add(last(item.symbol.qualname))
             self.members.setdefault((file, item.symbol.qualname), item)
         for other in code.others:
             self.others[(file, other.row, other.column)] = (file, other.real_row, other.real_column)
@@ -154,7 +155,7 @@ def _look_up(
                 else:
                     return _call(site, None, NOT_A_FUNCTION if len(places) == 1 else SEVERAL)
             if site.form == "new" and len(found) == 2:  # the class and its own constructor
-                found = {t for t in found if (t[0], t[1].rpartition(".")[0]) in found} or found
+                found = {t for t in found if (t[0], around(t[1])) in found} or found
             if not unknown:
                 return _call(site, next(iter(found)) if len(found) == 1 else None, SEVERAL, found)
     target = fallback(file, site)
@@ -400,7 +401,7 @@ class PythonCallReader(_Reader):
             key = file, site.caller, site.line, site.line_end
             found, names = certain.get(key, set()), beside[key]
             if len(names) > 1:
-                found = {t for t in found if t[1].rpartition(".")[2] == site.name}
+                found = {t for t in found if last(t[1]) == site.name}
             return next(iter(found)) if len(found) == 1 and names.count(site.name) == 1 else None
 
         return answer

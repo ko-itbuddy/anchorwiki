@@ -19,6 +19,7 @@ from typing import Any
 from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, new_id, old_form_nodes
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.qualified_name import inside_file, last
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.validator import check_referential_integrity, validate_rows
 
@@ -240,7 +241,8 @@ class Rekey:
         picked: dict[str, str] = {}
         for chosen in self.resolve.pop(key, []):
             prefix, _, rest = chosen.partition(".")
-            name = rest.rpartition("::")[2].rsplit(".", 1)[-1]
+            head, inside = inside_file(rest)
+            name = last(inside) if inside else head.rsplit(".", 1)[-1]
             matching = [
                 end
                 for end in dict.fromkeys(ends)

@@ -19,6 +19,7 @@ from kagkit.domain.node_id import evidence_by_key, held_rows, in_file, new_id, o
 from kagkit.domain.old_refs import id_mapping, left_copies, translate
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.pack_steps import add_seed_words, number_gaps, numbered, unknown_step
+from kagkit.domain.qualified_name import last
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import LIVE, take_out
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
@@ -354,7 +355,7 @@ class _SourceHistory:
         hits = {
             s.qualname
             for s in facts.symbols
-            if s.kind == node["type"] and s.line == line and s.qualname.rsplit(".", 1)[-1] == name
+            if s.kind == node["type"] and s.line == line and last(s.qualname) == name
         }
         return hits.pop() if len(hits) == 1 else None
 
@@ -370,7 +371,7 @@ class _SourceHistory:
         return [
             s
             for s in reader.definitions(src, commit, path)
-            if s.kind == node_type and s.qualname.rsplit(".", 1)[-1] == name
+            if s.kind == node_type and last(s.qualname) == name
         ]
 
     def not_found(self, node: dict[str, Any], evidence: dict[str, Any]) -> str:
@@ -446,7 +447,7 @@ class _SourceHistory:
                     found.update(
                         (source, path, s.qualname)
                         for s in facts.symbols
-                        if s.kind == node_type and s.qualname.rsplit(".", 1)[-1] == name
+                        if s.kind == node_type and last(s.qualname) == name
                     )
         return found
 

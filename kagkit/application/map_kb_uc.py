@@ -26,6 +26,7 @@ from kagkit.domain.code_map import (
 )
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.qualified_name import around as above, last
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig, show_path
@@ -279,7 +280,7 @@ class _Translator:
 
         named: dict[str, list[CodePlace]] = {}
         for (_, qualname), place in sorted(places.items()):
-            named.setdefault(qualname.rpartition(".")[2], []).append(place)
+            named.setdefault(last(qualname), []).append(place)
 
         by_file: dict[str, list[CodePlace]] = {f.path: [] for f in facts}
         for (path, _), place in places.items():
@@ -289,7 +290,7 @@ class _Translator:
         def around(path: str, qualname: str) -> CodePlace:
             """The definition a statement is in; an anonymous class or an object has no place of its own."""
             while qualname and (path, qualname) not in places:
-                qualname = qualname.rpartition(".")[0]
+                qualname = above(qualname)
             return places[(path, qualname)] if qualname else self._place(name, path)
 
         calls: list[MapCall] = []

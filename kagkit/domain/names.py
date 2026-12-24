@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from functools import cached_property, lru_cache
 
 from kagkit.domain.alignment import content_words, names_in, squeeze, strip_korean_particle
+from kagkit.domain.qualified_name import id_without_types, without_types
 
 _WORD = "[A-Za-z0-9가-힣_]+"
 # A place in an address that takes any value: `{orderId}`, `${id}`, `<name>`, `[slug]`, `:id`, and `{}` as the map writes it.
@@ -221,8 +222,16 @@ def keys_of_row(row_id: str, label: str) -> set[str]:
     return keys - {""}
 
 
+def _plain(name: str) -> str:
+    """An id or a name with no types behind its names; a bracket in a path holds none."""
+    if "::" in name:
+        return id_without_types(name)
+    typed = name.endswith(")") and "/" not in name and " " not in name.partition("(")[0]
+    return without_types(name) if typed else name
+
+
 def _last_piece(name: str) -> str:
-    name = name.rstrip(_PARTS_AN_ID)
+    name = _plain(name).rstrip(_PARTS_AN_ID)
     return name[max(map(name.rfind, _PARTS_AN_ID)) + 1:]
 
 
@@ -235,7 +244,7 @@ def is_called(row_id: str, label: str, name: str) -> bool:
         name, end, label = address, _IN_ADDRESS.sub("{}", end), _IN_ADDRESS.sub("{}", label)
     if label == name:
         return True
-    return end.endswith(name) and end[: len(end) - len(name)][-1:] in ("", *_PARTS_AN_ID)
+    return any(e.endswith(name) and e[: len(e) - len(name)][-1:] in ("", *_PARTS_AN_ID) for e in (end, _plain(end)))
 
 
 def _only_endings(run: str) -> bool:
