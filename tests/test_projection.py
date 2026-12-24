@@ -114,7 +114,7 @@ class TestProjection(unittest.TestCase):
     def test_every_program_reads_at_the_start_where_work_on_anchorwiki_goes(self) -> None:
         for name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", ".agents/rules/kag.md"):
             with self.subTest(name=name):
-                self.assertRegex((ROOT / name).read_text(encoding="utf-8"), r"(?m)^9\. To change AnchorWiki, experiments too: look who does what, take the task or issue first, branch from and PR into its `release/X\.Y\.Z`")
+                self.assertRegex((ROOT / name).read_text(encoding="utf-8"), r"(?m)^9\. To change AnchorWiki, trials too: take a task, branch from and PR into its `release/X\.Y\.Z`")
 
     def test_a_changed_line_that_the_plugin_replaces_is_told_of(self) -> None:
         agent_src = dict(LocalFS(ROOT).load_agent_src())

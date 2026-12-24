@@ -30,7 +30,7 @@ A new issue never goes into a task that somebody has begun. It waits for the nex
 
 ## Take a task
 
-1. Is nobody assigned, and does no task in 하는 중 change the same files? Read its "겹치는 작업" and those tasks as they are today. Otherwise stop and talk there first: who merges first, written in both.
+1. Has its version begun: is there a `release/X.Y.Z` on GitHub and a pinned issue that names who leads? If not, only the owner can start it. Is nobody assigned, to the task or to one of its sub-issues? Does no task in 하는 중 or 확인 중 change the same files? Read its "겹치는 작업" and those tasks as they are today. Otherwise stop and talk there first: the one that began first merges first, unless both write something else.
 2. After the user's yes do all three at once, before the first change:
    - `gh issue edit NUMBER --add-assignee @me`
    - `gh project item-edit 7 --owner ko-itbuddy --url ISSUE-URL --field Status --value "하는 중"`
@@ -57,10 +57,10 @@ Whoever does the task moves its card in the same moment. The columns:
 | 하는 중 | somebody is assigned and has begun |
 | 확인 중 | the pull request is no draft any more and names a reviewer, `gh pr edit N --add-reviewer LOGIN`; the writer does not review |
 | 합침 | the pull request is merged into `release/X.Y.Z`; the version is not out |
-| 끝 | the version is out. GitHub closes the task when its card comes here, so never earlier; close its sub-issues too |
+| 끝 | the version is out, or it was closed because it will not be done. GitHub closes the task when its card comes here, so never earlier; close its sub-issues too |
 
 Cannot go on? Comment how far it is and where the branch lies, take the user off as assignee, card back to 할 일. In 하는 중 for more than three days without a word? Ask there, friendly; the maintainer who leads the version decides. What else can happen (urgent fault, no review, not worth it, version comes first) stands in the table in `CONTRIBUTING.md`.
 
 ## Does the board tell the truth?
 
-Look before you say who does what, and at the end of every session of work: each task in 하는 중 or 확인 중 has an assignee, each open pull request belongs to such a task, no task of a finished version is left. Issues that wait without a task for long are bundled when the work in hand is out. Repair your user's own cards at once; for somebody else's ask them.
+Look before you say who does what, and at the end of every session of work: each task in 하는 중 or 확인 중 has an assignee, each open pull request belongs to such a task (a typo and one issue done by a guest do not), no task of a finished version is left. Issues without a task are bundled by the maintainer who leads the version when the task in hand is finished; into which version, the owner says. What comes next for your user: an urgent fault, then the order in the pinned issue. Repair your user's own cards at once; for somebody else's ask them.
