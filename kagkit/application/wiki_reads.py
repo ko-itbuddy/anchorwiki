@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -19,7 +19,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.row_time import as_text
 from kagkit.domain.source_date import IN_FORCE, SourceDate
-from kagkit.ports.protocols import Clock, EvidenceAdapter, SearchStore
+from kagkit.ports.protocols import Clock, EvidenceAdapter, KnowledgeStore
 
 AT_FIRST = 1000  # of how many passages, best first, the dates are asked for before those of all others
 
@@ -27,7 +27,7 @@ AT_FIRST = 1000  # of how many passages, best first, the dates are asked for bef
 class CitedEvidence(dict[str, list[dict[str, Any]]]):
     """Evidence rows by row key, read from the store when a row is cited."""
 
-    def __init__(self, store: SearchStore) -> None:
+    def __init__(self, store: KnowledgeStore) -> None:
         super().__init__()
         self._store = store
 
@@ -54,7 +54,7 @@ class CitedEvidence(dict[str, list[dict[str, Any]]]):
 class ById(Mapping[str, dict[str, Any]]):
     """Rows of "node" or "chunk" by their id, read from the store when they are asked for; `read` takes many at once."""
 
-    def __init__(self, store: SearchStore, table: str) -> None:
+    def __init__(self, store: KnowledgeStore, table: str) -> None:
         self._store, self._table = store, table
         self._key = "id" if table == "node" else "chunk_id"
         self._found: dict[str, dict[str, Any] | None] = {}
@@ -91,7 +91,7 @@ class Links:
     Dicts and not sets: these are walked, and a set has another order in every run. A link that review refuted does not come back because the text names the row.
     """
 
-    def __init__(self, store: SearchStore, refuted: Collection[str]) -> None:
+    def __init__(self, store: KnowledgeStore, refuted: Collection[str]) -> None:
         self._store, self._refuted = store, refuted
         self._read: dict[str, dict[str, dict[str, None]]] = {"chunk_id": {}, "node_id": {}}
 
@@ -116,7 +116,7 @@ class Links:
 class Wiki:
     """What a question asks: the store, the originals, and what a check of both has found before. `superseded` is None where none was made."""
 
-    store: SearchStore
+    store: KnowledgeStore
     pack: Pack
     sources: Mapping[str, Source]
     adapters: Mapping[str, EvidenceAdapter]
@@ -226,6 +226,11 @@ class Search:
         """The filter says something about passages too."""
         return bool(self.where) and self.where.fits_passages
 
+    def note(self, **more: Any) -> None:
+        """Add this to what the filter did, when there is one."""
+        if self.did:
+            self.did = replace(self.did, **more)
+
     def may(self, nid: str) -> bool:
         """Whether this row may be one of this search."""
         return (self.allowed is None or nid in self.allowed) and nid in self.wiki.nodes and (not self.types or self.wiki.nodes[nid]["type"] in self.types)
@@ -242,7 +247,7 @@ class Search:
             return list(found), set()
         own = [c for c in found if not only.sources or c["source"] in only.sources]
         rows_of = self.wiki.links.rows_of([c["chunk_id"] for c in own])
-        self.wiki.nodes.read(nid for linked in rows_of.values() for nid in linked if nid in self.allowed)
+        self.wiki.nodes.read(nid for linked in rows_of.values() for nid in linked if nid in (self.allowed or ()))
         cited = self.wiki.cited_by(filter(self.may, at_hand))
         meet = {c["chunk_id"] for c in own if (c["source"], c["locator_json"]) in cited or any(map(self.may, rows_of[c["chunk_id"]]))}
         others = [c for c in own if c["chunk_id"] not in meet]

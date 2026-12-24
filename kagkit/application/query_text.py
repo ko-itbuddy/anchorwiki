@@ -86,7 +86,7 @@ class ResultText:
     def _behind(self, excerpt: Row) -> list[Row]:
         if excerpt["id"] in self._wiki.passages:
             return [chunk_as_cited(self._wiki.passages[excerpt["id"]], self._wiki.sources)]
-        return [ev for ev in self._wiki.evidence.get(excerpt.get("row_key"), []) if ev["seq"] == excerpt["seq"]]
+        return [ev for ev in self._wiki.evidence.get(str(excerpt.get("row_key") or ""), []) if ev["seq"] == excerpt["seq"]]
 
     def read_from(self, cited: Sequence[Row]) -> list[str]:
         """Where all code of the answer was read from is said once."""

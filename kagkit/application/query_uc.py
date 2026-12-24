@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -29,7 +29,7 @@ from kagkit.domain.filters import STEP_TIMES, TIMES, FilterError, Page, Where, a
 from kagkit.domain.found_rows import NOTHING, UNDECIDED, QueryOutcome, graded, shortest_path, widened
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan, list_plan
-from kagkit.domain.model import DriftStatus
+from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.record_date import RecordDate
@@ -37,10 +37,11 @@ from kagkit.domain.redaction import mask_tree
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.same_name import SEVERAL
 from kagkit.domain.told import in_text
-from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, SearchStore, SourceCache, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, SourceCache, WorkspaceFS
 
 Row = dict[str, Any]
 Args = Mapping[str, Any]
+Original = tuple[EvidenceAdapter, Source, Locator, Anchor]
 
 
 def path_between(store: KnowledgeStore, a_ids: list[str], b_ids: set[str], max_hops: int, refuted: Collection[str]) -> list[Row]:
@@ -143,9 +144,9 @@ def _table(wiki: Wiki, so_far: SoFar, question: Question, known_fields: bool, op
     return {"kind": data.get("kind", "items"), "items": items[:most]}
 
 
-def _text_of(wiki: Wiki, ev: Row, cache: SourceCache | None) -> tuple[str, str]:
+def _text_of(original: Original, cache: SourceCache | None) -> tuple[str, str]:
     """(the text of the original at this place, why it could not be read)."""
-    adapter, src, loc, anc = wiki.original(ev)
+    adapter, src, loc, anc = original
     key = f"{src.name}|{loc.kind}|{anc.anchor_id()}|{anc.data.get('blob_sha', '')}|{loc.key()}"
     path = next((str(loc.data[k]) for k in ("path", "doc_id", "file", "url") if loc.data.get(k)), "")
     keep = cache if cache is not None and adapter.cache_policy(src, loc).allowed else None
@@ -161,22 +162,23 @@ def _text_of(wiki: Wiki, ev: Row, cache: SourceCache | None) -> tuple[str, str]:
     return text, ""
 
 
-def _readable(wiki: Wiki, items: Iterable[Row]) -> Iterable[tuple[Row, str, int, Row]]:
-    """(row, its key, number, evidence) for all evidence of these rows whose original something here can read."""
+def _readable(wiki: Wiki, items: Iterable[Row]) -> Iterator[tuple[Row, str, int, Row, Original]]:
+    """(row, its key, number, evidence, original) for all evidence of these rows whose original something here can read."""
     items = [item for item in items if "id" in item]
     wiki.evidence.read(format_row_key("node", (item["id"],)) for item in items)
     for item in items:
         for n, ev in enumerate(wiki.evidence_of(item["id"])):
-            if None not in wiki.original(ev)[:2]:
-                yield item, format_row_key("node", (item["id"],)), n, ev
+            adapter, src, loc, anc = wiki.original(ev)
+            if adapter is not None and src is not None:
+                yield item, format_row_key("node", (item["id"],)), n, ev, (adapter, src, loc, anc)
 
 
 def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None) -> Row:
     data, limit = so_far.results[str(args["var"])], min(int(args.get("context", 5)), wiki.pack.max_rows)
     items, hits, excerpts = data.get("items", []), data.get("chunk_hits", []), []
-    for item, key, n, ev in _readable(wiki, items[:limit]):
+    for item, key, n, ev, original in _readable(wiki, items[:limit]):
         if n < limit:
-            text, error = _text_of(wiki, ev, cache)
+            text, error = _text_of(original, cache)
             excerpts.append({"id": item["id"], "row_key": key, "seq": int(ev["seq"]), "label": item.get("label", ""), "confidence": item.get("confidence", "heuristic"),
                              "citation": wiki.citation(ev), "text": text, "read_error": error})
     # Passages: beside rows those that answer too, without any row all that were found.
@@ -188,8 +190,7 @@ def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None) ->
 
 def _drift(wiki: Wiki, so_far: SoFar, args: Args) -> Row:
     drifts = []
-    for _, key, _, ev in _readable(wiki, so_far.results[str(args["var"])].get("items", [])):
-        adapter, src, loc, anc = wiki.original(ev)
+    for _, key, _, _, (adapter, src, loc, anc) in _readable(wiki, so_far.results[str(args["var"])].get("items", [])):
         found = adapter.is_current(src, loc, anc)
         drifts.append({"row_key": key, "citation": adapter.format(loc, anc), "status": found.status.value, "detail": found.detail,
                        "new_anchor": adapter.format(found.new_locator or loc, found.new_anchor) if found.new_anchor is not None else ""})
@@ -217,7 +218,7 @@ def _say_what_is_known(wiki: Wiki, so_far: SoFar, where: Where) -> None:
 
     says = {"nodes": node, "graph": node, "chunks": passage, "sources": excerpt, "edges": undecided}
     for data in so_far.results.values():
-        if say := says.get(data.get("kind")):
+        if say := says.get(str(data.get("kind"))):
             data["items"] = [say(one) for one in data["items"]]
         if "edges" in data:
             data["edges"] = [undecided(e) for e in data["edges"]]
@@ -289,7 +290,7 @@ def _run(wiki: Wiki, so_far: SoFar, question: Question, plan: QueryPlan, cache: 
 
 def _reads_in_one_go(search: Callable[..., QueryOutcome]) -> Callable[..., QueryOutcome]:
     @functools.wraps(search)
-    def run(*, store: SearchStore, **given: Any) -> QueryOutcome:
+    def run(*, store: KnowledgeStore, **given: Any) -> QueryOutcome:
         try:
             with store.reading():
                 return search(store=store, **given)
@@ -305,7 +306,7 @@ def execute_query(
     *,
     fs: WorkspaceFS,
     codec: DumpCodec,
-    store: SearchStore,
+    store: KnowledgeStore,
     clock: Clock,
     pack: Pack,
     evidence_adapters: dict[str, EvidenceAdapter],
@@ -344,7 +345,7 @@ def execute_query(
     if page and plan is not None:
         raise FilterError("--sort, --limit and --after work without --plan: a plan has its own Sort step and limit")
     page = page or (Page() if where and plan is None else None)
-    if listing and not page.by:
+    if listing and page and not page.by:
         page = replace(page, by=TIMES["updated"], desc=True)
     asked = plan or (list_plan() if listing else default_plan(question or ""))
     sources = own_sources(store.load_all(without=all_but("source")).table("source"))

@@ -140,44 +140,6 @@ class RowsFirst(Protocol):
     ) -> None: ...
 
 
-class KnowledgeStore(Protocol):
-    name: str
-
-    def load_all(self, without: tuple[str, ...] = ()) -> Rows: ...
-    def evidence(self, row_key: str) -> list[dict[str, Any]]:
-        """The evidence of one row, so that a search reads only what it cites."""
-        ...
-
-    def evidence_of(self, row_keys: Collection[str]) -> dict[str, list[dict[str, Any]]]:
-        """`evidence` for many rows: every key asked for is in the answer, one without evidence with an empty list."""
-        ...
-
-    def rebuild(
-        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False,
-        times: Mapping[str, Mapping[str, str]] | None = None,
-        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
-        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
-    ) -> str | None: ...
-    def row_times(self, keys: Collection[str]) -> RowTimes: ...
-    def search_nodes(
-        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20
-    ) -> list[dict[str, Any]]: ...
-    def search_chunks(
-        self, query_terms: list[str], limit: int = 20
-    ) -> list[dict[str, Any]]: ...
-    def neighbours(
-        self,
-        ids: list[str],
-        rel: str | None = None,
-        direction: str = "both",
-        depth: int = 1,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]: ...
-    def term_rules(self) -> list[dict[str, str]]: ...
-    def chunk_node_rules(self) -> list[dict[str, str]]: ...
-    def fingerprint(self) -> str | None: ...
-    def integrity_check(self) -> list[str]: ...
-
-
 class AsksInSql(Protocol):
     """A store that also answers a SELECT of the caller, read-only; `ValueError` says why it did not."""
 
@@ -293,13 +255,46 @@ class WordHolders(Protocol):
         """These passages, in the form of `search_chunks`."""
         ...
 
-    def search_said(self, query_terms: list[str], types: list[str] | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    def search_said(self, query_terms: list[str], types: list[str] | None = None, limit: int = 20, where: Where = ...) -> list[dict[str, Any]]:
         """Like `search_nodes`, in the unreviewed everyday words only."""
         ...
 
 
-class SearchStore(KnowledgeStore, OpenOnce, Filters, WordHolders, Protocol):
-    """What a question needs of a store."""
+class KnowledgeStore(OpenOnce, Filters, WordHolders, Protocol):
+    name: str
+
+    def load_all(self, without: tuple[str, ...] = ()) -> Rows: ...
+    def evidence(self, row_key: str) -> list[dict[str, Any]]:
+        """The evidence of one row, so that a search reads only what it cites."""
+        ...
+
+    def evidence_of(self, row_keys: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        """`evidence` for many rows: every key asked for is in the answer, one without evidence with an empty list."""
+        ...
+
+    def rebuild(
+        self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False,
+        times: Mapping[str, Mapping[str, str]] | None = None,
+        groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
+        uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
+    ) -> str | None: ...
+    def row_times(self, keys: Collection[str]) -> RowTimes: ...
+    def search_nodes(
+        self, query_terms: list[str], types: list[str] | None = None, limit: int = 20, where: Where = ...,
+        page: Page | None = None, start: tuple[Any, str] | None = None,
+    ) -> list[dict[str, Any]]: ...
+    def search_chunks(self, query_terms: list[str], limit: int = 20, where: Where = ...) -> list[dict[str, Any]]: ...
+    def neighbours(
+        self,
+        ids: list[str],
+        rel: str | None = None,
+        direction: str = "both",
+        depth: int = 1,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]: ...
+    def term_rules(self, words: Collection[str] | None = None) -> list[dict[str, str]]: ...
+    def chunk_node_rules(self) -> list[dict[str, str]]: ...
+    def fingerprint(self) -> str | None: ...
+    def integrity_check(self) -> list[str]: ...
 
 
 class EvidenceAdapter(Protocol):

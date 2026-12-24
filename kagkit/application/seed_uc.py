@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import islice
 from typing import Any
@@ -34,7 +34,7 @@ from kagkit.domain.filters import TIMES, FilterError, Filtered, Page, Where, par
 from kagkit.domain.found_rows import by_name_first
 from kagkit.domain.model import Rows
 from kagkit.domain.names import Name, asked_numbers, cuts, either_or, exact_names, is_called, joined_to, keys_of_name, rest_of, together, words_with
-from kagkit.domain.passages import beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread
+from kagkit.domain.passages import Hit, beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread
 from kagkit.domain.relations import TABLE_WORDS, beside_its_type
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.writer_rules import attrs_of
@@ -158,14 +158,14 @@ def _search(wiki: Wiki, question: Question, out: str, types: list[str] | None, l
     return Search(wiki, asked, types, limit, allowed, {"where": leaves}, did)
 
 
-def _listed(question: Question, search: Search, so_far: SoFar) -> Row:
+def _listed(search: Search, page: Page, start: tuple[Any, str] | None, so_far: SoFar) -> Row:
     """Without words: one page of what the filter leaves."""
     store, sources = search.wiki.store, search.where.sources
-    listed = store.list_nodes(search.filters["where"], question.page, question.start)
+    listed = store.list_nodes(search.filters["where"], page, start)
     more, listed = len(listed) > search.limit, listed[: search.limit]
     # no rows, and perhaps text: that is not "nothing"
     texts = search.free and not listed and any(not sources or s["source"] in sources for s in store.sources_read())
-    search.did = replace(search.did, next=listed[-1] if more else "", texts=texts)
+    search.note(next=listed[-1] if more else "", texts=texts)
     so_far.answers.update(listed)
     return {"kind": "nodes", "items": [dict(n, score=0.0) for n in search.wiki.nodes.of(listed).values()], "chunk_hits": []}
 
@@ -179,8 +179,8 @@ def _names(search: Search, text: str, words: Expansion, so_far: SoFar) -> _Names
     looked_up = iter(store.holding(lookups) if lookups else [])  # all in one go: it reads the path of every passage
     held, joined_held, two_held = (list(islice(looked_up, len(names))) for names in (written, joined, two_ways))
     holders = {name.key: {i: way for i, way in ways.items() if not name.is_other(way)} for name, ways in zip(written, held)}
-    for name, holds_it in holders.items():  # an id is in no search index, so `shop.orders` is looked up here
-        holds_it.update({nid: name for nid, node in wiki.under(keys_of_name(name)).items() if nid not in holds_it and search.may(nid) and is_called(nid, str(node["label"]), name)})
+    for typed, holds_it in holders.items():  # an id is in no search index, so `shop.orders` is looked up here
+        holds_it.update({nid: typed for nid, node in wiki.under(keys_of_name(typed)).items() if nid not in holds_it and search.may(nid) and is_called(nid, str(node["label"]), typed)})
     exactly = set().union(*holders.values())
     longer = {i: way for name, ways in zip(written, held) for i, way in ways.items() if name.is_other(way) and i not in exactly}
     so_far.numbers.update({n.key: n for n in written if n.is_number})
@@ -349,7 +349,7 @@ def _called(search: Search, text: str, names: _Names, align: bool) -> tuple[set[
 
 
 def _rows(search: Search, question: Question, text: str, words: Expansion, names: _Names) -> _Rows:
-    page, ends = question.page, []
+    page, ends = question.page, list[str]()
     sorting = {"page": page, "start": question.start} if page and page.by else {}
     search.wiki.nodes.read(words.nodes)
     named = {nid: weight for nid, weight in words.nodes.items() if search.may(nid)}
@@ -392,15 +392,15 @@ def _note_leads(search: Search, words: Expansion, scale: _Scale, strong: Collect
             so_far.leads[nid] = score * led[nid], said_words(scale.subject, own) or words.said.get(nid, [])
 
 
-def _places(ids: Collection[str], passages: Mapping[str, Row], wiki: Wiki, scored: Scores) -> list[str]:
+def _places(ids: Collection[str], passages: Mapping[str, Hit], wiki: Wiki, scored: Scores) -> list[str]:
     """The first few places of these rows and passages: documents and ids, not every paragraph."""
     rows = sorted((i for i in ids if i in wiki.nodes), key=lambda i: (-scored.get(i, 0.0), i))
     return list(dict.fromkeys([*rows, *(document_of(c["locator_json"]) or str(c["source"]) for i, c in passages.items() if i in ids)]))[:3]
 
 
-def _on_this_page(question: Question, search: Search, shown: list[str], ends: list[str]) -> tuple[list[str], str]:
+def _on_this_page(page: Page, search: Search, shown: list[str], ends: list[str]) -> tuple[list[str], str]:
     """(the rows of `shown` from where this page begins, where the next one begins)."""
-    page, following = question.page, ""
+    following = ""
     if page.by:
         line = page.order({*shown, *(i for i in (page.after, *ends) if i)}, lambda nid: sort_value(search.wiki, page.by, nid))
         line = line[line.index(page.after) + 1:] if page.after else line
@@ -415,9 +415,9 @@ def _on_this_page(question: Question, search: Search, shown: list[str], ends: li
 
 
 def _shown_passages(
-    wiki: Wiki, hits: list[Row], strong: Scores, faint: Mapping[str, list[str]], scale: _Scale, limit: int, *,
+    wiki: Wiki, hits: Sequence[Hit], strong: Scores, faint: Mapping[str, list[str]], scale: _Scale, limit: int, *,
     halves: Any, longer: Collection[str], beside: list[str], so_far: SoFar,
-) -> tuple[list[Row], list[Row]]:
+) -> tuple[Sequence[Hit], Sequence[Hit]]:
     """(the passages that are shown, all in their order). Of the rows `beside` them the first bring their text, and a passage is shown only when it answers too."""
     hits, below = one_for_each_heading(best_first(hits, strong, {i: scale.much_of(i) for i in scale.holding} if scale.long else {}))
     so_far.same_heading.update(below)
@@ -438,8 +438,8 @@ def seed(wiki: Wiki, so_far: SoFar, question: Question, args: Mapping[str, Any],
     search = _search(wiki, question, out, [str(t) for t in args["types"]] if args.get("types") else None, limit, args.get("where") or [])
     so_far.searches.append(search)
     so_far.behind[out] = search
-    if question.listing:
-        return _listed(question, search, so_far)
+    if question.listing and page:
+        return _listed(search, page, question.start, so_far)
     so_far.searched.append(text)
     words, concepts = question.words(wiki, text)
     so_far.named += words.named
@@ -473,31 +473,30 @@ def seed(wiki: Wiki, so_far: SoFar, question: Question, args: Mapping[str, Any],
         outcome.called[nid] = next((name.typed for key, name in names.known.items() if is_called(nid, label, key)), rows.tables.get(nid) or label)
     shown = [nid for nid in order if nid in strong]
     shown += all_sides([nid for nid in order if nid not in strong], {} if scale.long else faint, max(0, WEAK_ROWS - len(shown)))
-    hits, ordered = _shown_passages(  # who filters by what only a row has asks for rows
+    passages, ordered = _shown_passages(  # who filters by what only a row has asks for rows
         wiki, [c for c in hits if c["chunk_id"] in keep], strong, faint, scale, limit, halves=halves, longer=names.longer,
         beside=shown if search.free or not search.where else [], so_far=so_far)
     if halves:
         by_id = {c["chunk_id"]: c for c in ordered}
         outcome.stands += [{"words": [w for w in scale.subject if (w in names.known) == mine], "in": _places(side, by_id, wiki, scored)} for mine, side in zip((True, False), halves)]
-    elif hits and not shown:
-        outcome.stands += in_different_places(hits[0], ordered, scale.holding)
+    elif passages and not shown:
+        outcome.stands += in_different_places(passages[0], ordered, scale.holding)
     for key in keep:
         mine = scale.holding.get(key, {})
         so_far.parts.setdefault(key, ([w for w in scale.subject if w in mine], [*(w for w in scale.subject if w not in mine), *(n.typed for n in names.lost)]))
-    seen_here = {i for c in hits for i in (c["chunk_id"], *so_far.same_heading.get(c["chunk_id"], ()))} | {c for found in wiki.links.passages_of(shown[:limit]).values() for c in found}
-    so_far.same_file.update(more_in_file(hits, ordered, strong, seen_here))
+    seen_here = {i for c in passages for i in (c["chunk_id"], *so_far.same_heading.get(c["chunk_id"], ()))} | {c for found in wiki.links.passages_of(shown[:limit]).values() for c in found}
+    so_far.same_file.update(more_in_file(passages, ordered, strong, seen_here))
     so_far.left_out |= offered - set(shown) - seen_here
     so_far.no_place |= {c["chunk_id"] for c in ordered if c["chunk_id"] in strong} - seen_here
     elsewhere: set[str] = set()  # they have a place on another page
     if page:
-        here, following = _on_this_page(question, search, shown, rows.ends)
+        here, following = _on_this_page(page, search, shown, rows.ends)
         elsewhere, shown = set(shown) - set(here[:limit]), here
-        hits = [] if page.after else hits
-        if search.did:
-            search.did = replace(search.did, next=following)
+        passages = [] if page.after else passages
+        search.note(next=following)
     else:
         so_far.called_left_out |= rows.called - set(shown[:limit])
-    ranked = [dict(wiki.nodes[nid], score=round(scored[nid], 6)) for nid in shown[:limit]]
+    ranked: list[Row] = [dict(wiki.nodes[nid], score=round(scored[nid], 6)) for nid in shown[:limit]]
     # What is in force comes before what is superseded or refuted.
     in_force = [n for n in ranked if wiki.is_in_force(n["id"])]
     so_far.best += [str(n["id"]) for n in in_force[:1]]
@@ -506,4 +505,4 @@ def seed(wiki: Wiki, so_far: SoFar, question: Question, args: Mapping[str, Any],
         in_force = in_order(wiki, so_far, in_force, search.types, search.allowed, elsewhere)
         taken = {n["id"] for n in in_force}
         ranked = in_force + [n for n in others if n["id"] not in taken]
-    return {"kind": "nodes", "items": ranked, "chunk_hits": hits}
+    return {"kind": "nodes", "items": ranked, "chunk_hits": passages}

@@ -142,7 +142,8 @@ def marks_of(item: Mapping[str, Any], said: set[str] | None = None) -> str:
 def widened(named: Iterable[Named], read: Iterable[Rows]) -> list[str]:
     """`"typed words" as other words of the same concept`, for each concept a question named."""
     others: dict[str, list[str]] = defaultdict(list)
-    concepts, terms = {}, {}
+    concepts: dict[str, dict[str, Any]] = {}
+    terms: dict[tuple[str, str], dict[str, Any]] = {}
     for rows in read:
         concepts |= {str(c["key"]): c for c in rows.table("concept")}
         terms |= {(str(t["term"]), str(t["concept"])): t for t in rows.table("term")}
