@@ -54,6 +54,11 @@ class Names:
                 self._leads[squeeze(spoken(word))].add(keyword)
         self._longest = max(map(len, self._leads), default=0)
 
+    def only(self, word: str) -> str:
+        """The keyword that this whole word leads to, in whatever form it is written; "" for none and for several."""
+        leads = self._leads.get(squeeze(spoken(word)), set())
+        return next(iter(leads)) if len(leads) == 1 else ""
+
     def in_text(self, text: str) -> dict[str, str]:
         """Keyword -> the word that leads to it, in the order of the text. The longest word counts, not one inside it."""
         here = may_be_named(text, self._longest) & self._leads.keys()
