@@ -8,12 +8,13 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.store.bigram import match_expr
-from kagkit.adapters.store.filtered import Filtered, _where_sql, left, paged
-from kagkit.adapters.store.read_models import NODE, NODE_FTS, NODE_FTS_KEY, SAID_FTS, cols
+from kagkit.adapters.store.filtered import Filtered, left, paged
+from kagkit.adapters.store.read_models import CHUNK, CHUNK_FTS, CHUNK_FTS_KEY, CHUNK_NODE_RULE, NODE, NODE_FTS, NODE_FTS_KEY, NODE_SOURCE, SAID_FTS, VIEW, cols
 from kagkit.domain.filters import Page, Where
 
 
 TITLE_WEIGHT = 3.0  # a word in a chunk's title counts this many times one in its body
+_CHUNKS_FOUND = CHUNK_FTS.select(CHUNK_FTS_KEY.chunk_id).join(CHUNK_FTS_KEY, on=CHUNK_FTS_KEY.docid == CHUNK_FTS.rowid)
 
 
 class ByWords(Filtered):
@@ -49,53 +50,34 @@ class ByWords(Filtered):
         expr = match_expr(query_terms)
         if not expr:
             return []
-        also, given = _where_sql(where)
+        also = left(where)
         if where.passages:
-            also, given = (f"AND c.source IN ({', '.join('?' for _ in where.sources)}) " if where.sources else ""), [*where.sources]
+            also = [CHUNK.source.in_(list(where.sources))] if where.sources else []
         elif also:  # a passage is found for the rows it is linked to
             # Worked out once and not for each passage: in a KB of 129,000 rows that is 0.1 s and not 10.
-            one = f"c.chunk_id IN (SELECT l.chunk_id FROM %s l JOIN node n ON n.id = l.node_id WHERE 1 {also})"
-            also, given = f"AND ({one % 'chunk_node'} OR {one % 'chunk_node_rule'}) ", [*given, *given]
-        with self._read() as conn:
-            rows = conn.execute(
-                "SELECT c.chunk_id, c.source, c.locator_json, c.anchor_json, c.parent_id, c.text, "
-                f"bm25(chunk_fts, {TITLE_WEIGHT}, 1.0) AS rank "
-                "FROM chunk_fts "
-                "JOIN chunk_fts_key k ON k.docid = chunk_fts.rowid "
-                "JOIN chunk c ON c.chunk_id = k.chunk_id "
-                f"WHERE chunk_fts MATCH ? {also}"
-                "ORDER BY rank ASC, c.chunk_id ASC LIMIT ?",
-                (expr, *given, limit),
-            ).fetchall()
-            told = {
-                r[0] for r in conn.execute(
-                    "SELECT k.chunk_id FROM chunk_fts JOIN chunk_fts_key k ON k.docid = chunk_fts.rowid WHERE chunk_fts MATCH ?",
-                    (f"{{body}} : ({expr})",))
-            }
-            out: list[dict[str, Any]] = []
-            for r in rows:
-                d = dict(r)
-                d["score"] = round(-float(d.pop("rank")), 6)
-                d["by_title"] = d["chunk_id"] not in told  # only the heading above it holds a word
-                out.append(d)
-            return out
+            by_link, by_rule = (link.select(link.chunk_id).join(NODE, on=NODE.id == link.node_id).where(*also) for link in (VIEW["chunk_node"], CHUNK_NODE_RULE))
+            also = [CHUNK.chunk_id.in_(by_link) | CHUNK.chunk_id.in_(by_rule)]
+        query = CHUNK_FTS.select(*cols("chunk"), CHUNK_FTS.bm25(TITLE_WEIGHT, 1.0).alias("rank")).join(CHUNK_FTS_KEY, on=CHUNK_FTS_KEY.docid == CHUNK_FTS.rowid)
+        query = query.join(CHUNK, on=CHUNK.chunk_id == CHUNK_FTS_KEY.chunk_id).where(CHUNK_FTS.match(expr), *also)
+        with self.reading():
+            told = {i for i, in self.pairs(_CHUNKS_FOUND.where(CHUNK_FTS.match(f"{{body}} : ({expr})")))}
+            found = self.dicts(query.order_by(pw.SQL("rank"), CHUNK.chunk_id).limit(limit))
+        # `by_title`: only the heading above it holds a word
+        return [row | {"score": round(-row.pop("rank"), 6), "by_title": row["chunk_id"] not in told} for row in found]
 
     def words_held(self, words: Sequence[Sequence[str]], sources: Sequence[str] = ()) -> dict[str, int]:
         """`chunk:<id>` or `node:<id>` -> how many of these words it holds; the spellings of one word count once. Without the texts."""
         held: dict[str, int] = {}
         if not self.db_path.is_file():
             return held
-        marks = ", ".join("?" for _ in sources)
-        searches = [
-            "SELECT 'chunk:' || k.chunk_id FROM chunk_fts JOIN chunk_fts_key k ON k.docid = chunk_fts.rowid WHERE chunk_fts MATCH ?"
-            + (f" AND k.chunk_id IN (SELECT chunk_id FROM chunk WHERE source IN ({marks}))" if sources else ""),
-            "SELECT 'node:' || k.id FROM node_fts JOIN node_fts_key k ON k.docid = node_fts.rowid WHERE node_fts MATCH ?"
-            + (f" AND k.id IN (SELECT node_id FROM node_source WHERE source IN ({marks}))" if sources else ""),
-        ]
-        with self._read() as conn:
+        chunks, nodes = _CHUNKS_FOUND, NODE_FTS.select(NODE_FTS_KEY.id).join(NODE_FTS_KEY, on=NODE_FTS_KEY.docid == NODE_FTS.rowid)
+        if sources:
+            chunks = chunks.where(CHUNK_FTS_KEY.chunk_id.in_(CHUNK.select(CHUNK.chunk_id).where(CHUNK.source.in_(list(sources)))))
+            nodes = nodes.where(NODE_FTS_KEY.id.in_(NODE_SOURCE.select(NODE_SOURCE.node_id).where(NODE_SOURCE.source.in_(list(sources)))))
+        with self.reading():
             for spellings in words:
                 if expr := match_expr(list(spellings)):
-                    for search in searches:
-                        for (key,) in conn.execute(search, (expr, *sources)):
-                            held[key] = held.get(key, 0) + 1
+                    for kind, index, query in (("chunk", CHUNK_FTS, chunks), ("node", NODE_FTS, nodes)):
+                        for (name,) in self.pairs(query.where(index.match(expr))):
+                            held[f"{kind}:{name}"] = held.get(f"{kind}:{name}", 0) + 1
         return held

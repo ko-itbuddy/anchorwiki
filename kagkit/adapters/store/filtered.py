@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Collection
 from dataclasses import replace
 from operator import eq, ge, gt, le, lt, ne
@@ -61,43 +60,6 @@ def paged(query: Any, page: Page, start: tuple[Any, str] | None) -> Any:
         else:
             query = query.where((v.val < value if page.desc else v.val > value) | (v.val == value) & (NODE.id > last) | v.val.is_null())
     return query.order_by(v.val.is_null(), v.val.desc() if page.desc else v.val.asc(), NODE.id)
-
-
-_SQL_OPS = {op: op for op in ("=", "!=", "<", "<=", ">", ">=")}
-
-
-_UNKNOWN = "(n.type IN (??) AND n.id NOT IN (SELECT node_id FROM node_attr WHERE field = ?))"
-
-
-def _where_sql(where: Where) -> tuple[str, list[Any]]:
-    """` AND ...` on `node n`. Only our own names enter the statement, every value is bound."""
-    parts: list[str] = []
-    given: list[Any] = []
-
-    def part(sql: str, values: Collection[Any]) -> None:
-        parts.append(f"AND {sql.replace('??', ', '.join('?' for _ in values))} ")
-        given.extend(values)
-
-    if where.types:
-        part("n.type IN (??)", where.types)
-    if where.confidences:
-        part("n.confidence IN (??)", where.confidences)
-    if where.sources:
-        part("n.id IN (SELECT node_id FROM node_source WHERE source IN (??))", where.sources)
-    if where.reviewed:
-        asked = [*where.reviewed, *(["person"] if "pass" in where.reviewed else [])]
-        none = " OR n.id NOT IN (SELECT node_id FROM node_review)" if "no" in where.reviewed else ""
-        part(f"(n.id IN (SELECT node_id FROM node_review WHERE verdict IN (??)){none})", asked)
-    for ids in where.ids:
-        part("n.id IN (SELECT value FROM json_each(?))", [json.dumps(sorted(ids), ensure_ascii=False)])
-    for c in where.conditions:
-        test = {"in": "val IN (" + ", ".join("?" for _ in c.values) + ")", "~": "holds_text(val, ?)", "within": "val BETWEEN ? AND ?"}.get(c.op) or f"val {_SQL_OPS[c.op]} ?"
-        one, values = f"n.id IN (SELECT node_id FROM node_attr WHERE field = ? AND {test})", [c.field, *c.values]
-        if where.include_unknown:
-            one, values = f"({one} OR {_UNKNOWN.replace('??', ', '.join('?' for _ in c.types))})", [*values, *c.types, c.field]
-        parts.append(f"AND {one} ")
-        given.extend(values)
-    return "".join(parts), given
 
 
 class Filtered(Opened):
