@@ -14,7 +14,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("refresh")  # before an import that such a Python cannot do
 
-from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
+from kagkit.application.refresh_uc import refresh_evidence, unread_originals  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     add_kb_option,
@@ -66,6 +66,10 @@ def main(argv: list[str] | None = None) -> int:
     for name, (count, reason) in res.unchecked.items():
         if name not in unseen:
             print(one_line(f"WARN source {name!r}: {count} piece(s) of evidence were not compared: {reason}"))
+    unread = unread_originals(ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+    for (name, place), why in unread.items():
+        if name not in unseen:
+            print(f"WARN source {name!r}: {one_line(place)} cannot be read: {why}. What was read from it before stays")
     for name, reason in unseen.items():
         print(f"WARN {ctx.not_checked(name, reason, away.get(name, ''))}")
     return report_refused(res.refused)

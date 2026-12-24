@@ -87,7 +87,7 @@ def _sha256_text(text: str) -> str:
 
 
 # Which part of a chunk's locator names its file; the chunks of other kinds name an act or a page.
-_NAMES_FILE = {"code": "path", "doc": "doc_id", "design": "file"}
+NAMES_FILE = {"code": "path", "doc": "doc_id", "design": "file"}
 
 
 def _adapter_name(pack: Pack, kind: str) -> str:
@@ -237,7 +237,7 @@ def chunk_rows(
             except (RuntimeError, OSError, ValueError) as exc:
                 unread[(src.name, rel)] = why_unreadable(exc)
                 continue
-            if is_lfs_pointer(text) and _had_text(rows, src.name, _NAMES_FILE.get(adapter_name, ""), rel):
+            if is_lfs_pointer(text) and _had_text(rows, src.name, NAMES_FILE.get(adapter_name, ""), rel):
                 not_here[rel] = LFS_POINTER
                 continue
             raw_chunks = []
@@ -316,7 +316,7 @@ def chunk_rows(
 
     gave = {str(c["source"]) for c in new_chunks} | refused_sources | set(away)  # before the old chunks of unread files are added
     if unread:
-        names_file = {str(s["name"]): _NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
+        names_file = {str(s["name"]): NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
         nameless = {source for source, _ in unread if not names_file[source]}
         places = {(c["source"], c["locator_json"]) for c in new_chunks}
         for old_chunk in rows.table("chunk"):

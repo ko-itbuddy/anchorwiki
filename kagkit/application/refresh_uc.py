@@ -11,12 +11,13 @@ from typing import Any
 
 from kagkit.application.locking import locks_dumps
 from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.application.ingest_uc import NAMES_FILE
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source
-from kagkit.domain.not_seen import why_unreadable
+from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import parse_row_key
@@ -257,3 +258,40 @@ def refresh_evidence(
         refetched_docs=refetched_docs,
         unchecked=unchecked,
     )
+
+
+def unread_originals(
+    fs: WorkspaceFS, codec: DumpCodec, pack: Pack, vcs_by_kind: dict[str, VersionControl], *, kb_dir: str, dump_dir: str
+) -> dict[tuple[str, str], str]:
+    """(source, file or folder with a / at its end) -> why it cannot be read now, of all that passages were taken from."""
+    files: dict[str, set[str]] = defaultdict(set)
+    adapters = {}
+    for raw in own_sources(codec.read_table(dump_dir, "source")):
+        spec = pack.evidence_kinds.get(raw["kind"])
+        adapters[raw["name"]] = (raw, spec.adapter if spec else raw["kind"])
+    for chunk in codec.read_table(dump_dir, "chunk"):
+        _, adapter = adapters.get(chunk["source"], (None, ""))
+        if name := json.loads(chunk["locator_json"]).get(NAMES_FILE.get(adapter, "")):
+            files[chunk["source"]].add(str(name))
+    unread: dict[tuple[str, str], str] = {}
+    for source, wanted in sorted(files.items()):
+        raw, adapter = adapters[source]
+        vcs = vcs_by_kind.get(adapter) or vcs_by_kind.get("none")
+        if vcs is None:
+            continue
+        src = resolve_source(raw, kb_dir, fs)
+        try:
+            sha = vcs.head(src)
+            there = sorted(wanted.intersection(vcs.list_files(src, sha)))
+        except (RuntimeError, OSError):
+            continue  # the whole source is away or closed, and that is told already
+        for folder in vcs.closed_folders(src) if hasattr(vcs, "closed_folders") else ():
+            if any(name.startswith(f"{folder}/") for name in wanted):
+                unread[(source, f"{folder}/")] = FOLDER_CLOSED
+        vcs.prefetch(src, sha, there)
+        for name in there:
+            try:
+                vcs.show(src, sha, name)
+            except (RuntimeError, OSError, ValueError) as exc:
+                unread[(source, name)] = why_unreadable(exc)
+    return unread

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from scripts import add_source, fetch, ingest, init, update
+from scripts import add_source, fetch, ingest, init, refresh, update
 from tests.test_peers import run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +67,37 @@ class FileThatCannotBeReadTest(unittest.TestCase):
                 self.told_once(out, "UTF-8")
                 for text, there in (("Ten days", True), ("four trees", True), ("lamp is broken", True), ("lamp shines", False)):
                     self.assertEqual(text in self.pieces(), there, text)
+
+    def test_refresh_names_it_when_the_source_gave_passages_only(self) -> None:
+        self.assertEqual(self.run_it(ingest)[0], 0)
+        code, out = self.run_it(refresh)
+        self.assertEqual((code, "WARN" in out), (0, False), out)
+        self.write("first/odd.md", "휴가는 열흘입니다.", "cp949")
+        before = self.pieces()
+        code, out = self.run_it(refresh)
+        lines = [line for line in out.splitlines() if "odd.md" in line]
+        self.assertEqual((code, len(lines)), (0, 1), out)
+        for word in ("WARN", "'first'", "UTF-8", "What was read from it before stays"):
+            self.assertIn(word, lines[0])
+        self.assertNotIn("good.md", out)
+        self.assertEqual(self.pieces(), before)
+
+    @unittest.skipUnless(CLOSES, "chmod closes no file on Windows, and none to the administrator")
+    def test_refresh_names_a_closed_file_and_a_closed_folder(self) -> None:
+        self.write("first/inner.md", "The gate is green.")
+        (self.top / "first/deep").mkdir()
+        self.write("first/deep/low.md", "The well is deep.")
+        self.assertEqual(self.run_it(ingest)[0], 0)
+        for closed, name in (("first/odd.md", "odd.md"), ("first/deep", "deep/")):
+            with self.subTest(closed):
+                place = self.top / closed
+                mode = place.stat().st_mode
+                place.chmod(0)
+                try:
+                    code, out = self.run_it(refresh)
+                finally:
+                    place.chmod(mode)
+                self.assertEqual((code, sum(name in line and line.startswith("WARN") for line in out.splitlines())), (0, 1), out)
 
     @unittest.skipUnless(CLOSES, "chmod closes no file on Windows, and none to the administrator")
     def test_a_closed_file(self) -> None:
