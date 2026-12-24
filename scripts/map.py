@@ -84,6 +84,7 @@ from kagkit.application.base_uc import offered_prefixes  # noqa: E402
 from kagkit.application.db_kb_uc import code_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls, offered_places  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
+from kagkit.domain.not_seen import NOT_UTF8  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.libraries import Libraries  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
@@ -116,6 +117,7 @@ from scripts.ddl import draw_tables_into_kb, tell_renamed  # noqa: E402
 
 _NAMED = 10  # files that were not read, in one run
 _GENERATED = "taken for a generated file: a line over 5,000 characters, or made by webpack"
+_SAID = {"generated_file": _GENERATED, "not_utf8": NOT_UTF8}  # why a file is not read, for the reasons that the run names
 SHOWN = 20  # items of a preview; the rest is counted
 
 
@@ -532,9 +534,9 @@ def draw_into_kb(
               '  [rels.uses_component]\n  label_ko = "컴포넌트 사용"\n  src = ["function", "class", "module"]\n'
               '  dst = ["function", "class"]\n  writer = "tool"\n'
               '  and component-unresolved = "tool" under its [gap_reasons]; then run map.py again')
-    passed_over = [u for u in left_unread(done.found.unread) if u in not_read or u.reason == "generated_file"]
+    passed_over = [u for u in left_unread(done.found.unread) if u in not_read or u.reason in _SAID]
     for item in passed_over[:_NAMED]:
-        why = _GENERATED if item.reason == "generated_file" else item.reason.removeprefix("parse_error: ")
+        why = _SAID.get(item.reason) or item.reason.removeprefix("parse_error: ")
         print(one_line(f"  not read {item.repo}:{item.file}: {why}"))
     if len(passed_over) > _NAMED:
         print(f"  not read: {len(passed_over) - _NAMED} more, {len(passed_over)} in all")

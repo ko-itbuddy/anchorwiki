@@ -11,6 +11,7 @@ from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.extraction import Candidate, code_candidates
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.node_id import evidence_by_key, is_code_evidence
+from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.path_pattern import path_matches
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key, row_key_for_row
@@ -41,6 +42,7 @@ class CodeRows:
     unresolved: int = 0
     redefined: int = 0
     unparsed: list[str] = field(default_factory=list)
+    unread: list[tuple[str, str, str]] = field(default_factory=list)  # (source, file, why): not text
     downgraded: list[str] = field(default_factory=list)
     stranded: list[str] = field(default_factory=list)
     read: list[SourceRead] = field(default_factory=list)
@@ -113,6 +115,17 @@ class _Writer:
             self.rows.upsert("evidence", evidence)
 
 
+def _not_text(vcs: VersionControl, src: Source, sha: str, path: str) -> str:
+    """Why the file is no text, or "" when it can be read."""
+    try:
+        vcs.show(src, sha, path)
+    except UnicodeDecodeError as exc:
+        return why_unreadable(exc)
+    except (OSError, RuntimeError, ValueError):
+        pass  # it stays with the files that could not be parsed
+    return ""
+
+
 def extract_code_rows(
     working: Rows,
     pack: Pack,
@@ -147,7 +160,11 @@ def extract_code_rows(
         result.parsed += sum(1 for f in facts if not f.error)
         result.unresolved += found.unresolved
         result.redefined += found.redefined
-        result.unparsed += [f"{src.name}:{path}" for path in found.unparsed]
+        for path in found.unparsed:
+            if why := _not_text(vcs, src, sha, path):
+                result.unread.append((src.name, path, why))
+            else:
+                result.unparsed.append(f"{src.name}:{path}")
         if any(not f.error for f in facts):
             used = {"python" if f.path.endswith(".py") else "rules" for f in facts}
             # `full` is claimed only when every call was resolved and every file was read.

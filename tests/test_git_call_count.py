@@ -126,11 +126,18 @@ class PrefetchTest(unittest.TestCase):
         vcs, src = GitVersionControl(), Source("s", "code", str(root / "in"), "main")
         names = [n[3:] for n in files]
 
+        def shown(name: str) -> str:
+            try:
+                return vcs.show(src, sha, name)
+            except UnicodeDecodeError:
+                return "not UTF-8"
+
         def facts() -> list[tuple[str, str, bool]]:
-            return [(vcs.show(src, sha, n), vcs.blob_sha(src, sha, n), vcs.exists(src, sha, n)) for n in names]
+            return [(shown(n), vcs.blob_sha(src, sha, n), vcs.exists(src, sha, n)) for n in names]
 
         sha = vcs.head(src)
         alone = facts()
+        self.assertEqual(shown("b.txt"), "not UTF-8")
         with git_facts.command_scope():
             vcs.prefetch(src, sha, [*names, "gone.py"])
             with mock.patch.object(vcs, "_spawn", side_effect=AssertionError("git was started")):

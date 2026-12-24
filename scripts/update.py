@@ -408,7 +408,9 @@ class Update:
 
         every = self._each("extract", groups, run)
         for source, file, why in (one for res in every for one in res.unread):
-            self.fail("extract", source, f"{file} cannot be read: {why}")
+            said = f"{file} cannot be read: {why}"
+            if not any((told.source, told.why) == (source, said) for told in self.failures):  # ingest names it too
+                self.fail("extract", source, said)
         done = [res for res in every if not res.nothing_matched]
         for res in done:
             for label, items in (

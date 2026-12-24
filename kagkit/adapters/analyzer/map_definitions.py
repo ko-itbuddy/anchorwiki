@@ -34,7 +34,10 @@ class MapDefinitions:
         return self._found[key]
 
     def _read(self, src: Source, sha: str, rel_path: str) -> tuple[SymbolFact, ...]:
-        text, reason = text_or_reason(self.vcs.show(src, sha, rel_path).encode("utf-8"))
+        try:
+            text, reason = text_or_reason(self.vcs.show(src, sha, rel_path).encode("utf-8"))
+        except UnicodeDecodeError:
+            return ()  # the map names the file
         if reason:
             return ()
         found = {
