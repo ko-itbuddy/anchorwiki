@@ -1,8 +1,8 @@
 """Read the table definitions and the table use of the sources registered in a KB, then store them.
 
 A source holds definitions when its settings say so: `{"ddl": {"group": "...", "schema": "...",
-"paths": ["..."], "dialect": "mysql"|"postgres"}}`, all optional. Without such a source only the code is read whose
-classes name their tables; without such a class nothing changes.
+"paths": ["..."], "dialect": "mysql"|"postgres"}}`, all optional. Without such a source only the code is read that
+names its tables itself, a class or a model of Mongoose; without such code nothing changes.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.table_access import READ, AccessGap, CodeTable, OwnTables, Spot, TableLink, Target, join, own_tables
+from kagkit.domain.table_access import MONGO_BASE, READ, AccessGap, CodeTable, Spot, TableLink, Target, join, own_tables
 from kagkit.domain.writer_rules import GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
@@ -53,11 +53,15 @@ class DbRun:
     low: dict[str, int] = field(default_factory=dict)  # source -> sites in the text, none of them read
 
 
-class JavaFiles:
-    """The code in which a class may name its table."""
+class NamingFiles:
+    """The code that may name its tables itself: Java classes, and the models of Mongoose."""
 
     def language(self, rel_path: str) -> str | None:
-        return "java" if rel_path.endswith(".java") else None
+        if rel_path.endswith(".java"):
+            return "java"
+        if rel_path.endswith((".d.ts", ".min.js")):
+            return None
+        return "typescript" if rel_path.endswith((".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")) else None
 
 
 class SqlFiles:
@@ -147,7 +151,7 @@ def draw_tables(
 ) -> DbRun:
     """Store tables and their use. Definitions are always read together, since one source may change
     a table of another; `only` limits the sources whose code is read. `make_readers` is called
-    only when there is something to read: a definition, or a class that names its table (`names_tables`). `leave`: sources
+    only when there is something to read: a definition, or code that names its tables (`names_tables`). `leave`: sources
     not to open, with the reason. `tell` gets what the user must know before anything is written."""
     rows = codec.read(dump_dir)
     registered = code_sources(rows, pack, fs, kb_dir)
@@ -175,7 +179,7 @@ def draw_tables(
         return DbRun(DbOutcome(False, (f"definitions of {', '.join(lost)} cannot be read; nothing was written",)), failed=failed)
 
     tree = tree_at(pinned)
-    naming = set() if settings else {n for n in pinned if names_tables(tree.load(n, "", (JavaFiles(),)).files)}
+    naming = set() if settings else {n for n in pinned if names_tables(tree.load(n, "", (NamingFiles(),)).files)}
     if not settings and not naming and not _has_rows(rows):
         return DbRun(DbOutcome(True), configured=False)
 
@@ -222,7 +226,8 @@ def draw_tables(
                 targets = {
                     base: targets_of(server, schema, exact) for base, (server, schema, exact) in bindings.get(name, {}).items()
                 }
-                own = OwnTables() if targets else own_tables(name, use.named, tables)
+                # A binding says where the tables of the statements are; collections are in no bound database.
+                own = own_tables(name, [n for n in use.named if not targets or n.base == MONGO_BASE], tables)
                 code_tables += own.shown.values()
                 made, missed = join(use, targets, tables, own)
                 found_links += made

@@ -196,7 +196,11 @@ class _Drawer:
         if table.among:
             said += f"; {', '.join('/'.join(k[:2]) for k in table.among)} 중 어느 쪽인지 모름"
         proof = [self._evidence(table.source, p.file, p.line, p.line_end) for p in dict.fromkeys(table.places)]
-        self._node(node_id, "table", name, f"Table {name}: {said}", {"database": UNKNOWN, "schema": schema}, proof)
+        summary, attrs = f"Table {name}: {said}", {"database": UNKNOWN, "schema": schema}
+        if table.engine:
+            summary = f"Collection {name}: {table.engine} 컬렉션, 이름은 코드에 적힌 것"
+            attrs = {"database": UNKNOWN, "schema": UNKNOWN, "engine": table.engine}
+        self._node(node_id, "table", name, summary, attrs, proof)
         for column, at in table.columns.items():
             proof = [self._evidence(table.source, at.file, at.line, at.line_end)]
             column_id = new_id("column", group, f"{schema}/{name}", column)
