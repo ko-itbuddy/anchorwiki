@@ -340,9 +340,9 @@ class CodeEvidenceAdapter:
                 known = self.vcs.ancestry(src, str(anc.data["commit"])) if anc.data.get("commit") else True
                 found.append(unknown(CHANGED_SINCE if known else NOT_ON_BRANCH if known is False else SHALLOW))
         ranges: dict[str, list[tuple[int, int]]] = {}
-        for place in found:
-            if isinstance(place, tuple):
-                ranges.setdefault(place[0], []).append(place[1])
+        for entry in found:
+            if isinstance(entry, tuple):
+                ranges.setdefault(entry[0], []).append(entry[1])
         # One git process per file, a few at a time. Each thread sees what the command read so far.
         with ThreadPoolExecutor(_AT_ONCE) as pool:
             jobs = {p: pool.submit(copy_context().run, self.vcs.line_dates, src, tip, p, spans) for p, spans in ranges.items()}
