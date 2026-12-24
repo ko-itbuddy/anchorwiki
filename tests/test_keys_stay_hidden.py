@@ -31,7 +31,7 @@ BOTH = [
     (Q, "--updated-since", "7d", "--include-unknown"), ("--type", "decision", "--sort", "created", "--asc", "--limit", "1"), ("--type", "decision", "--sort", "updated", "--desc"),
     ("--type", "decision", "--limit", "1", "--after", NAME), ("--deleted",), ("--deleted-since", "7d", "--deleted-until", "today"),
 ]
-ONLY_ANSWER = [(Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
+ONLY_ANSWER = [(Q, "--all-rows"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 LEFT_OUT = {
     "--help": "prints no row", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
     "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--part": "tried with the parts", "--as-files": "the same", "--of": "the same", "--read": "the same",

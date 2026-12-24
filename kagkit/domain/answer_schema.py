@@ -29,6 +29,9 @@ from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_
 
 
 NOT_CURRENT = ("changed", "gone", "unchecked")
+ROWS = 20  # of the table and of the relations of other rows; what belongs to the name asked for (1a) is never cut
+EXCERPT_LINES, ALL_EXCERPTS = 40, 160  # lines of one passage and of all
+ALL_ROWS = "--all-rows"
 NEXT_PAGE = "다음 쪽:"  # begins the line of `about` that holds a command
 TABLE_HEAD = (
         "| 신뢰도 | ID (타입) | 출처 (Repo/Space) | 위치 (파일:라인/조항/노드) | 원본 링크 | 버전·커밋 해시 | 요약 |",
@@ -675,7 +678,7 @@ def shown_in_text(packet: AnswerPacket) -> set[str]:
     return {f"{'chunk' if f.node_type == 'chunk' else 'node'}:{f.id}" for f in facts} | {f"node:{i}" for i in ids_on_lines(packet.relations)}
 
 
-def render_answer_markdown(packet: AnswerPacket) -> str:
+def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
     now = datetime.fromisoformat(packet.answered_at) if packet.answered_at else None
 
     def dated(when: SourceDate) -> str:
@@ -760,7 +763,11 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     else:
         if all(f.is_open for f in packet.facts):
             lines.append("| - | - | - | - | - | - | 정해진 내용은 없습니다. 아직 정해지지 않은 것은 2b 를 확인하세요. |")
-        lines += [line for f in shown if not f.is_open and f not in word_matches for line in table_lines(f)]
+        rows = [f for f in shown if not f.is_open and f not in word_matches]
+        kept = rows if all_rows else rows[:ROWS]
+        lines += [line for f in kept for line in table_lines(f)]
+        if len(kept) < len(rows):
+            lines += ["", f"가장 잘 맞는 {len(kept)}행입니다. 덜 맞는 {len(rows) - len(kept)}행은 같은 명령에 `{ALL_ROWS}` 를 붙이면 나옵니다 (left out: {len(rows) - len(kept)} row(s), {ALL_ROWS} shows them)"]
     if beside := len(packet.facts) - len(shown):
         lines.append("")
         lines.append(f"행 {beside}건은 이 표에 없습니다: 물은 이름과 바로 이어진 것은 1a 에 모두 있고, 전체는 `--format json` 의 facts 에 있습니다.")
@@ -783,10 +790,12 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
     beyond = packet.edges_left_out - max(0, len(listed) - (len(packet.edges) - len(edges)))
     if packet.relations:
         near = ids_in(packet.relations)
-        shown_edges = [] if one_kind else [e for e in edges if near & {e["src"], e["dst"]}][:20]
+        shown_edges = [] if one_kind else [e for e in edges if near & {e["src"], e["dst"]}]
         lines.append("- 물은 이름의 관계는 1a 에 모두 있습니다" + (". 아래는 거기 있는 것들의 다른 관계입니다" if shown_edges else ""))
     else:
-        shown_edges = edges[:20]
+        shown_edges = edges
+    if not all_rows:
+        shown_edges = shown_edges[:ROWS]
     if not packet.edges and not packet.relations:
         lines.append("- 연결된 관계 경로 없음")
     else:
@@ -801,7 +810,7 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             lines.append(f"- `{ebadge}` `{_code(e['src'])}` --`{_code(e['rel'])}`--> `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{undecided}")
         if more_edges := len(edges) - len(shown_edges) + beyond:
             lines.append(f"- 다른 행들의 관계 {more_edges}건은 적지 않음 (left out: {more_edges} relation(s) of other rows)" if packet.relations
-                         else f"- 관계 {more_edges}건 더 있음 (left out: {more_edges} more relation(s))")
+                         else f"- 관계 {more_edges}건 더 있음 (left out: {more_edges} more relation(s))" + ("" if len(edges) == len(shown_edges) else f". 같은 명령에 `{ALL_ROWS}`"))
 
     if packet.links:
         lines.extend(["", "## 3a. 다른 지식 베이스로 이어진 항목 (Linked in other knowledge bases, in no count above)"])
@@ -821,13 +830,17 @@ def render_answer_markdown(packet: AnswerPacket) -> str:
             lines.append(f"- `{d.get('status')}` `{_code(str(d.get('citation')))}` ({_cell(str(d.get('detail')))})")
 
     lines.extend(["", "## 4. 원문 발췌 (Verified Excerpts)"])
-    shown_excerpts = 0
+    shown_excerpts, room = 0, ALL_EXCERPTS
     for f in packet.facts:
         for ev in f.evidence:
             if ev.excerpt and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{_code(ev.locator)}`** (`{_code(ev.version)}`){_cell_mark(f)}{_notes(f)}:")
-                lines.extend(quotation(ev.excerpt, 6, "  "))
+                most = max(6, min(EXCERPT_LINES, room))
+                lines.extend(quotation(ev.excerpt, most, "  "))
+                if (long := len(ev.excerpt.splitlines())) > most:
+                    lines.append(f"  {long}줄 중 {most}줄입니다 (cut: {most} of {long} lines)")
+                room -= min(long, most)
             elif ev.read_error and ev.drift_status not in NOT_CURRENT:
                 shown_excerpts += 1
                 lines.append(f"- **`{_code(ev.locator)}`**: 읽기 오류 (`{_code(ev.read_error)}`)")

@@ -56,6 +56,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the tables, marked [refuted]")
     parser.add_argument("--validate-file", default=None, help="Validate an AI reply Markdown file")
     parser.add_argument("--against", default=None, help="Optional AnswerPacket JSON file to cross-check --validate-file")
+    parser.add_argument("--all-rows", action="store_true", help="Every row and relation that was found, also those that fit less (Markdown; JSON always holds them)")
     add_part_options(parser)
     add_filter_options(parser)
     args = parser.parse_args(argv)
@@ -259,7 +260,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     if as_json:
         print(json.dumps(packet.to_dict(), ensure_ascii=False, indent=2))
     else:
-        print(render_answer_markdown(packet), end="")
+        print(render_answer_markdown(packet, args.all_rows), end="")
     if asked:
         print(program_line(ROOT), file=beside)
     return 0

@@ -1,0 +1,60 @@
+"""An answer is short enough to be read whole, and says how to get what it leaves out. The complete list of a name is never cut."""
+
+from __future__ import annotations
+
+import unittest
+
+import tests  # noqa: F401 - settings of its own
+from kagkit.domain.answer_schema import ALL_EXCERPTS, EXCERPT_LINES, ROWS, AnswerPacket, CitedFact, EvidencePin, render_answer_markdown
+
+
+def fact(n: int, lines: int = 0) -> CitedFact:
+    text = "\n".join(f"text {n}-{k}" for k in range(lines))
+    return CitedFact(f"rule.r{n}", "policy_rule", f"r{n}", f"rule number {n}", "heuristic", (EvidencePin("docs", "doc", f"r{n}.md:1", "rev:1", excerpt=text),))
+
+
+def edge(n: int) -> dict:
+    return {"src": f"fn.a{n}", "rel": "calls", "dst": f"fn.b{n}", "confidence": "heuristic", "undecided": [], "drift_status": ""}
+
+
+def said(facts=(), edges=(), all_rows: bool = False) -> str:
+    return render_answer_markdown(AnswerPacket(question="who", kb="kb", synced_at="", store_fingerprint="", sync_mode="", sync_fetched=(), facts=tuple(facts), edges=tuple(edges), counts=()), all_rows)
+
+
+class TestAnswerLength(unittest.TestCase):
+    def test_the_best_rows_come_and_the_rest_is_counted_with_its_option(self) -> None:
+        facts = [fact(n) for n in range(ROWS + 7)]
+        short = said(facts)
+        self.assertEqual(sum(f"`rule.r{n}`" in short for n in range(ROWS + 7)), ROWS)
+        self.assertIn(f"`rule.r{ROWS - 1}`", short)
+        self.assertIn("left out: 7 row(s), --all-rows shows them", short)
+        whole = said(facts, all_rows=True)
+        self.assertIn(f"`rule.r{ROWS + 6}`", whole)
+        self.assertNotIn("--all-rows", whole)
+
+    def test_nothing_is_said_when_nothing_is_left_out(self) -> None:
+        self.assertNotIn("--all-rows", said([fact(n) for n in range(ROWS)]))
+
+    def test_relations_of_other_rows_are_counted_the_same_way(self) -> None:
+        edges = [edge(n) for n in range(ROWS + 3)]
+        self.assertRegex(said([fact(1)], edges), r"left out: 3 more relation\(s\)\)\. 같은 명령에 `--all-rows`")
+        self.assertIn(f"`fn.a{ROWS + 2}`", said([fact(1)], edges, all_rows=True))
+
+    def test_a_passage_stands_whole_and_a_long_one_says_that_it_is_cut(self) -> None:
+        self.assertIn("text 1-29", said([fact(1, 30)]))
+        self.assertNotIn("(cut:", said([fact(1, 30)]))
+        long = said([fact(1, EXCERPT_LINES + 5)])
+        self.assertIn(f"(cut: {EXCERPT_LINES} of {EXCERPT_LINES + 5} lines)", long)
+        self.assertNotIn(f"text 1-{EXCERPT_LINES}\n", long)
+
+    def test_many_long_passages_have_one_limit_together(self) -> None:
+        many = said([fact(n, 60) for n in range(10)])
+        lines = many.count("> text ")
+        self.assertLessEqual(lines, ALL_EXCERPTS + 6 * 6)
+        self.assertEqual(many.count("(cut:"), 10)
+        for n in range(10):
+            self.assertIn(f"text {n}-5", many)  # the first lines of each stay
+
+
+if __name__ == "__main__":
+    unittest.main()
