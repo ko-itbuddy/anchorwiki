@@ -35,8 +35,6 @@ LEFT_LONG = {
     "kagkit/application/relations_uc.py:_collected": 122,
     "kagkit/application/sync_uc.py:sync_kb": 126,
     "kagkit/application/unit_uc.py:save_unit": 119,
-    "kagkit/application/view_uc.py:open_view": 126,
-    "kagkit/application/view_uc.py:build_view": 150,
     "scripts/add_source.py:main": 110,
     "scripts/design_unit.py:_cmd_import_dir": 149,
     "scripts/log.py:main": 102,
