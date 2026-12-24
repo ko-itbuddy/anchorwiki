@@ -17,6 +17,7 @@ from kagkit.application.follow_renames_uc import write_renamed
 from kagkit.application.removal_uc import delete_rows, restore_rows
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.application.drawing import SUMMARY
 from kagkit.domain.documents import (
     ADAPTER, DOCUMENT, FILE_HASH, Block, NAMED_PARTS, NAMES, below, blocks_of, is_mention, linked_paths, names_of, path_below, quoted_names, ticket_keys, title_of,
 )
@@ -33,7 +34,6 @@ from kagkit.ports.protocols import Clock, DumpCodec, RowChecker, VersionControl,
 
 GONE = "the document is gone"  # the reason of a deletion by this module: only those come back by themselves
 MANY = 5  # so many documents of one source, and more than half of them, do not go without a word
-SUMMARY = 200  # characters of the first line under the title
 
 Row = dict[str, Any]
 Place = tuple[str, str]  # source, document

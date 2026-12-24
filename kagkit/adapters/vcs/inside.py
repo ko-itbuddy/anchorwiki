@@ -38,6 +38,18 @@ def inside(base: Path, paths: Iterable[Path]) -> Iterator[Path]:
         )
 
 
+def in_same_repository(kb_dir: Path, place: str) -> bool:
+    """Whether a folder or file lies in the KB or in its repository. By the files alone: no git is started."""
+    def top(path: Path) -> Path | None:
+        return next((folder for folder in (path, *path.parents) if (folder / ".git").exists()), None)
+
+    real = Path(place)
+    if not real.exists():  # also an address of the web
+        return False
+    kb, real = kb_dir.resolve(), real.resolve()
+    return is_inside(kb, real) or (repository := top(kb)) is not None and top(real) == repository
+
+
 def refuse_link_out(base: Path, target: Path) -> None:
     """Before writing `target`: neither it nor a folder between it and `base` may be a link away."""
     if target.is_symlink() or not is_inside(base, target.parent):
