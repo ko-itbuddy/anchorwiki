@@ -118,10 +118,11 @@ class LivingDatabase:
         said = dict(conn.execute("SELECT key, value FROM build_info WHERE key IN ('made_by', 'fingerprint')").fetchall())
         return said.get("made_by", ""), said.get("fingerprint", "")
 
-    def bring_up(self, fingerprint: str, load: Callable[[], Loaded]) -> str:
+    def bring_up(self, fingerprint: str, load: Callable[[], Loaded], anew: bool = False) -> str:
         """Up to the state of the files; `load` reads them and is asked only when they say something else. Returns what was done:
-        "same", "changed" or "whole". RowsRefused when the rows are broken; the database then holds the state before."""
-        return self._even_when_damaged(lambda: self._follow(fingerprint, load))
+        "same", "changed" or "whole". RowsRefused when the rows are broken; the database then holds the state before.
+        `anew`: every row is put in again, whatever the database holds."""
+        return self._even_when_damaged(lambda: self._follow(fingerprint, load, anew))
 
     def _even_when_damaged(self, work: Callable[[], Any]) -> Any:
         """A file that is damaged further in than where it is opened is taken away, and the work is done again."""
@@ -134,29 +135,29 @@ class LivingDatabase:
                 self._take_away()
             return work()
 
-    def _follow(self, fingerprint: str, load: Callable[[], Loaded]) -> str:
+    def _follow(self, fingerprint: str, load: Callable[[], Loaded], anew: bool) -> str:
         with self.reading() as conn:
-            same = self._says(conn) == (self._made_by, fingerprint)
+            same = not anew and self._says(conn) == (self._made_by, fingerprint)
         if same:
             with closing(self._open()) as conn:
                 clean_up(conn)  # what somebody before could not
             return "same"
         rows, fingerprint, uids, dates = load()
-        taken = self.take(rows, fingerprint, uids, dates)
+        taken = self.take(rows, fingerprint, uids, dates, anew)
         taken.keep()
         return taken.done
 
-    def take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None) -> Taken:
+    def take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool = False) -> Taken:
         """The rows stand in the open transaction and keep every rule, or RowsRefused and the state before. Who asked says `keep`
         or `undo`."""
-        return self._even_when_damaged(lambda: self._take(rows, fingerprint, uids, dates))
+        return self._even_when_damaged(lambda: self._take(rows, fingerprint, uids, dates, anew))
 
-    def _take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None) -> Taken:
+    def _take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool) -> Taken:
         uids = numbers_for(rows, uids)
         conn = self._open()
         try:
             conn.execute("BEGIN IMMEDIATE")
-            if done := self._change(conn, rows, fingerprint, uids, dates):
+            if not anew and (done := self._change(conn, rows, fingerprint, uids, dates)):
                 return Taken(conn, done)
         except sqlite3.IntegrityError:
             pass  # filling anew says what is wrong, row by row
@@ -248,6 +249,16 @@ def clean_up(conn: sqlite3.Connection) -> None:
             conn.execute("DELETE FROM build_info WHERE key = ?", (NOT_CLEAN,))
     except sqlite3.OperationalError:
         pass
+
+
+def sound(place: Path) -> bool:
+    """A copy that SQLite finds whole, with the rows that were put in."""
+    try:
+        with closing(sqlite3.connect(place)) as conn:
+            said = conn.execute("SELECT value FROM build_info WHERE key = 'content_hash'").fetchone()
+            return conn.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)] and said == (content_hash(conn),)
+    except sqlite3.DatabaseError:
+        return False
 
 
 def holds_only(folder: Path, fingerprint: str) -> bool:

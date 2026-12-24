@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving
+from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving, sound
 from kagkit.adapters.store.sqlite_store import SqliteStore, remove_unfinished
 from kagkit.adapters.store.sync import apply, compare, write_filter_times
 from kagkit.domain.model import TABLE_ORDER, Rows
@@ -32,7 +32,7 @@ class FollowingStore(SqliteStore):
     ) -> str | None:
         remove_unfinished(self.db_path)
         built = self.db_path.with_name(f"{self.db_path.name}-new")  # git leaves out `kb.db-*`, and what SQLite puts beside it
-        if times or groups or refuted or not self._copied(built, rows, pack, fingerprint, uids or {}, dates):
+        if times or groups or refuted or not self._copied(built, rows, pack, fingerprint, uids or {}, dates, discard):
             return super().rebuild(rows, pack, fingerprint, discard, times, groups, refuted, uids, dates)
         try:
             warning = self._guard_existing(built, discard)
@@ -41,16 +41,24 @@ class FollowingStore(SqliteStore):
             built.unlink(missing_ok=True)
         return warning
 
-    def _copied(self, built: Path, rows: Rows, pack: Pack, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None) -> bool:
+    def _copied(
+        self, built: Path, rows: Rows, pack: Pack, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool,
+    ) -> bool:
+        """`built` becomes a copy of the living database that is sound. One that is not is filled anew, once."""
         folder = self._folder()
         if folder is None:
             return False
         database = LivingDatabase(folder, pack)
         try:
-            database.bring_up(fingerprint, lambda: (rows, fingerprint, uids, dates))
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
-            return database.copy_to(built, fingerprint)
-        except (NotLiving, sqlite3.OperationalError):  # no place for it, or another process holds it for too long
+            for again in (True,) if anew else (False, True):
+                database.bring_up(fingerprint, lambda: (rows, fingerprint, uids, dates), again)
+                if not database.copy_to(built, fingerprint):
+                    return False
+                if sound(built):
+                    return True
+            return False
+        except (NotLiving, sqlite3.DatabaseError):  # no place for it, held for too long, or damaged beyond use
             return False
 
 

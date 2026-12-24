@@ -144,6 +144,41 @@ class Following(unittest.TestCase):
         self.assertTrue(self.cache.forget())
         self.assertFalse(self.cache.kept.exists())
 
+    def test_a_damaged_living_database_does_not_become_kb_db(self) -> None:
+        self.assertTrue(self.build(self.store).ok)
+        living_db = self.cache.rows_folder() / "rows.db"
+        was, now = "출고 전".encode(), "입고 후".encode()
+        data = living_db.read_bytes()
+        self.assertIn(was, data)
+
+        def other_text() -> None:
+            living_db.write_bytes(data.replace(was, now))
+
+        def other_page() -> None:
+            with closing(sqlite3.connect(living_db)) as conn:
+                size = conn.execute("PRAGMA page_size").fetchone()[0]
+                root = conn.execute("SELECT rootpage FROM sqlite_schema WHERE name = 'node'").fetchone()[0]
+            held = living_db.read_bytes()
+            living_db.write_bytes(held[:(root - 1) * size] + b"\xee" * size + held[root * size:])
+
+        for damage in (other_text, other_page):
+            with self.subTest(damage.__name__):
+                damage()
+                self.assertTrue(self.build(self.store).ok)
+                with closing(sqlite3.connect(self.kb / "kb.db")) as conn:
+                    self.assertEqual(conn.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                self.same_as_anew()
+                self.assertNotIn(now, living_db.read_bytes())
+
+    def test_a_build_that_drops_the_changes_of_the_database_fills_the_living_one_anew(self) -> None:
+        self.assertTrue(self.build(self.store).ok)
+        done, real = [], LivingDatabase.bring_up
+        with mock.patch.object(LivingDatabase, "bring_up", lambda *a, **k: done.append(real(*a, **k)) or done[-1]):
+            self.assertTrue(self.build(self.store).ok)
+            self.assertTrue(self.build(self.store, discard_db_changes=True).ok)
+        self.assertEqual(done, ["same", "whole"])
+        self.same_as_anew()
+
     @unittest.skipUnless(hasattr(signal, "SIGKILL"), "no SIGKILL on this system")
     def test_a_build_that_is_killed_leaves_nothing_that_git_would_take(self) -> None:
         (self.kb / ".gitignore").write_text(".state/\nkb.db\nkb.db-*\n", encoding="utf-8")
