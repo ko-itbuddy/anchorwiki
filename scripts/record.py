@@ -18,6 +18,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -28,14 +29,6 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("record")  # before an import that such a Python cannot do
 
 from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
-from kagkit.application.base_uc import binding_evidence, binding_problem  # noqa: E402
-from kagkit.application.cite_uc import evidence_at  # noqa: E402
-from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
-from kagkit.application.changed_evidence_uc import NO_LONGER_STANDS, compare  # noqa: E402
-from kagkit.application.gap_uc import prepare_call_fill, prepare_none  # noqa: E402
-from kagkit.application.gateway import record_none, record_row  # noqa: E402
-from kagkit.application.keywords_uc import given_when_saved, words_leading_nowhere  # noqa: E402
-from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
 from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.fitting_relations import fitting  # noqa: E402
@@ -49,6 +42,9 @@ from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, packs_that_know  # noqa: E402
 
+if TYPE_CHECKING:
+    from scripts._wiring import KBContext
+
 
 def _chunk_kind(ctx, source: str) -> str:
     rows = ctx.codec.read(str(ctx.dump_dir)).table("source")
@@ -57,6 +53,8 @@ def _chunk_kind(ctx, source: str) -> str:
 
 def _cited(ctx, values: list[str]) -> list[dict]:
     """The evidence rows of --evidence; ValueError when one cannot be cited or is not what the source says now."""
+    from kagkit.application.cite_uc import evidence_at
+
     if not values:
         return []
     adapters = make_evidence_adapters(ctx.kb_dir)
@@ -81,6 +79,8 @@ def _masked_fields(row: dict) -> list[str]:
 
 def _replaced(ctx: KBContext, table: str, row: dict[str, Any], numbers: list[int]) -> tuple[list[Change], str]:
     """The deletions that --instead-of asks for; a piece that may stand refuses all of them."""
+    from kagkit.application.changed_evidence_uc import NO_LONGER_STANDS, compare
+
     rows = ctx.codec.read(str(ctx.dump_dir))
     key = row_key_for_row(table, normalize_row(table, row))
     stored = {int(e["seq"]): e for e in rows.table("evidence") if e["row_key"] == key}
@@ -169,6 +169,10 @@ def _deleted_ends(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
 
 
 def _none_fits(gap_id: str, kb: str, values: list[str]) -> int:
+    from kagkit.application.evidence_gate_uc import stale_evidence
+    from kagkit.application.gap_uc import prepare_none
+    from kagkit.application.gateway import record_none
+
     try:
         ctx = load_kb_context(kb, sources="read")
         evidence = _cited(ctx, values)
@@ -233,6 +237,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if (args.keywords or args.new_keyword) and args.table != "node":
         parser.error("--keywords and --new-keyword go with node")
+
+    from kagkit.application.base_uc import binding_evidence, binding_problem
+    from kagkit.application.evidence_gate_uc import stale_evidence
+    from kagkit.application.gap_uc import prepare_call_fill
+    from kagkit.application.gateway import record_row
+    from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem
+    from kagkit.application.keywords_uc import given_when_saved, words_leading_nowhere
+
     if args.instead_of and (args.table not in ("node", "edge") or not args.places):
         parser.error("--instead-of goes with --evidence, for node and edge")
 

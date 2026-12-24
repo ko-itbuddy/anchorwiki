@@ -105,6 +105,10 @@ def patterns() -> dict[tuple[str | bytes, int], tuple[str, re.Pattern]]:
         for module in modules():
             if not module.endswith("__main__"):
                 importlib.import_module(module)
+        for name, loaded in [one for one in sys.modules.items() if one[0].split(".")[0] in ("kagkit", "scripts")]:
+            for attr, make in list(vars(loaded).items()):
+                if attr.startswith("_pattern_") and hasattr(make, "cache_info"):
+                    make()  # compiled at first use: ask for it, so that it is tried as well
     finally:
         re.compile = compile_
     ours = {key: one for key, one in found.items() if one[0].startswith(("kagkit", "scripts"))}

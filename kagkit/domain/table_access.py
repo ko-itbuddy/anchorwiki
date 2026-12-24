@@ -9,9 +9,12 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-from kagkit.domain.db_schema import TableKey, TableName
 from kagkit.domain.node_id import new_id
+
+if TYPE_CHECKING:  # names in annotations only; the schema readers are loaded by the commands that read a schema
+    from kagkit.domain.db_schema import TableKey, TableName
 
 READ, WRITE = "reads", "writes"  # `writes`: the code does not say which of the three it does
 CREATE, UPDATE, DELETE = "creates", "updates", "deletes"

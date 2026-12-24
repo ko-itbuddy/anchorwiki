@@ -9,7 +9,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from kagkit.application.code_rows import analyze_source, extract_code_rows
 from kagkit.application.locking import locks_dumps
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import glob_matches
@@ -340,6 +339,8 @@ class _SourceHistory:
         return str(anchor.get("commit", "")), str(locator.get("path", "")), int(locator.get("line", 0))
 
     def definition_at(self, node: dict[str, Any], evidence: dict[str, Any]) -> str | None:
+        from kagkit.application.code_rows import analyze_source
+
         src = self.sources.get(str(evidence["source"]))
         commit, path, line = self._recorded(evidence)
         if src is None or not commit:
@@ -391,6 +392,8 @@ class _SourceHistory:
 
     def unparsed(self, evidence: dict[str, Any]) -> bool:
         """Can the file not be parsed, as recorded or as it is now?"""
+        from kagkit.application.code_rows import analyze_source
+
         src = self.sources.get(str(evidence["source"]))
         commit, path, _ = self._recorded(evidence)
         if src is None or not commit or not path.endswith(".py"):
@@ -411,6 +414,8 @@ class _SourceHistory:
         )
 
     def producers(self, node: dict[str, Any]) -> set[tuple[str, str, str]]:
+        from kagkit.application.code_rows import analyze_source
+
         node_id, node_type = str(node["id"]), str(node["type"])
         name = str(json.loads(node["attrs_json"] or "{}").get("symbol", ""))
         globs = [g for r in self.rules for g in r.globs]
@@ -597,6 +602,8 @@ def migrate_ids(
     Write order: the old-to-new table, then `kb.toml`, then the dumps in one commit. Stopping
     anywhere before the last step leaves the old dumps, and a rerun does the same again.
     """
+    from kagkit.application.code_rows import extract_code_rows
+
     with codec.locked(dump_dir):
         state = codec.load(dump_dir)
         rows, deletions = state.rows, state.deletions

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import functools
 import re
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
@@ -92,13 +93,20 @@ _GIVING = (  # 알려 and a form of 주다, 드리다, 달다 or 지다
     "줍니다|줍시다|드[려릴린립림](?:|요|도|서|야|까요?|게요?|니다|니까|다)|드리(?:고|는|면|기|겠(?:{0})|려고|지|세요)|드렸(?:{0})|달(?:라|라고|라는|래|래요|란)|다오|"
     "진|질|짐|지(?:|는|고|면|기|지|나요)|져|져서|져요|져야|져도|져있(?:{0})|졌(?:{0})"
 ).replace("{0}", _PAST)
+
+
 # Words that only carry a question: they say nothing of its subject, unless no other word stands in the KB (`할 일 목록`).
-_CARRYING = re.compile(
-    f"일들?[을이은도만]?|(?:[있없했됐]|돼있|돼버렸|없어졌|없앴){_PAST}|돼(?:|요|서|도|야|야지|야죠|야만|야해|야하는|야하나요|버린|있)|알려(?:{_GIVING})?"
-    "|없이|없애(?:|요|서|도|야|고|는|면|려고|려면|기|지|나요|주세요|줘|줘요|버려)?|없앤|없앨|없앨까요?|없어(?:지|진|질|져|져서|져요|지는|지면|지고|지나요|지기)|있으[시셔]|하던|하고|하는지|되어|되고|줘요?|주세요|지금|건"
-    "|관련[된해]?|관련해서|대[해한]|대해서|내용"
-    "|did|done|i|we|you|me|my|our|it|this|that|there|was|were|has|have|had|been|at|on|by|with|from|about|and|or|tell|show|happened"
-)
+@functools.cache
+def _pattern_carrying() -> re.Pattern[str]:
+    """Compiled when a question is read: it is long, and most commands read none."""
+    return re.compile(
+        f"일들?[을이은도만]?|(?:[있없했됐]|돼있|돼버렸|없어졌|없앴){_PAST}|돼(?:|요|서|도|야|야지|야죠|야만|야해|야하는|야하나요|버린|있)|알려(?:{_GIVING})?"
+        "|없이|없애(?:|요|서|도|야|고|는|면|려고|려면|기|지|나요|주세요|줘|줘요|버려)?|없앤|없앨|없앨까요?|없어(?:지|진|질|져|져서|져요|지는|지면|지고|지나요|지기)|있으[시셔]|하던|하고|하는지|되어|되고|줘요?|주세요|지금|건"
+        "|관련[된해]?|관련해서|대[해한]|대해서|내용"
+        "|did|done|i|we|you|me|my|our|it|this|that|there|was|were|has|have|had|been|at|on|by|with|from|about|and|or|tell|show|happened"
+    )
+
+
 # Words that ask for code and not for a rule, and names that only code has: `refund_window`, `refundWindow`.
 _CODE = frozenset("함수 메서드 메소드 클래스 모듈 코드 소스 소스코드 파일 구현 호출 function functions method methods class classes module modules code source file files".split())
 _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9]|[a-z][A-Z]")
@@ -245,7 +253,7 @@ def asks_for_code(question: str) -> bool:
 
 def telling(words: list[str]) -> list[str]:
     """Those of the content words that can name a subject."""
-    return [w for w in words if not _CARRYING.fullmatch(w)]
+    return [w for w in words if not _pattern_carrying().fullmatch(w)]
 
 
 # Endings of verbs, amounts, days and people spoken to: such a word is no name, however long it is.
@@ -276,7 +284,7 @@ def names_in(question: str) -> list[str]:
         word = noun[1] if noun else raw[: len(strip_korean_particle(raw))]  # as it was typed
         if not noun and raw[-1] in "이은을과" and _hangul(word) and (ord(word[-1]) - ord("가")) % 28 == 0:
             word = raw  # these follow a closed syllable only, so this one belongs to the name: `카카오페이`
-        if word.lower() in _ASKING or raw.lower() in _ASKING or _CARRYING.fullmatch(word.lower()):
+        if word.lower() in _ASKING or raw.lower() in _ASKING or _pattern_carrying().fullmatch(word.lower()):
             continue
         if _hangul(word):
             fits = len(word) >= 4 and (bool(noun) or not _NO_NAME.fullmatch(word))

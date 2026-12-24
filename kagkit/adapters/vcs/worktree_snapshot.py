@@ -11,7 +11,6 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from pathlib import Path
 from typing import NoReturn
@@ -140,6 +139,8 @@ class GitWorktreeSnapshotter:
         repository, and a branch is fetched when its tip is not the commit that is already here.
         A failure is kept and raised by the `snapshot` of the source it belongs to.
         """
+        from concurrent.futures import ThreadPoolExecutor
+
         jobs: dict[str, list[Callable[[], object]]] = {}
         try:
             self._kb_repo = self._repo_root("KB", Path(kb_dir).resolve())
@@ -395,6 +396,8 @@ class GitWorktreeSnapshotter:
         return self._pinned.get(git_facts.once(("resolved", repo_root), Path(repo_root).resolve))
 
     def close(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
         temp_root = Path(tempfile.gettempdir()).resolve()
         mine: dict[Path, list[Path]] = {}
         while self._created:
