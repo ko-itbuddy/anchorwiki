@@ -230,10 +230,10 @@ def _index(ctx: KBContext) -> Indexed:
 def _rows(ctx: KBContext) -> Iterator[LogRows]:
     """The rows as the answer reads them: the view that it keeps, not the dumps."""
     with tempfile.TemporaryDirectory(prefix="kag-view-") as folder:
-        stores, cache = make_view(ctx.cfg, ctx.kb_dir, Path(folder))
+        stores, cache, notes = make_view(ctx.cfg, ctx.kb_dir, Path(folder))
         view, errors = open_view(
             ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir),
-            dump_dir=str(ctx.dump_dir), stores=stores, cache=cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
+            dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
         if view is None:
             raise CannotIndex("; ".join(errors))
         yield LogRows(Path(view.full.db_path))

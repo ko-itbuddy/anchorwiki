@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 _META = "view.json"
+_PROOF = "proof.json"  # what only a new check reads
 _KB = "kb.path"
 _ABANDONED_SECONDS = 3600
 
@@ -69,8 +70,9 @@ class FolderViewCache:
         try:
             folders = [f for f in self.kept.iterdir() if f.is_dir() and not f.name.startswith("new-")]
             newest = max(folders, key=lambda f: f.stat().st_mtime_ns, default=None)
-            note = self._note(newest) if newest is not None else None
-            return dict(note["meta"]) if note is not None else None
+            if newest is None or self._note(newest) is None:  # as `restore` does: only from folders that are this user's own
+                return None
+            return dict(json.loads((newest / _PROOF).read_text(encoding="utf-8")))
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
@@ -94,7 +96,7 @@ class FolderViewCache:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None
 
-    def keep(self, key: str, meta: dict[str, Any]) -> None:
+    def keep(self, key: str, meta: dict[str, Any], proof: dict[str, Any] | None = None) -> None:
         """Replace what is kept. A failure only means that the next search checks everything again."""
         fresh: Path | None = None
         try:
@@ -114,6 +116,8 @@ class FolderViewCache:
                 files[name] = hashlib.sha256(data).hexdigest()
             note = json.dumps({"files": files, "meta": meta}, ensure_ascii=False)
             (fresh / _META).write_text(note, encoding="utf-8")
+            if proof is not None:
+                (fresh / _PROOF).write_text(json.dumps(proof, ensure_ascii=False), encoding="utf-8")
             shutil.rmtree(self.kept / key, ignore_errors=True)
             os.replace(fresh, self.kept / key)
             self._tidy(key)

@@ -48,10 +48,10 @@ class _DatedCase(GitKBCase):
     def view(self) -> Iterator[tuple[Any, view_uc.CheckedView]]:
         with command_scope(), tempfile.TemporaryDirectory() as work:
             ctx = load_kb_context(str(self.kb), sources="skip")
-            stores, cache = make_view(ctx.cfg, ctx.kb_dir, Path(work))
+            stores, cache, notes = make_view(ctx.cfg, ctx.kb_dir, Path(work))
             view, errors = view_uc.open_view(
                 ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
-                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, cache=cache,
+                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache,
             )
             self.assertEqual(errors, [])
             yield ctx, view

@@ -375,7 +375,7 @@ def build_answer_packet(
     edges_lookup = edge_by_key or {}
     excerpts = excerpt_by_ev or {}
     errors = error_by_ev or {}
-    drifts_map = drift_by_ev or {}
+    drifts_map = {} if drift_by_ev is None else drift_by_ev
     dates = date_by_ev or {}
     stated = stated_by_ev or {}
     records = record_by_key or {}
@@ -408,7 +408,7 @@ def build_answer_packet(
         if erow.get("rests_on"):
             info["rests_on"] = list(erow["rests_on"])
         info |= records.get(rk, RecordDate()).to_dict()
-        if beside := stands_beside(info, decisions or {}):
+        if beside := stands_beside(info, {} if decisions is None else decisions):
             info["decisions"] = beside.strip()
         if undecided:
             info["undecided"] = list(undecided)
@@ -472,7 +472,7 @@ def build_answer_packet(
             unknown=tuple(n.get("unknown") or ()),
             holds=tuple(n.get("holds") or ()),
             lacks=tuple(n.get("lacks") or ()),
-            decision=(decisions or {}).get(nid) or n.get("decision"),
+            decision=({} if decisions is None else decisions).get(nid) or n.get("decision"),
             written=records.get(rk, RecordDate()),
             in_answer=bool(n.get("in_answer")),
             several_definitions=str(n.get("several_definitions") or ""),

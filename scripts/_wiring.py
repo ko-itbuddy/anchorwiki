@@ -38,6 +38,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
 from kagkit.adapters.program import kind_of, starter
+from kagkit.adapters.store.findings_store import FindingsStore
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.dump_history import GitDumpHistory
@@ -350,8 +351,8 @@ def drawn_again_now(ctx: KBContext) -> list[str]:
     return drawn_again(state, files_now(sources, make_vcs_by_kind()["code"]))
 
 
-def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], Any], FolderViewCache | None]:
-    """Stores for a checked view inside `work`, and the place where the last one is kept.
+def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], Any], FolderViewCache | None, FindingsStore]:
+    """Stores for a checked view inside `work`, the place where the last one is kept, and the file for what its check finds.
 
     A KB that sets `cache = "null"` keeps nothing on the machine, so not this either.
     """
@@ -360,7 +361,8 @@ def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], 
         (work / part).mkdir(exist_ok=True)
         return make_store(cfg.store, work / part)
 
-    return stores, None if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, work)
+    cache = None if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, work)
+    return stores, cache, FindingsStore(str(work / "notes" / "findings.db"))  # below `work`: kept with the view
 
 
 def make_readings(cfg: KBConfig, kb_dir: Path) -> FolderReadings | None:

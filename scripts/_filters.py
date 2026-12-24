@@ -10,6 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from kagkit.application.deleted_list_uc import DeletedList, page_of_deleted
+from kagkit.application.findings import Made
 from kagkit.application.view_uc import CheckedView
 from kagkit.application.removal_uc import TABLE as DELETIONS, list_deletions
 from kagkit.domain.asked_dates import Calendar
@@ -99,7 +100,12 @@ def groups_of(args: argparse.Namespace, ctx: KBContext, view: CheckedView) -> Gr
         inside = view.groups.of(args.group_of) or [g for g in (view.groups.named(args.group_of),) if g]
         order = [m for g in inside for m in view.groups.members[g]]
     nodes = NodesByKey(view.full, order)
-    status = {item.removeprefix("node:"): found[0]["status"] for item, found in view.stale.items() if item.startswith("node:")}
+    def status_of(node_id: str) -> str | None:
+        found = view.stale.get(f"node:{node_id}")
+        return found[0]["status"] if found else None
+
+    view.stale.read(f"node:{m}" for m in order)
+    status = Made(status_of)
     return list_of(
         view.groups, ctx.cfg.grouper, args.group_of, nodes, status,
         include_stale=args.include_stale, limit=args.limit or min(20, ctx.pack.max_rows), after=args.after or "")

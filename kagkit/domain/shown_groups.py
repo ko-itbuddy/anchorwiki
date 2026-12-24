@@ -66,7 +66,7 @@ class StoredGroups:
         """`outdated`: row -> what became of its original. A key may be such a row, or a name that the algorithm made."""
         key, label = self.titles[group]
         return {
-            **({"title_status": outdated[key]} if outdated and outdated.get(key) else {}),
+            **({"title_status": outdated[key]} if outdated is not None and outdated.get(key) else {}),
             "id": group, "key": key, "label": label, "grouper": self.name, "version": self.version, "calculated_at": self.at or None,
             "current": not self.state, "size": len(self.members[group])}
 
@@ -126,7 +126,7 @@ def beside(groups: StoredGroups | None, named: str, answer: Sequence[str], outda
         return Beside(left_out=why if of else "")
     first = {i: n for n, i in enumerate(there)}
     order = sorted(of, key=lambda g: (-len(of[g]), first[of[g][0]], g))
-    hidden = set() if include_stale else set(outdated)
+    hidden: Mapping[str, str] = {} if include_stale else outdated
     shown = [
         {**groups.head(g, outdated), "of": of[g][:MOST_MEMBERS], "members": [m for m in groups.members[g] if m not in there and m not in hidden][:MOST_MEMBERS]}
         for g in order[:MOST_GROUPS]]
