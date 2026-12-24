@@ -164,7 +164,9 @@ def _collected(
             out.append({"id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": "", "not_current": True,
                         **state(f"node:{nid}"), "groups": grouped(entries[nid], asked[nid], labels)})
             continue
-        blocking = blocking_of(shown, view.full, pack, nid, view.refuted, view.stale, place)
+        kind = str(node.get("type", ""))  # only what has a relation of an order is walked
+        ordered = any((meant := pack.meaning(e["rel"], kind, kind)) and meant.waits for e in entries[nid])
+        blocking = blocking_of(shown, view.full, pack, nid, view.refuted, view.stale, place, cited) if ordered else {}
         out.append({
             **({"blocking": blocking} if blocking else {}),
             "id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": place(format_row_key("node", (nid,))),

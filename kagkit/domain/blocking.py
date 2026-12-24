@@ -68,7 +68,11 @@ def lines(blocking: Mapping[str, Any], cell: Callable[[object], str], korean: bo
         return f"{mark}{cell(node['key'])}{mark}: {_WORDS[node['state']][at]}{status}"
 
     def said(node: Mapping[str, Any]) -> str:
-        return f" · {cell(node['place'])}" if node["place"] else " · 미확인"
+        place = f" · {cell(node['place'])}" if node["place"] else " · 미확인"
+        if not node.get("one_side"):
+            return place
+        return place + (" — 두 티켓의 사본 중 한쪽에만 있는 연결: 다시 가져와야 확실함" if korean
+                        else " — only one of the two snapshots has this link: read both again to be sure")
 
     out: list[str] = []
     before = blocking["before"]

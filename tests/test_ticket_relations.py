@@ -160,6 +160,23 @@ class Asked(Wiki):
         self.assertIn("nothing that is not done", said)
         self.assertRegex(said, r"SHOP-7\W+done \(Won't Do\)")
 
+    def test_a_blocker_that_is_read_again_as_done_blocks_no_more(self) -> None:
+        self.ticket("SHOP-7", DOING, (out(BLOCKS, "SHOP-8"),))
+        self.ticket("SHOP-8", TODO, (into(BLOCKS, "SHOP-7"),))
+        self.start()
+        self.assertNotIn("only one of the two", self.waiting("SHOP-8 누가 막고 있어?"))
+        self.ticket("SHOP-7", DONE, (out(BLOCKS, "SHOP-8"),), updated="2026-01-02T00:00:00.000+0000")
+        self.take_in()
+        self.assertIn("nothing that is not done", self.waiting("SHOP-8 누가 막고 있어?"))
+
+    def test_a_link_that_only_one_of_two_snapshots_has_is_said_so(self) -> None:
+        self.ticket("SHOP-7", DOING, (out(BLOCKS, "SHOP-8"),))
+        self.ticket("SHOP-8", TODO, (into(BLOCKS, "SHOP-7"),))
+        self.start()
+        self.ticket("SHOP-7", DOING, updated="2026-01-02T00:00:00.000+0000")
+        self.take_in()
+        self.assertRegex(self.waiting("SHOP-8 누가 막고 있어?"), r"SHOP-7.*only one of the two")
+
     def test_tickets_that_block_each_other_are_told_and_the_walk_ends(self) -> None:
         self.ticket("SHOP-7", links=(out(BLOCKS, "SHOP-8"), into(BLOCKS, "SHOP-8")))
         self.ticket("SHOP-8", links=(out(BLOCKS, "SHOP-7"), into(BLOCKS, "SHOP-7")))

@@ -74,21 +74,28 @@ class _Links:
 
 def blocking_of(
     shown: KnowledgeStore, full: KnowledgeStore, pack: Pack, nid: str, refuted: Collection[str], stale: Collection[str],
-    cite: Callable[[str], str],
+    cite: Callable[[str], str], cited: Callable[[str], list[dict[str, Any]]],
 ) -> dict[str, Any]:
     """Empty for a thing that waits for nothing and that nothing waits for."""
     links = _Links(shown, full, pack, refuted, stale)
     before, after, unsure = links.of(nid)
     if not (before or after or unsure):
         return {}
+    def link(waiting: str, blocker: str) -> dict[str, Any]:
+        """Where the relation is said. The service lists a link at both tickets: of two that were read, one that lacks it is old."""
+        key = links.keys[waiting, blocker]
+        told = {str(where.get("ticket_key")) for item in cited(key) if (where := json.loads(item["locator_json"])).get("link")}
+        both = all(links.attrs(one).get("unit_id") for one in (waiting, blocker))
+        return {"place": cite(key), **({"one_side": True} if both and len(told) == 1 else {})}
+
     chain = waits_for(nid, lambda one: links.of(one)[0], links.state)
     unsure = sum(links.of(one)[2] for one in {nid, *(n["id"] for n in chain if links.state(n["id"]) != DONE)})
     freed = freed_by(nid, after, lambda one: links.of(one)[0], links.state) if links.state(nid) != DONE else []
     return {
         "state": links.state(nid) if nid in links.nodes else NOT_DONE,
-        "before": [{**node, **links.told(node["id"]), "place": cite(links.keys[node["of"], node["id"]])} for node in chain],
+        "before": [{**node, **links.told(node["id"]), **link(node["of"], node["id"])} for node in chain],
         "after": [
-            {**links.told(node["id"]), "place": cite(links.keys[node["id"], nid]), "unsure": links.of(node["id"])[2],
+            {**links.told(node["id"]), **link(node["id"], nid), "unsure": links.of(node["id"])[2],
              "also": [links.told(one) for one in node["also"]]} for node in freed
         ],
         "unsure": unsure,
