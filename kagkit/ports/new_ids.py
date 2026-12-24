@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, Sequence
 
 
 class NewIds(Protocol):
-    def next(self) -> int:
-        """An id that no row of this knowledge base has, later than each one given before."""
+    def new(self) -> int:
+        """For a row that a person or a model records: later than each one given before."""
+        ...
+
+    def from_key(self, table: str, key: Sequence[str | int]) -> int:
+        """For a row that a program draws: two branches that draw the same row give it the same id."""
         ...

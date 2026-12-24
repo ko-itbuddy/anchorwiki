@@ -56,38 +56,38 @@ class TextTest(unittest.TestCase):
 class NewIdsTest(unittest.TestCase):
     def test_many_in_one_millisecond_count_up(self) -> None:
         ids = RowIds(FixedClock(NOW), chance=drawing(41))
-        self.assertEqual([ids.next() for _ in range(3)], [tsid.made(NOW, n) for n in (41, 42, 43)])
+        self.assertEqual([ids.new() for _ in range(3)], [tsid.made(NOW, n) for n in (41, 42, 43)])
 
     def test_a_full_millisecond_goes_on_in_the_next(self) -> None:
         ids = RowIds(FixedClock(NOW), chance=drawing(tsid.TAILS - 1))
-        self.assertEqual([ids.next(), ids.next()], [tsid.made(NOW, tsid.TAILS - 1), tsid.made(NOW + timedelta(milliseconds=1), 0)])
+        self.assertEqual([ids.new(), ids.new()], [tsid.made(NOW, tsid.TAILS - 1), tsid.made(NOW + timedelta(milliseconds=1), 0)])
 
     def test_a_clock_that_goes_back_gives_no_used_id(self) -> None:
         clock, given = FixedClock(NOW), []
         ids = RowIds(clock)
         for moved in (0, 0, -3_600, -3_600, 0, 1):
             clock.set(NOW + timedelta(seconds=moved))
-            given.append(ids.next())
+            given.append(ids.new())
         self.assertEqual(given, sorted(set(given)))
 
     def test_an_id_of_the_knowledge_base_is_not_given_again_after_a_new_start(self) -> None:
         ids = RowIds(FixedClock(NOW), {tsid.made(NOW, n) for n in (9, 10, 12)}, drawing(9))
-        self.assertEqual([ids.next(), ids.next()], [tsid.made(NOW, 11), tsid.made(NOW, 13)])
+        self.assertEqual([ids.new(), ids.new()], [tsid.made(NOW, 11), tsid.made(NOW, 13)])
 
     def test_one_far_ahead_does_not_draw_the_next_ones_after_it(self) -> None:
         ahead = tsid.made(NOW + timedelta(days=9_000), 1)
-        self.assertEqual(RowIds(FixedClock(NOW), {ahead}, drawing(9)).next(), tsid.made(NOW, 9))
+        self.assertEqual(RowIds(FixedClock(NOW), {ahead}, drawing(9)).new(), tsid.made(NOW, 9))
 
     def test_a_clock_of_years_ago_is_told(self) -> None:
         with self.assertRaisesRegex(ValueError, "clock"):
-            RowIds(FixedClock(datetime(2021, 1, 1, tzinfo=timezone.utc))).next()
+            RowIds(FixedClock(datetime(2021, 1, 1, tzinfo=timezone.utc))).new()
 
     def test_several_processes_at_once(self) -> None:
         code = (
             "import sys; sys.path.insert(0, sys.argv[1])\n"
             "from kagkit.adapters.clock import SystemClock; from kagkit.adapters.row_ids import RowIds\n"
             "ids = RowIds(SystemClock()); print('ready', flush=True); sys.stdin.readline()\n"
-            "print(*(ids.next() for _ in range(5)))"
+            "print(*(ids.new() for _ in range(5)))"
         )
         started = [subprocess.Popen([sys.executable, "-c", code, str(ROOT)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) for _ in range(4)]
         for one in started:
@@ -100,20 +100,36 @@ class NewIdsTest(unittest.TestCase):
         self.assertEqual(len({one for ids in said for one in ids}), 20)
 
 
-class OlderRowsTest(unittest.TestCase):
+class FromKeyTest(unittest.TestCase):
     def test_every_computer_gives_the_same_id(self) -> None:
-        # Written out: a change here gives every knowledge base that was already moved other ids.
-        given = tsid.of_older_row("edge", ("fn.code/a.py::f", "calls", "fn.code/a.py::g"))
-        self.assertEqual((tsid.to_text(given), tsid.to_text(tsid.FIRST)), ("0874T47Y7D5FC", "0SD0ZY8000000"))
+        # Written out: a change here gives rows that are already stored another id.
+        given = tsid.from_key("edge", ("fn.code/a.py::f", "calls", "fn.code/a.py::g"))
+        self.assertEqual((tsid.to_text(given), tsid.to_text(tsid.FIRST)), ("0QN5RQTRQ9T9W", "0SD0ZY8000000"))
+
+    def test_two_branches_that_draw_the_same_rows_agree(self) -> None:
+        keys = [(f"fn.code/a.py::f{n}",) for n in range(50)]
+        here, there = RowIds(FixedClock(NOW)), RowIds(FixedClock(NOW + timedelta(days=3)))
+        theirs = {key: there.from_key("node", key) for key in reversed(keys)}
+        self.assertEqual({key: here.from_key("node", key) for key in keys}, theirs)
+
+    def test_a_new_row_under_the_name_of_a_renamed_one_gets_another_id(self) -> None:
+        kept = tsid.from_key("node", ("fn.code/a.py::f",))
+        given = [RowIds(FixedClock(NOW), {kept}).from_key("node", ("fn.code/a.py::f",)) for _ in range(2)]
+        self.assertNotEqual(given[0], kept)
+        self.assertEqual(given[0], given[1])  # and two branches agree on it too
+
+    def test_the_same_key_twice_in_one_run(self) -> None:
+        ids = RowIds(FixedClock(NOW))
+        self.assertNotEqual(ids.from_key("node", ("a",)), ids.from_key("node", ("a",)))
 
     def test_another_table_or_key_gives_another_id(self) -> None:
         keys = (("edge", ("a", "b", "c")), ("node", ("a", "b", "c")), ("edge", ("a", "b|c")), ("edge", ("a|b", "c")), ("evidence", ("a", 1)), ("evidence", ("a", "1")))
-        self.assertEqual(len({tsid.of_older_row(*one) for one in keys}), len(keys))
+        self.assertEqual(len({tsid.from_key(*one) for one in keys}), len(keys))
 
-    def test_older_rows_stand_before_every_new_one(self) -> None:
-        given = {tsid.of_older_row("chunk", (f"c{n}",)) for n in range(25_000)}
+    def test_ids_from_a_key_stand_before_every_new_one(self) -> None:
+        given = {tsid.from_key("chunk", (f"c{n}",)) for n in range(25_000)}
         self.assertEqual(len(given), 25_000)
-        self.assertLess(max(given), RowIds(FixedClock(NOW)).next())
+        self.assertLess(max(given), RowIds(FixedClock(NOW)).new())
         self.assertIsNone(tsid.time_of(max(given)))
 
 

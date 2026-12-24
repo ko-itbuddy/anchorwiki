@@ -31,20 +31,22 @@ def made(when: datetime, tail: int) -> int:
     return value
 
 
-# No id was given before this moment. Never change it: every computer that moves an older knowledge base has to give the same ids.
+# Below it stand the ids made from a key, from it on those made from the time. Never change it: every computer and branch has to
+# make the same id from the same key.
 FIRST = made(datetime(2026, 12, 1, tzinfo=timezone.utc), 0)
 
 
-def of_older_row(table: str, key: Sequence[str | int]) -> int:
-    """The id of a row that was stored before rows had one: the same on every computer and branch, and below all new ones.
+def from_key(table: str, key: Sequence[str | int], turn: int = 0) -> int:
+    """The first id of a row that a program draws, or that was stored before rows had one: the same on every computer and branch.
 
-    It says nothing about a time. Two of 25,000 rows meet with a chance of 1 in 3,000 million; whoever stores them has to look."""
-    told = json.dumps([table, list(key)], ensure_ascii=True, separators=(",", ":"))
+    `turn` counts on when another row has this id: one that had the key before and was renamed keeps it for life, and in rare
+    cases two keys meet (1 in 3,000 million among 25,000 rows)."""
+    told = json.dumps([table, list(key), turn], ensure_ascii=True, separators=(",", ":"))
     return int.from_bytes(hashlib.sha256(told.encode()).digest(), "big") % FIRST
 
 
 def time_of(value: int) -> datetime | None:
-    """When the id was made; None for the one of an older row."""
+    """When the id was made; None for one that was made from a key."""
     return None if value < FIRST else _START + (value >> TAIL_BITS) * _MILLISECOND
 
 
