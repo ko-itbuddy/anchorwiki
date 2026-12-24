@@ -153,8 +153,8 @@ class QueryDsl:
         if node.type not in ("identifier", "field_access"):
             return None
         if node.type == "identifier" and text(node) in around.names:
-            found = {self._declared(node, kind, value, around, depth) for kind, value in around.names[text(node)]}
-            return found.pop() if len(found) == 1 else None
+            said = {self._declared(node, kind, value, around, depth) for kind, value in around.names[text(node)]}
+            return said.pop() if len(said) == 1 else None
         if node.type == "identifier" and self.types.could_be(around.type.file, node, _STATIC, around.type):
             return True
         kind, settled = self.source._receiver(node, around)
@@ -266,9 +266,9 @@ class QueryDsl:
                 return (found.pop() if len(found) == 1 else ""), here
             scope: JavaType | None = around.type
             while scope is not None:
-                for owner in self._above(scope):
-                    if (declared := owner.field_of(name)) is not None:
-                        return self._as_query_class(child(declared[0], "type"), owner)
+                for above in self._above(scope):
+                    if (declared := above.field_of(name)) is not None:
+                        return self._as_query_class(child(declared[0], "type"), above)
                 scope = scope.outer
             if name in here.static_imports:
                 owner = here.static_imports[name]
