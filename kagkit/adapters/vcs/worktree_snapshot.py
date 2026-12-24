@@ -100,15 +100,20 @@ class GitWorktreeSnapshotter:
         try:
             if repo := repository_at(probe):
                 return repo.top.resolve()
+            git_found_none = True
         except OSError:
-            pass  # git is asked below, and what it says is told
+            git_found_none = False  # git is asked below, and what it says is told
+        if git_found_none and not self._has_dot_git(probe):
+            return None  # nothing to tell, and asking again would get the same answer
         cp = self._git(probe, "rev-parse", "--show-toplevel")
         if cp.returncode == 0:
             return Path(cp.stdout.strip()).resolve()
-        in_checkout = any(_there(d / ".git") for d in (probe, *probe.parents))
-        if in_checkout:
+        if self._has_dot_git(probe):
             self._fail(name, f"git cannot open the repository: {cp.stderr.strip()}")
         return None
+
+    def _has_dot_git(self, probe: Path) -> bool:
+        return any(_there(d / ".git") for d in (probe, *probe.parents))
 
     def snapshot(
         self, name: str, location: str, branch: str | None, *, kb_dir: str, require_path: bool
@@ -317,7 +322,8 @@ class GitWorktreeSnapshotter:
             if error := self._ask(repo, [remote_branch]):
                 self._fail(name, f"cannot reach origin: {error}")
         tip = self._tips.get((repo, remote_branch), "")
-        if not tip or tip != self._here(repo, tracking):
+        here = self._here(repo, tracking)
+        if not tip or tip != here:
             fetch = (
                 "fetch", "--quiet", "--no-prune", "--no-tags", "--refmap=",
                 "origin", f"+refs/heads/{remote_branch}:{tracking}",
@@ -332,7 +338,8 @@ class GitWorktreeSnapshotter:
                         break
                     if not left and not (tip and tip == self._here(repo, tracking)):
                         self._fail(name, f"git fetch of branch {remote_branch!r} failed: {cp.stderr.strip()}")
-        commit = self._require(
+            here = ""  # read again: it was not the tip, or the fetch has moved it
+        commit = here or self._require(
             name, repo, f"origin/{remote_branch} not found", "rev-parse", f"{tracking}^{{commit}}"
         )
         tree = self._add(name, repo, commit)
