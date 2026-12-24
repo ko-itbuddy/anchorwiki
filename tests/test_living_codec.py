@@ -11,12 +11,16 @@ from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
+from kagkit.adapters import peers  # noqa: E402
+from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
+from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.codec.sqldump import Apart, SqlDumpCodec, files_apart  # noqa: E402
 from kagkit.adapters.store.apart import StoredApart, rows_apart  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
@@ -26,6 +30,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.follow_renames_uc import write_renamed  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER  # noqa: E402
+from kagkit.domain.peers import Identity, ListedKB  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, D, PACK, SEED, node  # noqa: E402
 from tests.test_files_opened import reading  # noqa: E402
 
@@ -193,6 +198,24 @@ class TestAnotherWiki(_Wiki):
             (journal / "COMMIT").write_text("node.sql", encoding="utf-8")
 
         self.files_answer(wait)
+
+    def test_a_public_wiki_compares_with_a_private_one_and_keeps_no_row_of_it(self) -> None:
+        self.cache = FolderViewCache(default_cache_dir() / "views", self.kb, self.kb).rows_folder() or self.cache
+        with self.codec(self.cache).look(self.dir):
+            pass
+        (self.kb / "kb.toml").write_text(f'[kb]\nid = "{"a" * 32}"\nname = "shop"\nvisibility = "private"\n', encoding="utf-8")
+        home = self.home / "home"
+        home.mkdir()
+        listed = (ListedKB("shop", str(self.kb), "a" * 32, True),)
+        before = self.trace()
+        with mock.patch.object(peers, "read_list", return_value=listed), reading(self.kb) as opened:
+            guard = peers.PeersOfThisMachine(home, Identity("b" * 32, "home", "public"))
+            state = guard.state()
+            self.assertEqual((guard.blind(), set(opened)), ("", {"deleted_row.sql"}))
+            self.assertIn(files_apart(self.kb).mark(), state)
+        self.assertEqual(self.trace(), before)
+        self.assertEqual(list(home.rglob("*")), [])
+        self.assertFalse(FolderViewCache(default_cache_dir() / "views", home, home).kept.exists())
 
     def test_without_a_database_nothing_is_made(self) -> None:
         for folder in (None, self.home / "none"):

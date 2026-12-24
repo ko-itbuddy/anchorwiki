@@ -252,10 +252,13 @@ class TestInit(WriteCase):
         code, team = self.tmp / "code", self.tmp / "team"
         self.run_as(0, "--pack", "packs/code-repo", "--kb", str(code), "--name", "code", "--visibility", "private", command=init)
         self.run_as(0, "--pack", "packs/work-log", "--kb", str(team), "--name", "team", command=init)
-        before = self.everything()
+        def outside_the_cache() -> dict[str, bytes]:  # to look at a wiki makes its database there
+            return {name: data for name, data in self.everything().items() if not name.startswith("cache" + os.sep)}
+
+        before = outside_the_cache()
         for folder in (full, code, team):
             self.run_as(1, "init", "--kb", str(folder), typed="y\ny\n")
-        self.assertEqual(self.everything(), before)
+        self.assertEqual(outside_the_cache(), before)
 
     def test_the_name_may_be_taken(self) -> None:
         other = self.tmp / "other"
