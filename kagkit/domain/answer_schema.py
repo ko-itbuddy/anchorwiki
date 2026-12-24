@@ -675,10 +675,10 @@ def facts_in_tables(packet: AnswerPacket) -> list[CitedFact]:
 
 def not_covered(packet: AnswerPacket) -> tuple[str, ...] | None:
     """None: the question found rows of its own, or the complete list of the name asked for is there. Otherwise somebody has to
-    look in the originals: only weak rows, a word that is nowhere, or so many rows that none stands out. The words are those of
-    the question that no row holds."""
+    look in the originals: only weak rows, or so many rows that none stands out. A word that is nowhere is no reason by itself: it is
+    often an everyday one beside a row that answers. The words are those of the question that no row holds."""
     rows = [f for f in packet.facts if not f.is_open]
-    if packet.relations or not packet.question or packet.result not in ("nothing", "weak") and not packet.missing and len(rows) <= ROWS:
+    if packet.relations or not packet.question or packet.result not in ("nothing", "weak") and len(rows) <= ROWS:
         return None
     held = {word for f in rows for word in f.holds}
     return tuple(dict.fromkeys((*packet.missing, *(w for f in rows for w in f.lacks if w not in held))))

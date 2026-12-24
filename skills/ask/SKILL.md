@@ -17,8 +17,8 @@ In a command, put every id and every name in single quotes. One that itself hold
    anc answer --kb <dir> '<question>'
    ```
    It checks the originals by itself. One call is enough: do not ask again with other words, and open no original, dump or script yourself.
-   - The rows and excerpts state the answer: give it now, by the rules from 5 on. `left out: ... --all-rows` matters only when the user wants every row.
-   - It says `look in the originals`, or no cited sentence states what was asked: start ONE `kb-finder` with the question, the words that no row holds and the folders as printed (`name=/folder`), nothing else. Put its lines, up to 30, into one command, each in single quotes:
+   - Read the excerpts first. One states what was asked: give the answer now, by the rules from 5 on, also when the answer says `look in the originals`; that line only means that the program is not sure. `left out: ... --all-rows` matters only when the user wants every row.
+   - No excerpt states what was asked: start ONE `kb-finder` with the question, the words that no row holds and the folders as printed behind `look in the originals` (`name=/folder`; not printed: the `location` of each source), nothing else. Put its lines, up to 30, into one command, each in single quotes:
      ```bash
      anc answer --kb <dir> --place 'code:src/a.py:12-30' --place 'docs:b.md:4'
      ```

@@ -43,7 +43,7 @@ from scripts._filters import add_filter_options, deleted_of, deleted_table, grou
 from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of  # noqa: E402
 
-LOOK = "원본을 찾아봐야 함 (look in the originals):"
+LOOK = "아래 발췌에 답이 없으면 원본을 찾아봐야 함 (no excerpt states the answer: look in the originals):"
 
 
 def _folders(ctx: KBContext) -> dict[str, Path]:

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.answer_schema import ALL_EXCERPTS, EXCERPT_LINES, ROWS, AnswerPacket, CitedFact, EvidencePin, render_answer_markdown
+from kagkit.domain.answer_schema import ALL_EXCERPTS, EXCERPT_LINES, ROWS, AnswerPacket, CitedFact, EvidencePin, not_covered, render_answer_markdown
 
 
 def fact(n: int, lines: int = 0) -> CitedFact:
@@ -65,6 +66,11 @@ class TestAnswerLength(unittest.TestCase):
         self.assertIn("text 0-39", short)
         self.assertNotIn("text 1-6\n", short)
         self.assertIn("text 1-39", whole)
+
+    def test_a_word_that_is_nowhere_does_not_send_to_the_originals_by_itself(self) -> None:
+        packet = AnswerPacket(question="who", kb="kb", synced_at="", store_fingerprint="", sync_mode="", sync_fetched=(), facts=(fact(1),), edges=(), missing=("handled",))
+        self.assertIsNone(not_covered(packet))
+        self.assertEqual(not_covered(replace(packet, result="weak")), ("handled",))
 
 
 if __name__ == "__main__":
