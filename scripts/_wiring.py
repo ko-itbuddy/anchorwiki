@@ -628,13 +628,16 @@ def what_is_open(kb_dir: Path) -> list[Question]:
 
 
 @in_step("load")
-def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None) -> KBContext:
+def load_kb_context(
+    kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
+) -> KBContext:
     """Load the KB. This is the single place where git sources are fetched and snapshotted.
 
     `sources`: "read" reads git/origin sources from their latest remote state;
     "verify" only fetches them (commands that write into the source folder);
     "skip" is for commands that never open a source.
     With `unreached` a source whose origin fails is put there and the others go on; the caller leaves it out.
+    `moving` is for `migrate.py --format` alone: a KB of an older format gets the codec of the format that it moves to.
     """
     forget()  # `sync.py watch` loads the KB again on every run: read its files again too
     kb_dir = Path(kb_arg).resolve()
@@ -655,7 +658,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     pack = open_packs(loader, pack_paths)
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
-    codec = make_codec(cfg.codec, peers.refuse, clock)
+    codec = make_codec("sqldump-4" if moving and cfg.codec in ("sqldump-2", "sqldump-3") else cfg.codec, peers.refuse, clock)
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_store(cfg.store, kb_dir)
     snapshotted: frozenset[str] = frozenset()

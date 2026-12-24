@@ -7,7 +7,7 @@ import os
 import re
 import shutil
 import time
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
@@ -676,13 +676,19 @@ class SqlDumpCodec:
                 raise ValueError("this KB has times already")
             self._replace(Path(dump_dir), {"row_time.sql": _times_file(lines_from_history(state.rows, state.times, known))})
 
-    def _replace(self, base: Path, changed: Mapping[str, bytes]) -> None:
+    def _replace(self, base: Path, changed: Mapping[str, bytes], check: Callable[[Path], None] | None = None) -> None:
         # All-or-nothing: stage every file, commit with one rename, then move them into place.
         # A crash before COMMIT keeps the old set; after it, the next lock finishes the new set.
         journal = _journal_dir(base.resolve())
         journal.mkdir(parents=True)
         for name, data in changed.items():
             _fsync_write(journal / name, data)
+        if check:  # sees the staged files; when it raises, none of them is taken
+            try:
+                check(journal)
+            except BaseException:
+                shutil.rmtree(journal)
+                raise
         _fsync_write(journal / "COMMIT.tmp", "\n".join(changed).encode("utf-8"))
         os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
         _recover(base.resolve(), self.tables, own=True)

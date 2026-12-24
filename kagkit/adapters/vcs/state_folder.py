@@ -31,6 +31,21 @@ def waits(kb_dir: Path) -> bool:
     return (journal_of(kb_dir) / "COMMIT").exists()
 
 
+def ignored(kb_dir: Path, path: Path) -> bool:
+    """Whether git leaves `path`, a place in the KB, out of its commits. True outside a repository: nothing takes it in there."""
+    real = kb_dir.resolve()
+    if not any((folder / ".git").exists() for folder in (real, *real.parents)):
+        return True
+    # Git takes no literal pathspec here; the path is made of names of this program, so it holds no pattern.
+    done = run_git(real, ["check-ignore", "-q", "--", path.relative_to(kb_dir).as_posix()], {"GIT_LITERAL_PATHSPECS": "0"})
+    if done.returncode in (0, 1):
+        return done.returncode == 0
+    said = done.stderr.decode("utf-8", errors="replace") if isinstance(done.stderr, bytes) else str(done.stderr)
+    if "not a git repository" in said:
+        return True
+    raise ValueError(f"git cannot say whether it leaves {path.relative_to(kb_dir).as_posix()} out (exit code {done.returncode})")
+
+
 def refuse_foreign_state(kb_dir: Path) -> None:
     """ValueError, on one line, when git tracks anything in `.state` or a link in it leads out of the KB."""
     place = kb_dir / STATE

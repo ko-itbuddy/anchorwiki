@@ -596,6 +596,17 @@ class DumpState:
 
 
 @dataclass(frozen=True)
+class DumpLine:
+    """One line of a dump file as `migrate.py --format` reads it: the row without its number, or why nobody can read it."""
+
+    table: str
+    number: int  # its place in the file, from 1
+    row: dict[str, Any] | None  # None where `problem` says why
+    uid: str | None = None  # the number that the line has, as its text
+    problem: str = ""  # never a word of what stands in the line
+
+
+@dataclass(frozen=True)
 class Change:
     """One mutation applied through the KnowledgeStore gateway."""
 
