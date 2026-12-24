@@ -164,7 +164,7 @@ def chunk_title(chunk: dict[str, Any]) -> str:
 
 
 # Raise when the derived tables change: a database built by other code then reads as stale.
-INDEX_VERSION = 11
+INDEX_VERSION = 12
 
 
 def compute_fingerprint(pack_fingerprint: str, dump_fingerprint: str) -> str:

@@ -21,6 +21,7 @@ REFERENCES: dict[str, dict[str, tuple[str, str]]] = {
     "term": {"concept": ("concept", "concept")},
     "node_concept": {"node_id": ("node", "node"), "concept": ("concept", "concept")},
     "review": {"row_key": ("item", "item")},
+    "former_name": {"node": ("node", "node")},
 }
 NAMED = {"source": "name", "node": "id", "chunk": "chunk_id", "concept": "key"}  # what others refer to by this column
 
@@ -152,6 +153,13 @@ CORE_TABLES: tuple[str, ...] = (
         CONSTRAINT tool_checked_by_tool CHECK (confidence <> 'tool-checked'),
         CONSTRAINT node_concept_natural UNIQUE (node, concept)
     ) STRICT""",
+    """CREATE TABLE former_name_row (
+        uid INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        node INTEGER NOT NULL REFERENCES node(uid),
+        CONSTRAINT former_name_natural UNIQUE (name, node)
+    ) STRICT""",
+    "CREATE INDEX former_name_by_node ON former_name_row (node)",
     """CREATE TABLE review_row (
         uid INTEGER PRIMARY KEY,
         item INTEGER NOT NULL REFERENCES item(uid),
@@ -209,6 +217,7 @@ CORE_TABLES: tuple[str, ...] = (
     FROM term_row t JOIN concept c ON c.uid = t.concept""",
     """CREATE VIEW node_concept AS SELECT l.uid, n.id AS node_id, c.key AS concept, l.evidence, l.confidence
     FROM node_concept_row l JOIN node n ON n.uid = l.node JOIN concept c ON c.uid = l.concept""",
+    "CREATE VIEW former_name AS SELECT f.uid, f.name, n.id AS node FROM former_name_row f JOIN node n ON n.uid = f.node",
     """CREATE VIEW review AS SELECT r.uid, i.row_key, r.round, r.verdict, r.row_sha256, r.reason, r.reviewer_checklist_version, r.reviewed_at
     FROM review_row r JOIN item i ON i.uid = r.item""",
 )

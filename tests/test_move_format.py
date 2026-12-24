@@ -37,7 +37,7 @@ from folders import remove_tree  # noqa: E402
 from test_map_kb import run  # noqa: E402
 from test_source_dates import git  # noqa: E402
 
-TABLES = (*TABLE_ORDER, "row_time", "note", "deleted_row")
+TABLES = (*(t for t in TABLE_ORDER if t != "former_name"), "row_time", "note", "deleted_row")
 SIDE = ("row_time", "note", "deleted_row")
 SAID = "A refund is possible for 14 days."
 # A wiki in sqldump-3 with a row in every table, of code and of a journal (pack work-log): two equal pieces of evidence under the

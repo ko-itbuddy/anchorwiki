@@ -51,13 +51,15 @@ from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain import former_names
 from kagkit.domain.disclosure import Guard, RESERVED
 from kagkit.domain.freshness import RUN_FETCH
-from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError, older_format
+from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError, Rows, older_format
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
 from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import looks_like
+from kagkit.domain.redaction import mask_values
 from kagkit.domain.repository import repository_in
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.steps import count, in_step, listening, step, works_on
@@ -245,6 +247,37 @@ def exit_4(reason: str) -> int:
     `not_trusted` waits for a person and scripts/trust.py, `source_not_read` for a folder, a disk or a server."""
     print(f"exit 4: {reason}", file=sys.stderr)
     return 4
+
+
+def named_row(
+    ctx: KBContext, given: str, writes: tuple[str, Sequence[str] | None] | None = None, *, key: bool = False, rows: Rows | None = None,
+) -> str | None:
+    """What `given` is called today: the id of a node, or with `key` the key of a row. Says so when `given` is a former name.
+
+    None: it can mean more than one row, which are listed. `writes`: the script and arguments of a command that writes; it is
+    told None too when a former name of one row is the name of another today, and gets the command for each."""
+    try:
+        rows = rows if rows is not None else ctx.codec.read(str(ctx.dump_dir))
+        found = (former_names.find_in_key if key else former_names.find)(rows, given)
+    except ValueError:  # no row key, or files that cannot be read: the command says so itself
+        return given
+    if not found.ids:
+        return given
+    now = found.ids[0]
+    if len(found.ids) == 1 and not (found.also and writes):
+        if found.former:
+            others = f"; others are called {given} today: {', '.join(found.also)}" if found.also else ""
+            print(mask_values(f"{given} is called {now} now{others}"), file=sys.stderr)
+        return now
+    print(mask_values(f"{given} can mean more than one row" + (", nothing is written:" if writes else ":")), file=sys.stderr)
+    for one in (*found.ids, *found.also):
+        print(mask_values(f"  {one}"), file=sys.stderr)
+        if writes:
+            script, argv = writes
+            words = [one if w == given else w.removesuffix(given) + one if w.endswith(f"={given}") else w
+                     for w in (sys.argv[1:] if argv is None else argv)]
+            print(mask_values(f"    uv run scripts/{script} {' '.join(map(quoted, words))}"), file=sys.stderr)
+    return None
 
 
 def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..., int]]:

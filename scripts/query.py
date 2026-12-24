@@ -31,7 +31,7 @@ from kagkit.domain.grouping import GROUPS  # noqa: E402
 from kagkit.domain.links import render_links  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.shown_groups import list_text  # noqa: E402
-from scripts._filters import add_filter_options, deleted_of, deleted_text, groups_of, page_of, wants_deleted, wants_groups, wants_wide, where_of  # noqa: E402
+from scripts._filters import add_filter_options, as_of_today, deleted_of, deleted_text, groups_of, page_of, wants_deleted, wants_groups, wants_wide, where_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     add_kb_option,
     closes_snapshots,
@@ -142,6 +142,9 @@ def main(argv: list[str] | None = None) -> int:
             for err in errors:
                 print(f"FAIL query {err}", file=sys.stderr)
             return 1
+        if not as_of_today(args, ctx, view):
+            return 0
+        page = page and page_of(args, ctx.pack, where)
         if listing:
             try:
                 print(list_text(groups_of(args, ctx, view)))

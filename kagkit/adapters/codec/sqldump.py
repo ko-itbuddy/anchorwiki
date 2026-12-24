@@ -22,7 +22,7 @@ from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
-from kagkit.domain import tsid
+from kagkit.domain import former_names, tsid
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
 from kagkit.domain.joined_lines import each_once
 from kagkit.domain.model import (
@@ -626,6 +626,8 @@ class SqlDumpCodec:
             rows, refused = self.screen(deleted.not_deleted(rows, deletions, by_hand), state.rows, by_hand)
             if refused and whole:
                 return refused
+            if former_names.TABLE in self.tables:  # after the screen: only the nodes that are written have former names
+                rows = former_names.settled(rows, moved or {})
             deletions = deletions.gone_with(state.rows, rows, as_text(self._clock.now()))
             self._write_locked(Path(dump_dir), rows, state, moved, restored, deletions, seen)
         return refused
@@ -674,7 +676,9 @@ class SqlDumpCodec:
 
         def differs(table: str) -> bool:
             path = base / f"{table}.sql"
-            return not path.is_file() or path.read_bytes().replace(b"\r\n", b"\n") != contents[table]
+            if not path.is_file():  # no file of former names until there is one: a branch that renames nothing adds none
+                return table != former_names.TABLE or bool(contents[table])
+            return path.read_bytes().replace(b"\r\n", b"\n") != contents[table]
 
         changed = {f"{table}.sql": data for table, data in contents.items() if differs(table)}
         if deletions.lines() != state.deletions.lines():  # a line without a number is new

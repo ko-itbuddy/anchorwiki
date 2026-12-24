@@ -44,7 +44,7 @@ from kagkit.application.words_uc import add_words, count_without_words, judge_wo
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
-from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, named_row  # noqa: E402
 
 
 @closes_snapshots("words")
@@ -84,7 +84,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.ask or args.answers or args.decisions:
             return _keywords(ctx, args)
         if args.review:
-            item = next_words_review(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, args.row)
+            if (row := named_row(ctx, args.row)) is None:
+                return 0
+            item = next_words_review(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, row)
             print(json.dumps(mask_tree(asdict(item)), ensure_ascii=False, indent=1) if item else "ok words review none")
             return 0
         if args.judge:

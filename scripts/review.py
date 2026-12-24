@@ -45,6 +45,7 @@ from scripts._wiring import (  # noqa: E402
     load_kb_context,
     make_evidence_adapters,
     make_vcs_by_kind,
+    named_row,
     originals_of,
 )
 
@@ -200,6 +201,11 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL review {exc}", file=sys.stderr)
         return 1
+
+    if args.cmd != "add" and args.row_key:
+        args.row_key = named_row(ctx, args.row_key, key=True)
+        if args.row_key is None:
+            return 0
 
     if args.cmd == "changed":
         _print_changed(_changed(ctx, {args.row_key} if args.row_key else None, args.limit), args.kb, args.limit)

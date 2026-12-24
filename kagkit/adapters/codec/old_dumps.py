@@ -27,7 +27,7 @@ _TWELVE: tuple[str, ...] = (
     "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review", "schema_migration",
 )
 OLD_TABLES: dict[str, tuple[str, ...]] = {"sqldump-2": _TWELVE, "sqldump-3": (*_TWELVE, "row_time", "note", "deleted_row")}
-_NEW_TABLES: tuple[str, ...] = (*_TWELVE, "row_time", "note", "deleted_row")
+_NEW_TABLES: tuple[str, ...] = (*_TWELVE, "former_name", "row_time", "note", "deleted_row")
 _ATTRIBUTES = ".gitattributes"
 _BOM = b"\xef\xbb\xbf"
 _WHOLE = re.compile(r"-?[0-9]+")

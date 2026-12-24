@@ -13,6 +13,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import glob_matches
 from kagkit.domain.code_facts import SymbolFact
+from kagkit.domain import former_names
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, Source, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import evidence_by_key, held_rows, in_file, new_id, old_form_nodes, old_ids, pending_old_ids, renamed_key
 from kagkit.domain.old_refs import id_mapping, left_copies, translate
@@ -539,7 +540,7 @@ def _sorted_rows(rows: Rows) -> dict[tuple[str, tuple[Any, ...]], dict[str, Any]
 def _unapplied(planned: Rows, stored: Rows) -> list[str]:
     """Rows that differ from the plan: not written, not deleted, or gone without being planned."""
     want, have = _sorted_rows(planned), _sorted_rows(stored)
-    keys = sorted((k for k in want.keys() | have.keys() if want.get(k) != have.get(k)), key=repr)
+    keys = sorted((k for k in want.keys() | have.keys() if k[0] != former_names.TABLE and want.get(k) != have.get(k)), key=repr)
     return [f"{table}:{'|'.join(map(str, pk))}" for table, pk in keys]
 
 
