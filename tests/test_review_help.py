@@ -32,7 +32,7 @@ class ReviewHelpTest(GitKBCase):
         self.register()
 
     def describe(self, name: str, line: int, summary: str = "said by a model") -> str:
-        row = {"id": f"fn.{name}", "type": "function", "label": name, "summary": summary, "origin": "agent", "confidence": "heuristic",
+        row = {"id": f"fn.{name}", "type": "function", "label": name, "summary": summary, "origin": "owner", "confidence": "heuristic",
                "attrs_json": json.dumps({"path": "orders.py", "symbol": name})}
         proof = {"kind": "code", "source": "app", "locator_json": json.dumps({"path": "orders.py", "line": line, "line_end": line + 1})}
         self.ok("record", "node", "--json", json.dumps(row), "--evidence", json.dumps(proof))

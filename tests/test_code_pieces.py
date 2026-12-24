@@ -256,7 +256,7 @@ class FilledBefore(unittest.TestCase):
 
     def test_evidence_links_and_reviewed_passages_stay(self) -> None:
         old = self.piece("second")
-        node = {"id": "shop:shop.py::second", "type": "function", "label": "second", "summary": "gives two", "origin": "agent",
+        node = {"id": "shop:shop.py::second", "type": "function", "label": "second", "summary": "gives two", "origin": "owner",
                 "attrs_json": json.dumps({"path": "shop.py", "symbol": "second"}), "confidence": "heuristic"}
         place = {"source": "shop", "kind": "code", "locator_json": old["locator_json"], "anchor_json": old["anchor_json"]}
         self.run_ok(record, "node", "--json", json.dumps(node), "--evidence", json.dumps(place))

@@ -125,7 +125,7 @@ class UpdateTest(GitKBCase):
     def test_a_checked_fact_after_a_forced_push(self) -> None:
         self.push(CODE)
         self.register()
-        row = {"id": KEY[5:], "type": "function", "label": "refund window", "summary": "14 days", "attrs_json": '{"path":"app.py","symbol":"refund"}', "origin": "agent", "confidence": "heuristic"}
+        row = {"id": KEY[5:], "type": "function", "label": "refund window", "summary": "14 days", "attrs_json": '{"path":"app.py","symbol":"refund"}', "origin": "owner", "confidence": "heuristic"}
         proof = {"kind": "code", "source": "app", "locator_json": json.dumps({"path": "app.py", "line": 2, "line_end": 3})}
         self.ok("record", "node", "--json", json.dumps(row), "--evidence", json.dumps(proof))
         self.ok("review", "add", "--row-key", KEY, *read_of(self.kb, KEY), "--verdict", "pass", "--reason", "the lines say it")

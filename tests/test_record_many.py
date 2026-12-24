@@ -50,7 +50,7 @@ class RecordManyTest(WikiCase):
 
     def test_many_rows_are_stored_as_one_by_one_would_store_them(self) -> None:
         before = {name: (self.kb / "dumps" / name).read_bytes() for name in self.dumps()}
-        function = {"id": "fn.rate", "type": "function", "label": "rate", "summary": "gives the rate back", "origin": "agent",
+        function = {"id": "fn.rate", "type": "function", "label": "rate", "summary": "gives the rate back", "origin": "owner",
                     "confidence": "heuristic", "attrs_json": json.dumps({"path": "rates.py", "symbol": "rate"})}
         self.record(function, CODE)
         single_function = {"table": "node", "row": function, "evidence": [CODE]}
@@ -127,7 +127,7 @@ class RecordManyTest(WikiCase):
     def test_a_value_that_may_not_be_stored_is_refused_by_line_and_the_next_do_not_see_its_row(self) -> None:
         before = self.dumps()
         value = "AKIA" + "ABCDEFGHIJKLMNOP"
-        function = {"id": "fn.rate", "type": "function", "label": "rate", "summary": "gives the rate back", "origin": "agent",
+        function = {"id": "fn.rate", "type": "function", "label": "rate", "summary": "gives the rate back", "origin": "owner",
                     "confidence": "heuristic", "attrs_json": json.dumps({"path": "rates.py", "symbol": "rate"})}
         edge = {"src": "rule.b", "rel": "documents", "dst": "fn.rate", "origin": "agent", "confidence": "heuristic"}
 

@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from kagkit.domain.model import Rows
-from kagkit.domain.node_id import new_id, source_of
+from kagkit.domain.node_id import new_id, place_of, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import without_types
 from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
@@ -26,6 +26,7 @@ NONE = "none"  # a model read the call: it means none of the candidates that are
 SOURCE_FIRST = (
     "write it into a document in a git folder, commit it, register the folder with "
     "uv run scripts/add_source.py <name> <folder> --kind <kind> --kb <dir>, then cite it with --evidence <source>:<document>:<heading>")
+DEFINITIONS = ("function", "class")  # a tool reads them from the code
 STATEMENTS = ("node", "edge")  # they say something about the world; a search word, a review and an open gap do not
 
 
@@ -39,6 +40,23 @@ def _cites_nothing(rows: Rows, found: list[tuple[str, dict[str, Any]]]) -> list[
     return sorted({
         key for table, row in found
         if not (table == "node" and row["type"] == GAP) and (key := row_key_for_row(table, row)) not in cited})
+
+
+def model_definition(rows: Rows, pack: Pack, row: dict[str, Any], evidence: list[dict[str, Any]]) -> tuple[str, str, str]:
+    """(code source, file, name) of a function or class that a model adds; all "" for every other node.
+
+    The repository is told by the id or by a cited line. A row that is stored already may be said more of.
+    """
+    if row["type"] not in DEFINITIONS or row["origin"] != "agent" or rows.get("node", (row["id"],)) is not None:
+        return "", "", ""
+    code = {str(s["name"]) for s in rows.table("source") if (k := pack.evidence_kinds.get(str(s["kind"]))) and k.adapter == "code"}
+    attrs, named = attrs_of(row), place_of(str(row["id"]))
+    places = [(named[1], named[2], named[3])] if named else []
+    places += [(str(e["source"]), str(json.loads(e["locator_json"]).get("path") or ""), "") for e in evidence]
+    for source, path, name in places:
+        if source in code:
+            return source, str(attrs.get("path") or path), str(attrs.get("symbol") or name)
+    return "", "", ""
 
 
 def said_without_source(before: Rows, after: Rows, written: Sequence[tuple[str, tuple[Any, ...]]]) -> list[str]:

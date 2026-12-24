@@ -42,15 +42,15 @@ from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.fitting_relations import fitting  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Rows, normalize_row  # noqa: E402
-from kagkit.domain.node_id import evidence_by_key  # noqa: E402
+from kagkit.domain.node_id import evidence_by_key, new_id  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
-from kagkit.domain.writer_rules import attrs_of, fills_no_gap  # noqa: E402
+from kagkit.domain.writer_rules import attrs_of, fills_no_gap, model_definition  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, named_row, packs_that_know, tell_personal  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_code_analyzers, make_evidence_adapters, make_vcs_by_kind, named_row, packs_that_know, tell_personal  # noqa: E402
 
 if TYPE_CHECKING:
     from kagkit.application.gateway import Batch
@@ -590,6 +590,32 @@ def _keywords(rows: Rows, row: dict[str, Any], keywords: str, new_keyword: str) 
     return also
 
 
+def _read_first(ctx: KBContext, rows: Rows, row_data: dict[str, Any], cited: list[dict]) -> str:
+    """Why a function or class of a model waits for a tool, and how to go on; "" when no tool is to run first."""
+    from kagkit.application.read_first_uc import tool_to_run_first
+    from kagkit.application.sources import resolve_source
+
+    try:
+        row = normalize_row("node", row_data)
+        source, path, name = model_definition(rows, ctx.pack, row, cited)
+    except (ValueError, KeyError, TypeError):  # the write itself says what is wrong with the row
+        return ""
+    if not source:
+        return ""
+    src = resolve_source(next(s for s in rows.table("source") if s["name"] == source), str(ctx.kb_dir), ctx.fs)
+    tool = tool_to_run_first(rows, ctx.pack, src, path, make_vcs_by_kind()["code"], make_code_analyzers(ctx.pack))
+    if not tool:
+        return ""
+    command = f"uv run {'--extra map ' if tool == 'map' else ''}scripts/{tool}.py --source {quoted(source)} --kb {quoted(str(ctx.kb_dir))}"
+    after = (f"then send the same row with the id {new_id(row['type'], source, path, name)}, under which the tool draws it; "
+             "if it draws none, the last commit has no such definition there, so commit the file and run it again"
+             if tool == "extract" else
+             "then send the same row again: what the map draws takes your words, and what it leaves out is yours to add")
+    return mask_values(one_line(
+        f"{path!r} of source {source!r} is read by {tool}.py, so that tool adds its functions and classes, not a model. "
+        f"Nothing was written; keep your row, run {command}{in_powershell(source)}, {after}"))
+
+
 def _ready(
     ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], cited: list[dict], *, gap: str, instead_of: list[int],
     keywords: str, new_keyword: str, argv: list[str] | None = None,
@@ -618,6 +644,8 @@ def _ready(
         claims = [dict(c, kind=c.get("kind") or kinds.get(str(c.get("source")), "")) for c in claims]
         if stale := stale_items(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir), claims, kb_dir=str(ctx.kb_dir)):
             raise _Refused(*(said for _, said in stale))
+    if table == "node" and (waits := _read_first(ctx, rows, row_data, cited)):
+        raise _Refused(waits)
     return _Ready(cited or None, gap, found, _keywords(rows, row_data, keywords, new_keyword), unproven)
 
 
