@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import io
+import os
+import re
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from kagkit.adapters import installation
+from scripts import self as own
 from scripts._terminal import somebody_there
 from tests.test_log_write import Terminal
 
@@ -33,9 +38,16 @@ class TerminalTest(unittest.TestCase):
         with mock.patch.object(sys, "stdin", Terminal("y\n")):
             self.assertTrue(somebody_there())
 
+    def test_who_does_not_see_the_text_agrees_to_nothing(self) -> None:
+        with open(os.devnull, "w", encoding="utf-8") as nowhere, mock.patch.object(sys, "stdin", Terminal()), mock.patch.object(installation, "set_auto") as kept:
+            for shown in (nowhere, None):
+                with self.subTest(shown), mock.patch.object(sys, "stdout", shown), mock.patch.object(sys, "stderr", io.StringIO()):
+                    self.assertEqual(own._auto(ROOT, on=True), 1)
+        kept.assert_not_called()
+
     def test_every_script_asks_here(self) -> None:
-        asking = [p.name for p in sorted((ROOT / "scripts").glob("*.py")) if "stdin.isatty" in p.read_text(encoding="utf-8")]
-        self.assertEqual(asking, ["_terminal.py"])
+        asking = [p.name for p in sorted((ROOT / "scripts").glob("*.py")) if re.search(r"std(in|out)\.isatty", p.read_text(encoding="utf-8"))]
+        self.assertEqual(asking, ["_output.py"])  # it asks how to print, not whether a person agrees
 
 
 if __name__ == "__main__":
