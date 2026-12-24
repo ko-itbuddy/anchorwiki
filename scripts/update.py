@@ -639,7 +639,7 @@ def _follow_folders(kb: str) -> None:
         own = {k: v for k, v in settings.items() if k != REPOSITORY}
         more = f" --settings {quoted(json.dumps(own, ensure_ascii=False))}" if own else ""
         print(one_line(f"source {name!r}: its folder is gone, and nothing was changed. Its files went to {', '.join(gone.places[:3])}. Name the one that is right:"))
-        print(f"  uv run scripts/add_source.py {quoted(name)} {quoted(gone.places[0])} --kind {quoted(row['kind'])}{more} --kb {quoted(kb)}")
+        print(f"  uv run scripts/add_source.py {quoted(name)} {quoted(gone.places[0])} --kind {quoted(row['kind'])}{more} --move --kb {quoted(kb)}")
 
 
 @closes_snapshots("update")
