@@ -9,7 +9,7 @@
 
 | 구성 요소 | 라이선스 | 비고 |
 |---|---|---|
-| Python Standard Library (>= 3.11) | **PSF-2.0** | 순수 도메인·CLI·HTTP·YAML 파서 |
+| Python Standard Library (>= 3.11) | **PSF-2.0** | 순수 도메인·CLI·HTTP |
 | `markdown-it-py` 4.4.0, `mdurl` 0.1.2 | **MIT** | Markdown의 제목·목록·코드 블록·표를 읽음. 없으면 문서를 읽는 명령만 설치 방법을 알리고 종료코드 1 |
 | `peewee` 4.5.4 | **MIT** | SQLite 표를 객체로 다루는 ORM. `kagkit/adapters/store` 에서만 불러옴 |
 | `pydantic` 2.14.4, `pydantic-core` 2.50.5, `annotated-types` 0.8.0, `typing-inspection` 0.4.5 | **MIT** | 들어오는 행의 형식을 검사. `kagkit/adapters/store` 에서만 불러옴 |

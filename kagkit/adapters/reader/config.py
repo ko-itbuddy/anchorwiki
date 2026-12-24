@@ -7,6 +7,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.yaml_text import read_kag_yaml
+
 DEFAULT_MODELS: dict[str, dict[str, str]] = {
     "reader": {"backend": "haiku"},
     "ollama": {"host": "http://127.0.0.1:11434", "model": "qwen2.5:3b", "vision_model": "llava:7b"},
@@ -48,22 +50,15 @@ def load_models_config(repo_root: Path | None = None) -> dict[str, dict[str, str
 
     # Overlay `kag.yaml` models.* settings before env-var overrides.
     kag_yaml = root / "kag.yaml"
-    if kag_yaml.is_file():
-        try:
-            from kagkit.domain.yaml_config import YamlShapeError, parse_simple_yaml
-
-            ym = (parse_simple_yaml(kag_yaml.read_text(encoding="utf-8"), str(kag_yaml)).get("models") or {})
-            if isinstance(ym, dict):
-                if ym.get("reader_backend"):
-                    merged["reader"]["backend"] = str(ym["reader_backend"]).strip().lower()
-                if ym.get("ollama_host"):
-                    merged["ollama"]["host"] = str(ym["ollama_host"]).strip()
-                if ym.get("ollama_model"):
-                    merged["ollama"]["model"] = str(ym["ollama_model"]).strip()
-        except YamlShapeError:
-            raise  # without the file the default reader would take the place of the one it names
-        except ValueError:
-            pass
+    if kag_yaml.is_file():  # a file that cannot be read ends the command: the default reader must not take the place of the named one
+        ym = read_kag_yaml(kag_yaml.read_text(encoding="utf-8"), str(kag_yaml)).get("models") or {}
+        if isinstance(ym, dict):
+            if ym.get("reader_backend"):
+                merged["reader"]["backend"] = str(ym["reader_backend"]).strip().lower()
+            if ym.get("ollama_host"):
+                merged["ollama"]["host"] = str(ym["ollama_host"]).strip()
+            if ym.get("ollama_model"):
+                merged["ollama"]["model"] = str(ym["ollama_model"]).strip()
 
     if os.environ.get("KAG_READER_BACKEND"):
         merged["reader"]["backend"] = os.environ["KAG_READER_BACKEND"].strip().lower()
