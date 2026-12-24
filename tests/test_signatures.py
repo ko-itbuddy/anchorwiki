@@ -1,4 +1,4 @@
-"""Parameter names, their types and the return type of every function: read from the code and stored."""
+"""Parameter names, their types and the return type of every function: read from the code, stored, and shown beside it."""
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from kagkit.application import map_kb_uc  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.domain import signatures  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
-from kagkit.domain.signatures import one_per_name  # noqa: E402
-from scripts import add_source, promote, review  # noqa: E402
+from kagkit.domain.signatures import one_per_name, shown  # noqa: E402
+from scripts import add_source, answer, promote, review  # noqa: E402
 from test_map_kb import KbCase, run  # noqa: E402
 from test_map_write import PACK, commit, git  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
@@ -147,6 +147,16 @@ class OtherLanguages(unittest.TestCase):
         self.assertNotIn(HIDDEN, json.dumps(found))
 
 
+class Shown(unittest.TestCase):
+    def test_the_line_of_an_answer(self) -> None:
+        stored = json.dumps({"params": [
+            param("cents", "int"), param("more", "String", variadic=True), param("flag", optional=True)], "returns": "Price"})
+        self.assertEqual(shown("Price.of(int,String[],boolean)", stored), "Price.of(int cents, String... more, flag?): Price")
+        self.assertEqual(shown("Price.none", '{"params":[]}'), "Price.none()")
+        self.assertEqual(shown("of", '{"params":[{"name":"a"}],"overloads":2}'), "of(a) (+2 overloads)")
+        self.assertEqual(shown("Price.of", ""), "")
+
+
 @NEEDS_PARSERS
 class Stored(KbCase):
     TOOL = "def price_of(cents: int, password: str = '" + HIDDEN + "') -> int:\n    return cents\ndef total():\n    return price_of(1)\n"
@@ -184,11 +194,14 @@ class Stored(KbCase):
         text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "2020-01-01T00:00:00Z", times.read_text(encoding="utf-8"))
         times.write_text(text, encoding="utf-8", newline="\n")
 
-    def test_a_map_stores_it(self) -> None:
+    def test_a_map_stores_it_and_an_answer_shows_it(self) -> None:
         self.map()
         self.assertEqual(self.stored(self.OF), {"params": [param("cents", "int"), param("password", "str", optional=True)], "returns": "int"})
         self.assertEqual(self.stored("fn.tool/money.py::total"), {"params": []})
         self.assertNotIn(HIDDEN, self.dumped())
+        done = run(answer.main, "price_of", "--kb", str(self.kb))
+        self.assertEqual(done[0], 0, done)
+        self.assertIn("price_of(int cents, str password?): int", done[1])
 
     def test_a_confirmed_function_stays_confirmed_and_keeps_its_times(self) -> None:
         self.map_without_the_field()
