@@ -149,6 +149,15 @@ PASS security reviewer
 OPEN 답에는 KB 글에 든 링크와 그림이 그대로 나옵니다
 ```
 
+**먼저 공개 예제를 맞춥니다.** 설치 파일에는 예제가 없고, 예제를 보려는 사람은 [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples)를 받습니다. 그 저장소를 받은 폴더에 `<커밋>`의 예제를 프로그램이 옮겨 커밋하고, 푸시는 직접 합니다. `<커밋>`을 체크아웃한 AnchorWiki에서 터미널로 실행합니다. 공개라고 아직 선언하지 않은 위키가 있으면 사람에게 묻습니다.
+
+```bash
+uv run python tests/publish_examples.py ../anchorwiki-examples
+git -C ../anchorwiki-examples push origin main
+```
+
+여기서 고치지 않고 `examples/`를 고쳐 다시 옮깁니다. 지금 그 폴더가 이 커밋의 예제를 담고 있는지는 `uv run python tests/publish_examples.py --check ../anchorwiki-examples`로 봅니다.
+
 빠진 것이 있는지 먼저 보고, 없으면 태그를 붙입니다. `<커밋>`은 3단계에서 본 전체 번호입니다. GitHub의 `release/X.Y.Z`가 바로 이 커밋에 있어야 합니다. 그사이 나아갔으면 새 커밋으로 2단계부터 다시 합니다.
 
 ```bash
@@ -157,7 +166,7 @@ uv run python tests/check_release.py tag X.Y.Z <커밋> --notes ../release-X.Y.Z
 git push origin refs/tags/vX.Y.Z
 ```
 
-`ready`는 이 커밋에 빠진 것을 모두 알려 줍니다. Mac의 전체 검사(0.8.0과 1.0.0부터의 모든 버전은 Linux와 Windows도), Apple의 git, 따로 한 보안 점검, 릴리스 글이 있고 비공개 낱말이 없는지, 그 글에 커밋의 전체 번호가 있는지, 커밋에 적힌 버전 번호, 아직 쓰지 않은 태그인지, `main`을 옮길 수 있는 커밋인지, GitHub의 `release/X.Y.Z`가 이 커밋에 있는지, 마일스톤과 고정한 이슈가 있는지를 봅니다. GitHub에 물어볼 수 없으면 빠진 것으로 셉니다. `tag`는 같은 것을 다시 보고, 빠진 것이 없을 때만 이 컴퓨터에 태그를 만듭니다. 푸시는 셋째 명령이 합니다. `git tag`로 직접 붙이면 이 검사를 건너뛰게 되니 쓰지 않습니다.
+`ready`는 이 커밋에 빠진 것을 모두 알려 줍니다. Mac의 전체 검사(0.8.0과 1.0.0부터의 모든 버전은 Linux와 Windows도), Apple의 git, 따로 한 보안 점검, 릴리스 글이 있고 비공개 낱말이 없는지, 그 글에 커밋의 전체 번호가 있는지, 커밋에 적힌 버전 번호, 아직 쓰지 않은 태그인지, `main`을 옮길 수 있는 커밋인지, GitHub의 `release/X.Y.Z`가 이 커밋에 있는지, 마일스톤과 고정한 이슈가 있는지, 공개 예제 저장소를 새로 받았을 때 이 커밋의 예제가 그대로 있는지를 봅니다. GitHub에 물어볼 수 없으면 빠진 것으로 셉니다. `tag`는 같은 것을 다시 보고, 빠진 것이 없을 때만 이 컴퓨터에 태그를 만듭니다. 푸시는 셋째 명령이 합니다. `git tag`로 직접 붙이면 이 검사를 건너뛰게 되니 쓰지 않습니다.
 
 기록은 빠뜨리는 실수를 막을 뿐입니다. 손으로 꾸민 기록이나, 만든 사람이 직접 한 보안 점검은 알아내지 못합니다.
 
@@ -183,7 +192,7 @@ gh release create vX.Y.Z --verify-tag --draft --title "AnchorWiki X.Y.Z" --notes
 gh release edit vX.Y.Z --draft=false --latest
 ```
 
-`gh release create`는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. `install.sh`와 `anc self update`가 이 두 파일을 받아 설치합니다. 그래서 파일 이름과 압축 안의 폴더 이름(`anchorwiki-X.Y.Z/`)을 바꾸면 안 됩니다. 파일이 없거나 값이 다르면 설치가 멈춥니다. `--latest`로 공개하는 순간 자동 업데이트를 켠 사람에게도 나갑니다. 예제 지식 베이스는 git 기록이 있어야 답하는데 압축 파일에는 그 기록이 없습니다.
+`gh release create`는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. `install.sh`와 `anc self update`가 이 두 파일을 받아 설치합니다. 그래서 파일 이름과 압축 안의 폴더 이름(`anchorwiki-X.Y.Z/`)을 바꾸면 안 됩니다. 파일이 없거나 값이 다르면 설치가 멈춥니다. `--latest`로 공개하는 순간 자동 업데이트를 켠 사람에게도 나갑니다. 압축 파일에는 예제, 시험 코드, 관리자만 쓰는 파일이 없습니다. 빼는 것은 `.gitattributes`에 적습니다.
 
 ## 7. 다른 버전에 합치고 브랜치 지우기
 

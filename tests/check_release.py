@@ -260,7 +260,27 @@ def missing(version: str, commit: str, notes: Path, records: Path, words: list[r
         ("linux", "Linux", f"`uv run python tests/verify.py {commit} --record DIR` on Linux and copy the record here"),
         (APPLE_GIT, "Apple's git", f"`uv run python tests/check_release.py apple-git {commit} --records DIR` on a Mac"),
     ) if (every_system or check != "linux") and not _has_record(records, commit, check)]
-    return [*found, *_security(records, commit, text), *(_windows(commit, records) if every_system else ()), *_git(version, commit), *_in_public(version, commit)]
+    return [*found, *_security(records, commit, text), *(_windows(commit, records) if every_system else ()), *_git(version, commit), *_in_public(version, commit), *_examples(commit)]
+
+
+def _examples(commit: str) -> Iterator[str]:
+    """The public example repository, as a fresh shallow clone shows it, has to hold the examples of this commit."""
+    import publish_examples
+
+    what = f"the examples of this commit in {publish_examples.URL}"
+    with tempfile.TemporaryDirectory(prefix="anchorwiki-examples-", ignore_cleanup_errors=True) as made:
+        folder = Path(made) / "examples"
+        code, out = _run(["git", "clone", "--quiet", "--depth", "1", f"{publish_examples.URL}.git", str(folder)], limit=300)
+        if code:
+            yield f"{what}: it could not be cloned: {' '.join(out.split())[:200]}"
+            return
+        try:
+            found = publish_examples.differences(folder, commit, ROOT)
+        except (publish_examples.Stop, OSError, ValueError) as why:
+            yield f"{what}: they could not be compared: {why}"
+            return
+    if found:
+        yield f"{what}: {len(found)} differ ({'; '.join(found[:3])}); `uv run python tests/publish_examples.py FOLDER` with a clone of it, then push there"
 
 
 # --- Bringing merged work to GitHub ------------------------------------------------------------

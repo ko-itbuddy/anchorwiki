@@ -18,6 +18,7 @@ import tests  # noqa: E402, F401 - settings of its own
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
 import check_release as script  # noqa: E402
+import publish_examples  # noqa: E402
 
 COMMIT, OTHER = "a" * 40, "b" * 40
 PARTS = [f"tests (windows-latest, {n}/4)" for n in range(1, 5)] + ["every test once (windows-latest)", "checks (windows-latest)"]
@@ -42,6 +43,8 @@ class TestCheckRelease(unittest.TestCase):
         self.public = (0, self.seen(["v1.2.0"], ["What goes into 1.2.0"]))
         self.ran: list[list[str]] = []
         self.enterContext(mock.patch.object(script, "_run", self.answer))
+        self.examples, self.of_examples = script._examples, []  # what `ready` hears of the public example repository
+        self.enterContext(mock.patch.object(script, "_examples", lambda commit: iter(self.of_examples)))
         self.enterContext(mock.patch.dict(os.environ))
         os.environ.pop(script.RUNS, None)
 
@@ -80,6 +83,25 @@ class TestCheckRelease(unittest.TestCase):
     def test_from_1_0_0_on_nothing_is_only_a_note(self) -> None:
         script.record_file(self.records, COMMIT, "linux").unlink()
         self.assertNotIn("NOTE", self.call()[1])
+
+    def test_the_public_examples_have_to_be_those_of_this_commit(self) -> None:
+        self.of_examples = ["the examples of this commit in the public repository"]
+        self.refused("the examples of this commit")
+
+    def test_an_example_repository_that_cannot_be_cloned_is_missing(self) -> None:
+        with mock.patch.dict(self.said, {"git clone": (128, "fatal: unable to access")}):
+            found = list(self.examples(COMMIT))
+        self.assertEqual(len(found), 1)
+        self.assertIn(publish_examples.URL, found[0])
+        self.assertIn("unable to access", found[0])
+
+    def test_a_clone_of_the_examples_is_compared_with_this_commit(self) -> None:
+        for differs, expected in (([], 0), (["tea/docs/brew.md: another content"], 1)):
+            with self.subTest(differs=differs), mock.patch.dict(self.said, {"git clone": (0, "")}), mock.patch.object(publish_examples, "differences", return_value=differs) as compared:
+                found = list(self.examples(COMMIT))
+                self.assertEqual(len(found), expected, found)
+                self.assertEqual(compared.call_args.args[1], COMMIT)
+                self.assertIn(["git", "clone", "--quiet", "--depth", "1"], [one[:5] for one in self.ran])
 
     def test_the_tag_is_made_for_this_commit_and_nothing_is_pushed(self) -> None:
         self.assertEqual(self.call()[0], 0)
