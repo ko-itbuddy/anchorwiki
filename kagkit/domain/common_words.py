@@ -29,7 +29,7 @@ dart database db django docker dockerfile dom dotnet eloquent email eslint fasta
 github gitlab golang gradle graphql grpc gulp helm hibernate html ios java javascript jest jpa jquery js jsx junit
 jvm kafka kotlin kubernetes laravel linux lodash main maven mongo mongodb mongoose mvc mysql nestjs nginx node npm
 nuxt orm php postgres postgresql prisma pytest python rabbitmq rails react redis redux ruby sass scss selenium
-sequelize spring sqlalchemy sqlite svelte svg swagger swift symfony tailwind terraform tsx typescript vite vue vuex
+sequelize spring sqlalchemy sqlite sqs svelte svg swagger swift symfony tailwind terraform tsx typescript vite vue vuex
 webpack webapp www
 autocomplete breadcrumb button checkbox clipboard component dialog dropdown footer layout modal navbar navigation
 overlay page pagination placeholder popup scroll sidebar spinner textarea thumbnail toolbar tooltip viewport
