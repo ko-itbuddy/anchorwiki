@@ -13,6 +13,7 @@ import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from kagkit.adapters.analyzer.python_signature import is_overload, python_signature
 from kagkit.domain.code_facts import FileFacts, RefFact, SymbolFact
 from kagkit.domain.model import Source
 from kagkit.domain.now_reading import one_by_one
@@ -85,7 +86,8 @@ class _Module(ast.NodeVisitor):
         outer.bind(node.name, ("def", qualname, kind))
         end = node.end_lineno or node.lineno
         header_end = max(node.lineno, node.body[0].lineno - 1)
-        self.symbols.append(SymbolFact(kind, qualname, node.lineno, end, self._doc(node), header_end))
+        self.symbols.append(SymbolFact(kind, qualname, node.lineno, end, self._doc(node), header_end,
+                                       python_signature(node), is_overload(node)))
         inner = _Scope("class" if kind == "class" else "function", qualname, outer)
         self.scopes.append(inner)
         return inner

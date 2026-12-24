@@ -22,6 +22,7 @@ from kagkit.domain.not_seen import reason_in_korean
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.names import is_written_in
 from kagkit.domain.redaction import mask_values
+from kagkit.domain.signatures import signature_of
 from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
@@ -101,6 +102,7 @@ class CitedFact:
     kb: str = ""
     in_answer: bool = False  # of a lead: it also stands among the facts, beside another row
     several_definitions: str = ""  # its name has several in the file, and their callers are listed together
+    signature: str = ""  # of a function whose signature was read: `Price.of(int cents): Price`
 
     @property
     def is_open(self) -> bool:
@@ -113,6 +115,7 @@ class CitedFact:
             "type": self.node_type,
             "label": self.label,
             "summary": self.summary,
+            **({"signature": self.signature} if self.signature else {}),
             "confidence": self.confidence,
             **({"confirmed_by": self.confirmed_by} if self.confirmed_by else {}),
             **({"no_source": True} if self.no_source else {}),
@@ -476,6 +479,7 @@ def build_answer_packet(
             written=records.get(rk, RecordDate()),
             in_answer=bool(n.get("in_answer")),
             several_definitions=str(n.get("several_definitions") or ""),
+            signature=signature_of(n),
             kb=home,
         )
 
@@ -640,6 +644,10 @@ def _notes(fact: CitedFact) -> str:
     return f"{out} **[weak: 질문의 일부만 맞음]**" if fact.weak else out
 
 
+def _signature(fact: CitedFact) -> str:
+    return f" `{_code(fact.signature)}`" if fact.signature else ""
+
+
 def _cell_mark(fact: CitedFact) -> str:
     return f" {cell_note(describe_decision(fact.decision))}" if fact.decision else ""
 
@@ -743,12 +751,12 @@ def render_answer_markdown(packet: AnswerPacket, all_rows: bool = False) -> str:
                 origin_cell = f"[원본]({link})" if (link := address(ev.origin_url)) else f"[문서에 적힌 링크]({link}) (확인 안 함)" if (link := address(ev.stated_url)) else "-"
                 out.append(
                     f"| `{badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | `{_code(ev.source)}` | "
-                    f"`{_code(ev.locator)}` | {origin_cell} | `{version_of(ev)}`{'' if same_date else dated(ev.when)} | {_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
+                    f"`{_code(ev.locator)}` | {origin_cell} | `{version_of(ev)}`{'' if same_date else dated(ev.when)} | {_cell(f.summary or f.label)}{_signature(f)}{_cell_mark(f)}{_notes(f)}{written} |"
                 )
         else:
             out.append(
                 f"| `{badge if f.no_source and f.confirmed_by == PERSON else packet.unverified_badge}` | `{_code(f.id)}` ({_cell(f.node_type)}) | - | - | - | - | "
-                f"{_cell(f.summary or f.label)}{_cell_mark(f)}{_notes(f)}{written} |"
+                f"{_cell(f.summary or f.label)}{_signature(f)}{_cell_mark(f)}{_notes(f)}{written} |"
             )
         return out
 

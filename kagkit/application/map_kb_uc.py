@@ -29,6 +29,7 @@ from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import around as above, last, without_types
 from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.signatures import one_per_name, stores
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig, show_path
 from kagkit.domain.writer_rules import MAX_CANDIDATES, attrs_of
@@ -280,9 +281,9 @@ class _Translator:
         facts = [f for files in self.found.facts[name].values() for f in files if not f.error]
         places: dict[tuple[str, str], CodePlace] = {}
         for item in facts:
-            for s in item.symbols:  # a name defined twice (overloads) is one place: the first
+            for s in one_per_name(item.symbols):  # a name defined twice (overloads) is one place
                 places.setdefault((item.path, s.qualname), CodePlace(
-                    name, item.path, s.qualname, s.line, s.line_end, s.kind, s.doc))
+                    name, item.path, s.qualname, s.line, s.line_end, s.kind, s.doc, s.signature))
 
         named: dict[str, list[CodePlace]] = {}
         for (_, qualname), place in sorted(places.items()):
@@ -649,7 +650,8 @@ def _inputs(
         for name, c in plan.config.sources.items()
     }
     routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]))
-    calls = digest(tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]))
+    calls = digest(tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]),
+                   *(["signatures"] if stores(pack) else []))
     return {name: {"map": routes, **({_CALLS: calls} if callers else {})} for name in plan.sources}
 
 

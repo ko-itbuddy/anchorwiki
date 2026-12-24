@@ -27,6 +27,7 @@ from kagkit.domain.pack_schema import TWO_WAY, Pack
 from kagkit.domain.pack_steps import add_seed_words, numbered
 from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, deciding, row_key_for_row
+from kagkit.domain.signatures import carried, hand_problem as signature_problem
 from kagkit.domain.row_time import with_merge_attributes
 from kagkit.domain.stale_note import Seen, subject_of
 from kagkit.domain.validator import validate_touched
@@ -334,6 +335,11 @@ def record_row(
             norm_row["term"] = norm_row["term"].lower()
         if table == "edge":
             norm_row = _one_way_round(rows, pack, norm_row)
+        if table == "node":
+            current = rows.get("node", (norm_row["id"],))
+            if problem := signature_problem(norm_row, current):
+                return ApplyResult(ok=False, error=problem)
+            norm_row = carried(norm_row, current)
         changes: list[Change] = [Change(op="upsert", table=table, row=norm_row)]
         if table == "edge" and gap_id:
             evidence_list = _with_gap_evidence(rows, row_key_for_row(table, norm_row), norm_row, gap_id, evidence_list or [])
