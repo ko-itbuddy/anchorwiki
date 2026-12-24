@@ -23,6 +23,7 @@ from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.reading_cache import FolderReadings
+from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
@@ -524,7 +525,8 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     if questions := _about_state(kb_dir):
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
     pack = loader.load(str(pack_path))
-    peers = PeersOfThisMachine(kb_dir, cfg.identity, cfg.identity_problems)
+    peers = PeersOfThisMachine(
+        kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
     codec = make_codec(cfg.codec, peers.refuse, clock)
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_store(cfg.store, kb_dir)

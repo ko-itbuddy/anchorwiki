@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -361,12 +362,38 @@ def _parse_apart(files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]:
     return known
 
 
-def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
-    """The rows of a KB that is not the one in use, without a trace in it: no lock, nothing finished.
+@dataclass(frozen=True)
+class Apart:
+    """The files of a KB that is not the one in use, all read once: the mark names just the rows that are taken from them.
 
     A committed write that waits to be moved into place is read as well, so a table can hold the
     old and the new version of a row.
     """
+
+    base: dict[str, bytes]
+    waiting: dict[str, bytes]
+
+    def mark(self) -> str:
+        told = hashlib.sha256()
+        for part in (self.waiting, self.base):
+            for table, data in part.items():
+                told.update(f"{table}\0{hashlib.sha256(data).hexdigest()}\0".encode())
+            told.update(b"\0")
+        return told.hexdigest()
+
+    def rows(self, *only: str) -> dict[str, list[dict[str, Any]]]:
+        """The rows of all tables, or of these: what was deleted from them is among them."""
+        def wanted(files: dict[str, bytes]) -> dict[str, bytes]:
+            return {t: data for t, data in files.items() if t in (*only, deleted.TABLE)} if only else files
+
+        tables = _parse_apart(wanted(self.base))
+        for table, rows in _parse_apart(wanted(self.waiting)).items():
+            tables.setdefault(table, []).extend(rows)
+        return tables
+
+
+def files_apart(kb_dir: Path) -> Apart:
+    """Without a trace in that KB: no lock, nothing finished."""
     for name in ("dumps", ".state"):
         refuse_kb_link(kb_dir, name)
     base = kb_dir / "dumps"
@@ -374,22 +401,11 @@ def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
         raise ValueError(f"{base} is not there")
     journal = _journal_dir(base)
     waiting = _files(journal) if _is_plain(journal / "COMMIT") and not journal.is_symlink() else {}
-    tables = _parse_apart(_files(base))
-    for table, rows in _parse_apart(waiting).items():
-        tables.setdefault(table, []).extend(rows)
-    return tables
+    return Apart(_files(base), waiting)
 
 
-def mark_apart(kb_dir: Path) -> str:
-    """A hash of what `read_apart` would read, just as quietly."""
-    for name in ("dumps", ".state"):
-        refuse_kb_link(kb_dir, name)
-    base = kb_dir / "dumps"
-    waiting = _files(_journal_dir(base)) if _is_plain(_journal_dir(base) / "COMMIT") else {}
-    told = hashlib.sha256()
-    for table, data in [*waiting.items(), *_files(base).items()]:
-        told.update(f"{table}\0{hashlib.sha256(data).hexdigest()}\0".encode())
-    return told.hexdigest()
+def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
+    return files_apart(kb_dir).rows()
 
 
 def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
