@@ -99,7 +99,10 @@ class GitVersionControl:
         self._is_kb_repo = is_kb_repo
 
     def _pinned(self, repo_root: Path) -> str | None:
-        return self._pinned_commit(str(repo_root)) if self._pinned_commit else None
+        """Asked for every piece of evidence; the answer ends with the command, and when a snapshot begins (`git_facts.forget`)."""
+        if (ask := self._pinned_commit) is None:
+            return None
+        return git_facts.once(("pinned", repo_root), lambda: ask(str(repo_root)))
 
     def _ref(self, repo_root: Path, src: Source, ref: str | None = None) -> str:
         """Resolve a ref name; in a snapshot the source branch means the fetched remote commit.

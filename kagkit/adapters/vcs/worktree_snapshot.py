@@ -429,3 +429,4 @@ class GitWorktreeSnapshotter:
         self._unreachable.clear()
         self._read.clear()
         self._pinned.clear()
+        git_facts.forget()
