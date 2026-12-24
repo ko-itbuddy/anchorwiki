@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from kagkit.adapters.analyzer.python_signature import is_overload, python_signature
 from kagkit.adapters.call_graph.java_parameters import java_types
 from kagkit.adapters.call_graph.signatures import signature
-from kagkit.adapters.call_graph.comments import comment_of, described, joined
+from kagkit.adapters.call_graph.comments import comment_of, described, first_line, joined
 from kagkit.adapters.route_map.react import ReactNames, react_names, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
@@ -27,6 +27,7 @@ class Definition:
     row: int  # of its name, from 0; columns are UTF-8 bytes, as in `kagkit.ports.lsp.Place`
     column: int
     abstract: bool = False  # declared without a body
+    top: int = 0  # first line with its decorators and the comments directly above it
 
 
 @dataclass(frozen=True)
@@ -122,7 +123,7 @@ def _definition(
     routine = None if kind in _TYPES else child(node, "value") if kind in _HOLDERS else node
     symbol = SymbolFact("class" if kind in _TYPES else "function", inner.caller, first, last, comment_of(node), header,
                         signature(routine, grammar) if routine is not None else "", abstract)
-    return Definition(symbol, *name.start_point, abstract), inner
+    return Definition(symbol, *name.start_point, abstract, first_line(node)), inner
 
 
 _NAMES = ("identifier", "property_identifier", "private_property_identifier")
@@ -148,7 +149,7 @@ def _wrapped(node: Node, around: _Around, react: ReactNames) -> tuple[Definition
     if (own := child(inside, "name")) is not None and not is_default:
         places.append((text(own), own))
     others = [OtherName(known, *place.start_point, *name.start_point) for known, place in places]
-    return Definition(symbol, *name.start_point), inner, others
+    return Definition(symbol, *name.start_point, top=first_line(node)), inner, others
 
 
 def _assigned(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
@@ -173,7 +174,7 @@ def _assigned(node: Node, around: _Around) -> tuple[Definition, _Around] | None:
     inside = child(value, "body")
     header = max(first, inside.start_point.row + 1) if inside is not None else first
     symbol = SymbolFact("function", inner.caller, first, last, comment_of(node), header, signature(value, "tsx"))
-    return Definition(symbol, *name.start_point), inner
+    return Definition(symbol, *name.start_point, top=first_line(node)), inner
 
 
 def _called(node: Node) -> tuple[Node, str] | None:
@@ -338,7 +339,7 @@ def python_code(source: str) -> FileCode:
                                 node.end_lineno or node.lineno, joined([described(ast.get_docstring(node) or "")]),
                                 signature_end=max(node.lineno, node.body[0].lineno - 1),
                                 signature=python_signature(node), bodyless=is_overload(node))
-            code.definitions.append(Definition(symbol, node.lineno - 1, column))
+            code.definitions.append(Definition(symbol, node.lineno - 1, column, top=_python_top(node, rows)))
             parts = node.body
         else:
             parts = ast.iter_child_nodes(node)
@@ -350,6 +351,13 @@ def python_code(source: str) -> FileCode:
     except RecursionError as error:
         raise ParseFailed("nested too deeply") from error
     return code
+
+
+def _python_top(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, rows: list[str]) -> int:
+    top = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+    while top > 1 and rows[top - 2].lstrip().startswith("#"):
+        top -= 1
+    return top
 
 
 def _outside(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> Iterator[ast.AST]:

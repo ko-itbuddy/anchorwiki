@@ -11,10 +11,10 @@ from typing import Any
 
 from kagkit.adapters.call_graph.plain_code import without_comments
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.call_graph.definitions import definitions_in, has_definitions
+from kagkit.adapters.call_graph.definitions import defined_in, definitions_in, has_definitions
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.domain.qualified_name import without_types
-from kagkit.domain.chunking import chunk_code_symbols
+from kagkit.domain.qualified_name import parts, without_types
+from kagkit.domain.chunking import Defined
 from kagkit.domain.cache_policy import (
     DEFAULT_CODE_ALLOW_EXTENSIONS,
     check_cache_path_admission,
@@ -63,41 +63,39 @@ def _require_path(loc: Locator) -> str:
     return str(loc.data["path"])
 
 
-_DEF_RE = re.compile(r"^(\s*)(?:export\s+)?(?:async\s+)?(?:def|class|function|func|fn)\s+([A-Za-z_]\w*)")
+Scope = tuple[str, ...]
 
 
-def _scope(lines: list[str], start: int) -> tuple[str, ...]:
-    """Names of the functions/classes that enclose (or open) the block starting at `start`."""
-    first = next((ln for ln in lines[start:] if ln.strip()), "")
-    indent = len(first) - len(first.lstrip()) + (1 if _DEF_RE.match(first) else 0)
-    names: list[str] = []
-    for idx in range(min(start, len(lines) - 1), -1, -1):
-        match = _DEF_RE.match(lines[idx])
-        if match and len(match.group(1)) < indent:
-            names.append(match.group(2))
-            indent = len(match.group(1))
-    return tuple(reversed(names))
+def _defined(rel_path: str, text: str) -> tuple[Defined, ...] | None:
+    return git_facts.once(("defined", rel_path, text), lambda: defined_in(rel_path, text))
 
 
-def _symbols(rel_path: str, text: str) -> set[object]:
-    return git_facts.once(
-        ("symbols", rel_path, text),
-        lambda: {c.locator.get("symbol") for c in chunk_code_symbols("", rel_path, text)},
-    )
+def _indented_under(lines: list[str], start: int) -> Scope:
+    """The lines that the block at `start` is indented under, for a file that no parser reads: `func open() {`."""
+    first = next((at for at in range(start, len(lines)) if lines[at].strip()), len(lines) - 1)
+    indent = len(lines[first]) - len(lines[first].lstrip())
+    above: list[str] = []
+    for line in reversed(lines[:first]):
+        if line.strip() and (own := len(line) - len(line.lstrip())) < indent:
+            above.append(line.strip())
+            indent = own
+    return tuple(reversed(above))
 
 
-def _qualnames(text: str) -> set[str]:
-    """Dotted names (`Outer.method`) of every definition in `text`."""
+def _scope(rel_path: str, text: str, start: int) -> Scope:
+    """Names of the functions and classes around the block that begins at line `start` (from 0), or that begin there."""
+    lines = text.split("\n")
+    if (defined := _defined(rel_path, text)) is None:
+        return _indented_under(lines, start)
+    first = next((at for at in range(start, len(lines)) if lines[at].strip()), start) + 1
+    inside = [d for d in defined if d.line <= first <= d.line_end]
+    return tuple(parts(without_types(max(inside, key=lambda d: (d.line, -d.line_end)).name))) if inside else ()
 
-    def collect() -> set[str]:
-        lines = text.split("\n")
-        return {".".join(_scope(lines, idx)) for idx, line in enumerate(lines) if _DEF_RE.match(line)}
 
-    return git_facts.once(("qualnames", text), collect)
-
-
-def _defined(symbol: str, rel_path: str, text: str) -> bool:
-    return symbol in (_qualnames(text) if "." in symbol else _symbols(rel_path, text))
+def _has_symbol(symbol: str, rel_path: str, text: str) -> bool | None:
+    """None: no parser reads the file, so nobody knows."""
+    defined = _defined(rel_path, text)
+    return None if defined is None else any(without_types(d.name) == symbol for d in defined)
 
 
 def _encloses(symbol: str, scope: tuple[str, ...]) -> bool:
@@ -159,6 +157,10 @@ class CodeEvidenceAdapter:
             self._code[key] = without_comments(key[1], full, strings=strings)
         line = int(loc.data.get("line", 1))
         return _slice_lines(self._code[key], line, int(loc.data.get("line_end", line)))
+
+    def defined(self, path: str, text: str) -> tuple[Defined, ...]:
+        """Where the pieces of a file begin; none for a file with an error. Raises RuntimeError that says which parsers to install."""
+        return _defined(path, text) or ()
 
     def definitions(
         self, src: Source, commit: str, paths: list[str]
@@ -226,9 +228,6 @@ class CodeEvidenceAdapter:
                 if self.vcs.is_misread(src, commit, rel_path, blob):
                     return Drift(status=DriftStatus.CHANGED, detail=f"recorded from another file than {now}")
             untouched = old == full_tip  # then no definition can have moved or gone
-            if symbol and old is not None and not untouched and _defined(symbol, rel_path, old):
-                if not _defined(symbol, rel_path, full_tip):
-                    return Drift(status=DriftStatus.GONE, detail=f"symbol {symbol} gone from {rel_path}")
             # A history that was written anew has other commits for the same code: what stands there word for word is
             # taken over to the commit of now. `revision` keeps from where and when it was taken over first: like the commit it does not count for
             # the hash of a review, in every version that reads this KB. A key of its own would undo each review there.
@@ -254,12 +253,17 @@ class CodeEvidenceAdapter:
                 return stands()
 
             tip_lines = full_tip.split("\n")
-            old_scope = _scope(old.split("\n"), line - 1) if old is not None else None
+            if old is not None and old.split("\n")[:line_end] == tip_lines[:line_end] and expected_sha == _sha256_text(_slice_lines(full_tip, line, line_end)):
+                return stands()  # nothing above has changed, so no parser is needed to know the function around it
+            if symbol and old is not None and not untouched and _has_symbol(symbol, rel_path, old):
+                if _has_symbol(symbol, rel_path, full_tip) is False:
+                    return Drift(status=DriftStatus.GONE, detail=f"symbol {symbol} gone from {rel_path}")
+            old_scope = _scope(rel_path, old, line - 1) if old is not None else None
 
             def same_scope(idx: int) -> bool:
                 if old_scope is not None:
-                    return _scope(tip_lines, idx) == old_scope
-                return bool(symbol) and _encloses(str(symbol), _scope(tip_lines, idx))
+                    return _scope(rel_path, full_tip, idx) == old_scope
+                return bool(symbol) and _encloses(str(symbol), _scope(rel_path, full_tip, idx))
 
             def matches_at(text: str) -> bool:
                 return expected_sha in (_sha256_text(text), _sha256_text(text.strip("\n")))
@@ -352,15 +356,20 @@ class CodeEvidenceAdapter:
         then = _slice_lines(full, line, int(loc.data.get("line_end", line)))
         if _sha256_text(then) != sha:
             return None
-        return then, self._last_day(src, path, then, _scope(full.replace("\r\n", "\n").split("\n"), line - 1))
+        try:
+            scope = _scope(path, full.replace("\r\n", "\n"), line - 1)
+        except RuntimeError:  # without the parsers nobody knows the function around it
+            return then, ""
+        return then, self._last_day(src, path, then, scope)
 
     def _last_day(self, src: Source, path: str, block: str, scope: tuple[str, ...]) -> str:
         """The day of the newest version that has these lines in the same function or class."""
         span = block.count("\n") + 1
         try:
             for at, text in self.vcs.dated_versions(src, self.vcs.head(src), path):
-                lines = [] if text is None else text.replace("\r\n", "\n").split("\n")
-                if any("\n".join(lines[idx : idx + span]) == block and _scope(lines, idx) == scope for idx in range(len(lines) - span + 1)):
+                text = (text or "").replace("\r\n", "\n")
+                lines = text.split("\n") if text else []
+                if any("\n".join(lines[idx : idx + span]) == block and _scope(path, text, idx) == scope for idx in range(len(lines) - span + 1)):
                     return at[:10]
         except (RuntimeError, OSError, ValueError):
             pass

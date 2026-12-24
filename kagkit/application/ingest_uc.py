@@ -101,6 +101,20 @@ def _had_text(rows: Rows, source: str, names_file: str, file: str) -> bool:
         for c in rows.table("chunk"))
 
 
+def _cut_elsewhere(old: list[dict[str, object]], new: list[dict[str, object]], text: str) -> dict[str, dict[str, object]]:
+    """Id of an old piece whose text still stands in the file word for word -> the new piece that holds its first line."""
+    ids, whole = {c["chunk_id"] for c in new}, text.replace("\r\n", "\n")
+    spans = [(json.loads(str(c["locator_json"])), c) for c in new]
+    found: dict[str, dict[str, object]] = {}
+    for piece in old:
+        if piece["chunk_id"] in ids or (at := whole.find(str(piece["text"]))) < 0:
+            continue
+        line = whole.count("\n", 0, at) + 1
+        if home := next((c for place, c in spans if place["line"] <= line <= place["line_end"]), None):
+            found[str(piece["chunk_id"])] = home
+    return found
+
+
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
@@ -179,6 +193,7 @@ def chunk_rows(
     has_config = fs.exists(fs.join_path(kb_dir, "kb.toml"))
     settings = fs.read_kb_config(kb_dir).personal if has_config else Settings()
     personal: list[tuple[str, str, int, str]] = []
+    cut_elsewhere: dict[str, dict[str, object]] = {}  # id of an old piece -> the new one in its place
 
     @cache
     def stored_pieces() -> dict[tuple[str, str], list[dict[str, object]]]:
@@ -293,7 +308,12 @@ def chunk_rows(
             elif matched_rule.strategy == "list_lines":
                 raw_chunks = chunk_list_lines(src.name, rel, text)
             elif matched_rule.strategy == "code_symbols":
-                raw_chunks = chunk_code_symbols(src.name, rel, text)
+                try:
+                    defined = evidence_adapters["code"].defined(rel, text)
+                except RuntimeError as exc:  # a parser is not installed: the words say how to get it
+                    unread[(src.name, rel)] = str(exc)
+                    continue
+                raw_chunks = chunk_code_symbols(src.name, rel, text, defined)
             elif matched_rule.strategy == "law_articles":
                 raw_chunks = chunk_law_articles(src.name, rel, text)
             elif matched_rule.strategy == "paper_paragraphs":
@@ -318,13 +338,14 @@ def chunk_rows(
             safe = _safe_chunks(src.name, rel, text, raw_chunks, refused)
             if len(safe) != len(raw_chunks):
                 refused_sources.add(src.name)
+            before = len(new_chunks)
             for rc in safe:
                 loc = Locator(kind=adapter_name, data=dict(rc.locator))
                 if adapter_name == "code":
                     anc_data = {
                         "commit": sha,
                         "blob_sha": vcs.blob_sha(src, sha, rel),
-                        "sha256": _sha256_text(rc.text),
+                        "sha256": hashlib.sha256(rc.text.encode("utf-8")).hexdigest(),
                     }
                     anc = Anchor(kind="code", data=with_branch(anc_data, vcs.branch_read(src)))
                 elif adapter_name == "law":
@@ -359,6 +380,9 @@ def chunk_rows(
                         "text": rc.text,
                     }
                 )
+
+            if matched_rule.strategy == "code_symbols":
+                cut_elsewhere |= _cut_elsewhere(stored_pieces().get((src.name, rel), []), new_chunks[before:], text)
 
         for rel, why in not_here.items():
             unread[(src.name, rel)] = why
@@ -441,6 +465,12 @@ def chunk_rows(
     # Keep only valid chunk_node references.
     valid_cids = {c["chunk_id"] for c in rows.table("chunk")}
     kept_cn = [cn for cn in rows.table("chunk_node") if cn["chunk_id"] in valid_cids]
+    linked = {(cn["chunk_id"], cn["node_id"]) for cn in kept_cn}
+    for cn in rows.table("chunk_node"):  # a link goes with its text when only the cut has changed
+        if cn["chunk_id"] not in valid_cids and (home := cut_elsewhere.get(str(cn["chunk_id"]))) is not None:
+            if (home["chunk_id"], cn["node_id"]) not in linked:
+                linked.add((home["chunk_id"], cn["node_id"]))
+                kept_cn.append({**cn, "chunk_id": home["chunk_id"]})
     rows.set_table("chunk_node", kept_cn)
     # Keep JSON canonical for locator/anchor checks.
     for c in new_chunks:

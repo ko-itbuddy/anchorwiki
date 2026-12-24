@@ -176,55 +176,37 @@ def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
     return chunks
 
 
-_PY_DEF_RE = re.compile(r"^(def|class)\s+([A-Za-z_][A-Za-z0-9_]*)\b")
-_GENERIC_DEF_RE = re.compile(
-    r"^(?:export\s+)?(?:async\s+)?(?:def|class|function|func|fn)\s+([A-Za-z_][A-Za-z0-9_]*)\b"
-)
+@dataclass(frozen=True)
+class Defined:
+    """A function or class of a file, as the parser of its language found it. Lines count from 1."""
+
+    name: str  # `Outer.save(String)`
+    line: int  # the first one, with its decorators and the comments directly above it
+    line_end: int
+    piece: bool  # a piece of the file begins with it
 
 
-def chunk_code_symbols(source: str, rel_path: str, text: str) -> list[RawChunk]:
-    """Chunk source code into top-level symbol blocks (or whole file if no symbols)."""
+def chunk_code_symbols(source: str, rel_path: str, text: str, defined: Sequence[Defined]) -> list[RawChunk]:
+    """Cut a file where its definitions begin. Each line stands in one piece; only empty lines at the ends of a piece are in none.
+
+    What stands above the first definition, or in a file without one, is a piece without a symbol.
+    """
     lines = text.replace("\r\n", "\n").split("\n")
-    starts: list[tuple[int, str]] = []
-    for idx, line in enumerate(lines, start=1):
-        m = _PY_DEF_RE.match(line)
-        if m:
-            starts.append((idx, m.group(2)))
-            continue
-        mg = _GENERIC_DEF_RE.match(line)
-        if mg:
-            starts.append((idx, mg.group(1)))
-
-    if not starts:
-        body = "\n".join(lines).strip()
-        if not body:
-            return []
-        loc = {"path": rel_path, "line": 1, "line_end": len(lines), "symbol": None}
-        return [
-            RawChunk(
-                chunk_id=stable_chunk_id(source, f"{rel_path}:module", body),
-                locator=loc,
-                parent_id=None,
-                text=body,
-            )
-        ]
-
+    starts: dict[int, str | None] = {}
+    for one in sorted((d for d in defined if d.piece), key=lambda d: d.line):
+        starts.setdefault(one.line, one.name)
+    starts = {1: None, **starts} if 1 not in starts else starts
     chunks: list[RawChunk] = []
-    for pos, (start_line, sym) in enumerate(starts):
-        end_line = (starts[pos + 1][0] - 1) if pos + 1 < len(starts) else len(lines)
-        while end_line > start_line and not lines[end_line - 1].strip():
-            end_line -= 1
-        body = "\n".join(lines[start_line - 1 : end_line]).strip()
-        if not body:
+    for (first, symbol), end in zip(starts.items(), [*(line - 1 for line in list(starts)[1:]), len(lines)], strict=True):
+        while first <= end and not lines[first - 1].strip():
+            first += 1
+        while end > first and not lines[end - 1].strip():
+            end -= 1
+        if first > end:
             continue
-        loc = {
-            "path": rel_path,
-            "line": start_line,
-            "line_end": end_line,
-            "symbol": sym,
-        }
-        cid = stable_chunk_id(source, f"{rel_path}:{sym}", body)
-        chunks.append(RawChunk(chunk_id=cid, locator=loc, parent_id=None, text=body))
+        body = "\n".join(lines[first - 1 : end])  # as it stands there: its hash is compared with these lines
+        place = {"path": rel_path, "line": first, "line_end": end, "symbol": symbol}
+        chunks.append(RawChunk(stable_chunk_id(source, f"{rel_path}:{symbol or 'module'}", body), place, None, body))
     return chunks
 
 
