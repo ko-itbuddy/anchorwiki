@@ -28,14 +28,14 @@ from kagkit.application.check_uc import CheckResult, run_checks  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.times_check_uc import times_and_deletions  # noqa: E402
-from kagkit.application.removal_uc import Removal, delete_rows, purge_rows, restore_rows  # noqa: E402
+from kagkit.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows, restore_rows  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
 from kagkit.domain.stale_note import Seen, subject_of  # noqa: E402
 from scripts import add_source, build, delete, extract, fetch, init, migrate, query, record, restore  # noqa: E402
 from scripts import map as map_script  # noqa: E402
-from scripts._wiring import load_kb_context, make_codec, make_vcs_by_kind  # noqa: E402
+from scripts._wiring import load_kb_context, make_codec, make_records, make_vcs_by_kind  # noqa: E402
 from tests.test_map_kb import commit, git, run  # noqa: E402
 from tests.test_removal import edge, ends, key_of, node, proof, rows_of, verdict  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
@@ -215,6 +215,20 @@ class TestCommands(_KB):
         self.assertIn("purged | by Invented Name | no reason is kept", lines[3])
         self.assertIn("restorable, 1 rows with it | by Invented Name | why", lines[5])
         self.assertIn("1 of 3 deletions, the newest first; --limit 3 shows all", run(delete.main, "--list", "--limit", "1", *kb)[1])
+
+    def test_the_list_counts_what_a_merge_brought_beside_a_deletion(self) -> None:
+        """Another branch wrote on: a restore brings that back too, so the list says it. Who deleted the row stays known."""
+        self.start()
+        self.delete(X)
+        for args in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "c")):
+            subprocess.run(["git", "-c", "user.name=Invented Name", "-c", "user.email=t@example.invalid", *args], cwd=self.kb, check=True, capture_output=True)
+        lines = Path(self.dumps, "edge.sql"), Path(self.dumps, "node.sql")
+        self.start(nodes="a g m z w", edges="a>w")
+        for path in lines:  # as the other branch has it: the row is there, with a relation that is new
+            path.write_text(path.read_text(encoding="utf-8").replace("'w'", "'x'"), encoding="utf-8")
+        found = list_deletions(self.codec, self.dumps, make_records(Path(self.dumps)))
+        self.assertEqual([(g.key, g.who, g.reason, g.state, g.hung) for g in found], [(X, "Invented Name", "why", "restorable", 1)])
+        self.assertEqual(set(self.restore(X).with_them), {"edge:a|imports|x"})
 
     def test_recording_what_was_deleted_ends_with_a_sentence(self) -> None:
         self.start(edges="a>x a>m")
