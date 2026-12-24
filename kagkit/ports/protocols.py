@@ -54,13 +54,12 @@ class DumpCodec(Protocol):
         """One unit of work, alone with the knowledge base; nothing is written without `keep`."""
         ...
 
-    def read(self, dump_dir: str) -> Rows: ...
-    def load(self, dump_dir: str, known: Callable[[str], Any] | None = None) -> DumpState:
-        """Rows, fingerprint and format errors from a single read of the files. `known` may give the rows of a fingerprint."""
+    def load(self, dump_dir: str) -> DumpState:
+        """Everything that the files themselves say, from a single read of them, with what is wrong with their form: for a check or a move."""
         ...
 
-    def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
-        """The rows of one table, without reading the others."""
+    def state(self, dump_dir: str) -> DumpState:
+        """The rows, their numbers, notes and times and the fingerprint, all of one state. It may say nothing of deletions and of the form."""
         ...
 
     def write(
@@ -78,10 +77,6 @@ class DumpCodec(Protocol):
 
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
         """Row key -> since when the row exists and says what it says."""
-        ...
-
-    def notes(self, dump_dir: str) -> dict[str, str]:
-        """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
         ...
 
     def settled(self, state: DumpState, more: Mapping[str, Content] | None = None) -> Deletions:
@@ -138,11 +133,11 @@ RowChecker = Callable[[Rows, Pack], list[str]]
 
 
 class RowsFirst(Protocol):
-    """Takes the rows of a write into the database, checks them there and calls `write` for the files, all or nothing."""
+    """Refuses the rows of a write that break a rule, before a file is touched."""
 
-    def __call__(
-        self, stored: Rows, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None, state: str, write: Callable[[], None],
-    ) -> None: ...
+    def __call__(self, stored: Rows, rows: Rows) -> None:
+        """RowsRefused with every fault of all rows that the stored ones did not have."""
+        ...
 
     def look(self, stored: Rows, rows: Rows) -> None:
         """RowsRefused with every fault that the new and changed rows have by themselves. Begins nothing."""

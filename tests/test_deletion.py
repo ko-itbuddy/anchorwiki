@@ -243,6 +243,10 @@ class TestCommands(_KB):
             self.assertEqual((code, out, err.count("\n")), (1, "", 1), err)
             self.assertIn("scripts/restore.py node:x", err)
 
+    def notes(self) -> dict[str, str]:
+        with self.codec.look(self.dumps) as unit:
+            return unit.notes()
+
     def test_the_note_of_a_cited_text_goes_with_its_last_reader(self) -> None:
         """A note has no text and is worked out anew by the next refresh, so a deletion does not keep it."""
         self.start(evidence=[proof(X), proof("node:m")])
@@ -250,16 +254,16 @@ class TestCommands(_KB):
         cited = {subject_of(e) for e in rows.table("evidence")}
         self.assertEqual(len(cited), 1)  # both rows cite the same text
         self.codec.write(self.dumps, rows, seen=Seen(differs=frozenset(cited)))
-        noted = self.codec.notes(self.dumps)
+        noted = self.notes()
         self.assertEqual(set(noted), cited)
         self.delete(X)
-        self.assertEqual(self.codec.notes(self.dumps), noted)
+        self.assertEqual(self.notes(), noted)
         self.delete("node:m")
-        self.assertEqual(self.codec.notes(self.dumps), {})
+        self.assertEqual(self.notes(), {})
         self.restore(X)
-        self.assertEqual(self.codec.notes(self.dumps), {})
+        self.assertEqual(self.notes(), {})
         self.codec.write(self.dumps, self.codec.read(self.dumps), seen=Seen(differs=frozenset(cited)))
-        self.assertEqual(set(self.codec.notes(self.dumps)), cited)
+        self.assertEqual(set(self.notes()), cited)
 
     def test_a_restored_row_keeps_its_first_date(self) -> None:
         self.start()

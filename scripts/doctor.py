@@ -65,6 +65,7 @@ from kagkit.domain.versions_fit import (  # noqa: E402
 )
 from scripts import lsp  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
+from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from scripts._wiring import _open, make_codec, open_packs, resolve_packs  # noqa: E402
 
 _MANIFESTS = (
@@ -229,7 +230,7 @@ def _content(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]
         pack = open_packs(TomlPackLoader(), resolve_packs(cfg))
         with tempfile.TemporaryDirectory() as aside:  # a look leaves its lock beside what it reads; here nothing is left
             copy = shutil.copytree(folder / "dumps", Path(aside) / "dumps")
-            with make_codec(cfg.codec).look(str(copy), "source", "node") as seen:
+            with make_codec(cfg.codec, first=RowsFirst(lambda: None, pack)).look(str(copy), "source", "node") as seen:
                 sources = own_sources(seen.find("source"))
                 ids = code_index_ids(pack, sources)
                 read = {node["id"] for node in seen.find("node", type=INDEX)}

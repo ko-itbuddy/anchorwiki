@@ -21,10 +21,9 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402,F401
 from kagkit.adapters.cache import view_cache  # noqa: E402
 from kagkit.adapters.store import following, living  # noqa: E402
-from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
-from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
 from test_fresh_read import commit_push  # noqa: E402
@@ -47,16 +46,8 @@ class ViewAfterChanges(_KeptCase):
     def setUp(self) -> None:
         super().setUp()
         self.version = 0
-        self.given: list[bool] = []
-        holds = LivingDatabase.holds
-
-        def counted(database: LivingDatabase, fingerprint: str):
-            found = holds(database, fingerprint)
-            self.given.append(found is not None)
-            return found
-
         for where, name, new in (
-            (following, "WHOLE", 0), (living, "WHOLE", 0), (LivingDatabase, "holds", counted),  # this wiki is small: one row is a large part of it
+            (following, "WHOLE", 0), (living, "WHOLE", 0),  # this wiki is small: one row is a large part of it
             (living, "_program", lambda: f"program {self.version}"), (view_cache, "program_id", lambda: f"program {self.version}"),
         ):
             patch = mock.patch.object(where, name, new)
@@ -64,13 +55,13 @@ class ViewAfterChanges(_KeptCase):
             self.addCleanup(patch.stop)
 
     def view(self, kept: bool) -> dict:
-        """Every table of both stores and every finding; `kept`: with what earlier commands left on the machine."""
+        """Every table of both stores and every finding; `kept`: with what earlier commands left on the machine, else from the files alone."""
         with command_scope(), tempfile.TemporaryDirectory() as work:
             ctx = load_kb_context(str(self.kb), sources="skip")
             cfg = ctx.cfg if kept else replace(ctx.cfg, cache="null")
             stores, cache, notes = make_view(cfg, ctx.kb_dir, Path(work))
             view, errors = view_uc.open_view(
-                ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
+                ctx.fs, ctx.codec if kept else SqlDumpCodec(cfg.codec), ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
                 kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache, history=make_history(), peers=ctx.peers)
             self.assertEqual(errors, [])
             with closing(sqlite3.connect(notes.path)) as conn:
@@ -93,7 +84,7 @@ class ViewAfterChanges(_KeptCase):
 
     def written(self) -> list[str]:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return [n["id"] for n in ctx.codec.read_table(str(ctx.dump_dir), "node") if n["id"].startswith("rule.")]
+        return [n["id"] for n in ctx.codec.read(str(ctx.dump_dir)).table("node") if n["id"].startswith("rule.")]
 
     def step(self, r: random.Random) -> str:
         kind = r.choice(["row", "row", "row", "delete", "review", "doc", "doc", "code", "rename", "gone", "program", "build"])
@@ -131,57 +122,38 @@ class ViewAfterChanges(_KeptCase):
                 done.append(self.step(r))
                 self.ok("fetch")
                 self.compare(f"seed {seed}: {done}")
-        self.assertGreater(self.given.count(True), 5, "the rows are to come from the living database here")
-        self.assertIn(False, self.given)
 
     def test_the_rows_are_those_of_the_files(self) -> None:
+        """Also with a deletion that follows a moved id, and with a link to another wiki."""
         ctx = load_kb_context(str(self.kb), sources="skip")
-        for change in ("one", "two"):
-            self.assertEqual(self.node("a", change), 0)
-            asked = []
 
-            def known(state: str):
-                asked.append(LivingDatabase(next(self.machine.glob("views/*/.rows")), ctx.pack).holds(compute_fingerprint(ctx.pack.raw_fingerprint, state)))
-                return asked[-1]
-
-            read, held = ctx.codec.load(str(ctx.dump_dir)), ctx.codec.load(str(ctx.dump_dir), known)
-            self.assertIsNotNone(asked[0])
+        def same() -> None:
+            read, held = ctx.codec.load(str(ctx.dump_dir)), ctx.codec.state(str(ctx.dump_dir))
             self.assertEqual(held.rows.to_dict(), read.rows.to_dict())
             self.assertEqual((held.uids, held.fingerprint, held.notes), (read.uids, read.fingerprint, read.notes))
             self.assertEqual(held.dates, all_times(read.rows, read.times))
 
-    def test_a_link_or_a_moved_deletion_makes_the_files_be_read(self) -> None:
-        ctx = load_kb_context(str(self.kb), sources="skip")
-
-        def asked() -> bool:
-            calls: list[str] = []
-            ctx.codec.load(str(ctx.dump_dir), calls.append)
-            return bool(calls)
-
-        self.assertEqual(self.node("a", "one"), 0)
-        self.assertTrue(asked())
+        for change in ("one", "two"):
+            self.assertEqual(self.node("a", change), 0)
+            same()
         moved = self.kb / "id-migration-1.json"
-        moved.write_text('{"nodes": {}}', encoding="utf-8")
-        self.assertTrue(asked(), "nothing is deleted")
-        moved.unlink()
-        self.ok("delete", "node:rule.a", "--reason", "x", "--apply")
-        self.assertTrue(asked())
-        moved.write_text('{"nodes": {}}', encoding="utf-8")
-        with mock.patch("kagkit.adapters.codec.sqldump.deleted.without_deleted", lambda base, rows, lines: (rows, {})):
-            self.assertFalse(asked())
-        moved.unlink()
-        self.node("b", "kind 'ext.kb' of a link")
+        for name in ("a", "b"):
+            self.assertEqual(self.node(name, "one"), 0)
+            moved.write_text('{"nodes": {"rule.a": "rule.b"}}', encoding="utf-8")
+            same()
+            moved.unlink()
+            self.ok("delete", f"node:rule.{name}", "--reason", "x", "--apply")
+            same()
+        self.assertEqual(self.node("c", "a link"), 0)
         source = self.kb / "dumps" / "node.sql"
         source.write_text(source.read_text(encoding="utf-8").replace("'policy_rule'", "'ext.item'"), encoding="utf-8")
-        self.assertFalse(asked())
+        same()
 
     def test_a_damaged_living_database_gives_no_rows(self) -> None:
         self.assertEqual(self.node("a", "one"), 0)
         place = next(self.machine.glob("views/*/.rows/rows.db"))
         place.write_bytes(with_a_changed_letter(one_file(place), "sqlite_autoindex_node_1"))
-        self.given.clear()
         self.compare("damaged")
-        self.assertEqual(self.given, [False])
 
 
 if __name__ == "__main__":

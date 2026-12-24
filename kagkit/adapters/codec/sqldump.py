@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import re
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
@@ -35,7 +35,7 @@ from kagkit.domain.model import (
     Rows,
     row_pk_tuple,
 )
-from kagkit.domain.record_date import RecordDate, RowTimes, all_times, record_dates
+from kagkit.domain.record_date import RecordDate, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions, not_deleted
 from kagkit.domain.row_hash import parse_row_key
@@ -220,15 +220,6 @@ def _parse_time(line: str) -> dict[str, Any]:
         return parse_line(line, "row_time")
     key, created, updated, said = m.groups()
     return {"row_key": key.replace("''", "'"), "created_at": created, "updated_at": updated, "said": said}
-
-
-_FIRST_VALUE = re.compile(rb"^INSERT INTO \"[a-z_]+\" \([^)\n]*\) VALUES \('((?:[^'\n]|'')*)'.*$", re.M)
-
-
-def _lines_of(data: bytes, first_values: Collection[str]) -> bytes:
-    """The lines whose first value is one of these: parsing a large file for a few rows takes long."""
-    wanted = {v.replace("'", "''").encode("utf-8") for v in first_values}
-    return b"\n".join(m[0] for m in _FIRST_VALUE.finditer(data.replace(b"\r\n", b"\n")) if m[1] in wanted)
 
 
 def _encoded(table: str, columns: tuple[str, ...], items: list[dict[str, Any]]) -> list[str]:
@@ -433,10 +424,6 @@ def files_apart(kb_dir: Path) -> Apart:
     return Apart(_files(base), waiting)
 
 
-def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
-    return files_apart(kb_dir).rows()
-
-
 def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
     """The rows of another KB that these files hold, without their numbers, or ValueError for anything a write of this program
     would not have left."""
@@ -456,18 +443,6 @@ def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...]) -> Dum
     return DumpState(rows, _fingerprint(files, known), errors, times, notes, uids=uids, **hidden)
 
 
-Known = tuple[Rows, dict[Any, int], RowTimes]  # rows, their numbers, their times
-
-
-def _tells_all(base: Path, files: dict[str, bytes]) -> bool:
-    """Whether the fingerprint of these files names one state of the rows, and no row is left out of the database.
-
-    Links to other KBs are left out of it, and which ids a deletion hides can also stand in a file beside the dumps."""
-    if any(_MARK.encode("ascii") in files.get(table, b"") for table in KIND_COLUMNS):
-        return False
-    return not files.get(deleted.TABLE) or next(base.resolve().parent.glob("id-migration-*.json"), None) is None
-
-
 class SqlDumpCodec:
     name = "sqldump"
 
@@ -476,8 +451,7 @@ class SqlDumpCodec:
         first: RowsFirst | None = None, attach: Attach | None = None,
     ) -> None:
         """`guard` names the rows that would tell of another KB what this one may not say; `clock` gives the
-        times of the rows, which only a write sets. `first` takes the rows of a write into the database before the files are
-        written, and refuses those that break a rule. `attach` adds the rows that follow from others, such as keywords."""
+        times of the rows, which only a write sets. `first` refuses rows that break a rule before the files are written. `attach` adds the rows that follow from others, such as keywords."""
         self._first, self._attach = first, attach
         self.tables = DUMP_FORMATS[dump_format]
         self._clock = clock or SystemClock()
@@ -541,9 +515,7 @@ class SqlDumpCodec:
     def read(self, dump_dir: str) -> Rows:
         return self.load(dump_dir).rows
 
-    def load(self, dump_dir: str, known: Callable[[str], Known | None] | None = None) -> DumpState:
-        """`known`: the rows of the state with this fingerprint, from a place that has them already, None where there is none.
-        Then the lines of the rows are not parsed, and of the deletions, the format errors and `times` nothing is said."""
+    def load(self, dump_dir: str) -> DumpState:
         base = Path(dump_dir)
         if not base.is_dir():
             refuse_gone(base, self.tables)
@@ -551,22 +523,10 @@ class SqlDumpCodec:
         with self.reading(dump_dir):
             files = _files(base)
             refuse_gone(base, self.tables, files)
-        if known is not None and _tells_all(base, files) and (held := known(_fingerprint(files, self.tables))) is not None:
-            side = {table: data if table == "note" else b"" for table, data in files.items()}
-            told = noticed(_parse_files(side, self.tables, strict=True, uids={})[0].get("note", ()))
-            return DumpState(held[0], _fingerprint(files, self.tables), [], notes=told, uids=held[1], dates=held[2])
         return state_in(base, files, self.tables)
 
-    def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
-        path = Path(dump_dir) / f"{table}.sql"
-        if not Path(dump_dir).is_dir():
-            return []
-        with self.reading(dump_dir):
-            refuse_gone(Path(dump_dir), self.tables)
-            files = {table: _read_dump(path)} if path.is_file() else {}
-            # Their content is not needed, but a table this program does not know must not go unnoticed.
-            files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in self.tables}
-        return Rows(_parse_files(files, self.tables, strict=True, uids={})[0]).table(table)
+    def state(self, dump_dir: str) -> DumpState:
+        return self.load(dump_dir)
 
     def part(self, dump_dir: str, tables: Collection[str]) -> DumpState:
         """The rows of these tables alone, from one state of the files, with the fingerprint of the whole state.
@@ -596,27 +556,9 @@ class SqlDumpCodec:
         return units.change(self, dump_dir)
 
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
-        """Row key -> since when the row exists and says what it says. Reads the lines of these rows alone."""
-        wanted: dict[str, set[str]] = {"row_time": {*keys, SINCE}, "evidence": set(keys)}
-        for key in keys:
-            table, pk = parse_row_key(key)
-            wanted.setdefault(table, set()).add(pk[0])
-        with self.reading(dump_dir):
-            found = {
-                table: _lines_of(_read_dump(path), values)
-                for table, values in wanted.items() if (path := Path(dump_dir) / f"{table}.sql").is_file()
-            }
-        tables = _parse_files(found, self.tables, strict=True, uids={})[0]
-        times = by_key(tables.pop("row_time", ()))
-        return record_dates(keys, Rows(tables), times, now)
-
-    def notes(self, dump_dir: str) -> dict[str, str]:
-        """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
-        path = Path(dump_dir) / "note.sql"
-        if not path.is_file():
-            return {}
-        with self.reading(dump_dir):
-            return noticed(_parse_files({"note": _read_dump(path)}, self.tables, strict=True, uids={})[0].get("note", ()))
+        """Row key -> since when the row exists and says what it says."""
+        with self.look(dump_dir) as unit:
+            return record_dates(keys, unit.about([parse_row_key(key) for key in keys]), unit.times({*keys, SINCE}), now)
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""
@@ -716,8 +658,9 @@ class SqlDumpCodec:
                     raise ValueError(f"{table}: row does not survive a dump round trip")
             contents[table] = content.encode("utf-8")
 
-        # `first` finds these too, and every other fault.
-        if self._first is None:
+        if self._first is not None:
+            self._first(state.rows, rows)
+        else:
             before = set(check_referential_integrity(state.rows))
             if broken := [e for e in check_referential_integrity(rows) if e not in before]:
                 raise ValueError(f"refusing to write inconsistent dumps: {'; '.join(broken[:3])}")
@@ -735,12 +678,7 @@ class SqlDumpCodec:
         contents["row_time"] = _times_file(beside.times)
         if differs("row_time"):
             changed["row_time.sql"] = contents["row_time"]
-        if self._first is None:
-            _replace(base, self.tables, changed)
-            return
-        dates = all_times(rows, by_key(beside.times.values()))
-        files = _files(base) | {name.removesuffix(".sql"): data for name, data in changed.items()}
-        self._first(state.rows, rows, beside.uids, dates, _fingerprint(files, self.tables), lambda: _replace(base, self.tables, changed))
+        _replace(base, self.tables, changed)
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)

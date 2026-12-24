@@ -38,15 +38,6 @@ _ONE_LINE = (*_TWELVE, deleted.TABLE)  # one row has one line: the same line aga
 Rows_ = dict[str, list[dict[str, Any]]]
 
 
-def read_old(files: dict[str, bytes], name: str) -> tuple[Rows_, Rows_]:
-    """(rows of the twelve tables, lines of the side tables) of files in the older format `name`, as its commands read them."""
-    tables = _parse_files(files, OLD_TABLES[name], strict=True)[0]
-    return (
-        {table: items for table, items in tables.items() if table not in SIDE_SPECS},
-        {table: items for table, items in tables.items() if table in SIDE_SPECS},
-    )
-
-
 def _read_line(table: str, text: str) -> tuple[dict[str, Any], str | None]:
     """The row of one line and the number that it has. ValueError says why, without a word of what stands there."""
     row = _parse_time(text) if table == "row_time" else parse_line(text, table)

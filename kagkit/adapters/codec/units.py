@@ -118,6 +118,10 @@ class FileUnit(Asked):
         wanted = lines if keys is None else [key for key in set(keys) if key in lines]
         return {key: [dict(line) for line in lines[key]] for key in wanted}
 
+    def notes(self) -> dict[str, str]:
+        self._whole()
+        return dict(self._state.notes)
+
     def uids(self) -> dict[tuple[str, Key], int]:
         self._whole()
         return dict(self._state.uids)

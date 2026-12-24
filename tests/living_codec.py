@@ -9,6 +9,9 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.store import living_codec
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.import_files import FileImport
+from kagkit.domain.model import Rows
+from kagkit.domain.redaction import Refusal
+from kagkit.ports.rows import Why
 from tests.rows_contract import CLOCK, PACK
 
 
@@ -29,8 +32,12 @@ class LivingCodec:
             return getattr(SqlDumpCodec("sqldump-4", clock=CLOCK), name)
         return lambda dump_dir, *given, **named: getattr(self._of(dump_dir), name)(dump_dir, *given, **named)
 
+    def write(self, dump_dir: str, rows: Rows, **why: Any) -> tuple[Refusal, ...]:
+        """All rows at once, through the one way of the commands."""
+        with self.change(dump_dir) as unit:
+            unit.become(rows)
+            return unit.keep(Why(**why))
+
     def way(self, dump_dir: str) -> FileImport:
         codec = self._of(dump_dir)
-        database = codec._first.database()
-        assert database is not None
-        return codec.way(database, dump_dir)
+        return codec.way(codec._first.databases()[0], dump_dir)

@@ -27,14 +27,11 @@ LEFT_LONG: dict[str, int] = {}
 # The calls that still read or write the whole knowledge base through the codec, outside the adapters. A file takes rows from
 # `codec.look` and `codec.change` instead. No file has more than its number here, and a file that is not here has none; who joins
 # the work of several hands writes the lower numbers in, and takes a line out at 0.
-WHOLE_CALLS = ("read", "read_table", "load", "write")
+WHOLE_CALLS = ("read", "load", "write")
 LEFT_WHOLE = {
     "kagkit/application/check_uc.py": 1,
-    "kagkit/application/group_uc.py": 3,
     "kagkit/application/migrate_uc.py": 1,
-    "kagkit/application/view_uc.py": 1,
     "scripts/check.py": 1,
-    "scripts/group.py": 2,
 }
 
 # How a statement begins. The words of a statement stand in a string; a message that only names one does not begin with it, or stands below.
@@ -148,7 +145,7 @@ class TestLayers(unittest.TestCase):
         self.assertEqual(sorted(set(LEFT_LONG) - set(found)), [], "these are short now: take them off LEFT_LONG")
 
     def test_whole_reads_and_writes_only_become_fewer(self) -> None:
-        shown = "codec.read(d); ctx.codec.checked_by(x).write(d, r); self.codec.load(d); make_codec(n).read_table(d, t)"
+        shown = "codec.read(d); ctx.codec.checked_by(x).write(d, r); self.codec.load(d); make_codec(n).read(d)"
         self.assertEqual(_whole_calls(shown + "; codec.look(d); loader.load(p); handle.write(b)"), 4)
         paths = (path for folder in ("kagkit", "scripts") for path in sorted((ROOT / folder).rglob("*.py")))
         found = {path.relative_to(ROOT).as_posix(): count for path in paths

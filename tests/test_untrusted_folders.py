@@ -1153,7 +1153,7 @@ class TestDumpsAreData(Folder):
         self.link(self.dumps / "node.sql", own)
         for read in (
             lambda: self.codec.read(str(self.dumps)),
-            lambda: self.codec.read_table(str(self.dumps), "node"),
+            lambda: self.codec.look(str(self.dumps), "node").__enter__(),
             lambda: self.codec.fingerprint(str(self.dumps)),
         ):
             with self.assertRaisesRegex(ValueError, "link") as raised:

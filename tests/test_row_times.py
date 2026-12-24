@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import read_apart  # noqa: E402
+from kagkit.adapters.codec.sqldump import files_apart  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
@@ -71,7 +71,7 @@ class TestLinesBesideTheRows(_Case):
         self.assertEqual({k: [t["created_at"] for t in lines] for k, lines in state.times.items()}, {
             "node:b": [EARLY], "node:a": [EARLY, LATE], "node:c": [None],
         })
-        self.assertFalse(set(SIDE_SPECS) & {*TABLE_SPECS, *state.rows.to_dict(), *read_apart(self.kb)})
+        self.assertFalse(set(SIDE_SPECS) & {*TABLE_SPECS, *state.rows.to_dict(), *files_apart(self.kb).rows()})
 
     def test_nobody_can_hand_one_to_a_write(self) -> None:
         for table in SIDE_SPECS:

@@ -118,7 +118,7 @@ class AFileThatIsGoneTest(_Wiki):
     def assert_refused(self, name: str) -> None:
         files = self.bytes()
         for command in (self.read, self.write, lambda: self.codec.fingerprint(str(self.files)),
-                        lambda: self.codec.read_table(str(self.files), "node")):
+                        lambda: self.codec.look(str(self.files), "node").__enter__()):
             with self.assertRaisesRegex(ValueError, f"{name} is not there"):
                 command()
         self.assertEqual(self.bytes(), files)

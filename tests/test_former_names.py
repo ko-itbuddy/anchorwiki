@@ -16,8 +16,8 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401
 from scripts import build, delete, query, record, restore, review  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import LivingCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.domain.former_names import Found, find, find_in_key, settled  # noqa: E402
 from kagkit.domain.renamed import Renames, take_along  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
@@ -39,7 +39,7 @@ class FormerNames(unittest.TestCase):
             rows.upsert("node", node(one))
         rows.upsert("edge", {"src": CALLER, "rel": "calls", "dst": OLD, "origin": "extract", "confidence": "heuristic"})
         SqlDumpCodec("sqldump-4").write(self.files, rows)
-        self.codec = SqlDumpCodec("sqldump-4", first=RowsFirst(lambda: self.home / "rows", PACK))
+        self.codec = LivingCodec(self.home / "rows")
 
     def rename(self, old: str, new: str) -> None:
         rows, moved = take_along(self.codec.load(self.files).rows, Renames({old: new}))

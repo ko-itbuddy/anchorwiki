@@ -299,8 +299,7 @@ def open_view(    fs: WorkspaceFS,
     # One read gives the rows and their fingerprint, and the states are taken before and after
     # the check: a file edited meanwhile must not pass for the state that was checked.
     full = stores("full")
-    rows_of = getattr(full, "rows_of", None)
-    dump = codec.load(dump_dir, (lambda state: rows_of(pack, compute_fingerprint(pack.raw_fingerprint, state))) if rows_of else None)
+    dump = codec.state(dump_dir)
     count("items", len(dump.rows.table("node")))
     count("passages", len(dump.rows.table("chunk")))
     fingerprint = compute_fingerprint(pack.raw_fingerprint, dump.fingerprint)

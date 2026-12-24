@@ -85,13 +85,6 @@ class AQuestionReadsItsRows(GitKBCase):
     def test_a_kept_view_answers_without_the_stored_files(self) -> None:
         commands = [(command, asked) for command in (query, answer) for asked in ASKED]
         wanted = [self.said(command, *asked) for command, asked in commands]
-        read_table = SqlDumpCodec.read_table
-
-        def sources_only(codec: SqlDumpCodec, dump_dir: str, table: str) -> object:
-            if table != "source":
-                raise AssertionError(f"the stored table {table!r} was read")
-            return read_table(codec, dump_dir, table)
-
         part = SqlDumpCodec.part
 
         def source_part_only(codec: SqlDumpCodec, dump_dir: str, tables: tuple[str, ...]) -> object:
@@ -99,8 +92,8 @@ class AQuestionReadsItsRows(GitKBCase):
                 raise AssertionError(f"the stored tables {tables!r} were read")
             return part(codec, dump_dir, tables)
 
-        refused = {name: mock.Mock(side_effect=AssertionError(f"the stored files were read: {name}")) for name in ("load", "read", "record_dates", "notes")}
-        with mock.patch.multiple(SqlDumpCodec, read_table=sources_only, part=source_part_only, **refused):
+        refused = {name: mock.Mock(side_effect=AssertionError(f"the stored files were read: {name}")) for name in ("load", "read", "record_dates")}
+        with mock.patch.multiple(SqlDumpCodec, part=source_part_only, **refused):
             self.assertEqual([self.said(command, *asked) for command, asked in commands], wanted)
         self.assertEqual([name for name, asked in refused.items() if asked.called], [])
 

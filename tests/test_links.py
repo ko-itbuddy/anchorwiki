@@ -61,7 +61,7 @@ class TestOnePlaceForSources(unittest.TestCase):
                 self.assertNotRegex(text, r"""resolve_path\([^)]*\[["']location["']\]\)\)?,\s*main_branch""", path.name)
                 for call in (n for n in ast.walk(ast.parse(text)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "Source"):
                     self.assertNotIn("['location']", ast.unparse(call), path.name)
-                for found in re.finditer(r"""(own_sources\()?[\w.]+\.(?:table\("source"\)|read_table\([^()]*, "source"\))""", text):
+                for found in re.finditer(r"""(own_sources\()?[\w.]+\.table\("source"\)""", text):
                     line = text[text.rfind("\n", 0, found.start()) + 1 : text.find("\n", found.end())]
                     if not found.group(1) and "PEER_KIND" not in line and "claims(" not in line and path.name != "links_uc.py" and not found.group(0).startswith("own."):
                         self.fail(f"{path.name} reads sources without leaving out other KBs: {line.strip()}")
