@@ -498,7 +498,7 @@ class SqlDumpCodec:
     def write(
         self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
         restored: Mapping[str, tuple[str | None, str | None]] | None = None, deletions: Deletions | None = None,
-        seen: Seen = Seen(),
+        seen: Seen = Seen(), whole: bool = False,
     ) -> tuple[Refusal, ...]:
         """Validate, then atomically replace only the table files whose content changed.
 
@@ -507,13 +507,16 @@ class SqlDumpCodec:
         a model wrote, whatever origin they give. `moved`: the key of a row -> the keys it had before;
         `restored`: the key of a row that comes back -> when it was created and last changed;
         `seen`: which cited texts were compared with their originals just now;
-        `deletions`: the lines as `removal_uc` alone changes them, else the stored ones stay.
+        `deletions`: the lines as `removal_uc` alone changes them, else the stored ones stay;
+        `whole`: one refused row stops the whole write, for the call of a person or a model.
         """
         with self.locked(dump_dir):
             state = self.load(dump_dir)
             if deletions is None:
                 deletions = self.settled(state)
             rows, refused = self.screen(deleted.not_deleted(rows, deletions, by_hand), state.rows, by_hand)
+            if refused and whole:
+                return refused
             deletions = deletions.gone_with(state.rows, rows, as_text(self._clock.now()))
             self._write_locked(Path(dump_dir), rows, state, moved, restored, deletions, seen)
         return refused

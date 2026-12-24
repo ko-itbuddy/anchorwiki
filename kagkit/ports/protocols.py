@@ -57,7 +57,7 @@ class DumpCodec(Protocol):
         self, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = (),
         moved: Mapping[str, Collection[str]] | None = None,
         restored: Mapping[str, tuple[str | None, str | None]] | None = None,
-        deletions: Deletions | None = None, seen: Seen = Seen(),
+        deletions: Deletions | None = None, seen: Seen = Seen(), whole: bool = False,
     ) -> tuple[Refusal, ...]:
         """Also sets the times of the rows, which nobody can hand in. `by_hand` are rows that a person or a
         model wrote, whatever origin they give; `moved`: the key of a row -> the keys it had before;

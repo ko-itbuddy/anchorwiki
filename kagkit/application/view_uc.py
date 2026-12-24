@@ -40,7 +40,7 @@ from kagkit.domain.relations import lines_of_relations
 from kagkit.domain.row_time import times_of
 from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
 from kagkit.domain.source_date import in_future
-from kagkit.domain.row_hash import checked_by_person, cited_subject, parse_row_key, row_key_for_row
+from kagkit.domain.row_hash import checked_by_person, cited_subject, confirmed_problems, parse_row_key, row_key_for_row
 from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
     Clock,
@@ -293,7 +293,7 @@ def open_view(
     view, errors = build_view(
         fs, stored, clock, pack, vcs_by_kind, evidence_adapters,
         kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
-        proven=proven, states=known,
+        proven=proven, states=known, unbacked=confirmed_problems(dump.rows),
     )
     if errors:
         return None, errors
@@ -359,10 +359,12 @@ def build_view(
     include_refuted: bool = False,
     proven: Proven | None = None,
     states: Mapping[tuple[str, str], str | None] | None = None,
+    unbacked: Collection[str] = (),
 ) -> tuple[View, list[str]]:
     """Check every piece of evidence, except what is certain to be the same as in `proven`.
 
-    `states` are the source states taken before this check started.
+    `states` are the source states taken before this check started. `unbacked` are the confirmed rows
+    that no review backs as they stand: nobody checked what they say now.
     """
     rows, migration = migrate_rows(stored, pack, clock.now().isoformat())
     errors = list(migration.errors)
@@ -468,7 +470,7 @@ def build_view(
         checked = [inspect(table, *item) for item in items]
         if any(new is not item[3] for new, item in zip(checked, items, strict=True)):
             rows.set_table(table, checked)
-    for item in view.stale:
+    for item in dict.fromkeys([*view.stale, *sorted(unbacked)]):
         if ":" not in item:
             continue
         table, key = parse_row_key(item)
