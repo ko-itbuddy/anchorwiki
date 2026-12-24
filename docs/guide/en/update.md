@@ -173,7 +173,8 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 
 | Message | Meaning |
 |---|---|
-| `uncommitted or unpushed changes ... were not read` | Code not yet pushed to the remote was not read. Push it, then update again. |
+| `... 커밋 안 한 ... 빠졌습니다` · `커밋 안 된 파일 N개는 빠졌습니다` | Only committed content is read (with a remote, only what is pushed). Commit, push if there is a remote, then update again. |
+| `추적 안 함` | The folder is not in git. It is read, but changes and deletions are not followed. |
 | Exit code `4` | A remote repository could not be checked. Check the connection and run again. |
 | `git was not started` · `names places outside its own repository` | Settings or a folder that this computer has not accepted yet. See [Folders opened for the first time](../../reference.md#처음-여는-폴더와-받은-kb) (Korean). |
 | `KB repository is behind` | The team repository has newer knowledge. Get it first with `git -C ../team-wiki pull`. |

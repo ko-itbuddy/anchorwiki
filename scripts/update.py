@@ -621,7 +621,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         _follow_folders(args.kb)
         unreached: dict[str, str] = {}
-        ctx = load_kb_context(args.kb, unreached=unreached)
+        ctx = load_kb_context(args.kb, unreached=unreached, left_out_in_full=True)
     except SourceUnreachableError:
         raise
     except Exception as exc:  # noqa: BLE001

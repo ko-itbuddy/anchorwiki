@@ -173,7 +173,8 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 
 | 메시지 | 뜻 |
 |---|---|
-| `uncommitted or unpushed changes ... were not read` | 아직 원격에 올리지 않은 코드는 읽지 않았습니다. 올린 뒤 다시 맞추세요. |
+| `... 커밋 안 한 ... 빠졌습니다` · `커밋 안 된 파일 N개는 빠졌습니다` | git에 커밋한 내용만 읽습니다(원격이 있으면 올린 내용만). 커밋하고, 원격이 있으면 올린 뒤 다시 맞추세요. |
+| `추적 안 함` | git 폴더가 아닙니다. 읽기는 하지만 변경과 삭제를 따라가지 않습니다. |
 | 종료코드 `4` | 원격 저장소를 확인하지 못했습니다. 접속을 확인하고 다시 실행하세요. |
 | `git was not started` · `names places outside its own repository` | 이 컴퓨터에서 아직 허락하지 않은 설정이나 폴더입니다. [처음 여는 폴더](../reference.md#처음-여는-폴더와-받은-kb)를 보세요. |
 | `KB repository is behind` | 팀 저장소에 더 새로운 지식이 있습니다. `git -C ../team-wiki pull`로 먼저 받으세요. |
