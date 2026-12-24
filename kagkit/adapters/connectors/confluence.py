@@ -69,7 +69,7 @@ class ConfluenceConnector:
         if not raw and self._get_json is _default_get_json:
             raise NotSetUp(
                 "CONFLUENCE_BASE_URL environment variable is not set; export CONFLUENCE_BASE_URL "
-                "and CONFLUENCE_TOKEN in your shell before syncing Confluence pages."
+                "and CONFLUENCE_TOKEN in a terminal window of your own before syncing Confluence pages."
             )
         base = raw.rstrip("/")
         return f"{base}/wiki" if is_cloud(base) and not urllib.parse.urlsplit(base).path else base
@@ -83,7 +83,7 @@ class ConfluenceConnector:
         if not tok and self._get_json is _default_get_json:
             raise NotSetUp(
                 "CONFLUENCE_TOKEN environment variable is not set; export CONFLUENCE_TOKEN "
-                "(and CONFLUENCE_EMAIL for Cloud Basic auth) in your shell."
+                "(and CONFLUENCE_EMAIL for Cloud Basic auth) in a terminal window of your own."
             )
         if not tok:
             return {}

@@ -494,6 +494,19 @@ class TestTokens(Case):
             with self.assertRaisesRegex(_http.ServiceRefused, f"expired.*api.atlassian.com.*401.*needs {scope}"):
                 conn.current_revision({"ticket_key": "SHOP-7", "page_id": "7"})
 
+    def test_the_first_refusal_is_told_when_the_number_of_the_site_does_not_come(self) -> None:
+        for fault in (_http.ServiceRefused(503, "the service answered 503"), ValueError("not JSON"), OSError("no network"), {}, []):
+            def get(url: str, headers: dict) -> dict:
+                if "tenant_info" not in url:
+                    raise _http.ServiceRefused(401, "the service answered 401: expired")
+                if isinstance(fault, Exception):
+                    raise fault
+                return fault
+
+            conn = JiraConnector(base_url=self.HOME, token="t", http_get_json=get)
+            with self.subTest(fault=fault), self.assertRaisesRegex(_http.ServiceRefused, "401: expired"):
+                conn.current_revision({"ticket_key": "SHOP-7"})
+
     def test_data_center_never_asks_atlassian(self) -> None:
         def get(url: str, headers: dict) -> dict:
             self.asked.append(url)

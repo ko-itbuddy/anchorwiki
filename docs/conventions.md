@@ -95,6 +95,18 @@ Atlassian Cloud에서는 **읽기 권한만 있는 토큰**을 쓰세요. [API �
 
 범위를 정한 토큰은 `api.atlassian.com`에서만 받아들여집니다([Atlassian 안내](https://support.atlassian.com/confluence/kb/scoped-api-tokens-in-confluence-cloud/)). AnchorWiki는 먼저 사이트에 묻고, 거절되면 그쪽으로 묻습니다. 따로 설정할 것은 없습니다. 토큰은 이 두 곳에만 보냅니다.
 
+### 토큰을 넣는 곳
+
+토큰은 **직접 연 터미널 창에서** 넣으세요. AI와 대화하는 창에는 넣지 마세요. 대화 기록에 토큰이 남고, AI가 실행한 `export`는 다음 명령까지 이어지지 않습니다.
+
+```bash
+read -rs JIRA_TOKEN && export JIRA_TOKEN    # 붙여 넣고 Enter. 화면에 보이지 않습니다
+export JIRA_BASE_URL='https://<사이트>.atlassian.net' JIRA_EMAIL='<이메일>'
+uv run scripts/connect.py jira sync '<티켓 주소>' --kb <폴더> --source '<이름>'
+```
+
+가져오기도 그 창에서 실행합니다. 가져온 글은 파일로 남으므로 그다음부터는 AI가 토큰 없이 읽습니다. Confluence와 Figma도 변수 이름만 바꾸면 같습니다.
+
 ### 비용과 요청 수
 
 추가 요금이 드는 기능은 쓰지 않습니다. Jira와 Confluence는 사이트의 기본 REST 호출로만 읽고, Rovo나 Atlassian Intelligence는 부르지 않습니다. Figma도 유료 추가 기능 없이 읽습니다.
