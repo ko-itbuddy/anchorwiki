@@ -59,11 +59,14 @@ KNOWN = {
     "query_uc.py execute_query > holding": {"chunk_fts_key", "node_fts_key", "term"},
     "query_uc.py execute_query > load_all": EVERYTHING,
     "query_uc.py execute_query > matching": {"node"},
-    "query_uc.py execute_query > search_chunks": {"chunk_node_rule"},
     "query_uc.py execute_query > term_rules": {"term_rule"},
     "query_uc.py execute_query > unknown": {"node"},
     "query_uc.py weigh > holders": {"chunk_fts_key", "node_fts_key"},
-    "query_uc.py word_scores > search_chunks": {"chunk_node_rule"},
+}
+# Faults too, but which of the tables is read whole depends on the version of SQLite, so one of them is enough.
+ONE_OF = {
+    "query_uc.py execute_query > search_chunks": {"chunk_node", "chunk_node_rule", "node"},
+    "query_uc.py word_scores > search_chunks": {"chunk_node", "chunk_node_rule", "node"},
 }
 
 _NAMED = re.compile(r'\b(?:FROM|JOIN)\s+"?(\w+)"?(?:\s+(?:AS\s+)?(?!(?:WHERE|JOIN|ON|LEFT|ORDER|GROUP|LIMIT|UNION|INNER)\b)(\w+))?', re.I)
@@ -71,16 +74,18 @@ _NAMED = re.compile(r'\b(?:FROM|JOIN)\s+"?(\w+)"?(?:\s+(?:AS\s+)?(?!(?:WHERE|JOI
 
 def whole_reads(conn: sqlite3.Connection, sql: str) -> list[str]:
     """The tables, and search tables, that this statement reads from the first row to the last."""
-    named = {alias or table: table for table, alias in _NAMED.findall(sql)}
+    named: dict[str, list[str]] = {}
+    for table, alias in _NAMED.findall(sql):
+        named.setdefault(alias or table, []).append(table)  # two parts of a statement may use one alias for two tables
     found = []
     for (_, _, _, step) in conn.execute("EXPLAIN QUERY PLAN " + sql):
         if not (scan := re.match(r"SCAN (\w+)(.*)", step)):
             continue
         if "VIRTUAL TABLE" in scan[2] and not re.search(r"INDEX \d+:$", scan[2]):
             continue  # a search with MATCH, or a list that was handed over
-        name = named.get(scan[1], scan[1])
-        if name not in SMALL and name not in ("CONSTANT", "json_each"):
-            found.append(name)
+        for name in named.get(scan[1], [scan[1]]):
+            if name not in SMALL and name not in ("CONSTANT", "json_each") and name not in found:
+                found.append(name)
     return found
 
 
@@ -156,6 +161,7 @@ class LookupsTest(unittest.TestCase):
         self.addCleanup(conn.close)
         for sql, tables in (
             ('SELECT "id" FROM "node"', ["node"]), ("SELECT count(*) FROM edge", ["edge"]), ("SELECT n.id FROM node n WHERE n.label = 'x'", ["node"]),
+            ("SELECT l.node_id FROM chunk_node l UNION ALL SELECT l.node_id FROM chunk_node_rule l", ["chunk_node", "chunk_node_rule"]),
             ("SELECT rowid FROM node_fts", ["node_fts"]), ("SELECT id FROM node WHERE id = 'x'", []), ("SELECT src FROM edge WHERE dst = 'x'", []),
             ("SELECT rowid FROM node_fts WHERE node_fts MATCH 'x'", []), ("SELECT id FROM node WHERE id IN (SELECT value FROM json_each('[1]'))", []),
         ):
@@ -193,9 +199,11 @@ class LookupsTest(unittest.TestCase):
             self.assertEqual(self.run_command(query, "--group-of", "reg.이용규칙")[0], 2)  # nothing is grouped here
             self.read_in_parts("대출 기간")
         known = {(table, who) for listed in (KNOWN, ON_PURPOSE) for who, tables in listed.items() for table in tables}
-        new = {k: sql for k, sql in watch.found.items() if k not in known}
+        depends = {(table, who) for who, tables in ONE_OF.items() for table in tables}
+        new = {k: sql for k, sql in watch.found.items() if k not in known | depends}
         self.assertFalse(new, "read whole:\n" + "\n".join(f"  {t} by {who}\n    {sql}" for (t, who), sql in sorted(new.items())))
         self.assertFalse(known - watch.found.keys(), "no longer read whole: take them out of the lists")
+        self.assertFalse(ONE_OF.keys() - {who for _, who in watch.found}, "no longer read whole: take them out of ONE_OF")
 
 
 if __name__ == "__main__":
