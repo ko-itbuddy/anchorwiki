@@ -8,7 +8,7 @@ from typing import TypeVar
 
 from kagkit.application.readings_uc import Shelf
 from kagkit.domain.code_facts import FileFacts
-from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Prefix, Route, Unread, Use, join
+from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Prefix, Route, Screen, Unread, Use, join
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.route_map import RouteMapReader, SourceTree
@@ -42,6 +42,7 @@ class RouteMap:
     uses: list[Use] = field(default_factory=list)
     requests: list[Call] = field(default_factory=list)  # every call with a readable path, joined or not
     prefixes: list[Prefix] = field(default_factory=list)
+    screens: list[Screen] = field(default_factory=list)
     calls: dict[str, int] = field(default_factory=dict)  # repo -> calls read, joined or not
     read_by: dict[str, dict[str, int]] = field(default_factory=dict)  # repo -> reader -> code files read
     first_file: dict[str, dict[str, str]] = field(default_factory=dict)  # repo -> reader -> one of them
@@ -139,6 +140,7 @@ def build_route_map(
             routes += read.routes
             result.uses += read.uses
             result.prefixes += read.prefixes
+            result.screens += read.screens
             registered |= {(r.file, r.line, r.verb, r.holder) for r in read.registered}
             lost = {u.file for u in read.unread}
             code = sorted(f for f in wanted if f not in lost and not str(reader.language(f)).endswith("-config"))

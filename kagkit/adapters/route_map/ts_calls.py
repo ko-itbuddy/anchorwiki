@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
@@ -428,6 +428,17 @@ class Project:
         found = self._asked_symbol(name, at) or self.lookup(name, at)
         return self.follow(found, at, 0) if found else None
 
+    def of_module(self, access: Ref) -> Symbol | None:
+        """What `Net.send` is when `Net` is a whole module: `import * as Net from "./net"`."""
+        holder, name = child(access.node, "object"), child(access.node, "property")
+        if name is None or holder.type != "identifier":
+            return None
+        module = self.lookup(text(holder), access)
+        if module is None or module.kind != "import" or module.name != "*":
+            return None
+        found = self.follow(replace(module, name=text(name)), access, 0)
+        return found if found.kind != "import" else None
+
     def assignments(self, scope: Ref, name: str) -> list[Node]:
         return [
             n for n in walk(scope.node)
@@ -496,6 +507,8 @@ class Project:
             if found and found.kind == "var" and found.ref:
                 return self.object_literal(found.ref, depth + 1)
         if node.type == "member_expression":
+            if (named_there := self.of_module(at.at(node))) is not None:
+                return self.object_literal(named_there.ref, depth + 1) if named_there.kind == "var" and named_there.ref else None
             if holder := self.object_literal(at.at(child(node, "object")), depth + 1):
                 if entry := self.entries(holder)[0].get(text(child(node, "property"))):
                     return self.object_literal(entry, depth + 1)
@@ -577,6 +590,10 @@ class Project:
             return None
         if node.type != "member_expression":
             return None
+        if (there := self.of_module(at.at(node))) is not None:
+            if there.kind == "func":
+                return there.ref
+            return self.function_of(there.ref, depth + 1) if there.kind == "var" and there.ref else None
         if (asked := self._asked_member(at.at(node))) is not None:
             if asked[0] == "value":
                 return self.function_of(asked[1], depth + 1)
@@ -704,7 +721,21 @@ class Project:
             args = _arguments(node)
             if _callee(node) in ("encodeURIComponent", "encodeURI", "String", "Number") and len(args) == 1:
                 return self.value(at.at(args[0]), depth + 1)
+            if self._gives_query(at.at(_function(node)), depth):
+                return lit("?")
         return OPAQUE
+
+    def _gives_query(self, called: Ref, depth: int) -> bool:
+        """Whether a function of this repository returns only the part of an address after `?`."""
+        function = self.function_of(called, depth + 1)
+        body = child(function.node, "body") if function is not None else None
+        if body is None:
+            return False
+        given = [body]
+        if body.type == "statement_block":
+            given = [part for n in walk(body) if n.type == "return_statement" for part in named(n)[:1] or [n]]
+        firsts = [self.value(function.at(each), depth + 1)[:1] for each in given]
+        return bool(firsts) and all(first and first[0][0] == "lit" and first[0][1].startswith("?") for first in firsts)
 
     def _identifier(self, name: str, at: Ref, depth: int) -> Value:
         found = self.resolve(name, at)
@@ -751,9 +782,12 @@ class Project:
             return (("value", chain),)
         # A setting read from an environment object stays symbolic: the binding decides it.
         if not _ENV_OBJECT.search(chain.rsplit(".", 1)[0]):
-            asked = self._asked_member(at)
-            holder = self.object_literal(at.at(target)) if asked is None else None
+            there = self.of_module(at)
+            asked = self._asked_member(at) if there is None else None
+            holder = self.object_literal(at.at(target)) if asked is None and there is None else None
             entry = asked[1] if asked and asked[0] == "value" else None
+            if there is not None and there.kind == "var":
+                entry = there.ref
             if holder is not None:
                 entry = self.entries(holder)[0].get(name)
             if entry is not None:
@@ -772,22 +806,88 @@ class Project:
         if depth > _DEPTH:
             return OPAQUE
         if node.type == "identifier":
-            found = self.resolve(text(node), at.at(node))
+            name = text(node)
+            found = self.resolve(name, at.at(node))
             if found and found.kind == "param":
-                return (("prop", found.owner.ident, found.index, prop, default),)
+                return self._passed_option(found, name, prop, default, depth)
             if found and found.kind == "var" and found.owner:
-                if later := self.assignments(found.owner, f"{text(node)}.{prop}"):
+                later = self.assignments(found.owner, f"{name}.{prop}")
+                if whole := self.assignments(found.owner, name):
+                    return OPAQUE if later else self._reassigned_option(found, name, whole, prop, default, depth)
+                if later:
                     return self.value(found.owner.at(child(later[0], "right"))) if len(later) == 1 else OPAQUE
         literal = self.object_literal(at.at(node))
         if literal is None:
             return default if node.type in ("undefined", "null") else OPAQUE
+        return self._literal_option(literal, prop, default, depth)
+
+    def _literal_option(
+        self, literal: Ref, prop: str, default: Value, depth: int, name: str = "", before: Callable[[Value], Value] | None = None,
+    ) -> Value:
+        """`before` gives the option as it was in `name`, for `name = { ...name, more }`."""
         found = default
         for entry in named(literal.node):
             if entry.type == "spread_element":
-                found = self._option(literal.at(named(entry)[0]), prop, found, depth + 1)
+                spread = named(entry)[0]
+                same = before is not None and text(spread) == name
+                found = before(found) if same else self._option(literal.at(spread), prop, found, depth + 1)
             elif (value := self.property_of(literal, entry)) is not None and value[0] == prop:
                 found = self.value(value[1], depth + 1)
         return found
+
+    def _assigned_option(
+        self, owner: Ref, change: Node, name: str, prop: str, default: Value, depth: int, before: Callable[[Value], Value],
+    ) -> Value:
+        """The option after `name = ...`."""
+        right = _unwrap(child(change, "right"))
+        if child(change, "operator") is not None:
+            return OPAQUE
+        if right.type == "object":
+            return self._literal_option(owner.at(right), prop, default, depth, name, before)
+        return OPAQUE if text(right) == name else self._option(owner.at(right), prop, default, depth + 1)
+
+    def _reassigned_option(self, found: Symbol, name: str, whole: list[Node], prop: str, default: Value, depth: int) -> Value:
+        """An option of a variable that gets several values: known when all of them agree."""
+        first = found.ref
+
+        def before(given: Value) -> Value:
+            literal = self.object_literal(first) if first is not None else None
+            return self._literal_option(literal, prop, given, depth + 1) if literal is not None else OPAQUE
+
+        values = {self._assigned_option(found.owner, change, name, prop, default, depth, before) for change in whole}
+        if first is not None:
+            values.add(before(default))
+        return values.pop() if len(values) == 1 else OPAQUE
+
+    def _passed_option(self, found: Symbol, name: str, prop: str, default: Value, depth: int) -> Value:
+        """An option of a parameter, after what the function itself does with it."""
+        owner = found.owner
+
+        def before(given: Value) -> Value:
+            return (("prop", owner.ident, found.index, prop, given),)
+
+        def always(change: Node) -> bool:
+            around = change.parent
+            return around is not None and around.type == "expression_statement" and around.parent == child(owner.node, "body")
+
+        member = f"{name}.{prop}"
+        whole, single = self.assignments(owner, name), self.assignments(owner, member)
+        values = {self._assigned_option(owner, change, name, prop, default, depth, before) for change in whole}
+        for change in single:
+            right = _unwrap(child(change, "right"))
+            if child(change, "operator") is not None:
+                values.add(OPAQUE)
+            elif right.type == "binary_expression" and text(child(right, "left")) == member and (
+                    text(child(right, "operator")) in ("||", "??")):
+                values.add(before(self.value(owner.at(child(right, "right")), depth + 1)))
+            else:
+                values.add(self.value(owner.at(right), depth + 1))
+        changes = whole + single
+        if not changes:
+            return before(default)
+        if len(changes) > 1 or not always(changes[0]):
+            values.add(before(default))
+        return values.pop() if len(values) == 1 else OPAQUE
 
     def _with_base(self, client: Client, options: Ref) -> Client:
         base = self._option(options, "baseURL", ())
@@ -1093,7 +1193,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
 
 class TsCallReader:
     name = "ts-calls"
-    version = f"1+{grammar_version('tree-sitter-typescript')}"
+    version = f"3+{grammar_version('tree-sitter-typescript')}"
     side = "call"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -1130,6 +1230,8 @@ class TsCallReader:
     def _read(
         self, repo: str, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
     ) -> ReadResult:
+        from kagkit.adapters.route_map.ts_screens import ScreenWords  # it reads with the `Project` of this file
+
         result = ReadResult()
         project = Project(server, shown)
         for name, source in one_by_one(sorted(files.items())):
@@ -1152,12 +1254,16 @@ class TsCallReader:
             for node in walk(module.root.node) if node.type == "call_expression"
         ]
         sent: list[Request] = []
+        sends: dict[tuple[str, int, int], set[Call | Gap]] = {}  # call expression -> what it sends
         for call in calls:
             requests = project.requests(call)
             around = list(_enclosing(call))
             sent += [r for r in requests if not any(project.is_template(r, f) for f in around)]
             if not requests:
+                known = len(result.gaps)
                 _unknown_client(project, repo, call, result)
+                if len(result.gaps) > known:
+                    sends[call.ident] = {result.gaps[-1]}
         # A wrapper nobody here calls still sends its own request: report it where it is.
         for call in calls:
             for function in _enclosing(call):
@@ -1166,9 +1272,16 @@ class TsCallReader:
                     sent += mine
                     break
 
+        finished = [(request.site.ident, _finish(project, repo, request)) for request in sent]
+        for ident, item in finished:
+            sends.setdefault(ident, set()).add(item)
+        words = ScreenWords(project, sends)
+        said = words.said()
+        result.screens = words.screens(repo)
         seen: set[Call | Gap] = set()
-        for request in sent:
-            item = _finish(project, repo, request)
+        for ident, item in finished:
+            if isinstance(item, Call):
+                item = replace(item, said=said.get((ident, item), ()))
             if item not in seen:
                 seen.add(item)
                 (result.calls if isinstance(item, Call) else result.gaps).append(item)

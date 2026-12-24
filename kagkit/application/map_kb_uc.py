@@ -21,7 +21,8 @@ from kagkit.application.map_write_uc import MapOutcome, holds_schedules, stored_
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import language_without_reader
 from kagkit.domain.code_map import (
-    CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapUse, OpenCall, SourceIndex, is_test_file,
+    CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
+    is_test_file,
 )
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.pack_schema import Pack
@@ -394,6 +395,7 @@ class _Translator:
                 method=route.verb,
                 template=show_path(route.path),
                 exact=(call.repo, call.base) in self.plan.reviewed,
+                said=call.said,
             ))
         for gap in self.found.gaps:
             if gap.side != "call" or gap.repo in self.failed:
@@ -544,11 +546,15 @@ class _Translator:
                    u.type, u.owner, u.name, u.attrs)
             for u in self.found.uses if u.repo not in self.failed
         )
+        screens = tuple(
+            MapScreen(s.repo, s.file, s.line, s.line_end, s.titles) for s in self.found.screens if s.repo not in self.failed
+        )
         calls = sum(self.found.calls.get(name, 0) for name in read)
         accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message"))
         inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
         return Translated(
-            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls), self.failed, calls, accounted, self.inside
+            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens), self.failed, calls, accounted,
+            self.inside,
         )
 
 
