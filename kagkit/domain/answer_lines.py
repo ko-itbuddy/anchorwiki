@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from kagkit.domain.alignment import WEAK
-from kagkit.domain.answer_schema import NEXT_PAGE
+from kagkit.domain.answer_schema import NEXT_PAGE, render_stale, why_unchecked
 from kagkit.domain.filters import Filtered
 from kagkit.domain.found_rows import NOTHING, UNDECIDED, QueryOutcome
 from kagkit.domain.redaction import MASK
@@ -87,3 +87,23 @@ def excerpts_of(bundle: Mapping[str, Any]) -> tuple[dict[tuple[str, int], str], 
             elif s.get("text"):
                 texts[(key, seq)] = str(s["text"])
     return texts, errors
+
+
+def with_notices(
+    text: str, changed: Sequence[Mapping[str, str]], gone: Sequence[Mapping[str, str]], unchecked: Sequence[Mapping[str, str]],
+) -> str:
+    """The text of `query.py` with what is said of originals that changed, are gone or could not be looked at."""
+    lines = text.split("\n")
+    if unchecked:
+        lines.insert(1, f"NOTICE: could not be checked: {len(unchecked)} evidence item(s), because {why_unchecked(unchecked, korean=False)}")
+    if other := len(changed) + len(gone):
+        lines.insert(1, f"NOTICE: the original has changed for {other} evidence item(s)")
+    if changed:
+        lines.append(f"[Changed originals] {len(changed)} item(s), not verified")
+        lines.extend(render_stale(changed))
+    if gone:
+        lines.append(f"gone: {len({e['id'] for e in gone})} item(s) whose source no longer exists (--include-stale lists them)")
+    if unchecked:
+        lines.append(f"[Could not be checked] {len(unchecked)} item(s), not verified")
+        lines.extend(render_stale(unchecked))
+    return "\n".join(lines)

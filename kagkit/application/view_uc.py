@@ -23,7 +23,8 @@ from kagkit.application.sync_uc import needs_fetch
 from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.links_uc import view_links
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.answer_schema import extract_version_and_locator, grade_badge, render_stale, why_unchecked
+from kagkit.domain.answer_lines import with_notices
+from kagkit.domain.answer_schema import extract_version_and_locator, grade_badge
 from kagkit.domain.chunking import Defined, chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.disclosure import Readable
@@ -767,21 +768,7 @@ def query_view(
         lines[outcome.body_at:outcome.body_at] = ["[relations] all of what the question calls by name", *lines_of_relations(relations, grade_badge, korean=False)]
         outcome.rendered_text = "\n".join(lines)
     if matched:
-        lines = outcome.rendered_text.split("\n")
-        if unchecked:
-            lines.insert(1, f"NOTICE: could not be checked: {len(unchecked)} evidence item(s), because {why_unchecked(unchecked, korean=False)}")
-        if other := len(changed) + len(gone):
-            lines.insert(1, f"NOTICE: the original has changed for {other} evidence item(s)")
-        if changed:
-            lines.append(f"[Changed originals] {len(changed)} item(s), not verified")
-            lines.extend(render_stale(changed))
-        if gone:
-            count = len({e["id"] for e in gone})
-            lines.append(f"gone: {count} item(s) whose source no longer exists (--include-stale lists them)")
-        if unchecked:
-            lines.append(f"[Could not be checked] {len(unchecked)} item(s), not verified")
-            lines.extend(render_stale(unchecked))
-        outcome.rendered_text = "\n".join(lines)
+        outcome.rendered_text = with_notices(outcome.rendered_text, changed, gone, unchecked)
     answer = [str(n["id"]) for v in outcome.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     view.stale.read(f"node:{node_id}" for node_id in answer)
     groups = beside(view.groups, grouper, answer, outdated, include_stale) if outcome.ok else Beside()

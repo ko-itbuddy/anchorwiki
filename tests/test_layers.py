@@ -37,7 +37,6 @@ LEFT_LONG = {
     "kagkit/application/unit_uc.py:save_unit": 119,
     "kagkit/application/view_uc.py:open_view": 126,
     "kagkit/application/view_uc.py:build_view": 150,
-    "kagkit/application/view_uc.py:query_view": 102,
     "kagkit/domain/answer_schema.py:build_answer_packet": 274,
     "kagkit/domain/answer_schema.py:render_answer_markdown": 258,
     "scripts/add_source.py:main": 110,
