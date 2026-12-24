@@ -17,7 +17,7 @@ from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.program import kind_of, starter
 
 EXTRAS = ("map", "ddl")
-SIZE = "2.0 MB from pypi.org, pinned in uv.lock"
+SIZE = "2.2 MB from pypi.org, pinned in uv.lock"
 
 
 def compiled_files() -> Path:
