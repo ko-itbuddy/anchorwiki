@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 from typing import Any
 
 from kagkit.domain.derived import compute_fingerprint, derive_term_rules
@@ -177,33 +178,14 @@ def confirmed_reviewed(rows: Rows) -> CheckResult:
 
 
 def _isa_cycle(concept_rels: list[dict[str, Any]]) -> str | None:
-    graph: dict[str, list[str]] = defaultdict(list)
-    nodes: set[str] = set()
-    for r in concept_rels:
-        graph[r["src"]].append(r["dst"])
-        nodes.add(r["src"])
-        nodes.add(r["dst"])
-
-    state: dict[str, int] = {}  # 0=unvisited, 1=visiting, 2=done
-
-    def dfs(u: str, path: list[str]) -> str | None:
-        state[u] = 1
-        for v in graph.get(u, []):
-            st = state.get(v, 0)
-            if st == 1:
-                return " -> ".join(path + [v])
-            if st == 0:
-                found = dfs(v, path + [v])
-                if found:
-                    return found
-        state[u] = 2
-        return None
-
-    for n in sorted(nodes):
-        if state.get(n, 0) == 0:
-            cyc = dfs(n, [n])
-            if cyc:
-                return cyc
+    """One cycle of the `isA` rows, each name followed by what it is said to be; None where there is none."""
+    before: dict[str, list[str]] = defaultdict(list)
+    for src, dst in sorted((r["src"], r["dst"]) for r in concept_rels):
+        before[dst].append(src)
+    try:
+        TopologicalSorter(before).prepare()  # it walks the graph without calling itself, however long a chain is
+    except CycleError as error:
+        return " -> ".join(error.args[1])
     return None
 
 

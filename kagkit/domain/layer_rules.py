@@ -19,6 +19,7 @@ PURE_STDLIB: frozenset[str] = frozenset(
         "datetime",
         "enum",
         "functools",
+        "graphlib",
         "hashlib",
         "html",
         "itertools",

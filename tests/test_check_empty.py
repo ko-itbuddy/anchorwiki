@@ -18,6 +18,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.application.check_uc import missing_inputs, run_checks  # noqa: E402
+from kagkit.domain.checks import no_isa_cycles  # noqa: E402
 from kagkit.domain.pack_schema import TermRuleSpec  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 
@@ -124,6 +125,22 @@ class TestWhatTheSourcesShouldGive(unittest.TestCase):
         self.assertEqual(missing_inputs(self.rows(code, facts=True), pack, 0), ["term_rules=0"])
         others = replace(pack, term_rules=[TermRuleSpec("title_words", ("ticket",)), TermRuleSpec("field_value", ("ticket",), "ticket_key")])
         self.assertEqual(missing_inputs(self.rows(code, facts=True), others, 0), [])  # no rule of the pack is for a type that is there
+
+
+class TestIsaCycles(unittest.TestCase):
+    def of(self, *pairs: tuple[str, str]) -> str:
+        found = no_isa_cycles(Rows({"concept_rel": [{"src": src, "dst": dst, "rel": "isA", "evidence": [], "confidence": "heuristic"} for src, dst in pairs]}))
+        return "" if found.ok else found.detail
+
+    def test_a_cycle_is_named_in_the_direction_of_its_rows(self) -> None:
+        self.assertEqual(self.of(("c", "a"), ("a", "b"), ("b", "c"), ("x", "a")), "cycle: b -> c -> a -> b")
+        self.assertEqual(self.of(("a", "a")), "cycle: a -> a")
+        self.assertEqual(self.of(("a", "b"), ("a", "c"), ("b", "c")), "")
+
+    def test_a_chain_longer_than_python_recurses(self) -> None:
+        chain = [(f"n{i}", f"n{i + 1}") for i in range(1500)]
+        self.assertEqual(self.of(*chain), "")
+        self.assertIn("n1500 -> n0", self.of(*chain, ("n1500", "n0")))
 
 
 if __name__ == "__main__":
