@@ -1,4 +1,4 @@
-"""Rows that stand twice because a merge kept the lines of both sides."""
+"""Rows that stand twice in a dump. Dumps are sorted, so that happens only where a merge kept the lines of both sides."""
 
 from __future__ import annotations
 
@@ -6,24 +6,30 @@ from typing import Any
 
 from kagkit.domain.model import row_pk_tuple
 
+_NUMBERED = {"evidence": "seq", "review": "round"}
+
 
 def _from_a_pack(table: str, row: dict[str, Any]) -> bool:
     return table == "term" and str(row["evidence"]).startswith("pack:")
 
 
 def each_once(table: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Every row once. ValueError names a row that the two sides wrote differently.
+    """Every row once; `rows` are the lines of the file in their order.
 
     A word that two packs begin with is the same word: the pack that is first by name is kept as its origin.
+    ValueError names a row that the two sides wrote differently, and never what they wrote: it may be private.
     """
-    found: dict[tuple[Any, ...], dict[str, Any]] = {}
-    for row in rows:
+    first: dict[tuple[Any, ...], int] = {}
+    for at, row in enumerate(rows):
         key = row_pk_tuple(table, row)
-        other = found.setdefault(key, row)
-        if other == row:
+        before = first.setdefault(key, at)
+        if rows[before] == row:
             continue
-        if not (_from_a_pack(table, other) and _from_a_pack(table, row)):
-            name = "|".join(map(str, key))
-            raise ValueError(f"{table}.sql: {name!r} stands there twice with different content, as after a merge that kept both sides. Keep one line")
-        found[key] = min(other, row, key=lambda r: str(r["evidence"]))
-    return list(found.values())
+        if _from_a_pack(table, rows[before]) and _from_a_pack(table, row):
+            first[key] = min(before, at, key=lambda n: str(rows[n]["evidence"]))
+            continue
+        both = f", or give one of them another number ({_NUMBERED[table]}) to keep both" if table in _NUMBERED else ""
+        raise ValueError(
+            f"{table}.sql: lines {before + 1} and {at + 1} are both {'|'.join(map(str, key))!r} and say different things, "
+            f"as after a merge that kept both sides. Take out the wrong one{both}")
+    return [rows[at] for at in first.values()]

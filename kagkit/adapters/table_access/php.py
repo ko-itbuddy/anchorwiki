@@ -17,7 +17,7 @@ from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import laravel_pivot, laravel_table
-from kagkit.domain.table_access import DEFAULT_BASE, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
+from kagkit.domain.table_access import DEFAULT_BASE, EITHER, READ, WRITE, Access, NamedAt, Spot, TableUse, Unsure
 
 _MODELS = frozenset({
     "Illuminate\\Database\\Eloquent\\Model", "Illuminate\\Database\\Eloquent\\Relations\\Pivot",
@@ -26,7 +26,8 @@ _MODELS = frozenset({
 _DB = frozenset({"Illuminate\\Support\\Facades\\DB", "DB"})
 _SQL_CALLS = {
     **dict.fromkeys("select selectOne selectFromWriteConnection scalar cursor".split(), READ),
-    **dict.fromkeys("insert update delete statement affectingStatement unprepared".split(), WRITE),
+    **dict.fromkeys("insert update delete affectingStatement".split(), WRITE),
+    **dict.fromkeys("statement unprepared".split(), EITHER),
 }
 _WRITES = frozenset("""insert insertOrIgnore insertGetId insertUsing update upsert updateOrInsert delete forceDelete truncate
     increment decrement incrementEach decrementEach create createQuietly createMany forceCreate destroy restore save saveQuietly
@@ -126,9 +127,17 @@ def _given(call: Node) -> list[Node]:
     return [named(a)[-1] for a in named(holder) if a.type == "argument" and named(a)] if holder is not None else []
 
 
+def _does(links: list[tuple[str, list[Node]]]) -> str:
+    """What the steps of a chain do to the table, as far as their names say."""
+    names = {name for name, _ in links}
+    if names & (_WRITES | {n for n, rel in _SQL_CALLS.items() if rel == WRITE}):
+        return WRITE
+    return READ if names & (_READS | {n for n, rel in _SQL_CALLS.items() if rel == READ}) and not names & _BOTH else EITHER
+
+
 class PhpTableReader:
     name = "php-tables"
-    version = f"2+{grammar_version('tree-sitter-php')}+{SQL_VERSION}"
+    version = f"3+{grammar_version('tree-sitter-php')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         return "php" if rel_path.endswith(".php") and not rel_path.endswith(".blade.php") else None
@@ -519,15 +528,15 @@ class _Source:
                 self._through(relation, links[1:], spot, around)
         elif kind in _BUILDERS or method == "newQuery" and kind not in self.models:
             if any(n in _READS | _WRITES | _BOTH for n, _ in links):
-                self.use.unsure.append(Unsure(spot, WRITE if any(n in _WRITES for n, _ in links) else READ, "a query that is built elsewhere"))
+                self.use.unsure.append(Unsure(spot, _does(links), "a query that is built elsewhere"))
         elif kind in self.models:
             own = next((c for c in self._with_traits(kind) if c.has_method(method)), None)
             if own is None and (method in _WRITES | _READS | _BOTH or method in ("newQuery", "query")):
                 self._query(kind, links, spot, around)
         elif not kind and method in self.relation_names and (
                 done := next((n for n, _ in links[1:] if n in _WRITES | _READS | _BOTH | _PIVOT_WRITES), "")):
-            write = done in _WRITES | _PIVOT_WRITES
-            self.use.unsure.append(Unsure(spot, WRITE if write else READ, f"{text(root)[:60]}->{method}()->{done}"))
+            rel = WRITE if done in _PIVOT_WRITES else _does([(done, [])])
+            self.use.unsure.append(Unsure(spot, rel, f"{text(root)[:60]}->{method}()->{done}"))
         elif not kind and self.models and method in ("save", "forceDelete", "saveOrFail") and root.type == "variable_name" and text(root) != "$this":
             self.use.unsure.append(Unsure(spot, WRITE, f"{text(root)[:60]}->{method}"))
 
@@ -553,7 +562,7 @@ class _Source:
         rels = [WRITE] if any(n in _WRITES for n in names) else [READ, WRITE] if any(n in _BOTH for n in names) else (
             [READ] if any(n in _READS for n in names) else [])
         if not rels:
-            self.use.unsure.append(Unsure(spot, READ, model.why or f"{model.table.name if model.table else ''}: what the query does is decided elsewhere"))
+            self.use.unsure.append(Unsure(spot, EITHER, model.why or f"{model.table.name if model.table else ''}: what the query does is decided elsewhere"))
             return
         for rel in rels:
             if model.table is None:
@@ -575,7 +584,7 @@ class _Source:
         if rest[0][0] == "connection":
             name = _string(rest[0][1][0]) if rest[0][1] else "default"
             if name is None:
-                self.use.unsure.append(Unsure(spot, READ, "connection from a variable"))
+                self.use.unsure.append(Unsure(spot, _does(rest[1:]), "connection from a variable"))
                 return
             base, rest = f"db:{name}", rest[1:]
         if not rest:
@@ -584,9 +593,9 @@ class _Source:
         if method == "table" and given:
             name = _string(given[0])
             if name is None:
-                self.use.unsure.append(Unsure(spot, WRITE if any(n in _WRITES for n, _ in rest) else READ, "table from a variable"))
+                self.use.unsure.append(Unsure(spot, _does(rest[1:]), "table from a variable"))
             elif self.prefix:
-                self.use.unsure.append(Unsure(spot, READ, "a table prefix is configured"))
+                self.use.unsure.append(Unsure(spot, _does(rest[1:]), "a table prefix is configured"))
             else:
                 self._builder(_Model(self._table(name), base), rest[1:], spot, around)
         elif method in _SQL_CALLS and given:
@@ -597,7 +606,7 @@ class _Source:
             found = read_sql(value)
             self.use.accesses += [Access(spot, r, t, base) for r, t in found.uses]
             if found.unsure:
-                self.use.unsure.append(Unsure(spot, rel, found.unsure))
+                self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
 
     def _text(self, node: Node | None, around: _Around, depth: int = 0) -> str | None:
         """A string expression with holes for variables; None when nothing in it is a literal."""

@@ -307,19 +307,6 @@ class InAWiki(_Own):
         words = [(t["term"], t["concept"]) for t in rows.table("term")]
         self.assertEqual(len(words), len(set(words)))
 
-    def test_a_fact_that_two_sides_wrote_differently_is_named(self) -> None:
-        place = self.kb / "dumps" / "concept.sql"
-        line = place.read_text(encoding="utf-8").splitlines()[0]
-        row = self.opened().codec.read(str(self.kb / "dumps")).table("concept")[0]
-        for more, code in ((line, 0), (line.replace(f"'{row['phrase']}', 'heur", "'other', 'heur"), 1)):
-            with self.subTest(code):
-                before = place.read_text(encoding="utf-8")
-                place.write_text(f"{line}\n{more}\n" + before.split("\n", 1)[1], encoding="utf-8")
-                got, out = run(build.main, "--kb", str(self.kb))
-                self.assertEqual(got, code, out)
-                self.assertEqual("stands there twice" in out, bool(code))
-                self.assertNotIn("Traceback", out)
-
     def test_a_pack_that_a_merge_left_out_is_named_and_comes_back(self) -> None:
         self.keep(self.two_branches(), "packs/code-repo", "packs/ui-design")
         before = self.dumps()

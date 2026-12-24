@@ -332,10 +332,10 @@ def _parse_files(
                 continue  # git may have joined the lines of two sides
             key = row_pk_tuple(table, row)
             if previous is not None and key <= previous:
-                errors.append(f"{table}.sql:{lineno}: rows not strictly sorted by PK")
+                errors.append(f"{table}.sql:{lineno}: rows not strictly sorted by PK; the next command that writes puts them in order")
                 unsorted = True
             previous = key
-        if strict and unsorted:  # sorted lines cannot hold a row twice
+        if strict and unsorted and not apart:  # sorted lines cannot hold a row twice
             try:
                 tables[table] = each_once(table, rows)
             except ValueError as exc:
