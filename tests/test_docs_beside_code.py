@@ -38,7 +38,7 @@ QUESTIONS = {
 SET = json.loads((ROOT / "tests/fixtures/docs_beside_code/questions.json").read_text(encoding="utf-8"))
 # What was reached: questions with an answer in (a document, the code); then unmarked wrong rows for these and for questions without an answer.
 # Of the 48 one is the file that holds `check_refund_window`: linked to the row that is asked for by name, so not called weak.
-REACHED = {"shop": {"first": (10, 4), "shown": (10, 13), "wrong": (30, 48, 2)}, "library": {"first": (8, 8), "shown": (8, 9), "wrong": (15, 35, 0)}}
+REACHED = {"shop": {"first": (10, 5), "shown": (10, 13), "wrong": (31, 38, 2)}, "library": {"first": (8, 8), "shown": (8, 9), "wrong": (15, 28, 0)}}
 
 
 class _DocsAndCode(unittest.TestCase):

@@ -992,7 +992,16 @@ def execute_query(
             answering = strong
             halves = None
             if called_so:  # then a row or passage without the name is no answer, whatever else it holds
-                without = {i for i in strong if kept and i not in called_so and i not in named and not any(key in kept for key in holding.get(i, ()))}
+                node_by_id.read(strong)
+
+                def says_it(i: str) -> bool:
+                    """A passage by what it holds; a row by its own words, not by those of a passage that names many rows."""
+                    if (node := node_by_id.get(i)) is None:
+                        return any(key in kept for key in holding.get(i, ()))
+                    own = f"{i}\n{node['label']}\n{node['summary']}".lower()
+                    return any(key.lower() in own for key in kept)
+
+                without = {i for i in strong if kept and i not in called_so and i not in named and not says_it(i)}
                 firmest = max(strong.values(), default=1.0)
                 strong = {**{i: much for i, much in strong.items() if i not in without}, **dict.fromkeys(called_so, firmest)}
                 faint = {**{i: held for i, held in faint.items() if i not in called_so}, **{i: list(holding.get(i, ())) for i in without}}
