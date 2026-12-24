@@ -118,6 +118,26 @@ git grep -nE "patch.*load|\.load = |def load\(" -- tests
 uv run python -m unittest discover -s tests -p test_old_python.py
 ```
 
+### 함수를 바꾸면 테스트보다 타입 검사를 먼저 돌립니다
+
+- 할 일: 함수의 인자를 바꾸거나 브랜치를 합친 뒤에는 타입 검사부터 돌립니다. 파일마다 오류 수가 전보다 늘면 고칩니다.
+- 이유: 빠진 인자와 없는 이름을 테스트보다 훨씬 빨리 찾습니다. 테스트가 지나가지 않는 길도 봅니다. Express와 NestJS 지도를 만들다 멈추던 결함도 타입 검사로 찾았습니다.
+- 확인: 오류를 줄였으면 같은 명령에 `--write`를 붙여 새 숫자를 적습니다.
+
+```bash
+uv run --group dev --extra map --extra ddl tests/test_mypy_errors.py
+```
+
+### 규칙은 `scripts/`가 아니라 `kagkit/`에 두고, 함수는 100줄을 넘기지 않습니다
+
+- 할 일: 판단하는 코드는 `kagkit/domain`이나 `kagkit/application`에 둡니다. `scripts/`는 옵션을 읽고 결과를 보여 주기만 합니다. 긴 함수는 하는 일마다 나눕니다.
+- 이유: 부르는 방향이 모두 맞아도 규칙이 `scripts/`의 긴 함수 안에 들어 있을 수 있습니다. 그러면 다른 명령이 그 규칙을 쓰지 못하고, 같은 규칙을 한 번 더 만들게 됩니다.
+- 확인: 아래 테스트가 부르는 방향과 함수 길이를 함께 봅니다. 긴 함수를 나눈 뒤에는 같은 질문들을 나누기 전과 후에 물어 답이 같은지 비교합니다.
+
+```bash
+uv run python -m unittest discover -s tests -p test_layers.py
+```
+
 ## 옵션을 더하거나 줄을 새로 보여 줄 때
 
 ### 줄을 보여 주는 새 옵션은 같은 커밋에서 가림 테스트에 넣습니다
@@ -228,6 +248,22 @@ uv run python -m cProfile -s cumulative scripts/answer.py --kb examples/shop/kb 
 ```
 
 ## 읽는 부품이나 저장 형식을 바꿀 때
+
+### 문법이 있는 글은 언어 서버나 파서로 읽습니다
+
+- 할 일: 코드는 그 언어의 언어 서버에 먼저 묻고, 서버가 답하지 못하는 것만 파서로 읽습니다. SQL, YAML, HTML, Markdown, 웹주소는 표준 라이브러리나 그 형식의 파서로 읽습니다.
+- 이유: 정규식은 주석이나 문자열 안의 코드와 진짜 코드를 구분하지 못합니다. 그래서 주석에 적힌 예시가 실제 API나 테이블 사용으로 저장된 적이 있습니다.
+- 확인: 같은 코드를 주석, 문자열, 여러 줄에 걸친 모양으로 넣어 봅니다. 아래 테스트는 파일마다 정규식을 쓴 횟수가 늘면 실패합니다.
+
+```bash
+uv run python -m unittest discover -s tests -p test_fewer_regular_expressions.py
+```
+
+### 라이브러리로 바꿀 때는 깨진 글과 최신 파이썬으로도 시험합니다
+
+- 할 일: 끝나지 않은 태그나 따옴표가 있는 글을 넣고, 읽은 글자가 하나도 빠지지 않았는지 봅니다. 지원하는 가장 낮은 파이썬과 가장 최신 파이썬에서 모두 돌립니다.
+- 이유: 표준 라이브러리도 버전마다 다르게 읽습니다. `html.parser`는 파이썬 3.11.17에서 `<p x="1>` 뒤의 글을 알리지 않고 버리지만, 3.11.11은 버리지 않습니다.
+- 확인: HTML은 `HTMLParser` 대신 `kagkit/domain/whole_html.py`의 `WholeHtml`을 씁니다. 이 클래스는 끝나지 않은 태그 뒤의 글도 남깁니다.
 
 ### 새로 읽는 부품은 공개 프로젝트 두 개로 시험합니다
 

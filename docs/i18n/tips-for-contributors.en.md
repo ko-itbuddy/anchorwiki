@@ -118,6 +118,26 @@ git grep -nE "patch.*load|\.load = |def load\(" -- tests
 uv run python -m unittest discover -s tests -p test_old_python.py
 ```
 
+### After you change a function, run the type check before the tests
+
+- Do: After you change the arguments of a function or join branches, run the type check first. Repair a file that has more errors than before.
+- Why: It finds missing arguments and names that are not there much sooner than the tests do, also on ways that no test takes. It found the fault that stopped the mapping of Express and NestJS services.
+- Check: When there are fewer errors now, add `--write` to the same command to write down the new numbers.
+
+```bash
+uv run --group dev --extra map --extra ddl tests/test_mypy_errors.py
+```
+
+### Keep rules in `kagkit/`, not in `scripts/`, and functions within 100 lines
+
+- Do: Put code that decides something into `kagkit/domain` or `kagkit/application`. `scripts/` only reads the options and shows the result. Divide a long function by what it does.
+- Why: Even when every import points the right way, a rule can sit inside a long function of `scripts/`. No other command can use it there, so somebody writes the same rule again.
+- Check: The test below looks at the direction of imports and at the length of functions. After dividing a long function, ask the same questions before and after and compare the answers.
+
+```bash
+uv run python -m unittest discover -s tests -p test_layers.py
+```
+
 ## When you add an option or show rows in a new way
 
 ### A new option that prints rows goes into the masking test in the same commit
@@ -228,6 +248,22 @@ uv run python -m cProfile -s cumulative scripts/answer.py --kb examples/shop/kb 
 ```
 
 ## When you change a reader or the stored format
+
+### Read text that has a grammar with a language server or a parser
+
+- Do: Ask the language server of the language about code first, and read only what it cannot answer with a parser. Read SQL, YAML, HTML, Markdown and web addresses with the standard library or the parser of that format.
+- Why: A regular expression cannot tell code in a comment or a string from real code. Examples written in comments have been stored as real APIs and table uses that way.
+- Check: Try the same code in a comment, in a string and spread over several lines. The test below fails when a file uses more regular expressions than before.
+
+```bash
+uv run python -m unittest discover -s tests -p test_fewer_regular_expressions.py
+```
+
+### When you change to a library, test broken text and the newest Python too
+
+- Do: Give it text with a tag or a quote that never ends, and see that not one letter is missing. Run it with the lowest Python that is supported and with the newest.
+- Why: The standard library reads differently from version to version. In Python 3.11.17 `html.parser` drops the text behind `<p x="1>` without a word; 3.11.11 does not.
+- Check: For HTML use `WholeHtml` of `kagkit/domain/whole_html.py` in place of `HTMLParser`. It keeps the text behind a tag that never ends.
 
 ### Try a new reader on two public projects
 
