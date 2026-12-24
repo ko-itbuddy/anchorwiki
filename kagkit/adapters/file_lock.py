@@ -6,12 +6,12 @@ A disk that has no locks raises OSError: nobody may take that for a lock of some
 from __future__ import annotations
 
 import errno
-import os
+import sys
 from typing import Any
 
 from kagkit.domain.steps import step
 
-if os.name == "nt":
+if sys.platform == "win32":
     import ctypes
     import msvcrt
     from ctypes import wintypes
