@@ -13,7 +13,7 @@ from kagkit.application.stated_links_uc import stated_links
 from kagkit.application.view_uc import dates_of, drift_of, open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.links_uc import OpenOriginals, ONLY_THERE, links_for
-from kagkit.application.sources import own_sources, resolve_source
+from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import WEAK, content_words
@@ -21,11 +21,10 @@ from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_pa
 from kagkit.domain.filters import Filtered, Page, Where
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.logical_form import QueryPlan
-from kagkit.domain.addresses import rests_on
-from kagkit.domain.model import MODEL, PERSON, REFUTED, DriftStatus
+from kagkit.domain.model import DriftStatus
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.redaction import mask_tree
-from kagkit.domain.row_hash import format_row_key, row_key_for_row
+from kagkit.domain.redaction import MASK, mask_tree
+from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.told import span, told
 from kagkit.ports.protocols import (
@@ -133,16 +132,14 @@ def produce_answer(
     if not qres.ok:
         return AnswerOutcome(False, qres.exit_code, errors=tuple(qres.errors))
 
-    rows = result.store.load_all(without=("evidence",))
+    rows = result.store.load_all(without=all_but("source", "chunk"))
     src_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     source_kind_by_name = {str(s["name"]): str(s["kind"]) for s in own_sources(rows.table("source"))}
     ev_by_key = CitedEvidence(result.store)
+    # The rows as they were read for the question, graded there. A masked name is no key: such an edge gets no grade from here.
     edge_by_key: dict[tuple[str, str, str], dict[str, Any]] = {
-        (str(e["src"]), str(e["rel"]), str(e["dst"])): dict(
-            e, confidence=REFUTED if key in view.refuted else e["confidence"], confirmed_by=PERSON if key in view.by_person else MODEL,
-            rests_on=[] if key in view.refuted else rests_on(e, view.addresses),
-        )
-        for e in rows.table("edge") for key in (row_key_for_row("edge", e),)
+        ends: e for data in qres.bundle.values() for e in (data.get("items", []) if data.get("kind") == "edges" else data.get("edges", []))
+        for ends in ((str(e["src"]), str(e["rel"]), str(e["dst"])),) if MASK not in "".join(ends)
     }
     adapter_by_kind = {k: v.adapter for k, v in pack.evidence_kinds.items()}
 

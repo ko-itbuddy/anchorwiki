@@ -34,7 +34,7 @@ BOTH = [
 ONLY_ANSWER = [(Q, "--all-rows"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 LEFT_OUT = {
     "--help": "prints no row", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
-    "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--part": "tried with the parts", "--as-files": "the same", "--max-bytes": "prints less of the same, and its file is masked; tests/test_short_answer.py", "--place": "leaves out what holds a key; tests/test_places.py", "--of": "the same", "--read": "the same",
+    "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--global": "the same", "--global-words": "the same", "--global-sql": "the same", "--part": "tried with the parts", "--as-files": "the same", "--max-bytes": "prints less of the same, and its file is masked; tests/test_short_answer.py", "--place": "leaves out what holds a key; tests/test_places.py", "--of": "the same", "--read": "the same",
 }
 
 

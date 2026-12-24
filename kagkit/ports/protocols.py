@@ -150,6 +150,12 @@ class KnowledgeStore(Protocol):
     def integrity_check(self) -> list[str]: ...
 
 
+class AsksInSql(Protocol):
+    """A store that also answers a SELECT of the caller, read-only; `ValueError` says why it did not."""
+
+    def select_ids(self, sql: str, limit: int, seconds: float = ...) -> list[str]: ...
+
+
 class OpenOnce(Protocol):
     """Optional for a store that is slow to open: a search makes all its reads inside `reading`."""
 

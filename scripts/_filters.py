@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import re
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime, timedelta, timezone, tzinfo
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from kagkit.application.deleted_list_uc import DeletedList, page_of_deleted
@@ -17,6 +19,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_time import shown
 from kagkit.domain.shown_groups import GroupList, list_of
 from kagkit.domain.told import NEXT_IN_JSON, cell, cell_code, in_text, option_in_text, to_copy
+from kagkit.ports.protocols import KnowledgeStore
 from scripts._wiring import KBContext, make_records
 
 
@@ -62,11 +65,40 @@ def _given(args: argparse.Namespace, *names: str) -> list[str]:
     return [name if name == "question" else f"--{name.replace('_', '-')}" for name in names if getattr(args, name)]
 
 
+class NodesByKey(Mapping[str, Mapping[str, Any]]):
+    """Rows of nodes, read by key when one is asked for, and those that stand behind it in `order` in the same statement."""
+
+    AT_ONCE = 200
+
+    def __init__(self, store: KnowledgeStore, order: Sequence[str]) -> None:
+        self._store, self._order, self._at = store, order, {node_id: at for at, node_id in reversed(list(enumerate(order)))}
+        self._read: dict[str, Mapping[str, Any] | None] = {}
+
+    def __getitem__(self, node_id: str) -> Mapping[str, Any]:
+        if node_id not in self._read:
+            at = self._at.get(node_id)
+            ids = [node_id] if at is None else list(self._order[at:at + self.AT_ONCE])
+            self._read |= dict.fromkeys(ids) | {str(n["id"]): n for n in self._store.neighbours(ids, depth=0)[0]}
+        if (row := self._read[node_id]) is None:
+            raise KeyError(node_id)
+        return row
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(dict.fromkeys(self._order))
+
+    def __len__(self) -> int:
+        return len(self._at)
+
+
 def groups_of(args: argparse.Namespace, ctx: KBContext, view: CheckedView) -> GroupList:
     """What `--group-of` lists."""
     if args.limit is not None and not 1 <= args.limit <= ctx.pack.max_rows:
         raise FilterError(f"--limit goes from 1 to {ctx.pack.max_rows}, the row budget of the pack")
-    nodes = {str(n["id"]): n for n in view.full.load_all(without=("evidence",)).table("node")}
+    order: list[str] = []
+    if view.groups:
+        inside = view.groups.of(args.group_of) or [g for g in (view.groups.named(args.group_of),) if g]
+        order = [m for g in inside for m in view.groups.members[g]]
+    nodes = NodesByKey(view.full, order)
     status = {item.removeprefix("node:"): found[0]["status"] for item, found in view.stale.items() if item.startswith("node:")}
     return list_of(
         view.groups, ctx.cfg.grouper, args.group_of, nodes, status,
@@ -78,6 +110,21 @@ def wants_groups(args: argparse.Namespace) -> bool:
         return False
     if given := _given(args, *_CHOOSE, "tz"):
         raise FilterError(f"--group-of lists a calculated group; it takes --limit, --after and --include-stale, and not {', '.join(given)}")
+    return True
+
+
+def wants_wide(args: argparse.Namespace, ctx: KBContext) -> bool:
+    """Whether `--global` is asked for, with nothing beside it that it would not heed."""
+    if not args.wide:
+        if args.global_words is not None or args.global_sql is not None:
+            raise FilterError("--global-words and --global-sql go with --global")
+        return False
+    if given := _given(args, *(c for c in _CHOOSE if c != "question"), "group_of", "after", "tz"):
+        raise FilterError(f"--global takes a question, --global-words, --global-sql, --limit and --include-stale, and not {', '.join(given)}")
+    if not (args.question or "").strip():
+        raise FilterError("--global needs a question")
+    if args.limit is not None and not 1 <= args.limit <= ctx.pack.max_rows:
+        raise FilterError(f"--limit goes from 1 to {ctx.pack.max_rows}, the row budget of the pack")
     return True
 
 

@@ -1,5 +1,27 @@
 # 변경 기록 (Changelog)
 
+## 0.5.0
+
+[English](#050-in-english)
+
+### 새로워진 점
+
+- **넓은 질문:** 여러 파일에 걸친 일을 물으면 AI가 SQL과 함수 묶음으로 함께 찾아, 관련 파일을 더 많이 더 빨리 보여 줍니다([#210](https://github.com/ko-itbuddy/anchorwiki/issues/210)).
+
+### 고친 점
+
+- 한국어: 큰 위키에서 답이 빨라졌습니다. 답에 나온 함수마다 전체 항목을 다시 훑지 않고, 관계와 묶음은 필요한 것만 읽습니다.
+
+### 0.5.0 in English
+
+#### New
+
+- **Wide questions:** when you ask about something spread over many files, the AI searches with SQL and with groups of functions together, and shows more of the files that matter, sooner ([#210](https://github.com/ko-itbuddy/anchorwiki/issues/210)).
+
+#### Fixed
+
+- English: Answers from large wikis are faster. All items are no longer walked again for each function in an answer, and only the relations and group members that are needed are read.
+
 ## 0.4.2
 
 [English](#042-in-english)
