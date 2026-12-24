@@ -77,6 +77,75 @@ class TestSql(unittest.TestCase):
                 wanted = {(READ, n) for n in reads.split()} | {(WRITE, n) for n in writes.split()}
                 self.assertEqual(self.uses(sql), (wanted, False))
 
+    def test_a_change_inside_with_is_a_write(self) -> None:
+        for sql, wanted in {
+            "WITH x AS (DELETE FROM item RETURNING *) INSERT INTO item_log SELECT * FROM x": {("writes", "item"), ("writes", "item_log")},
+            "WITH x AS (DELETE FROM item USING old WHERE item.id = old.id RETURNING *) SELECT * FROM x": {("writes", "item"), ("reads", "old")},
+            "WITH x AS (UPDATE item SET n = 1 RETURNING *) SELECT * FROM x JOIN shelf ON true": {("writes", "item"), ("reads", "shelf")},
+            "WITH x AS (INSERT INTO item (a) SELECT a FROM box RETURNING *) SELECT * FROM x": {("writes", "item"), ("reads", "box")},
+            "WITH x AS (SELECT * FROM price) INSERT INTO item SELECT * FROM x": {("writes", "item"), ("reads", "price")},
+        }.items():
+            with self.subTest(sql):
+                self.assertEqual(self.uses(sql), (wanted, False))
+
+    def test_merge_writes_one_table_and_reads_the_other(self) -> None:
+        for sql, wanted in {
+            "MERGE INTO item USING price ON item.id = price.id WHEN MATCHED THEN UPDATE SET a = 1": {("writes", "item"), ("reads", "price")},
+            "MERGE INTO item t USING (SELECT * FROM box JOIN shelf ON box.i = shelf.i) s ON t.id = s.id WHEN MATCHED THEN DELETE":
+                {("writes", "item"), ("reads", "box"), ("reads", "shelf")},
+        }.items():
+            with self.subTest(sql):
+                self.assertEqual(self.uses(sql), (wanted, False))
+
+    def test_select_into_writes_a_table_unless_it_names_none(self) -> None:
+        for sql, wanted in {
+            "SELECT * INTO backup FROM item": {("writes", "backup"), ("reads", "item")},
+            "SELECT * INTO TEMP TABLE s.backup FROM item": {("writes", "s.backup"), ("reads", "item")},
+            "WITH x AS (SELECT * FROM item) SELECT * INTO backup FROM x": {("writes", "backup"), ("reads", "item")},
+            "SELECT a INTO @x FROM item": {("reads", "item")}, "SELECT a, b INTO @x, @y FROM item": {("reads", "item")},
+            "SELECT a FROM item INTO @x": {("reads", "item")}, "SELECT a FROM item INTO OUTFILE '/tmp/a'": {("reads", "item")},
+            "SELECT a INTO DUMPFILE '/tmp/a' FROM item": {("reads", "item")}, "SELECT 'put into box' FROM item": {("reads", "item")},
+        }.items():
+            with self.subTest(sql):
+                self.assertEqual(self.uses(sql), (wanted, False))
+
+    def test_the_missing_table_has_its_own_direction(self) -> None:
+        from kagkit.adapters.table_access.sql import read_sql
+
+        for sql, uses, missing in (
+            ("INSERT INTO a SELECT * FROM anc_hole_1", {("writes", "a")}, "reads"), ("INSERT INTO a SELECT * FROM anc_hole_1 WHERE i = 1", {("writes", "a")}, "reads"),
+            ("UPDATE a SET x = b.x FROM anc_hole_1 b WHERE a.i = b.i", {("writes", "a")}, "reads"), ("INSERT INTO a anc_hole_1", {("writes", "a")}, "reads"),
+            ("INSERT INTO anc_hole_1 SELECT * FROM b", {("reads", "b")}, "writes"), ("DELETE FROM anc_hole_1", set(), "writes"),
+            ("UPDATE anc_hole_1 SET x = 1", set(), "writes"), ("INSERT INTO anc_hole_1 SELECT * FROM anc_hole_2", set(), "reads or writes"),
+            ("DELETE FROM a WHERE i = 1 anc_hole_1", {("writes", "a")}, "reads"), ("SELECT * FROM a JOIN anc_hole_1", {("reads", "a")}, "reads"),
+            ("SELECT * INTO anc_hole_1 FROM a", {("reads", "a")}, "writes"), ("anc_hole_1 anc_hole_2", set(), "reads or writes"),
+        ):
+            with self.subTest(sql):
+                found = read_sql(sql)
+                self.assertTrue(found.unsure)
+                self.assertEqual({(rel, t.name) for rel, t in found.uses}, uses)
+                self.assertEqual(found.open_rel(sql), missing)
+
+    def test_delete_using_names_its_target_once(self) -> None:
+        for sql in ("DELETE FROM a USING a JOIN b ON a.i = b.i", "DELETE FROM x USING a AS x JOIN b ON x.i = b.i", "DELETE FROM a USING b WHERE a.i = b.i",
+                    "DELETE FROM a USING a, b WHERE a.i = b.i"):
+            with self.subTest(sql):
+                self.assertEqual(self.uses(sql), ({("writes", "a"), ("reads", "b")}, False))
+
+    def test_the_text_says_what_is_done_or_nobody_does(self) -> None:
+        from kagkit.adapters.table_access.sql import rel_of
+
+        for sql, wanted in {
+            "SELECT 1": "reads", "(SELECT 1)": "reads", "WITH x AS (SELECT 1) SELECT * FROM x": "reads", "DELETE FROM a": "writes",
+            "MERGE INTO a USING b": "writes", "WITH x AS (DELETE FROM a) SELECT 1": "reads or writes", "CALL move(1)": "reads or writes",
+            "anc_hole_1 FROM a": "reads or writes", "": "reads or writes", "SELECT * INTO b FROM a": "reads or writes",
+            "WITH x AS (SELECT 1) SELECT * INTO b FROM x": "reads or writes", "SELECT a INTO @x FROM b": "reads", "SELECT 'into b' FROM a": "reads",
+            "SELECT a FROM b INTO OUTFILE 'c'": "reads", "WITH x AS (SELECT 1) SELECT 'delete' FROM x FOR UPDATE": "reads",
+        }.items():
+            with self.subTest(sql):
+                self.assertEqual(rel_of(sql), wanted)
+        self.assertEqual([rel_of(s, "writes") for s in ("anc_hole_1", "WITH x AS (DELETE FROM a) SELECT 1", "SELECT 1")], ["writes", "writes", "reads"])
+
     def test_unsure_statements_say_so(self) -> None:
         for sql, certain in (
             ("SELECT * FROM anc_hole_0 WHERE id = 1", set()),
@@ -117,6 +186,26 @@ class TestJava(unittest.TestCase):
 
     def unsure(self, use: TableUse) -> set[tuple[str, str]]:
         return {(u.spot.qualname, u.raw) for u in use.unsure}
+
+    def test_where_the_table_is_unknown_the_direction_is_no_guess(self) -> None:
+        head = "import org.springframework.data.jpa.repository.query.Procedure;\n"
+        use = self.read(Order=ENTITY, OrderRepository=HEAD + head + """interface OrderRepository extends JpaRepository<Order, Long> {
+  @Modifying @Query(value = Sqls.X, nativeQuery = true) void changed();
+  @Query(value = Sqls.X, nativeQuery = true) List<Order> asked();
+  @Procedure("move") void moved();
+  void whatever();
+}
+""")
+        self.assertEqual({u.spot.qualname.rpartition(".")[2]: u.rel for u in use.unsure}, {
+            "changed": "writes", "asked": "reads", "moved": "reads or writes", "whatever": "reads or writes"})
+        fields = "private final org.springframework.jdbc.core.JdbcTemplate jdbc; private final jakarta.persistence.EntityManager em;"
+        for body, wanted in {
+            "jdbc.queryForList(given.sql())": "reads", "jdbc.update(given.sql())": "writes", "jdbc.execute(given.sql())": "reads or writes",
+            "em.createNativeQuery(given.sql())": "reads or writes", 'em.createQuery("update Order o set o.x = 1 " + given.sql())': "reads",
+            'em.createQuery("delete from " + given.sql())': "writes", 'jdbc.update("INSERT INTO a SELECT * FROM " + given.sql())': "reads", 'em.createNamedQuery("x")': "reads or writes",
+        }.items():
+            with self.subTest(body):
+                self.assertEqual([u.rel for u in self.service(body + ";", fields).unsure if u.spot.qualname.startswith("Service")], [wanted])
 
     def service(self, body: str, fields: str = "private final OrderRepository orders;") -> TableUse:
         code = HEAD + f"class Service {{\n  {fields}\n  void run(Long id, Order given) {{\n    {body}\n  }}\n}}\n"
@@ -349,7 +438,18 @@ class TestPhp(unittest.TestCase):
         use = PhpTableReader().read({"app/Models.php": MODELS.replace("\\\\", "\\"), "app/C.php": code})
         self.assertEqual(use.unread, {})
         mine = [a for a in use.accesses if a.spot.qualname == "C.run"]
+        self.open = [u.rel for u in use.unsure if u.spot.qualname == "C.run"]
         return {(a.rel, a.table.name, a.base) for a in mine}, [u.raw for u in use.unsure if u.spot.qualname == "C.run"]
+
+    def test_where_the_table_is_unknown_the_direction_is_no_guess(self) -> None:
+        for body, wanted in {
+            "DB::table($id)->get();": "reads", "DB::table($id)->update([]);": "writes", "DB::table($id)->firstOrCreate([]);": "reads or writes",
+            "return DB::table($id);": "reads or writes", "DB::select($id);": "reads", "DB::statement($id);": "reads or writes",
+            "DB::connection($id)->table('a')->delete();": "writes", "DB::connection($id)->select('SELECT 1');": "reads",
+        }.items():
+            with self.subTest(body):
+                self.use(body)
+                self.assertEqual(self.open, [wanted])
 
     def test_certain_uses(self) -> None:
         main = "db:default"
