@@ -7,6 +7,8 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from kagkit.adapters.store.stored_text import unquoted
+
 
 class Opened:
     def __init__(self, db_path: str) -> None:
@@ -19,7 +21,7 @@ class Opened:
         if self._shared is not None or not self.db_path.is_file():
             yield
             return
-        with closing(self._connect()) as conn:
+        with unquoted(self.db_path), closing(self._connect()) as conn:
             self._shared = conn
             try:
                 yield
@@ -31,7 +33,7 @@ class Opened:
         if self._shared is not None:
             yield self._shared
             return
-        with closing(self._connect()) as conn:
+        with unquoted(self.db_path), closing(self._connect()) as conn:
             yield conn
 
     def _connect(self) -> sqlite3.Connection:

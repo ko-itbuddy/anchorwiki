@@ -12,6 +12,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.store.stored_text import unquoted
+
 
 class FindingsStore:
     def __init__(self, path: str) -> None:
@@ -42,7 +44,8 @@ class FindingsStore:
         if keys is not None:
             sql += " AND key IN (SELECT value FROM json_each(?))"
             given.append(json.dumps(sorted(set(keys)), ensure_ascii=False))
-        return {key: json.loads(said) for key, said in self._in_memory().execute(sql + " ORDER BY key", given)}
+        with unquoted(self.path):
+            return {key: json.loads(said) for key, said in self._in_memory().execute(sql + " ORDER BY key", given)}
 
     def _in_memory(self) -> sqlite3.Connection:
         """The file is read once and not kept open: a question asks key by key, and Windows deletes no folder with an open file."""

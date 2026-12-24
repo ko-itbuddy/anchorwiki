@@ -9,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.model import Rows
 
 AT_ONCE = 500  # keys in one statement
@@ -30,7 +31,7 @@ class LogRows:
 
     def _by_key(self, statement: str, keys: Iterable[str]) -> Iterator[dict[str, Any]]:
         wanted = sorted(set(keys))
-        with closing(sqlite3.connect(self._path)) as conn:
+        with unquoted(self._path), closing(sqlite3.connect(self._path)) as conn:
             conn.row_factory = sqlite3.Row
             for at in range(0, len(wanted), AT_ONCE):
                 some = wanted[at:at + AT_ONCE]
@@ -58,11 +59,11 @@ class LogRows:
 
     def holding(self, field: str) -> dict[str, str]:
         """Row -> what it says in this field, for the rows that have it."""
-        with closing(sqlite3.connect(self._path)) as conn:
+        with unquoted(self._path), closing(sqlite3.connect(self._path)) as conn:
             return {str(i): str(v) for i, v in conn.execute(self.HOLDING, (field,))}
 
     def named(self, field: str, value: str) -> set[str]:
-        with closing(sqlite3.connect(self._path)) as conn:
+        with unquoted(self._path), closing(sqlite3.connect(self._path)) as conn:
             return {str(i) for (i,) in conn.execute(self.NAMED, (field, value))}
 
 

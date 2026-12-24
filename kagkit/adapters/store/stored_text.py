@@ -1,0 +1,69 @@
+"""A stored text that is not UTF-8. The error of SQLite quotes it whole, and it may be a text of a private service."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+_SAID = "Could not decode to UTF-8"  # how the module `sqlite3` begins that error
+
+
+@contextmanager
+def unquoted(path: Path) -> Iterator[None]:
+    """That error leaves this block naming the table and the key of the row, without the text."""
+    try:
+        yield
+    except sqlite3.OperationalError as exc:
+        if not str(exc).startswith(_SAID):
+            raise
+        raise sqlite3.OperationalError(f"a stored text is not UTF-8{_holder(path)}") from None
+
+
+def _holder(path: Path) -> str:
+    """`: table T, column=value` of the first row with such a text. The file is read through, only after that error."""
+    try:
+        with closing(sqlite3.connect(path)) as conn:
+            tables = conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%'")
+            for (table,) in tables.fetchall():
+                found = _in_table(conn, str(table))
+                if found:
+                    return f": table {table}, {found}"
+    except sqlite3.Error:
+        pass  # the first error is the one to tell
+    return ""
+
+
+def _in_table(conn: sqlite3.Connection, table: str) -> str:
+    """The key of the first row of this table that holds such a text, or nothing."""
+    columns = conn.execute(f"PRAGMA table_info({_quoted(table)})").fetchall()
+    names = [str(c[1]) for c in columns]
+    keys = [str(c[1]) for c in sorted(columns, key=lambda c: int(c[5])) if c[5]] or ["rowid"]
+    if "id" in names and "id" not in keys:
+        keys.append("id")
+    # A text comes as its bytes, so that reading it cannot fail here.
+    asked = [f"CASE typeof({c}) WHEN 'text' THEN CAST({c} AS BLOB) ELSE {c} END" for c in map(_quoted, keys)]
+    asked += [f"CASE typeof({c}) WHEN 'text' THEN CAST({c} AS BLOB) END" for c in map(_quoted, names)]
+    for row in conn.execute(f"SELECT {', '.join(asked)} FROM {_quoted(table)}"):
+        if any(value is not None and _read(value) is None for value in row[len(keys):]):
+            return ", ".join(f"{key}={_shown(value)}" for key, value in zip(keys, row))
+    return ""
+
+
+def _quoted(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _read(value: bytes) -> str | None:
+    try:
+        return value.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _shown(value: object) -> str:
+    if not isinstance(value, bytes):
+        return repr(value)
+    text = _read(value)
+    return "(not UTF-8 itself)" if text is None else repr(text)
