@@ -26,7 +26,7 @@ class FirstSearchPlacesTest(FirstSearchCase):
         git(self.author, "commit", "-qm", "everything again")
         git(self.author, "push", "-qf", "origin", "HEAD:main")
         few, all_of_them = self.same("same files, other history")
-        self.assertIn("changed", self.stale())
+        self.assertNotIn("changed", self.stale())
         self.assertGreater(few, 0)
         self.assertGreater(all_of_them, 10)
 

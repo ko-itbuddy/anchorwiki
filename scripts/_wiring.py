@@ -62,6 +62,7 @@ from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.repository import repository_in
 from kagkit.domain.shell_words import quoted
+from kagkit.domain.steps import count, in_step, listening, step, works_on
 from kagkit.domain.told import one_line
 from scripts._output import plain_output
 from kagkit.ports.protocols import Clock
@@ -179,6 +180,7 @@ def make_records(dump_dir: Path) -> GitDumpHistory:
     return GitDumpHistory(dump_dir)
 
 
+@in_step("clean")
 def close_snapshots() -> None:
     while _SNAPSHOTTERS:
         _SNAPSHOTTERS.pop().close()
@@ -210,6 +212,11 @@ def report_refused(refused: Iterable[Any]) -> int:
     return code
 
 
+def _is_recorded(argv: Any) -> bool:
+    given = argv if isinstance(argv, list) else sys.argv[1:]
+    return (os.environ.get("ANCHORWIKI_DEBUG", "") not in ("", "0") or "--debug" in given) and not listening()
+
+
 NOT_TRUSTED, SOURCE_NOT_READ = "not_trusted", "source_not_read"
 
 
@@ -221,7 +228,7 @@ def exit_4(reason: str) -> int:
 
 
 def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..., int]]:
-    """CLI boundary: exit 4 when a source cannot be fetched, and always remove snapshots."""
+    """CLI boundary: exit 4 when a source cannot be fetched, and always remove snapshots. The log of a fault begins here."""
 
     def decorate(main: Callable[..., int]) -> Callable[..., int]:
         @functools.wraps(main)
@@ -243,7 +250,17 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
                 if previous is not None:
                     signal.signal(signal.SIGTERM, previous)
 
-        return run
+        @functools.wraps(main)
+        def start(*args: Any, **kwargs: Any) -> int:
+            if not _is_recorded(args[0] if args else kwargs.get("argv")):
+                return run(*args, **kwargs)
+            from kagkit.adapters.debug_log import recording  # no command pays for it when nothing is recorded
+
+            with recording(command) as kept:
+                kept.code = code = run(*args, **kwargs)
+            return code
+
+        return start
 
     return decorate
 
@@ -252,6 +269,7 @@ class _NotGiven(str):
     """What argparse hands over when `--kb` does not stand in the call; whoever writes `--kb kb` means something."""
 
 
+@in_step("choose")
 def resolve_kb(arg: str | None, may_default: bool = False) -> ChosenKB:
     """The one place that says which KB a command means: a folder, a listed name, or for a question the default."""
     chosen = choose(arg, may_default)
@@ -288,6 +306,7 @@ def add_kb_option(
         return written if new else kb_or_exit(command, written)
 
     folder.may_default = may_default  # type: ignore[attr-defined]
+    parser.add_argument("--debug", action="store_true", help="write down where the time goes, on this computer only; show_times.py shows it")
     parser.add_argument("--kb", type=folder, default=None if preview else _NotGiven("kb"), help=what, metavar="KB")
 
 
@@ -571,6 +590,7 @@ def what_is_open(kb_dir: Path) -> list[Question]:
     return _open(kb_dir, LocalFS(REPO_ROOT).read_kb_config(str(kb_dir)), True)
 
 
+@in_step("load")
 def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None) -> KBContext:
     """Load the KB. This is the single place where git sources are fetched and snapshotted.
 
@@ -581,6 +601,7 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     """
     forget()  # `sync.py watch` loads the KB again on every run: read its files again too
     kb_dir = Path(kb_arg).resolve()
+    works_on(str(kb_dir))
     if linked := linked_folders(kb_dir):  # before anything in the KB is read
         raise UntrustedRepositoryError(refusal(kb_dir, linked))
     fs = LocalFS(REPO_ROOT)
@@ -606,16 +627,18 @@ def load_kb_context(kb_arg: str, *, sources: str = "read", unreached: dict[str, 
     if sources != "skip":
         snapshotter = GitWorktreeSnapshotter(_warn)
         _SNAPSHOTTERS.append(snapshotter)
-        plan = snapshot_sources(
-            fs,
-            codec,
-            snapshotter,
-            kb_dir=str(kb_dir),
-            dump_dir=str(kb_dir / "dumps"),
-            require_path=sources == "read",
-            unreached=unreached,
-            nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
-        )
+        with step("originals"):
+            plan = snapshot_sources(
+                fs,
+                codec,
+                snapshotter,
+                kb_dir=str(kb_dir),
+                dump_dir=str(kb_dir / "dumps"),
+                require_path=sources == "read",
+                unreached=unreached,
+                nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
+            )
+        count("originals", len(plan.names))
         notes, read = plan.notes, plan.read
         for note in notes:
             _warn(note)

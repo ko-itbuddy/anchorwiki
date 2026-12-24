@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 import unittest
 from importlib.util import find_spec
 from unittest import mock
@@ -183,6 +184,18 @@ class TestReading(unittest.TestCase):
             with self.subTest(path):
                 self.assertIsNone(definitions.definitions_in(path, text))
         self.assertEqual(len(definitions.definitions_in("A.java", "class A{" * 90 + "}" * 90)), 90)
+
+    def test_names_within_names_are_not_read_without_end_when_comments_and_strings_hide_the_brackets(self) -> None:
+        for path, start, begin in (
+            ("A.java", "class A{/*}*/", ""), ("A.java", "class A{//}\n", ""), ("A.java", 'class A{String s="}";', ""),
+            ("a.ts", "function a(){/*}*/", ""), ("a.ts", "function a(){`}`;", ""), ("a.php", "function a(){#}\n", "<?php "),
+        ):
+            with self.subTest(path=path, start=start):
+                many = 199_000 // (len(start) + 1)
+                begun = time.perf_counter()
+                self.assertIsNone(definitions.definitions_in(path, begin + start * many + "}" * many))
+                self.assertLess(time.perf_counter() - begun, 1)
+                self.assertEqual(len(definitions.definitions_in(path, begin + start * 90 + "}" * 90)), 90)
 
     def test_a_line_without_a_body(self) -> None:
         both = "abstract class Tax {\n  abstract int of(int a);\n  int of(String b) { return 1; }\n}\n"

@@ -9,6 +9,7 @@ asks one). It changes nothing and asks no server on the network. Exit codes: 0 =
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -32,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from importlib.util import find_spec  # noqa: E402
 
 from kagkit import __version__  # noqa: E402
+from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
@@ -42,6 +44,7 @@ from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
 from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS  # noqa: E402
 from kagkit.domain.pack_steps import numbered  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.versions_fit import (  # noqa: E402
     FITS,
     NOTE,
@@ -224,6 +227,16 @@ def _push_check(folder: Path, label: str) -> Iterator[Finding]:
         yield Finding(f"push {label}", FITS, "the push check is in place, or there is no repository")
 
 
+def _recording() -> Iterator[Finding]:
+    """Somebody turned the log on for a fault and may have forgotten it."""
+    if os.environ.get(VARIABLE, "") in ("", "0"):
+        return
+    place, said = folder(), "every command writes down where its time goes"
+    if place.exists() and not os.access(place, os.W_OK):
+        said = "every command is to write down where its time goes, and cannot: the folder takes no file"
+    yield Finding("log", NOTE, f"{VARIABLE} is set, so {said}: {one_line(place)}", f"when the fault is found, take {VARIABLE} out of the environment again; the folder can be deleted")
+
+
 def examine() -> Iterator[Finding]:
     doctor = Doctor()
     yield Finding("program", FITS, f"{program_line(ROOT)}{'' if doctor.kind == 'copy' else f' in {ROOT}'}")
@@ -231,6 +244,7 @@ def examine() -> Iterator[Finding]:
     yield doctor.manifests()
     yield from doctor.tools()
     yield from doctor.kbs()
+    yield from _recording()
     yield doctor.guard()
     yield from doctor.servers()
 

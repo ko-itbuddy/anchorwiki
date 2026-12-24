@@ -1,0 +1,148 @@
+"""`query.py --quick`: the places that the words of a question lead to, with the words that the word tables of the wiki add.
+
+Every read goes through an index, no model takes part, and no calculated groups are needed. With `--global` beside it the
+places of the wide search (`wide_uc`) stand in the same list; that search has answered by then and knows nothing of this.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from kagkit.application.view_uc import CheckedView
+from kagkit.application.wide_uc import Wide, wide_text
+from kagkit.domain.alignment import content_words, expand, rank, tokenize_question
+from kagkit.domain.node_id import KIND_PREFIX
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.peer_items import BOOKKEEPING
+from kagkit.domain.redaction import mask_tree, mask_values
+from kagkit.domain.themes import Place, file_of
+from kagkit.domain.told import in_text
+from kagkit.ports.protocols import KnowledgeStore
+
+MOST_ROWS = 100  # looked up for the words of the question, for the added words, and of the rows the tables name
+MOST_WORDS = 30  # in the printed full-text expression
+LONG_ENOUGH = 3  # letters of a Latin word that may go on: `is*` would find too much
+_ROWS = 3  # shown for each place
+_MODULE = KIND_PREFIX["module"] + "."
+_ENDINGS = (("ies", "y"), ("es", ""), ("s", ""), ("ed", ""), ("ed", "e"), ("ing", ""), ("ing", "e"))
+
+
+@dataclass(frozen=True)
+class Quick:
+    places: tuple[tuple[str, tuple[str, ...]], ...]  # file, or a row that stands in none -> its rows, best first
+    rows: Mapping[str, Mapping[str, Any]]
+    status: Mapping[str, str]  # of rows whose original has changed
+    added: tuple[str, ...]  # by the word tables
+    match: str  # all words as a full-text expression
+
+
+def _with_plain_forms(words: Sequence[str], known: Callable[[Collection[str]], Mapping[str, bool]]) -> list[str]:
+    """`refunds` finds `refund` too. `known`: those words that the wiki has, and whether each names a concept.
+
+    A form that it has not is left out. So is one that names no concept when the wiki has the word as it was typed:
+    `news` is no `new`."""
+    forms = {
+        word: [word[: -len(end)] + instead for end, instead in _ENDINGS if word.endswith(end) and len(word) - len(end) >= LONG_ENOUGH]
+        for word in words if not (word.isascii() and len(word) == 1)}
+    there = known({word for typed, some in forms.items() if some for word in (typed, *some)})
+    return list(dict.fromkeys([*forms, *(form for typed, some in forms.items() for form in some if form in there and (there[form] or typed not in there))]))
+
+
+def _file(place: str) -> str:
+    """The row of a whole module stands with the rows of its file."""
+    return place.removeprefix(_MODULE) if "/" in place else place
+
+
+def search_words(
+    view: CheckedView, pack: Pack, question: str, words: Sequence[str], match_expr: Callable[..., str], *, include_stale: bool,
+) -> Quick:
+    """`words`: more words of the subject. `match_expr` makes the full-text expression of the store."""
+    store = view.full if include_stale else view.current
+    typed = _with_plain_forms([*(content_words(question) or tokenize_question(question)), *words], store.known_words)
+    text = " ".join([question, *words, *(word for word in typed if word.isascii())])
+    known = expand(text, store.concepts_in(text), store.term_rules)
+    types = sorted(set(pack.node_types) - BOOKKEEPING)
+    rows: dict[str, Mapping[str, Any]] = {}
+
+    def held(some: Sequence[str]) -> dict[str, float]:
+        found = {str(r["id"]): r for r in store.search_nodes(list(some), types=types, limit=MOST_ROWS)} if some else {}
+        rows.update(found)
+        return {i: float(r["score"]) for i, r in found.items()}
+
+    by_typed, by_added = held(typed), held(known.added)
+    fits = rank(by_typed, by_added, {})
+    pointed = sorted(known.nodes, key=lambda i: (-known.nodes[i], -fits.get(i, 0.0), i))[:MOST_ROWS]  # many may weigh the same
+    rows.update({str(n["id"]): n for n in _by_id(store, [i for i in pointed if i not in rows]) if n["type"] in types})
+    score = rank(by_typed, by_added, {i: known.nodes[i] for i in pointed if i in rows}, {i for i, r in rows.items() if r["confidence"] == "confirmed"})
+    places: dict[str, list[str]] = {}
+    for node_id in sorted(score, key=lambda i: (-score[i], i)):
+        places.setdefault(_file(file_of(node_id)), []).append(node_id)
+    status = {i: view.stale[f"node:{i}"][0]["status"] for i in rows if f"node:{i}" in view.stale}
+    return Quick(
+        tuple((p, tuple(ids)) for p, ids in places.items()), rows, status, tuple(known.added),
+        match_expr([*typed, *known.added][:MOST_WORDS], longer_from=LONG_ENOUGH))
+
+
+def _by_id(store: KnowledgeStore, ids: list[str]) -> list[dict[str, Any]]:
+    return store.neighbours(ids, depth=0)[0] if ids else []
+
+
+def joined(quick: Quick, wide: Wide) -> list[tuple[str, tuple[str, ...], str]]:
+    """The places of both searches as name, rows and who found them; each keeps its own order, and they take turns.
+
+    The wide search gives its names and ids masked, so both are compared in that form."""
+    second = dict(quick.places)
+    names = {mask_tree(name): name for name in second}
+    ids = {mask_tree(i): i for some in second.values() for i in some}
+    first: dict[str, list[Place]] = {}
+    for place in wide.places:
+        name = _file(place.name)
+        first.setdefault(names.get(name, name), []).append(place)
+    order = dict.fromkeys(name for pair in _turns(list(first), list(second)) for name in pair)
+    return [(
+        name, tuple(dict.fromkeys([*(ids.get(i, i) for p in first.get(name, ()) for i in p.rows), *second.get(name, ())])),
+        " and ".join(["sql"] * any(p.sql for p in first.get(name, ())) + ["group"] * any(p.wide for p in first.get(name, ())) + ["words"] * (name in second)),
+    ) for name in order]
+
+
+def _turns(a: list[str], b: list[str]) -> list[list[str]]:
+    return [a[n:n + 1] + b[n:n + 1] for n in range(max(len(a), len(b)))]
+
+
+def quick_text(store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | None = None, note: str = "") -> str:
+    """One page of the places; `wide`: what the wide search found, for one list of both; `note`: why it has no part in it."""
+    places = joined(quick, wide) if wide else [(name, ids, "words") for name, ids in quick.places]
+    rows = {**(wide.rows if wide else {}), **quick.rows}
+    status = {**(wide.status if wide else {}), **quick.status}
+
+    def row(node_id: str) -> str:
+        old = f" [{status[node_id]}]" if node_id in status else ""
+        at = _place_of(store, node_id) or (wide.at.get(node_id, "") if wide else "")
+        return f"[{rows[node_id]['confidence']}]{old} {in_text(mask_tree(node_id))}" + (f" ({in_text(mask_tree(at))})" if at else "")
+
+    lines = ["[words] added by the word tables of this wiki: " + in_text(mask_values(", ".join(quick.added))) if quick.added
+             else "[words] the word tables of this wiki added nothing; the skill `build-terms` fills them"]
+    if quick.match and wide is None:
+        lines.append("[match] all words, for node_fts MATCH in a SELECT: " + in_text(mask_values(quick.match)))
+    lines += [f"[note] {why}" for why in [note, *(wide.notes if wide else ())] if why]
+    lines.append(f"[places] {min(limit, len(places))} of {len(places)} place(s); they are no evidence: ask for one by its id before you cite it" if places
+                 else "[places] none; it does not mean that this wiki has nothing: go on with " + ("the usual search" if wide or note else "--global and a SELECT, or with the usual search"))
+    for n, (name, ids, how) in enumerate(places[:limit], 1):
+        lines.append(f"{n}. {in_text(mask_tree(name))} ({how})")
+        lines += [f"   - {row(i)}" for i in ids[:_ROWS]]
+    if wide:
+        said = wide_text(wide).splitlines()
+        lines += [line for line in said[next(n for n, line in enumerate(said) if line.startswith("[themes]")):] if not line.startswith("RESULT: ")]
+    lines.append("RESULT: " + ("places found" if places else "nothing found"))
+    return "\n".join(lines)
+
+
+def _place_of(store: KnowledgeStore, node_id: str) -> str:
+    for one in store.evidence(f"node:{node_id}"):
+        place = json.loads(one["locator_json"])
+        if where := place.get("path") or place.get("doc_id"):
+            return f"{one['source']}:{where}" + (f":{place['line']}" if place.get("line") else "")
+    return ""

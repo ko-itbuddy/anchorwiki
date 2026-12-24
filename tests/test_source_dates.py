@@ -303,6 +303,10 @@ class ShownDatesTest(GitKBCase):
         self.register()
         git(self.author, "commit", "-q", "--amend", "-m", "again", at="2021-01-01T12:00:00Z")  # the same text
         git(self.author, "push", "-qf", "origin", "HEAD:main")
+        self.assertEqual({(ev["source_date"][:10], ev["date_unknown_reason"]) for ev in self.of_code()}, {("2021-01-01", "")})  # read where it stands now
+        (self.author / "code" / "app.py").write_text(CODE_V2, encoding="utf-8")
+        git(self.author, "commit", "-qa", "--amend", "-m", "again", at="2021-01-01T12:00:00Z")
+        git(self.author, "push", "-qf", "origin", "HEAD:main")
         self.assertIn(("", NOT_ON_BRANCH), {(ev["source_date"], ev["date_unknown_reason"]) for ev in self.of_code("--include-stale")})
 
     def test_a_commit_dated_in_the_future_is_no_fact(self) -> None:

@@ -54,7 +54,9 @@ stop_if_too_old("update")  # before an import that such a Python cannot do
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
+from kagkit.application.evidence_gate_uc import stale_items  # noqa: E402
 from kagkit.application.sources import own_sources  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
@@ -65,6 +67,7 @@ from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.application.update_uc import (  # noqa: E402
+    corrected_by_hand,
     first_time,
     load_states,
     map_reason,
@@ -74,7 +77,7 @@ from kagkit.application.update_uc import (  # noqa: E402
 )
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
-from kagkit.domain.model import SourceUnreachableError  # noqa: E402
+from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -403,6 +406,13 @@ class Update:
             return 0, "NOT YET", f"{waits} check(s) had nothing to check, every other one passes"
         return 0, "ok", "every check passes"
 
+    def _corrected(self, rows: Rows) -> str:
+        """What the tools left alone because a hand had corrected it."""
+        ctx, kept = self.ctx, corrected_by_hand(rows)
+        proofs = [item for items in kept.values() for item in items]
+        changed = {e["row_key"] for e, _ in stale_items(ctx.fs, rows, ctx.pack, self.adapters, proofs, kb_dir=str(ctx.kb_dir))}
+        return f"; {len(kept)} item(s) corrected by hand and kept, {len(changed)} of them with a changed original" if kept else ""
+
     def left(self) -> Iterator[str]:
         ctx = self.ctx
         rows = ctx.codec.read(self.dump_dir)
@@ -413,6 +423,7 @@ class Update:
             f"left for a person or a model: open gaps {left.open_gaps} ({left.for_model} a model may fill),"
             f" unreviewed rows {left.unreviewed}, stale evidence {left.stale}"
             f"{f', evidence that could not be checked {self.unchecked}' if self.unchecked else ''}"
+            f"{self._corrected(rows)}"
         )
         if self.failures:
             yield f"NOT UP TO DATE, {len(self.failures)} failed; the rest is stored, and these keep the rows they had:"
@@ -482,6 +493,7 @@ def _with_parsers(argv: list[str]) -> int:
 
 
 @closes_snapshots("update")
+@telling_slow_files("update")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_kb_option(parser)

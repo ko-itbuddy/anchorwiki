@@ -59,12 +59,12 @@ class AgyProjection:
                 desc = meta.get("description", "")
                 may_write = meta.get("may_write", "false")
                 tier = meta.get("model_tier", "fast")
-                tools = (
+                tools = ("read_file, grep_search" if meta.get("may_search") == "true" else "read_file") if meta.get("may_run") == "false" else (
                     "read_file, run_command"
                     if may_write in ("false", "gateway")
                     else "read_file, edit_file, write_file, run_command"
                 )
-                if name == "kb-reader":
+                if name in ("kb-reader", "kb-part-reader", "kb-finder"):
                     model = models["reader_model"]
                 elif tier == "strong":
                     model = models["strong_model"]
