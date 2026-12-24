@@ -14,6 +14,7 @@ here, and everything else is passed after `--end-of-options`.
 from __future__ import annotations
 
 import os
+import functools
 import re
 import subprocess
 import sys
@@ -187,9 +188,16 @@ _HARMLESS: tuple[tuple[str, str], ...] = (
 # These name a file or folder: harmless only when it lies in the repository. The first is written by
 # `git flow init` and used by git-flow alone, the second lists commits that `git blame` skips.
 _INSIDE = ("gitflow.path.hooks", "blame.ignorerevsfile")
-_HARMLESS_RE = tuple(
-    (re.compile(key, re.IGNORECASE | re.DOTALL), re.compile(value, re.DOTALL)) for key, value in _HARMLESS
-)
+
+
+@functools.cache
+def _pattern_harmless() -> tuple:
+    """Compiled when settings of git are judged."""
+    return tuple(
+        (re.compile(key, re.IGNORECASE | re.DOTALL), re.compile(value, re.DOTALL)) for key, value in _HARMLESS
+    )
+
+
 _PROTOCOL_KEY = re.compile(r"protocol\..*", re.IGNORECASE | re.DOTALL)
 _REMOTE_KEY = re.compile(rf"remote\.({_NAME})\.(url|promisor)", re.IGNORECASE)
 _PULLED_FROM = re.compile(r"branch\..+\.remote", re.IGNORECASE | re.DOTALL)
@@ -408,7 +416,7 @@ def _look(cwd: Path, where: subprocess.CompletedProcess[str], lines: list[str]) 
             folder = (common / value).resolve()  # a submodule: the settings and the checkout name each other
         elif key.lower() in _INSIDE and _is_in_repository(value, top, common):
             continue
-        elif not any(k.fullmatch(key) and v.fullmatch(value) for k, v in _HARMLESS_RE):
+        elif not any(k.fullmatch(key) and v.fullmatch(value) for k, v in _pattern_harmless()):
             odd[_as_fact(key, value)] = (key, value)
             if (m := _REMOTE_KEY.fullmatch(key)) and m.group(2).lower() == "url" and _LOCAL_ADDRESS.fullmatch(value):
                 local.add(key)

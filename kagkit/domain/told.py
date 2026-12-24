@@ -6,6 +6,7 @@ the text brings itself would undo that.
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -17,7 +18,14 @@ from kagkit.domain.shell_words import in_powershell, quoted
 _UNSEEN = "\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\U000e0000-\U000e0fff"
 _MARKS = "*_~`\\\\" + _UNSEEN
 _GRADES = "|".join(f"[{_MARKS}]*".join(map(re.escape, grade)) for grade in ("confirmed", "tool-checked", "heuristic", "refuted"))
-_GRADE = re.compile(rf"\[(?=[\s{_MARKS}]*(?:{_GRADES}))", re.IGNORECASE)
+
+
+@functools.cache
+def _pattern_grade() -> re.Pattern[str]:
+    """Compiled at the first text that is told: its wide ranges of characters take long to compile."""
+    return re.compile(rf"\[(?=[\s{_MARKS}]*(?:{_GRADES}))", re.IGNORECASE)
+
+
 _CODE = re.compile(r"(?<![`\\])`[^`]+`(?!`)")
 _ACTIVE = re.compile(r"<(?=[A-Za-z/!?])|&(?=#?[0-9A-Za-z]+;)|`|(?<=!)\[|(?<=\])[(\[]")
 _TICK = "\u02cb"  # looks like a backtick and is none; a quote here would end the quotes of a command that holds the value
@@ -30,7 +38,7 @@ _ADDRESS = re.compile(r"https?://[^\s|<>`\"\\\[\]]+", re.IGNORECASE)
 
 def told(text: object) -> str:
     """A grade in square brackets is said by this program only."""
-    return _GRADE.sub("(", str(text))
+    return _pattern_grade().sub("(", str(text))
 
 
 def span(text: object) -> str:

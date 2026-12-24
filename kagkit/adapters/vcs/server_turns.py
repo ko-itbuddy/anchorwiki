@@ -11,7 +11,6 @@ Everything lies in the cache folder. A lock is the operating system's, so a kill
 from __future__ import annotations
 
 import contextlib
-import email.utils
 import hashlib
 import json
 import os
@@ -188,6 +187,8 @@ def _start(folder: Path | None, server: str, address: str, args: list[str], git:
 
 def _seconds(value: str) -> float | None:
     """`Retry-After` is a number of seconds or a date."""
+    import email.utils
+
     if re.fullmatch(r"\d{1,9}", value):
         return min(float(value), _DAY)
     try:
