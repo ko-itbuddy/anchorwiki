@@ -276,7 +276,10 @@ class LivingDatabaseTest(unittest.TestCase):
         self.assertNotEqual(good, self.after_the_change)
 
     def copied(self) -> bool:
-        return self.database.copy_to(self.home / "copy.db") and living.sound(self.home / "copy.db")
+        return self.copied_from(self.database)
+
+    def copied_from(self, database: LivingDatabase) -> bool:
+        return database.copy_to(self.home / "copy.db") and living.sound(self.home / "copy.db")
 
     def bring_up_and_change(self) -> None:
         """One small write, always the same, into a database that holds the files as they are."""
@@ -319,6 +322,23 @@ class LivingDatabaseTest(unittest.TestCase):
         self.assertTrue(database.copy_to(self.home / "kb.db", "b"))
         for place in [self.home / "kb.db", *(p for p in (self.home / "held").iterdir() if p.is_file())]:
             self.assertNotIn(b"zxvjword", place.read_bytes(), place.name)
+
+    def test_a_reader_does_not_hold_up_who_takes_text_out(self) -> None:
+        database = LivingDatabase(self.home / "held", PACK)  # with the waiting time of a command
+        nodes = {f"n{i}": (f"label {i}", "") for i in range(30)}
+        bring = lambda state: database.bring_up(state, lambda: (invented(nodes, {}), state, {}, None))
+        bring("a")
+        with closing(sqlite3.connect(database.path, isolation_level=None)) as reader:
+            reader.execute("BEGIN")
+            reader.execute("SELECT count(*) FROM node").fetchall()
+            del nodes["n7"]
+            began = time.monotonic()
+            self.assertEqual(bring("b"), "changed")
+            self.assertLess(time.monotonic() - began, 3)
+            self.assertFalse(database.copy_to(self.home / "copy.db"), "the mark stays")
+        self.assertEqual(bring("b"), "same")
+        self.assertTrue(living.holds_only(self.home / "held", "b"))
+        self.assertTrue(self.copied_from(database))
 
     def test_a_program_that_makes_the_tables_otherwise_fills_it_anew(self) -> None:
         def bring_up() -> str:  # as a new run of the program does

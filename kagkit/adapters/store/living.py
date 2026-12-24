@@ -38,6 +38,7 @@ from kagkit.domain.stored_tables import numbers_for
 
 WAIT = 20.0  # seconds that a write waits for the one before it
 NAME = "rows.db"
+CLEANING_WAIT = 1.0  # seconds that cleaning waits for others: the caller holds the lock of the wiki, and the next command can clean
 WHOLE = 5  # a change of more than one row in this many: filling anew is faster
 NOT_CLEAN = "not_clean"  # in build_info while words that were taken out may still lie in the files
 MADE_IN = ("kagkit/domain", "kagkit/adapters/store")  # the program files that say what stands in the tables
@@ -284,6 +285,7 @@ def clean_up(conn: sqlite3.Connection, folder: Path) -> None:
         conn.execute("COMMIT")
         if not fits:
             raise Damaged(str(folder))
+        conn.execute(f"PRAGMA busy_timeout = {int(CLEANING_WAIT * 1000)}")
         with suppress(sqlite3.OperationalError):
             conn.execute("VACUUM")
             state = conn.execute("PRAGMA data_version").fetchone()
