@@ -12,7 +12,7 @@ from bisect import bisect_left, bisect_right
 from kagkit.adapters.call_graph.markup import (
     Expression, Scope, Shown, Tag, Use, calls_in, line_starts, markup, parameters, piece, split_at, widened)
 from kagkit.adapters.call_graph.sites import FileCode, Site
-from kagkit.adapters.route_map.syntax import Node, named, text, walk
+from kagkit.adapters.route_map.syntax import Node, named, point, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT
 
@@ -46,11 +46,11 @@ def _known(setup_script: bool, root: Node, code: FileCode) -> Known:
             if node.type == "import_statement":
                 for part in walk(node):
                     if part.type == "identifier":
-                        found[text(part)] = (*part.start_point, "bare", "")
+                        found[text(part)] = (*point(part), "bare", "")
             for one in named(node) if node.type in ("lexical_declaration", "variable_declaration") else [node]:
                 label = child(one, "name")
                 if label is not None and label.type == "identifier":
-                    found[text(label)] = (*label.start_point, "bare", "")
+                    found[text(label)] = (*point(label), "bare", "")
     for node in named(root):
         options = _object(child(node, "value") or next(iter(named(node)), None)) if node.type == "export_statement" else None
         if options is None or all(n.type != "default" for n in node.children):
@@ -59,8 +59,8 @@ def _known(setup_script: bool, root: Node, code: FileCode) -> Known:
         held = child(methods, "value") if methods is not None else None
         for one in named(held) if held is not None and held.type == "object" else ():
             label = child(one, "key") or child(one, "name")
-            if label is not None and tuple(label.start_point) in places:
-                found[text(label)] = (*label.start_point, "self", "methods")
+            if label is not None and point(label) in places:
+                found[text(label)] = (*point(label), "self", "methods")
         for name in _returned(setup) if setup is not None else ():
             own = [d for d in code.definitions if d.symbol.qualname == f"setup.{name}"]
             if len(own) == 1:
