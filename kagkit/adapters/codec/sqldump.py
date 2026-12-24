@@ -36,7 +36,7 @@ from kagkit.domain.model import (
     Rows,
     row_pk_tuple,
 )
-from kagkit.domain.record_date import RecordDate, all_times, record_dates
+from kagkit.domain.record_date import RecordDate, RowTimes, all_times, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions
 from kagkit.domain.row_hash import parse_row_key
@@ -482,6 +482,18 @@ def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[d
     return tables
 
 
+Known = tuple[Rows, dict[Any, int], RowTimes]  # rows, their numbers, their times
+
+
+def _tells_all(base: Path, files: dict[str, bytes]) -> bool:
+    """Whether the fingerprint of these files names one state of the rows, and no row is left out of the database.
+
+    Links to other KBs are left out of it, and which ids a deletion hides can also stand in a file beside the dumps."""
+    if any(_MARK.encode("ascii") in files.get(table, b"") for table in KIND_COLUMNS):
+        return False
+    return not files.get(deleted.TABLE) or next(base.resolve().parent.glob("id-migration-*.json"), None) is None
+
+
 class SqlDumpCodec:
     name = "sqldump"
 
@@ -550,12 +562,18 @@ class SqlDumpCodec:
     def read(self, dump_dir: str) -> Rows:
         return self.load(dump_dir).rows
 
-    def load(self, dump_dir: str) -> DumpState:
+    def load(self, dump_dir: str, known: Callable[[str], Known | None] | None = None) -> DumpState:
+        """`known`: the rows of the state with this fingerprint, from a place that has them already, None where there is none.
+        Then the lines of the rows are not parsed, and of the deletions, the format errors and `times` nothing is said."""
         base = Path(dump_dir)
         if not base.is_dir():
             return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"], deletions=Deletions([]))
         with self._reading(dump_dir):
             files = _files(base)
+        if known is not None and _tells_all(base, files) and (held := known(_fingerprint(files, self.tables))) is not None:
+            side = {table: data if table == "note" else b"" for table, data in files.items()}
+            told = noticed(_parse_files(side, self.tables, strict=True, uids={})[0].get("note", ()))
+            return DumpState(held[0], _fingerprint(files, self.tables), [], notes=told, uids=held[1], dates=held[2])
         numbers: dict[str, list[int]] = {}
         tables, errors = _parse_files(files, self.tables, strict=True, uids=numbers)
         uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(tables[table], items, strict=True)}

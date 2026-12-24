@@ -32,16 +32,15 @@ from kagkit.domain.filters import FilterError, Page, Where
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.grouping import GROUPING, NO_GROUPER, is_calculated, without_calculated
 from kagkit.domain.links import Link, without_links
-from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, DumpState, Locator, Rows, Source
+from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.refuted import refuted_rows, with_doubts, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
-from kagkit.domain.record_date import RecordDate, all_times, filter_times
+from kagkit.domain.record_date import RecordDate, RowTimes, all_times, filter_times
 from kagkit.domain.relations import lines_of_relations
-from kagkit.domain.row_time import times_of
 from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
 from kagkit.domain.source_date import in_future
 from kagkit.domain.told import span, told
@@ -282,7 +281,9 @@ def open_view(
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
     # the check: a file edited meanwhile must not pass for the state that was checked.
-    dump = codec.load(dump_dir)
+    full = current = stores("full")
+    rows_of = getattr(full, "rows_of", None)
+    dump = codec.load(dump_dir, lambda state: rows_of(pack, compute_fingerprint(pack.raw_fingerprint, state))) if rows_of else codec.load(dump_dir)
     count("items", len(dump.rows.table("node")))
     count("passages", len(dump.rows.table("chunk")))
     fingerprint = compute_fingerprint(pack.raw_fingerprint, dump.fingerprint)
@@ -316,11 +317,10 @@ def open_view(
         )
     if errors:
         return None, errors
-    full = current = stores("full")
-    dates = all_times(dump.rows, dump.times)
+    dates = dump.dates or all_times(dump.rows, dump.times)
     known_times = dates.of_nodes()
     times = filter_times(known_times, clock.now()) if known_times else {}
-    changed_at = {k: str(line["updated_at"] or "") for k, line in _grouping_times(dump, pack).items()} if known_times else {}
+    changed_at = {k: str(line[1] or "") for k, line in _grouping_times(dump.rows, dates, pack).items()} if known_times else {}
     groups = stored_groups(dump.rows, view.rows, pack, changed_at)
     members = groups.members if groups else {}
     try:
@@ -424,9 +424,9 @@ def warnings_of_rows(
     return found
 
 
-def _grouping_times(dump: DumpState, pack: Pack) -> dict[str, Any]:
-    keys = {row_key_for_row("node", n) for n in dump.rows.table("node") if n["type"] == GROUPING and is_calculated(pack, "node", n)}
-    return times_of(dump.rows, dump.times, keys) if keys else {}
+def _grouping_times(rows: Rows, dates: RowTimes, pack: Pack) -> dict[str, Any]:
+    keys = {row_key_for_row("node", n) for n in rows.table("node") if n["type"] == GROUPING and is_calculated(pack, "node", n)}
+    return {key: line for key in keys if (line := dates.rows.get(key))}
 
 
 def build_view(
@@ -453,8 +453,9 @@ def build_view(
     rows, migration = migrate_rows(stored, pack, clock.now().isoformat())
     errors = list(migration.errors)
     # A migration may change what a row says, but not that review refuted it.
-    refuted = refuted_rows(stored) | refuted_rows(rows)
-    everything, themselves = rows, refuted_directly(stored) | refuted_directly(rows)
+    states_of_rows = (stored, rows) if migration.applied else (stored,)
+    refuted = frozenset().union(*map(refuted_rows, states_of_rows))
+    everything, themselves = rows, frozenset().union(*map(refuted_directly, states_of_rows))
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
     rows = without_calculated(without(with_doubts(rows, refuted), refuted - shown), pack)  # a group is no fact: no answer is made of one
     cut: dict[str, str] = {}
@@ -555,7 +556,7 @@ def build_view(
     for table, items in found.items():
         checked = [inspect(table, *item) for item in items]
         if any(new is not item[3] for new, item in zip(checked, items, strict=True)):
-            rows.set_table(table, checked)
+            rows.renew(table, checked)
     by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
     lowered: set[str] = set()
     for item in dict.fromkeys([*view.stale, *sorted(unbacked)]):
@@ -570,7 +571,7 @@ def build_view(
             lowered.add(table)
             view.downgraded.append(item)
     for table in lowered:
-        rows.set_table(table, list(by_key[table].values()))
+        rows.renew(table, [by_key[table][row_pk_tuple(table, row)] for row in rows.table(table)])
     view.addresses = addresses(rows, view.by_person)
     unchecked = {DriftStatus.UNCHECKED.value}
     view.decisions = standing(
@@ -599,10 +600,10 @@ def without_stale(view: View) -> Rows:
         "node_concept": lambda r: str(r["node_id"]) not in nodes,
     }
     for table, wanted in keep.items():
-        rows.set_table(table, [r for r in rows.table(table) if wanted(r)])
+        rows.leave(table, wanted)
     alive = {row_key_for_row(t, r) for t in REVIEWABLE_TABLES for r in rows.table(t)}
     for table in ("evidence", "review"):
-        rows.set_table(table, [r for r in rows.table(table) if str(r["row_key"]) in alive])
+        rows.leave(table, lambda r: str(r["row_key"]) in alive)
     return rows
 
 

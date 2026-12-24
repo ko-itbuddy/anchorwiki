@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: E402, F401 - settings of its own
-from test_fresh_read import GitKBCase, commit_push
+from test_fresh_read import GitKBCase, commit_push, git
 
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
@@ -137,6 +137,41 @@ class PrefetchTest(unittest.TestCase):
                 self.assertEqual(facts(), alone)
             self.assertFalse(vcs.exists(src, sha, "gone.py"))
             vcs.prefetch(src, "0" * 40, names)  # an unknown commit is only a missed hint
+
+    def test_missing_files_are_told_from_folders_and_submodules_by_one_list(self) -> None:
+        for below in ("", "code"):
+            with self.subTest(below), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp).resolve() / "repo"
+                base = repo / below
+                (base / "sub").mkdir(parents=True)
+                for name in ("a.py", "sub/b.py", "\u00e9.py"):
+                    (base / name).write_text("x = 1\n", encoding="utf-8")
+                git(repo, "init", "-q", "-b", "main")
+                git(repo, "add", "-A")
+                git(repo, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},{f'{below}/' if below else ''}module")
+                git(repo, "commit", "-qm", "one")
+                vcs, src = GitVersionControl(), Source("app", "code", str(base), "main", "{}")
+                sha, gone = vcs.head(src), [f"gone{n}.py" for n in range(5)]
+                others = ["sub", "module", "sub/", "sub//b.py", "module/x.py", "A.py", "a.py/x", "e\u0301.py", "\u00e9.py", "a.py"]
+
+                def said(names: list[str]) -> dict[str, object]:
+                    found = {}
+                    for name in names:
+                        try:
+                            found[name] = vcs.exists(src, sha, name)
+                        except (RuntimeError, ValueError) as exc:
+                            found[name] = str(exc)
+                    return found
+
+                alone = said([*gone, *others])
+                self.assertEqual([alone[n] for n in ("gone0.py", "sub", "module", "a.py")], [False, True, True, True])
+                with git_facts.command_scope(), mock.patch.object(vcs, "_spawn", wraps=vcs._spawn) as started:
+                    vcs.head(src)
+                    vcs.prefetch(src, sha, [*gone, *others])
+                    before = started.call_count
+                    self.assertEqual(said(gone), dict.fromkeys(gone, False))
+                    self.assertEqual(started.call_count, before, "one list answers for all of them")
+                    self.assertEqual(said([*gone, *others]), alone)
 
 
 if __name__ == "__main__":

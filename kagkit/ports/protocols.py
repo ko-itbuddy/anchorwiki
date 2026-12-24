@@ -47,8 +47,8 @@ class DumpCodec(Protocol):
 
     def locked(self, dump_dir: str) -> AbstractContextManager[None]: ...
     def read(self, dump_dir: str) -> Rows: ...
-    def load(self, dump_dir: str) -> DumpState:
-        """Rows, fingerprint and format errors from a single read of the files."""
+    def load(self, dump_dir: str, known: Callable[[str], Any] | None = None) -> DumpState:
+        """Rows, fingerprint and format errors from a single read of the files. `known` may give the rows of a fingerprint."""
         ...
 
     def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
