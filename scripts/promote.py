@@ -41,9 +41,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     args.row_key = key
 
-    evidence = [
-        ev for ev in ctx.codec.read(str(ctx.dump_dir)).table("evidence") if ev["row_key"] == args.row_key
-    ]
+    with ctx.codec.look(str(ctx.dump_dir), "evidence") as unit:
+        evidence = unit.find("evidence", row_key=args.row_key)
     problems = stale_evidence(
         ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), evidence,
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir)
@@ -53,22 +52,23 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL promote {problem}", file=sys.stderr)
         return 1
 
-    rows = ctx.codec.read(str(ctx.dump_dir))
-    binding = next((n for n in rows.table("node") if f"node:{n['id']}" == args.row_key), None)
-    host = ""
-    if binding is not None and binding["type"] == "binding":
-        adapter = make_evidence_adapters(ctx.kb_dir)["code"]
-        host = host_problem(binding, evidence, CitedCode(ctx.fs, rows, ctx.pack, adapter, str(ctx.kb_dir)))
-    if problem := binding_problem(ctx.fs, rows, str(ctx.kb_dir), binding, args.row_key in checked_by_person(rows), host):
-        print(f"FAIL promote {problem}", file=sys.stderr)
-        return 1
-
-    edge = next((e for e in rows.table("edge") if row_key_for_row("edge", e) == args.row_key), None)
-    if edge is not None and edge["rel"] == "calls" and args.row_key not in checked_by_person(rows) and fills_no_gap(rows, ctx.pack, edge):
-        code = CitedCode(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
-        if problem := kept_call_problem(edge, evidence, evidence_by_key(rows), code):
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        rows = unit.everything()
+        binding = next((n for n in rows.table("node") if f"node:{n['id']}" == args.row_key), None)
+        host = ""
+        if binding is not None and binding["type"] == "binding":
+            adapter = make_evidence_adapters(ctx.kb_dir)["code"]
+            host = host_problem(binding, evidence, CitedCode(ctx.fs, rows, ctx.pack, adapter, str(ctx.kb_dir)))
+        if problem := binding_problem(ctx.fs, rows, str(ctx.kb_dir), binding, args.row_key in checked_by_person(rows), host):
             print(f"FAIL promote {problem}", file=sys.stderr)
             return 1
+
+        edge = next((e for e in rows.table("edge") if row_key_for_row("edge", e) == args.row_key), None)
+        if edge is not None and edge["rel"] == "calls" and args.row_key not in checked_by_person(rows) and fills_no_gap(rows, ctx.pack, edge):
+            code = CitedCode(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
+            if problem := kept_call_problem(edge, evidence, evidence_by_key(rows), code):
+                print(f"FAIL promote {problem}", file=sys.stderr)
+                return 1
 
     res = promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, args.row_key)
     if not res.ok:

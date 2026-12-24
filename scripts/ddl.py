@@ -187,7 +187,8 @@ def draw_tables_into_kb(
             tell=lambda line: print(one_line(f"NOTE tables {line}"), file=sys.stderr),
         )
     except (ImportError, MissingParsers) as error:
-        registered = code_sources(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir))
+        with ctx.codec.look(str(ctx.dump_dir)) as unit:
+            registered = code_sources(unit.everything(), ctx.pack, ctx.fs, str(ctx.kb_dir))
         if not any(ddl_setting(source) for source in registered.values()):  # nobody asked for tables
             print("NOTE tables that classes name in the code are not shown without the parsers: uv run --extra map --extra ddl ...")
             return 0
@@ -225,7 +226,8 @@ def draw_tables_into_kb(
 def _hint_unset(ctx: KBContext, leave: Mapping[str, str]) -> None:
     """Name the sources that hold CREATE TABLE and are not set up as definitions; with no such source and no definitions, say that."""
     vcs = make_vcs_by_kind()["code"]
-    sources = code_sources(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, ctx.fs, str(ctx.kb_dir))
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        sources = code_sources(unit.everything(), ctx.pack, ctx.fs, str(ctx.kb_dir))
     try:
         unset = {name: src for name, src in sources.items() if ddl_setting(src) is None}
     except ValueError:
@@ -285,8 +287,9 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError) as error:
         print(f"FAIL ddl {error}", file=sys.stderr)
         return 1
-    rows = ctx.codec.read(str(ctx.dump_dir))
-    found = touched_by(without_refuted(rows), args.touched_by, ctx.fs, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        rows = without_refuted(unit.everything())
+        found = touched_by(rows, args.touched_by, ctx.fs, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
     if found.error:
         print(f"FAIL ddl {found.error}", file=sys.stderr)
         return 1

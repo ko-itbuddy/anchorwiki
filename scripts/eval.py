@@ -72,9 +72,10 @@ def main(argv: list[str] | None = None) -> int:
         if not paths:
             raise ValueError(f"file not found: {beside / 'eval.json'}")
         sets = [parse_set(p.name, json.loads(p.read_text(encoding="utf-8"))) for p in paths]
-        rows = ctx.codec.read(str(ctx.dump_dir))
-        for item in (q for s in sets for q in s.questions if "expected" in q):
-            item["expected"] = [named_row(ctx, i, rows=rows) or i for i in item["expected"]]
+        with ctx.codec.look(str(ctx.dump_dir)) as unit:
+            rows = unit.everything()
+            for item in (q for s in sets for q in s.questions if "expected" in q):
+                item["expected"] = [named_row(ctx, i, rows=rows) or i for i in item["expected"]]
         if ctx.store.fingerprint() != compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(str(ctx.dump_dir))):
             print("WARN eval the index of this KB is missing or older than its dumps or this program: run build.py. "
                   "The scores below are of the dumps.", file=sys.stderr)
@@ -83,7 +84,8 @@ def main(argv: list[str] | None = None) -> int:
                 fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, stores=lambda name: SqliteStore(Path(folder) / f"{name}.db"),
                 evidence_adapters=make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), sets=sets,
             )
-        version = search_version(ctx.codec.read(str(ctx.dump_dir)), program_id())
+        with ctx.codec.look(str(ctx.dump_dir)) as unit:
+            version = search_version(unit.everything(), program_id())
         met = {s.name: count_blind_use(ctx.fs, str(ctx.kb_dir), s, version) for s in sets if s.blind}
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL eval {exc}", file=sys.stderr)

@@ -79,8 +79,14 @@ def _tables_note(ctx: KBContext, args: argparse.Namespace, row: dict, given: dic
           f"--settings {quoted(settings)} --kb {quoted(args.kb)}")
 
 
+def _stored_sources(ctx: KBContext, name: str) -> list[dict[str, Any]]:
+    """The stored rows of the sources of this name."""
+    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+        return unit.find("source", name=name)
+
+
 def _address(ctx: KBContext, name: str) -> int:
-    row = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == name and s["kind"] != PEER_KIND), None)
+    row = next((s for s in _stored_sources(ctx, name) if s["kind"] != PEER_KIND), None)
     if row is None:
         print(f"FAIL add_source this knowledge base has no source {name!r}", file=sys.stderr)
         return 1
@@ -200,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
             print("FAIL add_source --ended takes a day such as 2026-03-31, or '' to take it out", file=sys.stderr)
             return 2
 
-    known: Mapping[str, Any] = next((s for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] == args.name), {})
+    known: Mapping[str, Any] = next(iter(_stored_sources(ctx, args.name)), {})
     given = dict(settings_obj) if isinstance(settings_obj, dict) else {}
     why = ""
     if isinstance(settings_obj, dict):  # else the checks refuse it

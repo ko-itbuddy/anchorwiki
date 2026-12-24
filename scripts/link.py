@@ -102,7 +102,8 @@ def _side(items: tuple[Keyed, ...], shown: Callable[[str], str]) -> str:
 def _scan(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
     reading = _named(ctx.folders, peer)
     address, folder = repository_of(Path(reading.peer.path)) if reading.peer.path else ("", None)
-    before = {str(s["name"]) for s in ctx.codec.read_table(str(ctx.dump_dir), "source")}
+    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+        before = {str(s["name"]) for s in unit.find("source")}
     done = scan_links(
         ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, reading, me=ctx.cfg.identity, fs=ctx.fs, kb_dir=str(ctx.kb_dir),
         name=args.name, kept=Kept(address, folder), apply=args.apply,
@@ -158,7 +159,9 @@ def _place_note(ctx: KBContext, peer: str, before: Collection[str]) -> None:
     """What of this other KB's repository now stands in a KB that others may read. Its own word that it is public says nothing of that address."""
     if ctx.cfg.identity.visibility == PRIVATE:
         return
-    for row in ctx.codec.read_table(str(ctx.dump_dir), "source"):
+    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+        stored = unit.find("source")
+    for row in stored:
         if row["kind"] == PEER_KIND and row["name"] not in before and (place := json.loads(row["settings_json"])).get("addresses"):
             inside = f", folder {words_of(place['folder'])}" if place.get("folder") else ""
             print(f"note: this knowledge base now says where {peer} can be fetched: {', '.join(map(words_of, place['addresses']))}{inside}. "
@@ -168,7 +171,8 @@ def _place_note(ctx: KBContext, peer: str, before: Collection[str]) -> None:
 def _none(ctx: KBContext, args: argparse.Namespace, peer: str) -> int:
     reading = _named(ctx.folders, peer)
     address, folder = repository_of(Path(reading.peer.path)) if reading.peer.path else ("", None)
-    before = {str(s["name"]) for s in ctx.codec.read_table(str(ctx.dump_dir), "source")}
+    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+        before = {str(s["name"]) for s in unit.find("source")}
     done = answer_none(
         ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, ctx.clock, reading, me=ctx.cfg.identity, fs=ctx.fs, kb_dir=str(ctx.kb_dir), value=args.value,
         reason=args.reason, ask_again=args.ask_again, name=args.name, kept=Kept(address, folder),
@@ -247,22 +251,24 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         args.node = node
     dumps = str(ctx.dump_dir)
-    stored = claims(ctx.codec.read(dumps).table("source"))
+    with ctx.codec.look(dumps, "source") as unit:
+        stored = claims(unit.find("source"))
     if args.command == "list":
-        rows = ctx.codec.read(dumps)
-        readable = ctx.peers.readable(rows) if ctx.peers else rows
-        states, open_links = all_states(readable, ctx.folders), {x.row_key for x in links_of(readable)}
-        closed = [x for x in links_of(rows) if x.row_key not in open_links]
-        for link in closed:  # only what is stored here anyway, and nothing of how it is there now
-            print(f"closed {words_of(link.row_key, 1000)}: this knowledge base may not name {words_of(link.kb)} any more (check.py says why); link.py remove takes it away")
-        for state in states:
-            link, why = state.link, state.why
-            print(f"{state.status} {our_id(link.node)} --{link.rel}--> {words_of(state.kb)} {their_id(link.item)} \"{in_quotes(shown_words(link.name))}\"{f' ({words_of(why, 500)})' if why else ''}")
-        names = _listed_names() | {who[0]: name for name, who in claims(readable.table("source")).items()}
-        for kb_id, number in open_gaps(ctx.fs, str(ctx.kb_dir), names).items():
-            print(f"{number} gap(s) with {words_of(names[kb_id])} since the last scan; link.py scan shows them")
-        print(f"ok link list {len(states) + len(closed)}")
-        return 1 if closed or any(x.link.mixed_up or x.status in (DriftStatus.CHANGED.value, DriftStatus.GONE.value) for x in states) else 0
+        with ctx.codec.look(dumps) as unit:
+            rows = unit.everything()
+            readable = ctx.peers.readable(rows) if ctx.peers else rows
+            states, open_links = all_states(readable, ctx.folders), {x.row_key for x in links_of(readable)}
+            closed = [x for x in links_of(rows) if x.row_key not in open_links]
+            for link in closed:  # only what is stored here anyway, and nothing of how it is there now
+                print(f"closed {words_of(link.row_key, 1000)}: this knowledge base may not name {words_of(link.kb)} any more (check.py says why); link.py remove takes it away")
+            for state in states:
+                link, why = state.link, state.why
+                print(f"{state.status} {our_id(link.node)} --{link.rel}--> {words_of(state.kb)} {their_id(link.item)} \"{in_quotes(shown_words(link.name))}\"{f' ({words_of(why, 500)})' if why else ''}")
+            names = _listed_names() | {who[0]: name for name, who in claims(readable.table("source")).items()}
+            for kb_id, number in open_gaps(ctx.fs, str(ctx.kb_dir), names).items():
+                print(f"{number} gap(s) with {words_of(names[kb_id])} since the last scan; link.py scan shows them")
+            print(f"ok link list {len(states) + len(closed)}")
+            return 1 if closed or any(x.link.mixed_up or x.status in (DriftStatus.CHANGED.value, DriftStatus.GONE.value) for x in states) else 0
     if args.command == "scan":
         return _scan(ctx, args, peer)
     if args.command == "none":

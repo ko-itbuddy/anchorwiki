@@ -54,6 +54,10 @@ def main(argv: list[str] | None = None) -> int:
     for name, (gone, had) in followed.stopped.items():
         print(one_line(f"WARN source {name!r}: {gone} of its {had} documents are gone at once; nothing was deleted. If that is right: "
                        f"uv run scripts/update.py --kb {quoted(str(ctx.kb_dir))} --let-documents-go {quoted(name)}"))
+    only = None
+    if followed.stopped:
+        with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+            only = [str(s["name"]) for s in unit.find("source") if s["name"] not in followed.stopped]
     res = refresh_evidence(
         ctx.fs,
         ctx.codec,
@@ -63,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
         kb_dir=str(ctx.kb_dir),
         dump_dir=str(ctx.dump_dir),
         code_vcs=vcs["code"],
-        only=[str(s["name"]) for s in ctx.codec.read_table(str(ctx.dump_dir), "source") if s["name"] not in followed.stopped] if followed.stopped else None,
+        only=only,
     )
     if not res.ok:
         for err in res.errors:
