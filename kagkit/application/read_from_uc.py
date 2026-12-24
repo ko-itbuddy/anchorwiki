@@ -60,27 +60,31 @@ def fill_read_from(
 
     What is recorded already stays. Nothing is written when there is nothing to fill."""
     done = Filled()
-    stored = codec.read(dump_dir)
-    rows, done.evidence = _branches(stored, code, vcs)
-    changed = {}
-    for raw in own_sources(rows.table("source")):
-        name, row = str(raw["name"]), dict(raw)
-        if not row["main_branch"] and name in at_origin:
-            row["main_branch"] = at_origin[name]
-        if not repository_in(row) and (found := repository_of(row)) and found[0]:
-            place, why = place_to_keep(me, *found, {}, None)
-            if place:
-                row["settings_json"] = canonical_json({**json.loads(str(row["settings_json"] or "{}")), REPOSITORY: place})
-            else:
-                done.kept_out[name] = why
-        if row != raw:
-            changed[name] = row
-    if changed:
-        rows = rows.copy() if rows is stored else rows
-        for row in changed.values():
-            rows.upsert("source", row)
-        done.sources = sorted(changed)
+    with codec.look(dump_dir) as unit:  # git is asked here: the change opens after it
+        stored = unit.everything()
+        rows, done.evidence = _branches(stored, code, vcs)
+        changed = {}
+        for raw in own_sources(rows.table("source")):
+            name, row = str(raw["name"]), dict(raw)
+            if not row["main_branch"] and name in at_origin:
+                row["main_branch"] = at_origin[name]
+            if not repository_in(row) and (found := repository_of(row)) and found[0]:
+                place, why = place_to_keep(me, *found, {}, None)
+                if place:
+                    row["settings_json"] = canonical_json({**json.loads(str(row["settings_json"] or "{}")), REPOSITORY: place})
+                else:
+                    done.kept_out[name] = why
+            if row != raw:
+                changed[name] = row
+        if changed:
+            rows = rows.copy() if rows is stored else rows
+            for row in changed.values():
+                rows.upsert("source", row)
+            done.sources = sorted(changed)
     if done.evidence or changed:
-        if refused := codec.write(dump_dir, rows):
+        with codec.change(dump_dir) as writing:
+            writing.become(rows)
+            refused = writing.keep()
+        if refused:
             raise ValueError("; ".join(r.format() for r in refused))
     return done

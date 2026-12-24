@@ -48,9 +48,10 @@ def add_lines(
     `by` is for those that do not say it. Raises `CannotIndex`. The rows come with the next index.
     `once`: raises `SaidAlready` when a line of the same type and project says nearly the same, unless the new one corrects it.
     """
-    stored = codec.read(dump_dir)
-    folder = resolve_source(source_of(stored, pack), kb_dir, fs).location
-    in_kb = {str(n["id"]).rpartition(".")[2] for n in stored.table("node") if n["type"] in TYPES}
+    with codec.look(dump_dir) as unit:
+        stored = unit.everything()
+        folder = resolve_source(source_of(stored, pack), kb_dir, fs).location
+        in_kb = {str(n["id"]).rpartition(".")[2] for n in stored.table("node") if n["type"] in TYPES}
     for _ in range(_TRIES):
         log = read_log(fs, folder, may_be_empty=True)
         if doc in log.unread:
@@ -114,37 +115,41 @@ class Asked:
 
 def to_confirm(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str, ids: Sequence[str]) -> list[Asked]:
     """Right after an index, so that the rows say what the lines say. Raises `CannotIndex`."""
-    stored = codec.read(dump_dir)
-    log = read_log(fs, resolve_source(source_of(stored, pack), kb_dir, fs).location)
-    lines = fitting([read_day(doc, log.texts[doc]) for doc in sorted(log.texts)])[0]
-    by_id = {line.line_id: line for line in lines}
-    asked = []
-    for line_id in dict.fromkeys(ids):
-        line = by_id.get(line_id)
-        row = stored.get("node", (line.node,)) if line else None
-        if line is None or row is None:
-            raise CannotIndex(f"^{line_id} is no readable line of this log; nothing was confirmed")
-        proof = [e for e in stored.table("evidence") if e["row_key"] == f"node:{line.node}"]
-        newer = json.loads(row["attrs_json"] or "{}").get("corrected_by")
-        ends = [x for x in lines if line_id in x.refs("ends") or x.node == newer] if len(proof) > 1 else []
-        asked.append(Asked(line_id, f"node:{line.node}", str(row["confidence"]), (line, *ends), compute_row_sha256("node", row, proof)))
-    return asked
+    with codec.look(dump_dir) as unit:
+        stored = unit.everything()
+        log = read_log(fs, resolve_source(source_of(stored, pack), kb_dir, fs).location)
+        lines = fitting([read_day(doc, log.texts[doc]) for doc in sorted(log.texts)])[0]
+        by_id = {line.line_id: line for line in lines}
+        asked = []
+        for line_id in dict.fromkeys(ids):
+            line = by_id.get(line_id)
+            row = unit.get("node", (line.node,)) if line else None
+            if line is None or row is None:
+                raise CannotIndex(f"^{line_id} is no readable line of this log; nothing was confirmed")
+            proof = unit.find("evidence", row_key=f"node:{line.node}")
+            newer = json.loads(row["attrs_json"] or "{}").get("corrected_by")
+            ends = [x for x in lines if line_id in x.refs("ends") or x.node == newer] if len(proof) > 1 else []
+            asked.append(Asked(line_id, f"node:{line.node}", str(row["confidence"]), (line, *ends), compute_row_sha256("node", row, proof)))
+        return asked
 
 
 def known_lines(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str) -> tuple[set[str], set[str]]:
     """The ids that the log has or had, also of what a person took out, and the commits that its lines by git name."""
-    state = codec.load(dump_dir)
-    stored = state.rows
-    log = read_log(fs, resolve_source(source_of(stored, pack), kb_dir, fs).location, may_be_empty=True)
+    with codec.look(dump_dir) as unit:
+        stored = unit.everything()
+        folder = resolve_source(source_of(stored, pack), kb_dir, fs).location
+        nodes = {str(n["id"]) for n in stored.table("node")} | unit.deletions().node_ids()
+    log = read_log(fs, folder, may_be_empty=True)
     days = [read_day(doc, log.texts[doc]) for doc in sorted(log.texts)]
-    nodes = {str(n["id"]) for n in stored.table("node")} | (state.deletions.node_ids() if state.deletions else set())
     ids = {i.rpartition(".")[2] for i in nodes if i.startswith("log.")} | {i for day in days for i in (*day.left_out, *(x.line_id for x in day.lines))}
     return ids - {""}, {c for day in days for x in day.lines if x.by == GIT for c in x.keys["commits"]}
 
 
 def holds_already(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, line: Line, *, kb_dir: str, dump_dir: str) -> str:
     """Where a log says the same as this line, "" for nowhere. Raises `CannotIndex` when it is no log."""
-    log = read_log(fs, resolve_source(source_of(codec.read(dump_dir), pack), kb_dir, fs).location, may_be_empty=True)
+    with codec.look(dump_dir) as unit:
+        source = source_of(unit.everything(), pack)
+    log = read_log(fs, resolve_source(source, kb_dir, fs).location, may_be_empty=True)
     lines = (x for doc in sorted(log.texts) for x in read_day(doc, log.texts[doc]).lines)
     return next((f"{x.doc}:{x.number}" for x in lines if (x.type, x.project, x.said) == (line.type, line.project, line.said)), "")
 

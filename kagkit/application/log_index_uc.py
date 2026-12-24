@@ -236,7 +236,30 @@ def index_log(
     if torn := [p for p in fs.list_files(dump_dir, "*.sql") if conflict_line(fs.read_bytes(p).decode("utf-8", "replace"))]:
         name = torn[0].replace("\\", "/").rpartition("/")[2]
         raise CannotIndex(f"a merge left a conflict in dumps/{name}; nothing was touched. Settle it in git, then run this again")
-    stored = codec.read(dump_dir)
+    with codec.look(dump_dir) as seen:  # git is asked for much here: the change opens after it
+        updated, found = _indexed(
+            fs, codec, pack, check_rows, vcs_by_kind, evidence_adapters, seen.everything(),
+            kb_dir=kb_dir, new_id=new_id, look_up=look_up, today=today)
+    with codec.change(dump_dir) as unit:
+        unit.become(updated)
+        unit.keep()  # touches only the files whose content changed
+    return found
+
+
+def _indexed(
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    pack: Pack, check_rows: RowChecker,
+    vcs_by_kind: dict[str, VersionControl],
+    evidence_adapters: dict[str, EvidenceAdapter],
+    stored: Rows,
+    *,
+    kb_dir: str,
+    new_id: Callable[[], str],
+    look_up: LookUp | None,
+    today: str,
+) -> tuple[Rows, Indexed]:
+    """(the rows that the log makes of the stored ones, what to tell of it). New ids are written into the files of the log."""
     source = source_of(stored, pack)
     folder = resolve_source(source, kb_dir, fs).location
     log = read_log(fs, folder)
@@ -283,14 +306,13 @@ def index_log(
         raise CannotIndex(result.error)
     updated = _with_blocks(fs, pack, vcs_by_kind, evidence_adapters, updated, kb_dir, str(source["name"]))
     updated, refusals = codec.screen(updated, stored)
-    codec.write(dump_dir, updated)  # touches only the files whose content changed
 
     in_file = {f"log.{doc[:10]}.{i}" for doc, day in zip(docs, days, strict=True) for i in (*day.left_out, *(x.line_id for x in day.lines))}
     unread = tuple(f"log.{doc[:10]}." for doc in log.unread)
     names: dict[str, set[str]] = {}
     for line in lines:
         names.setdefault(line.project.casefold(), set()).add(line.project)
-    return Indexed(
+    return updated, Indexed(
         alike=tuple(sorted(", ".join(sorted(same)) for same in names.values() if len(same) > 1)),
         lines=len(lines), rows=added, removed=len(unsaid), wrong=tuple(wrong), unread=tuple(log.unread), skipped=tuple(log.skipped),
         new_ids=tuple(new_ids), gone=tuple(sorted(i for i in in_kb - in_file if not i.startswith(unread))),
@@ -342,7 +364,8 @@ def _with_blocks(
 
 def log_folder(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str) -> str:
     rows = Rows.empty()
-    rows.set_table("source", own_sources(codec.read_table(dump_dir, "source")))
+    with codec.look(dump_dir, "source") as unit:
+        rows.set_table("source", own_sources(unit.find("source")))
     return resolve_source(source_of(rows, pack), kb_dir, fs).location
 
 

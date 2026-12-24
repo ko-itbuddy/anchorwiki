@@ -72,9 +72,34 @@ class _Held:
     def read(self, dump_dir: str) -> Rows:
         return self.rows.copy()
 
+    @contextlib.contextmanager
+    def look(self, dump_dir: str, *tables: str):
+        yield _Unit(self)
+
+    change = look
+
     def write(self, dump_dir: str, rows: Rows, **more: object) -> tuple:
         self.rows, self.writes = rows, self.writes + 1
         return ()
+
+
+class _Unit:
+    """A unit of work on a store that stands in for the files."""
+
+    def __init__(self, store: _Held) -> None:
+        self.store, self.rows = store, store.read("")
+
+    def everything(self) -> Rows:
+        return self.rows
+
+    def get(self, table: str, key: tuple) -> dict | None:
+        return self.rows.get(table, key)
+
+    def become(self, rows: Rows) -> None:
+        self.rows = rows.copy()
+
+    def keep(self, why: object = None) -> tuple:
+        return self.store.write("", self.rows)
 
 
 def _files(test: unittest.TestCase, text: str | None) -> FileChooser:
