@@ -165,6 +165,10 @@ class ServerSession:
     def _open(self, file: str) -> None:
         if file in self._opened:
             return
+        if self.templates:  # one at a time: the server checks every open file again, which with .vue files takes long
+            for other in [o for o in self._opened if not o.startswith("anchorwiki-canary/")]:  # these hold the project
+                self.client.notify("textDocument/didClose", {"textDocument": {"uri": self.space.uri(other)}})
+                self._opened.discard(other)
         self._opened.add(file)
         if self.language == "angular" and file.endswith(".html"):
             # A template is known through its component.
