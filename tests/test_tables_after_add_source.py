@@ -18,6 +18,7 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application.definition_files_uc import definition_files  # noqa: E402
+from kagkit.application.gap_uc import offered_places  # noqa: E402
 from scripts import add_source, ddl, init, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import run  # noqa: E402
@@ -178,6 +179,43 @@ class TestBinding(KbCase):
         self.repo("api", {"db/schema.sql": sql, **ORDER_CODE})
         self.add("api", "--settings", settings or ddl_settings())
         self.read()
+
+    def test_from_the_note_to_the_table_that_a_function_changes(self) -> None:
+        self.repo("api", {"db/schema.sql": SCHEMA, **ORDER_CODE})
+        with mock.patch("kagkit.domain.shell_words.on_windows", False):
+            line = self.add("api").strip().splitlines()[-1]
+        filled = line.replace("<schema>", "shop").replace("<mysql or postgres>", "mysql")
+        self.ok(add_source.main, *shlex.split(filled)[3:])
+        self.read()
+        gap = self.gaps()[0]
+        self.assertEqual(gap["places"], [{"server": "api", "schema": "shop"}])
+        self.assertNotIn("prefixes", gap)
+        self.fill(gap, **gap["places"][0])
+        self.assertIn("updates=1 ", self.read())
+        self.assertIn("table.api/shop/orders", self.read("--touched-by", "cancelOrder"))
+
+    def test_each_schema_that_holds_the_tables_is_a_place(self) -> None:
+        self.one_source(TWO_SCHEMAS)
+        self.assertEqual(self.gaps()[0]["places"],
+                         [{"server": "api", "schema": "archive"}, {"server": "api", "schema": "shop"}])
+
+    def test_a_place_names_the_source_and_not_the_group(self) -> None:
+        self.repo("tables", {"db/schema.sql": SCHEMA})
+        self.repo("older", {"db/schema.sql": SCHEMA.replace("orders", "invoices")})
+        self.repo("api", ORDER_CODE)
+        self.add("tables", "--settings", ddl_settings(group="main"))
+        self.add("older", "--settings", ddl_settings(group="main"))
+        self.add("api")
+        self.read()
+        gap = self.gaps()[0]
+        # "older" and "tables" define the same database: the first by name stands for it.
+        self.assertEqual(gap["places"], [{"server": "older", "schema": "shop"}])
+        self.fill(gap, **gap["places"][0])
+        self.assertIn("updates=1 ", self.read())
+        self.assertEqual(self.updated(), ["table.main/shop/orders"])
+        # A schema whose group no source defines stays a candidate only.
+        self.assertEqual(gap["candidates"], [{"id": "schema.main/shop"}])
+        self.assertEqual(offered_places(self.rows(), {}, gap["candidates"]), [])
 
     def test_the_row_to_fill_asks_for_the_server_and_the_schema(self) -> None:
         self.one_source()
