@@ -140,6 +140,10 @@ class FileUnit(Asked):
         self._whole()
         return list(self._state.format_errors)
 
+    def whole(self) -> Any:
+        self._whole()
+        return self._state
+
 
 class FileChange(Ending, FileUnit):
     def __init__(self, codec: Any, dump_dir: str) -> None:

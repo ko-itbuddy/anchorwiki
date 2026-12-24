@@ -746,7 +746,8 @@ def migrate_ids(
     anywhere before the last step leaves the old dumps, and a rerun does the same again.
     """
     with codec.locked(dump_dir):
-        state = codec.load(dump_dir)
+        with codec.look(dump_dir) as look:
+            state = look.whole()
         rows, deletions = state.rows, state.deletions
         pending = check_migrations(rows, pack)
         if pending:

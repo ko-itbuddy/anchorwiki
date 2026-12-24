@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Collection, Iterable, Mapping, Protocol
 
-from kagkit.domain.model import Rows
+from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Deletions
 from kagkit.domain.stale_note import Seen
@@ -67,6 +67,10 @@ class Look(Protocol):
 
     def format_errors(self) -> list[str]:
         """What is wrong with the form of what is stored; ["empty input"] where there is no row."""
+        ...
+
+    def whole(self) -> DumpState:
+        """All of it at once, for a check or a move: what a merge has brought beside a deletion is told, and not settled yet."""
         ...
 
 

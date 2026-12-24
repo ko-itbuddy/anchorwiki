@@ -125,6 +125,10 @@ class LivingUnit(Asked):
         dates = all_times(rows, self.times()) if any_refused(self._conn) else times_in(self._conn)  # the table has none of a refused row
         return DumpState(rows, self.mark(), [], notes=self.notes(), uids=self.uids(), dates=dates)
 
+    def whole(self) -> DumpState:
+        held = self._in_files()
+        return DumpState(self.everything(), self.mark(), self.format_errors(), self.times(), self.notes(), held.deletions, held.beside, self.uids())
+
     def _told(self, name: str) -> str | None:
         """What the database says of itself."""
         found = ask(self._conn, BUILD_INFO.select(BUILD_INFO.value).where(BUILD_INFO.key == name)).fetchone()
