@@ -151,5 +151,17 @@ class RuleTest(unittest.TestCase):
         self.assertIn(FULL_FOLDERS, (ROOT / "scripts" / "anc").read_text(encoding="utf-8"))
 
 
+class HelpInAnyCodePageTest(unittest.TestCase):
+    def test_a_pipe_with_the_korean_code_page_gets_the_whole_help(self) -> None:
+        import io
+
+        raw = io.BytesIO()
+        with mock.patch.object(sys, "stdout", io.TextIOWrapper(raw, encoding="cp949")):
+            self.assertEqual(anc.main(["--help"]), 0)
+            sys.stdout.flush()
+            said = raw.getvalue().decode("utf-8")
+        self.assertIn("scripts: ", said)
+
+
 if __name__ == "__main__":
     unittest.main()
