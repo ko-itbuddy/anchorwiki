@@ -6,6 +6,8 @@
 
 **처음이라면** [처음 기여하기](docs/contributing/first-contribution.md)에 fork부터 draft PR까지의 명령이 있습니다. 일마다 고칠 폴더는 [어느 파일을 고치나](docs/contributing/areas.md)에 있습니다.
 
+**고치다가 막히면** [기여할 때 도움이 되는 팁](docs/tips-for-contributors.md)에서 지금 하는 일에 맞는 제목만 읽어 보세요. 테스트, 인자 바꾸기, 새 옵션, 속도 같은 상황별로 있습니다.
+
 ## 환영하는 기여 분야
 - **새 도메인 팩 (`packs/<이름>/`)**: 법률, 의료, 연구 논문, 게임 기획, 인프라 운영 등
 - **새 커넥터 (`kagkit/adapters/connectors/`)**: Notion, Linear, Slack, GitLab/Gitee, Google Docs 등 (`ConnectorPort` 구현)
