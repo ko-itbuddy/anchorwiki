@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import random
 import re
@@ -247,6 +248,35 @@ class LivingDatabaseTest(unittest.TestCase):
         self.assertTrue(database.copy_to(self.home / "kb.db", "b"))
         for place in [self.home / "kb.db", *(p for p in (self.home / "held").iterdir() if p.is_file())]:
             self.assertNotIn(b"zxvjword", place.read_bytes(), place.name)
+
+    def test_a_program_that_makes_the_tables_otherwise_fills_it_anew(self) -> None:
+        def bring_up() -> str:  # as a new run of the program does
+            return LivingDatabase(self.home / "cache", PACK).bring_up(self.codec.fingerprint(str(self.files)), lambda: loaded(self.files))
+
+        self.assertEqual(bring_up(), "whole")
+        self.assertEqual(bring_up(), "same")
+        with mock.patch.object(living, "_program", return_value="with other files"):
+            self.assertEqual(bring_up(), "whole")
+            self.assertEqual(bring_up(), "same")
+        with mock.patch.object(sqlite3, "sqlite_version", "3.0.0"):
+            self.assertEqual(bring_up(), "whole")
+
+    def test_every_file_that_makes_the_tables_is_looked_at(self) -> None:
+        seen, waiting = set(), ["kagkit/adapters/store/sqlite_store.py", "kagkit/adapters/store/sync.py"]
+        while waiting:
+            name = waiting.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            for part in ast.walk(ast.parse((ROOT / name).read_text(encoding="utf-8"))):
+                if isinstance(part, ast.ImportFrom) and part.module:
+                    modules = [part.module, *(f"{part.module}.{a.name}" for a in part.names)]
+                else:
+                    modules = [a.name for a in part.names] if isinstance(part, ast.Import) else []
+                found = [m.replace(".", "/") + ".py" for m in modules if m.startswith("kagkit.")]
+                waiting += [f for f in found if (ROOT / f).is_file()]
+        self.assertIn("kagkit/domain/derived.py", seen)
+        self.assertEqual(sorted(name for name in seen if Path(name).parent.as_posix() not in living.MADE_IN), [])
 
     def test_a_database_that_is_damaged_further_in_is_made_anew(self) -> None:
         self.bring_up()

@@ -12,6 +12,7 @@ anew after every change that takes rows out or replaces them, and until that has
 
 from __future__ import annotations
 
+import functools
 import json
 import sqlite3
 import time
@@ -34,10 +35,19 @@ WAIT = 20.0  # seconds that a write waits for the one before it
 NAME = "rows.db"
 WHOLE = 5  # a change of more than one row in this many: filling anew is faster
 NOT_CLEAN = "not_clean"  # in build_info while words that were taken out may still lie in the files
+MADE_IN = ("kagkit/domain", "kagkit/adapters/store")  # the program files that say what stands in the tables
 
 
 class NotLiving(Exception):
     """This place cannot hold a database for several processes. The caller works from the SQL files."""
+
+
+@functools.cache
+def _program() -> str:
+    from kagkit.adapters.cache.view_cache import files_id  # that module asks this one what a database holds
+
+    root = Path(__file__).resolve().parents[3]
+    return files_id(f.relative_to(root).as_posix() for folder in MADE_IN for f in (root / folder).glob("*.py"))
 
 
 class Taken:
@@ -63,7 +73,8 @@ class LivingDatabase:
     def __init__(self, folder: Path, pack: Pack, wait: float = WAIT) -> None:
         self.path = folder / NAME
         self._pack, self._wait = pack, wait
-        self._made_by = f"{INDEX_VERSION} {pack.raw_fingerprint} {unicodedata.unidata_version}"
+        # A database that other files or another SQLite made may hold other search tables: it is filled anew.
+        self._made_by = f"{INDEX_VERSION} {_program()} {sqlite3.sqlite_version} {pack.raw_fingerprint} {unicodedata.unidata_version}"
 
     def _connect(self, checks: bool = True) -> sqlite3.Connection:
         """`checks`: foreign keys as rows go in; filling anew looks at all of them at the end."""
