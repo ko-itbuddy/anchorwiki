@@ -90,7 +90,7 @@ def excerpts_of(bundle: Mapping[str, Any]) -> tuple[dict[tuple[str, int], str], 
 
 
 def with_notices(
-    text: str, changed: Sequence[Mapping[str, str]], gone: Sequence[Mapping[str, str]], unchecked: Sequence[Mapping[str, str]],
+    text: str, changed: list[dict[str, str]], gone: list[dict[str, str]], unchecked: list[dict[str, str]],
 ) -> str:
     """The text of `query.py` with what is said of originals that changed, are gone or could not be looked at."""
     lines = text.split("\n")
