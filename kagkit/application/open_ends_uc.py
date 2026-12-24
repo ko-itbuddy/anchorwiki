@@ -11,6 +11,7 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import counted, without_reader
 from kagkit.domain.filters import Condition, Where
 from kagkit.domain.model import Rows, SourceUnreachableError
+from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import IN, OPENED
@@ -18,7 +19,11 @@ from kagkit.domain.table_access import EITHER, READ, WRITE, WRITES, asks_for
 from kagkit.domain.writer_rules import GAP, OPEN
 from kagkit.ports.protocols import KnowledgeStore, VersionControl, WorkspaceFS
 
-FROM_CODE = frozenset({READ, *WRITES, "requests", "calls"})  # what the map draws from code to another thing
+FROM_CODE = frozenset({READ, *WRITES, "requests", "calls", USES_COMPONENT})  # what the map draws from code to another thing
+# A list of one of these, towards a part of the code, is where a person reads who uses a component.
+_USERS = (USES_COMPONENT, "calls", WRITE)
+_PARTS_OF_CODE = ("function", "class")
+_FILES_WITH_TAGS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")  # what a `<X/>` can name is in one
 # The name or the address is only known when the program runs, or the file was not read: it may be any.
 _MAY_BE_ANY = frozenset({"table-dynamic", "base-unbound", "base-ambiguous", "url-dynamic", "path-not-literal", "parse-error"})
 _NAMED = 3  # places that are written out
@@ -46,6 +51,18 @@ def _open_places(store: KnowledgeStore, rel: str, node: str) -> list[str]:
     return sorted(places)
 
 
+def _open_tags(store: KnowledgeStore) -> tuple[int, list[str]]:
+    """(how many `<X/>` could not be decided, where the first one of each source stands). Any of them may show any component:
+    one row stands for all of a source, and it names none."""
+    where = Where(types=(GAP,), conditions=(Condition("rel", "in", (USES_COMPONENT,), (GAP,)), Condition("state", "=", (OPEN,), (GAP,))))
+    found = store.matching(where)
+    waits, places = 0, set()
+    for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
+        waits += int(json.loads(gap.get("attrs_json") or "{}").get("waits", 1))
+        places.add(_place(store, str(gap["id"])))
+    return waits, sorted(places)
+
+
 def code_not_read(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str) -> dict[str, str]:
     """`source:path` -> language, of the code files in the newest state of each code source that no reader understands."""
     found: dict[str, str] = {}
@@ -69,15 +86,29 @@ def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pa
         return
     files: Mapping[str, str] | None = None
     for one in relations[:OPENED]:
-        changes_told = False
+        changes_told = tags_told = False
+        in_code = one["type"] in _PARTS_OF_CODE
+        component = in_code and str(one["id"]).partition("::")[0].endswith(_FILES_WITH_TAGS) \
+            and str(one["label"]).rpartition(".")[2][:1].isupper()  # as React writes a component
+        calls_listed = any(g["rel"] == "calls" and g["direction"] == IN for g in one["groups"])
         for group in one["groups"]:
             if group["direction"] != IN or group["rel"] not in FROM_CODE or group["rel"] in WRITES and changes_told:
                 continue
+            if group["rel"] == USES_COMPONENT and not in_code:
+                continue  # a design uses the components of a design: the map draws none of those
             changes_told |= group["rel"] in WRITES
             if files is None:
                 files = not_read()
-            if places := _open_places(store, group["rel"], one["id"]):
-                group["open"] = {"total": len(places), "places": places[:_NAMED]}
+            places = _open_places(store, group["rel"], one["id"])
+            if group["rel"] == USES_COMPONENT and not calls_listed:  # "nobody calls it" is not said beside its users
+                places = sorted({*places, *_open_places(store, "calls", one["id"])})
+            total = len(places)
+            if not tags_told and group["rel"] in _USERS and (component or group["rel"] == USES_COMPONENT):
+                tags_told = True
+                waits, tags = _open_tags(store)
+                total, places = total + waits, sorted({*places, *tags})
+            if places:
+                group["open"] = {"total": total, "places": places[:_NAMED]}
             if files:
                 group["not_read"] = {"total": len(files), "languages": counted(files.values()), "places": list(files)[:_NAMED]}
             for key in ("open", "not_read"):

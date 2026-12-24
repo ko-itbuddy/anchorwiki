@@ -297,6 +297,38 @@ class InAKnowledgeBase(unittest.TestCase):
         out = self.cli(ddl.main, "--touched-by", "CartPage", "--json")
         self.assertIn("component-unresolved", [g["reason"] for g in json.loads(out)["gaps"]])
 
+    def direct(self, question: str) -> str:
+        """The part of the answer that lists the relations of what was asked by name."""
+        return self.cli(answer.main, question).partition("## 1a.")[2].partition("\n## 2.")[0]
+
+    def test_a_list_of_users_says_there_may_be_more_while_a_tag_is_open(self) -> None:
+        self.cli(map_cli.main)
+        self.cli(build.main)
+        # `<As/>` and `<Icon/>` of Slot.tsx may show any component, so also one that nothing is seen to show.
+        for question in ("CartList 어디서 써?", "누가 CartList를 불러?", "누가 CartPage를 불러?", "CartPage 어디서 써?"):
+            with self.subTest(question):
+                listed = self.direct(question)
+                self.assertEqual(listed.count("정하지 못한 곳이 2곳 있습니다. 더 있을 수 있습니다: `web:src/Slot.tsx:"), 1, listed)
+        self.assertNotIn("더 있을 수 있습니다", self.direct("누가 loadCart를 불러?"))  # a plain function: no tag calls it
+
+    def test_a_class_that_no_tag_can_name_is_answered_as_before(self) -> None:
+        commit(self.web, {"tools/store.py": "class CartStore:\n    pass\n\n\ndef use():\n    CartStore()\n"})
+        self.cli(map_cli.main)
+        self.cli(build.main)
+        listed = self.direct("누가 CartStore를 불러?")
+        self.assertIn("tools/store.py::use", listed)
+        self.assertNotIn("더 있을 수 있습니다", listed)
+
+    def test_without_an_open_tag_nothing_more_is_said(self) -> None:
+        commit(self.web, {"src/Slot.tsx": "export function Slot() { return <p/> }\n"})
+        self.cli(map_cli.main)
+        self.cli(build.main)
+        for question in ("CartList 어디서 써?", "누가 CartList를 불러?", "누가 CartPage를 불러?"):
+            with self.subTest(question):
+                listed = self.direct(question)
+                self.assertTrue(listed)
+                self.assertNotIn("더 있을 수 있습니다", listed)
+
     def test_a_tag_that_is_taken_out_takes_its_relation_with_it(self) -> None:
         self.cli(map_cli.main)
         commit(self.web, {"src/CartPage.tsx": PAGE_WITHOUT, "src/Slot.tsx": "export function Slot() { return <p/> }\n"})
@@ -342,6 +374,9 @@ class WithAPackOfOnesOwn(InAKnowledgeBase):
     test_an_open_use_may_hide_a_way_to_a_table = None
     test_a_tag_that_is_taken_out_takes_its_relation_with_it = None
     test_the_questions_of_a_person = None
+    test_a_list_of_users_says_there_may_be_more_while_a_tag_is_open = None
+    test_without_an_open_tag_nothing_more_is_said = None
+    test_a_class_that_no_tag_can_name_is_answered_as_before = None
 
 
 @unittest.skipUnless(HAS_PARSERS, "needs the tree-sitter parsers")
