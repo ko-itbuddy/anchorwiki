@@ -54,6 +54,10 @@ from kagkit.domain.table_access import (
     direction,
 )
 
+READS = {"java": (
+    "jakarta.persistence", "org.hibernate", "org.springframework.data.jpa", "org.springframework.jdbc", "java.sql",
+    "org.apache.ibatis", "com.querydsl")}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 
 def _names(prefixes: str, words: str) -> frozenset[str]:
     return frozenset(f"{p}.{w}" for p in prefixes.split() for w in words.split())

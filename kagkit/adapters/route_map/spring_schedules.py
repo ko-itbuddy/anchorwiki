@@ -11,6 +11,8 @@ from kagkit.adapters.route_map.syntax import Node, lines, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.route_map import Use
 
+READS = {"java": ("org.springframework.scheduling.annotation",)}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 RUNS_AT, SCHEDULE = "runs_at", "schedule"
 UNKNOWN = "미확인"
 _PACKAGE = "org.springframework.scheduling.annotation."

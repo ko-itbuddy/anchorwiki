@@ -14,6 +14,8 @@ from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Pref
 from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
+READS = {"php": ("Illuminate\\Support\\Facades\\Route",)}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _VERBS = {"get": "GET", "post": "POST", "put": "PUT", "patch": "PATCH", "delete": "DELETE",
           "options": "OPTIONS", "any": ANY_VERB}
 _BRANCHES = ("if_statement", "for_statement", "foreach_statement", "while_statement", "do_statement",

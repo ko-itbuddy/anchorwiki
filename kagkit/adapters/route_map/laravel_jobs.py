@@ -14,6 +14,8 @@ from kagkit.adapters.route_map.php_code import PhpCode, chain
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 
+READS = {"php": ("Illuminate\\Contracts\\Queue",)}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _QUEUED = "Illuminate\\Contracts\\Queue\\ShouldQueue"
 _FACADES = {"Illuminate\\Support\\Facades\\Bus": ("dispatch",),
             "Illuminate\\Support\\Facades\\Queue": ("push", "later", "pushOn")}

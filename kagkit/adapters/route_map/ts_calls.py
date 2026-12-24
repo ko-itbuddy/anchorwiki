@@ -39,6 +39,8 @@ from kagkit.domain.route_map import Call, Gap, Lines, MapConfig, Unread
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
+READS = {"npm": ("axios", "superagent", "@angular/common/http")}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue")
 _VERBS = ("get", "post", "put", "patch", "delete", "del", "head", "options")
 _FUNCTIONS = ("function_declaration", "generator_function_declaration", "arrow_function",

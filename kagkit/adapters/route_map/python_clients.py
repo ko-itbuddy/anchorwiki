@@ -15,6 +15,8 @@ from kagkit.domain.route_map import Call, Gap, MapConfig, Unread
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
+READS = {"python": ("requests", "httpx")}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _LIBRARIES = ("requests", "httpx")
 _CLIENTS = {"requests.Session": False, "requests.session": False, "httpx.Client": True, "httpx.AsyncClient": True}
 _SITE = re.compile(r"\b(?:requests|httpx)\.(?:get|post|put|patch|delete|head|options|request)\(")

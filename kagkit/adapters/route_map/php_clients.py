@@ -17,6 +17,8 @@ from kagkit.domain.route_map import Call, Gap, MapConfig, Unread
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
+READS = {"php": ("Illuminate\\Support\\Facades\\Http", "GuzzleHttp")}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _HTTP = "Illuminate\\Support\\Facades\\Http"
 _GUZZLE = ("GuzzleHttp\\Client", "GuzzleHttp\\ClientInterface")
 # Links of an `Http::` chain that leave the address alone.

@@ -29,6 +29,9 @@ from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.redaction import find_values
 
+READS = {"java": (
+    "org.springframework.amqp", "org.springframework.kafka", "io.awspring.cloud.sqs", "org.apache.kafka.clients.producer")}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _CONFIG = re.compile(r"(^|/)src/main/resources/(?:config/)?(application|bootstrap)(-[\w-]+)?\.(properties|ya?ml)$")
 _PRIVATE_NAME = re.compile(r"(token|secret|password|passwd|pwd|credentials?|(api|access|private|secret)key)\d*$")
 _PLACEHOLDER = re.compile(r"\$\{([^${}:]+)(?::([^${}]*))?\}")

@@ -24,6 +24,8 @@ from kagkit.domain.route_map import ANY_VERB, Gap, Lines, MapConfig, Registratio
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
+READS = {"npm": ("express",)}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _VERBS = {**{v: v.upper() for v in "get post put patch delete head options".split()}, "all": ANY_VERB}
 _IMPORTS = re.compile(r"""(?:from\s+|require\(\s*|import\s+)['"]express['"]""")
 _MAKES = re.compile(r"\bexpress\s*\(|\bRouter\s*(?:<[^>]*>)?\(")

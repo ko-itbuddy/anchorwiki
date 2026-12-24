@@ -37,6 +37,9 @@ from kagkit.domain.table_access import (
     mark,
 )
 
+READS = {"python": (
+    "sqlalchemy", "django.db", "sqlite3", "psycopg", "asyncpg", "pymysql")}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _SITES = re.compile(r"\.execute(?:many|script)?\(|\.objects\.|\b(?:select|insert|update|delete)\([A-Z]|\.query\(|__tablename__")
 _RUNS = frozenset("execute executemany executescript exec_driver_sql read_sql read_sql_query fetch fetchrow fetchval fetch_all fetch_one raw".split())
 _ALWAYS_SQL = frozenset("execute executemany executescript exec_driver_sql".split())

@@ -17,6 +17,8 @@ from kagkit.domain.route_map import ANY_VERB, DEFAULT_ENVIRONMENT, PARAM, Gap, M
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 from kagkit.ports.route_map import ReadResult
 
+READS = {"java": ("org.springframework.web.bind.annotation",)}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _SHORTCUTS = {
     "GetMapping": "GET",
     "PostMapping": "POST",

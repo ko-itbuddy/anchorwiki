@@ -32,6 +32,10 @@ from kagkit.domain.route_map import Call, Gap, MapConfig, Unread
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
+READS = {"java": (
+    "org.springframework.web.client", "org.springframework.web.reactive.function.client",
+    "org.springframework.web.service.annotation", "org.springframework.cloud.openfeign")}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _TEMPLATE = {
     "getForObject": "GET", "getForEntity": "GET", "headForHeaders": "HEAD", "postForObject": "POST",
     "postForEntity": "POST", "postForLocation": "POST", "patchForObject": "PATCH", "put": "PUT",

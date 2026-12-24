@@ -22,6 +22,8 @@ from kagkit.domain.route_map import ANY_VERB, Gap, MapConfig, Path, Route, Unrea
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
+READS = {"npm": ("@nestjs/common",)}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _COMMON, _CORE = "@nestjs/common", "@nestjs/core"
 _VERBS = {**{v.capitalize(): v.upper() for v in "get post put patch delete head options".split()}, "All": ANY_VERB, "Sse": "GET"}
 _SITE = re.compile(rf"^[ \t]*@(?:{'|'.join(_VERBS)})\(", re.M)

@@ -38,6 +38,8 @@ from kagkit.domain.table_access import (
     mark,
 )
 
+READS = {"npm": ("@prisma/client", "typeorm", "pg", "mysql", "@neondatabase/serverless", "@vercel/postgres")}  # the libraries it reads, as adapters/libraries/known.toml names them
+
 _CODE = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 _SITES = re.compile(
     r"@Entity\(|\$(?:query|execute)Raw|\b(?:prisma|tx)\.\w+\.\w+\(|getRepository\(|\.query\(\s*[`'\"]\s*(?:select|insert|update|delete)\b", re.IGNORECASE)
