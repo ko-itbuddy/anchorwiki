@@ -267,19 +267,27 @@ class ReadyTest(unittest.TestCase):
 
 class HistoryTest(unittest.TestCase):
     def test_what_is_history(self) -> None:
-        for text in ("# repaired in #81", "# #81의 오류", "# issue 81", "# 이슈 81", "# see PR 12", "# https://example.org/a/issues/7", "# https://example.org/a/pull/7", "# since 0.3.0", "# v1.2.3.", "x = 1  # 0.3.0에서 바꿈"):
+        for text in ("# repaired in #81", "# #81의 오류", "# issue 81", "# 이슈 81", "# see PR 12", "# see GH-45", "# https://example.org/a/issues/7", "# https://example.org/a/pull/7", "# since 0.3.0", "# v1.2.3.", "x = 1  # 0.3.0에서 바꿈"):
             with self.subTest(text=text):
                 self.assertEqual([line for line, _ in ready_for_pr.history_in(f"y = 0\n{text}\n")], [2])
 
     def test_what_is_none(self) -> None:
         for text in ("# only 127.0.0.1 may ask", "# Python 3.11 has it", "# at most 81 rows", "x = '#81 of 0.3.0'", 'x = """\n#81\n"""', "# deprecated: use new(); it goes in 0.6.0",
-                     "# deprecated: use new()\n# it goes in 0.6.0", 'def f():\n    """Old name.\n\n    Deprecated: use new(),\n    it goes in 0.6.0.\n    """', "# the color #a1b2c3", "x = ("):
+                     "# deprecated: use new()\n# it goes in 0.6.0", 'def f():\n    """Old name.\n\n    Deprecated: use new(),\n    it goes in 0.6.0.\n    """', "# the colors #a1b2c3 and #112233", "x = ("):
             with self.subTest(text=text):
                 self.assertEqual(ready_for_pr.history_in(f"{text}\n"), [])
 
     def test_docstrings(self) -> None:
         source = '"""Reads.\n\nAdded in 0.3.0.\n"""\nclass A:\n    """See #4."""\n    async def f(self):\n        """One.\n\n        Deprecated: use g().\n\n        Before #5 it was two.\n        """\n'
         self.assertEqual(ready_for_pr.history_in(source), [(3, "0.3.0"), (6, "#4"), (12, "#5")])
+
+    def test_a_deprecated_mark_covers_its_own_paragraph_only(self) -> None:
+        marked = 'def a():\n    """Old.\n\n    deprecated: use b, gone in 1.0.0"""'
+        for after in ("    # changed for issue 45", "    x = 1  # changed for issue 45"):
+            with self.subTest(after=after):
+                self.assertEqual(ready_for_pr.history_in(f"{marked}\n{after}\n    return 1\n"), [(5, "issue 45")])
+        self.assertEqual(ready_for_pr.history_in(f"{marked}  # changed for issue 45\n"), [(4, "issue 45")])
+        self.assertEqual(ready_for_pr.history_in("# deprecated: use b\nx = 1  # since 0.3.0\ny = 2  # since 0.4.0\n"), [(2, "0.3.0"), (3, "0.4.0")])
 
     def test_lines_that_a_diff_adds(self) -> None:
         diff = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1,2 @@ def f():\n-x\n+++ b/no.py\n+y\n@@ -9,2 +10,0 @@\n-z\n-z\ndiff --git a/b.py b/b.py\n--- a/b.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"

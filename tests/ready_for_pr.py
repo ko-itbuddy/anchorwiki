@@ -45,7 +45,7 @@ ALWAYS = ("test_layers", "test_own_settings", "test_projection", "test_workflows
 MAINTAINERS = ("CHANGELOG.md", "kagkit/__init__.py")  # the sentence for the first goes into the text of the pull request
 ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")  # a hook of git sets them; the rest is how the user reaches the network
 PARSERS = ("tree_sitter", "sqlglot")  # of the extras map and ddl; without them tests fail that have nothing to do with the change
-HISTORY = re.compile(r"(?<![\w&])#\d+(?![0-9A-Za-z])|(?:\b(?:issues?|PR)|이슈)[ /#]*\d+|\bpull/\d+|(?<![\w.])v?\d+\.\d+\.\d+(?!\.?\d)", re.I)  # the number of an issue or of a version; an address such as 127.0.0.1 is neither
+HISTORY = re.compile(r"(?<![\w&])#\d{1,5}(?![0-9A-Za-z])|\bGH-\d+|(?:\b(?:issues?|PR)|이슈)[ /#]*\d+|\bpull/\d+|(?<![\w.])v?\d+\.\d+\.\d+(?!\.?\d)", re.I)  # the number of an issue or of a version; an address such as 127.0.0.1 and a color of six digits are neither
 SAID = {"ok": "ok     ", "missing": "MISSING", "note": "note   "}
 
 
@@ -224,20 +224,27 @@ def history_in(source: str) -> list[tuple[int, str]]:
         tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
     except (SyntaxError, ValueError, tokenize.TokenError):
         return []  # its tests say what is wrong with it
-    texts = {token.start[0]: token.string for token in tokens if token.type == tokenize.COMMENT}
-    lines = source.split("\n")
+    paragraphs: list[list[tuple[int, str]]] = []
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and ast.get_docstring(node, clean=False) is not None:
-            place = node.body[0]
-            texts |= {number: lines[number - 1] for number in range(place.lineno, (place.end_lineno or place.lineno) + 1)}
-    paragraphs: list[list[int]] = []
-    for number in sorted(number for number, text in texts.items() if text.strip(" \t\r#")):
-        if paragraphs and paragraphs[-1][-1] == number - 1:
-            paragraphs[-1].append(number)
-        else:
-            paragraphs.append([number])
-    return [(number, found[0]) for part in paragraphs if not any("deprecated" in texts[number].lower() for number in part)
-            for number in part if (found := HISTORY.search(texts[number]))]
+            text = ast.get_source_segment(source, node.body[0]) or ""
+            paragraphs.append([])
+            for number, line in enumerate(text.split("\n"), node.body[0].lineno):
+                if line.strip():
+                    paragraphs[-1].append((number, line))
+                else:
+                    paragraphs.append([])
+    lines = source.split("\n")
+    above = 0  # the line of the comment before, when it has a line to itself
+    for token in (token for token in tokens if token.type == tokenize.COMMENT):
+        number, column = token.start
+        alone = not lines[number - 1][:column].strip()
+        if not alone or not above or above != number - 1:
+            paragraphs.append([])
+        paragraphs[-1].append((number, token.string))
+        above = number if alone and token.string.strip("# \t") else 0
+    return sorted((number, found[0]) for part in paragraphs if not any("deprecated" in line.lower() for _, line in part)
+                  for number, line in part if (found := HISTORY.search(line)))
 
 
 def tests_for(changed: list[str], tests: Path) -> tuple[list[str], list[str]]:
