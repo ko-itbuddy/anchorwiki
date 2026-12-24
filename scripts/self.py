@@ -1,0 +1,187 @@
+"""CLI: uv run scripts/self.py ...   (short: anc self ...) — the program itself, when install.sh installed it.
+
+  anc self                  the version, its folder, and whether it updates by itself
+  anc self update           installs the latest published version, when it is higher than this one
+  anc self auto on|off      lets it do that by itself; off until you turn it on in a terminal
+  anc self uninstall        takes out the program and the command `anc`
+
+An update runs the file install.sh of the version you have: it takes a published release only, compares the SHA-256
+of the archive with the file SHA256SUMS of that release, and stops on any difference. The new version gets a folder of
+its own, and `anc` is changed only while no `anc` command runs. When the new version does not start, `anc` stays as it was.
+The version before is kept, older ones are deleted.
+By itself it looks once a day, after a command has ended and without holding it up, and the next command says in one
+line what was done. A version with another first number (1.x to 2.x) is only told; you install it with `anc self update`.
+Knowledge bases, settings and language servers are never moved, changed or deleted by any of this.
+Exit codes: 0 = done, or nothing to do, 1 = it could not be done, and the reason is shown, 2 = wrong words.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("self")  # before an import that such a Python cannot do
+
+from kagkit.adapters import installation  # noqa: E402
+from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.program import program_line, shim_target  # noqa: E402
+from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
+
+_BUSY = "another `anc` command is running, and nothing is changed under it. Run this again when it has ended."
+
+
+class _Stopped(Exception):
+    """The message says why, and what is as it was."""
+
+
+def _install(home: Path, *args: str) -> str:
+    """Runs install.sh of this version and gives what it printed."""
+    sh = on_path("sh")
+    if not sh:
+        raise _Stopped("no program `sh` was found in PATH. Nothing was changed.")
+    done = subprocess.run(
+        [sh, str(ROOT / "install.sh"), *args], cwd=home, env={**os.environ, "ANCHORWIKI_HOME": str(home.parent)},
+        stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", check=False,
+    )
+    if done.returncode:
+        raise _Stopped(done.stderr.strip() or f"install.sh ended with {done.returncode}")
+    return done.stdout.strip()
+
+
+def _delete_version(folder: Path) -> str:
+    """What to say when it stays, "" when it is deleted."""
+    try:
+        own = installation.not_shipped(folder)
+    except OSError as error:
+        return f"{folder} was left: {error}"
+    if own:
+        return f"{folder} was left, because it holds files that did not come with the program: {', '.join(own[:3])}{' ...' if own[3:] else ''}"
+    shutil.rmtree(folder)
+    return ""
+
+
+def _update(home: Path, automatic: bool) -> str:
+    with installation.only_one_update(home) as alone:
+        if not alone:
+            raise _Stopped("another update is running.")
+        if automatic:
+            if not installation.auto_is_on(home):
+                return ""
+            installation.checked_now(home)  # before the network is asked: without one, it is tried once a day too
+        latest = _install(home, "--latest")
+        new, now = installation.number(latest), installation.number(ROOT.name)
+        if new is None or now is None:
+            raise _Stopped(f"{latest!r} is not a version. Nothing was changed.")
+        if new <= now:
+            return "" if automatic else f"AnchorWiki {ROOT.name} is the latest: the highest published version is {latest}."
+        if automatic and new[0] != now[0]:
+            return f"AnchorWiki {latest} is out. It is not installed by itself, because the first number of the version changes. To install it: anc self update"
+        _install(home, "--unpack-only", latest)
+        with installation.no_command_runs(home, wait=60 if automatic else 0) as free:
+            if not free:
+                raise _Stopped(_BUSY)
+            if automatic and not installation.auto_is_on(home):
+                return ""
+            _install(home, latest)
+            kept = [ROOT.name, latest]
+            left = [_delete_version(f) for f in sorted((home / "versions").iterdir()) if f.name not in kept and installation.number(f.name)]
+        said = f"AnchorWiki was updated from {ROOT.name} to {latest}. What is new: {REPO_URL}/releases/tag/v{latest}"
+        return "\n".join([said, *filter(None, left)])
+
+
+def _update_by_itself(home: Path) -> int:
+    """Nobody sees this process: the next command says what it did."""
+    try:
+        said, code = _update(home, automatic=True), 0
+    except (_Stopped, OSError) as error:
+        said, code = f"AnchorWiki {ROOT.name} did not update by itself: {error}", 1
+    if said and said != installation.last_update(home):  # the same news is told once
+        installation.tell_later(home, said)
+    return code
+
+
+def _auto(home: Path, on: bool) -> int:
+    if on and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("FAIL only a person turns this on, in a terminal window: anc self auto on", file=sys.stderr)
+        return 1
+    installation.set_auto(home, on)
+    if on:
+        print("ok AnchorWiki now updates by itself, at most once a day, after a command has ended. To stop it: anc self auto off")
+        print("It installs what is published at " + REPO_URL + "/releases without asking you again.")
+        print("The SHA-256 shows that a download is as it was published; it does not prove who published it.")
+    else:
+        print("ok AnchorWiki does not update by itself")
+    return 0
+
+
+def _uninstall(home: Path) -> int:
+    with installation.only_one_update(home) as alone, installation.no_command_runs(home, wait=0) as free:
+        if not alone or not free:
+            raise _Stopped(_BUSY)
+        shim = Path.home() / ".local" / "bin" / "anc"
+        target = shim_target(shim)
+        if target and Path(target).is_relative_to(home / "versions"):
+            shim.unlink()
+            print(f"ok deleted {shim}")
+        left = [_delete_version(f) for f in sorted((home / "versions").iterdir())]
+        if not any(left):
+            shutil.rmtree(home)
+            print(f"ok deleted {home}")
+            if not any(home.parent.iterdir()):
+                home.parent.rmdir()
+    for line in filter(None, left):
+        print(line)
+    print("Left as they are: your knowledge bases, the settings in ~/.config/anchorwiki, the cache in ~/.cache/kag-harness,")
+    print(f"and language servers in {home.parent}, when there are any.")
+    return 1 if any(left) else 0
+
+
+def _status(home: Path) -> int:
+    print(program_line(ROOT))
+    print(f"updates by itself: {'on   (stop it: anc self auto off)' if installation.auto_is_on(home) else 'off   (turn it on: anc self auto on)'}")
+    if last := installation.last_update(home):
+        print(f"last time it did something by itself: {last}")
+    return 0
+
+
+@plain_output()
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="anc self", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    verbs = parser.add_subparsers(dest="verb")
+    verbs.add_parser("update").add_argument("--automatic", action="store_true", help=argparse.SUPPRESS)
+    verbs.add_parser("auto").add_argument("state", choices=("on", "off"))
+    verbs.add_parser("uninstall")
+    args = parser.parse_args(argv)
+    home = installation.home_of(ROOT)
+    if home is None:
+        print(program_line(ROOT))
+        print("It was not installed with install.sh, so it is not changed here. A clone gets a new version with `git pull`,", file=sys.stderr)
+        print("a plugin through the AI tool that it is installed in.", file=sys.stderr)
+        return 1 if args.verb else 0
+    try:
+        if args.verb == "update":
+            if args.automatic:
+                return _update_by_itself(home)
+            print(_update(home, automatic=False))
+            return 0
+        if args.verb == "auto":
+            return _auto(home, args.state == "on")
+        return _uninstall(home) if args.verb == "uninstall" else _status(home)
+    except (_Stopped, OSError) as error:
+        print(f"FAIL {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
