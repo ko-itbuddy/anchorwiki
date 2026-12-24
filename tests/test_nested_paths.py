@@ -29,7 +29,7 @@ NODE = "node:fn.app/{}::{}"
 
 @contextlib.contextmanager
 def old_version():
-    """The rule of earlier versions: a path that starts with the folder's name was read from the root."""
+    """The old rule: a path that starts with the folder's name is read from the root."""
 
     def path_at(self: GitVersionControl, src: Source, sha: str, rel_path: str) -> str:
         own, from_root = self._readings(self._repo_and_prefix(src)[1], rel_path)

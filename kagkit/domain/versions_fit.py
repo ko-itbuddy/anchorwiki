@@ -55,7 +55,7 @@ class Shim:
     path: str
     root: str = ""
     version: str = ""  # "" = the folder it points to is gone or holds no AnchorWiki
-    safe: bool = True  # False = written by 0.2.x, which could start a `uv` that lies in the open folder
+    safe: bool = True  # False = its start file may start a `uv` that lies in the open folder
 
 
 def judge_shim(shim: Shim | None, version: str, root: str, anc: str, update: str) -> Finding:

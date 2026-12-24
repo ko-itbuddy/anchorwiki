@@ -89,6 +89,7 @@ from scripts._wiring import (  # noqa: E402
     make_code_analyzers,
     make_evidence_adapters,
     make_readings,
+    make_grouper,
     make_vcs_by_kind,
     program_version,
 )
@@ -353,6 +354,11 @@ class Update:
         name, codec, pack = self.ctx.cfg.grouper, self.codec, self.ctx.pack
         if name == NO_GROUPER:
             return "not needed: kb.toml names no algorithm"
+        try:
+            make_grouper(name)
+        except ValueError as exc:  # an algorithm of somebody else's computer: the groups it stored can still be read
+            print(one_line(f"  WARN the groups were not calculated anew: {exc}"))
+            return "not calculated, and the stored groups stay as they are"
         run = ChildRun(ROOT / "scripts" / "group.py", name, TIME_LIMIT)
         if not self.full and is_current(codec.read(self.dump_dir), pack, name, run):
             return f"the groups of {name} are current"

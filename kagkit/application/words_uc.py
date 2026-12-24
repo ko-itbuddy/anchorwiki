@@ -141,7 +141,7 @@ def add_words(
     updated, result = apply_gateway_changes(rows, changes, pack)
     if not result.ok:
         return WordsOutcome(False, errors=(result.error,))
-    if refused := codec.write(dump_dir, updated):
+    if refused := codec.write(dump_dir, updated, whole=True):
         return WordsOutcome(False, errors=tuple(r.format() for r in refused))
     return WordsOutcome(True, len(given), new)
 

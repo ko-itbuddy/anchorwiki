@@ -47,7 +47,8 @@ class PlanFieldsTest(unittest.TestCase):
         self.store = self.index(rows, "kb")
         for i, given in attrs.items():  # the pack knows no such attributes, and the index would refuse them
             rows.upsert("node", {**rows.get("node", (f"rule.{i}",)), "attrs_json": json.dumps(given)})
-        self.store.load_all = lambda without=(): rows
+        by_id = self.store.by_id
+        self.store.by_id = lambda table, ids: [r for i in sorted(ids) if (r := rows.get("node", (i,)))] if table == "node" else by_id(table, ids)
 
     def ask(self, *steps: PlanStep, text: str = "gizmo") -> QueryOutcome:
         plan = QueryPlan(text, (PlanStep("Seed", {}, "s"), *steps, PlanStep("Output", {"vars": [steps[-1].out]}, "o")))

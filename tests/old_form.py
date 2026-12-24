@@ -1,4 +1,4 @@
-"""What the 0.1.0 extractor wrote, for building KBs that still need `migrate.py --ids`."""
+"""What an extractor with the old ids writes, for building KBs that still need `migrate.py --ids`."""
 
 from __future__ import annotations
 

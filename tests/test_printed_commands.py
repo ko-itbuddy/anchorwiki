@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import plistlib
 import re
 import shlex
 import shutil
@@ -395,9 +396,34 @@ class TestAStrangersId(PeersCase):
         made = json.loads(self.ok(sync, "schedule", "--kb", str(strange)))
         self.assertIn(str(strange), shlex.split(made["herdr_core"]))
         self.assertIn(str(strange), shlex.split(made["cron"]))
-        self.assertIn('$$(touch PWNED) h"', made["linux_systemd_user_exec"])
+        self.assertIn("$$(touch PWNED) h'", made["linux_systemd_user_exec"])
+        self.assertEqual(plistlib.loads(made["macos_launchd_text"].encode())["ProgramArguments"][5], str(strange))
         for name in ("a\nb", "a'b", 'a"b', "a\\b", "a%b"):
             self.assertIn("rename the folder", self.refused(sync, "schedule", "--kb", str(self.tmp / name)))
+
+    @unittest.skipIf(os.name == "nt", "a path there has backslashes, and this is for a POSIX shell")
+    def test_a_schedule_can_be_pasted(self) -> None:
+        kb = str(self.tmp / "kb")
+        for minutes, fields, near in (
+            (1, "* * * * *", 1), (5, "*/5 * * * *", 5), (45, "*/30 * * * *", 30), (50, "0 * * * *", 60), (60, "0 * * * *", 60), (90, "0 * * * *", 60),
+            (120, "0 */2 * * *", 120), (1440, "0 0 * * *", 1440), (10_000, "0 0 * * *", 1440),
+        ):
+            with self.subTest(minutes=minutes):
+                said = self.ok(sync, "schedule", "--kb", kb, "--every-minutes", str(minutes))
+                self.assertNotIn("\\", said)  # what JSON writes in another way cannot be copied
+                made = json.loads(said)
+                self.assertTrue(made["cron"].startswith(f"{fields} cd "), made["cron"])
+                self.assertEqual(f"every {near} minutes" in made.get("cron_note", ""), near != minutes)
+                job = plistlib.loads(made["macos_launchd_text"].encode())
+                self.assertEqual((job["StartInterval"], job["WorkingDirectory"]), (minutes * 60, str(ROOT)))
+                self.assertIn(job["Label"], made["macos_launchd_file"])
+                self.assertIn(made["macos_launchd_file"], made["macos_launchd_start"])
+                systemd = shlex.split(made["linux_systemd_user_exec"].removeprefix("ExecStart="))
+                self.assertEqual(systemd[1:4], ["run", "--directory", str(ROOT)])
+                for program in (job["ProgramArguments"][0], shlex.split(made["cron"].split(" && ")[1])[0], systemd[0]):
+                    self.assertTrue(program == "uv" or Path(program).is_file(), program)
+        for minutes in ("0", "-5"):
+            self.assertIn("1 or more", self.refused(sync, "schedule", "--kb", kb, "--every-minutes", minutes))
 
     def test_the_schedules_of_a_windows_path(self) -> None:
         with mock.patch.object(shell_words, "on_windows", True):

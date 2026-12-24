@@ -21,7 +21,7 @@ from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.program import program_line  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
-from kagkit.application.answer_uc import produce_answer  # noqa: E402
+from kagkit.application.answer_uc import about_others, produce_answer  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.query_uc import NOTHING  # noqa: E402
@@ -186,6 +186,8 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
             if view is None:
                 print("\n".join(f"FAIL answer {e}" for e in errors), file=sys.stderr)
                 return 1
+            for line in about_others(view):
+                print(line, file=beside)
             try:
                 if args.in_parts:
                     said = in_parts(args, ctx, view, where, ctx.clock.now(), kb.label, str(cfg["answer"]["unverified_badge"]), as_json)

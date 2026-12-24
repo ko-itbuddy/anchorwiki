@@ -131,7 +131,7 @@ def validate_single_row(
     if table == "node":
         ntype = pack.node_types.get(row["type"])
         if ntype is None:
-            errors.append(f"node {row['id']!r}: unknown type {row['type']!r}")
+            errors.append(f"node {row['id']!r}: unknown type {row['type']!r}; this pack has {', '.join(sorted(pack.node_types))}")
         else:
             for e in validate_attrs(ntype, row["attrs_json"]):
                 errors.append(f"node {row['id']!r}: {e}")
@@ -598,15 +598,60 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         ) WITHOUT ROWID, STRICT""",
         # The primary key serves lookups by `src`; this one serves lookups by `dst`.
         "CREATE INDEX edge_by_dst ON edge (dst, rel)",
+        "CREATE INDEX node_by_type ON node (type, confidence)",
+        "CREATE INDEX chunk_by_doc ON chunk (source, json_extract(locator_json, '$.doc_id'))",
+        # The primary keys serve lookups by passage; these serve lookups by row.
+        "CREATE INDEX chunk_node_by_node ON chunk_node (node_id, chunk_id)",
+        "CREATE INDEX chunk_node_rule_by_node ON chunk_node_rule (node_id, chunk_id)",
+        # By what a row can be called (`keys_of_row`), in small letters as Python makes them.
+        """CREATE TABLE node_name (
+            name TEXT NOT NULL,
+            node_id TEXT NOT NULL,
+            PRIMARY KEY (name, node_id)
+        ) WITHOUT ROWID, STRICT""",
+        # How a concept can be named, written as a question is compared with it: without spaces, signs or capitals.
+        """CREATE TABLE concept_name (
+            name TEXT NOT NULL,
+            concept TEXT NOT NULL,
+            PRIMARY KEY (name, concept)
+        ) WITHOUT ROWID, STRICT""",
+        "CREATE INDEX term_by_concept ON term (concept)",
+        "CREATE INDEX concept_rel_by_dst ON concept_rel (dst)",
+        "CREATE INDEX node_concept_by_concept ON node_concept (concept)",
+        # Every word a question could name, and its letter pairs: what looks like a misspelt word is found by the pairs they share.
+        """CREATE TABLE known_word (
+            no INTEGER PRIMARY KEY,
+            word TEXT NOT NULL,
+            pairs INTEGER NOT NULL
+        ) STRICT""",
+        """CREATE TABLE word_pair (
+            pair TEXT NOT NULL,
+            no INTEGER NOT NULL,
+            PRIMARY KEY (pair, no)
+        ) WITHOUT ROWID, STRICT""",
         # The search indexes hold no text (`content = ''`): `*_fts_key` maps their row numbers to ids.
         """CREATE TABLE node_fts_key (
             docid INTEGER PRIMARY KEY,
             id TEXT NOT NULL
         ) STRICT""",
+        "CREATE INDEX node_fts_key_by_id ON node_fts_key (id)",
         """CREATE TABLE chunk_fts_key (
             docid INTEGER PRIMARY KEY,
-            chunk_id TEXT NOT NULL
+            chunk_id TEXT NOT NULL,
+            document INTEGER NOT NULL
         ) STRICT""",
+        "CREATE INDEX chunk_fts_key_by_id ON chunk_fts_key (chunk_id)",
+        "CREATE INDEX chunk_fts_key_by_document ON chunk_fts_key (document)",
+        # The paths of documents, and every letter and pair of letters in them (small): a name is looked for inside a path too.
+        """CREATE TABLE document (
+            no INTEGER PRIMARY KEY,
+            path TEXT NOT NULL
+        ) STRICT""",
+        """CREATE TABLE document_letters (
+            letters TEXT NOT NULL,
+            document INTEGER NOT NULL,
+            PRIMARY KEY (letters, document)
+        ) WITHOUT ROWID, STRICT""",
         """CREATE VIRTUAL TABLE node_fts USING fts5(
             id_tokens,
             label,
