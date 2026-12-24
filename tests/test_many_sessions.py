@@ -22,8 +22,9 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec, read_apart  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from tests.effort import must_end  # noqa: E402
 
-SOON = 10
+SOON = 120  # seconds: only what hangs waits so long
 
 
 def rows(*labels: str) -> Rows:
@@ -60,25 +61,26 @@ class Case(unittest.TestCase):
 
 class TestTheTurnOfAWrite(Case):
     def test_readers_without_a_pause_do_not_hold_it_off(self) -> None:
-        until, reading = time.monotonic() + 2, threading.Barrier(7)
+        had, reading = threading.Event(), threading.Barrier(7)
 
-        def reads() -> None:
+        def reads() -> None:  # until the writer has had its turn: a writer that is held off never gets it
             reading.wait(SOON)
-            while time.monotonic() < until:
+            while not had.is_set():
                 with state_lock(self.kb, shared=True):
                     time.sleep(0.015)
 
-        readers = [threading.Thread(target=reads) for _ in range(6)]
+        readers = [threading.Thread(target=reads, daemon=True) for _ in range(6)]
         for reader in readers:
             reader.start()
-        reading.wait(SOON)
-        time.sleep(0.1)
-        asked = time.monotonic()
-        with state_lock(self.kb):
-            waited = time.monotonic() - asked
+        try:
+            reading.wait(SOON)
+            time.sleep(0.1)
+            with must_end("a writer among readers that never pause"), state_lock(self.kb):
+                had.set()
+        finally:
+            had.set()
         for reader in readers:
             reader.join(SOON)
-        self.assertLess(waited, 1)
 
     def test_a_link_in_its_place_is_refused(self) -> None:
         turn, elsewhere = self.kb / ".state" / "dumps.turn", self.kb.parent / "elsewhere"

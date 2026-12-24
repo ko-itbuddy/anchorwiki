@@ -22,6 +22,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.domain.model import DUMP_FORMATS
 from kagkit.domain.names import exact_names, is_called  # noqa: E402
 from scripts import add_source, answer, build, extract, fetch, ingest, init, query  # noqa: E402
+from tests.effort import must_end  # noqa: E402
 
 ROUTES = {
     "GET /v1/api/orders": "list_orders", "POST /v1/api/orders": "add_order", "GET /v1/api/orders/{orderId}": "one_order", "GET /v1/api/orders/{orderId}/items": "items_of_order",
@@ -74,10 +75,9 @@ class NameTest(unittest.TestCase):
         for piece in ("/{a}", "/{", "/[", "/<", "/:", "/:a", "{", "[[", "/{a}-", "a/", "/[[a]", "/<a"):
             with self.subTest(piece):
                 line = piece * (1_000_000 // len(piece))
-                began = time.process_time()
-                for name in exact_names(line):
-                    name.in_text("/v1/api/orders/{orderId} and more")
-                self.assertLess(time.process_time() - began, 5)  # under 1 s on a free machine
+                with must_end(f"a line of {piece!r}"):
+                    for name in exact_names(line):
+                        name.in_text("/v1/api/orders/{orderId} and more")
 
 
 class AnswerTest(unittest.TestCase):

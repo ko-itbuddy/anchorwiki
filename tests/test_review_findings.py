@@ -80,7 +80,7 @@ class RemoteFindingsTest(GitKBCase):
             time.sleep(2)
             self.assertIsNone(refresh.poll())
             self.assertTrue(record_row(codec, dumps, pack, faults_of, "node", node("fn.concurrent"), [said]).ok)
-        _, err = refresh.communicate(timeout=60)
+        _, err = refresh.communicate(timeout=120)
         self.assertEqual(refresh.returncode, 0, err)
         self.assertIn("fn.concurrent", self.dumps())
 

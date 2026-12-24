@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.call_graph.reader import TsFunctionCallReader  # noqa: E402
+from tests.effort import grows_with_the_size_only  # noqa: E402
 
 HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("tree_sitter", "tree_sitter_html", "tree_sitter_typescript"))
 SCRIPT = "\n<script setup>\nfunction f() {}\nfunction g() {}\n</script>\n"
@@ -69,12 +70,10 @@ class VueNamesTest(unittest.TestCase):
         options = "\n<script>\nexport default { ...base, methods: { f() {} } };\n</script>\n"
         self.assertEqual(read('<b @x="f"/>', options), "methods.f")
 
-    def test_the_time_grows_with_the_size_only(self) -> None:
+    def test_the_steps_grow_with_the_size_only(self) -> None:
         for part in ("<a>", "</b>", "{{ a<b }}", "<!--", "&lt;"):
             with self.subTest(part):
-                began = time.process_time()
-                read((part + "\n") * (200_000 // (len(part) + 1)))
-                self.assertLess(time.process_time() - began, 5)
+                grows_with_the_size_only(self, lambda size: read((part + "\n") * (size // (len(part) + 1))), 5_000)
 
 
 if __name__ == "__main__":

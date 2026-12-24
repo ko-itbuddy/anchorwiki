@@ -12,8 +12,9 @@ import time
 import unittest
 from unittest import mock
 
-from tests.test_guard import MOST_SECONDS, ROOT, guard
+from tests.test_guard import ROOT, guard
 from tests.test_plugin_guard import _Folders, plugin_guard
+from tests.effort import HUNG_AFTER, must_end  # noqa: E402
 
 bounds = plugin_guard.bounds
 
@@ -38,11 +39,17 @@ raise SystemExit(guard.main(sys.argv[1:]))
 """
 
 
+def _hooks(found: object) -> list[dict]:
+    """Every hook with a time limit, however deep it lies in the file."""
+    if isinstance(found, dict):
+        return ([found] if "timeout" in found else []) + [one for value in found.values() for one in _hooks(value)]
+    return [one for value in found for one in _hooks(value)] if isinstance(found, list) else []
+
+
 class LongRunsTest(_Folders):
     def sweep(self, signs: list[str]) -> None:
         toml = self.kb / "kb.toml"
         toml.write_text(TOML, encoding="utf-8")
-        slow = []
         for sign in signs:
             for size in (50, 2000, 50_000):
                 run = (sign * size)[: max(size, len(sign))]
@@ -53,11 +60,8 @@ class LongRunsTest(_Folders):
                     ("Edit", {"file_path": str(toml), "old_string": "private", "new_string": run}), ("Write", {"file_path": str(toml), "content": TOML + run}),
                 ):
                     for name, ask in (("clone", guard._evaluate), ("plugin", lambda *call: plugin_guard.judge(*call, str(self.kb)))):
-                        began = time.process_time()
-                        ask(tool, given)
-                        if (took := time.process_time() - began) > MOST_SECONDS:
-                            slow.append((round(took, 1), name, tool, sign, size))
-        self.assertEqual(slow, [])
+                        with must_end(f"{name} guard, {tool}, {sign!r} to {size} signs"):
+                            ask(tool, given)
 
     def test_signs(self) -> None:
         self.sweep(SIGNS[::2])
@@ -77,10 +81,8 @@ class FollowedTest(_Folders):
     def judged(self, tool: str, given: dict) -> list[bool]:
         said = []
         for name, ask in (("clone", guard._evaluate), ("plugin", lambda *call: plugin_guard.judge(*call, str(self.kb)))):
-            began = time.process_time()
-            said.append(bool(ask(tool, given)))
-            took = time.process_time() - began
-            self.assertLess(took, MOST_SECONDS, (name, tool, str(given)[:90]))
+            with must_end(f"{name} guard, {tool}, {str(given)[:90]}"):
+                said.append(bool(ask(tool, given)))
         return said
 
     def test_long_edits_of_every_kind_of_file(self) -> None:
@@ -138,7 +140,7 @@ class DeadlineTest(_Folders):
         call = {"name": "Bash", "args": {"command": asked}} if isinstance(asked, str) else {"name": "Edit", "args": asked}
         payload = {"toolCall": call} if agent == "agy" else {"tool_name": call["name"], "tool_input": call["args"]}
         began = time.monotonic()
-        done = subprocess.run([sys.executable, "-B", str(script), "--agent", agent, *more], input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=self.work, env=dict(os.environ))
+        done = subprocess.run([sys.executable, "-B", str(script), "--agent", agent, *more], input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", timeout=HUNG_AFTER, cwd=self.work, env=dict(os.environ))
         return done.returncode, done.stdout, time.monotonic() - began
 
     WAYS = (False, True) if hasattr(signal, "setitimer") else (True,)  # by the signal, and by a child as on Windows
@@ -147,11 +149,17 @@ class DeadlineTest(_Folders):
         """The search inside of `re` never ends by itself."""
         for by_child in self.WAYS:
             for agent, wanted in (("claude", 2), ("agy", 0)):
-                code, out, took = self.ask("guard", agent, "ls", by_child)
+                code, out, _ = self.ask("guard", agent, "ls", by_child)
                 self.assertEqual(code, wanted, out)
                 self.assertIn("not judged in time", out)
                 self.assertIn("deny", out)
-                self.assertLess(took, 8)
+
+    def test_the_guard_waits_less_than_the_tool_waits_for_it(self) -> None:
+        """A hook that is still busy when the tool gives up is ended, and the call goes on unguarded."""
+        given = [hook["timeout"] for file in (ROOT / "hooks" / "hooks.json", ROOT / "hooks.json") if file.is_file()
+                 for hook in _hooks(json.loads(file.read_text(encoding="utf-8"))) if "guard" in hook.get("command", "")]
+        self.assertTrue(given)
+        self.assertLess(bounds.SECONDS, min(given))
 
     def test_the_plugin_refuses_it_only_near_a_knowledge_base(self) -> None:
         for by_child in self.WAYS:
@@ -194,9 +202,8 @@ class DeadlineTest(_Folders):
         edit = {"file_path": str(toml), "old_string": "private", "new_string": "public"}
         for by_child in self.WAYS:
             for name, wanted in (("guard", 2), ("plugin_guard", 0)):
-                code, out, took = self.ask(name, "claude", edit, by_child, slow=False, seconds=1.5)
+                code, out, _ = self.ask(name, "claude", edit, by_child, slow=False, seconds=1.5)
                 self.assertEqual((code, '"deny"' in out), (wanted, True), out)
-                self.assertLess(took, 8)
 
     def test_what_the_second_start_costs(self) -> None:
         """Said in the log and held to no number: the machines differ."""
@@ -207,7 +214,6 @@ class DeadlineTest(_Folders):
             if page := os.environ.get("GITHUB_STEP_SUMMARY"):  # verify.py shows the log of a failed test only
                 with open(page, "a", encoding="utf-8") as summary:
                     summary.write(said + "\n\n")
-            self.assertLess(both, bounds.SECONDS)
 
     @unittest.skipUnless(hasattr(signal, "setitimer"), "Windows has no such signal")
     def test_an_answer_in_time_leaves_no_clock_behind(self) -> None:

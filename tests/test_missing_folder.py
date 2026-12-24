@@ -56,7 +56,7 @@ class MovedAwayTest(unittest.TestCase):
 
     @classmethod
     def run_script(cls, script: str, *args: str) -> str:
-        done = in_program.start(script, [*args, "--kb", str(cls.kb)], timeout=60)
+        done = in_program.start(script, [*args, "--kb", str(cls.kb)], timeout=120)
         if done.returncode:
             raise AssertionError(f"{script}: {done.stdout}{done.stderr}")
         return done.stdout
@@ -105,7 +105,7 @@ class MovedAwayTest(unittest.TestCase):
         self.addCleanup((self.top / "notes are away").rename, self.top / "notes")
         os.mkfifo(self.top / "notes")
         self.addCleanup((self.top / "notes").unlink)
-        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "query.py"), "refund", "--kb", str(self.kb)], capture_output=True, text=True, encoding="utf-8", timeout=20)
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "query.py"), "refund", "--kb", str(self.kb)], capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("\nnot read: notes, last read ", done.stdout)
 

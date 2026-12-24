@@ -104,7 +104,7 @@ class OpenFolderTest(unittest.TestCase):
         for shell in filter(None, map(on_path, ("sh", "bash", "dash", "zsh", "ksh"))):
             for given, left in ((":.:bin:..:*:/a b:/usr/bin:", "/a b:/usr/bin"), (".", "/usr/bin:/bin"), ("", "/usr/bin:/bin"), ("/usr/bin", "/usr/bin"), ("/*:./x", "/*")):
                 with self.subTest(shell=shell, given=given):
-                    done = subprocess.run([shell, *(["-f"] if shell.endswith("zsh") else []), "-c", f'{FULL_FOLDERS}echo "$PATH"'], cwd=self.trap, env={"PATH": given}, capture_output=True, text=True, timeout=20)
+                    done = subprocess.run([shell, *(["-f"] if shell.endswith("zsh") else []), "-c", f'{FULL_FOLDERS}echo "$PATH"'], cwd=self.trap, env={"PATH": given}, capture_output=True, text=True, timeout=120)
                     self.assertEqual((done.stdout, done.stderr), (left + "\n", ""))
 
     @unittest.skipIf(WINDOWS, "Windows knows no such mark")

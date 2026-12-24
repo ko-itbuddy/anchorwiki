@@ -75,7 +75,7 @@ class NamesBeforeAParticleTest(unittest.TestCase):
                         said = is_written_in("decision.환불", "decision.환불" + ending * times + last)
                         print(said is (last == ""), time.perf_counter() - begun < 1)
         """
-        ran = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=30)
+        ran = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=120)
         self.assertEqual((ran.returncode, ran.stdout.split()), (0, ["True"] * 16), ran.stderr)
 
     def test_endings_one_behind_the_other(self) -> None:

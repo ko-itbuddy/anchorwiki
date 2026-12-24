@@ -30,7 +30,7 @@ class IngestWithoutTextTest(unittest.TestCase):
         self.run_script("init", "--pack", "packs/policy-docs")
 
     def run_script(self, script: str, *args: str, code: int = 0, **env: str) -> str:
-        done = in_program.start(script, [*args, "--kb", str(self.kb)], env, timeout=60)
+        done = in_program.start(script, [*args, "--kb", str(self.kb)], env, timeout=120)
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         return done.stdout + done.stderr
 

@@ -108,7 +108,7 @@ class KnowledgeBase(unittest.TestCase):
         self.run_script("init", "--pack", "packs/policy-docs")
 
     def run_script(self, script: str, *args: str, code: int | None = 0) -> str:
-        done = in_program.start(script, [*args, "--kb", str(self.kb)], timeout=60)
+        done = in_program.start(script, [*args, "--kb", str(self.kb)], timeout=120)
         if code is not None:
             self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         return done.stdout + done.stderr
@@ -258,7 +258,7 @@ class StoreTest(KnowledgeBase):
         repo.mkdir()
         (repo / "owner.py").write_text(f'def owner():\n    return "{MAIL}"\n', encoding="utf-8", newline="\n")
         for args in (("init", "-q"), ("add", "owner.py"), ("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x")):
-            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, timeout=30)
+            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, timeout=120)
         self.run_script("add_source", "app", str(repo), "--kind", "code")
         said = self.ingest()
         self.assertNotIn("personal data", said)

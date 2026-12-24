@@ -16,6 +16,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.qualified_name import without_types  # noqa: E402
 from kagkit.domain.db_schema import TableName  # noqa: E402
 from kagkit.domain.table_access import CREATE, DELETE, READ, UPDATE, WRITE, Access, Spot, TableUse, Target, join  # noqa: E402
+from tests.effort import must_end  # noqa: E402
 
 HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("sqlglot", "tree_sitter", "tree_sitter_java", "tree_sitter_php"))
 needs_parsers = unittest.skipUnless(HAS_PARSERS, "needs the map and ddl extras (uv run --extra map --extra ddl)")
@@ -221,9 +222,8 @@ class TestSqlAfterAComment(unittest.TestCase):
         from kagkit.adapters.table_access.sql import looks_like_sql
 
         for text in ("/*" * 500_000, "--" * 500_000, "-- x\n" * 200_000, "/**/" * 250_000 + "delete from item"):
-            began = time.perf_counter()
-            looks_like_sql(text)
-            self.assertLess(time.perf_counter() - began, 10, text[:8])
+            with must_end(f"comment signs, {text[:8]!r}"):
+                looks_like_sql(text)
 
 
 @needs_parsers

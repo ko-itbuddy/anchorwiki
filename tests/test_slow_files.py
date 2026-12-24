@@ -23,6 +23,7 @@ from kagkit.domain.route_map import MapConfig
 from scripts import add_source, extract, fetch, ingest, init, update
 from scripts import map as map_command
 from tests.test_peers import run
+from tests.effort import must_end  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -91,13 +92,22 @@ class SlowFilesTest(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(slow_files.signal, "setitimer"), "no signal tells the time on Windows")
     def test_it_speaks_while_one_expression_runs(self) -> None:
-        told = io.StringIO()
-        with redirect_stderr(told), mock.patch.object(slow_files, "AFTER", 0.1), slow_files.telling_slow_files("ingest"):
-            for name in one_by_one(["a.md"], "docs"):
-                begun = time.perf_counter()
-                re.search(r"(a+)+$", "a" * 23 + "b")
-                self.assertGreater(time.perf_counter() - begun, 0.15)
-                self.assertIn(f"still reading docs:{name}", told.getvalue())
+        """The expression never ends: only what speaks while it runs can end it."""
+        class Spoke(BaseException):
+            pass
+
+        class Told(io.StringIO):
+            def write(self, text: str) -> int:
+                written = super().write(text)
+                if "still reading docs:a.md" in self.getvalue():
+                    raise Spoke
+                return written
+
+        with redirect_stderr(Told()), mock.patch.object(slow_files, "AFTER", 0.1), self.assertRaises(Spoke):
+            with must_end("an expression that never ends, while it should be told", by_signal=False):
+                with slow_files.telling_slow_files("ingest"):
+                    for _ in one_by_one(["a.md"], "docs"):
+                        re.search(r"(a+)+$", "a" * 64 + "b")
 
     def test_every_reader_of_the_map_says_which_file_it_reads(self) -> None:
         class Names:

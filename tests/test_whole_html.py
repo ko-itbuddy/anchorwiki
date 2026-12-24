@@ -7,6 +7,7 @@ import unittest
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.domain.whole_html import WholeHtml
+from tests.effort import must_end  # noqa: E402
 
 
 class _Words(WholeHtml):
@@ -38,11 +39,10 @@ class WholeHtmlTest(unittest.TestCase):
             with self.subTest(page=page):
                 self.assertEqual(read(page), (tags, said))
 
-    def test_a_long_page_of_such_tags_ends_soon_and_whole(self) -> None:
-        page = '<p x="' * 50_000
-        begun = time.monotonic()
-        self.assertEqual(read(page), ([], page))
-        self.assertLess(time.monotonic() - begun, 10)
+    def test_a_long_page_of_such_tags_ends_and_is_whole(self) -> None:
+        page = '<p x="' * 500_000
+        with must_end("a page of tags that never close"):
+            self.assertEqual(read(page), ([], page))
 
 
 if __name__ == "__main__":

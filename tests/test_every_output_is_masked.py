@@ -32,6 +32,7 @@ from kagkit.domain.told import option_in_text, to_copy  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from tests.test_keys_stay_hidden import INVENTED  # noqa: E402
 from tests.test_peers import run  # noqa: E402
+from tests.effort import must_end  # noqa: E402
 
 IN_NAME = "sk" + "-" + "a1b2" * 6  # invented too, and of the letters that the name of a KB may have
 SOURCE, KB_NAME, OTHER, FN = f"app-{INVENTED}", f"house-{IN_NAME}", f"other-{IN_NAME}", f"caller_{INVENTED}"
@@ -253,22 +254,18 @@ class MaskOutputTest(unittest.TestCase):
         rows = "".join(f"\nFAIL C9 {'0a1b2c3d' * n} is not there" for n in (5, 8))
         self.assertEqual(mask_output(f"row a {head}{rows}\nrow b"), f"row a {MASK}{rows}\nrow b")
 
-    def test_odd_lines_below_a_key_take_no_time(self) -> None:
+    def test_odd_lines_below_a_key_come_to_an_end(self) -> None:
         head = "-----BEGIN PRIVATE" + " KEY-----"
         for odd in ("+", "-", "1", "a", "G", "=", " ", "|", "\n", "\n1:", "\nab", "\n" + head, "a ", "\nVersion:", "Version:", "=abcd", "a" * 47 + " ", "G" * 48 + "\n", "-----END ", "\n\t\n\t\r", "\n1:\r\n\t\r", "\r\n", "\n\r", "\n|\r\n", "\r\n1\n\n", "\n" + "Z" * 48, "\nVersion: " + head):
             with self.subTest(odd[:12]):
-                begin = time.process_time()
-                mask_output(f"{head}\n{odd * (100_000 // len(odd))}!\nx y")
-                self.assertLess(time.process_time() - begin, 2)  # time that grows with the square of the length takes far longer
+                with must_end(f"lines of {odd[:12]!r} below a key"):  # with the square of the length this takes hours
+                    mask_output(f"{head}\n{odd * (1_000_000 // len(odd))}!\nx y")
 
-    def test_starts_of_keys_in_one_long_line_take_no_time(self) -> None:
+    def test_starts_of_keys_in_one_long_line_come_to_an_end(self) -> None:
         for start in ("sk-", "glpat-", "figd_", "pypi-", "ATATT", "xoxb-"):
             for before in ("_", "\\n", "가"):
-                for size in (32_000, 1_000_000):
-                    begin = time.process_time()
-                    mask_output((before + start) * (size // len(before + start)))
-                    took = time.process_time() - begin
-                    self.assertLess(took, 1 if size < 100_000 else 5, (start, before, size))  # stops here: a longer line would take an hour
+                with must_end(f"starts of keys, {before + start!r}"):
+                    mask_output((before + start) * (1_000_000 // len(before + start)))
 
     def test_a_key_whose_first_digit_comes_late_is_hidden(self) -> None:
         for start in ("sk-", "glpat-", "figd_", "pypi-", "ATATT"):

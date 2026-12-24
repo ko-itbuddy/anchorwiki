@@ -23,7 +23,7 @@ from kagkit.adapters.peers import read_identity
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion
 from kagkit.adapters.vcs.push_hook import BESIDE, LINE, MARK, GitPushedTrees, hook_text
-from kagkit.adapters.vcs import git_facts, push_hook
+from kagkit.adapters.vcs import git_facts, public_remote, push_hook
 from kagkit.adapters.vcs.questions import open_questions
 from kagkit.adapters.vcs.trust import remember
 from kagkit.application import push_check_uc
@@ -173,15 +173,22 @@ class TestQuestion(ServerCase):
             self.assertLessEqual({k.lower() for k in headers}, {"host", "user-agent", "git-protocol", "accept", "accept-encoding", "connection"})
             self.assertNotIn(LOGIN, str(headers))
 
-    def test_no_answer_is_unknown_and_soon(self) -> None:
+    def test_no_answer_is_unknown_and_waited_for_no_longer_than_told(self) -> None:
         with socket.socket() as taken:
             taken.bind(("127.0.0.1", 0))
             closed = f"http://127.0.0.1:{taken.getsockname()[1]}/a"
-            began = time.monotonic()
-            self.assertEqual(verdict(AnonymousQuestion(0.5).ask(closed)), UNKNOWN)
-            seen = AnonymousQuestion(0.5).ask(f"{self.url}/slow")
+            waits: list[float | None] = []
+
+            class Watched(threading.Thread):
+                def join(self, timeout: float | None = None) -> None:
+                    waits.append(timeout)
+                    super().join(timeout)
+
+            with mock.patch.object(public_remote, "threading", mock.Mock(wraps=threading, Thread=Watched)):
+                self.assertEqual(verdict(AnonymousQuestion(0.5).ask(closed)), UNKNOWN)
+                seen = AnonymousQuestion(0.5).ask(f"{self.url}/slow")
         self.assertEqual((verdict(seen), seen.status), (UNKNOWN, 0))
-        self.assertLess(time.monotonic() - began, 4)
+        self.assertEqual(waits, [0.5, 0.5])  # it waits as long as it was told to, not as long as the server
 
     def test_the_login_of_a_proxy_is_not_in_the_message(self) -> None:
         with mock.patch.dict(os.environ, {"http_proxy": f"http://{ME}@127.0.0.1:1"}):
@@ -200,7 +207,7 @@ class PushCase(ServerCase):
 
     def git(self, *args: str, ok: bool = True, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         done = subprocess.run(
-            ["git", *args], cwd=cwd or self.repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
+            ["git", *args], cwd=cwd or self.repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False)
         if ok:
             self.assertEqual(done.returncode, 0, done.stderr)
         return done

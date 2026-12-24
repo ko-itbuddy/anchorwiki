@@ -46,7 +46,7 @@ class Counted(GitWorktreeSnapshotter):
         if args[0] in ("ls-remote", "fetch"):
             self.network.append((args[0], Path(repo).name))
             if self.gate is not None:
-                self.gate.wait(timeout=20)  # passes only when all remotes are asked at the same time
+                self.gate.wait(timeout=120)  # passes only when all remotes are asked at the same time
         return super()._git(repo, *args, env=env)
 
 

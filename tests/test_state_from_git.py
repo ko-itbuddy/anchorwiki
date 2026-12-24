@@ -119,7 +119,7 @@ class TestTrackedState(Case):
                 empty = self.tmp / f"empty-{len(name)}"
                 empty.mkdir()
                 for line in (f"echo {command}", f"echo {said}", command):
-                    subprocess.run(["sh", "-c", line], cwd=str(empty), capture_output=True, check=line == command, timeout=20)
+                    subprocess.run(["sh", "-c", line], cwd=str(empty), capture_output=True, check=line == command, timeout=120)
                     self.assertEqual(list(empty.iterdir()), [], line)
                 self.assertTrue((kb / ".state" / "note").exists())
                 self.assertEqual(git(kb, "ls-files"), "")

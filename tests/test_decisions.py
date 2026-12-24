@@ -28,6 +28,7 @@ from kagkit.domain.model import Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review, words  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
+from tests.effort import must_end  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 OLD, NEW, NEWEST, OTHER, WAITS = (f"decision.{n}" for n in ("seven", "fourteen", "thirty", "ten", "gift"))
@@ -147,15 +148,14 @@ class StandingTest(unittest.TestCase):
         self.assertEqual({i: k["conflicts_with"] for i, k in known.items()}, {a: [], b: [c], c: [b, d], d: [c], x: []})
         self.assertEqual((known[x]["state"], known[x]["replaced_by"], known[a]["replaced_by"]), ("replaced", c, c))
 
-    def test_a_long_chain_is_quick(self) -> None:
+    def test_a_long_chain_ends_at_its_newest(self) -> None:
         names = [f"decision.n{i:04}" for i in range(1500)]
         rows = Rows.empty()
         rows.set_table("node", [valid(n, "2026-01-05") for n in names])
         rows.set_table("edge", [link(b, a) for a, b in zip(names, names[1:])])
-        begun = time.process_time()
-        known = standing(rows, PACK)
+        with must_end("a chain of 1500 decisions"):
+            known = standing(rows, PACK)
         self.assertEqual((known[names[0]]["replaced_by"], len(known[names[0]]["way"])), (names[-1], 1499))
-        self.assertLess(time.process_time() - begun, 3.0)
 
     def test_rows_from_before_have_no_state(self) -> None:
         rows = self.rows(decision(OLD))

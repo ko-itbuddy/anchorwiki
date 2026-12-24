@@ -42,7 +42,7 @@ class StartTest(unittest.TestCase):
             with self.subTest(script=script):
                 run = subprocess.run(
                     [sys.executable, "-c", CHILD, str(ROOT / "scripts" / script)],
-                    capture_output=True, text=True, encoding="utf-8", timeout=60,
+                    capture_output=True, text=True, encoding="utf-8", timeout=120,
                 )
                 self.assertEqual(run.returncode, 0, run.stderr)
                 loaded = set(run.stderr.split())

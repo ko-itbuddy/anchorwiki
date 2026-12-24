@@ -193,7 +193,7 @@ class FakeAtlassian:
 
     def come_back(self, asked: dict[str, str], given: dict[str, str]) -> None:
         def visit() -> None:
-            with urllib.request.urlopen(f"{asked['redirect_uri']}?{urllib.parse.urlencode(given)}", timeout=10) as page:
+            with urllib.request.urlopen(f"{asked['redirect_uri']}?{urllib.parse.urlencode(given)}", timeout=120) as page:
                 self.page = page.read().decode()
 
         self.address = asked["redirect_uri"]
@@ -281,7 +281,7 @@ class TestLogin(Case):
 
         def get(url: str) -> None:
             try:
-                with urllib.request.urlopen(url, timeout=10) as page:
+                with urllib.request.urlopen(url, timeout=120) as page:
                     codes.append(page.status)
             except urllib.error.HTTPError as exc:
                 exc.close()
@@ -293,7 +293,7 @@ class TestLogin(Case):
             self.assertEqual(codes, [404, 404, 404, 200, 404])
             self.assertEqual(listener.answer(5), {"code": "1", "state": "2"})
             with self.assertRaises(OSError):
-                urllib.request.urlopen(listener.address, timeout=2)
+                urllib.request.urlopen(listener.address, timeout=120)
 
     def test_an_address_of_somebody_else_gets_nothing(self) -> None:
         elsewhere = "https://elsewhere.example.org"

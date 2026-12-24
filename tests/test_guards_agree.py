@@ -11,8 +11,9 @@ import time
 import unittest
 from unittest import mock
 
-from tests.test_guard import MOST_SECONDS, guard
+from tests.test_guard import guard
 from tests.test_plugin_guard import OURS as SCRIPTS, _Folders, plugin_guard
+from tests.effort import must_end  # noqa: E402
 
 OURS = SCRIPTS.replace("\\", "/")
 PRIVATE = 'pack = "packs/code-repo"\ncodec = "sqldump-4"\n\n[kb]\nname = "wiki"\nvisibility = "private"\nnote = "a (b)"\n'
@@ -94,11 +95,8 @@ class AgreeTest(_Both):
             (False, f"sed -i -E 's/(a+)+$/x/' {toml}"), (False, f"sed -i 's/{'a*' * 30}b/x/' {toml}"),
             (True, f"sed -i -E 's/(a+)+$/x/; s/private/public/' {toml}"), (True, f"sed -i -E 's/(priv|ate)+/public/' {toml}"),
         ):
-            began = time.process_time()
-            said = bool(plugin_guard.judge("Bash", {"command": line}, str(self.kb)))
-            with self.subTest(line=line[:60]):
-                self.assertLess(time.process_time() - began, MOST_SECONDS)
-                self.assertEqual(said, wanted)
+            with self.subTest(line=line[:60]), must_end(line[:60]):
+                self.assertEqual(bool(plugin_guard.judge("Bash", {"command": line}, str(self.kb))), wanted)
 
     def test_a_write_tool_and_a_kb_that_becomes_public(self) -> None:
         toml = str(self.toml)

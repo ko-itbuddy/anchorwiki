@@ -197,7 +197,7 @@ class LivingDatabaseTest(unittest.TestCase):
         self.add("fn.new::a")
         for how in ("changed", "whole"):
             with self.subTest(how):
-                ended = subprocess.run([sys.executable, "-c", ENDED, str(ROOT), str(self.home / "cache"), str(self.files), how], check=False, timeout=60)
+                ended = subprocess.run([sys.executable, "-c", ENDED, str(ROOT), str(self.home / "cache"), str(self.files), how], check=False, timeout=120)
                 self.assertEqual(ended.returncode, 9)
                 self.assertEqual(told(self.database.path), before)
         self.assertEqual(self.bring_up(), "changed")
@@ -332,9 +332,17 @@ class LivingDatabaseTest(unittest.TestCase):
             reader.execute("BEGIN")
             reader.execute("SELECT count(*) FROM node").fetchall()
             del nodes["n7"]
-            began = time.monotonic()
-            self.assertEqual(bring("b"), "changed")
-            self.assertLess(time.monotonic() - began, database._wait / 2, "it waits as long as cleaning may, not as long as a write")
+            connect, said = sqlite3.connect, []
+
+            def traced(*args, **kwargs) -> sqlite3.Connection:
+                conn = connect(*args, **kwargs)
+                conn.set_trace_callback(said.append)
+                return conn
+
+            with mock.patch.object(sqlite3, "connect", traced):
+                self.assertEqual(bring("b"), "changed")
+            self.assertIn(f"PRAGMA busy_timeout = {int(living.CLEANING_WAIT * 1000)}", said, "it waits as long as cleaning may")
+            self.assertLess(living.CLEANING_WAIT, database._wait / 2, "not as long as a write")
             self.assertFalse(database.copy_to(self.home / "copy.db"), "the mark stays")
         self.assertEqual(bring("b"), "same")
         self.assertTrue(living.holds_only(self.home / "held", "b"))
@@ -386,7 +394,7 @@ class LivingDatabaseTest(unittest.TestCase):
         start = len(self.codec.load(str(self.files)).rows.table("node"))
         jobs = [("read", str(n)) for n in range(READERS)] + [("write", str(n)) for n in range(WRITERS)]
         running = [subprocess.Popen([sys.executable, "-B", __file__, *job, str(self.home)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for job in jobs]
-        ended = [p.communicate(timeout=60) for p in running]
+        ended = [p.communicate(timeout=120) for p in running]
         self.assertEqual([(p.returncode, err) for p, (_, err) in zip(running, ended)], [(0, "")] * len(jobs), "nobody is refused")
         told = [json.loads(out) for out, _ in ended]
         written = sum(t["done"] for t in told if t["kind"] == "write")

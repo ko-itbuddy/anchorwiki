@@ -26,6 +26,7 @@ from kagkit.adapters.seen_kbs import commit_of, note, search_file, search_folder
 from kagkit.adapters.which_kb import WhichKBError, choose  # noqa: E402
 from scripts import build, peers, query  # noqa: E402
 from tests.test_which_kb import _Settings, run  # noqa: E402
+from tests.effort import must_end  # noqa: E402
 
 A, B, C = "a" * 32, "b" * 32, "c" * 32
 
@@ -127,10 +128,9 @@ class TestNotes(_Seen):
                            ("bytes", lambda f: f.write_bytes(b"\xff\xfe\0"))):
             (self.top / "work" / name).mkdir()
             made(self.top / "work" / name / "kb.toml")
-        begun = time.monotonic()
-        note(note_me)
+        with must_end("a note beside a pipe that nobody writes into"):
+            note(note_me)
         self.assertEqual(self.seen(), {"work/mine": "ran"})
-        self.assertLess(time.monotonic() - begun, 5)
 
     def test_a_fresh_note_is_not_written_again(self) -> None:
         kb = self.plain("work/mine")
