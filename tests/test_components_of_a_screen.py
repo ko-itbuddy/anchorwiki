@@ -167,6 +167,17 @@ class InTheWiki(OfAScreen):
         self.again()
         self.assertEqual(self.shown(), {self.PAIR: ("owner", "heuristic")})
 
+    def test_a_confirmed_relation_of_a_hand_stays_when_the_screen_does_not_show_it(self) -> None:
+        self.stored()
+        self.screen()
+        self.again()
+        self.by_hand()
+        key = f"edge:{self.PAIR[0]}|uses_component|{self.PAIR[1]}"
+        self.ok(review, "add", "--row-key", key, "--verdict", "pass", "--reason", "read both", "--kb", str(self.kb))
+        self.ok(promote, key, "--kb", str(self.kb))
+        self.again()
+        self.assertEqual(self.shown(), {self.PAIR: ("owner", "confirmed")})
+
     def test_a_screen_that_is_not_read_now_keeps_its_relation(self) -> None:
         self.stored()
         self.screen()
