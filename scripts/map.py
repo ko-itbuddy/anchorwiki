@@ -87,6 +87,7 @@ from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.not_seen import NOT_UTF8  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.libraries import Libraries  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.keywords_uc import waiting_line  # noqa: E402
 from kagkit.application.map_kb_uc import NOT_READ, DrawOutcome, draw_map  # noqa: E402
@@ -254,7 +255,7 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         return print_status(ctx)
     if not args.json:
         code = draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full)
-        if not (code or args.dry_run) and (line := waiting_line(ctx.codec.read(str(ctx.dump_dir)), Limits())):
+        if not (code or args.dry_run) and (line := waiting_line(_rows(ctx), Limits())):
             print(mask_values(line))
         return code
     previews: list[dict[str, object]] = []
@@ -262,6 +263,12 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         code = draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full, preview=previews)
     print(json.dumps(previews[0] if previews else {"vanishing": None, "not_read": None}, ensure_ascii=False, indent=2))
     return code
+
+
+def _rows(ctx: KBContext) -> Rows:
+    """The rows of the KB as they are stored now."""
+    with ctx.codec.look(str(ctx.dump_dir)) as look:
+        return look.everything()
 
 
 def left_unread(unread: Iterable[Unread]) -> list[Unread]:
@@ -322,7 +329,7 @@ def print_libraries(ctx: KBContext, done: DrawOutcome, only: list[str]) -> None:
             print('NOTE map these are not kept as open places: the pack of this KB does not know the reason. To have them, add to its '
                   'types.toml, under [gap_reasons]:\n  library-unread = "tool"\n  then run map.py again')
         return
-    rows = ctx.codec.read(str(ctx.dump_dir))
+    rows = _rows(ctx)
     first = {e["row_key"]: e for e in rows.table("evidence") if int(e["seq"]) == 1}
     for node in rows.table("node"):
         if node["type"] != GAP or (attrs := attrs_of(node))["state"] != OPEN or attrs["reason"] != "library-unread":
@@ -343,7 +350,7 @@ def _other_languages(places: list[str], languages: dict[str, str]) -> str:
 
 def print_status(ctx: KBContext) -> int:
     """One line per code source; exit 1 when a source is not indexed or cannot be read."""
-    rows = ctx.codec.read(str(ctx.dump_dir))
+    rows = _rows(ctx)
     statuses = source_status(
         rows, ctx.pack, make_vcs_by_kind()["code"], ctx.fs, str(ctx.kb_dir)
     )
@@ -377,7 +384,7 @@ WAITING_SHOWN = 5
 
 def print_waiting(ctx: KBContext, only: list[str]) -> None:
     """One line for each address that nobody has tied to a server: without it a map without links looks finished."""
-    rows = ctx.codec.read(str(ctx.dump_dir))
+    rows = _rows(ctx)
     source = {e["row_key"]: e["source"] for e in rows.table("evidence") if int(e["seq"]) == 1}
     open_ones = [
         (int(attrs["waits"]), str(source.get(f"node:{node['id']}", "?")), str(attrs.get("base") or "?"))
@@ -396,7 +403,7 @@ def print_waiting(ctx: KBContext, only: list[str]) -> None:
 
 
 def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
-    rows = ctx.codec.read(str(ctx.dump_dir))
+    rows = _rows(ctx)
     if reason and reason not in ctx.pack.gap_reasons:
         print(f"FAIL map unknown reason {reason!r}; known: {', '.join(ctx.pack.gap_reasons)}", file=sys.stderr)
         return 2
@@ -428,7 +435,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
 
 
 def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: int, after: str) -> int:
-    rows = ctx.codec.read(str(ctx.dump_dir))
+    rows = _rows(ctx)
     known = {str(s["name"]) for s in own_sources(rows.table("source"))}
     if wrong := [x for x in only if x not in known] + ([reason] if reason and reason not in ctx.pack.gap_reasons else []):
         print(f"FAIL map unknown source or reason: {', '.join(wrong)}", file=sys.stderr)
