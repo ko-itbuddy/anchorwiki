@@ -8,6 +8,7 @@ import functools
 import json
 import os
 import signal
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -28,13 +29,15 @@ from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.fs import LocalFS, is_closed, is_empty, is_here
+from kagkit.adapters.kept_store import KeptStore
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
 from kagkit.adapters.program import kind_of, starter
 from kagkit.adapters.store.findings_store import FindingsStore
 from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.store.following import FollowingStore, seeded_view
+from kagkit.adapters.store.following import seeded_view
+from kagkit.adapters.store.living import NotLiving
 from kagkit.adapters.store.living_codec import LivingCodec
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
 from kagkit.adapters.vcs.git_facts import command_scope, forget
@@ -452,11 +455,17 @@ def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
     return RowsFirst((lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder, pack)
 
 
-def make_kept_store(cfg: KBConfig, kb_dir: Path) -> Any:
+def make_kept_store(cfg: KBConfig, kb_dir: Path, codec: Any) -> Any:
     """`kb.db`. A KB that sets `cache = "null"` keeps nothing on the machine: its file is made anew by every build."""
-    if cfg.store != "sqlite" or cfg.cache == "null":
+    if cfg.store != "sqlite":
         return make_store(cfg.store, kb_dir)
-    return FollowingStore(str(kb_dir / "kb.db"), FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder)
+
+    def missing() -> set[str]:
+        with codec.look(str(kb_dir / "dumps"), "chunk") as look:
+            return {str(row["chunk_id"]) for row in look.missing_texts()}
+
+    folder = (lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder
+    return KeptStore(str(kb_dir / "kb.db"), folder, missing)
 
 
 def drawn_again_now(ctx: KBContext) -> list[str]:
@@ -793,6 +802,29 @@ def what_is_open(kb_dir: Path) -> list[Question]:
     return _open(kb_dir, LocalFS(REPO_ROOT).read_kb_config(str(kb_dir)), True, old_too=True)
 
 
+def bring_missing_texts(ctx: KBContext, again: bool = False) -> None:
+    """The texts of passages that this computer lacks, from the originals that `ctx` may read. Where none is missing, one look by index is
+    all. `again`: also what was looked for in the same state of its source, for a command that has just fetched.
+
+    A command goes on without them, also where nothing can be kept: what stays missing is found by `Look.missing_texts`."""
+    try:
+        with ctx.codec.look(str(ctx.dump_dir), "chunk") as look:
+            if not look.missing_texts():
+                return
+    except (OSError, ValueError, NotLiving, sqlite3.Error):
+        return  # rows that cannot be read: the command says it when it asks for them
+    from kagkit.application.texts_uc import bring_texts
+
+    vcs = make_vcs_by_kind()
+    try:
+        with step("texts"):
+            bring_texts(
+                ctx.codec, ctx.codec, ctx.fs, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir), vcs["code"],
+                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), closed=ctx.unseen(), again=again)
+    except (RuntimeError, OSError, ValueError, NotLiving, sqlite3.Error) as exc:
+        _warn(f"texts that are missing on this computer were not read again: {one_line(mask_values(str(exc)))}")
+
+
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
@@ -830,7 +862,7 @@ def load_kb_context(
     codec.refuse_newer(str(kb_dir / "dumps"))
     if sources != "skip" and (questions := open_questions(kb_dir, _places_in(kb_dir, codec))):
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
-    store = make_kept_store(cfg, kb_dir)
+    store = make_kept_store(cfg, kb_dir, codec)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()
@@ -858,7 +890,7 @@ def load_kb_context(
         if sources == "read":
             fs = LocalFS(REPO_ROOT, plan.redirects)
             snapshotted = plan.names
-    return KBContext(
+    ctx = KBContext(
         snapshotted=snapshotted,
         unreached=unreached or {},
         notes=notes,
@@ -876,3 +908,6 @@ def load_kb_context(
         store=store,
         peers=peers,
     )
+    if sources == "read":
+        bring_missing_texts(ctx)
+    return ctx

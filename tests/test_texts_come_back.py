@@ -8,6 +8,7 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -22,6 +23,7 @@ from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E
 from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter  # noqa: E402
 from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
+from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store import stamps  # noqa: E402
@@ -34,6 +36,7 @@ from kagkit.application import texts_uc  # noqa: E402
 from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
 from kagkit.application.texts_uc import TextsOutcome, bring_texts  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.pack_schema import ChunkerRule, EvidenceKindSpec  # noqa: E402
 from kagkit.domain.not_seen import FILE_GONE, FOLDER_AWAY, NOT_HELD, OTHER_KIND, OTHER_TEXT, SENSITIVE  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
 from tests.test_living_codec import CLOCK  # noqa: E402
@@ -46,7 +49,11 @@ KINDS = {
     "law": ("policy-docs", "rules/loan.md", "# Loans\neffective_from: 2025-03-01\nversion: v2\n\n## 제1조 (기간)\n21일로 한다.\n\n## 제2조 (연장)\n한 번 연장한다.\n"),
     "design": ("ui-design", "screens/home.unit.md", "# Home\nunit_id: home\nunit_kind: screen\nconnector: figma\n\nShows the books of today.\n\nA button opens the till.\n"),
     "log": ("work-log", "2026/day.md", "# Day\n\n- one thing\n  and its rest\n- another\n- one thing\n  and its rest\n"),
+    "paper": ("policy-docs", "more/lamps_v2.txt", "[[page 1]]\nLamps are bright.\n\nLamps are bright.\n\n[[page 2]]\nLamps need oil.\n"),
+    "web": ("policy-docs", "more/parcel.md", "Parcels leave on Monday.\n\nRead more.\n\nA parcel needs\nan address.\n\nRead more.\n"),
 }
+RULES = (ChunkerRule("papers", "paper", ("*.txt", "*.md"), "paper_paragraphs"), ChunkerRule("pages", "web", ("*.txt", "*.md"), "web_sections"))
+ADDRESS = "https://shop.example.invalid/parcels"
 
 
 class TextsComeBackCase(unittest.TestCase):
@@ -57,7 +64,7 @@ class TextsComeBackCase(unittest.TestCase):
         git(self.repo, "init", "-q", "-b", "main")
         self.git, folder = GitVersionControl(), NoneVersionControl()
         self.vcs: dict[str, Any] = {"code": self.git, "none": folder}
-        self.adapters: dict[str, Any] = {"code": CodeEvidenceAdapter(self.git), "doc": DocEvidenceAdapter(), "doc_lines": DocLinesAdapter(), "law": LawEvidenceAdapter(), "design": DesignEvidenceAdapter()}
+        self.adapters: dict[str, Any] = {"code": CodeEvidenceAdapter(self.git), "doc": DocEvidenceAdapter(), "doc_lines": DocLinesAdapter(), "law": LawEvidenceAdapter(), "design": DesignEvidenceAdapter(), "paper": PaperEvidenceAdapter()}
 
     def write(self, files: dict[str, str]) -> None:
         for name, text in files.items():
@@ -70,13 +77,18 @@ class TextsComeBackCase(unittest.TestCase):
         """The rows of a new wiki that took in one source of this kind, as the program makes them. `beside`: a file of a second one."""
         pack, file, usual = KINDS[kind]
         self.kb, self.pack = self.home / f"wiki-{kind}", TomlPackLoader().load(str(ROOT / "packs" / pack))
+        if kind in ("paper", "web"):  # no pack of ours cuts them
+            self.pack = replace(self.pack, chunkers=RULES, evidence_kinds={**self.pack.evidence_kinds, kind: EvidenceKindSpec(kind, kind)})
         (self.kb / "dumps").mkdir(parents=True)
         first = RowsFirst(lambda: self.home / f"cache-{kind}", self.pack)
         self.codec, self.database = LivingCodec(SqlDumpCodec(clock=CLOCK, first=first), first, CLOCK), first.databases()[0]
         self.write({f"{kind}/{file}": text or usual} | ({f"beside/{file}": beside} if beside else {}))
+        if kind == "web":  # its pages lie in the wiki
+            self.write({f"web/{file}.meta.json": json.dumps({"url": ADDRESS, "retrieved_at": "2026-12-21"})})
+            (self.kb / "snapshots").symlink_to(self.repo / "web")
         rows = Rows()
         rows.set_table("source", [
-            {"name": name, "kind": kind, "location": str(self.repo / folder), "main_branch": None, "settings_json": "{}"}
+            {"name": name, "kind": kind, "location": ADDRESS if kind == "web" else str(self.repo / folder), "main_branch": None, "settings_json": "{}"}
             for name, folder in (("s", kind), ("t", "beside")) if folder == kind or beside])
         made, outcome = chunk_rows(self.fs, self.pack, self.vcs, self.adapters, rows, kb_dir=str(self.kb))
         self.assertEqual((outcome.ok, outcome.errors), (True, []))
@@ -175,6 +187,50 @@ class TextsComeBackTest(TextsComeBackCase):
                     self.write({"doc/other.md": "Something else.\n"})
                 self.assertEqual(self.bring(), TextsOutcome(len(self.known), ()))
                 self.assertEqual(self.texts(), self.known)
+
+    def test_a_paper_comes_back(self) -> None:
+        self.forget_texts(self.read_first("paper"))
+        self.assertEqual(self.bring(), TextsOutcome(3, ()))
+        self.assertEqual(self.texts(), self.known)
+
+    def test_a_page_comes_back(self) -> None:
+        """Each block of it, also one that stands there twice."""
+        self.forget_texts(self.read_first("web"))
+        self.assertEqual(self.bring(), TextsOutcome(4, ()))
+        self.assertEqual(self.texts(), self.known)
+
+    def test_a_page_that_changed_gives_its_text_from_history(self) -> None:
+        self.forget_texts(self.read_first("web"))
+        self.write({"web/more/parcel.md": "Parcels do not leave any more.\n"})
+        self.assertEqual(self.bring(), TextsOutcome(4, ()))
+        self.assertEqual(self.texts(), self.known)
+
+    def test_a_passage_that_does_not_name_its_page_is_looked_for_in_all(self) -> None:
+        rows = self.read_first("web")
+        rows.set_table("chunk", [{**c, "anchor_json": '{"sha256":"ab"}'} for c in rows.table("chunk")])
+        self.write({"web/another.txt": "Something else.\n"})
+        self.forget_texts(rows)
+        self.assertEqual(self.bring(), TextsOutcome(4, ()))
+        self.assertEqual(self.texts(), self.known)
+
+    def test_a_page_that_is_not_there_is_named(self) -> None:
+        rows = self.read_first("web")
+        self.write({"outside.md": KINDS["web"][2]})
+        first, *others = rows.table("chunk")
+        rows.set_table("chunk", [_with(first, "anchor_json", snapshot="../outside.md"), *(_with(c, "anchor_json", snapshot="gone.md") for c in others)])
+        self.forget_texts(rows)
+        self.assertEqual(self.why(self.bring())["s"][1], 4)  # no place outside the folder of the pages is opened
+        rows.set_table("chunk", [_with(c, "anchor_json", snapshot="gone.md") for c in rows.table("chunk")])
+        self.forget_texts(rows)
+        self.assertEqual(self.why(self.bring()), {"s": (FILE_GONE, 4)})
+        (self.kb / "snapshots").unlink()
+        self.assertEqual(self.why(self.bring()), {"s": (FILE_GONE, 4)})
+
+    def test_a_page_with_personal_data_is_not_kept(self) -> None:
+        with mock.patch("kagkit.domain.pieces.find_personal", return_value=[]):  # as a program without this screen took it in
+            self.forget_texts(self.read_first("web", "Write to min.su@bookshop-hana.co.kr.\n\nOpen from nine.\n"))
+        self.assertEqual(self.why(self.bring()), {"s": (SENSITIVE, 2)})
+        self.assertEqual(set(self.texts().values()), {None})
 
     def test_a_document_without_a_history_that_says_it(self) -> None:
         rows = self.read_first("doc")
