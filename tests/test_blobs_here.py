@@ -59,6 +59,15 @@ class BlobsHereTest(unittest.TestCase):
         others = ["", "HEAD:two.md", one[:12], f"{NOT_HERE}\n{self.ids['two.md']}", commit]
         self.assertEqual(self.here(self.author, [*others, one]), ({one: TEXTS["one.md"].encode()}, others))
 
+    def test_every_version_of_a_file_is_named_and_none_is_fetched(self) -> None:
+        commit_push(self.author, {"one.md": "Another text.\n"}, "changed")
+        now = git(self.author, "rev-parse", "HEAD:one.md")
+        partial = self.clone("named", "--filter=blob:none", "--no-checkout")
+        with redirect_stderr(io.StringIO()):  # the note about the first contact
+            found = GitVersionControl().blobs_ever(Source("docs", "doc", str(partial)), ["one.md", "two.md", "nobody.md", "../out.md"])
+        self.assertEqual(found, {"one.md": [now, self.ids["one.md"]], "two.md": [self.ids["two.md"]]})
+        self.assertEqual(self.here(partial, [now])[1], [now])
+
     def test_a_partial_clone_fetches_nothing(self) -> None:
         partial = self.clone("partial", "--filter=blob:none", "--no-checkout")
         started = []

@@ -156,12 +156,21 @@ class Defined:
     name_line: int
 
 
+def code_lines(text: str) -> list[str]:
+    return text.replace("\r\n", "\n").split("\n")
+
+
+def text_of_lines(lines: Sequence[str], first: int, last: int) -> str:
+    """The text of a piece of code as it stands there: its hash is compared with these lines."""
+    return "\n".join(lines[first - 1 : last])
+
+
 def chunk_code_symbols(source: str, rel_path: str, text: str, defined: Sequence[Defined]) -> list[RawChunk]:
     """Cut a file where its definitions begin. Each line stands in one piece; only empty lines at the ends of a piece are in none.
 
     What stands above the first definition, or in a file without one, is a piece without a symbol.
     """
-    lines = text.replace("\r\n", "\n").split("\n")
+    lines = code_lines(text)
     starts: dict[int, str | None] = {}
     for one in sorted((d for d in defined if d.piece), key=lambda d: d.line):
         starts.setdefault(one.line, one.name)
@@ -174,7 +183,7 @@ def chunk_code_symbols(source: str, rel_path: str, text: str, defined: Sequence[
             end -= 1
         if first > end:
             continue
-        body = "\n".join(lines[first - 1 : end])  # as it stands there: its hash is compared with these lines
+        body = text_of_lines(lines, first, end)
         place = {"path": rel_path, "line": first, "line_end": end, "symbol": symbol}
         chunks.append(RawChunk(stable_chunk_id(source, f"{rel_path}:{symbol or 'module'}", body), place, None, body))
     return chunks
