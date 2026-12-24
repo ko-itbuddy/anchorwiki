@@ -132,8 +132,7 @@ def _add_what_is_kept(ctx: KBContext, args: argparse.Namespace, settings: dict[s
     return why
 
 
-@closes_snapshots("add_source")
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Register a source in the KB.")
     parser.add_argument("name", help="Source identifier")
     parser.add_argument("location", nargs="?", help="Path of a local folder (relative to kb dir or absolute); a code source is a clone. Web page snapshots take a URL")
@@ -144,6 +143,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ended", default=None, metavar="YYYY-MM-DD", help="The day the service of this source ended; answers mark its rows. Kept until given again; '' takes it out")
     parser.add_argument("--settings", default="{}", help="Optional JSON settings object")
     add_kb_option(parser)
+    return parser
+
+
+@closes_snapshots("add_source")
+def main(argv: list[str] | None = None) -> int:
+    parser = _parser()
     args = parser.parse_args(argv)
     if args.address and (args.location or args.kind or args.branch or args.settings != "{}" or args.running_branch is not None or args.ended is not None):
         parser.error("--address takes only the name of a registered source")
