@@ -17,6 +17,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.spring_settings import is_private  # noqa: E402
 from kagkit.domain.route_map import Call, MapConfig, SourceConfig, Binding, join, show_path  # noqa: E402
+from invented_keys import bot_token, github_token  # noqa: E402
 from test_map_kb import FALLBACK, KbCase, run  # noqa: E402
 from test_map_write import commit  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
@@ -134,7 +135,7 @@ class TestPathsFromSettings(unittest.TestCase):
 @NEEDS_PARSERS
 class TestPrivateValues(unittest.TestCase):
     YML = ("shop:\n  api: /open\nhook:\n  token: k1te77plumharbor\n  token-path: /k1te77plumharbor\n  deep-token: a/b\n"
-           "  via: ${hook.token}\n  note: gh" "p_k1te77plumharborK1te77plumharborK1te\n")
+           "  via: ${hook.token}\n  note: " + github_token() + "\n")
 
     def test_the_name_stands_for_the_value(self) -> None:
         files = {RES + "application.yml": self.YML}
@@ -182,7 +183,7 @@ class TestSettingsInTheKb(KbCase):
         return [(p["path"], p["line"]) for p in places]
 
     def test_a_private_value_is_in_no_file_and_no_answer(self) -> None:
-        values = ("7391846250:AAkiteXw9Qz_plum77", "k1te77plumharbor", "plum88harborkite")
+        values = (bot_token("kiteXw9Qz_plum77"), "k1te77plumharbor", "plum88harborkite")
         yml = f"shop:\n  api: /open77path\ntelegram:\n  token: {values[0]}\nhook:\n  secret: {values[1]}\n"
         for name, shown_as in (("telegram.token", "{telegram.token}"), ("hook.secret", "{hook.secret}"),
                                (f"mail.password:{values[2]}", "{mail.password}")):
