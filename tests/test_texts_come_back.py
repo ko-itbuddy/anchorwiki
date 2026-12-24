@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -42,6 +43,7 @@ KINDS = {
     "code": ("code-repo", "pay/charge.py", 'LIMIT = 3\n\n\ndef charge(amount):\n    """Takes money."""\n    return amount\n\n\nclass Till:\n    def open(self):\n        return LIMIT\n'),
     "doc": ("code-repo", "guide/leave.md", "# Leave\n\nTwenty five days a year.\n\nAsk your lead.\n\n# Leave\n\nTwenty five days a year.\n"),
     "law": ("policy-docs", "rules/loan.md", "# Loans\neffective_from: 2025-03-01\nversion: v2\n\n## 제1조 (기간)\n21일로 한다.\n\n## 제2조 (연장)\n한 번 연장한다.\n"),
+    "design": ("ui-design", "screens/home.unit.md", "# Home\nunit_id: home\nunit_kind: screen\nconnector: figma\n\nShows the books of today.\n\nA button opens the till.\n"),
 }
 
 
@@ -53,7 +55,7 @@ class TextsComeBackCase(unittest.TestCase):
         git(self.repo, "init", "-q", "-b", "main")
         self.git, folder = GitVersionControl(), NoneVersionControl()
         self.vcs: dict[str, Any] = {"code": self.git, "none": folder}
-        self.adapters: dict[str, Any] = {"code": CodeEvidenceAdapter(self.git), "doc": DocEvidenceAdapter(), "law": LawEvidenceAdapter()}
+        self.adapters: dict[str, Any] = {"code": CodeEvidenceAdapter(self.git), "doc": DocEvidenceAdapter(), "law": LawEvidenceAdapter(), "design": DesignEvidenceAdapter()}
 
     def write(self, files: dict[str, str]) -> None:
         for name, text in files.items():
