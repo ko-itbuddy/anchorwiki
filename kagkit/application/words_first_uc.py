@@ -127,7 +127,7 @@ def quick_text(store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | Non
              else "[words] the word tables of this wiki added nothing; the skill `build-terms` fills them"]
     if quick.match and wide is None:
         lines.append("[match] all words, for node_fts MATCH in a SELECT: " + in_text(mask_values(quick.match)))
-    lines += [f"[note] {why}" for why in [note, *(wide.notes if wide else ())] if why]
+    lines += [f"[note] {in_text(mask_values(why))}" for why in [note, *(wide.notes if wide else ())] if why]
     lines.append(f"[places] {min(limit, len(places))} of {len(places)} place(s); they are no evidence: ask for one by its id before you cite it" if places
                  else "[places] none; it does not mean that this wiki has nothing: go on with " + ("the usual search" if wide or note else "--global and a SELECT, or with the usual search"))
     for n, (name, ids, how) in enumerate(places[:limit], 1):

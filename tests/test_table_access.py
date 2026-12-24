@@ -327,6 +327,46 @@ class TestJava(unittest.TestCase):
             Order=ENTITY, OrderRepository=REPOSITORY, Main=config("Main", "shop.a"), Report=config("Report", "shop.b"))
         self.assertEqual(use.accesses, [])
 
+    def test_an_entity_belongs_to_the_connection_that_scans_its_package(self) -> None:
+        def entity(package: str) -> str:
+            return (f"package shop.{package};\nimport jakarta.persistence.*;\n"
+                    f'@Entity @Table(name = "status")\npublic class {package.capitalize()}Status {{ @Id Long id; }}\n')
+
+        def config(name: str, scan: str, ref: str = "") -> str:
+            return ("package shop.config;\nimport org.springframework.data.jpa.repository.config.EnableJpaRepositories;\n"
+                    f'@EnableJpaRepositories(basePackages = "shop.{name.lower()}"{ref})\nclass {name}Db {{\n'
+                    f"  Object {name.lower()}Emf(Builder builder, DataSource source) {{ {scan} }}\n}}\n")
+
+        code = """package shop.app;
+import com.querydsl.jpa.impl.JPAQueryFactory;
+import jakarta.persistence.EntityManager;
+import shop.order.*;
+import shop.member.*;
+import shop.other.*;
+class Desk {
+  private EntityManager em;
+  private JPAQueryFactory queryFactory;
+  void a(Long id) { em.find(OrderStatus.class, id); }
+  void b(MemberStatus given) { em.persist(given); }
+  void c() { queryFactory.selectFrom(QMemberStatus.memberStatus).fetch(); }
+  void d(Long id) { em.find(OtherStatus.class, id); }
+}
+"""
+        order = config("Order", 'return builder.dataSource(source).packages("shop.order").build();')
+        wanted = {("Desk.a", READ, "db:OrderDb"), ("Desk.b", CREATE, "db:MemberDb"), ("Desk.c", READ, "db:MemberDb")}
+        for scan, ref, found in (
+            ('factory.setPackagesToScan("shop.member");', "", wanted),
+            ('factory.setPackagesToScan(new String[] {"shop.member"});', ', entityManagerFactoryRef = "memberEmf"', wanted),
+            ("return builder.packages(shop.member.MemberStatus.class).build();", "", wanted),
+            ("factory.setPackagesToScan(settings.packages());", "", set()),
+            ("return null;", "", set()),
+        ):
+            with self.subTest(scan):
+                use = self.read(Desk=code, OrderDb=order, MemberDb=config("Member", scan, ref),
+                                O=entity("order"), M=entity("member"), X=entity("other"))
+                self.assertEqual({(a.spot.qualname, a.rel, a.base) for a in use.accesses}, found)
+                self.assertIn(("Desk.d", "one of several connections"), self.unsure(use))
+
     def test_sql_text(self) -> None:
         jdbc = "private org.springframework.jdbc.core.JdbcTemplate jdbc; private Printer log; static final String ALL = \"SELECT * FROM a\";"
         for body, wanted, unsure in (

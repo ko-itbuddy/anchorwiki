@@ -63,24 +63,31 @@ def _compute_pack_fingerprint(pack_dir: Path, relations: Path) -> str:
 class TomlPackLoader:
     def __init__(self, relations: Path = SHIPPED_RELATIONS) -> None:
         self._relations = relations
+        self._catalogue: Catalogue | None = None
 
     def catalogue(self) -> Catalogue:
         """The relations all packs share; it comes with the program, also for a pack that lies elsewhere."""
         try:
-            return read_catalogue(_parse_toml(self._relations))
+            self._catalogue = self._catalogue or read_catalogue(_parse_toml(self._relations))
+            return self._catalogue
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{self._relations.name}: {exc}") from exc
 
-    def load(self, path: str) -> Pack:
+    def load(self, path: str, *, beside: bool = False) -> Pack:
+        """`beside`: the KB has other packs too, so this one may bring types and relations alone."""
         pack_dir = Path(path)
+
+        def others(name: str) -> dict[str, Any]:
+            return {} if beside and not (pack_dir / name).exists() else _parse_toml(pack_dir / name)
+
         if not pack_dir.is_dir():
             raise FileNotFoundError(f"pack directory not found: {spelled(pack_dir)}")
 
         pack_toml = _parse_toml(pack_dir / "pack.toml")
         types_toml = _parse_toml(pack_dir / "types.toml")
-        evidence_toml = _parse_toml(pack_dir / "evidence.toml")
-        extract_toml = _parse_toml(pack_dir / "extract.toml")
-        terms_toml = _parse_toml(pack_dir / "terms.toml")
+        evidence_toml = others("evidence.toml")
+        extract_toml = others("extract.toml")
+        terms_toml = others("terms.toml")
 
         budget = pack_toml.get("budget", {})
         node_types: dict[str, NodeTypeSpec] = {}

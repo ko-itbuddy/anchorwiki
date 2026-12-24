@@ -12,6 +12,7 @@ from kagkit.application.gateway import record_row
 from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.grouping import hand_problem
 from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows, says_person
+from kagkit.domain.pack_merge import pack_of
 from kagkit.domain.pack_schema import CHECKLIST_OF_A_PERSON, Pack
 from kagkit.domain.row_hash import FACT_TABLES, checked_by_person, compute_row_sha256, parse_row_key, refuted_by_person, refused_as_is, row_key_for_row
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
@@ -170,7 +171,7 @@ def add_review_verdict(
     """Add a verdict. The limit of rounds is for models: a person can always decide."""
     if verdict not in VERDICT_VALUES:
         return ApplyResult(ok=False, error=f"invalid verdict {verdict!r}; must be one of {VERDICT_VALUES}")
-    if not by_person and says_person(pack.checklist_version):
+    if not by_person and any(says_person(p.checklist_version) for p in pack.parts or (pack,)):
         return ApplyResult(ok=False, error=CHECKLIST_OF_A_PERSON)
     try:
         table, pk_parts = parse_row_key(row_key)
@@ -216,7 +217,7 @@ def add_review_verdict(
         "verdict": verdict,
         "row_sha256": cur_sha,
         "reason": reason,
-        "reviewer_checklist_version": PERSON if by_person else pack.checklist_version,
+        "reviewer_checklist_version": PERSON if by_person else pack_of(pack, rows, table, target).checklist_version,
         "reviewed_at": clock.now().isoformat(),
     }
     return record_row(codec, dump_dir, pack, "review", rev_row, by_person=by_person)

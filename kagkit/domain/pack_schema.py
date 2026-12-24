@@ -31,7 +31,7 @@ MIGRATION_NAME_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)$")
 DECISION, REPLACES, SAME_SUBJECT = "decision", "replaces", "same-subject"
 # What a type is, across domains. The catalogue of relations says which roles a relation joins.
 ROLES = (
-    "code", "door", "queue", "store", "data", "column", "group", "work", "text", "view", "rule", "duty", "penalty", DECISION, "option",
+    "code", "door", "queue", "clock", "store", "data", "column", "group", "work", "text", "view", "rule", "duty", "penalty", DECISION, "option",
 )
 ANY = "*"
 _DECISION_FIELDS = {
@@ -113,6 +113,11 @@ class RelSpec:
     own: RelationMeaning | None = None  # read from `said`
     # What the catalogue says of this name, each for a role of the source or ANY. Ask `Pack.meaning`, never this.
     shared: tuple[tuple[str, RelationMeaning], ...] = ()
+    # Of several packs read as one: the pairs of types that it joins, and who writes each. None: every `src` with every `dst`.
+    pairs: dict[tuple[str, str], str] | None = None
+
+    def allows(self, src: str, dst: str) -> bool:
+        return src in self.src and dst in self.dst if self.pairs is None else (src, dst) in self.pairs
 
 
 @dataclass(frozen=True)
@@ -195,6 +200,7 @@ class Pack:
     has_eval: bool
     raw_fingerprint: str = ""
     gap_reasons: dict[str, str] = field(default_factory=dict)  # reason code -> who may close it
+    parts: tuple[Pack, ...] = ()  # the packs that were merged into this one, see domain/pack_merge.py
 
     def all_concept_rels(self) -> frozenset[str]:
         return frozenset(CORE_CONCEPT_RELS) | frozenset(self.concept_rels)
@@ -246,6 +252,19 @@ def reserved_names(pack: Pack) -> list[str]:
 
 
 CHECKLIST_OF_A_PERSON = f"checklist_version in pack.toml may not be {PERSON!r}: a review that says so is one that a person gave. Write another value there, for example \"1\""
+
+
+def _migration_errors(pack: Pack) -> list[str]:
+    errors, numbers = [], []
+    for mig in pack.migrations:
+        if not re.match(r"^\d{4}$", mig.version):
+            errors.append(f"migration version {mig.version!r} must be 4 digits")
+            continue
+        numbers.append(int(mig.version))
+        errors += [f"migration {mig.version} has unknown op {step.op!r}" for step in mig.steps if step.op not in VALID_MIGRATION_OPS]
+    if numbers and sorted(numbers) != (expected := list(range(1, len(numbers) + 1))):
+        errors.append(f"migration numbering gap or duplicate: got {sorted(numbers)}, expected {expected}")
+    return errors
 
 
 def lint_pack(pack: Pack) -> list[str]:
@@ -329,23 +348,10 @@ def lint_pack(pack: Pack) -> list[str]:
 
     if not pack.migrations:
         errors.append("migrations/ has zero migration files (empty input)")
-    else:
-        seen_nums: list[int] = []
-        for mig in pack.migrations:
-            if not re.match(r"^\d{4}$", mig.version):
-                errors.append(f"migration version {mig.version!r} must be 4 digits")
-                continue
-            num = int(mig.version)
-            seen_nums.append(num)
-            for step in mig.steps:
-                if step.op not in VALID_MIGRATION_OPS:
-                    errors.append(f"migration {mig.version} has unknown op {step.op!r}")
-        if seen_nums:
-            expected = list(range(1, len(seen_nums) + 1))
-            if sorted(seen_nums) != expected:
-                errors.append(
-                    f"migration numbering gap or duplicate: got {sorted(seen_nums)}, expected {expected}"
-                )
+    for part in pack.parts or (pack,):
+        errors.extend(_migration_errors(part))
+        if part.term_seeds and not part.migrations:
+            errors.append(f"pack {part.name!r}: terms.toml has seed words, and only a first change (migrations/0001_...toml) brings them into a KB")
 
     if not pack.has_examples:
         errors.append("examples/ directory missing or empty")

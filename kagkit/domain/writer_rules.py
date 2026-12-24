@@ -27,7 +27,10 @@ def attrs_of(row: dict[str, Any]) -> dict[str, Any]:
     return attrs if isinstance(attrs, dict) else {}
 
 
-def writer_of(pack: Pack, table: str, row: dict[str, Any]) -> str:
+def writer_of(rows: Rows, pack: Pack, table: str, row: dict[str, Any]) -> str:
+    if table == "edge" and (rel := pack.rels.get(row["rel"])) and rel.pairs is not None:  # it depends on what is joined
+        ends = [node["type"] if (node := rows.get("node", (row[end],))) else "" for end in ("src", "dst")]
+        return rel.pairs.get((ends[0], ends[1]), rel.writer)
     spec = pack.rels.get(row["rel"]) if table == "edge" else pack.node_types.get(row["type"]) if table == "node" else None
     return spec.writer if spec else ""
 
@@ -47,7 +50,7 @@ def fills_no_gap(rows: Rows, pack: Pack, row: dict[str, Any]) -> bool:
     """A relation that tools draw, stored by a model without a gap: an older KB may hold some."""
     current = rows.get("edge", (row["src"], row["rel"], row["dst"]))
     return (
-        current is not None and current["origin"] == "agent" and bool(writer_of(pack, "edge", current))
+        current is not None and current["origin"] == "agent" and bool(writer_of(rows, pack, "edge", current))
         and row_key_for_row("edge", current) not in {attrs_of(n).get("filled_by") for n in rows.table("node") if n["type"] == GAP})
 
 
@@ -116,7 +119,7 @@ def hand_write_problem(
     rows: Rows, pack: Pack, table: str, row: dict[str, Any], evidence: list[dict[str, Any]], gap_id: str
 ) -> str:
     """Why this hand-written row is refused; "" when it may be written."""
-    writer = writer_of(pack, table, row)
+    writer = writer_of(rows, pack, table, row)
     name = row["rel"] if table == "edge" else row["type"]
     current = rows.get(table, (row["src"], row["rel"], row["dst"]) if table == "edge" else (row["id"],))
     by_tool = current is not None and current["origin"] == "extract"
@@ -165,7 +168,7 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
     count = 0
     for table in ("node", "edge"):
         for row in rows.table(table):
-            writer = writer_of(pack, table, row)
+            writer = writer_of(rows, pack, table, row)
             if not writer or row["origin"] == "extract":
                 continue
             count += 1

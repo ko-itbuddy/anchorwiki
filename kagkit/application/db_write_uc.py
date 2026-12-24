@@ -17,7 +17,8 @@ from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.db_schema import Column, Place, Reference, Table, database_id, schema_id, table_id
-from kagkit.domain.earlier_answers import Place, still_answered
+from kagkit.domain.earlier_answers import Place as AnsweredPlace
+from kagkit.domain.earlier_answers import still_answered
 from kagkit.domain.grouping import is_calculated
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id
@@ -28,14 +29,17 @@ from kagkit.domain.table_access import (
     CREATE,
     DELETE,
     READ,
+    UNKNOWN,
     UPDATE,
     WRITE,
     WRITES,
     AccessGap,
+    CodeTable,
     Spot,
     TableLink,
     apart,
     asks_for,
+    is_code_row,
     says_the_same,
 )
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
@@ -83,6 +87,7 @@ class DbFacts:
     links: Mapping[str, Sequence[TableLink]] = field(default_factory=dict)  # source -> links
     gaps: Mapping[str, Sequence[AccessGap]] = field(default_factory=dict)
     sources: Mapping[str, ReadSource] = field(default_factory=dict)
+    code_tables: Sequence[CodeTable] = ()
 
 
 @dataclass(frozen=True)
@@ -157,6 +162,8 @@ class _Drawer:
             self._has(database_id(group), schema_id(group, schema), proof)
         for table in self.facts.tables:
             self._table(table)
+        for shown in self.facts.code_tables:
+            self._code_table(shown)
         for ref in self.facts.references:
             self._put("edge", {"src": ref.src, "rel": "references", "dst": ref.dst}, [self._at(ref.place)])
 
@@ -177,6 +184,21 @@ class _Drawer:
         self._has(schema_id(table.group, table.schema), table.id, proof[:1])
         for column in table.columns:
             self._column(table, column)
+
+    def _code_table(self, table: CodeTable) -> None:
+        """The name stays bare, so that a search for it finds the table; the description says what was not seen."""
+        group, schema, name = table.ref
+        node_id = table_id(table.ref)
+        said = "코드에 이름이 있고, 정의는 보지 못함"
+        if table.among:
+            said += f"; {', '.join('/'.join(k[:2]) for k in table.among)} 중 어느 쪽인지 모름"
+        proof = [self._evidence(table.source, p.file, p.line, p.line_end) for p in dict.fromkeys(table.places)]
+        self._node(node_id, "table", name, f"Table {name}: {said}", {"database": UNKNOWN, "schema": schema}, proof)
+        for column, at in table.columns.items():
+            proof = [self._evidence(table.source, at.file, at.line, at.line_end)]
+            column_id = new_id("column", group, f"{schema}/{name}", column)
+            self._node(column_id, "column", f"{name}.{column}", f"Column {name}.{column}: {said}", {"type": UNKNOWN}, proof)
+            self._has(node_id, column_id, proof)
 
     def _column(self, table: Table, column: Column) -> None:
         kinds = {k.kind for k in table.keys for c in k.columns if c.casefold() == column.name.casefold()}
@@ -306,10 +328,10 @@ class _Merge:
 
     def keep_answers(self) -> None:
         """A statement that was answered keeps its open place, also when the reader now describes it in other words."""
-        def place(key: str, row: dict[str, Any], proof: dict[str, Any]) -> Place:
+        def place(key: str, row: dict[str, Any], proof: dict[str, Any]) -> AnsweredPlace:
             attrs = attrs_of(row)
             table, filler = self.stored.get(str(attrs.get("filled_by", "")), ("", {}))
-            return Place(key, (str(attrs.get("from")), _hash(proof)), str(attrs["rel"]), str(filler["rel"]) if table == "edge" else "")
+            return AnsweredPlace(key, (str(attrs.get("from")), _hash(proof)), str(attrs["rel"]), str(filler["rel"]) if table == "edge" else "")
 
         def is_table(row: dict[str, Any]) -> bool:
             return row.get("type") == GAP and attrs_of(row)["kind"] == TABLE
@@ -423,7 +445,7 @@ class _Merge:
             key for key, (table, row) in self.stored.items()
             if key not in self.drawn and key not in self.kept and row["origin"] == "extract"
             and (row["rel"] in DB_RELS if table == "edge" else row["type"] in DB_TYPES)
-            and self._in_scope(key, table == "edge" and row["rel"] in USE_RELS)
+            and self._in_scope(key, is_code_row(row) or table == "edge" and row["rel"] in USE_RELS)
         }
         kept = old & self.reviewed
         used = {
@@ -444,7 +466,7 @@ def _to_tell(before: Rows, after: Rows, pack: Pack, unnamed: set[str]) -> list[s
     old, new = ({str(e["rel"]) for e in rows.table("edge") if e["origin"] == "extract"} for rows in (before, after))
     out = []
     if old & {READ, WRITE} and not old & set(WHICH_CHANGE) and new & set(WHICH_CHANGE):
-        out.append(f"this knowledge base now tells {', '.join(WHICH_CHANGE)} apart: a program before AnchorWiki 0.6.0 can no longer check it, "
+        out.append(f"this knowledge base now tells {', '.join(WHICH_CHANGE)} apart: a program before AnchorWiki 0.8.0 can no longer check it, "
                    "build it or answer from it, so update every place that uses it")
     if unnamed:
         names = ", ".join(sorted(unnamed))
@@ -484,6 +506,7 @@ def write_db(
     for source in facts.sources:
         spots = [x.access.spot for x in facts.links.get(source, ())] + [g.spot for g in facts.gaps.get(source, ())]
         paths = {f for s in spots for f in (s.file, s.at_file) if f} | cited.get(source, set())
+        paths |= {p.file for t in facts.code_tables if t.source == source for p in (*t.places, *t.columns.values())}
         paths |= {x.access.named.file for x in facts.links.get(source, ()) if x.access.named}
         vcs.prefetch(sources[source], facts.sources[source].commit, sorted(paths))
     drawer = _Drawer(sources, facts, adapter, pack)
