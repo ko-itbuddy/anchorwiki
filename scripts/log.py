@@ -1,5 +1,6 @@
 """CLI: uv run scripts/log.py init [--kb FOLDER] [--name NAME]        make your private work log; asks in a terminal
      uv run scripts/log.py add TYPE LINE ... [--day YYYY-MM-DD]     write lines into the file of a day
+     uv run scripts/log.py learn HAPPENED NEXT --project P --when W [--files F,F] [--corrects ID]   an AI stores one lesson that is found at once
      uv run scripts/log.py index                                    turn the lines into rows
      uv run scripts/log.py confirm ID ...                           you confirm lines that an AI wrote; asks in a terminal
      uv run scripts/log.py ask [WORDS] [--type T] [--project P] [--when last-week] [--open] [--due-within N]
@@ -46,7 +47,7 @@ from kagkit.adapters.own_log import OwnLog, OwnRepo, read_own_log, remotes_aroun
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
-from kagkit.application.log_add_uc import add_lines, confirm_line, holds_already, known_lines, to_confirm  # noqa: E402
+from kagkit.application.log_add_uc import SaidAlready, add_lines, confirm_line, holds_already, known_lines, to_confirm  # noqa: E402
 from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, log_folder, not_indexed, source_of  # noqa: E402
 from kagkit.application.view_uc import open_view  # noqa: E402
@@ -56,6 +57,7 @@ from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
 from kagkit.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
+from kagkit.domain.personal_data import find_personal, looks_like  # noqa: E402
 from kagkit.domain.row_hash import passed_by_person  # noqa: E402
 from scripts import answer as answer_script  # noqa: E402
 from scripts import init as init_script  # noqa: E402
@@ -332,6 +334,48 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) 
     if files := list(dict.fromkeys(name for line in given for value in line.keys.get("files", ()) for name in _comma(value))):
         _show_lessons(ctx, kb, files, "", None, SHOWN)
     return 0
+
+
+def _learn(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
+    """One lesson of an AI, written and indexed. Nobody is asked, so it is never more than unconfirmed, and nothing in it passes for another key."""
+    said = " -> ".join(" ".join(part.split()) for part in (args.happened, args.next))
+    keys = {"when": " ".join(args.when.split()), "files": ", ".join(args.files), "corrects": f"^{args.corrects.removeprefix('^')}" if args.corrects else ""}
+    keys = {key: value for key, value in keys.items() if value}
+    text = f"[{args.project}] {said} ({', '.join(f'{key}: {value}' for key, value in keys.items())})"
+    if found := find_personal(text, ctx.cfg.personal.patterns):
+        raise CannotIndex(f"it holds what {looks_like(found[0].kind)}; nothing was written. Say it without that")
+    try:
+        line = given_line(LESSON, text)
+    except WrongLine as exc:
+        raise CannotIndex(f"{exc}; nothing was written") from None
+    if (line.said, line.keys) != (unicodedata.normalize("NFC", said), {key: (unicodedata.normalize("NFC", value),) for key, value in keys.items()}):
+        raise CannotIndex("a text holds a key like `by:` in parentheses or behind a comma; nothing was written. Say it in plain words")
+    doc = f"{_today(ctx).isoformat()}.md"
+    try:
+        row = add_lines(
+            ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), doc=doc, kind=LESSON, given=[line], by=AGENT,
+            new_id=new_line_id, once=True)[0]
+    except SaidAlready as exc:
+        _index(ctx)  # it may have been written by hand and be in no row yet
+        out = "" if _stored(ctx, exc.line.node) else ", and it was taken out or cannot be read"
+        print(f"ok log learn: nothing stored, {exc}{out}: {shown(exc.line.said, 300)}")
+        return 0
+    line_id = row.rpartition("^")[2]
+    done = _index(ctx)
+    node = f"log.{doc[:10]}.{line_id}"
+    if not _stored(ctx, node):
+        raise CannotIndex(f"^{line_id} stands in {doc} and is not found yet: {'; '.join(done.refused) or 'see'} {_command('index')}")
+    left = len(done.wrong) + len(done.unread)
+    more = f"; {left} other line(s) of the log are left out, see {_command('index')}" if left else ""
+    key = f"node:{node}"
+    print(
+        f"ok log learn: ^{line_id} stored in {doc}, 미확인{more}; to take it out{in_powershell(key)}: "
+        f"uv run scripts/delete.py {quoted(key)} --reason TEXT --apply --kb {quoted(kb)}")
+    return 0
+
+
+def _stored(ctx: KBContext, node: str) -> bool:
+    return ctx.codec.read(str(ctx.dump_dir)).get("node", (node,)) is not None
 
 
 def _confirm(ctx: KBContext, ids: list[str]) -> int:
@@ -751,6 +795,14 @@ def main(argv: list[str] | None = None) -> int:
     add.add_argument("lines", nargs="+", metavar="LINE", help='"[project] text (key: value, ...)"')
     add.add_argument("--day", type=_day, default=None, metavar="YYYY-MM-DD", help="another day than today")
     add_kb_option(add, preview=True, what=which)
+    learn = verbs.add_parser("learn", help="store one lesson of an AI, unconfirmed and found at once; one that says nearly the same is named instead")
+    learn.add_argument("happened", metavar="HAPPENED", help="what happened")
+    learn.add_argument("next", metavar="NEXT", help="what to do next time")
+    learn.add_argument("--project", required=True, help="the name in the brackets of a line")
+    learn.add_argument("--when", required=True, help="the work it applies to")
+    learn.add_argument("--files", type=_comma, default=[], metavar="F[,F]", help="the files it is about")
+    learn.add_argument("--corrects", default="", metavar="ID", help="the lesson that turned out wrong")
+    add_kb_option(learn, preview=True, what=which)
     index = verbs.add_parser("index", help="turn the lines of log/YYYY-MM-DD.md into rows; needs neither git nor the network")
     add_kb_option(index, preview=True, what=which)
     confirm = verbs.add_parser("confirm", help="you say that lines of an AI are right; asks a person in a terminal")
@@ -820,6 +872,8 @@ def main(argv: list[str] | None = None) -> int:
                 return asks(ctx, kb, args)
             if args.verb == "add":
                 return _add(ctx, kb, args.type, args.lines, args.day)
+            if args.verb == "learn":
+                return _learn(ctx, kb, args)
             if args.verb == "collect":
                 return _collect(ctx, args)
             if args.verb == "share":

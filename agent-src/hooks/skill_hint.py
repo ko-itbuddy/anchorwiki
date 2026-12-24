@@ -1,7 +1,9 @@
 """Prompt hook for Claude Code, Codex CLI and Gemini CLI: name the skill that fits the user's words.
 
 Reads the hook JSON on stdin, looks the prompt up in `agent-src/triggers.toml` and prints one
-line of context naming at most one skill. It never blocks: any failure ends in exit 0 and no output.
+line of context naming at most one skill. A second line, only for a user who has a work log, says that
+the message looks like a correction, so that a lesson is stored at once; the hook itself writes nothing.
+It never blocks: any failure ends in exit 0 and no output.
 `scripts/project.py` registers it for each of them, in the clone and in the plugin (`--plugin`).
 """
 
@@ -9,14 +11,31 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import tomllib
+import unicodedata
 from fnmatch import fnmatch
 from pathlib import Path
 
 AGENT_SRC = Path(__file__).resolve().parents[1]
 MAX_PROMPT = 2000  # longer messages are briefs or pasted text, not ordinary talk
+CORRECTION_SIGNS = 300  # people say at the start that something is wrong; further on stand logs and quotes
+# Words of somebody who sets right what was just done. A bare "아니" or "wrong" is in too many other sentences.
+_CORRECTION = re.compile(
+    r"^아니(?:야|지|거든|라고|라니까)?(?=[\s,.!~…])(?!\W+(?:괜찮|됐|아직|필요))|^아닌데|^땡"
+    r"|(?:그게|그거|그건|이게|이거|이건|그 뜻이|그 말이|그런 뜻이|라는 게|하라는 게) 아니(?:라(?!면)|야(?!\s*\?)|고|잖|지(?!\s*\?)|었)"
+    r"|왜 (?:또|자꾸|계속|아직도|맘대로|마음대로)(?!.{0,20}[는은]지)|또 (?:같은 (?:오류|에러|실수|문제|말)|틀|그러|그랬|깨졌|실패(?!.{0,3}다고)|안 [되돼])"
+    r"|잘못 ?(?:했|됐(?!을)|이해|알아|알았|짚|봤|썼|넣었|고쳤|만들었|읽었)"
+    r"|틀렸(?!을|다면|는지|나\b)|(?:말했|그랬|했|랬)잖아|(?:라|다|자)니까(?:[\s,.!?~]|$)|라고 했(?:는데|지)|아직도 안|실수(?:를)? (?:또 )?했(?:어|네|잖)|엉뚱한"
+    r"|(?:시킨|부탁한|말한) 적|내 말은|하면 안 되지|왜 .{0,15}(?:지웠|바꿨|건드|없앴)"
+    r"|^(?:no|nope|nah)\b(?! (?:problem|worries|need|thanks|rush|idea|one|more|matter|longer|changes?|further)\b)"
+    r"|(?<!if )\b(?:that|this|it)(?:'s| is| was) (?:wrong|incorrect|not (?:right|correct|what|how|it\b))|\b(?:that|this) isn't (?:right|correct|what|how|it\b)"
+    r"|\bnot what i (?:asked|meant|wanted|said)|\bi (?:told you|already (?:said|told)|asked (?:you )?for|said)\b"
+    r"|(?<!if )\byou (?:forgot|missed|misunderstood|misread|broke|ignored|got (?:it|that|this) wrong|should(?:n't| not) have|keep )"
+    r"|\bwhy (?:did you (?:delete|remove|change|touch|break|skip|ignore|stop)|(?:do|are) you (?:still|always))\b|(?<!is it )\bstill (?:broken|failing|fails|wrong|not working)|\b(?:same|this) (?:error|mistake|problem|bug) again"
+    r"|\bdon't do (?:that|this)|^wrong\b|\bstop (?:doing|adding|changing)")
 EVENTS = {"claude": "UserPromptSubmit", "codex": "UserPromptSubmit", "gemini": "BeforeAgent"}
 
 
@@ -55,16 +74,29 @@ def pick_skill(prompt: str, table: dict[str, dict[str, list[str]]], disabled: li
     return best
 
 
+def looks_like_a_correction(prompt: str) -> bool:
+    text = unicodedata.normalize("NFC", prompt.strip()).lower().replace("\N{RIGHT SINGLE QUOTATION MARK}", "'")
+    return len(text) <= MAX_PROMPT and _CORRECTION.search(text[:CORRECTION_SIGNS]) is not None
+
+
+def has_a_work_log() -> bool:
+    """`anc log init` leaves this file; see kagkit/adapters/own_log.py, which this hook does not load."""
+    base = os.environ.get("KAG_CONFIG_DIR")
+    return ((Path(base) if base else Path.home() / ".config" / "anchorwiki") / "work-log.toml").is_file()
+
+
 def in_a_clone(folder: str) -> bool:
     """There the hook of the clone names the skill already."""
     here = Path(folder)
     return any((place / "agent-src" / "hooks" / "skill_hint.py").is_file() for place in (here, *here.parents))
 
 
-def render(agent: str, skill: str, plugin: bool = False) -> str:
+def render(agent: str, skill: str | None, plugin: bool = False, corrects: bool = False) -> str:
     whose = " of the plugin anchorwiki" if plugin else ""
-    hint = f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill{whose}."
-    output = {"hookEventName": EVENTS[agent], "additionalContext": hint}
+    hints = [f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill{whose}."] if skill else []
+    if corrects:
+        hints.append(f"AnchorWiki: if this message corrects your work, store the lesson now, unasked: `log` skill{whose}, \"Learn at once\".")
+    output = {"hookEventName": EVENTS[agent], "additionalContext": "\n".join(hints)}
     return json.dumps({"hookSpecificOutput": output}, ensure_ascii=False)
 
 
@@ -78,9 +110,11 @@ def main(argv: list[str] | None = None) -> int:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
         if args.plugin and in_a_clone(str(data.get("cwd") or args.folder or Path.cwd())):
             return 0
-        skill = pick_skill(str(data.get("prompt", "")), load_table(), disabled_skills())
-        if skill:
-            sys.stdout.buffer.write((render(args.agent, skill, args.plugin) + "\n").encode("utf-8"))
+        prompt, disabled = str(data.get("prompt", "")), disabled_skills()
+        skill = pick_skill(prompt, load_table(), disabled)
+        corrects = looks_like_a_correction(prompt) and has_a_work_log() and not any(fnmatch("log", pattern) for pattern in disabled)
+        if skill or corrects:
+            sys.stdout.buffer.write((render(args.agent, skill, args.plugin, corrects) + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - a hint must never stop the user's message
         return 0
     return 0
