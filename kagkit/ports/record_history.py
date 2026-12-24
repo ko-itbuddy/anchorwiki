@@ -40,10 +40,6 @@ class RecordHistory(Protocol):
         """
         ...
 
-    def uncommitted(self) -> bool:
-        """Do the dumps differ from the latest commit? False without a repository."""
-        ...
-
     def now(self) -> Iterator[DumpLine]:
         """The lines of the dumps as they are now, committed or not, in the form of `changes`."""
         ...
