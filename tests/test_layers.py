@@ -43,7 +43,6 @@ LEFT_LONG = {
 # the work of several hands writes the lower numbers in, and takes a line out at 0.
 WHOLE_CALLS = ("read", "read_table", "load", "write")
 LEFT_WHOLE = {
-    "kagkit/application/build_uc.py": 2,
     "kagkit/application/check_uc.py": 1,
     "kagkit/application/group_uc.py": 3,
     "kagkit/application/migrate_uc.py": 1,
