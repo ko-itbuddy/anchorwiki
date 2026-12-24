@@ -126,9 +126,7 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
             continue
         meta = fs.read_json(path + ".meta.json") if fs.exists(path + ".meta.json") else {}
         url = str(meta.get("url", src.location))
-        # A piece of a web page names its address; an address that holds personal data is not said.
-        document = name if find_personal(url, stored.settings.patterns) else url
-        if not is_code_path(name) and (personal := stored.personal(src.name, document, text)):
+        if personal := personal_on_page(stored, src.name, name, url, text):
             cutting.personal += personal
             continue
         chunks = chunk_web_sections(src.name, url, text)
@@ -140,6 +138,14 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
         anchor = Anchor(kind="web", data={"retrieved_at": str(meta.get("retrieved_at", "")), "snapshot": page, "sha256": sha256_text(text)})
         for chunk in cutting.safe(src.name, name, text, chunks):
             cutting.add(src.name, chunk, canonical_json(chunk.locator), anchor)
+
+
+def personal_on_page(stored: StoredPieces, source: str, name: str, url: str, text: str) -> list[tuple[str, str, int, str]]:
+    """The personal data that keeps this text of a saved page from being stored. `name`: its file, seen from the knowledge base."""
+    if is_code_path(name):
+        return []
+    # A piece of a web page names its address; an address that holds personal data is not said.
+    return stored.personal(source, name if find_personal(url, stored.settings.patterns) else url, text)
 
 
 def rules_for(pack: Pack, kind: str) -> list[ChunkerRule]:

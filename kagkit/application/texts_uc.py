@@ -8,12 +8,13 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 
-from kagkit.application.cut_files import Cutting, SourceAt, StoredPieces, personal_in, rules_for, sha256_text, split_file
+from kagkit.application.cut_files import Cutting, SourceAt, StoredPieces, personal_in, personal_on_page, rules_for, sha256_text, split_file
 from kagkit.application.sources import resolve_source
-from kagkit.domain.chunking import RawChunk, code_lines, text_of_lines
+from kagkit.domain.chunking import RawChunk, chunk_web_sections, code_lines, text_of_lines
 from kagkit.domain.model import Rows
 from kagkit.domain.not_seen import (
     FILE_GONE,
@@ -30,11 +31,14 @@ from kagkit.domain.not_seen import (
 )
 from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.domain.personal_data import Settings
-from kagkit.domain.pieces import rule_of, without_sensitive
+from kagkit.domain.pieces import Piece, number_repeats, rule_of, without_sensitive
+from kagkit.domain.redaction import find_values
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, SourceContents, VersionControl, WorkspaceFS
 from kagkit.ports.rows import Look, Row, TextKeeper, Tried
 
-FILE_IN = {"doc": "doc_id", "doc_lines": "doc_id", "law": "file", "design": "file"}  # kind of a source -> the part of a place that names its file
+# Kind of a source -> the part of a place that names its file. The place of a passage of a web page is its address: its anchor names the saved page.
+FILE_IN = {"doc": "doc_id", "doc_lines": "doc_id", "law": "file", "design": "file", "paper": "doi", "web": "snapshot"}
+PAGES = "snapshots"  # the folder of the saved pages, in the knowledge base
 VERSIONS, AT_ONCE = 100, 10  # how many versions of a document are looked through, and how many of each in one question to git
 
 
@@ -55,25 +59,30 @@ class _Reading:
     texts: dict[str, str] = field(default_factory=dict)  # id of a passage -> its text, proved and looked through
     why: dict[str, str] = field(default_factory=dict)  # id of a passage -> why it has none
 
+    @cached_property
+    def most_in_one_place(self) -> int:
+        return max(Counter(str(row["locator_json"]) for row in self.stored.rows.table("chunk")).values(), default=1)
+
     def blobs(self) -> set[str]:
         return {_blob(row) for row in self.rows}
 
     def by_file(self, part: str) -> dict[str, list[Row]]:
-        """The passages of each file; `part` of a locator names it."""
+        """The passages of each file; `part` of a locator names it, or of an anchor. "" for those that name none."""
         found: dict[str, list[Row]] = {}
         for row in self.rows:
-            found.setdefault(str(_place(row).get(part, "")), []).append(row)
+            found.setdefault(str(_place(row).get(part) or _anchor(row).get(part) or ""), []).append(row)
         return found
 
     def missed(self, rows: Iterable[Row], why: str) -> None:
         self.why.update({str(row["chunk_id"]): why for row in rows})
 
-    def keep(self, file: str, strategy: str, text: str, rows: Sequence[Row], same: Mapping[str, RawChunk]) -> None:
-        """`same`: id of a passage -> the equal piece of this text. It goes through the screen of the first reading."""
+    def keep(self, file: str, text: str, rows: Sequence[Row], same: Mapping[str, RawChunk], personal: Callable[[], object]) -> None:
+        """`same`: id of a passage -> the equal piece of this text. It goes through the screen of the first reading; `personal` says
+        whether that would leave out the whole text."""
         for row in rows:
             self.why.setdefault(str(row["chunk_id"]), OTHER_TEXT)  # why the file of today did not give it stays said
         self.why.update(dict.fromkeys(same, SENSITIVE))
-        if not same or personal_in(self.stored, self.at, file, strategy, text):
+        if not same or personal():
             return
         safe, _ = without_sensitive(self.at.src.name, file, text, (replace(piece, chunk_id=key) for key, piece in same.items()))
         self.texts.update({piece.chunk_id: piece.text for piece in safe if piece.text})
@@ -88,23 +97,36 @@ class _Reading:
                 elif (text := _as_read(contents[blob])) is None:
                     self.missed(rows, NOT_UTF8)
                 else:
-                    self.keep(file, "code_symbols", text, rows, _equal_lines(rows, text))
+                    self.keep(file, text, rows, _equal_lines(rows, text), lambda: personal_in(self.stored, self.at, file, "code_symbols", text))
 
     def cut_files(self, git: SourceContents) -> None:
         """Each document as it is now, cut as at the first reading. For what is not in it any more, the versions that git has of it."""
         strategies: dict[str, str] = {}
         for file, rows in self.by_file(FILE_IN[self.at.kind]).items():
-            if (rule := rule_of(file, self.rules)) is None:
+            if (strategy := self.strategy(file)) is None:
                 self.missed(rows, NO_RULE)
                 continue
-            strategies[file] = rule.strategy
-            try:
-                self.cut(file, rule.strategy, self.at.text(file), rows)
-            except FileNotFoundError:
+            if file:
+                strategies[file] = strategy
+            else:  # a passage that does not name its page: any of them may have it
                 self.missed(rows, FILE_GONE)
-            except (RuntimeError, OSError, ValueError) as exc:
-                self.missed(rows, why_unreadable(exc))
+            for one in [file] if file else self._pages():
+                try:
+                    self.cut(one, strategy, self.at.text(one), rows)
+                except FileNotFoundError:
+                    self.missed(rows, FILE_GONE)
+                except (RuntimeError, OSError, ValueError) as exc:
+                    self.missed(rows, why_unreadable(exc))
         self._cut_history(git, strategies)
+
+    def strategy(self, file: str) -> str | None:
+        """How the first reading cuts this file. It takes every saved page, whatever names the pack gives."""
+        if self.at.kind == "web":
+            return "web_sections"
+        return rule.strategy if (rule := rule_of(file, self.rules)) else None
+
+    def _pages(self) -> list[str]:
+        return [file for file in self.at.vcs.list_files(self.at.src, self.at.commit) if file.endswith((".txt", ".md"))]
 
     def _cut_history(self, git: SourceContents, strategies: Mapping[str, str]) -> None:
         def left() -> dict[str, list[Row]]:
@@ -134,16 +156,30 @@ class _Reading:
                         self.cut(file, strategies[file], text, rows)
 
     def cut(self, file: str, strategy: str, text: str, rows: Sequence[Row]) -> None:
+        if self.at.kind == "web":
+            self._cut_page(file, text, rows)
+            return
         cutting = Cutting()
         if (pieces := split_file(cutting, self.at, file, strategy, text)) is None:
             self.missed(rows, next(iter([*cutting.unread.values(), *cutting.errors])))
             return
-        by_id = {piece.chunk_id: piece for piece in pieces}
-        by_hash = {sha256_text(piece.text): piece for piece in pieces}  # an id with a number, for equal blocks in one place, is not in the pieces
-        same = {
-            str(row["chunk_id"]): piece for row in rows
-            if (piece := by_id.get(str(row["chunk_id"])) or by_hash.get(str(_anchor(row).get("sha256"))))}
-        self.keep(file, strategy, text, rows, same)
+        self.keep(file, text, rows, self._same(pieces, rows), lambda: personal_in(self.stored, self.at, file, strategy, text))
+
+    def _cut_page(self, page: str, text: str, rows: Sequence[Row]) -> None:
+        name = self.at.src.name
+        for url in dict.fromkeys(str(_place(row).get("url", "")) for row in rows):
+            of_url = [row for row in rows if _place(row).get("url", "") == url]
+            same = self._same(chunk_web_sections(name, url, text), of_url)
+            self.keep(page, text, of_url, same, lambda: find_values(url) or personal_on_page(self.stored, name, f"{PAGES}/{page}", url, text))
+
+    def _same(self, pieces: Sequence[RawChunk], rows: Sequence[Row]) -> dict[str, RawChunk]:
+        """Id of a passage -> the piece that is proved to be it. Equal blocks in one place have ids with a number, which no piece has."""
+        numbered: list[Piece] = [{"chunk_id": piece.chunk_id, "source": self.at.src.name, "text": piece.text, "of": piece} for piece in pieces for _ in range(self.most_in_one_place)]
+        number_repeats(numbered)
+        by_id = {one["chunk_id"]: one["of"] for one in numbered}
+        by_hash = {sha256_text(piece.text): piece for piece in pieces}
+        found = {str(row["chunk_id"]): by_id.get(row["chunk_id"]) or by_hash.get(str(_anchor(row).get("sha256"))) for row in rows}
+        return {key: piece for key, piece in found.items() if piece is not None}
 
 
 def bring_texts(
@@ -200,6 +236,10 @@ def _open(
     if (kind := pack.adapter_of(str(raw["kind"]))) != "code" and kind not in FILE_IN:
         return OTHER_KIND
     src = resolve_source(raw, kb_dir, fs)
+    if kind == "web":  # its address is on the net; what was read of it lies in the knowledge base
+        src = replace(src, location=fs.join_path(kb_dir, PAGES))
+        if not fs.exists(src.location):
+            return FILE_GONE
     if not fs.can_be_read(src.location):
         return FOLDER_AWAY
     vcs = vcs_by_kind.get(kind) or vcs_by_kind["none"]
@@ -215,7 +255,7 @@ def _open(
 def _state(one: _Reading, left: Iterable[Row]) -> str:
     """All that decides which of these passages come back: another value means that it is worth to look again."""
     settings = one.stored.settings
-    parts = [one.at.commit, repr(one.rules), repr(settings.patterns), sorted(settings.allowed), sorted(str(row["chunk_id"]) for row in left)]
+    parts = [one.at.commit, repr(one.rules), repr(settings.patterns), sorted(settings.allowed), sorted([str(row["chunk_id"]), str(row["anchor_json"])] for row in left)]
     return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
 
 
