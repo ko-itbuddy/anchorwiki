@@ -361,7 +361,7 @@ class TestTablesInKb(unittest.TestCase):
         for args in (("--full", "--dry-run"), ("--full",)):
             with self.subTest(args):
                 out = self.ddl(*args)
-                self.assertEqual(out.count("programs of AnchorWiki 0.4 stop at it"), 1, out)
+                self.assertEqual(out.count("AnchorWiki 0.4 can no longer check it"), 1, out)
                 self.assertIn(f"refuted, not stored: edge:{MOVE}|deletes|{ITEM}", out)
                 self.assertNotRegex(out, "lowered=[1-9]")
                 if "--dry-run" in args:
@@ -405,7 +405,7 @@ class TestTablesInKb(unittest.TestCase):
             self.bind()
             out = self.ddl()
         self.assertIn("has no relation creates: stored as 'writes'", out)
-        self.assertNotIn("0.4 stop", out)
+        self.assertNotIn("AnchorWiki 0.4", out)
         self.assertEqual(self.words(), {("writes", ORDERS): [(8, "INSERT")]})
 
     def test_a_row_that_is_only_marked_as_deleted_has_its_own_line(self) -> None:

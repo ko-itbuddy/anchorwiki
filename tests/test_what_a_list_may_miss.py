@@ -153,7 +153,7 @@ class WhatAListMayMissTest(unittest.TestCase):
                     break
                 if named := re.match(r"  - \*\*.*\(`(\w+)`\)", line):
                     group = named[1]
-                elif where := re.search(r"Orders\.(\w+)", line):
+                elif where := re.search(r"Orders\.(?!java)(\w+)", line):
                     found.setdefault(group, set()).add(where[1])
             return found
 
