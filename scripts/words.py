@@ -35,7 +35,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("words")  # before an import that such a Python cannot do
+stop_if_too_old("words", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.chooser.files import FileChooser  # noqa: E402
 from kagkit.adapters.chooser.jev import WHAT_LEAVES, jev_of_this_user  # noqa: E402

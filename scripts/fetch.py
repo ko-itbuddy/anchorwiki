@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("fetch")  # before an import that such a Python cannot do
+stop_if_too_old("fetch", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_vcs_by_kind  # noqa: E402

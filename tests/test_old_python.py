@@ -60,7 +60,7 @@ class OldPythonTest(unittest.TestCase):
         text = (ROOT / "scripts" / "_python.py").read_text(encoding="utf-8")
         tree = ast.parse(text, feature_version=(3, 9))
         loaded = [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))]
-        self.assertEqual(loaded, ["from __future__ import annotations", "import sys"])
+        self.assertEqual(loaded, ["from __future__ import annotations", "import sys", "from importlib.util import find_spec", "from pathlib import Path"])
         for command in COMMANDS:  # a file is read whole before its first line runs
             with self.subTest(command.name):
                 ast.parse(command.read_text(encoding="utf-8"), feature_version=(3, 9))

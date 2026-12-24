@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("review")  # before an import that such a Python cannot do
+stop_if_too_old("review", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.call_graph.plain_code import without_comments  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402

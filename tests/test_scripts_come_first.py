@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ import sysconfig
 import tempfile
 import unittest
 import venv
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,9 +30,13 @@ class ScriptsComeFirstTest(unittest.TestCase):
         place = cls.top / "python"
         venv.create(place, with_pip=False, symlinks=os.name != "nt")
         cls.python = str(place / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+        cls.bare = cls.top / "bare"  # a Python without the packages of uv.lock
+        venv.create(cls.bare, with_pip=False, symlinks=os.name != "nt")
         site_packages = Path(sysconfig.get_path("purelib", "venv", vars={"base": str(place), "platbase": str(place)}))
         (site_packages / "scripts").mkdir()
         (site_packages / "scripts" / "__init__.py").write_text(f"raise RuntimeError({TAKEN!r})\n", encoding="utf-8")
+        packages = dict.fromkeys(str(Path(importlib.util.find_spec(name).origin).parents[up]) for name, up in (("peewee", 0), ("pydantic", 1), ("yaml", 1)))
+        (site_packages / "packages.pth").write_text("\n".join(packages) + "\n", encoding="utf-8")
         library = shutil.copytree(ROOT / "examples" / "town-library", cls.top / "library", ignore=shutil.ignore_patterns(".state", "kb.db*"))
         cls.kb = str(library / "kb")
 
@@ -52,6 +58,20 @@ class ScriptsComeFirstTest(unittest.TestCase):
                     done = self.run_python(str(ROOT / "scripts" / command), *args)
                     self.assertEqual(done.returncode, 0, done.stderr)
                     self.assertTrue(done.stdout)
+
+    def test_a_python_without_the_packages_is_told_so_by_every_command(self) -> None:
+        python = self.bare / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        scripts = sorted(p for p in (ROOT / "scripts").glob("*.py") if not p.name.startswith("_"))
+        with ThreadPoolExecutor(4) as several:
+            told = list(several.map(lambda script: subprocess.run(
+                [str(python), "-B", str(script), "--help"], cwd=str(self.top), capture_output=True, text=True, encoding="utf-8", timeout=120), scripts))
+        for script, done in zip(scripts, told):
+            with self.subTest(script.name):
+                self.assertNotIn("Traceback", done.stderr)
+                if done.returncode:
+                    self.assertEqual(done.returncode, 4)
+                    self.assertIn(f"uv run scripts/{script.name}", done.stderr)
+        self.assertIn(4, [done.returncode for done in told])
 
 
 if __name__ == "__main__":

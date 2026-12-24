@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("default")  # before an import that such a Python cannot do
+stop_if_too_old("default", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.peers import list_file, read_list  # noqa: E402
 from kagkit.adapters.which_kb import WhichKBError, choose, kb_of_folder, read_defaults, write_defaults  # noqa: E402

@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("ingest")  # before an import that such a Python cannot do
+stop_if_too_old("ingest", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402

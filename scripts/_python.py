@@ -6,6 +6,8 @@ This file runs on older ones too, so it imports nothing of ours and uses nothing
 from __future__ import annotations
 
 import sys
+from importlib.util import find_spec
+from pathlib import Path
 
 _NEEDS = "AnchorWiki needs Python 3.11 or newer, or uv (https://docs.astral.sh/uv/)."
 
@@ -15,7 +17,19 @@ def python_too_old(version: tuple[int, ...]) -> str:
     return "" if version >= (3, 11) else f"{_NEEDS} Found: Python {'.'.join(map(str, version[:3]))}."
 
 
-def stop_if_too_old(command: str = "") -> None:
+def packages_missing() -> str:
+    """What to say to a Python that lacks the packages of `uv.lock`, "" for one that has them."""
+    if find_spec("peewee") and find_spec("pydantic"):
+        return ""
+    return ("the packages of AnchorWiki are missing in this Python. Start the command with uv, which brings them: "
+            f"uv run scripts/{Path(sys.argv[0]).name}; or fetch them once with: anc install parsers --yes")
+
+
+def stop_if_too_old(command: str = "", packages: bool = False) -> None:
+    """`packages`: the command needs those of `uv.lock`; without them it ends with 4 and says where they come from."""
     if old := python_too_old(sys.version_info[:3]):
         print(f"FAIL {command} {old}" if command else old, file=sys.stderr)
         raise SystemExit(1)
+    if packages and (missing := packages_missing()):
+        print(f"FAIL {missing}", file=sys.stderr)
+        raise SystemExit(4)

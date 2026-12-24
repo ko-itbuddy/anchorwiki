@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("eval")  # before an import that such a Python cannot do
+stop_if_too_old("eval", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.cache.view_cache import program_id  # noqa: E402

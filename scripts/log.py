@@ -40,7 +40,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("log")  # before an import that such a Python cannot do
+stop_if_too_old("log", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.log_rows import LogRows, keep_seen, not_seen, states  # noqa: E402
 from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remotes_around, write_own_log  # noqa: E402

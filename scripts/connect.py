@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("connect")  # before an import that such a Python cannot do
+stop_if_too_old("connect", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused  # noqa: E402
 from kagkit.application.connect_uc import check_remote_unit_status, sync_remote_unit  # noqa: E402

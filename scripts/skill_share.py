@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("skill_share")  # before an import that such a Python cannot do
+stop_if_too_old("skill_share", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402

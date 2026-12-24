@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("promote")  # before an import that such a Python cannot do
+stop_if_too_old("promote", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.application.base_uc import binding_problem  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402

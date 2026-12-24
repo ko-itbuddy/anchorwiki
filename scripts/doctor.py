@@ -17,12 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts._python import python_too_old, stop_if_too_old  # noqa: E402
+from scripts._python import packages_missing, python_too_old, stop_if_too_old  # noqa: E402
 
-if _old := python_too_old(sys.version_info[:3]):  # before an import that such a Python cannot do
+if _old := python_too_old(sys.version_info[:3]) or packages_missing():  # before an import that such a Python cannot do
     if "--json" in sys.argv:
-        print(json.dumps({"schema": 1, "ok": False, "wrong": 1, "findings": [{"about": "python", "state": "wrong", "said": _old, "do": "install uv"}]}))
-    stop_if_too_old("doctor")
+        _do = "install uv" if python_too_old(sys.version_info[:3]) else "anc install parsers --yes"
+        print(json.dumps({"schema": 1, "ok": False, "wrong": 1, "findings": [{"about": "python", "state": "wrong", "said": _old, "do": _do}]}))
+    stop_if_too_old("doctor", packages=True)
 
 import argparse  # noqa: E402
 import platform  # noqa: E402

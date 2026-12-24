@@ -27,7 +27,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("push_check")  # before an import that such a Python cannot do
+stop_if_too_old("push_check", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa: E402

@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("migrate")  # before an import that such a Python cannot do
+stop_if_too_old("migrate", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.personal_data import find_personal  # noqa: E402

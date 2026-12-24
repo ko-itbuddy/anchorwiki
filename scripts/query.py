@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("query")  # before an import that such a Python cannot do
+stop_if_too_old("query", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.store.bigram import match_expr  # noqa: E402

@@ -24,7 +24,7 @@ if str(ROOT) not in sys.path:
 
 from scripts._python import stop_if_too_old  # noqa: E402
 
-stop_if_too_old("trust")  # before an import that such a Python cannot do
+stop_if_too_old("trust", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.vcs.questions import refusal  # noqa: E402
 from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, missing, remember, spelled, take_back, trust_file, written_by_others  # noqa: E402
