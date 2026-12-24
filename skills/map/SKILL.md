@@ -30,13 +30,14 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
 
    Exit 4: `origin` unreachable; fetch and rerun.
 2. Tell the user the counts it printed: links, gaps by reason, uncalled routes, files not read. "Is everything connected?" is yes only with 0 gaps and no unread file that could hold calls or routes. A missing link means "not traced", not "does not exist". For a question like that, stop here.
-3. To fill the map, take the open gaps you may fill, a batch at a time:
+3. Tables: a gap `base-unbound` whose base begins with `db:` asks which database the code uses. Until it is answered, reads and writes of tables are missing: say so in the report. From `--gaps --fillable` (step 4) take ONE entry of the row's `places` and set its `server` and `schema` in the row of `fill`. The evidence is the line of a committed settings file that names the database: write it as in step 5, with `--evidence`. No such line, or several entries that fit: ask the user. No `places`: the definitions are not read yet, go to step 1 of `add-source`. Then `anc ddl --kb <dir>`.
+4. To fill the map, take the open gaps you may fill, a batch at a time:
    ```bash
    anc map --kb <dir> --gaps --fillable --limit 10 [--after '<next>'] [--reason <code>]
    ```
    It prints JSON. These rows are the whole job: a gap that is not listed is for a person or a tool, so name it in the report and leave it. A source under `not_listed` needs the command given there first; do not work around it. Exit 4: `origin` unreachable; fetch and rerun.
    Start with `--reason base-unbound`: one server found closes many calls. Then rerun step 1.
-4. For each row, read the code at its `at` line, at its `candidates`, and at what those lines directly refer to, including a framework setting that names the class (the logged-in user's model in Laravel's `config/auth.php`). Nothing else: do not look for links in other files. With many rows, start `kb-writer` with the rows of one source, ids included.
+5. For each row, read the code at its `at` line, at its `candidates`, and at what those lines directly refer to, including a framework setting that names the class (the logged-in user's model in Laravel's `config/auth.php`). Nothing else: do not look for links in other files. With many rows, start `kb-writer` with the rows of one source, ids included.
    - Evidence decides the target: write it with the row's own `fill`, setting only its empty fields.
      ```bash
      anc record <fill.table> --kb <dir> --gap '<id>' --json '<fill.row>' [--evidence '<source>:<path>:<line>']
@@ -50,7 +51,9 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      ```
      Cite the line that shows it: the declaration, assignment or import of what the call is made on. It is refused without one. Only when no other line of the file names it, cite the call itself.
    - Not enough evidence: write nothing. The gap stays open; go on to the next row. A candidate is only a definition with the called name, even when it is the only one: if the code shows neither that the receiver's type is the candidate's class nor that it is something else, leave the gap open. "I could not find it" is open, not `none`.
-5. When `next` is null, or the user's limit is reached, rebuild with `anc build --kb <dir>` and have only the filled rows reviewed: `review` skill, `anc review next --filled --kb <dir>`. Never review rows you filled yourself. After the last `anc promote`, run `anc update --kb <dir>`: until then links over a confirmed address still show as unconfirmed and the search database is stale.
-6. Report: links the tool made, rows filled and confirmed by a model (not by a person), calls answered with none of the candidates, rows filled but still `미확인`, and gaps left open with the reason, each kind apart.
+6. When `next` is null, or the user's limit is reached, rebuild with `anc build --kb <dir>` and have only the filled rows reviewed: `review` skill, `anc review next --filled --kb <dir>`. Never review rows you filled yourself. After the last `anc promote`, run `anc update --kb <dir>`: until then links over a confirmed address still show as unconfirmed and the search database is stale.
+7. Report: links the tool made, rows filled and confirmed by a model (not by a person), calls answered with none of the candidates, rows filled but still `미확인`, and gaps left open with the reason, each kind apart.
+8. Then everyday words as in step 5 of `add-source`, once in a conversation.
+9. Then other wikis: `anc peers list`; for each other one on the list `anc link scan '<name>' --kb <dir> --limit 5`. It only shows. Say how many items would be linked and by which keys; add `--apply` after the yes. A linked wiki that is not on this computer: say where it can be fetched, when the output names it, and give the user `anc peers find <folder>` for their own terminal. They allow the folder, not you.
 
 Without a knowledge base there is nothing to fill: report the gaps. A base address can be tied in the config file, `[sources.<client>.bindings]` `"<base>" = { server = "<server source>", prefix = "/api" }`, with a setting you can cite as `file:line`.

@@ -1,17 +1,21 @@
-"""From nothing to a wiki: the pack by its name, what is said when there is none, and how many rows lack words."""
+"""From nothing to a wiki: the pack by its name, what is said when there is none, how many rows lack words,
+and the commands of the skills from the first one to a cited answer."""
 
 from __future__ import annotations
 
+import argparse
 import contextlib
+import io
 import json
-import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for folder in (ROOT, ROOT / "tests"):
@@ -21,11 +25,41 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
-from scripts import check, init, query, words  # noqa: E402
+from kagkit.adapters.on_path import on_path  # noqa: E402
+from scripts import add_source, anc, answer, build, check, ddl, init, link, map as map_script, pack, peers, query, record, review, update, words  # noqa: E402
 from tests.test_peers import PeersCase, run  # noqa: E402
 
 NO_WIKI = "there is no knowledge base in"
 TO_MAKE = "uv run scripts/init.py "
+SKILLS = ROOT / "agent-src" / "skills"
+COMMANDS = {
+    "add_source": add_source, "anc": anc, "answer": answer, "build": build, "ddl": ddl, "init": init, "link": link, "map": map_script,
+    "pack": pack, "peers": peers, "query": query, "record": record, "review": review, "update": update, "words": words,
+}
+# What a person or an agent puts for the marks of a skill.
+FILLED = {
+    "<pack>": "code-repo", "<dir>": "kb", "<kind>": "code", "<folder>": ".", "<question>": "x", "<next>": "x", "<code>": "base-unbound",
+    "<id>": "x", "<name>": "x", "<location>": "..", "<source>": "a", "<path>": "b", "<line>": "1", "<first>": "1", "<last>": "2",
+    "<fill.table>": "binding", "<fill.row>": "{}", "<map.toml>": "map.toml", "<words of the row itself>": "x", "<reason>": "x", "<table>": "concept",
+}
+
+
+def commands_of(skill: str) -> list[tuple[str, str]]:
+    """Every command of a script that a skill shows: the script and what stands behind it."""
+    text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+    shown = re.findall(r"`([^`\n]+)`", text) + [line.strip() for block in re.findall(r"```bash\n(.*?)```", text, re.S) for line in block.splitlines()]
+    found = (re.match(r"(?:uv run (?:--extra \w+ )*scripts/)?(\w+)\.py (.+)$", one) for one in shown)
+    return [(match[1], match[2]) for match in found if match and match[1] in COMMANDS]
+
+
+def filled(rest: str, **marks: str) -> list[str]:
+    """The arguments as a shell takes them: what may be left out is left out, the marks are filled."""
+    rest = rest.replace("[--branch main]", "--branch main")
+    while (shorter := re.sub(r" \[[^\[\]]*\](?= |$)", "", rest)) != rest:
+        rest = shorter
+    for mark, value in {**FILLED, **{f"<{name}>": value for name, value in marks.items()}}.items():
+        rest = rest.replace(mark, value)
+    return shlex.split(rest)
 
 
 def command_in(said: str) -> list[str]:
@@ -140,6 +174,91 @@ class TestHowManyLackWords(ElsewhereCase):
     def test_the_count_belongs_to_the_missing_ones(self) -> None:
         self.ok(init, "--pack", "code-repo", "--kb", "kb")
         self.assertIn("--count", self.refused(words, "--kb", "kb", "--review", "--count"))
+
+
+class _Taken(Exception):
+    pass
+
+
+class TestTheCommandsOfTheSkills(unittest.TestCase):
+    def test_each_is_accepted_by_its_parser(self) -> None:
+        parse = argparse.ArgumentParser.parse_args
+
+        def only_parse(parser, args=None, namespace=None):  # noqa: ANN001, ANN202
+            parse(parser, args, namespace)
+            raise _Taken
+
+        seen = set()
+        for skill in ("add-source", "map", "build-terms"):
+            for script, rest in commands_of(skill):
+                if script == "anc":
+                    continue  # it reads the line itself
+                seen.add((skill, script))
+                with self.subTest(skill=skill, command=f"{script} {rest}"), mock.patch.object(argparse.ArgumentParser, "parse_args", only_parse):
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), self.assertRaises(_Taken, msg=out):
+                        COMMANDS[script].main(filled(rest, dir=shlex.quote(str(ROOT / "examples" / "shop" / "kb"))))
+        for skill, script in (("add-source", "init"), ("add-source", "peers"), ("add-source", "pack"), ("add-source", "words"),
+                              ("map", "ddl"), ("map", "link"), ("map", "peers"), ("build-terms", "words")):
+            self.assertIn((skill, script), seen)
+
+
+class TestFromNothingToACitedAnswer(PeersCase):
+    def repository(self, name: str, path: str, text: str) -> Path:
+        repo = self.tmp / name
+        (repo / path).parent.mkdir(parents=True)
+        (repo / path).write_text(text, encoding="utf-8")
+        self.git(repo, "init", "-q", "-b", "main")
+        self.commit(repo)
+        return repo
+
+    def git(self, repo: Path, *args: str) -> None:
+        who = ["-c", "user.name=sample", "-c", "user.email=sample@example.com", "-c", "commit.gpgsign=false"]
+        subprocess.run([on_path("git"), "-C", str(repo), *who, *args], check=True, capture_output=True)
+
+    def commit(self, repo: Path) -> None:
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-q", "-m", "work")
+
+    def step(self, skill: str, script: str, part: str = "", **marks: str) -> str:
+        """Run the command of a skill that has `script` and `part`, as it stands there."""
+        rest = next(rest for name, rest in commands_of(skill) if name == script and part in rest)
+        return self.ok(COMMANDS[script], *filled(rest, **marks))
+
+    def make(self, wiki: str, sources: dict[str, str]) -> str:
+        """Steps 0 to 6 of add-source; the folder of the project is the current one."""
+        self.assertIn("no KB is listed", self.step("add-source", "peers", "list"))
+        self.assertFalse(Path("kb/kb.toml").exists())
+        self.step("add-source", "init", "--visibility", name="bakery", dir=wiki)
+        self.step("add-source", "peers", "add", dir=wiki)
+        for name, location in sources.items():
+            self.step("add-source", "add_source", dir=wiki, name=name, location=location)
+        self.step("add-source", "update", dir=wiki)
+        counted = json.loads(self.step("add-source", "words", "--count", dir=wiki))
+        self.assertEqual(counted["without_words"], counted["of"])
+        self.assertGreater(counted["of"]["function"], 0)
+        listed = self.step("add-source", "peers", "list")
+        self.assertIn("ok bakery ", listed)
+        return self.ok(answer, "--kb", "bakery", "until when can an order be cancelled?")
+
+    def test_a_wiki_inside_the_repository_it_reads(self) -> None:
+        repo = self.repository("bakery", "app/orders.py", 'def cancel_order(order):\n    """An order can be cancelled until the dough is started."""\n')
+        with contextlib.chdir(repo):
+            self.assertIn("app/orders.py:1-2", self.make("kb", {"bakery": ".."}))
+            self.commit(repo)  # the wiki goes in with the code
+            self.step("add-source", "update", dir="kb")
+            rows = SqlDumpCodec("sqldump-3").read("kb/dumps")
+            read = [json.loads(chunk["locator_json"])["path"] for chunk in rows.table("chunk")]
+            read += [node["id"] for node in rows.table("node")]
+            self.assertEqual([place for place in read if "kb/" in place], [])
+
+    def test_two_repositories_with_one_wiki_beside_them(self) -> None:
+        api = self.repository("bakery-api", "app/orders.py", 'def cancel_order(order):\n    """An order can be cancelled until the dough is started."""\n')
+        self.repository("bakery-web", "app/screens.py", 'def show_button(order):\n    """The button is shown before baking."""\n')
+        with contextlib.chdir(api):
+            said = self.make("../bakery-wiki/kb", {"api": "../../bakery-api", "web": "../../bakery-web"})
+        self.assertIn("app/orders.py:1-2", said)
+        self.assertIn("fn.api/app/orders.py::cancel_order", said)
 
 
 if __name__ == "__main__":
