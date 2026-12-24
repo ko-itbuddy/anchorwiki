@@ -14,6 +14,7 @@ from typing import Any
 from kagkit.application.view_uc import CheckedView
 from kagkit.application.wide_uc import Wide, wide_text
 from kagkit.domain.alignment import content_words, expand, rank, tokenize_question
+from kagkit.domain.model import Rows
 from kagkit.domain.node_id import KIND_PREFIX
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.peer_items import BOOKKEEPING
@@ -56,6 +57,13 @@ def _file(place: str) -> str:
     return place.removeprefix(_MODULE) if "/" in place else place
 
 
+def marked_words(added: Sequence[str], said: Rows) -> tuple[str, ...]:
+    """The added words; one that stands only in rows that an agent wrote and nobody reviewed says so."""
+    agents = {str(t["term"]).lower() for t in said.table("term") if t["origin"] == "agent" and t["confidence"] != "confirmed"}
+    agents -= {str(t["term"]).lower() for t in said.table("term") if t["origin"] != "agent" or t["confidence"] == "confirmed"}
+    return tuple(f"{w} (not reviewed)" if w in agents else w for w in added)
+
+
 def search_words(
     view: CheckedView, pack: Pack, question: str, words: Sequence[str], match_expr: Callable[..., str], *, include_stale: bool,
 ) -> Quick:
@@ -63,7 +71,8 @@ def search_words(
     store = view.full if include_stale else view.current
     typed = _with_plain_forms([*(content_words(question) or tokenize_question(question)), *words], store.known_words)
     text = " ".join([question, *words, *(word for word in typed if word.isascii())])
-    known = expand(text, store.concepts_in(text), store.term_rules)
+    said = store.concepts_in(text)
+    known = expand(text, said, store.term_rules)
     types = sorted(set(pack.node_types) - BOOKKEEPING)
     rows: dict[str, Mapping[str, Any]] = {}
 
@@ -82,7 +91,7 @@ def search_words(
         places.setdefault(_file(file_of(node_id)), []).append(node_id)
     status = {i: view.stale[f"node:{i}"][0]["status"] for i in rows if f"node:{i}" in view.stale}
     return Quick(
-        tuple((p, tuple(ids)) for p, ids in places.items()), rows, status, tuple(known.added),
+        tuple((p, tuple(ids)) for p, ids in places.items()), rows, status, marked_words(known.added, said),
         match_expr([*typed, *known.added][:MOST_WORDS], longer_from=LONG_ENOUGH))
 
 
