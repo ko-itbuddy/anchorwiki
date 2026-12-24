@@ -36,6 +36,7 @@ Whoever does the task moves its card at once: 할 일 (nobody has it), 하는 �
 What to do when:
 
 - **Data gets lost or a command hangs:** do not bundle it. Make it a task at once, for the version that comes out first. A security fault is reported [in private](../../SECURITY.md).
+- **A task has an assignee but has not begun:** that person plans to do it. Ask in a comment before you begin. A task without an assignee is free to take.
 - **Two tasks change the same place:** the one that began first merges first. The order written in a task is advice for the time when neither has begun. To do it differently, agree and write it in both. If you cannot agree, the maintainer who leads the version decides, and the owner when the versions differ.
 - **A related issue appears after a task has begun:** it waits for the next task.
 - **The version comes before the task is finished:** merge what is done and leave that task in 합침. The rest becomes a new task for the next version with the same person. Is nothing done, the task, its sub-issues and the pull request move together. The maintainer who leads the version does this.

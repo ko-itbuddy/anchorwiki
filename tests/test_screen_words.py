@@ -1,0 +1,207 @@
+"""The words of a screen: the text of a button at the request it starts, the titles at the screen."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+for place in (str(ROOT), str(ROOT / "tests")):
+    if place not in sys.path:
+        sys.path.insert(0, place)
+
+import tests  # noqa: E402, F401 - settings of its own
+
+from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from kagkit.application.code_rows import CodeRows, _Writer  # noqa: E402
+from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
+from kagkit.application.sources import resolve_source  # noqa: E402
+from kagkit.domain.code_map import CodeMap, MapScreen  # noqa: E402
+from kagkit.domain.model import Change  # noqa: E402
+from kagkit.domain.route_map import MapConfig, Screen, show_path  # noqa: E402
+from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
+from kagkit.domain.screen_titles import with_titles  # noqa: E402
+from scripts._wiring import make_evidence_adapters  # noqa: E402
+from test_map_write import LINK, ONE, ONE_ID, PACK, WEB_FN, MapCase  # noqa: E402
+from test_route_map import NEEDS_PARSERS  # noqa: E402
+
+FILE = "src/Member.jsx"
+API = """export function removeMember(id) { return fetch("/api/members/" + id, { method: "DELETE" }); }
+export const loadMembers = () => fetch("/api/members");
+"""
+SCREEN = """import { useCallback } from "react";
+import { removeMember, loadMembers } from "./api";
+export function Member({ id, count, onDone }) {
+  const save = () => { fetch("/api/save", { method: "POST" }); };
+  const leave = useCallback(() => { removeMember(3); }, []);
+  const both = () => { fetch("/api/one"); loadMembers(); };
+  const later = () => { save(); setTimeout(loadMembers, 100); };
+  const open = () => { fetch(address(id)); fetch("/api/known"); };
+  const submit = (event) => { event.preventDefault(); fetch("/api/form", { method: "PUT" }); };
+  return (<div>
+    %s
+  </div>);
+}
+"""
+
+
+@NEEDS_PARSERS
+class TestReadFromScreens(unittest.TestCase):
+    def read(self, markup: str):
+        files = {FILE: SCREEN % markup, "src/api.js": API}
+        return TsCallReader().read("web", files, MapConfig())
+
+    def said(self, markup: str) -> dict[str, list[str]]:
+        found = {}
+        for call in self.read(markup).calls:
+            if call.said:
+                self.assertEqual({file for file, _ in call.said}, {FILE})
+                found[f"{call.verb} {show_path(call.path)}"] = [words for _, words in call.said]
+        return found
+
+    def test_a_button_names_the_one_request_it_starts(self) -> None:
+        for markup, expected in (
+            ("<button onClick={save}>Save</button>", {"POST /api/save": ["Save"]}),
+            ("<button onClick={() => save()}>\n  <i className='x' /> <span>Save  it</span>{' '}{/* note */}\n</button>",
+             {"POST /api/save": ["Save it"]}),
+            ("<a onClick={(e) => { e.preventDefault(); save(); }}>R&amp;D</a>", {"POST /api/save": ["R&D"]}),
+            ("<SaveButton onClick={save}>{'Save'}</SaveButton>", {"POST /api/save": ["Save"]}),
+            ("<input type='button' value='Find' onClick={save} />", {"POST /api/save": ["Find"]}),
+            ("<button onClick={save} aria-label='Save'><Icon /></button>", {"POST /api/save": ["Save"]}),
+            ("<button onClick={leave}>Leave</button>", {"DELETE /api/members/{}": ["Leave"]}),
+            ("<button onClick={() => removeMember(id)}>Leave</button>", {"DELETE /api/members/{}": ["Leave"]}),
+            ("<button onClick={save}>Save</button><button onClick={save}>Keep</button>", {"POST /api/save": ["Keep", "Save"]}),
+        ):
+            with self.subTest(markup):
+                self.assertEqual(self.said(markup), expected)
+
+    def test_a_button_of_a_form_starts_what_the_form_sends(self) -> None:
+        form = "<form onSubmit={submit}><button%s>Send</button></form>"
+        self.assertEqual(self.said(form % ""), {"PUT /api/form": ["Send"]})
+        self.assertEqual(self.said(form % " type='submit'"), {"PUT /api/form": ["Send"]})
+        self.assertEqual(self.said(form % " type='button'"), {})
+        self.assertEqual(self.said(form % " type='button' onClick={save}"), {"POST /api/save": ["Send"]})
+        self.assertEqual(self.said(form % " onClick={save}"), {}, "it starts its own request and the one of the form")
+
+    def test_nothing_is_said_when_it_is_not_certain(self) -> None:
+        for markup in (
+            "<button onClick={both}>Both</button>",
+            "<button onClick={later}>Later</button>",
+            "<button onClick={open}>Open</button>",
+            "<button onClick={() => { save(); loadMembers(); }}>Two</button>",
+            "<button onClick={onDone}>Done</button>",
+            "<button onClick={save}>{count}</button>",
+            "<button onClick={save}>Save {count}</button>",
+            "<button onClick={save}>{count ? 'Save' : 'Keep'}</button>",
+            "<button onClick={save} {...count}>Save</button>",
+            "<button onClick={save}></button>",
+            "<div onClick={save}>A whole panel</div>",
+            f"<button onClick={{save}}>{'long ' * 20}</button>",
+        ):
+            with self.subTest(markup):
+                self.assertEqual(self.said(markup), {})
+
+    def test_titles_are_the_headings_written_as_text(self) -> None:
+        def titles(markup: str) -> list[tuple[str, tuple[str, ...]]]:
+            return [(s.file, s.titles) for s in self.read(markup).screens]
+
+        self.assertEqual(titles("<h1>My page</h1>{id && <h2>New <b>member</b></h2>}<h2>Change</h2><h3>Part</h3>"),
+                         [(FILE, ("My page", "New member", "Change"))])
+        self.assertEqual(titles("<h1>Same</h1><h2>Same</h2>"), [(FILE, ("Same",))])
+        self.assertEqual(titles("<h1>{id}</h1><h2>For {id}</h2>{/* <h1>Old</h1> */}"), [])
+
+    def test_a_test_file_is_no_screen(self) -> None:
+        source = SCREEN % "<h1>My page</h1><button onClick={save}>Save</button>"
+        found = TsCallReader().read("web", {"src/Member.test.jsx": source}, MapConfig())
+        self.assertEqual((found.screens, [c for c in found.calls if c.said]), ([], []))
+
+
+class TestStored(MapCase):
+    KEY = f"{WEB_FN}|requests|{ONE_ID}"
+    MODULE = "mod.web/src/orders.ts"
+
+    def found(self, *links, titles: tuple[str, ...] = ()) -> CodeMap:
+        screens = (MapScreen("web", "src/orders.ts", 1, 1, titles),) if titles else ()
+        return CodeMap(self.index("web", "api"), (ONE,), links, screens=screens)
+
+    def write(self, *links, titles: tuple[str, ...] = ()):
+        done = self.write_found(self.found(*links, titles=titles))
+        self.assertTrue(done.ok, done.errors)
+        return done
+
+    def evidence(self) -> dict:
+        row = self.rows().get("evidence", (f"edge:{self.KEY}", 1))
+        return json.loads(row["locator_json"])
+
+    def module(self) -> dict:
+        return self.rows().get("node", (self.MODULE,))
+
+    def test_the_text_stands_in_the_evidence_of_the_request(self) -> None:
+        self.write(replace(LINK, said=(("src/A.jsx", "Open"),)), replace(LINK, said=(("src/B.jsx", "Look"),)))
+        self.assertEqual(self.evidence()["said"], [{"path": "src/A.jsx", "text": "Open"}, {"path": "src/B.jsx", "text": "Look"}])
+        self.write(LINK)
+        self.assertNotIn("said", self.evidence())
+
+    def test_a_review_of_the_link_outlives_another_text(self) -> None:
+        def sha() -> str:
+            rows = self.rows()
+            edge = rows.get("edge", (WEB_FN, "requests", ONE_ID))
+            return compute_row_sha256("edge", edge, [e for e in rows.table("evidence") if e["row_key"] == f"edge:{self.KEY}"])
+
+        self.write(LINK)
+        before = sha()
+        self.write(replace(LINK, said=(("src/A.jsx", "Open"),)))
+        self.assertEqual(sha(), before)
+
+    def test_a_text_like_a_key_is_refused_and_the_link_stays(self) -> None:
+        key = "AKIA" + "QWERTYUIOP123456"
+        done = self.write(replace(LINK, said=(("src/A.jsx", key), ("src/A.jsx", "Open"))), titles=("Orders", key))
+        self.assertEqual(self.evidence()["said"], [{"path": "src/A.jsx", "text": "Open"}])
+        self.assertEqual(json.loads(self.module()["attrs_json"])["titles"], '["Orders"]')
+        self.assertEqual(len(done.refused), 2)
+        self.assertNotIn(key, " ".join(r.format() for r in done.refused))
+        self.assertNotIn(key, "".join(p.read_text(encoding="utf-8") for p in Path(self.dumps).iterdir()))
+
+    def test_titles_stand_in_the_row_of_the_screen(self) -> None:
+        self.write(LINK, titles=("Orders", "New order"))
+        self.assertEqual(json.loads(self.module()["attrs_json"])["titles"], '["Orders","New order"]')
+        self.assertEqual(self.module()["summary"], "Module src/orders.ts: Orders, New order")
+        self.write(LINK, titles=("Orders",))
+        self.assertEqual(self.module()["summary"], "Module src/orders.ts: Orders")
+
+    def test_a_row_that_extraction_wrote_gets_the_titles_and_loses_them(self) -> None:
+        row = {"id": self.MODULE, "type": "module", "label": "orders.ts", "summary": "Module src/orders.ts",
+               "attrs_json": '{"language":"typescript","path":"src/orders.ts"}', "origin": "extract", "confidence": "heuristic"}
+        self.seed(row)
+        self.write(LINK, titles=("Orders",))
+        self.assertEqual(self.module(), with_titles(row, ("Orders",)))
+        self.assertEqual(self.module()["confidence"], "heuristic")
+        self.write(LINK)
+        self.assertEqual(self.module(), row)
+
+    def test_a_new_extraction_of_the_file_leaves_the_titles(self) -> None:
+        plain = {"id": self.MODULE, "type": "module", "label": "orders.ts", "summary": "Module src/orders.ts",
+                 "attrs_json": '{"path":"src/orders.ts"}', "origin": "extract", "confidence": "heuristic"}
+        self.seed(with_titles(plain, ("Orders",)))
+        rows = self.rows()
+        web = resolve_source(rows.get("source", ("web",)), str(self.kb), self.fs)
+        writer = _Writer(rows, PACK, make_evidence_adapters(self.kb)["code"], CodeRows(), frozenset())
+        writer.put(web, "node", plain, None)
+        self.assertEqual(rows.get("node", (self.MODULE,)), with_titles(plain, ("Orders",)))
+
+    def seed(self, row: dict) -> None:
+        rows, done = apply_gateway_changes(self.rows(), [
+            Change("upsert", "node", row),
+            Change("upsert", "evidence", {
+                "row_key": f"node:{self.MODULE}", "seq": 1, "kind": "code", "source": "web",
+                "locator_json": '{"line":1,"line_end":1,"path":"src/orders.ts"}', "anchor_json": "{}"}),
+        ], PACK, by_tool=True)
+        assert done.ok, done.error
+        self.codec.write(self.dumps, rows)
+
+
+if __name__ == "__main__":
+    unittest.main()
