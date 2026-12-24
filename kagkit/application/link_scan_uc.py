@@ -164,7 +164,7 @@ def _rows_of(
     pairs: Collection[tuple[Keyed, Keyed]], rows: Rows, reading: PeerReading, name: str, kept: Kept, *, by_tool: bool,
 ) -> dict[tuple[str, tuple[Any, ...]], dict[str, Any]]:
     """The rows of these links. What the row of the other KB holds besides, by a person or a later version, stays."""
-    made = {}
+    made: dict[tuple[str, tuple[Any, ...]], dict[str, Any]] = {}
     for mine, theirs in pairs:
         for table, some in link_rows(mine.id, SAME_AS, reading, reading.items[theirs.id], name=name, by_tool=by_tool).items():
             made |= {(table, row_pk_tuple(table, row)): row for row in some}

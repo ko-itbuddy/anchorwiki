@@ -62,7 +62,7 @@ def keep_stored_anchors(
     def stays(place: _Place, commit: str, mine: tuple[_Place, str] | None) -> str | None:
         """The stored commit to use for this anchor, `commit` when it is stored already."""
         first = [mine[1]] if mine and mine[0] == place else []
-        if commit in (first or known.get(place, ())):
+        if commit in (first or known.get(place, [])):
             return commit
         return next((c for c in [*first, *sorted(known.get(place, ()))] if holds(place, c, commit)), None)
 

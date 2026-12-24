@@ -214,10 +214,10 @@ def extract_code_rows(
         for candidate in found.edges:
             edge = candidate.row
             spec = pack.rels.get(edge["rel"])
-            ends = working.get("node", (edge["src"],)), working.get("node", (edge["dst"],))
+            first, second = working.get("node", (edge["src"],)), working.get("node", (edge["dst"],))
             if edge["rel"] == "calls" and src.name in mapped:
                 continue
-            if spec is None or None in ends or not spec.allows(ends[0]["type"], ends[1]["type"]):
+            if spec is None or first is None or second is None or not spec.allows(first["type"], second["type"]):
                 continue
             key = format_row_key("edge", (edge["src"], edge["rel"], edge["dst"]))
             writer.put(src, "edge", edge, evidence_row(key, candidate))

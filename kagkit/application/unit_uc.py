@@ -43,6 +43,54 @@ def resolve_source_dir(
     raise KeyError(f"source not registered in KB: {source_name!r}")
 
 
+def _refused(
+    source_name: str, unit_id: str, text: str, written: tuple[str, ...],
+    tells_of_others: Callable[[str, str, Iterable[str]], Refusal | None] | None,
+) -> UnitOpOutcome | None:
+    """Why this unit must not be written: a secret in title or body, or something of another knowledge base."""
+    if refusal := refusal_for(source_name, unit_id, unit_id, text):
+        return UnitOpOutcome(False, 1, "refused_secret", refused=(refusal,))
+    if tells_of_others and (refusal := tells_of_others(source_name, unit_id, written)):
+        return UnitOpOutcome(False, 1, "it tells of another knowledge base", refused=(refusal,))
+    return None
+
+
+@dataclass(frozen=True)
+class _Images:
+    """The pictures of a unit as the cache keeps them; size and hash are those of the first."""
+
+    cached_rel: str = ""
+    sha256: str = ""
+    width: int = 0
+    height: int = 0
+    extra: tuple[str, ...] = ()
+
+
+def _stored_images(
+    asset_cache: BinaryAssetCachePort, source_name: str, unit_id: str, pictures: tuple[tuple[bytes, str], ...],
+    version: str, max_px: int,
+) -> _Images:
+    first, ext = pictures[0]
+    cached_rel, sha256, width, height = asset_cache.store_image(source_name, unit_id, first, ext, version=version, max_px=max_px)
+    extra = tuple(
+        asset_cache.store_image(source_name, f"{unit_id}-{idx}", more, more_ext, version=version, max_px=max_px)[0]
+        for idx, (more, more_ext) in enumerate(pictures[1:], start=1)
+    )
+    return _Images(cached_rel, sha256, width, height, extra)
+
+
+def _write_unit(fs: WorkspaceFS, source_dir: str, unit_slug: str, spec: DesignUnitSpec) -> UnitOpOutcome:
+    fs.mkdir(source_dir)
+    unit_name = f"{unit_slug}.unit.md"
+    fs.write_text(fs.join_path(source_dir, unit_name), render_unit_markdown(spec))
+    return UnitOpOutcome(
+        True,
+        0,
+        f"unit={spec.unit_id} file={unit_name}",
+        data={"unit_id": spec.unit_id, "file": unit_name, "origin_url": spec.origin_url},
+    )
+
+
 def save_unit(
     fs: WorkspaceFS,
     asset_cache: BinaryAssetCachePort,
@@ -87,33 +135,17 @@ def save_unit(
     except ValueError as exc:
         return UnitOpOutcome(False, 2, str(exc))
 
-    refusal = refusal_for(source_name, unit_id, unit_id, f"{title}\n{body}")
-    if refusal:
-        return UnitOpOutcome(False, 1, "refused_secret", refused=(refusal,))
     written = (
         unit_id, title, body, version, connector, origin_url, file_key, node_id, page_id, ticket_key, ticket_status,
         parent_unit_id, *normalize_keywords(keywords),
     )
-    if tells_of_others and (refusal := tells_of_others(source_name, unit_id, written)):
-        return UnitOpOutcome(False, 1, "it tells of another knowledge base", refused=(refusal,))
-
-    cached_rel = ""
-    img_sha = ""
-    width = 0
-    height = 0
-    extra_rels: list[str] = []
-    if image_bytes is not None:
-        try:
-            cached_rel, img_sha, width, height = asset_cache.store_image(
-                source_name, unit_id, image_bytes, image_ext, version=version, max_px=max_px
-            )
-            for idx, (ex_bytes, ex_ext) in enumerate(extra_images, start=1):
-                erel, _, _, _ = asset_cache.store_image(
-                    source_name, f"{unit_id}-{idx}", ex_bytes, ex_ext, version=version, max_px=max_px
-                )
-                extra_rels.append(erel)
-        except ValueError as exc:
-            return UnitOpOutcome(False, 1, str(exc))
+    if refused := _refused(source_name, unit_id, f"{title}\n{body}", written, tells_of_others):
+        return refused
+    try:
+        images = _Images() if image_bytes is None else _stored_images(
+            asset_cache, source_name, unit_id, ((image_bytes, image_ext), *extra_images), version, max_px)
+    except ValueError as exc:
+        return UnitOpOutcome(False, 1, str(exc))
 
     final_body = ensure_structured_unit_body(
         connector,
@@ -140,11 +172,11 @@ def save_unit(
         ticket_key=ticket_key.strip().upper(),
         ticket_status=ticket_status.strip(),
         parent_unit_id=parent_unit_id.strip(),
-        image_sha256=img_sha,
-        image_width=width,
-        image_height=height,
-        cached_image_rel=cached_rel,
-        extra_images=tuple(extra_rels),
+        image_sha256=images.sha256,
+        image_width=images.width,
+        image_height=images.height,
+        cached_image_rel=images.cached_rel,
+        extra_images=images.extra,
         keywords=normalize_keywords(keywords),
         body=final_body,
     )
@@ -153,15 +185,7 @@ def save_unit(
         if conv_errs:
             return UnitOpOutcome(False, 1, "; ".join(conv_errs))
 
-    fs.mkdir(source_dir)
-    unit_name = f"{unit_slug}.unit.md"
-    fs.write_text(fs.join_path(source_dir, unit_name), render_unit_markdown(spec))
-    return UnitOpOutcome(
-        True,
-        0,
-        f"unit={spec.unit_id} file={unit_name}",
-        data={"unit_id": spec.unit_id, "file": unit_name, "origin_url": spec.origin_url},
-    )
+    return _write_unit(fs, source_dir, unit_slug, spec)
 
 
 def get_unit_status(

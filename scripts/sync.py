@@ -23,6 +23,7 @@ stop_if_too_old("sync", packages=True)  # before an import that such a Python ca
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
+from kagkit.adapters.vcs.trust import Question  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain.redaction import holds_value  # noqa: E402
@@ -54,7 +55,9 @@ def load_effective_yaml(kb_dir: Path) -> dict:
 def _refused_sources(ctx: KBContext) -> tuple[dict[str, str], str]:
     """Sources that no command would open, with the reason, and one message for all that wait for the user.
     Nothing is fetched to find out."""
-    vcs, refused, waiting = make_vcs_by_kind()["code"], {}, {}
+    vcs = make_vcs_by_kind()["code"]
+    refused: dict[str, str] = {}
+    waiting: dict[str, Question] = {}
     vcs.tracked(str(ctx.kb_dir))  # the KB's own repository: refused, it ends the command
     with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
         stored = unit.find("source")
@@ -181,8 +184,7 @@ def _schedules(minutes: int, root: str, kb: str) -> dict[str, str]:
     }
 
 
-@closes_snapshots("sync")
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Static zero-AI sync (git hashes, doc revisions, drift checks, SQLite rebuild)."
     )
@@ -210,75 +212,116 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg = sub.add_parser("config", help="Validate and print effective merged kag.yaml.")
     add_kb_option(p_cfg, required=False)
     p_cfg.add_argument("--explain", action="store_true", help="Show layer origin per dotted setting.")
+    return parser
 
-    args = parser.parse_args(argv)
-    if args.cmd == "config":
-        fs = LocalFS(ROOT)
-        kb_dir = Path(args.kb).resolve()
-        try:
-            if args.explain:
-                explained, errs = explain_kag_config(
-                    fs,
-                    str(ROOT / "kag.yaml"),
-                    str(kb_dir / "kag.yaml"),
-                    dict(os.environ),
-                )
-                if errs:
-                    for e in errs:
-                        print(f"FAIL sync config {e}", file=sys.stderr)
-                    return 1
-                print(json.dumps(explained, ensure_ascii=False, indent=2, sort_keys=True))
-                return 0
-            cfg = load_effective_yaml(kb_dir)
-        except ValueError as exc:
-            print(f"FAIL sync config {exc}", file=sys.stderr)
-            return 1
-        print(json.dumps(cfg, ensure_ascii=False, indent=2))
+
+def _config(args: argparse.Namespace) -> int:
+    fs = LocalFS(ROOT)
+    kb_dir = Path(args.kb).resolve()
+    try:
+        if args.explain:
+            explained, errs = explain_kag_config(
+                fs,
+                str(ROOT / "kag.yaml"),
+                str(kb_dir / "kag.yaml"),
+                dict(os.environ),
+            )
+            if errs:
+                for e in errs:
+                    print(f"FAIL sync config {e}", file=sys.stderr)
+                return 1
+            print(json.dumps(explained, ensure_ascii=False, indent=2, sort_keys=True))
+            return 0
+        cfg = load_effective_yaml(kb_dir)
+    except ValueError as exc:
+        print(f"FAIL sync config {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(cfg, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _plan(args: argparse.Namespace) -> int:
+    try:
+        ctx = load_kb_context(args.kb, sources="skip")
+        cfg = load_effective_yaml(ctx.kb_dir)
+        refused, waiting = _refused_sources(ctx)
+        plan = plan_sync_kb(
+            ctx.fs,
+            ctx.codec,
+            ctx.store,
+            ctx.clock,
+            ctx.pack,
+            kb_dir=str(ctx.kb_dir),
+            dump_dir=str(ctx.dump_dir),
+            mode=args.mode or str(cfg["sync"]["mode"]),
+            ttl_seconds=int(cfg["sync"]["ttl_seconds"]),
+            refused=refused,
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL sync plan {exc}", file=sys.stderr)
+        return 1
+    if args.as_json:
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+    else:
+        print(f"{'SOURCE':<18} {'KIND':<8} {'LAST_FETCHED':<28} {'ACTION'}")
+        for row in plan["sources"]:
+            print(one_line(f"{row['source']:<18} {row['kind']:<8} {row['last_fetched']:<28} {row['action']}"))
+        print(f"store_fp={plan['store_fingerprint']} expected_fp={plan['expected_fingerprint']} needs_rebuild={plan['needs_rebuild']}")
+    for name, why in refused.items():
+        print(f"FAIL sync plan source {name!r}: {why}", file=sys.stderr)
+    if waiting:
+        print(waiting, file=sys.stderr)
+    return 4 if refused else 0
+
+
+def _schedule(args: argparse.Namespace) -> int:
+    kb_abs = str(Path(args.kb).resolve())
+    if args.every_minutes < 1:
+        print(f"FAIL sync schedule {args.every_minutes} minutes: it has to be 1 or more", file=sys.stderr)
+        return 1
+    if not (_can_be_copied(str(ROOT)) and _can_be_copied(kb_abs)):
+        print("FAIL sync schedule a folder name has a quote, a percent sign, a backslash, a character that cannot be shown or a key, so no command can be printed for it: rename the folder first", file=sys.stderr)
+        return 1
+    print(json.dumps(_schedules(args.every_minutes, str(ROOT), kb_abs), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _watch(args: argparse.Namespace) -> int:
+    try:
+        cfg = load_effective_yaml(Path(args.kb).resolve())
+        interval = args.interval if args.interval is not None else int(cfg["sync"]["periodic_interval_seconds"])
+        runs = 0
+        while True:
+            runs += 1
+            ns = argparse.Namespace(kb=args.kb, mode="always", ttl_seconds=0)
+            try:
+                rc = _run_once(ns)
+            except SourceUnreachableError as exc:
+                print(f"FAIL sync watch {exc}", file=sys.stderr)
+                rc = 4
+            finally:
+                close_snapshots()
+            if args.max_runs and runs >= args.max_runs:
+                return rc
+            time.sleep(max(1, interval))
+    except KeyboardInterrupt:
         return 0
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL sync watch {exc}", file=sys.stderr)
+        return 1
+
+
+@closes_snapshots("sync")
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    if args.cmd == "config":
+        return _config(args)
 
     if args.cmd == "plan":
-        try:
-            ctx = load_kb_context(args.kb, sources="skip")
-            cfg = load_effective_yaml(ctx.kb_dir)
-            refused, waiting = _refused_sources(ctx)
-            plan = plan_sync_kb(
-                ctx.fs,
-                ctx.codec,
-                ctx.store,
-                ctx.clock,
-                ctx.pack,
-                kb_dir=str(ctx.kb_dir),
-                dump_dir=str(ctx.dump_dir),
-                mode=args.mode or str(cfg["sync"]["mode"]),
-                ttl_seconds=int(cfg["sync"]["ttl_seconds"]),
-                refused=refused,
-            )
-        except Exception as exc:  # noqa: BLE001
-            print(f"FAIL sync plan {exc}", file=sys.stderr)
-            return 1
-        if args.as_json:
-            print(json.dumps(plan, ensure_ascii=False, indent=2))
-        else:
-            print(f"{'SOURCE':<18} {'KIND':<8} {'LAST_FETCHED':<28} {'ACTION'}")
-            for row in plan["sources"]:
-                print(one_line(f"{row['source']:<18} {row['kind']:<8} {row['last_fetched']:<28} {row['action']}"))
-            print(f"store_fp={plan['store_fingerprint']} expected_fp={plan['expected_fingerprint']} needs_rebuild={plan['needs_rebuild']}")
-        for name, why in refused.items():
-            print(f"FAIL sync plan source {name!r}: {why}", file=sys.stderr)
-        if waiting:
-            print(waiting, file=sys.stderr)
-        return 4 if refused else 0
+        return _plan(args)
 
     if args.cmd == "schedule":
-        kb_abs = str(Path(args.kb).resolve())
-        if args.every_minutes < 1:
-            print(f"FAIL sync schedule {args.every_minutes} minutes: it has to be 1 or more", file=sys.stderr)
-            return 1
-        if not (_can_be_copied(str(ROOT)) and _can_be_copied(kb_abs)):
-            print("FAIL sync schedule a folder name has a quote, a percent sign, a backslash, a character that cannot be shown or a key, so no command can be printed for it: rename the folder first", file=sys.stderr)
-            return 1
-        print(json.dumps(_schedules(args.every_minutes, str(ROOT), kb_abs), ensure_ascii=False, indent=2))
-        return 0
+        return _schedule(args)
 
     if args.cmd == "once":
         try:
@@ -288,28 +331,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     if args.cmd == "watch":
-        try:
-            cfg = load_effective_yaml(Path(args.kb).resolve())
-            interval = args.interval if args.interval is not None else int(cfg["sync"]["periodic_interval_seconds"])
-            runs = 0
-            while True:
-                runs += 1
-                ns = argparse.Namespace(kb=args.kb, mode="always", ttl_seconds=0)
-                try:
-                    rc = _run_once(ns)
-                except SourceUnreachableError as exc:
-                    print(f"FAIL sync watch {exc}", file=sys.stderr)
-                    rc = 4
-                finally:
-                    close_snapshots()
-                if args.max_runs and runs >= args.max_runs:
-                    return rc
-                time.sleep(max(1, interval))
-        except KeyboardInterrupt:
-            return 0
-        except Exception as exc:  # noqa: BLE001
-            print(f"FAIL sync watch {exc}", file=sys.stderr)
-            return 1
+        return _watch(args)
 
     return 2
 

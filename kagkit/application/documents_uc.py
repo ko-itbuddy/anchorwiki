@@ -227,8 +227,8 @@ def _rename(
     followed = {old: new for old, new in moves.items() if old not in back}
     evidence = []
     for item in renamed.table("evidence"):
-        if (new := followed.get(_cited(item))) is not None:
-            item = {**item, "locator_json": canonical_json({**json.loads(str(item["locator_json"])), NAMES_FILE[ADAPTER]: new[1]})}
+        if (moved_to := followed.get(_cited(item))) is not None:
+            item = {**item, "locator_json": canonical_json({**json.loads(str(item["locator_json"])), NAMES_FILE[ADAPTER]: moved_to[1]})}
         evidence.append(item)
     renamed.set_table("evidence", evidence)
     refused = write_renamed(fs, codec, kb_dir, dump_dir, renamed, nodes, moved)
@@ -277,7 +277,7 @@ def _delete(codec: DumpCodec, clock: Clock, pack: Pack, documents: Mapping[Place
     with codec.look(dump_dir) as look:
         rows = look.everything()
     held, evidence = _held(rows), evidence_by_key(rows)
-    keys = []
+    keys: list[str] = []
     for node in rows.table("node"):
         key, nid = row_key_for_row("node", node), str(node["id"])
         if node["type"] == DOCUMENT and node["origin"] == "extract":
@@ -317,7 +317,9 @@ def draw_documents(fs: WorkspaceFS, pack: Pack, vcs: VersionControl, rows: Rows,
         chunks.setdefault(str(chunk["source"]), {})[str(chunk["chunk_id"])] = chunk
     nodes, evidence = {str(n["id"]): n for n in rows.table("node")}, evidence_by_key(rows)
     reviewed = {str(r["row_key"]) for r in rows.table("review")}
-    drawn, texts, places = 0, [], {}
+    drawn = 0
+    texts: list[tuple[str, str, str, list[tuple[Block, Row]]]] = []
+    places: dict[str, set[str]] = {}
     for raw in sources:
         name = str(raw["name"])
         stored = chunks.get(name, {})
@@ -355,9 +357,9 @@ def draw_documents(fs: WorkspaceFS, pack: Pack, vcs: VersionControl, rows: Rows,
     for key, edge in edges.items():
         if key not in reviewed and is_mention("edge", edge):
             before.setdefault(str(edge["src"]), []).append(key)
-    for nid, folder, kind, blocks in texts:
+    for nid, folder, kind, chunked in texts:
         now: dict[str, tuple[Row, Row]] = {}
-        for block, chunk in blocks:
+        for block, chunk in chunked:
             for other in _named(block, folder, places, names):
                 row = {"src": nid, "rel": NAMES, "dst": other}
                 if other != nid and other in nodes and pack.rels[NAMES].allows(DOCUMENT, nodes[other]["type"]):

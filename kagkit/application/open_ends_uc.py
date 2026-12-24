@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import Any
+from typing import Any, TypedDict
 
 from kagkit.application.index_uc import INDEX
 from kagkit.application.sources import own_sources, resolve_source
@@ -32,6 +32,16 @@ _MAY_BE_ANY = frozenset({"table-dynamic", "base-unbound", "base-ambiguous", "url
 _NAMED = 3  # places that are written out
 # Type of the rows of a list -> the relation of an open place that could have given more of them.
 _LISTS = {"route": "route", "queue": "publishes", "schedule": "schedule", "table": EITHER}
+
+
+class _Also(TypedDict, total=False):
+    """A kind of relation that has no list of its own: only what is open of it."""
+
+    rel: str
+    direction: str
+    open: dict[str, object]
+    untied: dict[str, object]
+    not_read: dict[str, object]
 
 
 def _place(store: KnowledgeStore, gap: str) -> str:
@@ -177,7 +187,7 @@ def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pa
             and str(one["label"]).rpartition(".")[2][:1].isupper()  # as React writes a component
         calls_listed = any(g["rel"] == "calls" and g["direction"] == IN for g in one["groups"])
         have = {WRITE if g["rel"] in WRITES else g["rel"] for g in one["groups"] if g["direction"] == IN}
-        also = [{"rel": rel, "direction": IN} for rel in (READ, WRITE) if one.get("table") and rel not in have]
+        also: list[_Also] = [{"rel": rel, "direction": IN} for rel in (READ, WRITE) if one.get("table") and rel not in have]
         untied_sources: set[str] = set()
         for group in (*one["groups"], *also):
             direction = group["direction"]

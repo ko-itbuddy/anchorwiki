@@ -423,7 +423,7 @@ def add_kb_option(
     folder.may_default = may_default  # type: ignore[attr-defined]
     parser.add_argument("--debug", action="store_true", help="write down where the time goes, on this computer only; show_times.py shows it")
     parser.add_argument("--kb", type=folder, default=None if preview else _NotGiven("kb"), help=what, metavar="KB",
-                        **({"action": _EachKB} if several else {}))
+                        action=_EachKB if several else "store")
 
 
 def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None) -> Any:
@@ -557,7 +557,7 @@ def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
             return "you have not said that you trust that knowledge base (peers.py add <folder> --trust)"
         kb_dir, fs = Path(entry.path).resolve(), LocalFS(REPO_ROOT)
         try:
-            sources = own_sources(folders.read(kb_id).sources.values())
+            sources = own_sources(map(dict, folders.read(kb_id).sources.values()))
             pack_paths = resolve_packs(fs.read_kb_config(str(kb_dir)), kb_dir)
             places = [(s, Path(fs.resolve_path(str(kb_dir), str(s["location"])))) for s in sources if not str(s["location"]).startswith(("http://", "https://"))]
             packs = [place for place in pack_paths if not place.is_relative_to(REPO_ROOT)]

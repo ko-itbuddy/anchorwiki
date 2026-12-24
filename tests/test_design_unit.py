@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import stat
@@ -659,6 +660,20 @@ class TestWhatOtherFormatsSay(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         resolve_and_validate_origin_url(connector, url, **given)
+
+
+class TestMetaOfABundle(unittest.TestCase):
+    def test_a_meta_json_that_cannot_be_used_is_named_instead_of_a_traceback(self) -> None:
+        from scripts.design_unit import _bundle_unit
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "screen-a"
+            bundle.mkdir()
+            (bundle / "doc.md").write_text("text", encoding="utf-8")
+            for text in ("{", "[]"):
+                (bundle / "meta.json").write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "invalid screen-a/meta.json"):
+                    _bundle_unit(bundle, argparse.Namespace(unit_kind="screen", version="v1"))
 
 
 if __name__ == "__main__":

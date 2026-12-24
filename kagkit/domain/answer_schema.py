@@ -555,7 +555,7 @@ def build_answer_packet(
     edge_by_key: dict[tuple[str, str, str], dict[str, Any]] | None = None,
     excerpt_by_ev: dict[tuple[str, int], str] | None = None,
     error_by_ev: dict[tuple[str, int], str] | None = None,
-    drift_by_ev: dict[tuple[str, int], tuple[str, str]] | None = None,
+    drift_by_ev: Mapping[tuple[str, int], tuple[str, str]] | None = None,
     synced_at: str = "",
     store_fingerprint: str = "",
     sync_mode: str = "manual",

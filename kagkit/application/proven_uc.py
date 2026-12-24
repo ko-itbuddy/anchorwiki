@@ -78,7 +78,7 @@ def _part_states(
 def still_same(
     proven: Proven,
     groups: dict[Key, Group],
-    sources: dict[str, Source],
+    sources: Mapping[str, Source],
     adapters: dict[str, EvidenceAdapter],
     states: Mapping[tuple[str, str], str | None],
 ) -> set[Key]:

@@ -377,8 +377,8 @@ class _Translator:
         return calls, gaps
 
     def _found_any(self, name: str, reader: RouteMapReader) -> bool:
-        facts = [*self.found.routes, *(g for g in self.found.gaps if g.side == "route")]
-        return reader.side == "call" or any(f.repo == name and reader.language(f.file) for f in facts)
+        places = [(r.repo, r.file) for r in self.found.routes] + [(g.repo, g.file) for g in self.found.gaps if g.side == "route"]
+        return reader.side == "call" or any(repo == name and reader.language(file) for repo, file in places)
 
     def _tool(self, file: str, side: str) -> str:
         return next((f"{r.name}@{r.version}" for r in self.readers if r.side == side and r.language(file)), "")
@@ -486,9 +486,13 @@ class _Translator:
             ))
         return links, gaps
 
-    def _route_gap(self, repo: str, file: str, line: int, reason: str, **more: object) -> MapGap:
-        given: dict[str, object] = {"kind": "route", "rel": "route", "line_end": line, **more}
-        return MapGap(at=self._place(repo, file), line=line, reason=reason, tool=self._tool(file, "route"), **given)
+    def _route_gap(
+        self, repo: str, file: str, line: int, reason: str, *, key: CallKey, line_end: int | None = None,
+        candidates: tuple[str, ...] = (), raw: str = "", rel: str = "route", route: str = "",
+    ) -> MapGap:
+        return MapGap(
+            at=self._place(repo, file), line=line, line_end=line if line_end is None else line_end, kind="route", reason=reason,
+            rel=rel, key=key, raw=raw, candidates=candidates, route=route, tool=self._tool(file, "route"))
 
     def _routes(self) -> tuple[list[MapRoute], list[MapGap]]:
         routes: list[MapRoute] = []

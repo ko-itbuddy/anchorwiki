@@ -203,7 +203,7 @@ def init_kb(
     fs.mkdir(dump_dir)
     fs.mkdir(fs.join_path(kb_dir, "snapshots"))
 
-    cfg = KBConfig(pack=pack_rel, store=store_name, codec=codec_name, cache=cache_name, identity=identity)
+    cfg = KBConfig(pack=(pack_rel,), store=store_name, codec=codec_name, cache=cache_name, identity=identity)
     fs.write_kb_config(kb_dir, cfg)
     keep_out_of_git(fs, kb_dir)
 
@@ -329,8 +329,8 @@ def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
             if edge[end] == row["id"] and row["type"] not in allowed:
                 return f"{row['id']!r} cannot become {row['type']!r}: {row_key_for_row('edge', edge)} needs {', '.join(allowed)} there"
         if rel and row["id"] in (edge["src"], edge["dst"]):
-            ends = [row if edge[end] == row["id"] else rows.get("node", (edge[end],)) for end in ("src", "dst")]
-            if None not in ends and not rel.allows(ends[0]["type"], ends[1]["type"]):
+            first, second = (row if edge[end] == row["id"] else rows.get("node", (edge[end],)) for end in ("src", "dst"))
+            if first is not None and second is not None and not rel.allows(first["type"], second["type"]):
                 return f"{row['id']!r} cannot become {row['type']!r}: no pack joins the ends of {row_key_for_row('edge', edge)} then"
     for item in rows.table("evidence"):
         kind = pack.evidence_kinds.get(item["kind"])
@@ -342,10 +342,10 @@ def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
 def _one_way_round(unit: Unit, pack: Pack, edge: dict[str, Any]) -> dict[str, Any]:
     """A two-way relation is one row whichever end is said first: the way that is stored, else the smaller id first."""
     src, rel, dst = edge["src"], edge["rel"], edge["dst"]
-    ends = unit.get("node", (src,)), unit.get("node", (dst,))
-    if None in ends or unit.get("edge", (src, rel, dst)) or not (meant := pack.meaning(rel, ends[0]["type"], ends[1]["type"])):
+    first, second = unit.get("node", (src,)), unit.get("node", (dst,))
+    if first is None or second is None or unit.get("edge", (src, rel, dst)) or not (meant := pack.meaning(rel, first["type"], second["type"])):
         return edge
-    turned = unit.get("edge", (dst, rel, src)) or (src > dst and pack.rels[rel].allows(ends[1]["type"], ends[0]["type"]))
+    turned = unit.get("edge", (dst, rel, src)) or (src > dst and pack.rels[rel].allows(second["type"], first["type"]))
     return {**edge, "src": dst, "dst": src} if meant.way == TWO_WAY and turned else edge
 
 

@@ -100,6 +100,55 @@ def _without_refused(
         gone = now
 
 
+def _named_files(repo: str, calls: Sequence[Call], routes: Sequence[Route], gaps: Sequence[Gap], uses: Sequence[Use]) -> set[str]:
+    """The files of this source in which a reading of routes and calls names something by its function."""
+    named = {c.file for c in calls if c.repo == repo and c.function}
+    named |= {r.handler_file for r in routes if r.repo == repo}
+    named |= {g.file for g in gaps if g.repo == repo and g.function}
+    return named | {u.file for u in uses if u.repo == repo and u.function}
+
+
+def _read_calls(
+    result: RouteMap, repo: str, files: Mapping[str, str], caller: CallReader, servers: Servers | None,
+    shelf: Shelf | None, failed: set[str],
+) -> list[ServerUse]:
+    """Put into `result` the calls inside this source; return the servers that gave a reading taken from the shelf."""
+    wanted = {f: t for f, t in files.items() if caller.language(f) is not None}
+    key = shelf.key(repo, caller.name, caller.version, (caller.server,), wanted, None) if shelf else ""
+    kept = shelf.take(repo, caller.name, key) if shelf else None
+    if kept:
+        facts = kept.found
+        result.reused.setdefault(repo, []).append(caller.name)
+    else:
+        facts, gone = _without_refused(servers, repo, wanted, lambda files: caller.read(repo, files) if files else [])
+        facts = [*facts, *(FileFacts(file, error=why) for file, why in gone.items())]
+    result.facts.setdefault(repo, {})[caller.name] = facts
+    code = sorted(f.path for f in facts if not f.error)
+    result.read_by[repo][caller.name] = len(code)
+    if shelf and servers is not None and not kept:
+        shelf.keep(repo, caller.name, key, (caller.server,), facts, 0, servers.uses(), code)
+    if code:
+        result.first_file.setdefault(repo, {})[caller.name] = code[0]
+    for item in facts:
+        if item.error and item.path not in failed:
+            result.unread.append(Unread(repo, item.path, item.error))
+            failed.add(item.path)
+    return list(kept.servers) if kept else []
+
+
+def _account_servers(result: RouteMap, servers: Servers | None, earlier: Sequence[ServerUse], needed: Sequence[tuple[str, str]]) -> None:
+    """Which language servers the run used, and which of the needed ones it did not ask. `needed`: (reader, language)."""
+    result.servers = _one_each([*servers.uses(), *earlier]) if servers is not None else []
+    asked = {(use.source, use.language) for use in result.servers}
+    if servers is not None:
+        result.not_started = asked - {(use.source, use.language) for use in servers.uses()}
+    for repo, counts in result.read_by.items():
+        for name, language in needed:
+            if counts.get(name) and (repo, language) not in asked:
+                asked.add((repo, language))
+                result.servers.append(ServerUse(repo, language, language, "", "off", "it was not asked"))
+
+
 def build_route_map(
     sources: Sequence[tuple[str, str]],
     tree: SourceTree,
@@ -171,51 +220,20 @@ def build_route_map(
             result.calls[repo] -= len(result.gaps) - len(requests)
             result.gaps = requests
         if repo not in call_sources:  # what a reading names there is called as its file says
-            named = {c.file for c in calls if c.repo == repo and c.function}
-            named |= {r.handler_file for r in routes if r.repo == repo}
-            named |= {x.file for x in (*result.gaps, *result.uses) if x.repo == repo and x.function}
+            named = _named_files(repo, calls, routes, result.gaps, result.uses)
             for caller in callers:
                 wanted = {f: t for f, t in loaded.files.items() if f in named and caller.language(f) is not None}
                 if wanted:
                     result.declared.setdefault(repo, []).extend(caller.declared(wanted))
         for caller in inside:  # after the routes of the same source: both ask the same running servers
-            wanted = {f: t for f, t in loaded.files.items() if caller.language(f) is not None}
-            key = shelf.key(repo, caller.name, caller.version, (caller.server,), wanted, None) if shelf else ""
-            kept = shelf.take(repo, caller.name, key) if shelf else None
-            if kept:
-                facts = kept.found
-            else:
-                facts, gone = _without_refused(servers, repo, wanted, lambda files: caller.read(repo, files) if files else [])
-                facts = [*facts, *(FileFacts(file, error=why) for file, why in gone.items())]
-            if kept:
-                earlier += kept.servers
-                result.reused.setdefault(repo, []).append(caller.name)
-            result.facts.setdefault(repo, {})[caller.name] = facts
-            code = sorted(f.path for f in facts if not f.error)
-            result.read_by[repo][caller.name] = len(code)
-            if shelf and servers is not None and not kept:
-                shelf.keep(repo, caller.name, key, (caller.server,), facts, 0, servers.uses(), code)
-            if code:
-                result.first_file.setdefault(repo, {})[caller.name] = code[0]
-            for item in facts:
-                if item.error and item.path not in failed:
-                    result.unread.append(Unread(repo, item.path, item.error))
-                    failed.add(item.path)
+            earlier += _read_calls(result, repo, loaded.files, caller, servers, shelf, failed)
         result.health += [Health(repo, side, sites[side], found[side]) for side in sites if sites[side]]
         counts = result.scanned.setdefault(repo, {})
         for name, language in loaded.languages.items():
             if name not in failed:
                 counts[language] = counts.get(language, 0) + 1
-    result.servers = _one_each([*servers.uses(), *earlier]) if servers is not None else []
-    asked = {(use.source, use.language) for use in result.servers}
-    if servers is not None:
-        result.not_started = asked - {(use.source, use.language) for use in servers.uses()}
-    for repo, counts in result.read_by.items():
-        needed = [(r.name, r.servers[0]) for r in readers if r.servers] + [(c.name, c.server) for c in callers]
-        for name, language in needed:
-            if counts.get(name) and (repo, language) not in asked:
-                asked.add((repo, language))
-                result.servers.append(ServerUse(repo, language, language, "", "off", "it was not asked"))
+    needed = [(r.name, r.servers[0]) for r in readers if r.servers] + [(c.name, c.server) for c in callers]
+    _account_servers(result, servers, earlier, needed)
     result.routes, result.requests = routes, calls
     result.links, call_gaps, result.uncalled = join(calls, routes, config)
     result.gaps = sorted(result.gaps + call_gaps, key=lambda g: (g.side, g.repo, g.file, g.line, g.reason))

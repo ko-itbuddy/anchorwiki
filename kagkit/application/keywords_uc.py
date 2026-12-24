@@ -257,7 +257,7 @@ def _join_sure(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowCheck
     return Taken(error=error) if error else Taken(joined=len(changes))
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Answered:
     """A chooser whose answers are there already."""
 

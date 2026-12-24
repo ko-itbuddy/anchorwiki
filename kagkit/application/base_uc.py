@@ -142,7 +142,7 @@ def offered_prefixes(fs: WorkspaceFS, rows: Rows, kb_dir: str, client: str, base
     if client not in known or base.startswith(_OTHER_BASES):
         return []
     calls = [c for c in known[client].calls if c.base == base]
-    found = []
+    found: list[dict[str, Any]] = []
     for server, routes in sorted(_routes(rows).items()):
         settings = known[server].prefixes if server in known else ()
         for fit in fitting_prefixes(calls, routes)[:limit]:

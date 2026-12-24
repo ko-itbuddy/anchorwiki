@@ -349,9 +349,11 @@ def _to_review_again(lines: list[DumpLine], keys: set[tuple[str, tuple[Any, ...]
     result = []
     for line in lines:
         if line.row is not None and line.table in TABLE_ORDER and (line.table, key_of(line.table, line.row)[1]) in keys:
-            if "confidence" in line.row:
-                line = replace(line, row={**line.row, "confidence": "heuristic"})
-            found[format_row_key(line.table, key_of(line.table, line.row)[1])] = line.row
+            row = line.row
+            if "confidence" in row:
+                row = {**row, "confidence": "heuristic"}
+                line = replace(line, row=row)
+            found[format_row_key(line.table, key_of(line.table, row)[1])] = row
         result.append(line)
     reviews = [x.row for x in result if x.table == "review" and x.row is not None]
     evidence = [x.row for x in result if x.table == "evidence" and x.row is not None]

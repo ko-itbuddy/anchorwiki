@@ -192,8 +192,8 @@ def run_eval(
     indexes["plain"] = indexes["bare"]
     known = {n["id"] for n in rows.table("node")}
     for tested in sets:
-        if lost := sorted({i for q in tested.questions for i in q.get("expected", ())} - known):
-            raise ValueError(f"{tested.name}: the KB has no row {', '.join(lost)}")
+        if unknown := sorted({i for q in tested.questions for i in q.get("expected", ())} - known):
+            raise ValueError(f"{tested.name}: the KB has no row {', '.join(unknown)}")
     superseded = _superseded(rows, pack, evidence_adapters, kb_dir, fs)
     decisions = standing(rows, pack, refuted=refuted_directly(rows))
 

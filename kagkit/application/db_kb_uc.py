@@ -134,6 +134,75 @@ def _ddl_gap(gap: Gap) -> DdlGap:
     return DdlGap(gap.place.source, gap.place.file, gap.place.line, gap.place.line_end, "ddl-unsupported", raw)
 
 
+def _pin(registered: Mapping[str, Source], leave: Mapping[str, str], vcs: VersionControl) -> tuple[Pinned, dict[str, str], dict[str, str]]:
+    """The latest commit of each source and the tree there; and why the others are not opened."""
+    pinned: dict[str, tuple[Source, str]] = {}
+    trees: dict[str, str] = {}
+    failed: dict[str, str] = {}
+    for name, src in sorted(registered.items()):
+        if name in leave:
+            failed[name] = leave[name]
+            continue
+        try:
+            sha = vcs.head(src)
+            trees[name] = vcs.blob_sha(src, sha, "")
+            pinned[name] = (src, sha)
+        except (RuntimeError, OSError) as exc:
+            failed[name] = f"cannot read its latest commit ({exc})"
+    return pinned, trees, failed
+
+
+@dataclass
+class _Use:
+    """What the code of one source does with tables, gathered from every reader."""
+
+    links: list[TableLink] = field(default_factory=list)
+    gaps: list[AccessGap] = field(default_factory=list)
+    code_tables: list[CodeTable] = field(default_factory=list)
+    analyzers: dict[str, str] = field(default_factory=dict)
+    unread: set[str] = field(default_factory=set)  # files not read
+    partly: list[bool] = field(default_factory=list)  # for each reader that had files: something was missed
+    sites: int = 0  # sites in the text where nothing was read
+    other_code: bool = False  # code in a language without a reader
+
+
+def _read_use(
+    name: str, tree: SourceTree, readers: tuple[TableReader, ...], bound: Mapping[str, tuple[str, str, bool]],
+    targets_of: Callable[[str, str, bool], Target], tables: list[TableKey],
+) -> _Use:
+    """`bound` is where the connections of this source lead."""
+    used = _Use()
+    unread_code: set[str] = set()
+    for reader in readers:
+        loaded = tree.load(name, "", (reader,))
+        use = reader.read(loaded.files)
+        targets = {base: targets_of(server, schema, exact) for base, (server, schema, exact) in bound.items()}
+        # A binding says where the tables of the statements are; collections are in no bound database.
+        own = own_tables(name, [n for n in use.named if not targets or n.base == MONGO_BASE], tables)
+        used.code_tables += own.shown.values()
+        made, missed = join(use, targets, tables, own)
+        used.links += made
+        used.gaps += missed
+        used.analyzers[reader.name] = reader.version if use.files else ""
+        used.other_code |= any(language_without_reader(u.file) for u in loaded.unread)
+        lost_files = {u.file for u in loaded.unread if u.reason in _NOT_READ} | set(use.unread)
+        used.unread |= lost_files
+        unread_code |= lost_files
+        if not made and not missed:
+            used.sites += reader.count_sites(loaded.files)
+        if use.files:
+            used.partly.append(bool(lost_files or use.unsure))
+    used.gaps += [AccessGap(Spot(f, "", "function", (1, 1), 1, 1), "parse-error", READ, "file not read") for f in sorted(unread_code)]
+    used.gaps = _one_binding_gap(used.gaps)
+    return used
+
+
+def _use_coverage(used: _Use) -> str:
+    if not used.partly:
+        return "none"
+    return "partial" if any(used.partly) or used.sites or used.other_code else "full"
+
+
 def draw_tables(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -165,19 +234,7 @@ def draw_tables(
         settings = {n: s for n, src in registered.items() if (s := ddl_setting(src)) is not None}
     except ValueError as exc:
         return DbRun(DbOutcome(False, (str(exc),)))
-    pinned: dict[str, tuple[Source, str]] = {}
-    trees: dict[str, str] = {}
-    failed: dict[str, str] = {}
-    for name, src in sorted(registered.items()):
-        if name in (leave or {}):
-            failed[name] = (leave or {})[name]
-            continue
-        try:
-            sha = vcs.head(src)
-            trees[name] = vcs.blob_sha(src, sha, "")
-            pinned[name] = (src, sha)
-        except (RuntimeError, OSError) as exc:
-            failed[name] = f"cannot read its latest commit ({exc})"
+    pinned, trees, failed = _pin(registered, leave or {}, vcs)
     if lost := sorted(set(settings) & set(failed)):
         # Without all definitions a table that is only not read would look deleted.
         return DbRun(DbOutcome(False, (f"definitions of {', '.join(lost)} cannot be read; nothing was written",)), failed=failed)
@@ -221,36 +278,14 @@ def draw_tables(
             unread |= read.unread
         uses = name in wanted
         if uses and (settings or name in naming):
-            found_links, found_gaps, seen = [], [], []
-            unread_code: set[str] = set()
-            sites, other_code = 0, False
-            for reader in readers:
-                loaded = tree.load(name, "", (reader,))
-                use = reader.read(loaded.files)
-                targets = {
-                    base: targets_of(server, schema, exact) for base, (server, schema, exact) in bindings.get(name, {}).items()
-                }
-                # A binding says where the tables of the statements are; collections are in no bound database.
-                own = own_tables(name, [n for n in use.named if not targets or n.base == MONGO_BASE], tables)
-                code_tables += own.shown.values()
-                made, missed = join(use, targets, tables, own)
-                found_links += made
-                found_gaps += missed
-                analyzers[reader.name] = reader.version if use.files else ""
-                other_code |= any(language_without_reader(u.file) for u in loaded.unread)
-                lost_files = {u.file for u in loaded.unread if u.reason in _NOT_READ} | set(use.unread)
-                unread |= lost_files
-                unread_code |= lost_files
-                if not made and not missed:
-                    sites += reader.count_sites(loaded.files)
-                if use.files:
-                    seen.append(bool(lost_files or use.unsure))
-            found_gaps += [AccessGap(Spot(f, "", "function", (1, 1), 1, 1), "parse-error", READ, "file not read") for f in sorted(unread_code)]
-            links[name], gaps[name] = found_links, _one_binding_gap(found_gaps)
-            if sites:
-                low[name] = sites
-            coverage[USE_KIND] = "none" if not seen else "partial" if any(seen) or sites or other_code else "full"
-            given[USE_KIND] = inputs[name][USE_KIND]
+            used = _read_use(name, tree, readers, bindings.get(name, {}), targets_of, tables)
+            code_tables += used.code_tables
+            analyzers |= used.analyzers
+            unread |= used.unread
+            links[name], gaps[name] = used.links, used.gaps
+            if used.sites:
+                low[name] = used.sites
+            coverage[USE_KIND], given[USE_KIND] = _use_coverage(used), inputs[name][USE_KIND]
         elif uses:
             coverage[USE_KIND], given[USE_KIND] = "none", inputs[name][USE_KIND]
         sources[name] = ReadSource(pinned[name][1], analyzers, coverage, given, ddl=True, uses=uses, unread=frozenset(unread))

@@ -158,7 +158,8 @@ def draw_screens(
         plan = plan_map(rows, pack, vcs, fs, kb_dir, only, leave)
     except ValueError as error:
         return DrawsOutcome(False, (str(error),))
-    tree, statements, unread = tree_at(plan.sources), [], {}
+    tree, statements = tree_at(plan.sources), []
+    unread: dict[tuple[str, str], str] = {}
     for name in plan.sources:
         loaded = tree.load(name, "", (reader,))
         made, not_read = reader.stated(name, loaded.files)
@@ -172,8 +173,9 @@ def draw_screens(
     writer = _Writer(rows, plan.sources, adapter)
     try:
         for (component, view), said in stated.items():
-            if (component, view) not in by_hand:
-                writer.component(said[0].component)
+            place = said[0].component  # there in every statement that has a pair
+            if place is not None and (component, view) not in by_hand:
+                writer.component(place)
                 writer.pair(component, view, said)
     except (RuntimeError, OSError) as error:
         return DrawsOutcome(False, (str(error),), plan.failed)
