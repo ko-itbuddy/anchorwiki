@@ -21,7 +21,7 @@ from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.table_access import READ, AccessGap, CodeTable, OwnTables, Spot, TableLink, Target, join, own_tables
+from kagkit.domain.table_access import MONGO_BASE, READ, AccessGap, CodeTable, Spot, TableLink, Target, join, own_tables
 from kagkit.domain.writer_rules import GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
@@ -222,7 +222,8 @@ def draw_tables(
                 targets = {
                     base: targets_of(server, schema, exact) for base, (server, schema, exact) in bindings.get(name, {}).items()
                 }
-                own = OwnTables() if targets else own_tables(name, use.named, tables)
+                # A binding says where the tables of the statements are; collections are in no bound database.
+                own = own_tables(name, [n for n in use.named if not targets or n.base == MONGO_BASE], tables)
                 code_tables += own.shown.values()
                 made, missed = join(use, targets, tables, own)
                 found_links += made

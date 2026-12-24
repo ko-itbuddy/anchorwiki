@@ -22,6 +22,8 @@ MARKS, RESTORES, UNKNOWN_VALUE = "marks as deleted", "restores", "value not in t
 CALL = "()"  # a value that a call gives: `now()`
 EITHER = "reads or writes"  # a gap only: the code does not say which of the two
 DEFAULT_BASE = "db:default"
+# MongoDB: a collection has no definition file, and no binding leads to it.
+MONGO_BASE = "mongo:default"
 
 # Reason codes of the pack that the join and the readers use.
 DYNAMIC = "table-dynamic"
@@ -86,6 +88,7 @@ class NamedTable:
     table: TableName
     at: NamedAt
     columns: tuple[tuple[str, int, int], ...] = ()  # name, first and last line in the same file
+    base: str = DEFAULT_BASE  # MONGO_BASE: a collection
 
 
 @dataclass
@@ -170,6 +173,7 @@ class CodeTable:
     among: tuple[TableKey, ...] = ()
     places: list[NamedAt] = field(default_factory=list)
     columns: dict[str, NamedAt] = field(default_factory=dict)
+    engine: str = ""  # set for what has no definition to look for: `MongoDB`, a collection
 
 
 def is_code_row(row: Mapping[str, object]) -> bool:
@@ -181,12 +185,15 @@ def is_code_row(row: Mapping[str, object]) -> bool:
 @dataclass
 class OwnTables:
     """What the names in the classes of one source stand for: the one defined table of that name,
-    else a table that only the code shows."""
+    else a table that only the code shows. A collection is never a table, also not one of the same name."""
 
     refs: dict[TableName, TableKey] = field(default_factory=dict)
+    collections: dict[str, TableKey] = field(default_factory=dict)
     shown: dict[TableKey, CodeTable] = field(default_factory=dict)
 
     def of(self, access: Access) -> TableKey | None:
+        if access.base == MONGO_BASE:
+            return self.collections.get(access.table.name)
         if access.base != DEFAULT_BASE and access.named is None:
             return None  # one of several connections: a name in a statement may belong to another one
         if access.table in self.refs:
@@ -199,8 +206,13 @@ def own_tables(source: str, named: Sequence[NamedTable], tables: Collection[Tabl
     own = OwnTables()
     schemas: dict[str, set[str]] = {}
     for item in named:
-        schemas.setdefault(item.table.name, set()).update({item.table.schema} - {""})
+        if item.base != MONGO_BASE:
+            schemas.setdefault(item.table.name, set()).update({item.table.schema} - {""})
     for item in named:
+        if item.base == MONGO_BASE:
+            ref = own.collections[item.table.name] = (_IN_CODE + source, "mongodb", item.table.name)
+            own.shown.setdefault(ref, CodeTable(source, ref, engine="MongoDB")).places.append(item.at)
+            continue
         name, known = item.table.name, schemas[item.table.name]
         schema = item.table.schema or (next(iter(known)) if len(known) == 1 else "")
         defined = tuple(sorted(k for k in tables if k[2] == name and schema in ("", k[1])))
