@@ -5,6 +5,8 @@ Only imports from `PURE_STDLIB` so it stays valid inside `kagkit/domain/`.
 
 from __future__ import annotations
 
+import html
+import html.entities
 import re
 from collections import Counter, deque
 from dataclasses import dataclass, field
@@ -45,23 +47,19 @@ _BARE_PAGE_ID_RE = re.compile(r"^\d+$")
 _IMAGE_EXT_RE = re.compile(r"\.(?:png|jpe?g|webp|svg)$", re.IGNORECASE)
 
 
-_NAMED_ENTITIES = {
-    "nbsp": " ", "lt": "<", "gt": ">", "quot": '"', "apos": "'", "amp": "&",
-    "mdash": "\u2014", "ndash": "\u2013", "hellip": "\u2026", "middot": "\u00b7", "bull": "\u2022",
-    "lsquo": "\u2018", "rsquo": "\u2019", "ldquo": "\u201c", "rdquo": "\u201d", "laquo": "\u00ab", "raquo": "\u00bb",
-    "larr": "\u2190", "uarr": "\u2191", "rarr": "\u2192", "darr": "\u2193", "harr": "\u2194", "rArr": "\u21d2",
-    "times": "\u00d7", "divide": "\u00f7", "plusmn": "\u00b1", "le": "\u2264", "ge": "\u2265", "ne": "\u2260", "deg": "\u00b0",
-    "copy": "\u00a9", "reg": "\u00ae", "trade": "\u2122", "euro": "\u20ac", "sect": "\u00a7", "para": "\u00b6",
-}
 _ENTITY_RE = re.compile(r"&(?:#(\d{1,7})|#[xX]([0-9A-Fa-f]{1,6})|([A-Za-z]\w{1,30}));")
 
 
 def _unescape_entities(text: str) -> str:
-    """Each entity once. One that is not known stays as it stands."""
+    """Each entity once. One that is not known stays as it stands.
+
+    A page is XML: a number means the character of that number. `html.unescape` reads it by the rules of HTML,
+    and reads a short name at the start of an unknown one, so it gets whole known names only.
+    """
 
     def one(match: re.Match[str]) -> str:
-        if match.group(3):
-            return _NAMED_ENTITIES.get(match.group(3), match.group())
+        if name := match.group(3):
+            return html.unescape(match.group()) if f"{name};" in html.entities.html5 else match.group()
         code = int(match.group(1)) if match.group(1) else int(match.group(2), 16)
         return chr(code) if 0 < code < 0x110000 and not 0xD800 <= code < 0xE000 else match.group()
 

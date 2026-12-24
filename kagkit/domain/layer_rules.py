@@ -20,6 +20,7 @@ PURE_STDLIB: frozenset[str] = frozenset(
         "enum",
         "functools",
         "hashlib",
+        "html",
         "itertools",
         "json",
         "math",
