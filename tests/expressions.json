@@ -100,7 +100,7 @@
  "kagkit/domain/db_schema.py": 5,
  "kagkit/domain/decision.py": 1,
  "kagkit/domain/derived.py": 3,
- "kagkit/domain/design_unit.py": 13,
+ "kagkit/domain/design_unit.py": 5,
  "kagkit/domain/disclosure.py": 1,
  "kagkit/domain/filters.py": 1,
  "kagkit/domain/framework_names.py": 10,

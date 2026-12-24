@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import math
 import re
+import urllib.parse
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from typing import Any
 
 from kagkit.domain.markdown import outline_of
@@ -49,11 +51,6 @@ _WIN_RESERVED_NAMES: frozenset[str] = frozenset(
     }
 )
 
-_FIGMA_URL_RE = re.compile(
-    r"^https?://(?:www\.)?figma\.com/(?:design|file|board|proto)/([A-Za-z0-9]+)(?:/[^?#]*)?(?:\?([^#]*))?(?:#.*)?$",
-    re.IGNORECASE,
-)
-_HEX_ESC_RE = re.compile(r"%([0-9A-Fa-f]{2})")
 _SIMPLE_NODE_DASH_RE = re.compile(r"^\d+-\d+$")
 _NON_SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:[\\/]")
@@ -61,9 +58,6 @@ _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 _JPEG_SOF_MARKERS: frozenset[int] = frozenset(
     {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
 )
-_SVG_TAG_RE = re.compile(r"<svg\b([^>]*)>", re.IGNORECASE | re.DOTALL)
-_SVG_ATTR_RE = re.compile(r"""\b(width|height|viewBox)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
-_SVG_NUM_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(?:px)?\s*$", re.IGNORECASE)
 
 
 def sanitize_unit_slug(raw: str) -> str:
@@ -88,28 +82,32 @@ def sanitize_unit_slug(raw: str) -> str:
     return cleaned
 
 
-def _pct_decode(value: str) -> str:
-    return _HEX_ESC_RE.sub(lambda m: chr(int(m.group(1), 16)), value)
+def _address(url: str) -> urllib.parse.SplitResult | None:
+    """The parts of a web address; None for what is none."""
+    if any(c in url for c in "\t\r\n"):  # `urlsplit` would take them out without a word
+        return None
+    try:
+        found = urllib.parse.urlsplit(url)
+    except ValueError:
+        return None
+    return found if found.scheme in ("http", "https") else None
+
+
+def _figma_parts(url: str) -> tuple[str, str]:
+    """(file key, query) of `https://www.figma.com/design/<key>/...`."""
+    found = _address(url.strip())
+    if found and found.netloc.lower() in ("figma.com", "www.figma.com"):
+        parts = found.path.split("/")
+        if len(parts) > 2 and parts[1].lower() in ("design", "file", "board", "proto") and parts[2].isascii() and parts[2].isalnum():
+            return parts[2], found.query
+    raise ValueError(f"not a valid Figma URL: {url!r}")
 
 
 def parse_figma_url(url: str) -> dict[str, Any]:
     """Parse a Figma URL into file key and canonical node ID metadata."""
-    text = url.strip()
-    m = _FIGMA_URL_RE.match(text)
-    if not m:
-        raise ValueError(f"not a valid Figma URL: {url!r}")
-    file_key = m.group(1)
-    query = m.group(2) or ""
-    raw_node_id = ""
-    for part in query.split("&"):
-        if not part:
-            continue
-        if "=" not in part:
-            continue
-        k, v = part.split("=", 1)
-        if _pct_decode(k).lower() == "node-id":
-            raw_node_id = _pct_decode(v.replace("+", " ")).strip()
-            break
+    file_key, query = _figma_parts(url)
+    fields = urllib.parse.parse_qsl(query)
+    raw_node_id = next((value.strip() for key, value in fields if key.lower() == "node-id"), "")
 
     node_id = ""
     safe_node_id = ""
@@ -195,36 +193,52 @@ def _parse_webp_size(data: bytes) -> tuple[int, int]:
     raise ValueError(f"unsupported WEBP chunk type: {chunk!r}")
 
 
+class _SvgFound(Exception):
+    pass
+
+
+class _FirstSvg(HTMLParser):
+    """Stops at the first `<svg>` tag. A comment or an entity of a document type that looks like one is none."""
+
+    attributes: dict[str, str]
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.rpartition(":")[2] == "svg":
+            self.attributes = {name: (value or "").strip() for name, value in attrs}
+            raise _SvgFound
+
+
+def _svg_attributes(text: str) -> dict[str, str]:
+    reader = _FirstSvg()
+    try:
+        reader.feed(text)  # no `close`: a tag that never ends is none
+    except _SvgFound:
+        return reader.attributes
+    raise ValueError("corrupt or unrecognized SVG (missing <svg> tag)")
+
+
+def _pixels(length: str) -> int:
+    """A length in pixels, 0 for another unit or none."""
+    number = length.lower().removesuffix("px").rstrip()
+    whole, point, rest = number.partition(".")
+    if not (number.isascii() and whole.isdigit() and (rest.isdigit() or not point)):
+        return 0
+    return math.ceil(float(number))
+
+
 def _parse_svg_size(data: bytes) -> tuple[int, int]:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError("SVG is not valid UTF-8") from exc
-    m = _SVG_TAG_RE.search(text)
-    if not m:
-        raise ValueError("corrupt or unrecognized SVG (missing <svg> tag)")
-    attrs_raw = m.group(1)
-    attrs: dict[str, str] = {}
-    for am in _SVG_ATTR_RE.finditer(attrs_raw):
-        key = am.group(1).lower()
-        val = am.group(2) if am.group(2) is not None else (am.group(3) or "")
-        attrs[key] = val.strip()
+    attrs = _svg_attributes(text)
 
-    width = 0
-    height = 0
-    if "width" in attrs:
-        wm = _SVG_NUM_RE.match(attrs["width"])
-        if wm:
-            width = math.ceil(float(wm.group(1)))
-    if "height" in attrs:
-        hm = _SVG_NUM_RE.match(attrs["height"])
-        if hm:
-            height = math.ceil(float(hm.group(1)))
+    width, height = _pixels(attrs.get("width", "")), _pixels(attrs.get("height", ""))
     if width > 0 and height > 0:
         return width, height
 
     if "viewbox" in attrs:
-        parts = re.split(r"[\s,]+", attrs["viewbox"].strip())
+        parts = attrs["viewbox"].replace(",", " ").split()
         if len(parts) == 4:
             try:
                 vb_w = math.ceil(float(parts[2]))
@@ -351,18 +365,16 @@ def resolve_and_validate_origin_url(
         if not url.startswith(("https://", "http://")):
             raise ValueError("confluence units require a valid http(s) origin_url")
         if page_id.strip():
-            pid = re.escape(page_id.strip())
-            if not re.search(rf"(?:/pages/|pageId=){pid}(?:[/?#&]|$)", url):
+            if not _names_page(url, page_id.strip()):
                 raise ValueError(f"confluence origin_url does not match page_id {page_id.strip()!r}")
         return url
 
     if conn == "jira":
         if not url.startswith(("https://", "http://")):
             raise ValueError("jira units require a valid http(s) origin_url (/browse/KEY)")
-        m = re.search(r"/browse/([A-Za-z][A-Za-z0-9_]*-\d+)(?:[/?#]|$)", url)
-        if not m:
+        url_key = _browsed_key(url)
+        if not url_key:
             raise ValueError("jira origin_url must be a /browse/<TICKET-KEY> URL")
-        url_key = m.group(1).upper()
         if ticket_key.strip() and url_key != ticket_key.strip().upper():
             raise ValueError(
                 f"jira origin_url key {url_key!r} does not match ticket_key {ticket_key.strip().upper()!r}"
@@ -372,6 +384,28 @@ def resolve_and_validate_origin_url(
     if url and not url.startswith(("https://", "http://")):
         raise ValueError(f"origin_url must start with http:// or https://: {url!r}")
     return url
+
+
+def _names_page(url: str, page_id: str) -> bool:
+    """Whether a Confluence address leads to this page: `/pages/<id>` or `pageId=<id>`."""
+    found = _address(url)
+    if not found:
+        return False
+    path = found.path.split("/")
+    return ("pages", page_id) in zip(path, path[1:]) or any(
+        page_id in urllib.parse.parse_qs(part).get("pageId", ()) for part in (found.query, found.fragment))
+
+
+def _browsed_key(url: str) -> str:
+    """The ticket key behind `/browse/`, in capitals; "" without one."""
+    found = _address(url)
+    path = found.path.split("/") if found else []
+    for before, key in zip(path, path[1:]):
+        project, dash, number = key.rpartition("-")
+        if (before == "browse" and key.isascii() and dash and number.isdigit()
+                and project[:1].isalpha() and project.replace("_", "a").isalnum()):
+            return key.upper()
+    return ""
 
 
 def _extract_h2_headings(md_text: str) -> set[str]:
