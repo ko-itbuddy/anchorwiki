@@ -226,9 +226,7 @@ def _pair_ddl(pack: Pack) -> list[str]:
     ]
 
 
-def generate_sqlite_ddl(pack: Pack) -> list[str]:
-    """Generate STRICT, WITHOUT ROWID SQLite DDL + triggers from `pack`."""
-    stmts: list[str] = [
+_VOCABULARY_TABLES = (
         """CREATE TABLE vocab_node_type (
             key TEXT PRIMARY KEY,
             label_ko TEXT NOT NULL,
@@ -249,16 +247,15 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
             adapter TEXT NOT NULL,
             locator_schema_json TEXT NOT NULL CHECK (json_valid(locator_schema_json))
         ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE vocab_confidence (
+    *(
+        f"""CREATE TABLE vocab_{name} (
             key TEXT PRIMARY KEY
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE vocab_origin (
-            key TEXT PRIMARY KEY
-        ) WITHOUT ROWID, STRICT""",
-        """CREATE TABLE vocab_verdict (
-            key TEXT PRIMARY KEY
-        ) WITHOUT ROWID, STRICT""",
-        *CORE_TABLES,
+        ) WITHOUT ROWID, STRICT"""
+        for name in ("confidence", "origin", "verdict")
+    ),
+)
+# The tables a build fills, their indexes, and what keeps a review.
+_BUILT_TABLES = (
         """CREATE TABLE build_info (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
@@ -392,21 +389,27 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
         "CREATE UNIQUE INDEX known_word_by_word ON known_word (word)",
         # Holds a line only inside the transaction that brings the database up to the files: the files may take a review back, nobody else.
         "CREATE TABLE syncing (n INTEGER PRIMARY KEY) STRICT",
-        """CREATE TRIGGER trg_review_no_update
-        BEFORE UPDATE ON review_row WHEN NOT EXISTS (SELECT 1 FROM syncing)
+    *(
+        f"""CREATE TRIGGER trg_review_no_{what.lower()}
+        BEFORE {what} ON review_row WHEN NOT EXISTS (SELECT 1 FROM syncing)
         BEGIN
           SELECT RAISE(ABORT, 'review_stays');
-        END""",
-        """CREATE TRIGGER trg_review_no_delete
-        BEFORE DELETE ON review_row WHEN NOT EXISTS (SELECT 1 FROM syncing)
-        BEGIN
-          SELECT RAISE(ABORT, 'review_stays');
-        END""",
+        END"""
+        for what in ("UPDATE", "DELETE")
+    ),
+)
+
+
+def generate_sqlite_ddl(pack: Pack) -> list[str]:
+    """Generate STRICT, WITHOUT ROWID SQLite DDL + triggers from `pack`."""
+    return [
+        *_VOCABULARY_TABLES,
+        *CORE_TABLES,
+        *_BUILT_TABLES,
         _edge_endpoint_triggers("INSERT"),
         _edge_endpoint_triggers("UPDATE"),
+        *_node_attrs_triggers(pack, "INSERT"),
+        *_node_attrs_triggers(pack, "UPDATE"),
+        *_pair_ddl(pack),
+        *_evidence_ddl(pack),
     ]
-    stmts.extend(_node_attrs_triggers(pack, "INSERT"))
-    stmts.extend(_node_attrs_triggers(pack, "UPDATE"))
-    stmts += _pair_ddl(pack)
-    stmts += _evidence_ddl(pack)
-    return stmts

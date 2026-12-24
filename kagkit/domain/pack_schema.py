@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Container, Iterable
 
 from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND, RESERVED
 from kagkit.domain.model import CORE_CONCEPT_RELS, PERSON, says_person
@@ -232,9 +232,8 @@ class Pack:
         return next(fits, spec.own)
 
 
-def _check_type_ref(label: str, key: str, known_types: set[str], errors: list[str]) -> None:
-    if key not in known_types:
-        errors.append(f"{label} references unknown node type {key!r}")
+def _unknown_types(label: str, named: Iterable[str], known: Container[str]) -> list[str]:
+    return [f"{label} references unknown node type {key!r}" for key in named if key not in known]
 
 
 def _role_errors(pack: Pack) -> list[str]:
@@ -281,23 +280,19 @@ def _migration_errors(pack: Pack) -> list[str]:
     return errors
 
 
-def lint_pack(pack: Pack) -> list[str]:
-    """Validate a domain pack and return a list of human-readable errors."""
-    errors: list[str] = []
-    if not pack.name.strip():
-        errors.append("pack.name is empty")
-    if not pack.version.strip():
-        errors.append("pack.version is empty")
-    if says_person(pack.checklist_version):
-        errors.append(CHECKLIST_OF_A_PERSON)
-    if not pack.description_ko.strip():
-        errors.append("pack.description_ko is empty")
-    if pack.max_steps < 1 or pack.max_rows < 1:
-        errors.append("budget max_steps and max_rows must be >= 1")
+def _head_errors(pack: Pack) -> list[str]:
+    checks = (
+        (not pack.name.strip(), "pack.name is empty"),
+        (not pack.version.strip(), "pack.version is empty"),
+        (says_person(pack.checklist_version), CHECKLIST_OF_A_PERSON),
+        (not pack.description_ko.strip(), "pack.description_ko is empty"),
+        (pack.max_steps < 1 or pack.max_rows < 1, "budget max_steps and max_rows must be >= 1"),
+    )
+    return [message for wrong, message in checks if wrong]
 
-    if not pack.node_types:
-        errors.append("types.toml defines zero node types (empty input)")
-    known_types = set(pack.node_types.keys())
+
+def _type_errors(pack: Pack) -> list[str]:
+    errors = [] if pack.node_types else ["types.toml defines zero node types (empty input)"]
     for tkey, tspec in sorted(pack.node_types.items()):
         if not tspec.label_ko.strip():
             errors.append(f"node type {tkey!r} missing label_ko")
@@ -305,43 +300,36 @@ def lint_pack(pack: Pack) -> list[str]:
             errors.append(f"node type {tkey!r} has invalid writer {tspec.writer!r}")
         if tspec.original not in VALID_ORIGINALS:
             errors.append(f"node type {tkey!r} has invalid original {tspec.original!r}: {KEEP!r} or {FOLLOW!r}")
-        for fname, fspec in sorted(tspec.fields.items()):
-            if fspec.field_type not in VALID_FIELD_TYPES:
-                errors.append(
-                    f"node type {tkey!r} field {fname!r} has invalid type {fspec.field_type!r}"
-                )
+        errors += [
+            f"node type {tkey!r} field {fname!r} has invalid type {fspec.field_type!r}"
+            for fname, fspec in sorted(tspec.fields.items()) if fspec.field_type not in VALID_FIELD_TYPES
+        ]
+    return errors
 
-    if not pack.rels:
-        errors.append("types.toml defines zero relations (empty input)")
+
+def _rel_errors(pack: Pack) -> list[str]:
+    errors = [] if pack.rels else ["types.toml defines zero relations (empty input)"]
     for rkey, rspec in sorted(pack.rels.items()):
         if rspec.writer not in VALID_WRITERS:
             errors.append(f"relation {rkey!r} has invalid writer {rspec.writer!r}")
-        if not rspec.src:
-            errors.append(f"relation {rkey!r} has empty src types")
-        if not rspec.dst:
-            errors.append(f"relation {rkey!r} has empty dst types")
-        for st in rspec.src:
-            _check_type_ref(f"relation {rkey!r} src", st, known_types, errors)
-        for dt in rspec.dst:
-            _check_type_ref(f"relation {rkey!r} dst", dt, known_types, errors)
+        errors += [f"relation {rkey!r} has empty {end} types" for end, named in (("src", rspec.src), ("dst", rspec.dst)) if not named]
+        errors += _unknown_types(f"relation {rkey!r} src", rspec.src, pack.node_types)
+        errors += _unknown_types(f"relation {rkey!r} dst", rspec.dst, pack.node_types)
+    return errors
 
-    errors.extend(_role_errors(pack))
 
-    for reason, closer in sorted(pack.gap_reasons.items()):
-        if closer not in VALID_GAP_CLOSERS:
-            errors.append(f"gap reason {reason!r} has invalid closer {closer!r}")
-
-    if not pack.evidence_kinds:
-        errors.append("evidence.toml defines zero evidence kinds (empty input)")
+def _evidence_errors(pack: Pack) -> list[str]:
+    errors = [] if pack.evidence_kinds else ["evidence.toml defines zero evidence kinds (empty input)"]
     for ekey, espec in sorted(pack.evidence_kinds.items()):
         if espec.adapter not in VALID_EVIDENCE_ADAPTERS and ekey not in (PEER_KIND, PEER_EVIDENCE):  # those are built in
             errors.append(f"evidence kind {ekey!r} has unknown adapter {espec.adapter!r}")
-        for nt in espec.node_types:
-            if nt != "*":
-                _check_type_ref(f"evidence kind {ekey!r}", nt, known_types, errors)
+        errors += _unknown_types(f"evidence kind {ekey!r}", (t for t in espec.node_types if t != "*"), pack.node_types)
+    return errors
 
-    if not pack.chunkers:
-        errors.append("extract.toml defines zero chunkers (empty input)")
+
+def _rule_errors(pack: Pack) -> list[str]:
+    """Chunkers, the file patterns of both kinds of rules, extractors and term rules."""
+    errors = [] if pack.chunkers else ["extract.toml defines zero chunkers (empty input)"]
     for rule in pack.chunkers:
         adapters = {spec.adapter for key, spec in pack.evidence_kinds.items() if rule.source_kind in (key, spec.adapter)}
         if adapters and (rule.strategy == "list_lines") != (adapters == {"doc_lines"}):
@@ -355,7 +343,7 @@ def lint_pack(pack: Pack) -> list[str]:
             errors.append(f"{what}: the file pattern {pattern!r} cannot be used: {fault}")
 
     for ex in pack.extractors:
-        _check_type_ref(f"extractor {ex.name!r}", ex.node_type, known_types, errors)
+        errors += _unknown_types(f"extractor {ex.name!r}", (ex.node_type,), pack.node_types)
         if ex.rel and ex.rel not in pack.rels:
             errors.append(f"extractor {ex.name!r} references unknown rel {ex.rel!r}")
         try:
@@ -366,25 +354,30 @@ def lint_pack(pack: Pack) -> list[str]:
     for tr in pack.term_rules:
         if tr.kind not in VALID_TERM_RULE_KINDS:
             errors.append(f"term rule has invalid kind {tr.kind!r}")
-        for nt in tr.node_types:
-            if nt != "*":
-                _check_type_ref(f"term rule {tr.kind!r}", nt, known_types, errors)
+        errors += _unknown_types(f"term rule {tr.kind!r}", (t for t in tr.node_types if t != "*"), pack.node_types)
+    return errors
 
+
+def lint_pack(pack: Pack) -> list[str]:
+    """Validate a domain pack and return a list of human-readable errors."""
+    errors = [*_head_errors(pack), *_type_errors(pack), *_rel_errors(pack), *_role_errors(pack)]
+    errors += [
+        f"gap reason {reason!r} has invalid closer {closer!r}"
+        for reason, closer in sorted(pack.gap_reasons.items()) if closer not in VALID_GAP_CLOSERS
+    ]
+    errors += [*_evidence_errors(pack), *_rule_errors(pack)]
     if not pack.reviewer_md.strip():
         errors.append("reviewer.md is missing or empty")
-
     if not pack.migrations:
         errors.append("migrations/ has zero migration files (empty input)")
     for part in pack.parts or (pack,):
         errors.extend(_migration_errors(part))
         if part.term_seeds and not part.migrations:
             errors.append(f"pack {part.name!r}: terms.toml has seed words, and only a first change (migrations/0001_...toml) brings them into a KB")
-
     if not pack.has_examples:
         errors.append("examples/ directory missing or empty")
     if not pack.has_eval:
         errors.append("examples/eval.json missing")
-
     return errors
 
 

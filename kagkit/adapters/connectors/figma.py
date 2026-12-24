@@ -6,20 +6,16 @@ import os
 import urllib.parse
 from collections import Counter
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
-from kagkit.adapters.connectors._facts import LEFT_OUT, with_facts
 from kagkit.adapters.connectors._http import NotSetUp, safe_get_bytes, safe_get_json
-from kagkit.adapters.vcs.inside import write_unit
-from kagkit.domain.redaction import RefusedContent, refusal_for
+from kagkit.adapters.connectors._unit import refuse, stored_images, written
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
     DesignUnitSpec,
-    ensure_structured_unit_body,
     normalize_keywords,
     parse_figma_url,
-    render_unit_markdown,
     resolve_and_validate_origin_url,
     sanitize_unit_slug,
 )
@@ -147,6 +143,24 @@ def _kind_from_figma_type(ftype: str) -> str:
     if up == "SECTION":
         return "section"
     return "screen"
+
+
+def _used_parts(node_entry: dict[str, Any], shown: Iterable[str]) -> tuple[list[tuple[str, str]], list[str], list[str], int]:
+    """The components a screen shows: those of this file with their names, those of other files, and how many the answer does not know."""
+    known, sets = node_entry.get("components") or {}, node_entry.get("componentSets") or {}
+    parts, names, elsewhere, unknown = [], [], [], 0
+    for part in shown:
+        one = known.get(part) or {}
+        group = str(one.get("componentSetId") or "")
+        name = str((sets.get(group) or {}).get("name") or one.get("name") or part)
+        if not one:
+            unknown += 1
+        elif one.get("remote"):
+            elsewhere.append(name)
+        else:
+            parts.append((part, group))
+            names.append(name)
+    return parts, names, elsewhere, unknown
 
 
 class FigmaConnector:
@@ -332,74 +346,39 @@ class FigmaConnector:
         _collect_texts(doc, snippets, away)
         shown: dict[str, None] = {}
         _collect_parts(doc, shown)
-        known, sets = node_entry.get("components") or {}, node_entry.get("componentSets") or {}
-        parts, names, elsewhere, unknown = [], [], [], 0
-        for part in shown:
-            one = known.get(part) or {}
-            group = str(one.get("componentSetId") or "")
-            name = str((sets.get(group) or {}).get("name") or one.get("name") or part)
-            if not one:
-                unknown += 1
-            elif one.get("remote"):
-                elsewhere.append(name)
-            else:
-                parts.append((part, group))
-                names.append(name)
+        parts, names, elsewhere, unknown = _used_parts(node_entry, shown)
         raw_body = "\n".join(f"- {s}" for s in snippets) if snippets else f"Figma node {node_id}"
         moves: dict[str, str] = {}
         own = _collect_moves(doc, moves)
         of_a_section = len(moves) if raw_type == "SECTION" else 0  # they belong to the screens in it, which are units of their own
         links = [] if of_a_section else [link for to, by in moves.items() if to not in own and (link := screen_at(file_key, to, by))]
         clicked = "\n".join(link.by for link in links if link.by)
-        refusal = refusal_for(source_name, uid, uid, f"{title}\n{raw_body}\n{clicked}")
-        if refusal:
-            raise RefusedContent(refusal)
+        refuse(source_name, uid, f"{title}\n{raw_body}\n{clicked}")
 
         img_resp = self._get_json(f"{self._api_base}/images/{file_key}?ids={enc_id}&format=png", headers)
         img_url = (img_resp.get("images") or {}).get(node_id)
-        cached_rel = ""
-        img_sha = ""
-        width = 0
-        height = 0
-        if img_url:
-            png_bytes = self._get_bytes(str(img_url), {})
-            cache = self._cache or DesignImageCache()
-            cached_rel, img_sha, width, height = cache.store_image(
-                source_name, uid, png_bytes, ".png", version=ver, max_px=max_px
-            )
-
-        self.answer = node_entry
-        self.left_out = tuple(filter(None, (
+        left_out = filter(None, (
             f"숨긴 글자 {away['hidden']}개" if away["hidden"] else "",
             f"글자를 알 수 없는 끼워 넣은 층 {away['unreadable']}개" if away["unreadable"] else "",
             "" if img_url else "화면 그림",
             f"다른 파일의 부품 {len(elsewhere)}개 ({_some(elsewhere)})" if elsewhere else "",
             f"무엇인지 답에 없는 부품 {unknown}개" if unknown else "",
             f"섹션 안 화면 이동 {of_a_section}개 (그 화면을 가져오면 저장됨)" if of_a_section else "",
-        )))
-        facts = {"node_id": f"{file_key}/{node_id}", "쓰인 부품": _some(names), LEFT_OUT: ", ".join(self.left_out)}
-        body = with_facts(ensure_structured_unit_body("figma", raw_body, origin_url=origin_url, extra_meta=facts), facts)
-
-        keywords = normalize_keywords([title, unit_kind, *(s for s in snippets[:3] if len(s) <= 24 and "~~" not in s)])
-        spec = DesignUnitSpec(
-            unit_id=uid,
+        ))
+        pictures = [(0, self._get_bytes(str(img_url), {}), ".png")] if img_url else []
+        images = stored_images(self._cache or DesignImageCache(), source_name, uid, pictures, version=ver, max_px=max_px)
+        self.answer = node_entry
+        return written(
+            self, source_dir, uid=uid, origin_url=origin_url, raw_body=raw_body, left_out=left_out,
+            facts={"node_id": f"{file_key}/{node_id}", "쓰인 부품": _some(names)},
             title=title,
             unit_kind=unit_kind,
             version=ver,
             changed_at=moment_of(meta.get("lastModified")),
-            connector="figma",
-            reader=self.reader,
-            origin_url=origin_url,
             file_key=file_key,
             node_id=node_id,
-            image_sha256=img_sha,
-            image_width=width,
-            image_height=height,
-            cached_image_rel=cached_rel,
-            keywords=keywords,
+            keywords=normalize_keywords([title, unit_kind, *(s for s in snippets[:3] if len(s) <= 24 and "~~" not in s)]),
             parts=tuple(parts),
             links=tuple(links),
-            body=body,
+            **images,
         )
-        write_unit(source_dir, f"{sanitize_unit_slug(uid)}.unit.md", render_unit_markdown(spec))
-        return spec
