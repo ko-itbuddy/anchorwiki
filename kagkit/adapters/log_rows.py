@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import zlib
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import closing
 from functools import partial
@@ -12,6 +13,7 @@ from typing import Any
 
 import peewee as pw
 
+from kagkit.adapters.change_time import changed_ns
 from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.model import Rows
@@ -78,11 +80,12 @@ class LogRows:
 
 def _state_of(file: Path) -> list[int]:
     now = file.stat()
-    return [now.st_size, now.st_mtime_ns, now.st_ctime_ns]
+    # A disk that does not tell the last one is asked for the content.
+    return [now.st_size, now.st_mtime_ns, changed_ns(file, now) or zlib.crc32(file.read_bytes())]
 
 
 def states(folder: Path) -> dict[str, list[int]]:
-    """File -> what the disk says of it, without opening it: the days of a log, or the files that hold the rows."""
+    """File -> what the disk says of it, without opening it where that is enough: the days of a log, or the files that hold the rows."""
     return {p.name: _state_of(p) for p in sorted(folder.glob("*")) if p.suffix in (".md", ".sql") and p.is_file()}
 
 

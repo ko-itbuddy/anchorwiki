@@ -1,4 +1,4 @@
-"""Which files of the dumps changed: none is opened that did not, and none that did is passed over. No test waits for a clock."""
+"""Which files of the dumps changed: none is opened that did not, and none that did is passed over."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -17,12 +18,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.change_time import changed_ns  # noqa: E402
 from kagkit.adapters.store import stamps  # noqa: E402
 from kagkit.adapters.store.file_tables import DumpFile, keep_stamps  # noqa: E402
 from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
 
 SECOND = 1_000_000_000
-THEN = 1_790_000_000 * SECOND + 123_456_789  # the time of the files here
+TICK = 100  # ns: the disks of Windows count in this step, so a time that differs by less is the same time there
+THEN = 1_790_000_000 * SECOND + 1_234_567 * TICK  # the time of the files here
 LATER = THEN + 3600 * SECOND
 _OPENED: list[str] | None = None
 
@@ -80,10 +83,29 @@ class StampsTest(unittest.TestCase):
         """`ctime_ns` tells it: nobody can set that one."""
         self._look()
         before = self.known["node"]
+        time.sleep(stamps._STEP / SECOND)  # `ctime_ns` counts in steps, too: two writes within one have the same time
         self._write("node", b"eno\n")
         found, opened = self._look()
         self.assertEqual((self.known["node"].size, self.known["node"].mtime_ns), (before.size, before.mtime_ns))
         self.assertEqual((found.contents, opened), ({"node": b"eno\n"}, ["node.sql"]))
+
+    def test_a_disk_that_does_not_tell_when_a_file_was_changed(self) -> None:
+        """FAT and some network drives. The files are opened each time, and one import still sees that nothing moved under it."""
+        with mock.patch.object(stamps, "changed_ns", lambda *_: 0):
+            self._look()
+            self.assertFalse(self.known["node"].trusted)
+            self.assertTrue(stamps.still(self.base, self.known, []))
+            self._write("node", b"eno\n")
+            found, opened = self._look()
+        self.assertEqual((found.contents, sorted(opened)), ({"node": b"eno\n"}, ["edge.sql", "node.sql"]))
+
+    def test_a_look_stands_in_nobodys_way(self) -> None:
+        path = self.base / "node.sql"
+        with path.open("ab") as writer:
+            writer.write(b"more\n")
+            self.assertGreater(changed_ns(path, path.lstat()), 0)
+        os.replace(path, self.base / "term.sql")
+        self.assertEqual(set(self._look()[0].stamps), {"edge", "term"})
 
     def test_each_part_of_the_stamp_tells_a_change(self) -> None:
         self._look()
@@ -133,7 +155,7 @@ class StampsTest(unittest.TestCase):
         blob = self.known["node"].blob
         for data in (b"one\n", b"one\r\n"):
             with self.subTest(data=data):
-                self._write("node", data, THEN + len(data))
+                self._write("node", data, THEN + len(data) * TICK)
                 found, opened = self._look()
                 self.assertEqual((found.changed, opened, self.known["node"].blob), (frozenset(), ["node.sql"], blob))
                 self.assertEqual(self._look()[1], [])
@@ -212,7 +234,7 @@ class StampsTest(unittest.TestCase):
         self.assertFalse(stamps.still(self.base, self.known, []))
         os.unlink(self.base / "term.sql")
         self.assertTrue(stamps.still(self.base, self.known, []))
-        self._write("node", b"one\n", THEN + 1)
+        self._write("node", b"one\n", THEN + TICK)
         self.assertFalse(stamps.still(self.base, self.known, []))
 
     def test_the_clock_is_that_of_the_file_system(self) -> None:

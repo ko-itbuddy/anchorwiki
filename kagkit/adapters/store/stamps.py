@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
+from kagkit.adapters.change_time import changed_ns
+
 _SECOND = 1_000_000_000
 _STEP = 20_000_000  # no file system in use that has fractions of a second counts in larger steps
 _LARGEST = 2**63 - 1
@@ -36,9 +38,10 @@ class Stamp(NamedTuple):
     @property
     def trusted(self) -> bool:
         """Whether a later change must show in the times. The time of the content alone counts: a rename renews `ctime_ns`, and
-        each file that we write is renamed into its place. A time that somebody put back shows in `ctime_ns`."""
+        each file that we write is renamed into its place. A time that somebody put back shows in `ctime_ns`,
+        and where the disk does not tell that one (0) no stamp is trusted."""
         step = _STEP if self.mtime_ns % _SECOND else 2 * _SECOND
-        return self.seen_ns - self.mtime_ns >= step
+        return self.ctime_ns != 0 and self.seen_ns - self.mtime_ns >= step
 
 
 @dataclass(frozen=True)
@@ -88,7 +91,7 @@ def _look_at(path: Path, seen_ns: int) -> Stamp | None:
         raise ValueError(f"{path.name} is a link; a dump must be a file of its own")
     if not stat.S_ISREG(there.st_mode):
         return None
-    return Stamp(there.st_size, min(there.st_mtime_ns, _LARGEST), min(there.st_ctime_ns, _LARGEST), str(there.st_ino), "", seen_ns)
+    return Stamp(there.st_size, min(there.st_mtime_ns, _LARGEST), min(changed_ns(path, there), _LARGEST), str(there.st_ino), "", seen_ns)
 
 
 def _files(folder: Path, beside: Iterable[Path]) -> dict[str, Path]:
