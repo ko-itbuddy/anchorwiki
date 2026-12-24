@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import subprocess
 import sys
 import tempfile
 import tomllib
@@ -16,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
 from kagkit.adapters.ddl.mysql_lexer import split  # noqa: E402
 from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402
@@ -112,19 +112,11 @@ class TestFixture(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        done = subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "scripts" / "ddl.py"),
-                f"--source=shop={FIXTURES / 'shop'},dialect=mysql",
-                f"--source=archive={FIXTURES / 'archive'},group=cold,schema=shop,dialect=mysql",
-                "--json",
-            ],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
+        done = in_program.start("ddl", [
+            f"--source=shop={FIXTURES / 'shop'},dialect=mysql",
+            f"--source=archive={FIXTURES / 'archive'},group=cold,schema=shop,dialect=mysql",
+            "--json",
+        ])
         assert done.returncode == 0, done.stderr
         cls.raw = done.stdout + done.stderr
         cls.data = json.loads(done.stdout)

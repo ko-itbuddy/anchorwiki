@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -17,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 from kagkit.adapters.cache.image_cache import DesignImageCache  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
@@ -359,14 +359,7 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
         errs_map = validate_kag_config({"sync": True})
         self.assertTrue(any("mapping" in e for e in errs_map), errs_map)
 
-        cp = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "sync.py"), "config", "--kb", "examples/shop/kb", "--explain"],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env={**os.environ, "KAG_READER_BACKEND": "ollama"},
-        )
+        cp = in_program.start("sync", ["config", "--kb", "examples/shop/kb", "--explain"], {"KAG_READER_BACKEND": "ollama"}, cwd=ROOT)
         self.assertEqual(cp.returncode, 0, cp.stderr)
         explained = json.loads(cp.stdout)
         self.assertEqual(explained["models.reader_backend"]["source"], "env:KAG_READER_BACKEND")

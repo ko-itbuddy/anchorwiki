@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests import in_program  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -171,12 +172,7 @@ class TestGateway(unittest.TestCase):
             ]
             for cli_args in bad_usage_cases:
                 with self.subTest(args=cli_args):
-                    cp = subprocess.run(
-                        [sys.executable, script, *cli_args],
-                        capture_output=True,
-                        text=True,
-                        encoding="utf-8",
-                    )
+                    cp = in_program.start("record", cli_args)
                     self.assertEqual(cp.returncode, 2, f"stderr={cp.stderr} stdout={cp.stdout}")
                     self.assertIn("FAIL record", cp.stderr)
                     self.assertNotIn("Traceback", cp.stderr + cp.stdout)
