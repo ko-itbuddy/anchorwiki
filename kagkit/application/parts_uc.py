@@ -56,7 +56,7 @@ def collect(
     if where and not where.fits_passages:
         raise FilterError("--in-parts reads passages and written facts: of the filters it takes --source and the dates")
     store = view.current
-    rows = store.load_all(without=all_but("source", "chunk", "node", "concept", "concept_rel", "term", "node_concept"))
+    rows = store.load_all(without=all_but("source", "chunk", "node"))
 
     def asked(chunk: Mapping[str, Any]) -> bool:
         return not where.sources or chunk["source"] in where.sources
@@ -78,7 +78,7 @@ def collect(
         chunks = kept
     terms = [w for spellings in _terms(question).values() for w in spellings] or tokenize_question(question)
     if use_alignment:
-        terms += expand(question, rows, store.term_rules()).added
+        terms += expand(question, store.concepts_in(question), store.term_rules).added
     hits = {c["chunk_id"] for c in store.search_chunks(terms, limit=-1, where=Where(sources=where.sources, passages=True))}
     holding = [c for c in chunks if c["chunk_id"] in hits]
     facts = {n["id"]: n for n in rows.table("node") if is_searchable(n, pack)}

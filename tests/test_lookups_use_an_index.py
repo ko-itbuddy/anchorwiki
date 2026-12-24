@@ -52,14 +52,11 @@ ON_PURPOSE = {
 KNOWN = {
     "answer_uc.py produce_answer > load_all": {"chunk"},  # the passages of the documents that are cited
     "parts_uc.py as_answer > load_all": {"chunk"},
-    "parts_uc.py collect > load_all": {"concept", "concept_rel", "node_concept", "term"},
-    "parts_uc.py collect > term_rules": {"term_rule"},
     "query_uc.py execute_query > chunk_node_rules": {"chunk_node_rule"},
     "query_uc.py execute_query > holders": {"chunk_fts_key", "node_fts_key"},
     "query_uc.py execute_query > holding": {"chunk_fts_key", "node_fts_key", "term"},
     "query_uc.py execute_query > load_all": EVERYTHING,
     "query_uc.py execute_query > matching": {"node"},
-    "query_uc.py execute_query > term_rules": {"term_rule"},
     "query_uc.py execute_query > unknown": {"node"},
     "query_uc.py weigh > holders": {"chunk_fts_key", "node_fts_key"},
 }
@@ -201,9 +198,9 @@ class LookupsTest(unittest.TestCase):
         known = {(table, who) for listed in (KNOWN, ON_PURPOSE) for who, tables in listed.items() for table in tables}
         depends = {(table, who) for who, tables in ONE_OF.items() for table in tables}
         new = {k: sql for k, sql in watch.found.items() if k not in known | depends}
-        self.assertFalse(new, "read whole:\n" + "\n".join(f"  {t} by {who}\n    {sql}" for (t, who), sql in sorted(new.items())))
-        self.assertFalse(known - watch.found.keys(), "no longer read whole: take them out of the lists")
-        self.assertFalse(ONE_OF.keys() - {who for _, who in watch.found}, "no longer read whole: take them out of ONE_OF")
+        self.assertFalse(new, f"read whole by SQLite {sqlite3.sqlite_version}, another version may choose another table:\n" + "\n".join(f"  {t} by {who}\n    {sql}" for (t, who), sql in sorted(new.items())))
+        self.assertFalse(known - watch.found.keys(), f"no longer read whole by SQLite {sqlite3.sqlite_version}: take them out of the lists")
+        self.assertFalse(ONE_OF.keys() - {who for _, who in watch.found}, f"no longer read whole by SQLite {sqlite3.sqlite_version}: take them out of ONE_OF")
 
 
 if __name__ == "__main__":
