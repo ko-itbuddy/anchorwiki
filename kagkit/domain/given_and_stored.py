@@ -6,27 +6,19 @@ hide itself here.
 
 from __future__ import annotations
 
-import re
-from collections import Counter
+from bisect import bisect_right
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from html.parser import HTMLParser
 from typing import Any
 
-_CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
-_TAG = re.compile(r"<[^>]*>")
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-_PLACEHOLDER = re.compile(r"<ac:placeholder\b[^>]*>(.*?)</ac:placeholder>", re.DOTALL)
-_ATTACHED_IMAGE = re.compile(r"<ac:image\b[^>]*>\s*<ri:attachment\b[^>]*>")  # counted as a picture, not as a text
-_FORM_ONLY = re.compile(
-    r"<(ac:task-id|ac:task-uuid|ac:task-status|ac:adf-attribute|ac:adf-fallback)\b[^>]*(?<!/)>.*?</\1>", re.DOTALL
-)
-_PARAMETER = re.compile(r'<ac:parameter\b[^>]*ac:name="([^"]*)"[^>]*>(.*?)</ac:parameter>', re.DOTALL)
 _SHOWN_PARAMETERS = frozenset({"title", "key"})
-_IN_ATTRIBUTES = re.compile(r'(ri:content-title|ri:filename|datetime|ac:emoji-fallback|\bhref)="([^"]*)"')
-_ENTITY = re.compile(r"&(#\d+|#[xX][0-9A-Fa-f]+|\w+);")
+_FORM_ONLY = frozenset({"ac:task-id", "ac:task-uuid", "ac:task-status", "ac:adf-attribute", "ac:adf-fallback"})
+_IN_ATTRIBUTES = frozenset({"ri:content-title", "ri:filename", "datetime", "ac:emoji-fallback"})
 _ADF_TEXTS = ("text", "title", "url", "alt")
-
+_AMPERSAND = "\x01"  # stands for `&` while the parser reads: it would read entities as HTML does, not as XML. XML has no such character
 Given = tuple[str, str, bool]  # the text, what kind of place it stood in, and whether the page hides it
 
 
@@ -79,32 +71,141 @@ def adf_texts(node: Any) -> Iterator[Given]:
     yield from adf_texts(node.get("content"))
 
 
-def _plain(markup: str) -> Iterator[str]:
-    for text in _TAG.split(markup):
-        # An entity divides a text: the letters on both sides are compared, the sign itself is not.
-        yield from (part for at, part in enumerate(_ENTITY.split(text)) if at % 2 == 0)
+_Event = tuple[str, str, dict[str, str]]  # start, empty (a tag that ends itself), end, data or mark; tag or data; attributes
+
+
+class _Events(HTMLParser):
+    """What `html.parser` finds, one after the other."""
+
+    CDATA_CONTENT_ELEMENTS = RCDATA_CONTENT_ELEMENTS = ()  # XML knows no element whose content is read in another way  # type: ignore[misc]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[_Event] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.found.append(("start", tag, {name: value or "" for name, value in attrs}))
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.found.append(("empty", tag, {name: value or "" for name, value in attrs}))
+
+    def handle_endtag(self, tag: str) -> None:
+        self.found.append(("end", tag, {}))
+
+    def handle_data(self, data: str) -> None:
+        self.found.append(("data", data, {}))
+
+    def handle_pi(self, data: str) -> None:
+        self.found.append(("mark", "", {}))
+
+    handle_decl = unknown_decl = handle_comment = handle_pi  # type: ignore[assignment]
+
+
+def _sections(xhtml: str) -> tuple[list[str], str]:
+    """The content of each CDATA section, and the markup without them and without comments."""
+    code: list[str] = []
+    kept: list[str] = []
+    ends = {"<!--": "-->", "<![CDATA[": "]]>"}
+    done, at = 0, xhtml.find("<!")
+    while at >= 0:
+        opening = next((sign for sign in ends if xhtml.startswith(sign, at)), "")
+        end = xhtml.find(ends[opening], at + len(opening)) if opening else -1
+        if end >= 0:
+            kept.append(xhtml[done:at])
+            if opening == "<![CDATA[":
+                code.append(xhtml[at + len(opening):end])
+                kept.append("<x/>")
+            done = end + len(ends[opening])
+        elif opening:
+            del ends[opening]  # none is closed from here on
+        at = xhtml.find("<!", max(done, at + 2))
+    return code, "".join((*kept, xhtml[done:]))
+
+
+def _events(markup: str) -> list[_Event]:
+    """Each piece from one `<` to the next is read alone: a quote that is never closed spoils one tag, not the page."""
+    reader = _Events()
+    first, *others = markup.replace("&", _AMPERSAND).split("<")
+    for piece in (first, *(f"<{other}" for other in others)):
+        if piece.startswith("<!") and ">" not in piece:  # a declaration or a comment that does not end
+            reader.handle_pi("")
+            continue
+        reader.feed(piece)
+        reader.close()
+        reader.reset()
+    return reader.found
+
+
+def _divided(text: str) -> Iterator[str]:
+    """An entity divides a text: the letters on both sides are compared, the sign itself is not."""
+    first, *others = text.split(_AMPERSAND)
+    part = [first]
+    for other in others:
+        name, end, after = other.partition(";")
+        if end and name.removeprefix("#").replace("_", "a").isalnum():
+            yield "".join(part)
+            part = [after]
+        else:
+            part += ("&", other)
+    yield "".join(part)
 
 
 def storage_texts(xhtml: str) -> Iterator[Given]:
-    rest = _COMMENT.sub("", xhtml)
-    for source in _CDATA.findall(rest):
+    code, markup = _sections(xhtml)
+    for source in code:
         for line in source.splitlines():
             yield line, "code", False
-    rest = _CDATA.sub("<x/>", rest)
-    for prompt in _PLACEHOLDER.findall(rest):
-        yield " ".join(_TAG.sub(" ", prompt).split()), "placeholder", True
-    rest = _ATTACHED_IMAGE.sub("<x>", _PLACEHOLDER.sub("<x/>", rest))
-    if "<ac:adf-content" not in rest:
-        rest = rest.replace("ac:adf-fallback", "x")
-    rest = _FORM_ONLY.sub("<x/>", rest)
-    for name, value in _PARAMETER.findall(rest):
-        if name.lower() in _SHOWN_PARAMETERS:
-            yield from ((text, "macro parameter", False) for text in _plain(value))
-    rest = _PARAMETER.sub("<x/>", rest)
-    for name, value in _IN_ATTRIBUTES.findall(rest):
-        if not value.startswith("#"):
-            yield from ((part, name, False) for part in _plain(value))
-    yield from ((text, "text", False) for text in _plain(rest))
+    events = _events(markup)
+    ends: defaultdict[str, list[int]] = defaultdict(list)
+    for at, (what, name, _) in enumerate(events):
+        if what == "end":
+            ends[name].append(at)
+    with_adf = any(what in ("start", "empty") and name == "ac:adf-content" for what, name, _ in events)
+
+    def closed_at(tag: str, at: int) -> int:
+        """Where the element that begins at `at` ends, 0 when it never does."""
+        found = bisect_right(ends[tag], at)
+        return ends[tag][found] if found < len(ends[tag]) else 0
+
+    hidden: list[str] = []
+    parameters: list[str] = []
+    attributes: list[tuple[str, str]] = []
+    texts: list[str] = []
+    text: list[str] = []  # comments do not divide it, tags do
+    image = False  # an attached image is counted as a picture, not as a text
+    at = 0
+    while at < len(events):
+        what, name, attrs = events[at]
+        if what == "data":
+            text.append(name)
+            image = image and not name.strip()  # only an attachment right inside of an image
+            at += 1
+            continue
+        texts.append("".join(text))
+        text = []
+        attached, image = image and name == "ri:attachment", what == "start" and name == "ac:image"
+        if what == "start" and (end := closed_at(name, at)):
+            inside = [data for kind, data, _ in events[at + 1:end] if kind == "data"]
+            if name == "ac:placeholder":
+                hidden.append(" ".join(" ".join(inside).split()).replace(_AMPERSAND, "&"))
+                at = end + 1
+                continue
+            if name == "ac:parameter" and "ac:name" in attrs:
+                if attrs["ac:name"].lower() in _SHOWN_PARAMETERS:
+                    parameters += inside
+                at = end + 1
+                continue
+            if name in _FORM_ONLY and (with_adf or name != "ac:adf-fallback"):
+                at = end + 1
+                continue
+        if not attached:
+            attributes += [(key, value) for key, value in attrs.items()
+                           if (key in _IN_ATTRIBUTES or key == "href" or key.endswith((":href", "-href"))) and not value.startswith("#")]
+        at += 1
+    yield from ((prompt, "placeholder", True) for prompt in hidden)
+    yield from ((part, "macro parameter", False) for value in parameters for part in _divided(value))
+    yield from ((part, key, False) for key, value in attributes for part in _divided(value))
+    yield from ((part, "text", False) for value in (*texts, "".join(text)) for part in _divided(value))
 
 
 def compare(texts: Iterator[Given], stored: str) -> Comparison:

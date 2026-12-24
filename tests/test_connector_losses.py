@@ -838,5 +838,25 @@ class TestCheckCommand(Case):
             self.assertEqual(self.check(self.jira(), *addresses)[0], 2)
 
 
+ASKED = {  # markup of a page -> the texts that have to be found in what was stored
+    "parameters": ('<ac:parameter ac:name="title">T</ac:parameter><ac:parameter ac:name="colour"><ri:page ri:content-title="N"/></ac:parameter>x', ["T", "x"]),
+    "a parameter that ends itself": ('<ac:parameter ac:name="colour"/>a<ac:parameter ac:name="colour">n</ac:parameter>b', ["a", "b"]),
+    "what only gives a form": ('<ac:task-id>7</ac:task-id><ac:adf-fallback>f</ac:adf-fallback>a', ["f", "a"]),
+    "a fallback beside its content": ('<ac:adf-content/><ac:adf-fallback>f</ac:adf-fallback>a', ["a"]),
+    "an attached image": ('<ac:image> <ri:attachment ri:filename="i.png"/></ac:image><ri:attachment ri:filename="f.pdf"/>', ["f.pdf"]),
+    "entities and addresses": ('<a href="?a=1&amp;copy=2">b &lt; c &copy d</a><a href="#top">e</a>', ["?a=1", "copy=2", "b ", " c &copy d", "e"]),
+    "comments and sections": ('a<!-- <p>n</p> -->b<![CDATA[<!--c]]>', ["<!--c", "ab"]),
+    "a quote that never ends": ('<p x="1>a</p><p>b</p>', ['<p x="1>a', "b"]),
+    "an element that never ends": ('<ac:task-id>7<p>a</p>', ["7", "a"]),
+}
+
+
+class TestWhatIsAsked(unittest.TestCase):
+    def test_each_kind_of_place(self) -> None:
+        for name, (markup, texts) in ASKED.items():
+            with self.subTest(name):
+                self.assertEqual([text for text, _, hidden in storage_texts(markup) if text.strip() and not hidden], texts)
+
+
 if __name__ == "__main__":
     unittest.main()
