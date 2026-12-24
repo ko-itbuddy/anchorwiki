@@ -134,7 +134,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"9+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"10+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
@@ -524,8 +524,7 @@ class _Source:
                 continue
             is_method = member.type in ("method_declaration", "constructor_declaration", "compact_constructor_declaration")
             if is_method:
-                name = f"{kind.qualname}.{text(child(member, 'name'))}"
-                around = _Around(kind, name, "function", lines(member), *declared_inside(member))
+                around = _Around(kind, kind.name_of(member), "function", lines(member), *declared_inside(member))
                 if member.type == "method_declaration" and kind.is_interface and child(member, "body") is None:
                     self._declared(kind, member, around, entity)
                     continue
@@ -565,7 +564,7 @@ class _Source:
                         found.setdefault((kind.full_name, method.start_byte), []).append(item)
         for items in found.values():
             kind, method, entity, package = items[0]
-            around = _Around(kind, f"{kind.qualname}.{text(child(method, 'name'))}", "function", lines(method), *declared_inside(method))
+            around = _Around(kind, kind.name_of(method), "function", lines(method), *declared_inside(method))
             if len({(e, p) for _, _, e, p in items}) > 1:
                 self.use.unsure.append(Unsure(self._spot(around, method), self._does(kind, method), "several repositories have this method"))
             else:
@@ -861,15 +860,16 @@ class _Source:
             groups.setdefault((item.namespace, item.id), []).append(item)
         for (namespace, name), items in groups.items():
             owner = self.types.get(namespace)
-            methods = [m for m in owner.methods if text(child(m, "name")) == name] if owner is not None else []
+            methods = owner.named(name) if owner is not None else []
             for item in items:
                 rel = READ if item.tag == "select" else WRITE
                 if owner is None or len(methods) != 1:
                     spot = Spot(item.file, "", "function", (1, 1), item.line, item.line_end)
-                    self.use.unsure.append(Unsure(spot, rel, f"{namespace}.{name} has no method in this source"))
+                    why = "is the name of several methods" if methods else "has no method in this source"
+                    self.use.unsure.append(Unsure(spot, rel, f"{namespace}.{name} {why}"))
                     continue
                 spot = Spot(
-                    owner.file.path, f"{owner.qualname}.{name}", "function", lines(methods[0]), item.line, item.line_end, item.file)
+                    owner.file.path, owner.name_of(methods[0]), "function", lines(methods[0]), item.line, item.line_end, item.file)
                 for value, unsure in self._readable(item.texts):
                     if value:
                         self._sql_use(spot, value, owner.file.package, rel)
@@ -888,7 +888,7 @@ class _Source:
                     body = "".join(text(c) for c in node.children if c.type not in ('"', '"""'))
                     if looks_like_sql(body):
                         is_method = member.type.endswith("method_declaration") or member.type.endswith("constructor_declaration")
-                        name = f"{kind.qualname}.{text(child(member, 'name'))}" if is_method else kind.qualname
+                        name = kind.name_of(member) if is_method else kind.qualname
                         spot = Spot(kind.file.path, name, "function" if is_method else "class", lines(member if is_method else kind.node), *lines(node))
                         rel = rel_of(body)
                         self.use.unsure.append(Unsure(spot, rel, "SQL text that no known call runs"))

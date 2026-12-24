@@ -20,8 +20,11 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.table_access.java import JavaTableReader  # noqa: E402
+from kagkit.adapters.table_access.java_types import JavaType  # noqa: E402
 from kagkit.application.group_uc import run_grouping  # noqa: E402
 from kagkit.domain.grouping import Group  # noqa: E402
+from kagkit.domain.qualified_name import without_types  # noqa: E402
 from kagkit.domain.table_access import direction  # noqa: E402
 from kagkit.domain.table_paths import reach  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
@@ -71,8 +74,8 @@ XML = """<mapper namespace="shop.OrderMapper">
 """
 USES = ("creates", "reads", "updates", "deletes", "writes")
 ORDERS, OLD = "table.db/shop/orders", "table.db/old/orders"
-MOVE, ITEM = "fn.api/src/OrderService.java::OrderService.move", "table.db/shop/order_item"
-FIND = "fn.api/src/OrderMapper.java::OrderMapper.find"
+MOVE, ITEM = "fn.api/src/OrderService.java::OrderService.move(Long)", "table.db/shop/order_item"
+FIND = "fn.api/src/OrderMapper.java::OrderMapper.find(Long)"
 SCREEN, ROUTE = "fn.web/src/order.ts::showOrder", "route.api/GET /orders/{}"
 BINDINGS = "bind.web/API_URL", "bind.api/db%3Adefault"
 
@@ -264,7 +267,7 @@ class TestTablesInKb(unittest.TestCase):
         )
         methods = "".join(f"  void {name}(String table) {{ jdbc.{call}; }}\n" for name, call, *_ in cases)
         commit(self.root / "api", {"src/OrderService.java": SERVICE.replace("  void none()", methods + "  void none()")})
-        said, read = {f"OrderService.{name}": rel for name, _, rel, *_ in cases}, JavaTableReader.read
+        said, read = {f"OrderService.{name}(String)": rel for name, _, rel, *_ in cases}, JavaTableReader.read
 
         def other_words(reader, *args, **more):
             use = read(reader, *args, **more)
@@ -272,7 +275,7 @@ class TestTablesInKb(unittest.TestCase):
             return use
 
         def of(name: str) -> dict[str, dict]:
-            return {i: a for i, a in self.gaps().items() if a.get("from", "").endswith(f"OrderService.{name}")}
+            return {i: a for i, a in self.gaps().items() if a.get("from", "").endswith(f"OrderService.{name}(String)")}
 
         with mock.patch.object(JavaTableReader, "read", other_words):
             self.ddl()
@@ -295,13 +298,13 @@ class TestTablesInKb(unittest.TestCase):
         self.ddl("--full")
         self.assertEqual(self.bytes(), before)
 
-    def words(self) -> dict[tuple[str, str], list[tuple[int, str]]]:
+    def words(self, at: str = MOVE) -> dict[tuple[str, str], list[tuple[int, str]]]:
         """(relation, table) -> line and word of each statement in OrderService.move."""
         proofs: dict[str, list] = {}
         for e in self.rows().table("evidence"):
             proofs.setdefault(str(e["row_key"]), []).append(json.loads(e["locator_json"]))
         return {(rel, dst): [(w["line"], w.get("said", "")) for w in proofs[f"edge:{src}|{rel}|{dst}"]]
-                for src, rel, dst in self.edges(*USES) if src == MOVE}
+                for src, rel, dst in self.edges(*USES) if src == at}
 
     def service(self, *lines: str) -> None:
         body = "\n".join(f"    {line}" for line in lines)
@@ -417,9 +420,10 @@ class TestTablesInKb(unittest.TestCase):
         self.ddl()
         self.bind()
         self.ddl()
-        found = [w for w in self.words()["updates", ORDERS] if w[1]]
+        move = MOVE.replace("Long", "Order")
+        found = [w for w in self.words(move)["updates", ORDERS] if w[1]]
         self.assertEqual(found, [(7, "UPDATE"), (8, "soft delete")])
-        self.assertIn("    marks as deleted\n", self.ddl("--touched-by", MOVE))
+        self.assertIn("    marks as deleted\n", self.ddl("--touched-by", move))
 
     def test_a_file_that_breaks_keeps_its_rows(self) -> None:
         self.ddl()
@@ -574,7 +578,7 @@ COMMENT ON TABLE orders IS 'what was sold';
                 self.confirm(binding)
         self.draw()
         # The calls inside a source need its language server, which these tests do not start.
-        controller, load = "fn.api/src/OrderController.java::OrderController.one", "fn.api/src/OrderService.java::OrderService.load"
+        controller, load = "fn.api/src/OrderController.java::OrderController.one(Long)", "fn.api/src/OrderService.java::OrderService.load(Long)"
         rows = self.rows()
         proof = {e["row_key"]: e for e in rows.table("evidence")}
         from kagkit.domain.model import TOOL_CHECKED, Change
@@ -587,8 +591,8 @@ COMMENT ON TABLE orders IS 'what was sold';
         for src, dst, path, line in ((controller, load, "src/OrderController.java", 7), (load, FIND, "src/OrderService.java", 5)):
             if f"node:{load}" not in proof and dst == load:
                 changes.append(Change("upsert", "node", {
-                    "id": load, "type": "function", "label": "OrderService.load", "summary": "", "origin": "extract",
-                    "attrs_json": json.dumps({"path": path, "symbol": "OrderService.load"}), "confidence": TOOL_CHECKED}))
+                    "id": load, "type": "function", "label": "OrderService.load(Long)", "summary": "", "origin": "extract",
+                    "attrs_json": json.dumps({"path": path, "symbol": "OrderService.load(Long)"}), "confidence": TOOL_CHECKED}))
             from kagkit.domain.model import Locator
 
             where = {"path": path, "line": line, "line_end": line}
@@ -624,6 +628,124 @@ COMMENT ON TABLE orders IS 'what was sold';
         self.assertRegex(self.ddl("--touched-by", "showOrder"), re.compile(r"-reads->.*CHANGED since it was read"))
         self.ddl("--touched-by", "nobody", code=1)
 
+    def without_types(self):
+        """A knowledge base whose rows of tables name a Java function without the types of its parameters."""
+        def plain(kind, routine) -> str:
+            return without_types(named_with_types(kind, routine))
+
+        named_with_types = JavaType.name_of
+        for item in (mock.patch.object(JavaType, "name_of", plain), mock.patch.object(JavaTableReader, "version", "9")):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def functions(self) -> dict[str, str]:
+        return {n["id"].rpartition("::")[2]: n["confidence"] for n in self.rows().table("node")
+                if n["type"] == "function" and ".java" in n["id"]}
+
+    def used(self) -> dict[tuple[str, str, str], str]:
+        return {(src.rpartition("::")[2], rel, dst): grade for (src, rel, dst), grade in self.edges(*USES).items()}
+
+    def deleting(self, *methods: str) -> None:
+        """The handler of the route deletes orders itself, and stands beside `methods`."""
+        body = "".join(f"  {m}\n" for m in methods)
+        commit(self.root / "api", {"src/OrderController.java": CONTROLLER.replace(
+            "return service.load(id); }", f'return jdbc.update("DELETE FROM orders"); }}\n{body}').replace(
+            "OrderService service", "org.springframework.jdbc.core.JdbcTemplate jdbc")})
+
+    def faults(self) -> set[str]:
+        """The checks that fail, apart from those that miss what update.py and build.py make."""
+        done = run(check.main, "--kb", str(self.kb))
+        return {x.split()[1] for x in "".join(done[1:]).splitlines() if x.startswith("FAIL")} - {"C3_inputs_present", "C4_store_fresh"}
+
+    def content(self) -> dict[str, list]:
+        """All that a run draws, without what it notes about itself."""
+        rows = self.rows()
+        found = {t: [dict(r) for r in rows.table(t) if r.get("type") != "index"] for t in ("node", "edge")}
+        for node in found["node"]:  # only the map reads signatures, of the functions that have a row by then
+            node["attrs_json"] = {k: v for k, v in attrs_of(node).items() if k != "signature"}
+        kept = {f"node:{n['id']}" for n in found["node"]} | {f"edge:{e['src']}|{e['rel']}|{e['dst']}" for e in found["edge"]}
+        return found | {"evidence": [e for e in rows.table("evidence") if e["row_key"] in kept]}
+
+    def test_the_map_and_the_tables_give_a_function_one_row_in_either_order(self) -> None:
+        self.deleting()
+        self.ddl()
+        self.bind()
+        fresh = self.bytes()
+        self.ddl("--full")
+        self.draw()
+        one = self.content()
+        for name, data in fresh.items():
+            (self.kb / "dumps" / name).write_bytes(data)
+        self.draw()
+        self.ddl("--full")
+        self.assertEqual(self.content(), one)
+        self.assertEqual(sorted(n for n in self.functions() if ".one" in n or "find" in n), ["OrderController.one(Long)", "OrderMapper.find(Long)"])
+        self.bind("API_URL", "api", "web")
+        self.draw()
+        found = json.loads(self.ddl("--touched-by", "showOrder", "--json"))
+        self.assertEqual([(t["rel"], t["table"], [s["rel"] for s in t["steps"]]) for t in found["touches"]],
+                         [("deletes", ORDERS, ["requests", "routes", "deletes"])])
+
+    def test_a_statement_of_a_mapper_with_several_methods_of_its_name_is_an_open_place(self) -> None:
+        commit(self.root / "api", {"src/OrderMapper.java": MAPPER.replace("}", "  Object find(String code);\n}")})
+        self.ddl()
+        self.bind()
+        self.ddl()
+        self.assertEqual([a["raw"] for a in self.gaps().values() if "find" in str(a.get("raw"))],
+                         ["shop.OrderMapper.find is the name of several methods"])
+        self.assertFalse([k for k in self.used() if "find" in k[0]])
+
+    def test_the_rows_of_one_function_with_and_without_types_become_one_and_stay_confirmed(self) -> None:
+        self.deleting()
+        self.without_types()
+        self.ddl()
+        self.bind()
+        self.draw()
+        self.assertLessEqual({"OrderController.one", "OrderController.one(Long)"}, set(self.functions()))
+        old = "fn.api/src/OrderController.java::OrderController.one"
+        for key in (f"node:{old}", f"edge:{old}|deletes|{ORDERS}"):
+            self.verdict(key, "pass")
+        both = self.bytes()
+        mock.patch.stopall()
+        for run_it in (self.ddl, self.draw):
+            with self.subTest(run_it.__name__):
+                for name, data in both.items():
+                    (self.kb / "dumps" / name).write_bytes(data)
+                run_it()
+                functions = self.functions()
+                self.assertEqual({k: v for k, v in functions.items() if ".one" in k}, {"OrderController.one(Long)": "confirmed"})
+                self.assertEqual(self.used()["OrderController.one(Long)", "deletes", ORDERS], "confirmed")
+                self.assertNotIn("OrderService.any", functions)
+                self.assertEqual({a["from"].rpartition("::")[2] for i, a in self.gaps().items() if "OrderService" in i},
+                                 {"OrderService.any(String)", "OrderService.none()"})
+                self.assertEqual(self.faults(), set())
+                once = self.content()
+                run_it()
+                self.assertEqual(self.content(), once)
+
+    def test_what_was_confirmed_of_two_methods_together_is_confirmed_of_neither(self) -> None:
+        self.deleting('void one(String code) { jdbc.update("UPDATE old.orders SET id = 1"); }')
+        self.without_types()
+        self.ddl()
+        self.bind()
+        self.draw()
+        old = "fn.api/src/OrderController.java::OrderController.one"
+        for key in (f"node:{old}", f"edge:{old}|deletes|{ORDERS}", f"edge:{old}|updates|{OLD}"):
+            self.verdict(key, "pass")
+        both = self.bytes()
+        mock.patch.stopall()
+        for run_it in (self.ddl, self.draw):
+            with self.subTest(run_it.__name__):
+                for name, data in both.items():
+                    (self.kb / "dumps" / name).write_bytes(data)
+                run_it()
+                self.assertEqual({k for k in self.used() if ".one" in k[0]}, {
+                    ("OrderController.one(Long)", "deletes", ORDERS), ("OrderController.one(String)", "updates", OLD)})
+                self.assertNotIn("confirmed", [v for k, v in self.used().items() if ".one" in k[0]])
+                self.assertEqual({k for k in self.functions() if ".one" in k}, {"OrderController.one(Long)", "OrderController.one(String)"})
+                self.assertNotIn("confirmed", [v for k, v in self.functions().items() if ".one" in k])
+                self.assertEqual(self.faults(), {"C9_confirmed_reviewed"})  # it says that these reviews hold for nothing now
+
     def test_querydsl_code_leads_to_the_table_of_the_binding(self) -> None:
         commit(self.root / "api", {
             "src/Basket.java": 'package shop;\nimport jakarta.persistence.*;\n@Entity @Table(name = "orders")\nclass Basket { @Id Long id; }\n',
@@ -640,7 +762,7 @@ class Shelf {
         self.bind()
         self.ddl()
         found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges(*USES) if "Shelf" in src}
-        self.assertEqual(found, {("Shelf.all", "reads", ORDERS), ("Shelf.empty", "deletes", ORDERS)})
+        self.assertEqual(found, {("Shelf.all()", "reads", ORDERS), ("Shelf.empty()", "deletes", ORDERS)})
 
     def test_two_connections_lead_to_two_tables_of_one_name(self) -> None:
         files = {"src/Desk.java": """package app;
@@ -666,8 +788,8 @@ class Desk {
         self.bind("db:PastDb", schema="old")
         self.ddl()
         found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges(*USES) if "Desk" in src}
-        self.assertEqual(found, {("Desk.sell", "creates", ORDERS), ("Desk.look", "reads", "table.db/old/orders")})
-        waiting = [a for a in self.gaps().values() if str(a.get("from")).endswith("Desk.lost") and a["state"] == "open"]
+        self.assertEqual(found, {("Desk.sell(Sale)", "creates", ORDERS), ("Desk.look(Long)", "reads", "table.db/old/orders")})
+        waiting = [a for a in self.gaps().values() if str(a.get("from")).endswith("Desk.lost(Long)") and a["state"] == "open"]
         self.assertEqual([a["raw"] for a in waiting], ["one of several connections"])
 
     def test_who_changes_a_table_names_the_job_and_the_job_its_time(self) -> None:

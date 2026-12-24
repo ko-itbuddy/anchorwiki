@@ -13,6 +13,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
+from kagkit.domain.qualified_name import without_types  # noqa: E402
 from kagkit.domain.table_access import CREATE, DELETE, MARKS, READ, RESTORES, UNKNOWN_VALUE, UPDATE, WRITE, TableUse, apart  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 
@@ -75,8 +76,8 @@ class TestQueryDsl(unittest.TestCase):
             use = self.read({**ENTITIES, **made, **(more or {}), "Desk": code})
             here = [u for u in use.unsure if u.spot.file == "src/Desk.java"]
             found.append((
-                {(a.spot.qualname.rpartition(".")[2], a.rel, a.table.name) for a in use.accesses if a.spot.file == "src/Desk.java"},
-                sorted((u.spot.qualname.rpartition(".")[2], u.spot.line) for u in here)))
+                {(without_types(a.spot.qualname).rpartition(".")[2], a.rel, a.table.name) for a in use.accesses if a.spot.file == "src/Desk.java"},
+                sorted((without_types(u.spot.qualname).rpartition(".")[2], u.spot.line) for u in here)))
         self.assertEqual(found[0], found[1])
         return found[0]
 
@@ -156,10 +157,10 @@ class Desk {
 }
 """
         use = self.read({"sql/QOrder": SQL_CLASS, "Desk": code})
-        self.assertEqual([(a.spot.qualname, a.rel, a.table.name) for a in use.accesses], [("Desk.all", CREATE, "orders"), ("Desk.all", UPDATE, "orders")])
+        self.assertEqual([(without_types(a.spot.qualname), a.rel, a.table.name) for a in use.accesses], [("Desk.all", CREATE, "orders"), ("Desk.all", UPDATE, "orders")])
         self.assertEqual(use.unsure, [])
         use = self.read({"Desk": code})
-        self.assertEqual((use.accesses, [(u.spot.qualname, u.spot.line) for u in use.unsure]), ([], [("Desk.all", 9)]))
+        self.assertEqual((use.accesses, [(without_types(u.spot.qualname), u.spot.line) for u in use.unsure]), ([], [("Desk.all", 9)]))
 
     def test_g_a_class_of_the_source_that_holds_the_factory(self) -> None:
         body = """List<Order> all() { return selectFrom(order).fetch(); }

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from kagkit.adapters.call_graph.java_parameters import java_types
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 
@@ -54,6 +55,14 @@ class JavaType:
     @property
     def methods(self) -> list[Node]:
         return [m for m in self.members if m.type == "method_declaration"]
+
+    def name_of(self, routine: Node) -> str:
+        """`Outer.Inner.find(Long)`: the name of a method or a constructor of this type, as the map gives it."""
+        return f"{self.qualname}.{text(child(routine, 'name'))}{java_types(routine)}"
+
+    def named(self, name: str) -> list[Node]:
+        """Its own methods of this name."""
+        return [m for m in self.methods if text(child(m, "name")) == name]
 
     def parents(self) -> list[Node]:
         """Type nodes after `extends` and `implements`."""

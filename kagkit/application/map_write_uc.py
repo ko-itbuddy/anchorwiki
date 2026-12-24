@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -12,7 +12,7 @@ from kagkit.application.gateway import apply_gateway_changes, open_again
 from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
-from kagkit.application.migrate_uc import new_table
+from kagkit.application.follow_renames_uc import follow_renames, write_renamed
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.code_map import (
@@ -20,13 +20,11 @@ from kagkit.domain.code_map import (
 )
 from kagkit.domain.definition_text import MOST_ALIKE, comment_behind, plain_summary, with_comment
 from kagkit.domain.grouping import is_calculated, stored_rows
-from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
+from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, source_of
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.qualified_name import without_types
 from kagkit.domain.redaction import Refusal, find_values
-from kagkit.domain.renamed import find_renames, take_along
-from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, format_row_key, parse_row_key, row_key_for_row
+from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, row_key_for_row
 from kagkit.domain.screen_titles import TITLES, titles_of, with_titles
 from kagkit.domain.signatures import signed, stores, with_signatures
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VOID, attrs_of
@@ -606,70 +604,6 @@ def stored_counts(rows: Rows) -> MapOutcome:
     )
 
 
-def _stands(adapter: EvidenceAdapter, sources: Mapping[str, Source], evidence: Mapping[str, Any]) -> int | None:
-    """The line where the cited text is now; None when it no longer says the same."""
-    src = sources.get(str(evidence["source"]))
-    if src is None or evidence["kind"] != src.kind:
-        return None
-    locator = Locator(kind="code", data=json.loads(evidence["locator_json"]))
-    drift = adapter.is_current(src, locator, Anchor(kind="code", data=json.loads(evidence["anchor_json"])))
-    if drift.status in _NOT_CURRENT:
-        return None
-    line = (drift.new_locator or locator).data.get("line")
-    return int(line) if line is not None else None
-
-
-def _several(adapter: EvidenceAdapter, sources: Mapping[str, Source], evidence: Mapping[str, Any], name: str) -> bool:
-    """Whether the cited file, as it was cited, defines more than one function of this name."""
-    src = sources.get(str(evidence["source"]))
-    if src is None or evidence["kind"] != src.kind:
-        return False
-    path = str(json.loads(evidence["locator_json"]).get("path", ""))
-    commit = str(json.loads(evidence["anchor_json"]).get("commit", ""))
-    read = adapter.definitions(src, commit, [path]).get(path) if path and commit else None
-    return sum(len(lines) for (kind, qualname), lines in (read or {}).items()
-               if kind == "function" and without_types(qualname) == name) > 1
-
-
-def _lines(
-    adapter: EvidenceAdapter, sources: Mapping[str, Source], source: str, locator: Mapping[str, Any], anchor: Mapping[str, Any]
-) -> str | None:
-    """The cited lines at the commit of the anchor; None when they cannot be read."""
-    src = sources.get(source)
-    if src is None or src.kind != "code" or not anchor.get("commit"):
-        return None
-    try:
-        return adapter.read(src, Locator(kind="code", data=dict(locator)), Anchor(kind="code", data=dict(anchor)))
-    except (RuntimeError, OSError, ValueError):
-        return None
-
-
-def _removed_nodes(state: DumpState) -> Iterator[tuple[str, list[dict[str, Any]]]]:
-    """The id of every deleted node with its evidence, as far as its text is still there."""
-    for key in state.deletions.keys() if state.deletions is not None else ():
-        table, ids = parse_row_key(key)
-        for entry in state.deletions.entries.get(key, ())[-1:] if table == "node" else ():
-            yield ids[0], [e for e in entry.content.rows.get("evidence", ()) if e["row_key"] == key]
-
-
-def _write_renamed(
-    fs: WorkspaceFS, codec: DumpCodec, kb_dir: str, dump_dir: str, rows: Rows, nodes: Mapping[str, str],
-    moved: Mapping[str, Collection[str]],
-) -> tuple[Refusal, ...]:
-    """Writes the dumps. New ids are written down beside them: deletions and other knowledge bases follow those."""
-    if not nodes:
-        return codec.write(dump_dir, rows, moved=moved)
-    path, after = new_table(fs, kb_dir, codec.fingerprint(dump_dir)[:8])
-    outcomes = [{"table": "node", "key": [old], "outcome": "mapped", "to": format_row_key("node", (new,))}
-                for old, new in sorted(nodes.items())]
-    fs.write_json(path, {"after": after, "outcomes": outcomes, "held": {}})
-    try:
-        return codec.write(dump_dir, rows, moved=moved)
-    except ValueError:
-        fs.write_json(path, {"failed": True, "after": after, "outcomes": [], "held": {}})
-        raise
-
-
 @locks_dumps
 def write_map(
     fs: WorkspaceFS,
@@ -733,14 +667,9 @@ def write_map(
         for call in found.calls:
             drawer.call(call)
         statements = [(open_call, *drawer.call_statement(open_call)) for open_call in found.open_calls]
-        renames = find_renames(
-            rows, _removed_nodes(state), found.defined, drawer.drawn.rows,
-            {node_id: (c.at, evidence) for c, node_id, evidence in statements}, lambda e: _stands(adapter, sources, e),
-            lambda e, name: _several(adapter, sources, e, name),
-            lambda e: _lines(adapter, sources, str(e["source"]), json.loads(e["locator_json"]), json.loads(e["anchor_json"])),
-            lambda p: _lines(adapter, sources, p.source, {"path": p.path, "line": p.line, "line_end": p.line_end},
-                             {"commit": commits.get(p.source)}))
-        rows, moved = take_along(rows, renames) if renames.nodes or renames.edges else (rows, {})
+        rows, moved, renames = follow_renames(
+            state, found.defined, drawer.drawn.rows, {node_id: (c.at, evidence) for c, node_id, evidence in statements},
+            adapter, sources, commits)
         open_calls: dict[str, OpenCall] = {}
         stored = {str(n["id"]) for n in rows.table("node")}
         by_hand = {(e["src"], e["dst"]) for e in rows.table("edge") if e["rel"] == "calls" and e["origin"] != "extract"}
@@ -774,7 +703,7 @@ def write_map(
         return MapOutcome(ok=False, errors=(f"planned {len(merge.deleted)} deletions, the result does not match",))
     updated = keep_stored_anchors(rows, updated, sources, vcs)
     updated = with_signatures(updated, rows, pack, _signatures(found), {*found.defined, *found.declared})
-    refused = () if dry_run else _write_renamed(fs, codec, kb_dir, dump_dir, updated, renames.nodes, moved)
+    refused = () if dry_run else write_renamed(fs, codec, kb_dir, dump_dir, updated, renames.nodes, moved)
     vanishing = merge.vanishing(_still_there(rows, indexes)) if dry_run else ()
     return replace(
         stored_counts(updated),

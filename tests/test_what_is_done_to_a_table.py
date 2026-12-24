@@ -7,6 +7,7 @@ import unittest
 from textwrap import dedent
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.domain.qualified_name import without_types  # noqa: E402
 
 needs_parsers = unittest.skipUnless(importlib.util.find_spec("sqlglot") is not None, "needs the ddl extra (uv run --extra ddl)")
 
@@ -15,9 +16,9 @@ class Base(unittest.TestCase):
     def told(self, use, at: str) -> set[str]:
         """`deletes orders = remove`; for `writes` the reason stands behind a colon."""
         self.assertEqual(use.unread, {})
-        self.gaps = {(u.rel, u.raw) for u in use.unsure if u.spot.qualname == at}
+        self.gaps = {(u.rel, u.raw) for u in use.unsure if without_types(u.spot.qualname) == at}
         return {f"{a.rel} {a.table.name}{f' = {a.said}' if a.said else ''}{f': {a.why}' if a.why else ''}"
-                for a in use.accesses if a.spot.qualname == at}
+                for a in use.accesses if without_types(a.spot.qualname) == at}
 
 
 @needs_parsers
