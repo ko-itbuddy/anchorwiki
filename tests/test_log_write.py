@@ -26,6 +26,7 @@ from kagkit.domain.log_lines import placed  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from scripts import init, log, peers  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
+from tests.test_peers import run  # noqa: E402
 
 DAY = "2026-12-14"
 
@@ -111,6 +112,43 @@ class TestInit(WriteCase):
             self.assertEqual(os.umask(before), 0o022)  # the commands put it back
         for place in (self.kb.parent, self.kb, *self.kb.rglob("*")):
             self.assertEqual(place.stat().st_mode & 0o077, 0, place)
+
+    def test_no_verb_shows_a_key(self) -> None:
+        key, name = "ghp_" + "Zk3" * 12, "sk" + "-" + "a1b2" * 6  # invented; the second one may be the name of a KB
+
+        def said(*args: str, typed: str | None = None) -> str:
+            given = io.StringIO() if typed is None else Terminal(typed)
+            with mock.patch.object(sys, "stdin", given):
+                code, *out = run(log, *args)
+            self.assertNotIn("invalid choice", "".join(map(str, out)))
+            self.assertFalse(key in "".join(map(str, out)) or name in "".join(map(str, out)), [a.replace(key, "KEY") for a in args])
+            return str(code)
+
+        self.assertEqual(said("init", "--name", name, typed="y\n"), "0")
+        self.assertEqual(said("add", "lesson", "[shop] 짧았다 -> 먼저 시험한다 ^l1", "--day", DAY), "0")
+        for line in (f"[shop] {key}", f"[{key}] x", f"[shop] x (files: {key}.py)", f"[shop] x (from: ^{key})"):
+            self.assertNotEqual(said("add", "done", line, "--day", DAY), "0")
+        self.assertNotEqual(said("add", "done", f"[shop] {key}", "--day", DAY, typed="y\n"), "0")
+        self.assertEqual(said("index"), "0")
+        with self.day.open("a", encoding="utf-8") as day:
+            day.write(f"\n## 한 일\n- [{key}] a\n- [shop] b (ticket: {key})\n")
+        (self.day.parent / f"{key}.md").write_text("x", encoding="utf-8")
+        self.assertEqual(said("index"), "5")
+        text = self.tmp / "text.md"
+        text.write_text(f"{key}\n", encoding="utf-8")
+        for args in (
+            ("ask", key), ("ask", "--project", key), ("ask", "--when", key), ("ask", "시험", "--type", "lesson"), ("ask", "--type", "lesson", "--json"),
+            ("lessons", key), ("lessons", "--files", key), ("lessons", "--project", "shop"), ("report", "--day", DAY), ("report", "--day", DAY, "--json"),
+            ("report", "--day", DAY, "--check", str(text)), ("confirm", key), ("share", "l1", "--to", key), ("repos", "remove", key), ("collect",),
+        ):
+            said(*args)
+        for args in (("confirm", key), ("share", "l1", "--to", key)):
+            said(*args, typed="y\n")
+        clone = self.home / f"clone_{key}"
+        subprocess.run(["git", "init", "-q", str(clone)], check=True)
+        self.assertEqual(said("repos", "add", str(clone), "--email", "a@example.org", "--name", key, typed="y\n"), "0")
+        said("repos", "list")
+        said("collect")
 
     def test_a_repository_made_later_gets_the_push_check(self) -> None:
         def hook() -> Path:

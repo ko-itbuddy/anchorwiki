@@ -68,7 +68,7 @@ WALK: dict[str, list[tuple[tuple[str, ...], bool]]] = {
 }
 LEFT_OUT = {
     "anc": "prints only its own words, and starts the other commands", "init": "makes a new KB, and prints its own words", "install": "settings of the AI tools",
-    "log": "needs a KB with the pack work-log; test_log_index looks for a key in what it prints",
+    "log": "needs a KB with the pack work-log; test_log_write walks its verbs with a key",
     "lsp": "language servers", "pack": "a pack has no rows", "project": "files of the program", "release_notes": "text of the program",
     "security_audit": "names places, never values", "skill_share": "skills of the program", "collab": "talks to other spaces", "reader": "a model of the user",
 }
