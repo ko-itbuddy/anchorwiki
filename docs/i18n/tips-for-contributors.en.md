@@ -249,6 +249,16 @@ uv run python -m cProfile -s cumulative scripts/answer.py --kb examples/shop/kb 
 
 ## When you change a reader or the stored format
 
+### Read and change rows through SQLite
+
+- Do: Use `codec.look()` and `codec.change()` to read, create, change or delete rows. Do not open, parse or write `dumps/*.sql` in a command or in `kagkit/application`. Only the storage parts (`kagkit/adapters/store`, `kagkit/adapters/codec`) export to these files and import from them.
+- Why: "The SQL files are the original" means that git keeps these files and people share them. Code that took it for "the program works on the files" passes by the foreign keys and type checks, and reads every file for each command.
+- Check: The test below fails when more places read or write the files themselves.
+
+```bash
+uv run python -m unittest discover -s tests -p test_layers.py
+```
+
 ### Read text that has a grammar with a language server or a parser
 
 - Do: Ask the language server of the language about code first, and read only what it cannot answer with a parser. Read SQL, YAML, HTML, Markdown and web addresses with the standard library or the parser of that format.

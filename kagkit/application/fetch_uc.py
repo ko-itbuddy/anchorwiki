@@ -5,15 +5,30 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import partial
+from typing import Any
 
 from kagkit.application.snapshot_uc import is_emptied
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.model import Rows
 from kagkit.domain.not_seen import FOLDER_EMPTY
 from kagkit.domain.writer_rules import SOURCE_FIRST
 from kagkit.ports.protocols import Clock, DumpCodec, VersionControl, WorkspaceFS
 
 STAMP_REL = ".state/fetch-stamp.json"
 _CLOCKS_DIFFER = timedelta(minutes=5)  # the file can come from another computer
+
+
+def all_rows(codec: DumpCodec, dump_dir: str) -> Rows:
+    """Every row of the KB, as it is stored now."""
+    with codec.look(dump_dir) as look:
+        return look.everything()
+
+
+def stored_table(codec: DumpCodec, dump_dir: str, table: str) -> list[dict[str, Any]]:
+    """The rows of one table, as they are stored now."""
+    with codec.look(dump_dir, table) as look:
+        return look.find(table)
 
 
 @dataclass(frozen=True)
@@ -52,7 +67,8 @@ def fetch_sources(
 ) -> FetchOutcome:
     """With `go_on` a source that fails is only named; its stamp keeps the time it was last fetched.
     `leave` are sources not to touch."""
-    sources = own_sources(codec.read_table(dump_dir, "source"))
+    with codec.look(dump_dir, "source") as look:
+        sources = own_sources(look.find("source"))
     if not sources:
         return FetchOutcome(ok=False, fetched={}, errors=[f"empty input: zero sources registered; {SOURCE_FIRST}"])
 
@@ -79,7 +95,7 @@ def fetch_sources(
             stamp[src.name] = now_iso
             fetched[src.name] = "snapshot"
             continue
-        if is_emptied(fs, raw, kb_dir, lambda table: codec.read_table(dump_dir, table)):  # to read it again would drop all of it
+        if is_emptied(fs, raw, kb_dir, partial(stored_table, codec, dump_dir)):  # to read it again would drop all of it
             failed[src.name] = FOLDER_EMPTY
             continue
         vcs = vcs_by_kind.get(src.kind) or vcs_by_kind.get("none")

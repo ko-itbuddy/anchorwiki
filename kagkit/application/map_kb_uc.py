@@ -710,7 +710,8 @@ def draw_map(
     """Read the sources and store their map. What is stored already and would come out the same is
     not read again: a source's calls, and everything when no source of the run changed (`full` reads all).
     `leave`: sources not to open, with the reason."""
-    rows = codec.read(dump_dir)
+    with codec.look(dump_dir) as look:
+        rows = look.everything()
     try:
         plan = plan_map(rows, pack, vcs, fs, kb_dir, only, leave)
     except ValueError as exc:

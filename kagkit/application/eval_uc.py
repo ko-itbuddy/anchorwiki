@@ -179,7 +179,8 @@ def run_eval(
 
     Expected rows that the KB does not have raise ValueError: the set is out of date.
     """
-    rows = without_calculated(without_refuted(codec.read(dump_dir)), pack)
+    with codec.look(dump_dir) as look:
+        rows = without_calculated(without_refuted(look.everything()), pack)
     # their reviews and evidence go with the rows: a store takes none that belongs to no row
     bare = without(rows, {row_key_for_row(table, r) for table, column in OWN for r in rows.table(table) if str(r[column]).startswith(OWN_WORDS)})
     passed = rows.copy()

@@ -108,7 +108,8 @@ def snapshot_sources(
     redirects: dict[str, str] = {}
     names: set[str] = set()
     in_place: set[str] = set()
-    rows = own_sources(codec.read_table(dump_dir, "source"))
+    with codec.look(dump_dir, "source") as look:
+        rows = own_sources(look.find("source"))
     places = [
         (str(raw["name"]), str(raw["location"]), fs.resolve_path(kb_dir, str(raw["location"])),
          str(raw["main_branch"]) if raw.get("main_branch") is not None else None)

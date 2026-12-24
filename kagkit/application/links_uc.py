@@ -21,6 +21,7 @@ from kagkit.domain import shell_words
 from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.row_hash import checked_by_person, row_key_for_row
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, PeerKB, RowChecker, WorkspaceFS
+from kagkit.ports.rows import Why
 
 ONLY_THERE = "이 지식 베이스에는 맞는 기록이 없고, 다른 지식 베이스로 이어진 항목만 맞습니다 (nothing of its own, only a link)."
 SHOWN = 10  # links in one answer; the others are counted
@@ -165,7 +166,6 @@ def name_here(rows: Rows, reading: PeerReading, wanted: str, item_id: str) -> tu
     return name, ""
 
 
-@locks_dumps
 def add_link(
     codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, reading: PeerReading, *, node: str, item_id: str, rel: str, itself: str = "",
     name: str = "", kept: Kept = Kept(),
@@ -184,36 +184,38 @@ def add_link(
         return ApplyResult(ok=False, error=f"this item of {reading.peer.name} cannot be linked: {why}")
     if item.refuted:
         return ApplyResult(ok=False, error=f"{item_id!r} was refuted in {reading.peer.name}")
-    rows = codec.read(dump_dir)
-    mine = rows.get("node", (node,))
-    if mine is None or node.startswith(STAND_IN) or mine["type"] == PEER_ITEM:
-        return ApplyResult(ok=False, error=f"this KB has no row {node!r}")
-    here, problem = name_here(rows, reading, name, item_id)
-    if problem:
-        return ApplyResult(ok=False, error=problem)
-    made = link_rows(node, rel, reading, item, name=here)
-    # The row of the other KB may hold more than is said here, by a later version: that stays.
-    given, known = made["source"][0], rows.get("source", row_pk_tuple("source", made["source"][0]))
-    before = json.loads(known["settings_json"]) if known else {}
-    given["settings_json"] = canonical_json({**with_place(before, kept), **json.loads(given["settings_json"])})
-    old = rows.get("edge", row_pk_tuple("edge", made["edge"][0]))
-    # Who claimed it and the reviews stay; a new content of the item ends them by its hash. What only a scan found
-    # and nobody reviewed becomes the claim of whoever adds it.
-    if old is not None and not (old["origin"] == made["node"][0]["origin"] and old["confidence"] != "confirmed"):
-        made["edge"][0]["origin"] = old["origin"]
-        cited = rows.get("evidence", row_pk_tuple("evidence", made["evidence"][1]))
-        if cited and json.loads(cited["anchor_json"]).get("sha256") == item.sha256 and before == json.loads(given["settings_json"]):
-            return ApplyResult(ok=True, applied=0)
-    changes = [Change("upsert", table, row) for table, found in made.items() for row in found]
-    updated, result = apply_gateway_changes(rows, changes, pack, check_rows, by_tool=True)
-    if not result.ok:
-        return result
-    by_hand = {(table, row_pk_tuple(table, row)) for table, found in made.items() for row in found}
-    try:
-        refused = codec.write(dump_dir, updated, by_hand, whole=True)
-    except ValueError as exc:  # such as a link that was deleted: the message names restore.py
-        return ApplyResult(ok=False, error=str(exc))
-    return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result
+    with codec.change(dump_dir) as unit:
+        rows = unit.everything()
+        mine = unit.get("node", (node,))
+        if mine is None or node.startswith(STAND_IN) or mine["type"] == PEER_ITEM:
+            return ApplyResult(ok=False, error=f"this KB has no row {node!r}")
+        here, problem = name_here(rows, reading, name, item_id)
+        if problem:
+            return ApplyResult(ok=False, error=problem)
+        made = link_rows(node, rel, reading, item, name=here)
+        # The row of the other KB may hold more than is said here, by a later version: that stays.
+        given, known = made["source"][0], rows.get("source", row_pk_tuple("source", made["source"][0]))
+        before = json.loads(known["settings_json"]) if known else {}
+        given["settings_json"] = canonical_json({**with_place(before, kept), **json.loads(given["settings_json"])})
+        old = rows.get("edge", row_pk_tuple("edge", made["edge"][0]))
+        # Who claimed it and the reviews stay; a new content of the item ends them by its hash. What only a scan found
+        # and nobody reviewed becomes the claim of whoever adds it.
+        if old is not None and not (old["origin"] == made["node"][0]["origin"] and old["confidence"] != "confirmed"):
+            made["edge"][0]["origin"] = old["origin"]
+            cited = rows.get("evidence", row_pk_tuple("evidence", made["evidence"][1]))
+            if cited and json.loads(cited["anchor_json"]).get("sha256") == item.sha256 and before == json.loads(given["settings_json"]):
+                return ApplyResult(ok=True, applied=0)
+        changes = [Change("upsert", table, row) for table, found in made.items() for row in found]
+        updated, result = apply_gateway_changes(rows, changes, pack, check_rows, by_tool=True)
+        if not result.ok:
+            return result
+        by_hand = {(table, row_pk_tuple(table, row)) for table, found in made.items() for row in found}
+        unit.become(updated)
+        try:
+            refused = unit.keep(Why(by_hand=by_hand, whole=True))
+        except ValueError as exc:  # such as a link that was deleted: the message names restore.py
+            return ApplyResult(ok=False, error=str(exc))
+        return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result
 
 
 @locks_dumps
@@ -222,10 +224,11 @@ def remove_link(codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, *, no
 
     `kb`: the name of the other KB here. `kb_id`: the one that has this name on the user's list, when no link goes by it here.
     """
-    rows = codec.read(dump_dir)
-    for name in dict.fromkeys([kb, *(x for x, who in claims(rows.table("source")).items() if kb_id and who[0] == kb_id)]):
+    with codec.look(dump_dir, "source", "edge") as unit:
+        sources, edges = unit.find("source"), unit.find("edge", src=node)
+    for name in dict.fromkeys([kb, *(x for x, who in claims(sources).items() if kb_id and who[0] == kb_id)]):
         there = stand_in(name, item_id)
-        if keys := [row_key_for_row("edge", e) for e in rows.table("edge") if e["src"] == node and e["dst"] == there]:
+        if keys := [row_key_for_row("edge", e) for e in edges if e["dst"] == there]:
             break
     if not keys:
         return Removal(False, f"no link from {node!r} to {item_id!r} of {kb}")

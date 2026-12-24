@@ -49,7 +49,8 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
     code_vcs = make_vcs_by_kind()["code"]
     # Code is read by git, which ends with an error where there is no repository.
     in_git = {k for k, spec in ctx.pack.evidence_kinds.items() if spec.adapter == "code"}
-    code = {str(s["name"]): s for s in own_sources(ctx.codec.read_table(str(ctx.dump_dir), "source")) if s["kind"] in in_git}
+    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+        code = {str(s["name"]): s for s in own_sources(unit.find("source")) if s["kind"] in in_git}
     unseen = ctx.unseen()
     unread = {**ctx.closed(), **{name: unseen[name] for name in sorted(code.keys() & set(ctx.away()))}, **(unreached or {})}
     for name in sorted(code.keys() - unread.keys()):

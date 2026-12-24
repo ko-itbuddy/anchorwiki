@@ -20,7 +20,7 @@ from kagkit.domain.code_map import (
 )
 from kagkit.domain.definition_text import MOST_ALIKE, comment_behind, plain_summary, with_comment
 from kagkit.domain.grouping import holds_nothing, stored_rows
-from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
+from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal, find_values
@@ -625,6 +625,12 @@ def stored_counts(rows: Rows) -> MapOutcome:
     )
 
 
+def _stored_state(codec: DumpCodec, dump_dir: str) -> DumpState:
+    """The rows and the deletions, as following renamed definitions takes them."""
+    with codec.look(dump_dir) as look:
+        return DumpState(look.everything(), look.mark(), [], deletions=look.deletions())
+
+
 @locks_dumps
 def write_map(
     fs: WorkspaceFS,
@@ -643,7 +649,7 @@ def write_map(
     Tool rows of the indexed sources that `found` no longer has are deleted. A source that is
     not in `found.indexes` was not read: its rows stay and it gets no new index.
     """
-    state = codec.load(dump_dir)
+    state = _stored_state(codec, dump_dir)
     rows = state.rows
     if not found.indexes:
         return MapOutcome(ok=False, errors=("empty input: no source was indexed",))

@@ -24,7 +24,7 @@ from kagkit.domain.db_schema import Column, Place, Reference, Table, database_id
 from kagkit.domain.earlier_answers import Place as AnsweredPlace
 from kagkit.domain.earlier_answers import still_answered
 from kagkit.domain.grouping import holds_nothing
-from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, Locator, Rows, Source, canonical_json
+from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, place_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import types_of
@@ -539,7 +539,8 @@ def write_db(
 ) -> DbOutcome:
     """Store `facts` in one write; an error writes nothing. Rows of files that were not read stay.
     `tell` gets what the user must know before anything is written."""
-    state = codec.load(dump_dir)
+    with codec.look(dump_dir) as look:
+        state = DumpState(look.everything(), look.mark(), [], deletions=look.deletions())
     rows = state.rows
     reasons = {g.reason for g in facts.ddl_gaps} | {g.reason for gaps in facts.gaps.values() for g in gaps}
     missing = [

@@ -25,6 +25,7 @@ from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.row_time import times_of
 from kagkit.ports.keyword_choice import KeywordChooser
 from kagkit.ports.protocols import DumpCodec, RowChecker
+from kagkit.ports.rows import Change as Unit, Why
 
 _HANGUL = re.compile(r"[가-힣]")
 _PLACES = 3
@@ -141,12 +142,13 @@ def _term(word: str, concept: str, evidence: str) -> Change:
         "term": word, "concept": concept, "origin": "agent", "evidence": evidence, "confidence": "heuristic"})
 
 
-def _write(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, rows: Rows, changes: list[Change]) -> str:
+def _write(unit: Unit, pack: Pack, check_rows: RowChecker, changes: list[Change]) -> str:
     """Why nothing was written, or ""."""
-    updated, result = apply_gateway_changes(rows, changes, pack, check_rows)
+    updated, result = apply_gateway_changes(unit.everything(), changes, pack, check_rows)
     if not result.ok:
         return result.error
-    return "; ".join(r.format() for r in codec.write(dump_dir, updated, whole=True) or ())
+    unit.become(updated)
+    return "; ".join(r.format() for r in unit.keep(Why(whole=True)))
 
 
 def _concept(key: str, phrase: str) -> Change:
@@ -165,8 +167,9 @@ def take_in(
 ) -> Taken:
     """Ask the chooser about the open words of now, make the new keywords, and write it all at once.
     An answer or a keyword that cannot be taken is refused by itself."""
-    rows = codec.read(dump_dir)
-    words = _Words(rows, limits)
+    with codec.look(dump_dir) as unit:
+        words = _Words(unit.everything(), limits)
+        has_nothing = unit.get("concept", (NOTHING,)) is not None
     asked = {w: words.question(w, chooser.most_options) for w in words.open()[:chooser.most_questions]}
     try:
         answers = list(chooser.choose(list(asked.values())))
@@ -229,26 +232,28 @@ def take_in(
     done = Taken(refused=tuple(refused), waits=tuple(waits))
     if not changes:
         return done
-    if silent and rows.get("concept", (NOTHING,)) is None:
+    if silent and not has_nothing:
         changes.append(_concept(NOTHING, "says nothing about the subject"))
-    if error := _write(codec, dump_dir, pack, check_rows, rows, changes):
+    with codec.change(dump_dir) as unit:
+        error = _write(unit, pack, check_rows, changes)
+    if error:
         return Taken(error=error)
     return Taken(joined, silent, tuple(made), done.refused, done.waits)
 
 
 def join_sure(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, *, limits: Limits) -> Taken:
     """The program itself joins the words that are certain, so that a question finds them in this form too."""
-    if not _Words(codec.read(dump_dir), limits).sure():
-        return Taken()  # a KB that cannot be written can still be asked
+    with codec.look(dump_dir) as unit:
+        if not _Words(unit.everything(), limits).sure():
+            return Taken()  # a KB that cannot be written can still be asked
     return _join_sure(codec, dump_dir, pack, check_rows, limits=limits)
 
 
-@locks_dumps
 def _join_sure(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, *, limits: Limits) -> Taken:
-    rows = codec.read(dump_dir)
-    words = _Words(rows, limits)
-    changes = [_term(w, key, f"chosen by program: {len(words.holds[w])} rows") for w, key in words.sure()]
-    error = _write(codec, dump_dir, pack, check_rows, rows, changes) if changes else ""
+    with codec.change(dump_dir) as unit:
+        words = _Words(unit.everything(), limits)
+        changes = [_term(w, key, f"chosen by program: {len(words.holds[w])} rows") for w, key in words.sure()]
+        error = _write(unit, pack, check_rows, changes) if changes else ""
     return Taken(error=error) if error else Taken(joined=len(changes))
 
 
@@ -270,7 +275,8 @@ def ask_outside(
 ) -> Taken:
     """Let a service outside choose among the keywords that are there. It gets no word and no keyword that looks
     private, and the files are not locked while it is asked."""
-    words = _Words(codec.read(dump_dir), limits)
+    with codec.look(dump_dir) as unit:
+        words = _Words(unit.everything(), limits)
     own, closed = personal.patterns, {f"{source}/{document}" for source, document in personal.allowed}
     questions = []
     for word in words.open()[:chooser.most_questions]:

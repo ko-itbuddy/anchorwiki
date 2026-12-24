@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.codec import deletions as deleted
+from kagkit.adapters.codec.journal import _replace
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, _files, _parse_files, _parse_time, _parse_values_expr, _refuse_newer, parse_line
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.state_folder import STATE, ignored
@@ -193,7 +194,7 @@ class OldWiki:
             check({**self.files(), **staged}, strange)
 
         self.dumps.mkdir(parents=True, exist_ok=True)
-        self._codec._replace(self.dumps, changed, looked_at)
+        _replace(self.dumps, self._codec.tables, changed, looked_at)
 
     def leading_values(self, table: str, text: str) -> list[Any]:
         """The values, from the first column on, that a line written by this program still says whole, however it ends."""

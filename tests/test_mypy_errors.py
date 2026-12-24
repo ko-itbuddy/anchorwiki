@@ -20,7 +20,7 @@ import tests  # noqa: E402, F401 - settings of its own
 
 KNOWN = Path(__file__).with_name("mypy_errors.json")
 # Without one of these mypy is missing or cannot see the types of what is imported, and counts other errors.
-NEEDED = ("mypy", "markdown_it", "peewee", "sqlglot", "tree_sitter", "tree_sitter_html", "tree_sitter_java", "tree_sitter_php", "tree_sitter_typescript")
+NEEDED = ("mypy", "markdown_it", "peewee", "pydantic", "sqlglot", "tree_sitter", "tree_sitter_html", "tree_sitter_java", "tree_sitter_php", "tree_sitter_typescript")
 
 
 def found() -> dict[str, list[str]]:

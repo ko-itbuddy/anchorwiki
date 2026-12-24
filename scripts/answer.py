@@ -50,7 +50,8 @@ from scripts._wiring import KBContext, add_kb_option, cache_or_none, closes_snap
 
 def _folders(ctx: KBContext) -> dict[str, Path]:
     """Where the originals lie on this computer, for somebody who looks there."""
-    rows = own_sources(ctx.codec.read_table(str(ctx.dump_dir), "source"))
+    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+        rows = own_sources(unit.find("source"))
     places = {str(r["name"]): (ctx.kb_dir / str(r["location"])).resolve() for r in rows if not str(r["location"]).startswith(("http://", "https://"))}
     return {name: place for name, place in places.items() if is_here(place)}
 
@@ -70,7 +71,8 @@ def _fitted(whole: str, most: int, ctx: KBContext) -> str:
 
 def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int:
     folders = _folders(ctx)
-    sources = {str(r["name"]): resolve_source(r, str(ctx.kb_dir), ctx.fs) for r in own_sources(ctx.codec.read_table(str(ctx.dump_dir), "source"))}
+    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+        sources = {str(r["name"]): resolve_source(r, str(ctx.kb_dir), ctx.fs) for r in own_sources(unit.find("source"))}
 
     def in_folder(name: str, path: str) -> str | None:
         file = folders[name] / path if name in folders else None

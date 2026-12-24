@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from kagkit.application.build_uc import build_kb
-from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
+from kagkit.application.fetch_uc import all_rows, fetch_sources, load_fetch_stamp, stored_table
 from kagkit.application.ingest_uc import ingest_sources
 from kagkit.application.refresh_uc import refresh_evidence
 from kagkit.application.sources import own_sources
@@ -78,7 +78,7 @@ def plan_sync_kb(
     origin here. `refused` are sources that may not be opened, with the reason.
     """
     now = clock.now()
-    rows = codec.read(dump_dir)
+    rows = all_rows(codec, dump_dir)
     sources = list(own_sources(rows.table("source")))
     stamp = load_fetch_stamp(fs, kb_dir, now) or {}
     effective_ttl = max(0, min(ttl_seconds, FETCH_FRESHNESS_MAX_SECONDS))
@@ -152,7 +152,7 @@ def sync_kb(
 ) -> SyncOutcome:
     """Mechanically synchronize git commits, document revisions, drift flags, and SQLite index."""
     now = clock.now()
-    rows = codec.read(dump_dir)
+    rows = all_rows(codec, dump_dir)
     source_names = [str(s["name"]) for s in own_sources(rows.table("source"))]
     stamp = load_fetch_stamp(fs, kb_dir, now)
 
@@ -197,7 +197,7 @@ def sync_kb(
                 superseded = list(rres.superseded)
 
     # Stored chunk text of a remote source is a copy: re-chunk it so old text is never served.
-    chunked = {str(c["source"]) for c in codec.read(dump_dir).table("chunk")}
+    chunked = {str(c["source"]) for c in stored_table(codec, dump_dir, "chunk")}
     for name in sorted(latest_sources & chunked):
         ires = ingest_sources(
             fs,

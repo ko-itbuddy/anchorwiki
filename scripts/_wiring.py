@@ -55,7 +55,7 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain import former_names
 from kagkit.domain.disclosure import Guard, RESERVED
 from kagkit.domain.freshness import RUN_FETCH
-from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError, Rows, older_format
+from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, DumpState, Source, SourceUnreachableError, UntrustedRepositoryError, Rows, older_format
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
 from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_schema import Pack
@@ -97,19 +97,25 @@ class KBContext:
     check_rows: RowChecker = faults_of
     unreached: Mapping[str, str] = field(default_factory=dict)  # source whose origin did not answer -> why
 
+    def _sources(self) -> list[dict[str, Any]]:
+        return own_sources(self._table("source"))
+
+    def _table(self, table: str) -> list[dict[str, Any]]:
+        with self.codec.look(str(self.dump_dir), table) as unit:
+            return unit.find(table)
+
     def closed(self) -> dict[str, str]:
         """The sources whose folder this user may not open, with the reason. Those read from their origin are none of them."""
         at_origin = {name for name, _, _ in self.read}
         return {
-            str(s["name"]): FOLDER_CLOSED for s in own_sources(self.codec.read_table(str(self.dump_dir), "source"))
+            str(s["name"]): FOLDER_CLOSED for s in self._sources()
             if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
             and is_closed(Path(self.fs.resolve_path(str(self.kb_dir), str(s["location"]))))}
 
     def away(self) -> dict[str, str]:
         """The sources whose folder is not here -> its place. One that is here and may only be entered is read by the names of its files."""
-        sources, closed = own_sources(self.codec.read_table(str(self.dump_dir), "source")), self.closed()
-        names = folders_away(
-            self.fs, sources, str(self.kb_dir), lambda table: self.codec.read_table(str(self.dump_dir), table), {name for name, _, _ in self.read})
+        sources, closed = self._sources(), self.closed()
+        names = folders_away(self.fs, sources, str(self.kb_dir), self._table, {name for name, _, _ in self.read})
         places = {str(s["name"]): self.fs.resolve_path(str(self.kb_dir), str(s["location"])) for s in sources if s["name"] in names}
         return {name: place for name, place in places.items() if name not in closed and (not is_here(Path(place)) or is_empty(Path(place)))}
 
@@ -120,7 +126,8 @@ class KBContext:
 
     def not_checked(self, name: str, reason: str, place: str = "") -> str:
         """The line about a source that nobody could look at; `place` is where its folder should be."""
-        rows, passages = (sum(row["source"] == name for row in self.codec.read_table(str(self.dump_dir), table)) for table in ("evidence", "chunk"))
+        with self.codec.look(str(self.dump_dir), "evidence", "chunk") as unit:
+            rows, passages = (sum(row["source"] == name for row in unit.find(table)) for table in ("evidence", "chunk"))
         place = "" if name in self.unreached else place  # its folder may well be here
         advice = f". Bring the folder back to {one_line(place)}, or give its new place with scripts/add_source.py" if place else ""
         if reason == FOLDER_EMPTY:  # no other command takes the passages of a source out
@@ -135,13 +142,13 @@ class KBContext:
 
     def ended_marks(self) -> tuple[tuple[str, str], ...]:
         """(source, what is said of each of its rows) for the sources whose service has ended or that git does not keep."""
-        sources = own_sources(self.codec.read_table(str(self.dump_dir), "source"))
+        sources = self._sources()
         marks = ((str(s["name"]), (ended_mark(json.loads(str(s.get("settings_json") or "{}"))), NOT_TRACKED if s["name"] in self.untracked else "")) for s in sources)
         return tuple((name, ", ".join(filter(None, said))) for name, said in marks if any(said))
 
     def age(self) -> tuple[str, str]:
         """Which state of each source this command read and how old that is; and the sources that cannot be read, with the time of the last read."""
-        sources = own_sources(self.codec.read_table(str(self.dump_dir), "source"))
+        sources = self._sources()
         now = self.clock.now()
         stamp = load_fetch_stamp(self.fs, str(self.kb_dir), now)
         closed = self.closed()
@@ -290,9 +297,13 @@ def named_row(
 
     None: it can mean more than one row, which are listed. `writes`: the script and arguments of a command that writes; it is
     told None too when a former name of one row is the name of another today, and gets the command for each."""
+    find = former_names.find_in_key if key else former_names.find
     try:
-        rows = rows if rows is not None else ctx.codec.read(str(ctx.dump_dir))
-        found = (former_names.find_in_key if key else former_names.find)(rows, given)
+        if rows is None:
+            with ctx.codec.look(str(ctx.dump_dir)) as unit:
+                found = find(unit.everything(), given)
+        else:
+            found = find(rows, given)
     except ValueError:  # no row key, or files that cannot be read: the command says so itself
         return given
     if not found.ids:
@@ -316,9 +327,9 @@ def named_row(
 
 def named_rows(ctx: KBContext, given: Sequence[str], writes: tuple[str, Sequence[str] | None]) -> list[str] | None:
     """`named_row` for the row keys of a command that writes. A deleted key is meant as it is written. None: one is not clear."""
-    state = ctx.codec.load(str(ctx.dump_dir))
-    deleted = state.deletions.keys()
-    found = [k if k in deleted else named_row(ctx, k, writes, key=True, rows=state.rows) for k in given]
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        rows, deleted = unit.everything(), unit.deletions().keys()
+        found = [k if k in deleted else named_row(ctx, k, writes, key=True, rows=rows) for k in given]
     return None if None in found else [k for k in found if k is not None]
 
 
@@ -447,9 +458,10 @@ def drawn_again_now(ctx: KBContext) -> list[str]:
     """Drawn rows that look like deleted ones whose file is gone (`drawn_again_uc`)."""
     from kagkit.application.drawn_again_uc import drawn_again, files_now
 
-    state = ctx.codec.load(str(ctx.dump_dir))
-    sources = {str(s["name"]): resolve_source(s, str(ctx.kb_dir), ctx.fs) for s in own_sources(state.rows.table("source"))}
-    return drawn_again(state, files_now(sources, make_vcs_by_kind()["code"]))
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        state = DumpState(unit.everything(), unit.mark(), [], deletions=unit.deletions())
+        sources = {str(s["name"]): resolve_source(s, str(ctx.kb_dir), ctx.fs) for s in own_sources(state.rows.table("source"))}
+        return drawn_again(state, files_now(sources, make_vcs_by_kind()["code"]))
 
 
 def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], Any], FolderViewCache | None, FindingsStore]:
@@ -731,7 +743,11 @@ def _old_sources(kb_dir: Path) -> list[dict[str, Any]]:
 def _local_sources(kb_dir: Path, name: str, old_too: bool) -> list[Path]:
     """As the KB writes them; links are followed where they are judged."""
     old = old_too and name in OLD_FORMATS
-    rows = _old_sources(kb_dir) if old else make_codec(name).read_table(str(kb_dir / "dumps"), "source")
+    if old:
+        rows = _old_sources(kb_dir)
+    else:
+        with make_codec(name).look(str(kb_dir / "dumps"), "source") as unit:
+            rows = unit.find("source")
     places = [str(row["location"]) for row in own_sources(rows) if "location" in row]
     return [kb_dir / place for place in places if not place.startswith(("http://", "https://"))]
 

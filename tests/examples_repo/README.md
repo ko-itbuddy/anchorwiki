@@ -12,7 +12,7 @@
 
 ## 해 보기
 
-1. AnchorWiki를 설치합니다. 방법은 [AnchorWiki README](https://github.com/ko-itbuddy/anchorwiki#readme)에 있습니다. 설치하면 `anc` 명령이 생깁니다.
+1. AnchorWiki를 설치합니다. 방법은 [AnchorWiki README](https://github.com/ko-itbuddy/anchorwiki#readme)에 있습니다. 설치하면 `anc` 명령이 생깁니다. 예제 위키는 0.8.0부터 읽을 수 있으니 `anc --version`으로 버전을 확인합니다.
 
 2. 이 저장소를 받아 그 안으로 들어갑니다. `--depth`는 붙이지 않습니다. 위키의 근거가 지난 커밋을 가리킵니다.
 

@@ -484,24 +484,21 @@ def row_pk_tuple(table: str, row: dict[str, Any]) -> tuple[Any, ...]:
 
 
 def normalize_row(table: str, row: dict[str, Any]) -> dict[str, Any]:
+    """The row with its columns in order and JSON in its one form. ValueError tells every column that is missing, unknown or no number."""
     if table not in TABLE_SPECS:
         raise ValueError(f"unknown table: {table}")
     cols, _ = TABLE_SPECS[table]
-    out: dict[str, Any] = {}
-    for col in cols:
-        if col not in row:
-            raise ValueError(f"table {table} missing column {col}")
-        val = row[col]
-        if col in INT_COLUMNS and val is not None:
-            if isinstance(val, bool) or not isinstance(val, int):
-                raise ValueError(f"table {table}.{col} must be int, got {type(val).__name__}")
-        if col in JSON_COLUMNS and val is not None:
-            val = canonical_json(val)
-        out[col] = val
-    extra = set(row.keys()) - set(cols)
-    if extra:
-        raise ValueError(f"table {table} has unknown column(s): {sorted(extra)}")
-    return out
+    faults = []
+    if missing := [col for col in cols if col not in row]:
+        faults.append(f"table {table} missing column {', '.join(missing)}")
+    if len(row) + len(missing) != len(cols):
+        faults.append(f"table {table} has unknown column(s): {sorted(set(row) - set(cols))}")
+    faults += [
+        f"table {table}.{col} must be int, got {type(row[col]).__name__}" for col in cols
+        if col in INT_COLUMNS and row.get(col) is not None and (isinstance(row[col], bool) or not isinstance(row[col], int))]
+    if faults:
+        raise ValueError("; ".join(faults))
+    return {col: canonical_json(row[col]) if col in JSON_COLUMNS and row[col] is not None else row[col] for col in cols}
 
 
 class Rows:

@@ -58,7 +58,11 @@ ON_PURPOSE = {
 # The same for faults. This may only get shorter: what is gone has to leave it.
 KNOWN: dict[str, set[str]] = {}
 
-_NAMED = re.compile(r'\b(?:FROM|JOIN)\s+"?(\w+)"?(?:\s+(?:AS\s+)?(?!(?:WHERE|JOIN|ON|LEFT|ORDER|GROUP|LIMIT|UNION|INNER)\b)(\w+))?', re.I)
+_NAMED = re.compile(r'\b(?:FROM|JOIN)\s+"?(\w+)"?(?:\s+(?:AS\s+)?(?!(?:WHERE|JOIN|ON|LEFT|ORDER|GROUP|LIMIT|UNION|INNER)\b)"?(\w+)"?)?', re.I)
+
+
+def of_store(frame: traceback.FrameSummary) -> bool:
+    return "adapters/store/" in Path(frame.filename).as_posix()
 
 
 def whole_reads(conn: sqlite3.Connection, sql: str) -> list[str]:
@@ -103,12 +107,13 @@ class Watch:
     def _look(self, real, path: str, uri: bool, sql: str) -> None:
         if not re.match(r"\s*(SELECT|WITH)\b", sql, re.I) or re.search(r"FROM 'main'\.'\w+_config'$", sql):
             return  # the second is what a search table asks itself
-        stack = [f for f in reversed(traceback.extract_stack()) if Path(f.filename).parent.is_relative_to(ROOT) and Path(f.filename) != Path(__file__)]
+        stack = [f for f in reversed(traceback.extract_stack())  # a .venv may lie inside the project: a library is nobody who asks
+                 if Path(f.filename).parent.is_relative_to(ROOT) and "site-packages" not in f.filename and Path(f.filename) != Path(__file__)]
         if any(f.name == "rebuild" for f in stack):
             return  # writes the database; answers nothing yet
         self.statements += 1
-        in_store = [f.name for f in stack if f.filename.endswith("sqlite_store.py") and f.name.isidentifier() and not f.name.startswith("_")]
-        caller = next((f for f in stack if not f.filename.endswith("sqlite_store.py")), None)
+        in_store = [f.name for f in stack if of_store(f) and f.name.isidentifier() and not f.name.startswith("_")]
+        caller = next((f for f in stack if not of_store(f)), None)
         who = f"{Path(caller.filename).name} {caller.name}" if caller else "?"
         try:
             conn = real(path, uri=uri)  # a file that is opened by its address is explained by its address

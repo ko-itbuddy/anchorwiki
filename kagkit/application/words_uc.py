@@ -22,6 +22,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
 from kagkit.ports.protocols import Clock, DumpCodec, RowChecker
+from kagkit.ports.rows import Change as Unit, Why
 
 
 @dataclass(frozen=True)
@@ -96,7 +97,6 @@ def next_words_review(rows: Rows, pack: Pack, node_id: str = "") -> WordsReview 
     return WordsReview(shown(node), tuple(open_words[node]), tuple(shown(o) for o in best))
 
 
-@locks_dumps
 def add_words(
     codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], *, reason: str = ""
 ) -> WordsOutcome:
@@ -107,7 +107,14 @@ def add_words(
     """
     if not given:
         return WordsOutcome(False, errors=("empty input: no row was given words",))
-    rows = codec.read(dump_dir)
+    with codec.change(dump_dir) as unit:
+        return _add_in(unit, pack, check_rows, given, reason)
+
+
+def _add_in(
+    unit: Unit, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], reason: str
+) -> WordsOutcome:
+    rows = unit.everything()
     nodes = {n["id"]: n for n in rows.table("node")}
     errors = [f"no such row: {node}" for node in given if node not in nodes]
     errors += [f"{node}: no words" for node, words in given.items() if not [w for w in words if squeeze(w)]]
@@ -138,9 +145,9 @@ def add_words(
     new = 0
     for node, words in given.items():
         concept = OWN_WORDS + node
-        if rows.get("concept", (concept,)) is None:
+        if unit.get("concept", (concept,)) is None:
             changes.append(Change("upsert", "concept", {"key": concept, "phrase": nodes[node]["label"], "confidence": "heuristic"}))
-        if rows.get("node_concept", (node, concept)) is None:
+        if unit.get("node_concept", (node, concept)) is None:
             changes.append(Change("upsert", "node_concept", {
                 "node_id": node, "concept": concept, "evidence": "", "confidence": "heuristic"}))
         why = {_tidy(w) for w in words if (node, w) in shared}
@@ -155,7 +162,8 @@ def add_words(
     updated, result = apply_gateway_changes(rows, changes, pack, check_rows)
     if not result.ok:
         return WordsOutcome(False, errors=(result.error,))
-    if refused := codec.write(dump_dir, updated, whole=True):
+    unit.become(updated)
+    if refused := unit.keep(Why(whole=True)):
         return WordsOutcome(False, errors=tuple(r.format() for r in refused))
     return WordsOutcome(True, len(given), new)
 
@@ -168,7 +176,9 @@ def judge_words(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, check
     """
     if not isinstance(verdicts, list) or not verdicts:
         return ["empty input: a list of verdicts is needed"]
-    waiting = {i.row_key: i.row_sha256 for i in review_items(codec.read(dump_dir), "term") if str(i.row["concept"]).startswith(OWN_WORDS)}
+    with codec.look(dump_dir) as unit:
+        items = review_items(unit.everything(), "term")
+        waiting = {i.row_key: i.row_sha256 for i in items if str(i.row["concept"]).startswith(OWN_WORDS)}
     errors = []
     for v in verdicts:
         if not isinstance(v, dict) or not all(isinstance(v.get(k), str) and v[k].strip() for k in ("row_key", "row_sha256", "verdict", "reason")):

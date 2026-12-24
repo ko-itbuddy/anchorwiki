@@ -15,6 +15,7 @@ from kagkit.application.db_schema_uc import DdlSource, read_db_schema
 from kagkit.application.db_write_uc import (
     DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, Definitions, ReadSource, stored_counts, write_db,
 )
+from kagkit.application.fetch_uc import all_rows
 from kagkit.application.index_uc import INDEX, STALE, mixed_up
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import language_without_reader
@@ -156,7 +157,7 @@ def draw_tables(
     a table of another; `only` limits the sources whose code is read. `make_readers` is called
     only when there is something to read: a definition, or code that names its tables (`names_tables`). `leave`: sources
     not to open, with the reason. `tell` gets what the user must know before anything is written."""
-    rows = codec.read(dump_dir)
+    rows = all_rows(codec, dump_dir)
     registered = code_sources(rows, pack, fs, kb_dir)
     if unknown := sorted(set(only) - set(registered)):
         return DbRun(DbOutcome(False, (f"no registered code source: {', '.join(unknown)}",)))

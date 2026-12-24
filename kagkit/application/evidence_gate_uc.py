@@ -24,7 +24,9 @@ def stale_evidence(
     dump_dir: str,
 ) -> list[str]:
     """Return one message per evidence item that is changed, gone or cannot be checked."""
-    return [said for _, said in stale_items(fs, codec.read(dump_dir), pack, evidence_adapters, evidence, kb_dir=kb_dir)]
+    with codec.look(dump_dir) as look:
+        rows = look.everything()
+    return [said for _, said in stale_items(fs, rows, pack, evidence_adapters, evidence, kb_dir=kb_dir)]
 
 
 def stale_items(

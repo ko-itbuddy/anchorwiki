@@ -37,7 +37,6 @@ LEFT_LONG = {
     "scripts/log.py:main": 102,
     "scripts/map.py:draw_into_kb": 112,
     "scripts/record.py:_write": 124,
-    "scripts/review.py:main": 120,
     "scripts/sync.py:main": 130,
 }
 
