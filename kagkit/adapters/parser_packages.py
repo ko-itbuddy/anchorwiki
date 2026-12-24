@@ -17,7 +17,7 @@ from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.program import kind_of, starter
 
 EXTRAS = ("map", "ddl")
-PLAIN = ("markdown_it", "peewee", "pydantic", "imagesize")  # what reads Markdown, writes rows into SQLite, checks them and sizes pictures
+PLAIN = ("markdown_it", "peewee", "pydantic", "imagesize", "yaml")  # what reads Markdown and YAML, writes rows into SQLite, checks them and sizes pictures
 SIZE = "5.0 MB from pypi.org, pinned in uv.lock"
 
 

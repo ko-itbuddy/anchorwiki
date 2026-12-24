@@ -2,26 +2,21 @@
 
 from __future__ import annotations
 
+import tomllib
+from typing import Any
+
+from kagkit.adapters.yaml_text import read_head
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
-    """Parse simple YAML key: value frontmatter and body."""
+    """The names and values of the YAML head of a Markdown file, and its body."""
     norm = text.replace("\r\n", "\n")
     if not norm.startswith("---\n"):
         return {}, norm.strip()
     end = norm.find("\n---\n", 4)
     if end == -1:
         return {}, norm.strip()
-    header = norm[4:end]
-    body = norm[end + 5 :].strip()
-    meta: dict[str, str] = {}
-    for line in header.splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if ":" in line:
-            k, v = line.split(":", 1)
-            meta[k.strip()] = v.strip().strip('"').strip("'")
-    return meta, body
+    return read_head(norm[4:end]), norm[end + 5 :].strip()
 
 
 def only_reads(meta: dict[str, str]) -> str:
@@ -65,44 +60,30 @@ def normalize_skill_frontmatter(text: str) -> str:
     return "\n".join(lines)
 
 
+class _Named(dict[str, Any]):
+    """A table of `agent-src/models.toml`; asking for what it does not name says so."""
+
+    def __init__(self, values: dict[str, Any], where: str) -> None:
+        super().__init__(values)
+        self._where = where
+
+    def __missing__(self, key: str) -> Any:
+        raise ValueError(f"agent-src/models.toml names no `{key}`{self._where}")
+
+
 def parse_models_toml_text(text: str) -> dict[str, dict[str, str]]:
-    """Pure line-based parser for simple `[section]\\nkey = \"val\"` in `agent-src/models.toml`."""
-    defaults: dict[str, dict[str, str]] = {
-        "claude": {"default_model": "sonnet", "reader_model": "haiku", "fast_model": "haiku", "strong_model": "sonnet"},
-        "codex": {
-            "default_model": "gpt-5.4",
-            "lead_effort": "medium",
-            "reader_model": "gpt-5.1-codex-mini",
-            "fast_model": "gpt-5.1-codex-mini",
-            "strong_model": "gpt-5.4",
-        },
-        "agy": {
-            "lead_model": "Orchestrator (Neon)",
-            "default_model": "flash",
-            "reader_model": "flash_lite",
-            "fast_model": "flash",
-            "strong_model": "pro",
-        },
-        "gemini": {
-            "default_model": "gemini-2.5-pro",
-            "reader_model": "gemini-2.5-flash-lite",
-            "fast_model": "gemini-2.5-flash",
-            "strong_model": "gemini-2.5-pro",
-        },
+    """The sections of `agent-src/models.toml`: which model runs what, for each tool."""
+    if not text.strip():
+        raise ValueError("agent-src/models.toml is missing or empty; it says which model each tool runs")
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"agent-src/models.toml: {error}") from None
+    sections = {
+        name: _Named({key: str(value) for key, value in values.items()}, f" in [{name}]")
+        for name, values in data.items() if isinstance(values, dict)
     }
-    section = ""
-    for raw in text.replace("\r\n", "\n").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            section = line[1:-1].strip()
-            defaults.setdefault(section, {})
-            continue
-        if "=" in line and section:
-            k, v = line.split("=", 1)
-            defaults[section][k.strip()] = v.strip().strip('"').strip("'")
-    return defaults
+    return _Named(sections, " section")
 
 
 def parse_skillignore(text: str) -> set[str]:
