@@ -14,7 +14,7 @@ import tests  # noqa: F401 - settings of its own
 from kagkit.application import wide_uc, words_first_uc
 from kagkit.domain import redaction
 from kagkit.domain.themes import Place, Theme
-from scripts import add_source, answer, build, delete, fetch, ingest, init, query, record, review
+from scripts import add_source, answer, build, delete, fetch, ingest, init, peers, query, record, review
 from tests.test_peers import run
 
 INVENTED = "gh" + "p_" + "a1B2" * 9  # invented
@@ -38,6 +38,7 @@ BOTH = [
 ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT"), (Q, "--quick"), (Q, "--quick", "--global", "--global-sql", "SELECT")]
 ONLY_ANSWER = [(Q, "--all-rows"), (Q, "--all-warnings"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 LEFT_OUT = {
+    "--every-kb": "has a test of its own here",
     "--help": "prints no row", "--debug": "prints nothing; tests/test_debug_log.py looks into the log", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
     "--group": "needs groups, which a grouper makes", "--group-of": "the same", "--part": "tried with the parts", "--as-files": "the same", "--max-bytes": "prints less of the same, and its file is masked; tests/test_short_answer.py", "--place": "leaves out what holds a key; tests/test_places.py", "--of": "the same", "--read": "the same",
 }
@@ -144,6 +145,19 @@ class KeysStayHiddenTest(unittest.TestCase):
             said = self.look(answer, Q, "--in-parts", "--of", begun["id"], "--read", "1: " + " ".join(f"{m}+" for m in marks), *form)
             self.assertIn(NAME, said)
             self.assertIn(f"The lamp opens with {redaction.MASK}", said)
+
+    def test_asking_every_kb(self) -> None:
+        self.ok_alone(peers, "add", self.kb)
+        for form in ((), ("--format", "json")):
+            said = self.ok_alone(answer, Q, "--every-kb", *form)
+            self.assertNotIn(INVENTED, said, form)
+            self.assertIn(redaction.MASK, said, form)
+
+    @staticmethod
+    def ok_alone(script, *args: str) -> str:
+        code, *said = run(script, *args)
+        assert code == 0, (script.__name__, args, said)
+        return "".join(map(str, said))
 
     def test_every_option_is_tried_here(self) -> None:
         for script, ways in ((answer, [*BOTH, *ONLY_ANSWER]), (query, [*BOTH, *ONLY_QUERY])):
