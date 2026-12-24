@@ -281,7 +281,7 @@ class GitVersionControl:
         pinned = self._pinned(repo_root)
         if pinned:
             return True, pinned  # already fetched when the snapshot was made
-        # The KB's own repository is read from its working tree and needs no network.
+        # The KB's own repository is read at the commit here and needs no network.
         local = self._holds_the_kb(repo_root)
         remotes = None if local else self._run(repo_root, ["remote"])
         if remotes and remotes.returncode == 0 and remotes.stdout.strip():

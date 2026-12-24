@@ -232,7 +232,7 @@ class FreshReadTest(GitKBCase):
         (self.user / "docs" / "guide.md").write_text(DOC_V2, encoding="utf-8")
         cp = self.cli("answer", "window")
         self.assertEqual(cp.returncode, 0, cp.stderr)
-        self.assertIn("were not read", cp.stderr)
+        self.assertIn("안 된 파일 1개는 빠졌습니다: guide.md", cp.stderr)
         self.assertIn("thirty", cp.stdout)
         self.assertNotIn("fourteen", cp.stdout)
 

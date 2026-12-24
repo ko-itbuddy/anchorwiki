@@ -50,6 +50,7 @@ from kagkit.adapters.seen_kbs import note  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
+from kagkit.domain.left_out import NOT_TRACKED, NOT_TRACKED_WHY, LeftOut, by_reason, in_one_line
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain import former_names
 from kagkit.domain.disclosure import Guard, RESERVED
@@ -91,6 +92,7 @@ class KBContext:
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
     branches: tuple[tuple[str, str], ...] = ()  # (source, the branch that was read)
+    untracked: frozenset[str] = frozenset()  # sources whose folder no git keeps
 
     check_rows: RowChecker = faults_of
     unreached: Mapping[str, str] = field(default_factory=dict)  # source whose origin did not answer -> why
@@ -132,9 +134,10 @@ class KBContext:
         return f", from {place['address']}" if place else ""
 
     def ended_marks(self) -> tuple[tuple[str, str], ...]:
-        """(source, what is said of each of its rows) for the sources whose service has ended."""
+        """(source, what is said of each of its rows) for the sources whose service has ended or that git does not keep."""
         sources = own_sources(self.codec.read_table(str(self.dump_dir), "source"))
-        return tuple((str(s["name"]), mark) for s in sources if (mark := ended_mark(json.loads(str(s.get("settings_json") or "{}")))))
+        marks = ((str(s["name"]), (ended_mark(json.loads(str(s.get("settings_json") or "{}"))), NOT_TRACKED if s["name"] in self.untracked else "")) for s in sources)
+        return tuple((name, ", ".join(filter(None, said))) for name, said in marks if any(said))
 
     def age(self) -> tuple[str, str]:
         """Which state of each source this command read and how old that is; and the sources that cannot be read, with the time of the last read."""
@@ -172,6 +175,23 @@ def _pinned_branch(repo_root: str) -> str | None:
 
 def _is_kb_repo(repo_root: str) -> bool:
     return any(s.is_kb_repo(repo_root) for s in _SNAPSHOTTERS)
+
+
+def _say_left_out(left: Mapping[str, LeftOut], untracked: Collection[str], in_full: bool) -> None:
+    """`in_full`: by reason and what to do, and the folders without git, as update and add_source say it."""
+    lines = by_reason(left) if in_full else [line for line in (in_one_line(left),) if line]
+    lines += [f"source {name!r}: {NOT_TRACKED_WHY}" for name in sorted(untracked)] if in_full else []
+    for line in lines:
+        _warn(one_line(mask_values(line)))
+
+
+def say_what_is_left_out(name: str, kb_dir: Path, folder: Path, branch: str | None) -> None:
+    snapshotter = GitWorktreeSnapshotter(_warn)  # `look` makes no copy, so there is nothing to remove
+    try:
+        snapshotter.look(name, str(folder), branch, kb_dir=str(kb_dir))
+    except SourceUnreachableError as exc:
+        _warn(one_line(str(exc)))
+    _say_left_out(snapshotter.left_out(), snapshotter.untracked(), True)
 
 
 def read_at_origin(name: str, folder: str, branch: str | None) -> tuple[str, str]:
@@ -740,6 +760,7 @@ def what_is_open(kb_dir: Path) -> list[Question]:
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
+    left_out_in_full: bool = False,
 ) -> KBContext:
     """Load the KB. This is the single place where git sources are fetched and snapshotted.
 
@@ -776,6 +797,7 @@ def load_kb_context(
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()
     branches: tuple[tuple[str, str], ...] = ()
+    untracked: frozenset[str] = frozenset()
     if sources != "skip":
         snapshotter = GitWorktreeSnapshotter(_warn)
         _SNAPSHOTTERS.append(snapshotter)
@@ -791,9 +813,10 @@ def load_kb_context(
                 nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
             )
         count("originals", len(plan.names))
-        notes, read, branches = plan.notes, plan.read, plan.branches
+        notes, read, branches, untracked = plan.notes, plan.read, plan.branches, plan.untracked
         for note in notes:
             _warn(note)
+        _say_left_out(dict(plan.left), untracked, left_out_in_full)
         if sources == "read":
             fs = LocalFS(REPO_ROOT, plan.redirects)
             snapshotted = plan.names
@@ -803,6 +826,7 @@ def load_kb_context(
         notes=notes,
         read=read,
         branches=branches,
+        untracked=untracked,
         kb_dir=kb_dir,
         dump_dir=kb_dir / "dumps",
         cfg=cfg,

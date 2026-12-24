@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Mapping, Protocol, Sequence
 
+from kagkit.domain.left_out import LeftOut
 from kagkit.domain.code_facts import FileFacts, SymbolFact
 from kagkit.domain.design_unit import DesignUnitSpec
 from kagkit.domain.disclosure import Readable
@@ -464,6 +465,12 @@ class SourceSnapshotter(Protocol):
         ...
 
     def branches_read(self) -> dict[str, str]: ...
+
+    def left_out(self) -> dict[str, LeftOut]:
+        """Source -> what of its folder is not committed or not pushed, and so is not read."""
+
+    def untracked(self) -> frozenset[str]:
+        """Sources whose folder no git keeps: they are read, and their changes and deletions are not followed."""
 
     def commits_read(self) -> dict[str, tuple[str, str]]:
         """Source -> (commit it is read at, when that was committed)."""

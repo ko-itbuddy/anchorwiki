@@ -171,12 +171,13 @@ class InGit(Wiki):
         cited = [json.loads(e["locator_json"])["doc_id"] for e in rows.table("evidence") if e["row_key"] == "node:policy_rule.food"]
         self.assertEqual(cited, ["cost.md"])
 
-    def test_a_rename_that_was_read_before_it_was_committed_is_still_one_row(self) -> None:
+    def test_a_rename_is_read_only_once_it_is_committed_and_is_still_one_row(self) -> None:
         self.update()
         number = self.number("ship/fees.md")
         (self.docs / "ship/fees.md").rename(self.docs / "cost.md")
-        self.assertIn("no commit says", self.update())
+        self.assertIn("아직 커밋 안 한 파일은 빠졌습니다, 1개: cost.md", self.update())
         self.assertIn("ship/fees.md", self.documents())
+        self.assertNotIn("cost.md", self.documents())
         self.commit()
         self.update()
         self.assertNotIn("ship/fees.md", self.documents())

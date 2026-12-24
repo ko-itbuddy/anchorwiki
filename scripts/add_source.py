@@ -38,13 +38,14 @@ from kagkit.application.sources import resolve_source  # noqa: E402
 from kagkit.domain.repository import READ_FROM_A_FOLDER, REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.source_state import ENDED, RUNNING  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
-from scripts._wiring import (  # noqa: E402
+from scripts._wiring import (
     KBContext,
     add_kb_option,
     closes_snapshots,
     load_kb_context,
     make_vcs_by_kind,
     packs_that_know,
+    say_what_is_left_out,
 )
 
 # An address of a repository or page: https://host/x, ssh://host/x, git@host:x. Not a drive (C:/x).
@@ -208,6 +209,8 @@ def main(argv: list[str] | None = None) -> int:
     if not args.location.startswith(("http://", "https://")) and not may_read(ctx.kb_dir, resolved):
         remember(resolved, outside_fact(ctx.kb_dir))  # named here by the user, not by a KB they received
     print(f"ok add_source {args.name} kind={args.kind} location={row['location']}")
+    if not args.location.startswith(("http://", "https://")):
+        say_what_is_left_out(args.name, ctx.kb_dir, resolved, args.branch)
     if why:
         print(f"note: the address of its repository is not kept: {why}. This looks, and keeps it if it is: "
               f"uv run scripts/add_source.py {quoted(args.name)} --address --kb {quoted(args.kb)}")
