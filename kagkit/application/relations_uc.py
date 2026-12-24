@@ -135,6 +135,8 @@ def _collected(
             marks["decisions"] = beside
         if several := outcome.several.get(str(edge["dst"])) if other == edge["dst"] else None:
             marks["several_definitions"] = several
+        if proofs := [proof] if proof else cited(key) or cited(f"node:{other}"):
+            marks["source"] = str(proofs[0]["source"])  # in whose code the place of this item is
         if linked := _link_of(cited(key)):
             marks["link"] = linked
         marks |= {name: str(what[of]) for name, of in (("said", "said"), ("unsure", "why")) if what.get(of)}
