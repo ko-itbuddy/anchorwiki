@@ -229,7 +229,7 @@ def _switch(off: bool, kb_dir: Path | None) -> int:
             hook.take_out()
         print(f"ok push_check is off for {where}; to switch it on: {_line('--on', kb_dir) if kb_dir else 'uv run scripts/push_check.py --on --all'}")
         return 0
-    if hook and keep_hook(hook, answers) == "foreign":
+    if kb_dir and hook and keep_hook(hook, answers) == "foreign":
         print(_foreign(kb_dir), file=sys.stderr)
         return 1
     rest = "" if hook else "; a repository that was switched off by itself stays off"
