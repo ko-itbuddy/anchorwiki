@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -528,6 +528,14 @@ class Rows:
         normalized.sort(key=lambda r: row_pk_tuple(name, r))
         self._tables[name] = normalized
 
+    def leave(self, name: str, wanted: Callable[[dict[str, Any]], bool]) -> None:
+        """Only these rows of the table stay. What stays is in canonical form and order as before."""
+        self._tables[name] = [r for r in self._tables[name] if wanted(r)]
+
+    def renew(self, name: str, items: list[dict[str, Any]]) -> None:
+        """The rows that `table` gave, some of them exchanged for one with the same key."""
+        self._tables[name] = [new if new is old else normalize_row(name, new) for old, new in zip(self._tables[name], items, strict=True)]
+
     def upsert(self, table: str, row: dict[str, Any]) -> None:
         if table not in TABLE_SPECS:
             raise ValueError(f"unknown table: {table}")
@@ -572,8 +580,13 @@ class Rows:
 
     def copy(self) -> "Rows":
         """New rows with the same content. They are in canonical form and order already."""
-        made = Rows()
-        made._tables = self.to_dict()
+        return Rows.in_order(self.to_dict())
+
+    @classmethod
+    def in_order(cls, tables: dict[str, list[dict[str, Any]]]) -> "Rows":
+        """Rows that are in canonical form and in the order of their keys already, as `table` gives them."""
+        made = cls()
+        made._tables |= tables
         return made
 
     def counts(self) -> dict[str, int]:
@@ -592,6 +605,7 @@ class DumpState:
     deletions: Any = None  # `domain.removal.Deletions`; what they hide is in no reader's rows
     beside: dict[str, Any] = field(default_factory=dict)  # deleted key -> what a merge brought beside it
     uids: dict[Any, int] = field(default_factory=dict)  # (table, primary key) -> the number of the row
+    dates: Any = None  # `domain.record_date.RowTimes`, what `times` comes to, where it was known already; `times` is empty then
 
 
 @dataclass(frozen=True)

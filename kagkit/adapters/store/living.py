@@ -241,6 +241,21 @@ class LivingDatabase:
         conn.execute("DELETE FROM build_info WHERE key IN ('made_by', 'fingerprint', 'times_since')")
         conn.executemany("INSERT INTO build_info (key, value) VALUES (?, ?)", said.items())
 
+    def holds(self, fingerprint: str) -> tuple[Rows, dict[Any, int], RowTimes] | None:
+        """The rows of this state, their numbers and their times; None when it holds another one or is damaged."""
+        if not self.path.is_file():
+            return None
+        try:
+            with self.reading() as conn:
+                if self._says(conn) != (self._made_by, fingerprint) or not _fits(conn.serialize()):
+                    return None
+                since = conn.execute("SELECT value FROM build_info WHERE key = 'times_since'").fetchone()
+                return None if since is None else (*rows_in(conn), RowTimes(json.loads(since[0]), {
+                    r[0]: [r[1], r[2], bool(r[3])] for r in conn.execute(
+                        "SELECT i.row_key, t.created_at, t.updated_at, t.elsewhere FROM row_time t JOIN item i ON i.uid = t.uid")}))
+        except (NotLiving, sqlite3.DatabaseError):
+            return None
+
     def copy_to(self, place: Path, fingerprint: str | None = None) -> bool:
         """A plain database file of this state (None: of any), put in place of an old one. False: there is none, nothing is written."""
         if not self.path.is_file():
@@ -348,14 +363,14 @@ def holds_only(folder: Path, fingerprint: str) -> bool:
 
 def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
     """All rows of the state that this transaction sees, and their numbers."""
-    rows, uids = Rows.empty(), {}
+    tables, uids = {}, {}
     for table in TABLE_ORDER:
         cols, key = TABLE_SPECS[table]
         found = conn.execute(f"SELECT uid, {', '.join(cols)} FROM {table} ORDER BY {', '.join(key)}").fetchall()
-        rows.set_table(table, [dict(zip(cols, r[1:])) for r in found])
+        tables[table] = [dict(zip(cols, r[1:])) for r in found]
         at = [cols.index(c) + 1 for c in key]
         uids |= {(table, tuple(r[i] for i in at)): r[0] for r in found}
-    return rows, uids
+    return Rows.in_order(tables), uids
 
 
 def _empty(conn: sqlite3.Connection) -> None:

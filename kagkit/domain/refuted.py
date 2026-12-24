@@ -88,9 +88,9 @@ def without(rows: Rows, keys: Collection[str]) -> Rows:
         return rows
     left = rows.copy()
     for table in sorted(REVIEWABLE_TABLES):
-        left.set_table(table, [r for r in rows.table(table) if row_key_for_row(table, r) not in keys])
+        left.leave(table, lambda r: row_key_for_row(table, r) not in keys)
     for table in ("evidence", "review"):
-        left.set_table(table, [r for r in rows.table(table) if str(r["row_key"]) not in keys])
+        left.leave(table, lambda r: str(r["row_key"]) not in keys)
     return left
 
 
