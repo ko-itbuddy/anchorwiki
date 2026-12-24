@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -19,39 +18,56 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.signs import is_date, is_hex, is_number
 from kagkit.domain.source_date import EXACT, IN_FORCE, SourceDate, day_of, unknown
 
-_PARSE_RE = re.compile(
-    r"^(?P<act>.+?)\s+(?P<article>제\d+조(?:의\d+)?)"
-    r"(?:\s+제(?P<clause>\d+)항)?"
-    r"(?:\s+제?(?P<item>[^\s(]+)호)?"
-    r"(?:\s*\(effective_from\s+(?P<eff>\d{4}-\d{2}-\d{2})(?:,\s*v=(?P<ver>[^)]+))?\))?"
-    r"(?:@[0-9a-fA-F]+)?$"
-)
+_IN_FORCE = "(effective_from"
 
 
 def _parse_amends_target(text: str) -> str | None:
-    m = re.search(r"amends\s*[:=]\s*(.+)", text)
-    return m.group(1).strip() if m else None
+    """`제5조` of `amends: 제5조`"""
+    rests = (part.lstrip() for part in text.split("amends")[1:])
+    return next((found.splitlines()[0].strip() for rest in rests if rest[:1] in (":", "=") and (found := rest[1:].strip())), None)
+
+
+def _is_article(word: str) -> bool:
+    """`제5조`, `제5조의2`"""
+    number, article, more = word.removeprefix("제").partition("조")
+    return word.startswith("제") and bool(article) and is_number(number) and (
+        not more or more.startswith("의") and is_number(more[1:]))
+
+
+def _since(meta: str) -> tuple[str, str] | None:
+    """(date, version) of ` 2024-01-01, v=v2)`; None when it has another shape."""
+    date, comma, version = meta.removesuffix(")").partition(",")
+    version = version.strip()
+    if not meta.endswith(")") or not is_date(date.strip()) or comma and (not version.startswith("v=") or ")" in version or not version[2:]):
+        return None
+    return date.strip(), version[2:].strip()
 
 
 class LawEvidenceAdapter:
     kind = "law"
 
     def parse(self, text: str) -> Locator:
-        m = _PARSE_RE.match(text.strip())
-        if not m:
+        """`<act> 제5조의2 제1항 제3호 (effective_from 2024-01-01, v=v2)@<hash>`; all behind the article may be missing."""
+        given, at, digest = text.strip().rpartition("@")
+        given = given if at and is_hex(digest.lower(), 1, len(digest)) else text.strip()
+        given, meta, since = given.partition(_IN_FORCE)
+        in_force = _since(since) if meta else ("", "")
+        words = given.split()
+        found = max((i for i, word in enumerate(words) if i and _is_article(word)), default=0)
+        act, more = given.rpartition(words[found])[0].strip() if found else "", words[found + 1:]
+        clause = more.pop(0)[1:-1] if more and more[0].startswith("제") and more[0].endswith("항") and is_number(more[0][1:-1]) else "1"
+        item = more.pop(0)[:-1] if more and more[0].endswith("호") and more[0] != "호" else ""
+        item = item.removeprefix("제") or item
+        if not found or more or in_force is None:
             raise ValueError(f"cannot parse law locator: {text!r}")
-        data: dict[str, Any] = {
-            "act": m.group("act").strip(),
-            "article": m.group("article").strip(),
-            "clause": int(m.group("clause") or 1),
-            "item": (m.group("item") or "").strip(),
-        }
-        if m.group("eff"):
-            data["effective_from"] = m.group("eff")
-        if m.group("ver"):
-            data["version"] = m.group("ver").strip()
+        data: dict[str, Any] = {"act": act, "article": words[found], "clause": int(clause), "item": item}
+        if in_force[0]:
+            data["effective_from"] = in_force[0]
+        if in_force[1]:
+            data["version"] = in_force[1]
         return Locator(kind=self.kind, data=data)
 
     def format(self, loc: Locator, anc: Anchor) -> str:

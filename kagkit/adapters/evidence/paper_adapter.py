@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -19,11 +18,13 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.signs import is_number
 from kagkit.domain.source_date import NO_PAPER_DATE, SourceDate, unknown
 
-_PARSE_RE = re.compile(
-    r"^(?P<doi>[^#]+)#p(?P<page>\d+):(?P<paragraph>\d+)(?:@(?P<version>v\d+))?$"
-)
+
+def _is_version(text: str) -> bool:
+    """`v2`"""
+    return text.startswith("v") and is_number(text[1:])
 
 
 def _paragraphs(source: str, doi: str, raw: str) -> list[tuple[dict[str, Any], str]]:
@@ -34,24 +35,22 @@ def _paragraphs(source: str, doi: str, raw: str) -> list[tuple[dict[str, Any], s
 
 
 def _parse_version_num(ver: str) -> int:
-    m = re.search(r"(\d+)", ver)
-    return int(m.group(1)) if m else 0
+    """12 of `v12`, 2024 of `2024-01`"""
+    return int(next(iter("".join(c if is_number(c) else " " for c in ver).split()), "0"))
 
 
 class PaperEvidenceAdapter:
     kind = "paper"
 
     def parse(self, text: str) -> Locator:
-        m = _PARSE_RE.match(text.strip())
-        if not m:
+        doi, _, rest = text.strip().partition("#p")
+        page, _, rest = rest.partition(":")
+        paragraph, at, version = rest.partition("@")
+        if not doi or "#" in doi or not is_number(page) or not is_number(paragraph) or at and not _is_version(version):
             raise ValueError(f"cannot parse paper locator: {text!r}")
-        data: dict[str, Any] = {
-            "doi": m.group("doi").strip(),
-            "page": int(m.group("page")),
-            "paragraph": int(m.group("paragraph")),
-        }
-        if m.group("version"):
-            data["version"] = m.group("version")
+        data: dict[str, Any] = {"doi": doi.strip(), "page": int(page), "paragraph": int(paragraph)}
+        if version:
+            data["version"] = version
         return Locator(kind=self.kind, data=data)
 
     def format(self, loc: Locator, anc: Anchor) -> str:
@@ -66,8 +65,8 @@ class PaperEvidenceAdapter:
         files = files_under(base, "*.txt", "*.md")
         out: list[tuple[str, Path]] = []
         for p in files:
-            m = re.search(r"(v\d+)$", p.stem)
-            ver = m.group(1) if m else str(src.settings.get("version", "v1"))
+            ending = "v" + p.stem.rpartition("v")[2]
+            ver = ending if "v" in p.stem and _is_version(ending) else str(src.settings.get("version", "v1"))
             out.append((ver, p))
         out.sort(key=lambda pair: (_parse_version_num(pair[0]), pair[1].name))
         return out

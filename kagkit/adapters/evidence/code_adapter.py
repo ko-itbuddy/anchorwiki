@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import date, datetime, timezone
@@ -30,12 +29,10 @@ from kagkit.domain.model import (
     Source,
 )
 from kagkit.domain.read_from import taken_over_in, with_branch
+from kagkit.domain.signs import is_hex, is_number
 from kagkit.domain.source_date import CHANGED_SINCE, NO_GIT, NOT_CHECKED, NOT_ON_BRANCH, SHALLOW, SourceDate, since_missing, unknown
 
 _AT_ONCE = 4
-_PARSE_RE = re.compile(
-    r"^(?P<path>[^:@]+):(?P<line>\d+)(?:-(?P<line_end>\d+))?(?:@(?P<commit>[0-9a-fA-F]+))?(?:#(?P<symbol>.+))?$"
-)
 
 
 def _today() -> str:
@@ -118,20 +115,18 @@ class CodeEvidenceAdapter:
         self._code: dict[tuple[bytes, str, bool], str] = {}
 
     def parse(self, text: str) -> Locator:
-        m = _PARSE_RE.match(text.strip())
-        if not m:
+        path, _, rest = text.strip().partition(":")
+        rest, sharp, symbol = rest.partition("#")
+        rest, at, commit = rest.partition("@")
+        line, dash, line_end = rest.partition("-")
+        if not path or "@" in path or not is_number(line) or dash and not is_number(line_end) \
+                or at and not is_hex(commit.lower(), 1, len(commit)) or sharp and not symbol:
             raise ValueError(f"cannot parse code locator: {text!r}")
-        line = int(m.group("line"))
-        line_end = int(m.group("line_end") or line)
-        data: dict[str, object] = {
-            "path": m.group("path"),
-            "line": line,
-            "line_end": line_end,
-        }
-        if m.group("symbol"):
-            data["symbol"] = m.group("symbol")
-        if m.group("commit"):
-            data["commit"] = m.group("commit")
+        data: dict[str, object] = {"path": path, "line": int(line), "line_end": int(line_end or line)}
+        if symbol:
+            data["symbol"] = symbol
+        if commit:
+            data["commit"] = commit
         return Locator(kind=self.kind, data=data)
 
     def format(self, loc: Locator, anc: Anchor) -> str:

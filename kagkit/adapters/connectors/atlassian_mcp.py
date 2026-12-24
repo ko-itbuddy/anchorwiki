@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import http.client
 import json
-import re
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -17,7 +16,7 @@ from typing import Any
 from kagkit import __version__
 from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused
 from kagkit.adapters.connectors.atlassian_sign_in import _OPENER, TOKEN_WAY, Places
-from kagkit.domain.signs import is_date
+from kagkit.domain.signs import is_date, is_word
 
 # Reads of one ticket, page or space. They cost nothing; search and the tools that Atlassian calls Enriched cost Rovo credits:
 # https://support.atlassian.com/rovo/docs/rovo-usage-limits/
@@ -31,7 +30,6 @@ TOOLS = frozenset({
 PROTOCOL = "2025-11-25"
 _TIMEOUT = 60
 _MOST = 20_000_000  # bytes of one answer
-_PLAIN = re.compile(r"[\w.:/-]{1,60}")
 _CUT = "the answer was cut off: try again"
 
 
@@ -165,7 +163,7 @@ def shape_of(tool: dict[str, Any]) -> list[str]:
     """The parameters of a tool: names, types and fixed choices. Free text of the server is left out."""
 
     def plain(value: Any) -> str:
-        return value if isinstance(value, str) and _PLAIN.fullmatch(value) else "?"
+        return value if isinstance(value, str) and len(value) <= 60 and is_word(value, "_.:/-") else "?"
 
     schema = tool.get("inputSchema")
     given = schema.get("properties") if isinstance(schema, dict) else None

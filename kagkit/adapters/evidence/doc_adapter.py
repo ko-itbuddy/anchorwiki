@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import replace
@@ -32,13 +31,11 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.signs import is_number
 from kagkit.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
 from kagkit.ports.protocols import RevisionedDocPort, SourceCache
 
 _AT_ONCE = 4  # git processes that date the lines of files
-
-_PARSE_RE = re.compile(r"^(?P<doc_id>[^#:]+)#(?P<section>[^:]+):(?P<paragraph>\d+)$")
-
 
 class _Blocks:
     """The blocks of one document, looked up by place or by content hash."""
@@ -128,17 +125,11 @@ class DocEvidenceAdapter:
         self.cache = cache
 
     def parse(self, text: str) -> Locator:
-        m = _PARSE_RE.match(text.strip())
-        if not m:
+        doc_id, _, rest = text.strip().partition("#")
+        section, _, paragraph = rest.partition(":")
+        if not doc_id or ":" in doc_id or not section or not is_number(paragraph):
             raise ValueError(f"cannot parse doc locator: {text!r}")
-        return Locator(
-            kind=self.kind,
-            data={
-                "doc_id": m.group("doc_id"),
-                "section": m.group("section"),
-                self.number: int(m.group("paragraph")),
-            },
-        )
+        return Locator(kind=self.kind, data={"doc_id": doc_id, "section": section, self.number: int(paragraph)})
 
     def format(self, loc: Locator, anc: Anchor) -> str:
         doc_id = loc.data.get("doc_id", "")

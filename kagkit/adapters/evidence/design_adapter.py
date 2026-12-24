@@ -6,7 +6,6 @@ existing callers keep working without cross-adapter coupling in connectors.
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from pathlib import Path
 
@@ -21,19 +20,24 @@ from kagkit.domain.design_unit import (
 )
 from kagkit.domain.model import Anchor, CachePolicy, Drift, DriftStatus, Locator, Source
 from kagkit.domain.not_seen import why_unreadable
+from kagkit.domain.signs import is_ticket_key
 from kagkit.domain.source_date import FILE, NOT_STORED, OR_EARLIER, PAGE, TICKET, SourceDate, moment_of, unknown
 
 __all__ = ["DesignEvidenceAdapter", "DesignImageCache"]
 
-_FIGMA_LOC_RE = re.compile(r"^figma:(?P<file_key>[^/#]+)/(?P<node_id>[^#]+)(?:#(?P<unit_id>.+))?$")
-_CONFLUENCE_LOC_RE = re.compile(r"^confluence:(?P<page_id>[^#]+)(?:#(?P<unit_id>.+))?$")
-_JIRA_LOC_RE = re.compile(r"^jira:(?P<ticket_key>[A-Za-z][A-Za-z0-9_]*-\d+)(?:#(?P<unit_id>.+))?$")
-_DESIGN_FILE_UNIT_RE = re.compile(r"^design:(?P<file>[^#]+)#(?P<unit_id>.+)$")
-_DESIGN_UNIT_RE = re.compile(r"^design:(?P<unit_id>.+)$")
-_PLAIN_FILE_UNIT_RE = re.compile(r"^(?P<file>[^#]+)#(?P<unit_id>.+)$")
-
-
 _SERVICE_DATES = {"confluence": PAGE, "figma": FILE}  # Jira's version is its date
+
+
+def _place(connector: str, given: str) -> dict[str, str] | None:
+    """The part of a locator behind `figma:`, `confluence:` or `jira:`; None when it has another shape."""
+    file_key, _, node_id = given.partition("/")
+    if connector == "figma" and file_key and node_id:
+        return {"file_key": file_key, "node_id": node_id}
+    if connector == "confluence" and given:
+        return {"page_id": given.strip()}
+    if connector == "jira" and is_ticket_key(given.upper()):
+        return {"ticket_key": given.upper()}
+    return None
 
 
 def _unit_snippet(spec: DesignUnitSpec) -> str:
@@ -68,94 +72,21 @@ class DesignEvidenceAdapter:
         return Anchor(kind=self.kind, data=data)
 
     def parse(self, text: str) -> Locator:
-        raw = text.strip()
-        m = _FIGMA_LOC_RE.match(raw)
-        if m:
-            file_key = m.group("file_key")
-            node_id = m.group("node_id")
-            unit_id = (m.group("unit_id") or "").strip()
-            return Locator(
-                kind=self.kind,
-                data={
-                    "file": f"{sanitize_unit_slug(unit_id)}.unit.md" if unit_id else "",
-                    "unit_id": unit_id,
-                    "connector": "figma",
-                    "origin_url": "",
-                    "file_key": file_key,
-                    "node_id": node_id,
-                    "page_id": "",
-                    "ticket_key": "",
-                },
-            )
-        m = _CONFLUENCE_LOC_RE.match(raw)
-        if m:
-            page_id = m.group("page_id").strip()
-            unit_id = (m.group("unit_id") or "").strip()
-            return Locator(
-                kind=self.kind,
-                data={
-                    "file": f"{sanitize_unit_slug(unit_id)}.unit.md" if unit_id else "",
-                    "unit_id": unit_id,
-                    "connector": "confluence",
-                    "origin_url": "",
-                    "file_key": "",
-                    "node_id": "",
-                    "page_id": page_id,
-                    "ticket_key": "",
-                },
-            )
-        m = _JIRA_LOC_RE.match(raw)
-        if m:
-            ticket_key = m.group("ticket_key").upper()
-            unit_id = (m.group("unit_id") or "").strip()
-            return Locator(
-                kind=self.kind,
-                data={
-                    "file": f"{sanitize_unit_slug(unit_id)}.unit.md" if unit_id else "",
-                    "unit_id": unit_id,
-                    "connector": "jira",
-                    "origin_url": "",
-                    "file_key": "",
-                    "node_id": "",
-                    "page_id": "",
-                    "ticket_key": ticket_key,
-                },
-            )
-        m = _DESIGN_FILE_UNIT_RE.match(raw)
-        if m:
-            return Locator(
-                kind=self.kind,
-                data={
-                    "file": m.group("file"),
-                    "unit_id": m.group("unit_id"),
-                    "file_key": "",
-                    "node_id": "",
-                },
-            )
-        m = _DESIGN_UNIT_RE.match(raw)
-        if m:
-            uid = m.group("unit_id").strip()
-            return Locator(
-                kind=self.kind,
-                data={
-                    "file": f"{sanitize_unit_slug(uid)}.unit.md",
-                    "unit_id": uid,
-                    "file_key": "",
-                    "node_id": "",
-                },
-            )
-        m = _PLAIN_FILE_UNIT_RE.match(raw)
-        if m:
-            return Locator(
-                kind=self.kind,
-                data={
-                    "file": m.group("file"),
-                    "unit_id": m.group("unit_id"),
-                    "file_key": "",
-                    "node_id": "",
-                },
-            )
-        raise ValueError(f"cannot parse design locator: {text!r}")
+        given, sharp, unit_id = text.strip().partition("#")
+        connector, _, place = given.partition(":")
+        if (unit_id or not sharp) and (found := _place(connector, place)) is not None:
+            unit_id = unit_id.strip()
+            return Locator(kind=self.kind, data={
+                "file": f"{sanitize_unit_slug(unit_id)}.unit.md" if unit_id else "", "unit_id": unit_id, "connector": connector,
+                "origin_url": "", "file_key": "", "node_id": "", "page_id": "", "ticket_key": "", **found,
+            })
+        file = given.removeprefix("design:")
+        if not (file and unit_id):  # without a file: `design:<unit>`
+            if not given.startswith("design:") or not file + sharp:
+                raise ValueError(f"cannot parse design locator: {text!r}")
+            unit_id = f"{file}{sharp}{unit_id}".strip()
+            file = f"{sanitize_unit_slug(unit_id)}.unit.md"
+        return Locator(kind=self.kind, data={"file": file, "unit_id": unit_id, "file_key": "", "node_id": ""})
 
     def format(self, loc: Locator, anc: Anchor) -> str:
         unit_id = str(loc.data.get("unit_id") or anc.data.get("unit_id") or "unit")

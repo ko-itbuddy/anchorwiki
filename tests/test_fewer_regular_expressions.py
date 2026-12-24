@@ -17,6 +17,16 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 
 KNOWN = Path(__file__).with_name("expressions.json")
+# Here code and documents are read. A file that still calls `re` has its reason and how many calls beside it.
+READING = tuple(f"kagkit/adapters/{part}/" for part in ("route_map", "call_graph", "table_access", "ddl", "lsp", "evidence", "connectors"))
+ALLOWED = {
+    "kagkit/adapters/ddl/mysql_lexer.py":
+        (1, "the tokenizer: the one of sqlglot drops `/*!50100 .. */`, does not cut at `DELIMITER $$` and stops at a quote that never closes"),
+    "kagkit/adapters/ddl/postgres_lexer.py":
+        (1, "the tokenizer: the one of sqlglot stops at the rows behind `COPY .. FROM stdin` and at a quote that never closes"),
+    "kagkit/adapters/table_access/mongoose_names.py":
+        (1, "the endings of Mongoose itself, which it writes as expressions (lib/helpers/pluralize.js)"),
+}
 CALLS = frozenset({"compile", "sub", "subn", "match", "search", "findall", "finditer", "fullmatch", "split"})
 
 
@@ -41,6 +51,9 @@ class FewerExpressionsTest(unittest.TestCase):
     def test_every_way_to_call_is_seen(self) -> None:
         source = "import re\nimport re as r\nfrom re import sub as s\nre.compile('a')\nr.match('a', 'b')\ns('a', 'b', 'c')\n'a'.split('b')\n"
         self.assertEqual(used_in(source), 3)
+
+    def test_what_reads_code_and_documents_has_a_reason_for_each(self) -> None:
+        self.assertEqual({name: n for name, n in counted().items() if name.startswith(READING)}, {name: n for name, (n, _) in ALLOWED.items()})
 
     def test_no_file_has_more_than_before(self) -> None:
         known, now = json.loads(KNOWN.read_text(encoding="utf-8")), counted()

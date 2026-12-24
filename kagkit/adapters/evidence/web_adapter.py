@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from os.path import isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
@@ -22,9 +21,6 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.source_date import NO_PAGE_DATE, SourceDate, unknown
 
-_PARSE_RE = re.compile(r"^(?P<url>https?://[^#]+)#(?P<fragment>.+)$")
-
-
 class WebEvidenceAdapter:
     reads_folder = False  # but the pages kept in the knowledge base
     kind = "web"
@@ -33,13 +29,11 @@ class WebEvidenceAdapter:
         self.snapshots_dir = Path(snapshots_dir) if snapshots_dir else None
 
     def parse(self, text: str) -> Locator:
-        m = _PARSE_RE.match(text.strip())
-        if not m:
+        url, _, fragment = text.strip().partition("#")
+        scheme, _, page = url.partition("://")
+        if scheme not in ("http", "https") or not page or not fragment:
             raise ValueError(f"cannot parse web locator: {text!r}")
-        return Locator(
-            kind=self.kind,
-            data={"url": m.group("url").strip(), "fragment": m.group("fragment").strip()[:80]},
-        )
+        return Locator(kind=self.kind, data={"url": url.strip(), "fragment": fragment.strip()[:80]})
 
     def format(self, loc: Locator, anc: Anchor) -> str:
         url = str(loc.data.get("url", ""))
