@@ -1,0 +1,172 @@
+"""Every kind of question that query.py, answer.py and eval.py take reads by index. A new option has to be put into one of the lists here."""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+for entry in (str(ROOT), str(ROOT / "tests")):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+
+import tests  # noqa: E402, F401 - settings of its own
+from hosted import accept_places  # noqa: E402
+from kagkit.domain.grouping import Group  # noqa: E402
+from kagkit.domain.logical_form import VALID_OPERATORS  # noqa: E402
+from scripts import answer, build, fetch, migrate, query  # noqa: E402
+from scripts import eval as eval_cli  # noqa: E402
+from tests.test_groups_store import A, B, C, D, GroupCase  # noqa: E402
+from tests.test_query_alignment import _shop_kb_copy  # noqa: E402
+from tests.test_lookups_use_an_index import Watch  # noqa: E402
+
+LIBRARY, SHOP = ROOT / "examples" / "town-library", ROOT / "examples" / "shop"
+PLAN = {"question": "이용규칙", "steps": [
+    {"op": "Seed", "args": {"text": "이용규칙"}, "out": "s"},
+    {"op": "Seed", "args": {"text": "연체료"}, "out": "t"},
+    {"op": "Expand", "args": {"var": "s", "dir": "both", "depth": 2}, "out": "g"},
+    {"op": "Path", "args": {"a": "s", "b": "t", "max": 4}, "out": "p"},
+    {"op": "Chunks", "args": {"var": "s"}, "out": "c"},
+    {"op": "Filter", "args": {"var": "s", "field": "type", "op": "==", "value": "regulation"}, "out": "f"},
+    {"op": "Sort", "args": {"var": "s", "field": "id"}, "out": "o"},
+    {"op": "Count", "args": {"var": "s", "by": "type"}, "out": "n"},
+    {"op": "Source", "args": {"var": "s", "context": 5}, "out": "q"},
+    {"op": "Drift", "args": {"var": "s"}, "out": "d"},
+    {"op": "Output", "args": {"vars": ["s", "g", "p", "c", "f", "o", "n", "q", "d"]}, "out": "out"},
+]}
+WORDS = "이용규칙"
+# Option -> what is asked with it. The question stands in front unless the first word is "".
+ASKED: dict[str, tuple[str, ...]] = {
+    "question": (), "--no-align": ("--no-align",), "--include-stale": ("--include-stale",), "--include-refuted": ("--include-refuted",),
+    "--type": ("--type", "regulation"), "--source": ("--source", "lib-rules"), "--confidence": ("--confidence", "confirmed"),
+    "--reviewed": ("--reviewed", "refuted"),
+    "--where": ("--where", "effective_from >= 2025-01-01"), "--include-unknown": ("--where", "effective_from >= 2025-01-01", "--include-unknown"),
+    "--created-since": ("--created-since", "2020-01-01"), "--created-until": ("--created-until", "2099-01-01"),
+    "--updated-since": ("--updated-since", "2020-01-01"), "--updated-until": ("--updated-until", "2099-01-01"),
+    "--deleted": ("", "--deleted"), "--deleted-since": ("", "--deleted-since", "2020-01-01"), "--deleted-until": ("", "--deleted-until", "2099-01-01"),
+    "--tz": ("--updated-since", "2020-01-01", "--tz", "Asia/Seoul"),
+    "--sort": ("--type", "regulation", "--sort", "updated"), "--desc": ("--type", "regulation", "--sort", "updated", "--desc"),
+    "--asc": ("--type", "regulation", "--sort", "updated", "--asc"), "--limit": ("--type", "regulation", "--limit", "1"),
+    "--after": ("--type", "regulation", "--limit", "1", "--after", "reg.이용규칙"),
+}
+ONLY = {query: {"--quick": ("--quick",)}, answer: {"--format": ("--format", "json"), "--all-rows": ("--all-rows",)}}
+# These need a pack with decisions and calculated groups.
+# answer.py searches as query.py does (`query_view`), so a few kinds show what it reads besides.
+OF_ANSWER = {"question", "--include-stale", "--where", "--sort", "--format", "--all-rows", "--plan"}
+GROUPED = {"--state": ("--state", "valid"), "--in-force": ("--in-force",), "--group": ("--group", "reading"), "--group-of": ("--group-of", A), "--global": ("--global",),
+           "--global-words": ("--global", "--global-words", "read"), "--global-sql": ("--global", "--global-sql", "FILE")}
+# Options that ask nothing of the store, or are asked elsewhere in this file or in test_lookups_use_an_index.py.
+ELSEWHERE = {"--help", "--kb", "--sync", "--debug", "--plan", "--validate-file", "--against", "--max-bytes", "--place", "--as-files",
+             "--in-parts", "--every-passage", "--part", "--of", "--read"}
+# Who asks > method of the store: the tables read whole.
+READ_WHOLE = {
+    # The wide search joins every row of the wiki in memory. It is the one search without an index.
+    "wide_uc.py search_wide > load_all": {"node", "edge", "chunk", "evidence", "concept", "concept_rel", "term", "node_concept", "chunk_node", "review"},
+}
+
+
+def options_of(command) -> set[str]:
+    found: set[str] = set()
+
+    class Stop(Exception):
+        pass
+
+    def parse(parser, *_args, **_more):
+        found.update((a.option_strings or [a.dest])[0] for a in parser._actions)
+        raise Stop
+
+    with mock.patch.object(argparse.ArgumentParser, "parse_args", parse), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        try:
+            command.main([])
+        except (Stop, SystemExit):
+            pass
+    return {"--help" if o == "-h" else o for o in found}
+
+
+class Case(unittest.TestCase):
+    def new(self, watch: Watch, known: dict[str, set[str]]) -> None:
+        listed = {(table, who) for who, tables in known.items() for table in tables}
+        new = {k: sql for k, sql in watch.found.items() if k not in listed}
+        self.assertFalse(new, "read whole:\n" + "\n".join(f"  {t} by {who}\n    {sql[:160]}" for (t, who), sql in sorted(new.items())))
+        self.assertFalse(listed - watch.found.keys(), "no longer read whole: take them out of the list")
+
+    def run_command(self, command, *args: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(out):
+            code = command.main([*args, "--kb", str(self.kb)])
+        return code, out.getvalue()
+
+
+class EveryOption(Case):
+    def setUp(self) -> None:
+        home = Path(self.enterContext(tempfile.TemporaryDirectory())) / "town-library"
+        shutil.copytree(LIBRARY, home, ignore=shutil.ignore_patterns("kb.db*", ".state"))
+        self.kb = home / "kb"
+        accept_places(self, self.kb, home)
+        for command, *more in ((migrate, "--times", "--apply"), (fetch,), (build,)):
+            code, said = self.run_command(command, *more)
+            self.assertEqual(code, 0, said)
+
+    def test_every_option_is_in_a_list(self) -> None:
+        for command in (query, answer):
+            self.assertEqual(options_of(command) - ELSEWHERE - ASKED.keys() - GROUPED.keys() - ONLY[command].keys(), set(), command.__name__)
+        self.assertEqual({step["op"] for step in PLAN["steps"]}, VALID_OPERATORS)
+
+    def test_each_reads_by_index(self) -> None:
+        plan = self.kb.parent / "plan.json"
+        plan.write_text(json.dumps(PLAN), encoding="utf-8")
+        watch, bad = Watch(), []
+        for command in (query, answer):
+            for name, more in {**ASKED, **ONLY[command], "--plan": ("", "--plan", str(plan))}.items():
+                if command is answer and name not in OF_ANSWER:
+                    continue
+                asked = more[1:] if more[:1] == ("",) else (WORDS, *more)
+                before = watch.statements
+                with watch.on():
+                    code, said = self.run_command(command, *asked)
+                if code or (watch.statements == before and not name.startswith("--deleted")):
+                    bad.append((command.__name__, name, code, watch.statements - before, said[:300]))
+        self.assertEqual(bad, [])
+        self.new(watch, {})
+
+
+class Groups(GroupCase, Case):
+    def test_each_reads_by_index(self) -> None:
+        self.group(lambda nodes, edges, seed=0: ("by-file", "1", [Group("reading", "reading", (A, D)), Group("rest", "rest", (B, C))]))
+        self.assertEqual(self.cli(build)[0], 0)
+        file = Path(self.kb) / "select.sql"
+        file.write_text(f"SELECT id FROM node WHERE id = '{A}'", encoding="utf-8")
+        watch = Watch()
+        for command in (query, answer):
+            for name, more in GROUPED.items():
+                if name.startswith("--global") and command is answer:
+                    continue
+                with self.subTest(name, command=command.__name__), watch.on():
+                    asked = [str(file) if m == "FILE" else m for m in more]
+                    code, said = self.cli(command, *([] if name == "--group-of" else ["read"]), *asked)
+                    self.assertEqual(code, 0, said)
+        self.new(watch, READ_WHOLE)
+
+
+class Scored(Case):
+    def test_a_set_of_questions_reads_by_index(self) -> None:
+        self.kb = _shop_kb_copy(self)[0]
+        accept_places(self, self.kb, SHOP / "code", SHOP / "docs")
+        watch = Watch()
+        with watch.on():
+            code, said = self.run_command(eval_cli, "--eval", str(SHOP / "eval.dev.json"))
+        self.assertIn(code, (0, 1), said)
+        self.assertGreater(watch.statements, 0, said)
+        self.new(watch, {})
+
+
+if __name__ == "__main__":
+    unittest.main()
