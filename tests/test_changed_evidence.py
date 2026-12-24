@@ -251,7 +251,8 @@ class ActedTest(WikiCase):
         self.confirm_after(key, ways["still_true"])
         self.assertIn("confirmed", self.confidence(key))
         self.assertEqual(len(self.evidence_of(key)), 1)
-        self.assertEqual(self.ok("review", "changed").strip(), "ok review changed none")
+        said = self.ok("review", "changed")
+        self.assertTrue(said.startswith("ok review changed none"), said)  # only the row of the document itself waits for update.py
 
     def test_still_true_for_a_function(self) -> None:
         key = self.function()
