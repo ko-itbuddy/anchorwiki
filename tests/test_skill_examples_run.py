@@ -73,7 +73,7 @@ class SkillExamplesTest(PeersCase):
                 kb, row = self.wiki(pack_name), self.rule(pack_name)
                 self.record(kb, "node", row, "--evidence", "docs:refund.md:Refund")
                 said = self.refused(record, "node", "--json", json.dumps(row | {"id": "rule.x", "type": "no_such"}), "--evidence", "docs:refund.md:Refund", "--kb", str(kb))
-                self.assertIn(row["type"], said.split("this pack has")[1])
+                self.assertIn(row["type"], said.split("no_such")[1].split("Allowed:")[1])
                 for state in states:
                     state = state | ({"decided_on": "2026-01-05"} if "decided_on" in state else {})
                     made = row | {"id": f"decision.{state['state']}", "type": "decision", "attrs_json": state}
