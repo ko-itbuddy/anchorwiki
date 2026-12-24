@@ -34,6 +34,11 @@
 - **시험용 지식 베이스:** 내 설정을 건드리지 않고 시험하는 방법을 문서에 적었습니다([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
 - **테이블을 바꾸는 코드:** `WITH` 안에서 지우거나 바꾸는 테이블, `MERGE`가 바꾸는 테이블, `SELECT … INTO`가 만드는 테이블, `@Modifying`이 붙은 메서드가 「쓰는 곳」으로 나옵니다. 읽는지 쓰는지 코드에 없는 곳은 「누가 써?」와 「누가 읽어?」 두 답에 모두 「더 있을 수 있는 곳」으로 나옵니다. 그런 곳에 이미 채운 답은 새 질문과 맞으면 그대로 남습니다([#166](https://github.com/ko-itbuddy/anchorwiki/issues/166)).
 - **두 사람이 적은 것 합치기:** 각자 브랜치에서 적은 것을 합치며 양쪽 줄을 모두 남기면 `UNIQUE constraint failed` 오류로 멈출 때가 있었습니다. 이제 똑같은 줄은 하나로 읽고, 다르게 적은 것은 어느 줄인지 알려 줍니다([#201](https://github.com/ko-itbuddy/anchorwiki/issues/201)).
+- **안내와 다르던 곳:** 안내의 명령을 순서대로 실행하면 끝까지 됩니다. 0.1.0에서 만든 지식 베이스도 안내대로 옮길 수 있습니다([#132](https://github.com/ko-itbuddy/anchorwiki/issues/132), [#131](https://github.com/ko-itbuddy/anchorwiki/issues/131)).
+- **묶기 프로그램이 없는 컴퓨터:** `update.py`가 묶음만 두고 나머지를 끝냅니다([#120](https://github.com/ko-itbuddy/anchorwiki/issues/120)).
+- **설정:** 아무 일도 하지 않던 설정을 `kag.yaml`에서 뺐습니다. 자기 파일에 남아 있으면 `check.py`가 이름을 알려 줍니다([#124](https://github.com/ko-itbuddy/anchorwiki/issues/124)).
+- **정해진 시간마다 실행:** `sync.py schedule`의 결과를 그대로 붙여 넣을 수 있습니다. `macos_launchd_interval_sec` 대신 파일의 내용인 `macos_launchd_text`가 나옵니다([#123](https://github.com/ko-itbuddy/anchorwiki/issues/123)).
+- **스킬의 예:** 적힌 팩에서 그대로 실행됩니다. 지우기 전 미리 보기에 함께 사라지는 검토의 수가 나옵니다([#115](https://github.com/ko-itbuddy/anchorwiki/issues/115)).
 
 ### 0.4.3 in English
 
@@ -67,6 +72,11 @@
 - **Trial knowledge bases:** the reference tells how to try things without touching your own settings ([#66](https://github.com/ko-itbuddy/anchorwiki/issues/66)).
 - **Code that changes a table:** a table changed inside `WITH`, the target of a `MERGE`, the table that `SELECT … INTO` makes and a method with `@Modifying` are now shown as writes. A place where the code does not say whether it reads or writes is named as possibly missing in both answers, who writes and who reads. What was filled in at such a place stays when it fits the new question ([#166](https://github.com/ko-itbuddy/anchorwiki/issues/166)).
 - **Joining what two people wrote:** a merge that kept the lines of both sides could stop with `UNIQUE constraint failed`. Equal lines are now read as one, and where the two sides differ you are told which lines ([#201](https://github.com/ko-itbuddy/anchorwiki/issues/201)).
+- **Guides:** their commands now run to the end in the order given, and a knowledge base made with 0.1.0 can be moved as the guide says ([#132](https://github.com/ko-itbuddy/anchorwiki/issues/132), [#131](https://github.com/ko-itbuddy/anchorwiki/issues/131)).
+- **A computer without the grouping program:** `update.py` leaves the groups as they are and finishes the rest ([#120](https://github.com/ko-itbuddy/anchorwiki/issues/120)).
+- **Settings:** settings that did nothing are gone from `kag.yaml`. If your own file still has one, `check.py` names it ([#124](https://github.com/ko-itbuddy/anchorwiki/issues/124)).
+- **Schedules:** what `sync.py schedule` prints can be pasted as it is. `macos_launchd_text`, the content of the file, takes the place of `macos_launchd_interval_sec` ([#123](https://github.com/ko-itbuddy/anchorwiki/issues/123)).
+- **Examples in the skills:** they run in the pack they name. The preview of a deletion counts the reviews that go with it ([#115](https://github.com/ko-itbuddy/anchorwiki/issues/115)).
 
 ## 0.4.2
 
