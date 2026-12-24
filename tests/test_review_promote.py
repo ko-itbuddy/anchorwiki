@@ -66,7 +66,7 @@ class TestReviewPromote(unittest.TestCase):
                 "label": "check_refund_window",
                 "summary": "7 days",
                 "attrs_json": '{"path":"refunds.py","symbol":"check_refund_window"}',
-                "origin": "extract",
+                "origin": "agent",
                 "confidence": "heuristic",
             },
             [

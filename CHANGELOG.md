@@ -12,6 +12,8 @@
 - **기여하는 사람을 위한 검사:** `security_audit.py --include-git-history`가 커밋 메시지에 든 토큰과 키도 찾습니다. `ready_for_pr.py`는 AI가 시작할 때 읽는 글의 크기를 재고, 다른 컴퓨터에서 실행되는 파일을 바꿨으면 알려 줍니다([#60](https://github.com/ko-itbuddy/anchorwiki/issues/60), [#45](https://github.com/ko-itbuddy/anchorwiki/issues/45), [#57](https://github.com/ko-itbuddy/anchorwiki/issues/57)).
 - **버전을 내는 관리자를 위한 검사:** `check_release.py ready`가 릴리스 브랜치, 마일스톤, 고정한 이슈가 GitHub에 있는지 확인합니다. 새 명령 `check_release.py push`는 확인을 모두 통과한 커밋만 릴리스 브랜치에 올립니다([#61](https://github.com/ko-itbuddy/anchorwiki/issues/61)).
 - **오래 걸리는 파일:** 파일 하나를 읽는 데 10초가 넘으면 `ingest.py`, `extract.py`, `map.py`, `update.py`가 그 파일의 이름과 걸린 시간을 적습니다([#77](https://github.com/ko-itbuddy/anchorwiki/issues/77)).
+- **화면의 글자:** 지도를 그리면 React 화면의 버튼 글자를 그 버튼이 시작하는 요청에, 제목을 그 화면 파일에 함께 저장합니다. 제목으로 물으면 화면 파일이 나옵니다(#111).
+- **서버 주소를 기다리는 요청:** 지도를 그리면 어떤 주소를 정해야 하고 요청 몇 개가 그것을 기다리는지 알려 줍니다(#222).
 
 ### 고친 점
 
@@ -34,6 +36,7 @@
 - **QueryDSL:** QueryDSL로 테이블을 읽고 쓰는 함수를 테이블과 연결합니다(#36).
 - **여러 데이터베이스:** 앱이 데이터베이스를 여러 개 쓰면 설정에 적힌 엔티티 패키지로 어느 데이터베이스의 테이블인지 정합니다(#43).
 - **`save` 없이 저장되는 곳:** JPA에서 읽어 온 값을 트랜잭션 안에서 바꾸는 함수도 테이블에 쓰는 곳으로 나옵니다(#168).
+- **공통 함수로 보내는 요청:** `import * as`로 가져온 공통 함수로 보내는 요청도 읽어 서버의 API와 잇습니다(#222).
 
 ### 0.8.0 in English
 
@@ -45,6 +48,8 @@
 - **Checks for contributors:** `security_audit.py --include-git-history` also finds tokens and keys in commit messages. `ready_for_pr.py` measures what an AI program reads at each start, and names changed files that run on other computers ([#60](https://github.com/ko-itbuddy/anchorwiki/issues/60), [#45](https://github.com/ko-itbuddy/anchorwiki/issues/45), [#57](https://github.com/ko-itbuddy/anchorwiki/issues/57)).
 - **Checks for maintainers who release:** `check_release.py ready` looks whether the release branch, the milestone and the pinned issue are on GitHub. The new command `check_release.py push` brings only commits that pass every check to the release branch ([#61](https://github.com/ko-itbuddy/anchorwiki/issues/61)).
 - **Files that take long:** when one file takes more than 10 seconds to read, `ingest.py`, `extract.py`, `map.py` and `update.py` print its name and the time ([#77](https://github.com/ko-itbuddy/anchorwiki/issues/77)).
+- **Words on a screen:** Drawing the map now keeps the text of a button in a React screen with the request it starts, and the titles of the screen with its file. Asking for a title finds the file (#111).
+- **Calls that wait for an address:** Drawing the map now says which server address is missing and how many calls wait for it (#222).
 
 #### Fixed
 
@@ -67,6 +72,7 @@
 - **QueryDSL:** Functions that read or write tables through QueryDSL are linked to those tables (#36).
 - **Several databases:** When an app uses more than one database, the entity packages in its settings decide whose table is meant (#43).
 - **Writes without `save`:** A function that changes a loaded JPA entity inside a transaction is now shown as writing to the table (#168).
+- **Requests of a common function:** A request sent through a common function imported with `import * as` is now read and linked to the API of the server (#222).
 
 ## 0.5.0
 

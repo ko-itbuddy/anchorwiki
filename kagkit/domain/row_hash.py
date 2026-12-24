@@ -24,7 +24,7 @@ OMITTED_HASH_FIELDS: frozenset[str] = frozenset({"confidence", "origin"})
 # The tables whose rows state a fact, which a source has to back. A word or a concept only leads to such a row.
 FACT_TABLES: tuple[str, ...] = ("node", "edge")
 _VOLATILE_ANCHOR_KEYS: frozenset[str] = frozenset({"revision", "commit", "blob_sha", "changed_at"})
-_VOLATILE_LOCATOR_KEYS: frozenset[str] = frozenset({"line", "line_end", "paragraph"})
+_VOLATILE_LOCATOR_KEYS: frozenset[str] = frozenset({"line", "line_end", "paragraph", "said"})
 
 
 def format_row_key(table: str, pk: tuple[Any, ...]) -> str:
