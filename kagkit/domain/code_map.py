@@ -90,6 +90,8 @@ class MapRoute:
     line_end: int
     handler: CodePlace | None = None
     exact: bool = True
+    environment: str = ""  # where the path holds, when settings files give several
+    settings: tuple[tuple[str, int], ...] = ()  # file and line of the settings in the path
 
 
 @dataclass(frozen=True)
