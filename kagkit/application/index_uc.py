@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.code_files import without_reader
 from kagkit.domain.model import TOOL_CHECKED, Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
@@ -122,7 +123,7 @@ def calls_are_mapped(rows: Rows, vcs: VersionControl, src: Source, commit: str) 
 
 
 def mixed_up(attrs: Mapping[str, str], kinds: Iterable[str] | None = None) -> list[str]:
-    """Kinds of a source with nested paths that an old version read, giving one file the text of another."""
+    """Kinds of a source with nested paths for which one file has the text of another."""
     known, coverage = _pairs(attrs.get("inputs", ""), "="), _pairs(attrs.get("coverage", ""), "=")
     return sorted(
         k for k, state in coverage.items() if state != STALE and NESTED + k not in known and (kinds is None or k in kinds)
@@ -160,7 +161,8 @@ class SourceStatus:
     drawn_by: dict[str, int] = field(default_factory=dict)  # tool | model | person -> relations
     unreviewed: int = 0  # relations of a model or a person that did not pass review (yet)
     error: str = ""  # the tip could not be read
-    mixed: tuple[str, ...] = ()  # kinds an old version read from the wrong files
+    mixed: tuple[str, ...] = ()  # kinds that were read from the wrong files
+    not_read: dict[str, str] = field(default_factory=dict)  # code file -> its language, which no reader understands
 
     @property
     def problem(self) -> str:
@@ -233,7 +235,7 @@ def source_status(
                 count[attrs["reason"]] += 1
     drawn: dict[str, Counter[str]] = {}
     in_force = {a.get("filled_by") for n in rows.table("node") if n["type"] == GAP and (a := attrs_of(n))["state"] == FILLED}
-    for edge in rows.table("edge"):
+    for edge in sound:
         key = row_key_for_row("edge", edge)
         if writer_of(pack, "edge", edge) != "tool" or (edge["origin"] == "agent" and key not in in_force):
             continue  # what a model wrote counts while it fills its gap
@@ -251,10 +253,12 @@ def source_status(
         tip = tree = ""
         error = (unreached or {}).get(src.name, "")
         mixed: list[str] = []
+        not_read: dict[str, str] = {}
         try:
             if not error:
                 tip = vcs.head(src)
                 tree = vcs.blob_sha(src, tip, "")
+                not_read = without_reader(vcs.list_files(src, tip))
         except (RuntimeError, OSError) as exc:
             error = str(exc)
         if index and not error and (kinds := mixed_up(index)):
@@ -270,7 +274,7 @@ def source_status(
                 indexed=index.get("commit", ""),
                 behind=bool(index) and not error and index["tree"] != tree,
                 analyzers=_pairs(index.get("analyzers", ""), "@"),
-                coverage=_pairs(index.get("coverage", ""), "="),
+                coverage={kind: "partial" if not_read and state == "full" and kind != "ddl" else state for kind, state in _pairs(index.get("coverage", ""), "=").items()},
                 methods=_pairs(index.get("methods", ""), "="),
                 links=links[src.name],
                 calls=calls[src.name],
@@ -279,6 +283,7 @@ def source_status(
                 unreviewed=unreviewed[src.name],
                 error=error,
                 mixed=tuple(mixed),
+                not_read=not_read,
             )
         )
     return found

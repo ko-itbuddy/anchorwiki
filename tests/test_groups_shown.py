@@ -18,7 +18,7 @@ from kagkit.domain.answer_schema import validate_ai_response_against_packet  # n
 from kagkit.domain.grouping import CLUSTER, Group, without_calculated  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
-from kagkit.domain.shown_groups import beside, stored_groups  # noqa: E402
+from kagkit.domain.shown_groups import beside, lines_beside, list_of, list_table, list_text, stored_groups  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
 from scripts import query as query_cli  # noqa: E402
@@ -133,14 +133,32 @@ class TestWhichMembers(GroupCase):
         return stored_groups(rows, readable, PACK, {})
 
     def test_what_the_answer_has_is_not_named_again(self) -> None:
-        (one,) = beside(self.stored(), "by-file", [A, C], (), False).groups
+        (one,) = beside(self.stored(), "by-file", [A, C], {}, False).groups
         self.assertEqual((set(one["of"]), set(one["members"]), one["size"]), ({A, C}, {B, D}, 4))
 
     def test_a_member_whose_evidence_changed_is_named_only_on_request(self) -> None:
-        (one,) = beside(self.stored(), "by-file", [A], {B}, False).groups
+        (one,) = beside(self.stored(), "by-file", [A], {B: "changed"}, False).groups
         self.assertEqual(set(one["members"]), {C, D})
-        (one,) = beside(self.stored(), "by-file", [A], {B}, True).groups
+        (one,) = beside(self.stored(), "by-file", [A], {B: "changed"}, True).groups
         self.assertEqual(set(one["members"]), {B, C, D})
+
+    def test_a_title_says_what_became_of_its_row(self) -> None:
+        self.group(lambda nodes, edges, seed=0: ("by-file", "1", [Group(B, "ship", (A, B, C, D))]))
+        for status, english, korean in (
+            ("", "", ""), ("changed", "the original of its title has changed", "제목이 된 항목의 원본이 바뀜"),
+            ("gone", "the original of its title is gone", "제목이 된 항목의 원본이 없어짐"),
+            ("unchecked", "the original of its title could not be checked", "제목이 된 항목의 원본을 확인하지 못함"),
+        ):
+            with self.subTest(status):
+                outdated = {B: status, C: "changed"} if status else {C: "changed"}
+                beside_it = beside(self.stored(), "by-file", [A], outdated, False)
+                nodes = {str(n["id"]): n for n in self.rows().table("node")}
+                listed = list_of(self.stored(), "by-file", A, nodes, outdated, include_stale=False, limit=9, after="")
+                self.assertEqual([g.get("title_status", "") for g in (*beside_it.groups, *listed.groups)], [status, status])
+                for text, words in ((lines_beside(beside_it, False)[0], english), (list_text(listed), english),
+                                    (lines_beside(beside_it, True)[0], korean), (list_table(listed), korean)):
+                    self.assertEqual("original of its title" in text or "제목이 된" in text, bool(status), text)
+                    self.assertIn(words, text)
 
     def test_a_row_that_no_answer_may_show_is_no_member(self) -> None:
         found = self.stored(B)

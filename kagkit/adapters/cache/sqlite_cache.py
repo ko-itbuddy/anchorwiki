@@ -309,7 +309,7 @@ class SqliteSourceCache:
             count = int(conn.execute("SELECT COUNT(*) AS c FROM cache_entry").fetchone()["c"])
             conn.execute("DELETE FROM cache_entry")
             conn.commit()
-            conn.execute("VACUUM")  # older versions left dropped texts in the free pages
+            conn.execute("VACUUM")  # the free pages may still hold dropped texts
             return count
         finally:
             conn.close()

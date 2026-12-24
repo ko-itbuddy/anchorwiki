@@ -176,6 +176,15 @@ def refuse_closed(rows: Rows, changed: Mapping[RowKey, dict[str, Any]], me: Iden
     }
 
 
+@dataclass(frozen=True)
+class Readable:
+    """What of the rows may be shown. The two numbers are all that an answer says: no name, no word."""
+
+    rows: Rows
+    left_out: int = 0  # rows that name another KB or hold its content
+    not_compared: int = 0  # KBs of the list that cannot be read, so nobody knows whether a row holds their content
+
+
 def leave_out(rows: Rows, keys: Collection[RowKey]) -> Rows:
     """`rows` without these and without everything that hangs on them."""
     if not keys:

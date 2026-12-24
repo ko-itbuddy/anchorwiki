@@ -66,7 +66,8 @@ class CheckResult:
     ok: bool
     detail: str
     warning: bool = False  # passes, but someone should look
-    stale: int = 0  # evidence whose original changed, is gone or cannot be checked
+    stale: int = 0  # evidence whose original changed or is gone
+    unchecked: int = 0  # evidence whose original cannot be looked at
     empty: bool = False  # fails because there was nothing to check
 
     def format(self) -> str:
@@ -318,10 +319,11 @@ def run_checks(
                 prefetch_cited(code_vcs, {n: s for n, s in src_map.items() if s.kind in code_kinds and n not in unreached}, ev_rows)
             c7_fails: list[str] = []
             c7_warns: int = 0
-            stale = 0
+            stale = unchecked = 0
             c8_fails: list[str] = []
             for name, why in unreached.items():
                 count = sum(ev["source"] == name for ev in ev_rows)
+                unchecked += count
                 c7_fails.append(f"source {name!r} was not checked ({count} piece(s) of evidence): {why}")
 
             by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
@@ -359,7 +361,10 @@ def run_checks(
                 except (RuntimeError, OSError, ValueError) as exc:
                     drift, servable = Drift(status=DriftStatus.UNCHECKED, detail=str(exc)), True
                 if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED):
-                    stale += 1
+                    if drift.status == DriftStatus.UNCHECKED:
+                        unchecked += 1
+                    else:
+                        stale += 1
                     if conf == "confirmed":
                         c7_fails.append(
                             f"{ev['row_key']}#{ev['seq']}: {drift.status.value} ({drift.detail})"
@@ -380,12 +385,12 @@ def run_checks(
                     )
 
             if c7_fails:
-                results.append(CheckResult("C7_evidence_current", False, "; ".join(c7_fails[:5]), stale=stale))
+                results.append(CheckResult("C7_evidence_current", False, "; ".join(c7_fails[:5]), stale=stale, unchecked=unchecked))
             else:
                 detail = str(len(ev_rows))
                 if c7_warns:
                     detail += f" (warnings={c7_warns})"
-                results.append(CheckResult("C7_evidence_current", True, detail, stale=stale))
+                results.append(CheckResult("C7_evidence_current", True, detail, stale=stale, unchecked=unchecked))
 
             if c8_fails:
                 results.append(CheckResult("C8_evidence_servable", False, "; ".join(c8_fails[:5])))
@@ -399,7 +404,14 @@ def run_checks(
             for r in rows.table(table):
                 if r.get("confidence") == "confirmed":
                     confirmed_items.append((table, r))
-        if not confirmed_items:
+        passed = sorted({str(r["row_key"]) for r in rows.table("review") if r["verdict"] == "pass"})
+        if not confirmed_items and passed:
+            shown = ", ".join(passed[:3]) + (f" and {len(passed) - 3} more" if len(passed) > 3 else "")
+            results.append(CheckResult(C9, False, (
+                f"no fact is confirmed now, although a review passed: {shown}. Confirm it: uv run scripts/promote.py {quoted(passed[0])}. When that is refused, "
+                "its original or the fact has changed since, or a later review refuted it. Then compare it with the original first: "
+                f"uv run scripts/review.py add --row-key {quoted(passed[0])} --verdict pass --reason '<what you saw>'"), empty=True))
+        elif not confirmed_items:
             results.append(
                 CheckResult(
                     C9,
@@ -413,7 +425,7 @@ def run_checks(
             if c9_fails:
                 results.append(CheckResult(C9, False, "; ".join(c9_fails[:5])))
             else:
-                # Older versions let a model confirm these. Only named: a check changes nothing in a KB.
+                # In an older KB a model may have confirmed these. Only named: a check changes nothing in a KB.
                 bare = [key for key, by in confirmed_without_evidence(rows).items() if by != PERSON]
                 detail = str(len(confirmed_items))
                 if bare:
@@ -579,7 +591,7 @@ def run_checks(
 
 def _groups(rows: Rows, pack: Pack, named: str, merge_gate: bool) -> CheckResult:
     found = look(rows, pack, named)
-    again = "uv run scripts/group.py calculates them anew, --clear removes them"
+    again = "uv run scripts/group.py --clear removes them" + ("" if named == NO_GROUPER else ", and without --clear it calculates them anew")
     if not found.stored:
         waits = named != NO_GROUPER
         return CheckResult("C21_groups", True, f"kb.toml names {named!r}, and it has not run: uv run scripts/group.py" if waits else "no groups", warning=waits)

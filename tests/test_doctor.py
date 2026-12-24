@@ -276,7 +276,7 @@ class SideBySideTest(_Settings):
         self.assertEqual(about(old, "anc")[0], 0)
         shim = shims / "anc"
         now = shim.read_text(encoding="utf-8")
-        # As 0.2.x wrote it.
+        # A start file without the line that says it is safe.
         shim.write_text(f"#!/bin/sh\n# {anc._MARK}\n{now[now.index('exec uv'):]}", encoding="utf-8")
         code, said = about(old, "anc")
         self.assertEqual((code, "in the open folder" in said["said"], said["do"].endswith(" setup")), (1, True, True), said)

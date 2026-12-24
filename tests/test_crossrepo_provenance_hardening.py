@@ -1,4 +1,4 @@
-"""Regression tests for cross-repo sync, AnswerPacket v2 provenance, connector safety, YAML, and audit."""
+"""Cross-repo sync, AnswerPacket v2 provenance, connector safety, YAML, and audit."""
 
 from __future__ import annotations
 
