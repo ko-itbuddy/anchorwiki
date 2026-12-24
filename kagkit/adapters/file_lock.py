@@ -9,6 +9,8 @@ import errno
 import os
 from typing import Any
 
+from kagkit.domain.steps import step
+
 if os.name == "nt":
     import ctypes
     import msvcrt
@@ -54,7 +56,8 @@ else:
 
 def take_lock(handle: Any, shared: bool = False) -> None:
     """Waits for the lock. Several can hold it `shared` at once, or one alone."""
-    _lock(handle, shared, wait=True)
+    with step("lock"):
+        _lock(handle, shared, wait=True)
 
 
 def try_lock(handle: Any) -> bool:
