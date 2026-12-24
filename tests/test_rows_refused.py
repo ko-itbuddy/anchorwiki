@@ -18,7 +18,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.faults import SHOWN, RowsRefused  # noqa: E402
-from kagkit.domain.model import REVIEWABLE_TABLES, Change, Rows  # noqa: E402
+from kagkit.domain.model import REVIEWABLE_TABLES, Change, Rows, normalize_row  # noqa: E402
 from kagkit.domain.pack_schema import FieldSpec, NodeTypeSpec, RelSpec  # noqa: E402
 from kagkit.domain.record_date import RowTimes  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
@@ -199,6 +199,19 @@ class RowsRefusedTest(unittest.TestCase):
             f"Search word other for none: the concept 'none' {NOT_HERE}",
             f"Concept order on {A}: 'sure' is no confidence of this knowledge base. Allowed: {SURE}.",
         ]))
+
+    def test_every_wrong_column_of_a_row_is_told_at_once(self) -> None:
+        proof = {"row_key": "node:n", "seq": 1, "kind": "doc", "source": "s", "locator_json": "{}", "anchor_json": "{}"}
+        bare = {k: v for k, v in proof.items() if k not in ("kind", "source")}
+        for row, said in (
+            ({**bare, "more": "x"}, "table evidence missing column kind, source; table evidence has unknown column(s): ['more']"),
+            ({**bare, "seq": "1", "locator_json": "{"}, "table evidence missing column kind, source; table evidence.seq must be int, got str"),
+            ({**proof, "b": 1, "a": 1}, "table evidence has unknown column(s): ['a', 'b']"),
+            ({**proof, "seq": True}, "table evidence.seq must be int, got bool"),
+        ):
+            with self.subTest(said), self.assertRaises(ValueError) as told:
+                normalize_row("evidence", row)
+            self.assertEqual(str(told.exception), said)
 
     def test_what_no_column_can_hold_is_told(self) -> None:
         for table, change, said in (("node", {"summary": "\ud800"}, f"Row {A}"), ("review", {"round": 2**70}, f"Review {2**70} of node:{A}")):
