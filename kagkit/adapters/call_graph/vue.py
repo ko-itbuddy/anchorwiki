@@ -23,7 +23,9 @@ _BINDING = re.compile(r"""(?<=[\s"'])((?:@|:|#|v-)[\w.:@\[\]-]*|slot-scope)\s*=\
 _SHOWN = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _NAME = re.compile(r"[A-Za-z_$][\w$]*")
 _HANDLER = re.compile(r"\s*([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*;?\s*$")
-_PARAMS = re.compile(r"\(([^()]*)\)\s*=>|([\w$]+)\s*=>|\bfunction\b[^(]*\(([^()]*)\)|\b(?:const|let|var)\s+([\w$]+)")
+# Each part starts once per word and takes no sign twice: a long line must not grow the time with its square.
+_PARAMS = re.compile(
+    r"\(([^()]*)\)\s*=>|(?<![\w$])([\w$]++)\s*+=>|\bfunction\b(?:(?!\bfunction\b)[^(])*+\(([^()]*)\)|\b(?:const|let|var)\s+([\w$]+)")
 _NOT_CALLS = frozenset("if for while switch catch return typeof function in of new await void delete".split())
 Known = dict[str, tuple[int, int, str, str]]  # name -> row, column, form, owner
 

@@ -194,7 +194,7 @@ def produce_answer(
         warnings.append(f"원본을 확인하지 못함 (could not be checked): `{span(entry['id'])}` ({told(entry['locator'])})")
     warnings.extend(told(note) for note in notes)
     if qres.several_unread:
-        warnings.append(f"이름 하나에 정의가 여럿인지 파일 {qres.several_unread}개에서 확인하지 못했습니다. 파서 패키지(`map`)가 이 환경에 없거나, 파일이 너무 크거나 너무 깊게 겹쳐 있습니다.")
+        warnings.append(f"이름 하나에 정의가 여럿인지 파일 {qres.several_unread}개에서 확인하지 못했습니다. 파서 패키지(`map`)가 이 환경에 없거나, 파일이 너무 크거나 너무 깊게 겹쳐 있거나, 저장소에서 그 커밋을 읽을 수 없습니다.")
 
     stamp = load_fetch_stamp(fs, kb_dir, clock.now())
     if fetched:
