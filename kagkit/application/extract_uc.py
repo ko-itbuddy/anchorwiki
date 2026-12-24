@@ -70,6 +70,15 @@ def _draw(working: Rows, table: str, row: dict[str, Any], kind: str, source: str
         "row_key": key, "seq": 1, "kind": kind, "source": source, "locator_json": where.to_json(), "anchor_json": anchor.to_json()})
 
 
+def _concept_names(rows: Rows) -> dict[str, set[str]]:
+    """Key or lower-case phrase -> the keys of the concepts that answer to it."""
+    names: dict[str, set[str]] = {}
+    for concept in rows.table("concept"):
+        for name in (str(concept["key"]), str(concept["phrase"]).lower()):
+            names.setdefault(name, set()).add(str(concept["key"]))
+    return names
+
+
 @locks_dumps
 def extract_sources(
     fs: WorkspaceFS,
@@ -224,6 +233,7 @@ def extract_sources(
                 continue
             unit_to_node_id: dict[str, str] = {}
             pending_parent_edges: list[tuple[str, str, str, str, Locator, Anchor]] = []
+            concepts = _concept_names(working)
             for rel in one_by_one(vcs_des.list_files(src), src.name):
                 if not rel.endswith(".unit.md"):
                     continue
@@ -303,22 +313,18 @@ def extract_sources(
                 nodes_added += 1
                 for kw in spec.keywords:
                     kw_low = kw.lower()
-                    existing_concept = next(
-                        (
-                            c
-                            for c in working.table("concept")
-                            if c["key"] == kw_low or str(c["phrase"]).lower() == kw_low
-                        ),
-                        None,
-                    )
-                    if existing_concept is not None:
-                        ckey = str(existing_concept["key"])
+                    if known := concepts.get(kw_low):
+                        ckey = min(known)  # the first by key, as the table holds them
                     else:
                         try:
                             kw_slug = sanitize_unit_slug(kw).lower()
                         except ValueError:
                             kw_slug = hashlib.sha256(kw_low.encode("utf-8")).hexdigest()[:12]
                         ckey = f"kw.{kw_slug}"
+                        if replaced := working.get("concept", (ckey,)):  # two spellings, one short name
+                            concepts[str(replaced["phrase"]).lower()].discard(ckey)
+                        for name in (ckey, kw_low):
+                            concepts.setdefault(name, set()).add(ckey)
                         working.upsert(
                             "concept",
                             {"key": ckey, "phrase": kw, "confidence": "heuristic"},
