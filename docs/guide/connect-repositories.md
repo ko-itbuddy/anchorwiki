@@ -106,6 +106,8 @@ uv run scripts/link.py scan <상대 위키 이름> --kb ../team-wiki/kb
 uv run scripts/link.py scan <상대 위키 이름> --kb ../team-wiki/kb --apply
 ```
 
+AI에게는 "다른 위키랑 연결해 줘"라고 말하면 됩니다. 이을 수 있는 항목을 먼저 보여 주고, 좋다고 하면 저장합니다. "최신으로 맞춰 줘"라고 한 뒤에도 이을 항목이 있으면 알려 줍니다.
+
 저장한 뒤에는 `build.py`를 실행합니다. 이렇게 이은 연결은 검토를 통과해야 확정됩니다.
 
 상대 항목이 바뀌거나 없어지면 답에 `changed`나 `gone`으로 나오고 `check.py`가 실패합니다. 내용을 확인한 뒤 `link.py add`를 다시 실행하면 지금 내용으로 맞춰집니다. 상대 위키가 내 컴퓨터에 없으면 `unchecked`로 나옵니다. 직접 잇는 방법은 [참고 문서](../reference.md)에 있습니다.
