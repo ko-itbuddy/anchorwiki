@@ -14,6 +14,7 @@ import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from scripts import build, init, pack, record
 from scripts._wiring import load_kb_context
+from tests import sourced  # noqa: E402
 from tests.test_map_kb import run as run_script
 
 SOME = {"origin": "agent", "confidence": "heuristic"}
@@ -40,7 +41,7 @@ class FittingRelations(unittest.TestCase):
 
     @classmethod
     def write(cls, table: str, row: dict) -> tuple[int, str, str]:
-        return run_script(record.main, table, "--json", json.dumps(row), "--kb", cls.kb)
+        return run_script(record.main, table, "--json", json.dumps(row), *sourced.a_line(cls.kb), "--kb", cls.kb)
 
     def between(self, a: str, b: str) -> tuple[int, str, str]:
         return run_script(record.main, "relations", "--between", a, b, "--kb", self.kb)
@@ -108,7 +109,7 @@ class FittingRelations(unittest.TestCase):
         kb = self.tmp / "older"
         shutil.copytree(self.kb, kb)
         row = {"id": "ticket.new", "type": "ticket", "label": "n", "summary": "n", "attrs_json": json.loads(self.ticket["attrs_json"]), **SOME}
-        self.assertEqual(run_script(record.main, "node", "--json", json.dumps(row), "--kb", str(kb))[0], 0)
+        self.assertEqual(run_script(record.main, "node", "--json", json.dumps(row), *sourced.a_line(kb), "--kb", str(kb))[0], 0)
         code, _, err = run_script(record.main, "relations", "--between", "ticket.new", "fn.a", "--kb", str(kb))
         self.assertEqual(code, 1)
         self.assertIn("scripts/build.py", err)

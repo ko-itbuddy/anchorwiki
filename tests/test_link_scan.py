@@ -12,6 +12,7 @@ from kagkit.domain.model import TABLE_ORDER, Rows
 from scripts import answer, build, check, delete, init, link, peers, promote, record, restore, review
 from scripts._wiring import load_kb_context
 from tests.test_peers import PeersCase, a_node, run
+from tests import sourced  # noqa: E402
 
 SITE = "https://jira.example.org/browse/"
 WIKI = "https://wiki.example.org"
@@ -119,7 +120,7 @@ class ScanCase(PeersCase):
     def ticket(self, kb: Path, name: str, key: str, site: str = SITE, label: str = "환불 기능", **more: str) -> None:
         attrs = {"unit_id": name, "ticket_key": key, "origin_url": site + key if site else ""}
         row = a_node(f"ticket.{name}", **{"type": "ticket", "label": label, "attrs_json": json.dumps(attrs), **more})
-        self.ok(record, "node", "--json", json.dumps(row), "--kb", str(kb))
+        self.ok(record, "node", "--json", json.dumps(row), *sourced.a_line(kb), "--kb", str(kb))
 
     def rows(self, kb: Path | None = None) -> Rows:
         ctx = load_kb_context(str(kb or self.plan), sources="skip")
@@ -290,7 +291,7 @@ class TestScan(ScanCase):
         self.ticket(self.dev, "x", "PAY-12", site="https://other.example.org/browse/")
         self.ticket(self.plan, "empty", "", site="")
         self.ticket(self.dev, "empty", "", site="")
-        self.ok(record, "node", "--json", json.dumps(a_node("req.r", type="requirement", label="PAY-12", summary="see PAY-12")), "--kb", str(self.dev))
+        self.ok(record, "node", "--json", json.dumps(a_node("req.r", type="requirement", label="PAY-12", summary="see PAY-12")), *sourced.a_line(self.dev), "--kb", str(self.dev))
         said = self.apply()
         self.assertEqual(self.links(), {})
         self.assertIn("other.example.org", said)
