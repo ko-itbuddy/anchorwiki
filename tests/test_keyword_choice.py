@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401
 from kagkit.adapters.chooser.files import FileChooser  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.keywords_uc import (  # noqa: E402
     given_when_saved, open_questions, take_in, waiting_line,
 )
@@ -91,7 +92,7 @@ def _say(test: unittest.TestCase, *choices: tuple[str, str], sure: bool = True, 
 
 
 def _take(store: _Held, chooser, **more) -> object:
-    return take_in(store, "dumps", PACK, chooser, chooser.new if hasattr(chooser, "new") else (), limits=LIMITS, **more)
+    return take_in(store, "dumps", PACK, faults_of, chooser, chooser.new if hasattr(chooser, "new") else (), limits=LIMITS, **more)
 
 
 def _terms(store: _Held) -> dict[str, str]:
@@ -192,7 +193,7 @@ class CommandTest(unittest.TestCase):
         token = "ghp_" + "a1B2c3D4" * 5  # made here: no file holds a value of this shape
         rows = _rows({"pay.py": ["settle_chargeback", "read_chargeback"]})
         rows.upsert("node", _node("fn.app/pay.py::chargeback", "function", f"chargeback {token}"))
-        ctx = SimpleNamespace(codec=_Held(rows), dump_dir="dumps", pack=PACK)
+        ctx = SimpleNamespace(codec=_Held(rows), dump_dir="dumps", pack=PACK, check_rows=faults_of)
         args = SimpleNamespace(ask=True, answers="", decisions=False, last=20)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(words_script._keywords(ctx, args), 0)
@@ -264,13 +265,13 @@ class NewKeywordsTest(unittest.TestCase):
         store = _Held(_shop())
         new = [{"key": k, "words": [w, k], "from": [f], "reason": ""} for k, w, f in
                (("discount", "할인", "coupon"), ("dispute", "이의", "chargeback"))]
-        done = take_in(store, "dumps", PACK, _say(self), new, limits=Limits(new_per_run=1))
+        done = take_in(store, "dumps", PACK, faults_of, _say(self), new, limits=Limits(new_per_run=1))
         self.assertEqual((done.made, len(done.refused)), (("discount",), 1))
         self.assertIn("wait for the next run", done.refused[0])
 
     def test_a_join_that_makes_a_keyword_too_wide_waits(self) -> None:
         store = _Held(_shop())
-        done = take_in(store, "dumps", PACK, _say(self, ("chargeback", "refund")), limits=Limits(always_allowed=2))
+        done = take_in(store, "dumps", PACK, faults_of, _say(self, ("chargeback", "refund")), limits=Limits(always_allowed=2))
         self.assertEqual((store.writes, done.waits), (0, (("chargeback", "'refund' would cover 3 rows of 9"),)))
 
 

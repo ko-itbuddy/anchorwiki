@@ -7,6 +7,7 @@ from dataclasses import replace
 from unittest import mock
 
 from kagkit.adapters.clock import SystemClock
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row
 from scripts import log
 from scripts._wiring import load_kb_context
@@ -22,9 +23,9 @@ class LessonCase(LogCase):
         ctx = load_kb_context(str(self.kb), sources="skip")
         key = f"node:log.{day}.{line}"
         self.assertTrue(add_review_verdict(
-            ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, row_key=key, verdict=verdict, reason="x", by_person=True).ok)
+            ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, faults_of, row_key=key, verdict=verdict, reason="x", by_person=True).ok)
         if verdict == "pass":
-            self.assertTrue(promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, key).ok)
+            self.assertTrue(promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, faults_of, key).ok)
 
     def state(self, line: str) -> tuple[str | None, str]:
         row = self.nodes()[line]
@@ -118,7 +119,7 @@ class TestCorrected(LessonCase):
     def refuse(self, line: str, day: str = "2026-12-14") -> str:
         """What the review of a model is told; "" when it is stored."""
         ctx = load_kb_context(str(self.kb), sources="skip")
-        done = add_review_verdict(ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, row_key=f"node:log.{day}.{line}", verdict="refuted", reason="x")
+        done = add_review_verdict(ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, faults_of, row_key=f"node:log.{day}.{line}", verdict="refuted", reason="x")
         return "" if done.ok else str(done.error)
 
     def test_a_model_refutes_only_what_nobody_stands_behind(self) -> None:
@@ -135,7 +136,7 @@ class TestCorrected(LessonCase):
         # Such a verdict that is stored all the same brings the corrected one not back.
         ctx = load_kb_context(str(self.kb), sources="skip")
         self.assertTrue(add_review_verdict(
-            ctx.codec, ctx.clock, str(ctx.dump_dir), replace(ctx.pack, only_a_person_refutes=False), row_key="node:log.2026-12-15.l2", verdict="refuted", reason="x").ok)
+            ctx.codec, ctx.clock, str(ctx.dump_dir), replace(ctx.pack, only_a_person_refutes=False), faults_of, row_key="node:log.2026-12-15.l2", verdict="refuted", reason="x").ok)
         self.index()
         self.assertEqual(self.state("l1")[0], "log.2026-12-15.l2")
         self.review("l2", "refuted", "2026-12-15")

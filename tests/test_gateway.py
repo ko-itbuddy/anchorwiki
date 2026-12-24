@@ -18,7 +18,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.application.gateway import init_kb, record_row  # noqa: E402
 
 
@@ -48,7 +48,7 @@ class TestGateway(unittest.TestCase):
             res = record_row(
                 codec,
         dump_dir,
-                pack,
+                pack, faults_of,
                 "node",
                 {
                     "id": "fn.x",
@@ -67,7 +67,7 @@ class TestGateway(unittest.TestCase):
             res_bad = record_row(
                 codec,
         dump_dir,
-                pack,
+                pack, faults_of,
                 "node",
                 {
                     "id": "fn.y",
@@ -87,7 +87,7 @@ class TestGateway(unittest.TestCase):
                 ok = record_row(
                     codec,
         dump_dir,
-                    pack,
+                    pack, faults_of,
                     "node",
                     {
                         "id": nid,

@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.application.review_uc import count_review_items, next_review_item  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
@@ -131,7 +132,7 @@ class TestARefusedCall(Shop):
         before = self.dumps()
         row = {**self.rows().get("node", (CANCEL,)), "origin": "agent", "confidence": "heuristic", "summary": summary}
         pack = load_kb_context(str(self.kb)).pack
-        done = record_row(self.codec(guard), str(self.kb / "dumps"), pack, "node", row, [self.other_line()], by_person=False)
+        done = record_row(self.codec(guard), str(self.kb / "dumps"), pack, faults_of, "node", row, [self.other_line()], by_person=False)
         self.assertFalse(done.ok)
         self.assertEqual(self.dumps(), before)
         return done.error

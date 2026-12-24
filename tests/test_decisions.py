@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import query_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.alignment import judge  # noqa: E402
@@ -56,7 +57,7 @@ class StandingTest(unittest.TestCase):
 
     def rows(self, *nodes: dict, edges: tuple[dict, ...] = ()) -> Rows:
         rows, done = apply_gateway_changes(
-            Rows.empty(), [Change("upsert", "node", n) for n in nodes] + [Change("upsert", "edge", e) for e in edges], PACK)
+            Rows.empty(), [Change("upsert", "node", n) for n in nodes] + [Change("upsert", "edge", e) for e in edges], PACK, faults_of)
         self.assertTrue(done.ok, done.error)
         return rows
 

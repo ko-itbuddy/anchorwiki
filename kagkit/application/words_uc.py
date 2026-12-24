@@ -21,7 +21,7 @@ from kagkit.domain.model import VERDICT_VALUES, Change, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
-from kagkit.ports.protocols import Clock, DumpCodec
+from kagkit.ports.protocols import Clock, DumpCodec, RowChecker
 
 
 @dataclass(frozen=True)
@@ -98,7 +98,7 @@ def next_words_review(rows: Rows, pack: Pack, node_id: str = "") -> WordsReview 
 
 @locks_dumps
 def add_words(
-    codec: DumpCodec, dump_dir: str, pack: Pack, given: Mapping[str, Sequence[str]], *, reason: str = ""
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], *, reason: str = ""
 ) -> WordsOutcome:
     """Add words to rows in one write; an unknown row or an empty word writes nothing.
 
@@ -152,7 +152,7 @@ def add_words(
                     "evidence": f"shared: {reason.strip()}" if word in why else "", "confidence": "heuristic"}))
     if not new:
         return WordsOutcome(True, len(given), 0)
-    updated, result = apply_gateway_changes(rows, changes, pack)
+    updated, result = apply_gateway_changes(rows, changes, pack, check_rows)
     if not result.ok:
         return WordsOutcome(False, errors=(result.error,))
     if refused := codec.write(dump_dir, updated, whole=True):
@@ -161,7 +161,7 @@ def add_words(
 
 
 @locks_dumps
-def judge_words(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, verdicts: Any) -> list[str]:
+def judge_words(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, check_rows: RowChecker, verdicts: Any) -> list[str]:
     """Record the verdicts of an independent reviewer and confirm the words that passed; returns what was refused.
 
     All of them are looked at first: a mistake in one writes none.
@@ -179,9 +179,9 @@ def judge_words(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, verdi
             errors.append(f"{v['row_key']}: no everyday word with this content waits for a verdict")
     for v in [] if errors else verdicts:
         done = add_review_verdict(
-            codec, clock, dump_dir, pack, row_key=v["row_key"], verdict=v["verdict"], reason=v["reason"], expected_sha256=v["row_sha256"])
+            codec, clock, dump_dir, pack, check_rows, row_key=v["row_key"], verdict=v["verdict"], reason=v["reason"], expected_sha256=v["row_sha256"])
         if done.ok and v["verdict"] == "pass":
-            done = promote_row(codec, dump_dir, pack, v["row_key"])
+            done = promote_row(codec, dump_dir, pack, check_rows, v["row_key"])
         if not done.ok:
             errors.append(f"{v['row_key']}: {done.error}")
     return errors

@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL promote {problem}", file=sys.stderr)
             return 1
 
-    res = promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, args.row_key)
+    res = promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, args.row_key)
     if not res.ok:
         print(f"FAIL promote {res.error}", file=sys.stderr)
         return 1

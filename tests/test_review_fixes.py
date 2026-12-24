@@ -19,6 +19,7 @@ from tests import in_program  # noqa: E402
 from old_form import commit, git, old_extract  # noqa: E402
 from test_id_migration import _KB, _Case, evidence, reviews, sha, snapshot  # noqa: E402
 
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 
 TOOLS = (
@@ -29,7 +30,7 @@ TOOLS = (
 
 
 def c2(kb: _KB):
-    checks = run_checks(fs=kb.fs, codec=kb.codec, store=None, pack=kb.pack, kb_dir=str(kb.dir), dump_dir=kb.dumps)
+    checks = run_checks(fs=kb.fs, codec=kb.codec, store=None, pack=kb.pack, check_rows=faults_of, kb_dir=str(kb.dir), dump_dir=kb.dumps)
     return next(c for c in checks if c.name == "C2_migrations")
 
 

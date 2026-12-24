@@ -46,7 +46,6 @@ from kagkit.domain.source_date import in_future
 from kagkit.domain.told import span, told
 from kagkit.domain.row_hash import checked_by_person, cited_subject, confirmed_problems, parse_row_key, row_key_for_row
 from kagkit.domain.steps import count, step
-from kagkit.domain.validator import validate_rows
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -326,12 +325,12 @@ def open_view(
     try:
         with step("index"):
             full.rebuild(view.rows, pack, fingerprint, times=times, groups=members, refuted=view.refuted, uids=dump.uids, dates=dates)
+        if view.stale:
+            current = stores("current")
+            with step("index"):
+                current.rebuild(without_stale(view), pack, fingerprint, times=times, groups=members, refuted=view.refuted, uids=dump.uids, dates=dates)
     except RowsRefused as exc:
         return None, exc.faults
-    if view.stale:
-        current = stores("current")
-        with step("index"):
-            current.rebuild(without_stale(view), pack, fingerprint, times=times, groups=members, refuted=view.refuted, uids=dump.uids, dates=dates)
     newer: dict[str, dict[str, str]] = {}
     for (item, seq), cite in view.superseded.items():
         newer.setdefault(item, {})[str(seq)] = cite
@@ -578,7 +577,6 @@ def build_view(
         everything, pack, refuted=themselves,
         changed={k: NOT_CHECKED if {e["status"] for e in found} == unchecked else QUOTE_CHANGED for k, found in view.stale.items()},
     )
-    errors.extend(validate_rows(rows, pack))
     return view, errors
 
 

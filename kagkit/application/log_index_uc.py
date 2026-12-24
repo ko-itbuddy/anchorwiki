@@ -34,7 +34,7 @@ from kagkit.domain.model import Change, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.row_hash import checked_by_person, compute_row_sha256, latest_verdicts, passed_by_person, refuted_by_person, row_key_for_row
-from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 LINES = "doc_lines"
 SOURCE = "log"  # the name and the folder of a log that nobody registered yet
@@ -222,7 +222,7 @@ def _wanted(
 def index_log(
     fs: WorkspaceFS,
     codec: DumpCodec,
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     vcs_by_kind: dict[str, VersionControl],
     evidence_adapters: dict[str, EvidenceAdapter],
     *,
@@ -278,7 +278,7 @@ def index_log(
         changes += [Change("delete", "evidence", e) for e in evidence.get(key, [])]
         changes.append(Change("delete", table, row))
 
-    updated, result = apply_gateway_changes(stored, changes, pack, by_tool=True)
+    updated, result = apply_gateway_changes(stored, changes, pack, check_rows, by_tool=True)
     if not result.ok:
         raise CannotIndex(result.error)
     updated = _with_blocks(fs, pack, vcs_by_kind, evidence_adapters, updated, kb_dir, str(source["name"]))

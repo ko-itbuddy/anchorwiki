@@ -37,7 +37,7 @@ ANY = "*"
 _DECISION_FIELDS = {
     "state": "text", "question": "text", "owner": "text", "default": "text", "decided_on": "date", "decided_by": "text",
 }
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 
 
 @dataclass(frozen=True)

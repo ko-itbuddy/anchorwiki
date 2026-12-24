@@ -15,7 +15,7 @@ from kagkit.domain.log_lines import GIT, TYPES, Line, completed, fitting, placed
 from kagkit.domain.model import TOOL_CHECKED
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import compute_row_sha256
-from kagkit.ports.protocols import Clock, DumpCodec, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, RowChecker, WorkspaceFS
 
 _TRIES = 5
 
@@ -149,10 +149,10 @@ def holds_already(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, line: Line, *, 
     return next((f"{x.doc}:{x.number}" for x in lines if (x.type, x.project, x.said) == (line.type, line.project, line.said)), "")
 
 
-def confirm_line(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, asked: Asked) -> str:
+def confirm_line(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, check_rows: RowChecker, asked: Asked) -> str:
     """A person has said yes to exactly this. "" when it is stored, else why not. What the line ties follows with the next index."""
     done = add_review_verdict(
-        codec, clock, dump_dir, pack, row_key=asked.key, verdict="pass", reason="a person confirmed the line in a terminal",
+        codec, clock, dump_dir, pack, check_rows, row_key=asked.key, verdict="pass", reason="a person confirmed the line in a terminal",
         expected_sha256=asked.sha, by_person=True)
-    done = promote_row(codec, dump_dir, pack, asked.key) if done.ok else done
+    done = promote_row(codec, dump_dir, pack, check_rows, asked.key) if done.ok else done
     return "" if done.ok else str(done.error)

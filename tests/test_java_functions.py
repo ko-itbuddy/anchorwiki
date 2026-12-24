@@ -13,6 +13,7 @@ from kagkit.adapters.call_graph.sites import parse_code
 from kagkit.adapters.clock import FixedClock
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope
 from kagkit.application.gateway import init_kb, record_row
 from kagkit.application.map_kb_uc import _Translator
@@ -72,7 +73,7 @@ class JavaRows(unittest.TestCase):
         init_kb(self.fs, TomlPackLoader(), self.codec, self.clock, kb_dir=str(self.kb), pack_rel="packs/code-repo",
                 pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
         source = {"name": "web", "kind": "code", "location": "../web", "main_branch": "main", "settings_json": "{}"}
-        done = record_row(self.codec, self.dumps, PACK, "source", source, None)
+        done = record_row(self.codec, self.dumps, PACK, faults_of, "source", source, None)
         self.assertTrue(done.ok, done.error)
 
     @command_scope()
@@ -82,7 +83,7 @@ class JavaRows(unittest.TestCase):
             commit(self.web, {FILE: text})
         found = seen(text, typed, only)
         index = SourceIndex("web", git(self.web, "rev-parse", "HEAD"), {"tree": "1"}, {"calls": "full"}, called=frozenset({FILE}))
-        done = write_map(self.fs, self.codec, PACK, make_vcs_by_kind()["code"], make_evidence_adapters(self.kb)["code"],
+        done = write_map(self.fs, self.codec, PACK, faults_of, make_vcs_by_kind()["code"], make_evidence_adapters(self.kb)["code"],
                          CodeMap((index,), **found), kb_dir=str(self.kb), dump_dir=self.dumps)
         self.assertTrue(done.ok, done.errors)
         self.assertEqual(done.refused, ())
@@ -90,9 +91,9 @@ class JavaRows(unittest.TestCase):
 
     def approve(self, name: str) -> None:
         key = f"node:{node(name)}"
-        done = add_review_verdict(self.codec, self.clock, self.dumps, PACK, row_key=key, verdict="pass", reason="read it")
+        done = add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, verdict="pass", reason="read it")
         self.assertTrue(done.ok, done.error)
-        done = promote_row(self.codec, self.dumps, PACK, key)
+        done = promote_row(self.codec, self.dumps, PACK, faults_of, key)
         self.assertTrue(done.ok, done.error)
 
     def grade(self, name: str) -> str | None:

@@ -13,11 +13,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
 from kagkit.domain.removal import DELETED, LIVE, PURGED, Content, Deletions, Move, RestoreError, in_order, take_out  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from kagkit.domain.validator import check_referential_integrity  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 AUTHOR = {"origin": "agent", "confidence": "confirmed"}
@@ -92,7 +92,7 @@ class KB:
         return self
 
     def restore(self, *keys: str, now: str = "2026-06", upgrade: Any = same) -> KB:
-        done = self.deleted.restore(self.rows, keys, now, PACK, upgrade)
+        done = self.deleted.restore(self.rows, keys, now, PACK, upgrade, lambda rows: faults_of(rows, PACK))
         self.rows, self.deleted, self.behind, self.times, self.came = done.rows, done.deletions, done.behind, done.times, done.came
         return self
 
@@ -137,9 +137,9 @@ class RemovalTest(unittest.TestCase):
     def test_all_that_hangs_on_a_node_goes_with_it_and_comes_back(self) -> None:
         kb = KB(self.everything())
         before = bare(kb.rows)
-        self.assertEqual(check_referential_integrity(kb.rows), [])
+        self.assertEqual(faults_of(kb.rows, PACK), [])
         kb.delete("node:x")
-        self.assertEqual(check_referential_integrity(kb.rows), [])
+        self.assertEqual(faults_of(kb.rows, PACK), [])
         self.assertEqual((ids(kb.rows), ends(kb.rows)), ("a gap.1 m z", "a>m"))
         self.assertEqual([len(kb.rows.table(t)) for t in ("concept", "concept_rel", "term", "node_concept", "chunk_node", "chunk", "evidence", "review")],
                          [1, 0, 1, 1, 1, 1, 1, 1])
@@ -186,7 +186,7 @@ class RemovalTest(unittest.TestCase):
         live = KB(rows_of("b m z", "b>m", node=[gap("gap.9", "b", "open", key_of("b>c2"))], concept=[{"key": "money", "phrase": "m", "confidence": "confirmed"}],
                           chunk=rows.table("chunk")), Deletions(deleted.lines(), [moved]))
         live.restore("node:c2")
-        self.assertEqual((live.behind, check_referential_integrity(live.rows)), ({}, []))
+        self.assertEqual((live.behind, faults_of(live.rows, PACK)), ({}, []))
         self.assertEqual((ids(live.rows), ends(live.rows)), ("b c2 gap.8 gap.9 m z", "b>c2 b>m c2>m"))
         self.assertEqual([t["concept"] for t in live.rows.table("term")], ["say.c2"])
         self.assertEqual(json.loads(live.rows.get("node", ("gap.9",))["attrs_json"])["state"], "filled")
@@ -390,7 +390,7 @@ class RemovalTest(unittest.TestCase):
     def test_a_relation_the_other_branch_added_is_kept_with_the_node(self) -> None:  # T1
         a = KB(rows_of()).delete("node:x")
         kb = a.with_(KB(rows_of()), rows_of("a m z", "a>x", evidence=[proof(key_of("a>x"))]))
-        self.assertEqual((ends(kb.shown()), check_referential_integrity(kb.shown())), ("", []))
+        self.assertEqual((ends(kb.shown()), faults_of(kb.shown(), PACK)), ("", []))
         self.assertEqual((ends(kb.write().rows), len(kb.deleted.lines()), kb.write().beside), ("", 2, {}))
         self.assertEqual((ends(kb.restore("node:x").rows), len(kb.rows.table("evidence"))), ("a>x", 1))
 

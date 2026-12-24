@@ -44,7 +44,7 @@ from kagkit.domain.table_access import (
     says_the_same,
 )
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
-from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 DB_TYPES = frozenset({"database", "schema", "table", "column"})
 USE_RELS = frozenset({READ, *WRITES})
@@ -490,7 +490,7 @@ def _to_tell(before: Rows, after: Rows, pack: Pack, unnamed: set[str]) -> list[s
 def write_db(
     fs: WorkspaceFS,
     codec: DumpCodec,
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     vcs: VersionControl,
     adapter: EvidenceAdapter,
     facts: DbFacts,
@@ -532,7 +532,7 @@ def write_db(
     merge.draw()
     merge.clear()
     merge.changes += [Change("upsert", "node", row) for row in indexes]
-    updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)
+    updated, result = apply_gateway_changes(rows, merge.changes, pack, check_rows, by_tool=True)
     if not result.ok:
         return DbOutcome(False, (result.error,))
     updated = keep_stored_anchors(rows, updated, sources, vcs)

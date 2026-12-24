@@ -16,8 +16,7 @@ from kagkit.application.migrate_uc import apply_pending_migrations, migrate_rows
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.pack_steps import numbered
-from kagkit.domain.validator import validate_rows
-from kagkit.ports.protocols import Clock, DumpCodec, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, RowChecker, WorkspaceFS
 
 
 @dataclass(frozen=True)
@@ -71,7 +70,7 @@ class PackRemoved:
 
 
 def remove_pack(
-    fs: WorkspaceFS, codec: DumpCodec, *, kb_dir: str, dump_dir: str, now: Pack, rest: Pack, name: str, renamed: Callable[[str], str],
+    fs: WorkspaceFS, codec: DumpCodec, check_rows: RowChecker, *, kb_dir: str, dump_dir: str, now: Pack, rest: Pack, name: str, renamed: Callable[[str], str],
 ) -> PackRemoved:
     """`now` is the pack of the KB and `rest` the same without the pack `name`. Its words stay, they belong to the KB."""
     if wrong := lint_pack(rest):
@@ -79,8 +78,8 @@ def remove_pack(
     config = fs.join_path(kb_dir, "kb.toml")
     with codec.locked(dump_dir):
         rows = codec.read(dump_dir)
-        known = set(validate_rows(rows, now))
-        if in_use := [e for e in validate_rows(rows, rest) if e not in known]:
+        known = set(check_rows(rows, now))
+        if in_use := [e for e in check_rows(rows, rest) if e not in known]:
             return PackRemoved(in_use=tuple(in_use))
         gone = {number for number, (part, _) in numbered(now, rows.table("schema_migration")).items() if part.name == name}
         try:

@@ -218,7 +218,7 @@ def _index(ctx: KBContext) -> Indexed:
     folder = _folder(ctx)
     before = states(folder)
     done = index_log(
-        ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
+        ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), new_id=new_line_id,
         look_up=lambda lines, known: look_up(lines, _clones(), known), today=_today(ctx).isoformat())
     left_out: dict[str, list[int]] = {day: [0] for day in done.unread}
@@ -395,7 +395,7 @@ def _confirm(ctx: KBContext, ids: list[str]) -> int:
         if sys.stdin.readline().strip().removeprefix("^") != one.line_id:
             print(f"\n^{one.line_id} was not confirmed")
             left += 1
-        elif why := confirm_line(ctx.codec, ctx.clock, kb["dump_dir"], ctx.pack, one):
+        elif why := confirm_line(ctx.codec, ctx.clock, kb["dump_dir"], ctx.pack, ctx.check_rows, one):
             raise CannotIndex(why)
         else:
             print(f"ok ^{one.line_id} is confirmed")

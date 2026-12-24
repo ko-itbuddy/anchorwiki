@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from kagkit.adapters.chooser import jev  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.keywords_uc import ask_outside, join_sure, open_questions  # noqa: E402
 from kagkit.domain.keyword_choice import Answer, Question  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
@@ -43,7 +44,7 @@ class ProgramTest(unittest.TestCase):
 
     def _join(self, keywords: dict[str, list[str]]) -> _Held:
         held = _Held(_rows(self.FILES, keywords))
-        self.joined = join_sure(held, "", PACK, limits=LIMITS)
+        self.joined = join_sure(held, "", PACK, faults_of, limits=LIMITS)
         return held
 
     def test_the_same_word_in_another_form_is_joined_and_says_who_did_it(self) -> None:
@@ -54,7 +55,7 @@ class ProgramTest(unittest.TestCase):
 
     def test_a_second_run_writes_nothing(self) -> None:
         held = self._join({"refund": ["chargebacks"]})
-        self.assertEqual((join_sure(held, "", PACK, limits=LIMITS).joined, held.writes), (0, 1))
+        self.assertEqual((join_sure(held, "", PACK, faults_of, limits=LIMITS).joined, held.writes), (0, 1))
 
     def test_a_word_that_leads_there_as_it_stands_needs_no_row(self) -> None:
         self.assertEqual(self._join({"refund": ["chargeback"]}).writes, 0)
@@ -71,7 +72,7 @@ class ProgramTest(unittest.TestCase):
         with mock.patch("kagkit.application.keywords_uc.refuted_rows", return_value={
                 key for key in _keys(rows) if "chargeback" in key and "chargebacks" not in key}):
             held = _Held(rows)
-            self.assertEqual((join_sure(held, "", PACK, limits=LIMITS).joined, held.writes), (0, 0))
+            self.assertEqual((join_sure(held, "", PACK, faults_of, limits=LIMITS).joined, held.writes), (0, 0))
 
 
 def _keys(rows: Rows) -> list[str]:
@@ -207,14 +208,14 @@ class _Says:
 class AskOutsideTest(unittest.TestCase):
     def test_a_sure_choice_is_written_unreviewed_and_the_rest_stays_open(self) -> None:
         held = _Held(_shop())
-        done = ask_outside(held, "", PACK, _Says(Answer("chargeback", "refund", 0.95), Answer("coupon", "refund", 0.5)), Settings(), limits=LIMITS)
+        done = ask_outside(held, "", PACK, faults_of, _Says(Answer("chargeback", "refund", 0.95), Answer("coupon", "refund", 0.5)), Settings(), limits=LIMITS)
         self.assertEqual((done.joined, _made(held.rows, "Jev")), (1, {"chargeback": "refund"}))
         self.assertEqual({t["confidence"] for t in held.rows.table("term")}, {"heuristic"})
         self.assertIn("coupon", [q.word for q in open_questions(held.rows, LIMITS)])
 
     def test_a_keyword_is_never_made(self) -> None:
         held = _Held(_shop())
-        ask_outside(held, "", PACK, _Says(Answer("chargeback", "dispute", 1.0), Answer("coupon", "none", 1.0)), Settings(), limits=LIMITS)
+        ask_outside(held, "", PACK, faults_of, _Says(Answer("chargeback", "dispute", 1.0), Answer("coupon", "none", 1.0)), Settings(), limits=LIMITS)
         self.assertEqual((held.writes, [c["key"] for c in held.rows.table("concept")]), (0, ["refund"]))
 
     def test_words_that_look_private_are_not_asked(self) -> None:
@@ -223,12 +224,12 @@ class AskOutsideTest(unittest.TestCase):
                       "b.py": ["send_reminder", "read_walnut", "close_parcel"],
                       "people.py": ["list_guest", "drop_guest"]}, {"refund": ["환불"], "stf_oak": ["oak"]})
         says = _Says()
-        ask_outside(_Held(rows), "", PACK, says, own, limits=LIMITS)
+        ask_outside(_Held(rows), "", PACK, faults_of, says, own, limits=LIMITS)
         self.assertEqual([(q.word, q.options) for q in says.asked], [("parcel", ("refund",))])
 
     def test_without_a_keyword_nothing_is_asked(self) -> None:
         says = _Says()
-        ask_outside(_Held(_rows({"a.py": ["open_parcel", "close_parcel"]})), "", PACK, says, Settings(), limits=LIMITS)
+        ask_outside(_Held(_rows({"a.py": ["open_parcel", "close_parcel"]})), "", PACK, faults_of, says, Settings(), limits=LIMITS)
         self.assertEqual(says.asked, [])
 
 
@@ -255,7 +256,7 @@ class CommandTest(unittest.TestCase):
         self.held = _Held(rows or _rows(
             {"pay.py": ["settle_chargeback", "drop_coupon"], "desk.py": ["open_chargeback", "show_coupon", "add_parcel", "send_parcel"]},
             {"refund": ["chargebacks"], "discount": ["할인"]}))
-        ctx = SimpleNamespace(codec=self.held, dump_dir="", pack=PACK, cfg=SimpleNamespace(personal=Settings(), identity=SimpleNamespace(visibility=visibility)))
+        ctx = SimpleNamespace(codec=self.held, dump_dir="", pack=PACK, check_rows=faults_of, cfg=SimpleNamespace(personal=Settings(), identity=SimpleNamespace(visibility=visibility)))
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(words_script._keywords(ctx, SimpleNamespace(ask=True, answers="", decisions=False)), 0)

@@ -30,7 +30,7 @@ from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, forma
 from kagkit.domain.screen_titles import TITLES, titles_of, with_titles
 from kagkit.domain.signatures import signed, stores, with_signatures
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VOID, attrs_of
-from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 # Rows of these kinds with origin `extract` belong to the map: what is not drawn again goes away.
 _MAP_RELS = frozenset({"requests", "routes", "publishes", "consumes", "runs_at"})
@@ -674,7 +674,7 @@ def _write_renamed(
 def write_map(
     fs: WorkspaceFS,
     codec: DumpCodec,
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     vcs: VersionControl,
     adapter: EvidenceAdapter,
     found: CodeMap,
@@ -766,7 +766,7 @@ def write_map(
     merge.clear(merge.settle_gaps(merge.draw()))
     merge.title()
     merge.changes += [Change("upsert", "node", row) for row in indexes]
-    updated, result = apply_gateway_changes(rows, merge.changes, pack, by_tool=True)
+    updated, result = apply_gateway_changes(rows, merge.changes, pack, check_rows, by_tool=True)
     if not result.ok:
         return MapOutcome(ok=False, errors=(result.error,))
     after = {row_key_for_row(t, r) for t in ("node", "edge") for r in updated.table(t)}

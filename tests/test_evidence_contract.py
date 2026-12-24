@@ -28,7 +28,7 @@ from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa:
 from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
@@ -277,7 +277,7 @@ class TestEvidenceContract(unittest.TestCase):
                 "main_branch": None,
                 "settings_json": "{}",
             }
-            record_row(codec, dump_dir, pack, "source", src_row)
+            record_row(codec, dump_dir, pack, faults_of, "source", src_row)
             # Write fresh fetch stamp.
             fs.mkdir(str(kb_dir / ".state"))
             fs.write_json(str(kb_dir / STAMP_REL), {"wiki": clock.now().isoformat()})
@@ -302,7 +302,7 @@ class TestEvidenceContract(unittest.TestCase):
             ):
                 record_row(
                     codec,
-        dump_dir, pack, "node",
+        dump_dir, pack, faults_of, "node",
                     {
                         "id": nid,
                         "type": "policy_rule",
@@ -323,10 +323,10 @@ class TestEvidenceContract(unittest.TestCase):
                 )
                 add_review_verdict(
                     codec,
-        clock, dump_dir, pack,
+        clock, dump_dir, pack, faults_of,
                     row_key=f"node:{nid}", verdict="pass", reason="verified",
                 )
-                promote_row(codec, dump_dir, pack, f"node:{nid}")
+                promote_row(codec, dump_dir, pack, faults_of, f"node:{nid}")
 
             # Reset call counters before refresh #1 (no revisions changed).
             fixture.revision_calls.clear()
@@ -370,7 +370,7 @@ class TestEvidenceContract(unittest.TestCase):
             checks = {
                 c.name: c
                 for c in run_checks(
-                    fs=fs, codec=codec, store=store, pack=pack,
+                    fs=fs, codec=codec, store=store, pack=pack, check_rows=faults_of,
                     kb_dir=str(kb_dir), dump_dir=dump_dir,
                     enable_review_checks=True,
                 )

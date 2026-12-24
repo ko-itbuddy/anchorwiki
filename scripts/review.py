@@ -271,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
             ctx.codec,
         ctx.clock,
             str(ctx.dump_dir),
-            ctx.pack,
+            ctx.pack, ctx.check_rows,
             row_key=args.row_key,
             verdict=args.verdict,
             reason=args.reason,

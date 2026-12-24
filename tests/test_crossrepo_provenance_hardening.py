@@ -26,7 +26,7 @@ from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.findings_store import FindingsStore  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application.answer_uc import produce_answer  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
@@ -128,14 +128,14 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
             self.assertTrue(
                 record_row(
                     codec,
-        dump_dir, pack, "source",
+        dump_dir, pack, faults_of, "source",
                     {"name": "auth-repo", "kind": "code", "location": str(auth), "main_branch": "main", "settings_json": "{}"},
                 ).ok
             )
             self.assertTrue(
                 record_row(
                     codec,
-        dump_dir, pack, "source",
+        dump_dir, pack, faults_of, "source",
                     {"name": "order-repo", "kind": "code", "location": str(order), "main_branch": "main", "settings_json": "{}"},
                 ).ok
             )

@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
@@ -93,7 +94,7 @@ class _KB(unittest.TestCase):
         return self.done(delete_rows(self.codec, self.dumps, PACK, self.clock, keys, reason="why", apply=True, **more))
 
     def restore(self, *keys: str) -> Removal:
-        return self.done(restore_rows(self.codec, self.dumps, PACK, self.clock, keys, apply=True))
+        return self.done(restore_rows(self.codec, self.dumps, PACK, self.clock, keys, faults_of, apply=True))
 
     def purge(self, *keys: str) -> Removal:
         return self.done(purge_rows(self.codec, self.dumps, self.clock, keys, apply=True))
@@ -135,7 +136,7 @@ class TestCommands(_KB):
         self.assertEqual(self.files(), before)
         self.delete(X)
         before = self.files()
-        self.assertFalse(self.done(restore_rows(self.codec, self.dumps, PACK, self.clock, [X])).applied)
+        self.assertFalse(self.done(restore_rows(self.codec, self.dumps, PACK, self.clock, [X], faults_of)).applied)
         self.assertFalse(self.done(purge_rows(self.codec, self.dumps, self.clock, [X])).applied)
         self.assertEqual(self.files(), before)
 
@@ -269,7 +270,7 @@ class TestCommands(_KB):
 
     def test_a_restored_row_is_reviewed_again_and_others_stay_confirmed(self) -> None:
         def judge(key: str, said: str) -> bool:
-            return add_review_verdict(self.codec, self.clock, self.dumps, PACK, row_key=key, verdict=said, reason="looked").ok
+            return add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, verdict=said, reason="looked").ok
 
         def confirmed() -> list[str]:
             return [n["id"] for n in self.codec.read(self.dumps).table("node") if n["confidence"] == "confirmed"]
@@ -279,12 +280,12 @@ class TestCommands(_KB):
             self.draw({**node(n), "confidence": "heuristic"})
             self.codec.write(self.dumps, self.with_proof(n))
             self.assertTrue(judge(f"node:{n}", "pass"))
-            self.assertTrue(promote_row(self.codec, self.dumps, PACK, f"node:{n}").ok)
+            self.assertTrue(promote_row(self.codec, self.dumps, PACK, faults_of, f"node:{n}").ok)
         self.assertTrue({"m", "x"} <= set(confirmed()))
         self.delete(X)
         self.restore(X)
         self.assertEqual(("m" in confirmed(), "x" in confirmed()), (True, False))
-        self.assertFalse(promote_row(self.codec, self.dumps, PACK, X).ok)  # the old pass does not count
+        self.assertFalse(promote_row(self.codec, self.dumps, PACK, faults_of, X).ok)  # the old pass does not count
         for _ in range(2):
             self.assertTrue(judge(X, "refuted"))
         self.delete(X)
@@ -294,7 +295,7 @@ class TestCommands(_KB):
         self.draw({**node("x"), "confidence": "heuristic", "label": "said in another way"})
         self.codec.write(self.dumps, self.with_proof("x"))
         self.assertTrue(judge(X, "pass"))
-        self.assertTrue(promote_row(self.codec, self.dumps, PACK, X).ok)
+        self.assertTrue(promote_row(self.codec, self.dumps, PACK, faults_of, X).ok)
 
     def with_proof(self, n: str) -> Rows:
         rows = self.codec.read(self.dumps)
@@ -345,7 +346,7 @@ class TestCommands(_KB):
         self.assertIn(b"text of x", self.files()["deleted_row.sql"])
         self.assertEqual(self.purge(X).with_them, (key_of("a>x"),))
         self.assertFalse([name for name, data in self.files().items() if b"text of x" in data or b"'why'" in data])
-        self.assertIn("purged", restore_rows(self.codec, self.dumps, PACK, self.clock, [X], apply=True).error)
+        self.assertIn("purged", restore_rows(self.codec, self.dumps, PACK, self.clock, [X], faults_of, apply=True).error)
 
     def test_a_decision_comes_back_into_force_only_with_a_word(self) -> None:
         def valid(name: str) -> dict[str, Any]:
@@ -411,7 +412,7 @@ class TestTools(_KB):
     def c19(self) -> CheckResult:
         ctx = load_kb_context(str(self.kb), sources="read")
         results = run_checks(
-            fs=ctx.fs, codec=ctx.codec, store=None, pack=ctx.pack, kb_dir=str(self.kb), dump_dir=self.dumps, now=ctx.clock.now(),
+            fs=ctx.fs, codec=ctx.codec, store=None, pack=ctx.pack, check_rows=faults_of, kb_dir=str(self.kb), dump_dir=self.dumps, now=ctx.clock.now(),
             code_vcs=make_vcs_by_kind()["code"])
         return next(r for r in results if r.name.startswith("C19"))
 
@@ -502,7 +503,7 @@ class TestChecks(_KB):
     """What a deletion holds is looked at as any row is, and C19 names what does not agree."""
 
     def look(self, name: str) -> CheckResult:
-        results = run_checks(fs=LocalFS(ROOT), codec=self.codec, store=None, pack=PACK, kb_dir=str(self.kb), dump_dir=self.dumps, now=self.clock.now())
+        results = run_checks(fs=LocalFS(ROOT), codec=self.codec, store=None, pack=PACK, check_rows=faults_of, kb_dir=str(self.kb), dump_dir=self.dumps, now=self.clock.now())
         return next(r for r in results if r.name.startswith(name))
 
     def times(self, change: Callable[[str], str]) -> None:

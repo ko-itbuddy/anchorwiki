@@ -16,7 +16,7 @@ from kagkit.domain.removal import DELETED, LIVE, PURGED, Deletions, take_out
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import as_text, times_of
 from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.ports.protocols import Clock, DumpCodec
+from kagkit.ports.protocols import Clock, DumpCodec, RowChecker
 from kagkit.ports.record_history import RecordHistory
 
 NO_ID = "none"
@@ -121,14 +121,15 @@ def delete_rows(
 
 @locks_dumps
 def restore_rows(
-    codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, keys: Collection[str], *, apply: bool = False
+    codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, keys: Collection[str], check_rows: RowChecker, *, apply: bool = False
 ) -> Removal:
     """All of `keys` or none. What no longer fits stays in the deletion and is named."""
     state = codec.load(dump_dir)
     try:
         named = _known(keys)
         done = codec.settled(state).restore(
-            state.rows, named, as_text(clock.now()), pack, lambda rows, applied: upgraded_rows(rows, pack, applied, state.rows.table("schema_migration")))
+            state.rows, named, as_text(clock.now()), pack, lambda rows, applied: upgraded_rows(rows, pack, applied, state.rows.table("schema_migration")),
+            lambda rows: check_rows(rows, pack))
         refused = codec.screen(done.rows, state.rows)[1]  # the guard may have learned of a KB since
         if not refused and apply:
             refused = codec.write(dump_dir, done.rows, deletions=done.deletions, restored=done.times)

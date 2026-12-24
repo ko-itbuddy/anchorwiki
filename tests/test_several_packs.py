@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401  (settings of the test run)
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.fs import LocalFS, pack_line, with_packs
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.application import kb_packs_uc
@@ -23,7 +24,7 @@ from kagkit.domain.model import Change, KBConfig
 from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_schema import lint_pack
 from kagkit.domain.pack_steps import numbered
-from kagkit.domain.validator import generate_sqlite_ddl, validate_rows
+from kagkit.domain.validator import generate_sqlite_ddl
 from kagkit.domain.writer_rules import writer_of
 from scripts import add_source, build, init, pack as pack_script, review
 from scripts._wiring import load_kb_context
@@ -254,10 +255,10 @@ class InAWiki(_Own):
         rows.set_table("node", [
             item("t", "ticket", TICKET), item("u", "ticket", TICKET), item("f", "function", '{"path":"a.py","symbol":"f"}')])
         good, wrong = ({**joined("t", rel, "f"), "confidence": "heuristic"} for rel in ("changes", "blocks"))
-        self.assertEqual([e for e in validate_rows(_with(rows, good), ctx.pack) if "edge" in e], [])
-        self.assertIn("edge rel 'blocks'", "".join(validate_rows(_with(rows, wrong), ctx.pack)))
+        self.assertEqual([e for e in faults_of(_with(rows, good), ctx.pack) if "Relation" in e], [])
+        self.assertIn("no pack joins a 'ticket' to a 'function' with 'blocks'", "".join(faults_of(_with(rows, wrong), ctx.pack)))
         self.assertEqual(writer_of(rows, ctx.pack, "edge", good), "")
-        out, result = apply_gateway_changes(rows, [Change("upsert", "edge", good)], ctx.pack)
+        out, result = apply_gateway_changes(rows, [Change("upsert", "edge", good)], ctx.pack, faults_of)
         self.assertTrue(result.ok, result.error)
         self.assertEqual(len(out.table("edge")), 1)
 
@@ -272,7 +273,7 @@ class InAWiki(_Own):
         ctx.codec.write(str(ctx.dump_dir), rows)
         for src, rel, dst in (("b", "relates_to", "a"), ("a", "relates_to", "b"), ("c", "relates_to", "d"), ("b", "blocks", "a")):
             row = {**joined(src, rel, dst), "confidence": "heuristic"}
-            done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, "edge", row)
+            done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, faults_of, "edge", row)
             self.assertTrue(done.ok, done.error)
         stored = {(e["src"], e["rel"], e["dst"]) for e in ctx.codec.read(str(ctx.dump_dir)).table("edge")}
         self.assertEqual(stored, {("a", "relates_to", "b"), ("d", "relates_to", "c"), ("b", "blocks", "a")})
@@ -419,7 +420,7 @@ class InAWiki(_Own):
         before = self.dumps(), (self.kb / "kb.toml").read_bytes()
         code, out = self.remove("jira-tickets")
         self.assertEqual(code, 1)
-        self.assertIn("'t'", out)
+        self.assertIn("Row t: 'ticket' is no type", out)
         self.assertEqual((self.dumps(), (self.kb / "kb.toml").read_bytes()), before)
         self.assertEqual(self.remove("no-such")[0], 1)
         ctx.codec.write(str(ctx.dump_dir), empty)

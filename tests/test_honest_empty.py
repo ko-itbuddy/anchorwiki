@@ -25,7 +25,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.application.missed_uc import KEEP, note_missed  # noqa: E402
 from kagkit.domain.alignment import content_words, forms, judge, names_in, nearest, shared_pairs, telling  # noqa: E402
@@ -266,7 +266,7 @@ class HonestEmptyTest(unittest.TestCase):
                 "id": GIFT, "type": "decision", "label": "선물 포장비 미정", "summary": "", "origin": "agent", "confidence": "heuristic",
                 "attrs_json": json.dumps({"state": "open", "question": "포장비는 누가 내나?", "owner": "재무 담당", "default": "none"}),
             }),
-        ], PACK)
+        ], PACK, faults_of)
         self.assertTrue(done.ok, done.error)
         codec.write(folder, rows)
         shown = self.ask(query, "선물 포장비는?")

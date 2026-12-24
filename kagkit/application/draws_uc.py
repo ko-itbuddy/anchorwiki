@@ -22,7 +22,7 @@ from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import row_key_for_row
-from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 from kagkit.ports.route_map import SourceTree
 
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
@@ -134,7 +134,7 @@ class _Writer:
 def draw_screens(
     fs: WorkspaceFS,
     codec: DumpCodec,
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     vcs: VersionControl,
     adapter: EvidenceAdapter,
     tree_at: Callable[[Pinned], SourceTree],
@@ -179,7 +179,7 @@ def draw_screens(
     deleted, lowered = writer.take_away(set(stated), set(unread))
     refused: tuple[Refusal, ...] = ()
     if writer.changes:
-        updated, result = apply_gateway_changes(rows, writer.changes, pack, by_tool=True)
+        updated, result = apply_gateway_changes(rows, writer.changes, pack, check_rows, by_tool=True)
         if not result.ok:
             return DrawsOutcome(False, (result.error,), plan.failed)
         updated = keep_stored_anchors(rows, updated, {name: src for name, (src, _) in plan.sources.items()}, vcs)

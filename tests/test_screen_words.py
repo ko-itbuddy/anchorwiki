@@ -16,6 +16,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.code_rows import CodeRows, _Writer  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.application.sources import resolve_source  # noqa: E402
@@ -198,7 +199,7 @@ class TestStored(MapCase):
             Change("upsert", "evidence", {
                 "row_key": f"node:{self.MODULE}", "seq": 1, "kind": "code", "source": "web",
                 "locator_json": '{"line":1,"line_end":1,"path":"src/orders.ts"}', "anchor_json": "{}"}),
-        ], PACK, by_tool=True)
+        ], PACK, faults_of, by_tool=True)
         assert done.ok, done.error
         self.codec.write(self.dumps, rows)
 

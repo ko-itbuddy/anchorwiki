@@ -86,7 +86,7 @@ cache = "sqlite-cache"  # or "null"
 
 **Swap proof.** `tests/test_store_contract.py` runs one contract suite (load, rebuild, refuse a bad row, search, neighbours, fingerprint, empty input fails) against **every** registered store adapter, and `test_e2e` runs the shop example once with `sqlite` and once with `jsonfile`; both must print the same evidence lines.
 
-**Where the rules live when the store is not SQLite.** The DDL is generated from the pack (§3), and the domain also holds a pure validator generated from the same pack. SQLite enforces through DDL; `jsonfile` calls the validator when it loads rows. Both read the one pack, so there is no second rule list.
+**Where the rules live.** In SQLite alone: the DDL is generated from the pack (§3), and `faults_of(rows, pack)` puts rows into a database in memory and tells each fault in a sentence of `domain/faults.py`. Use cases get it as the argument `check_rows`. Python keeps what SQLite cannot know: names with `|` or a line break, and small letters outside A to Z.
 
 **Folder layout.**
 
@@ -339,7 +339,7 @@ All `uv run scripts/<name>.py [--kb FOLDER|NAME] ...`. Exit 0 ok, 1 failed check
 | `fetch.py` | `VersionControl.fetch` for each source; writes `kb/.state/fetch-stamp.json` | Any failure → 1; zero sources → 1 |
 | `ingest.py` | Pack `extract.toml` chunkers: markdown/text → sections + blocks; law text → articles/clauses; paper text → pages/paragraphs; web snapshot → sections. A paragraph without any letter or digit (`---`, a table's separator line alone) is counted, so no citation moves, but it is not stored or searched. Stable `chunk_id` when text is unchanged | Zero chunks → 1 |
 | `extract.py` | Code is read through the `CodeAnalyzer` port (Python `ast`; pack regex rules for other files); law text by article rules. Node ids come from source, path and full name; a call edge exists only for a confirmed target. Each source that was read gets a `source_index` row. Hand-edited, confirmed or reviewed rows are not overwritten | Stale fetch → 4; zero matches or unused old-form ids → 1 |
-| `record.py <table> --json '{...}' [--gap ID]` | The gateway for agent-written rows. A relation the pack leaves to tools needs the open gap it fills (§3.4). Runs the pack validator and writes the SQL dumps only; the store is produced from the dumps by `build.py` | Any violation → 1 with the reason |
+| `record.py <table> --json '{...}' [--gap ID]` | The gateway for agent-written rows. A relation the pack leaves to tools needs the open gap it fills (§3.4). Checks the rows in SQLite and writes the SQL dumps only; the store is produced from the dumps by `build.py` | Any violation → 1 with the reason |
 | `review.py next [--filled \| --row-key KEY]` / `review.py add` | Hands the next unreviewed row (with evidence only, no writer note) to the reviewer; `--filled` only rows that fill a gap; appends a verdict | — |
 | `promote.py ROW_KEY` | `confirmed` if the latest round is `pass` and the hash matches | Otherwise → 1; also a binding that no call of its client fits (§3.4), and a node or relation without evidence that no person passed |
 | `delete.py ROW_KEY... --reason TEXT [--reinstates ID\|none] [--apply]` / `delete.py --purge ROW_KEY... [--apply]` / `delete.py --list [--limit N]` | Shows what would go, `--apply` does it and builds the store (§3.1b); `--list` shows key, time, committer, reason and whether it can be restored, newest first | Row not there, no reason, a decision back in force that is not named, a gap of the map, a KB of an older format → 1, in the preview too |
@@ -621,7 +621,7 @@ Sources:
 | C3 | Inputs present | zero sources; a registered source of text (documents, designs, laws, pages) that gave no chunk; code sources that gave no node at all; nodes without evidence or rule terms; nothing recorded with evidence yet. A KB of code only needs no chunk |
 | C4 | Store fresh | stored fingerprint ≠ dumps + pack fingerprint |
 | C5 | Rows match the pack | unknown type/field/relation, missing required field, wrong field type, endpoint type not allowed |
-| C6 | Referential integrity | any dangling reference (SQLite: `PRAGMA foreign_key_check`; jsonfile: validator) |
+| C6 | Referential integrity | any dangling reference in the store (`PRAGMA foreign_key_check`); one in the dumps is a fault of C5 |
 | C7 | Evidence current | an evidence row whose adapter `is_current` is `changed` or `gone` on a `confirmed` row (a `heuristic` row only warns) |
 | C8 | Evidence servable | an anchor the adapter calls not servable |
 | C9 | Confirmed means reviewed | a `confirmed` row without a latest-round `pass` or with a hash mismatch; warns of nodes and relations that a model confirmed without evidence |

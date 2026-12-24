@@ -19,6 +19,7 @@ from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer  # noqa: E402
 from kagkit.adapters.call_graph.reader import _Given, _Named  # noqa: E402
 from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import map_kb_uc  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.domain import signatures  # noqa: E402
@@ -230,13 +231,13 @@ class Stored(KbCase):
         row.pop("uid", None)
         had = json.loads(row["attrs_json"])
         other = json.dumps({**had, "signature": '{"params":[]}'})
-        done = record_row(codec, self.dumps, PACK, "node", {**row, "attrs_json": other})
+        done = record_row(codec, self.dumps, PACK, faults_of, "node", {**row, "attrs_json": other})
         self.assertFalse(done.ok)
         self.assertIn("signature", done.error)
         new = {**row, "id": "fn.tool/money.py::made_up", "attrs_json": json.dumps({**had, "symbol": "made_up"})}
-        self.assertFalse(record_row(codec, self.dumps, PACK, "node", new).ok)
+        self.assertFalse(record_row(codec, self.dumps, PACK, faults_of, "node", new).ok)
         without = json.dumps({k: v for k, v in had.items() if k != "signature"})
-        done = record_row(codec, self.dumps, PACK, "node", {**row, "attrs_json": without})
+        done = record_row(codec, self.dumps, PACK, faults_of, "node", {**row, "attrs_json": without})
         self.assertTrue(done.ok, done.error)
         self.assertEqual(json.dumps(self.stored(self.OF)), json.dumps(json.loads(had["signature"])))
 

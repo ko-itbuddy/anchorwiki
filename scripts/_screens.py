@@ -21,7 +21,7 @@ def draw_screens_into_kb(
 
     vcs = make_vcs_by_kind()["code"]
     done = draw_screens(
-        ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
+        ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
         lambda pinned: CommitSourceTree(vcs, pinned), FigmaConnectReader(),
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, leave=leave, dry_run=dry_run,
     )

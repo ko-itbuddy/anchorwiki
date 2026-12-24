@@ -21,7 +21,7 @@ from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
@@ -244,7 +244,7 @@ class TestQueryAlignment(unittest.TestCase):
             res_src = record_row(
                 codec,
         dump_dir,
-                pack,
+                pack, faults_of,
                 "source",
                 {
                     "name": "docs-only",

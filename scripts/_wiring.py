@@ -36,7 +36,7 @@ from kagkit.adapters.program import kind_of, starter
 from kagkit.adapters.store.findings_store import FindingsStore
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.following import FollowingStore, seeded_view
-from kagkit.adapters.store.sqlite_store import SqliteStore
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.dump_history import GitDumpHistory
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
@@ -66,7 +66,7 @@ from kagkit.domain.shell_words import quoted
 from kagkit.domain.steps import count, in_step, listening, step, works_on
 from kagkit.domain.told import one_line
 from scripts._output import plain_output
-from kagkit.ports.protocols import Clock
+from kagkit.ports.protocols import Clock, RowChecker
 
 if TYPE_CHECKING:  # a command loads the readers only when it builds them: most commands read no source
     from kagkit.application.links_uc import Originals
@@ -92,6 +92,7 @@ class KBContext:
     read: tuple[tuple[str, str, str], ...] = ()  # (source, commit, when it was committed)
     branches: tuple[tuple[str, str], ...] = ()  # (source, the branch that was read)
 
+    check_rows: RowChecker = faults_of
     unreached: Mapping[str, str] = field(default_factory=dict)  # source whose origin did not answer -> why
 
     def closed(self) -> dict[str, str]:
