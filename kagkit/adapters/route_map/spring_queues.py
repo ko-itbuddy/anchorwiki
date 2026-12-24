@@ -23,8 +23,10 @@ from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_values import Value
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
+from kagkit.domain.redaction import find_values
 
 _CONFIG = re.compile(r"(^|/)src/main/resources/(?:config/)?(application|bootstrap)(-[\w-]+)?\.(properties|ya?ml)$")
+_PRIVATE_NAME = re.compile(r"(token|secret|password|passwd|pwd|credentials?|(api|access|private|secret)key)\d*$")
 _PLACEHOLDER = re.compile(r"\$\{([^${}:]+)(?::([^${}]*))?\}")
 _AMQP = "org.springframework.amqp."
 _RABBIT = (_AMQP + "rabbit.core.RabbitTemplate", _AMQP + "core.AmqpTemplate", _AMQP + "rabbit.core.RabbitOperations",
@@ -60,11 +62,13 @@ class _Settings:
             found = self.values.get(_same(hole.group(1)), set())
             if len(found) > 1:
                 raise _Unsure("setting_has_several_values")
-            if found:
-                return self.text(next(iter(found)), depth + 1)
-            if hole.group(2) is None:
+            value = next(iter(found)) if found else hole.group(2)
+            if value is None:
                 raise _Unsure("setting_not_found")
-            return hole.group(2)
+            name = hole.group(1).strip()
+            if _PRIVATE_NAME.search(_same(name)) or find_values(f"{name}: {value}") or find_values(value):
+                raise _Unsure("setting_is_private")
+            return self.text(value, depth + 1) if found else value
 
         filled = _PLACEHOLDER.sub(one, written)
         if "${" in filled:
