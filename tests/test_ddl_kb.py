@@ -395,8 +395,8 @@ class TestTablesInKb(unittest.TestCase):
 
         load = TomlPackLoader.load
 
-        def older(loader, path):
-            pack = load(loader, path)
+        def older(loader, path, **more):
+            pack = load(loader, path, **more)
             return replace(pack, rels={k: v for k, v in pack.rels.items() if k not in ("creates", "updates", "deletes")})
 
         self.service('jdbc.update("INSERT INTO orders (id) VALUES (?)", id);')
@@ -639,8 +639,8 @@ class Shelf {
         self.ddl()
         self.bind()
         self.ddl()
-        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges("reads", "writes") if "Shelf" in src}
-        self.assertEqual(found, {("Shelf.all", "reads", ORDERS), ("Shelf.empty", "writes", ORDERS)})
+        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges(*USES) if "Shelf" in src}
+        self.assertEqual(found, {("Shelf.all", "reads", ORDERS), ("Shelf.empty", "deletes", ORDERS)})
 
     def test_two_connections_lead_to_two_tables_of_one_name(self) -> None:
         files = {"src/Desk.java": """package app;
@@ -665,8 +665,8 @@ class Desk {
         self.bind("db:NowDb", schema="shop")
         self.bind("db:PastDb", schema="old")
         self.ddl()
-        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges("reads", "writes") if "Desk" in src}
-        self.assertEqual(found, {("Desk.sell", "writes", ORDERS), ("Desk.look", "reads", "table.db/old/orders")})
+        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges(*USES) if "Desk" in src}
+        self.assertEqual(found, {("Desk.sell", "creates", ORDERS), ("Desk.look", "reads", "table.db/old/orders")})
         waiting = [a for a in self.gaps().values() if str(a.get("from")).endswith("Desk.lost") and a["state"] == "open"]
         self.assertEqual([a["raw"] for a in waiting], ["one of several connections"])
 
