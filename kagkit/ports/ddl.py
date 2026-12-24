@@ -11,7 +11,7 @@ from kagkit.domain.db_schema import Statement
 @dataclass(frozen=True)
 class FileDdl:
     statements: tuple[Statement, ...]
-    create_tables_in_text: int  # counted as words, independently of the reader
+    create_tables_in_text: int  # counted apart from the reader, to notice one that reads too little
 
 
 class DdlReader(Protocol):

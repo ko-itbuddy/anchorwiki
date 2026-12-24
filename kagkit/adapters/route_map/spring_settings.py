@@ -6,6 +6,7 @@ Order of the files, the last one wins: `application.*`, then `application-<envir
 
 from __future__ import annotations
 
+import posixpath
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -13,10 +14,10 @@ from dataclasses import dataclass, field
 from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.redaction import find_values
 
-_FILE = re.compile(r"(^|/)src/main/resources/(config/)?application(?:-([\w-]+))?\.(properties|ya?ml)$")
 _ON_PROFILE = ("spring.config.activate.on-profile", "spring.profiles")
 _OTHER_CONDITION = "spring.config.activate.on-cloud-platform"
-_CANONICAL = re.compile(r"[a-z0-9.\-\[\]]+")
+_CANONICAL = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-[]")
+_ESCAPES = {"t": "\t", "n": "\n", "r": "\r", "f": "\f"}  # any other escaped character stands for itself
 _DEPTH = 10
 
 Document = list[tuple[str, "str | None", int]]  # (key, value, line); None = there, but not readable
@@ -36,7 +37,7 @@ class SettingUnsure(ValueError):
 
 def same_key(key: str) -> str:
     """`orderQueue`, `order-queue` and `order_queue` are one key."""
-    return re.sub(r"[-_]", "", key.strip()).lower()
+    return key.strip().replace("-", "").replace("_", "").lower()
 
 
 # The last words of a name whose value is never taken over.
@@ -54,8 +55,51 @@ def is_private(name: str, value: str = "") -> bool:
     return bool(value) and bool(find_values(f"{name}: {value}") or find_values(value))
 
 
+def is_word(value: str, also: str = "_") -> bool:
+    """Letters, digits and the signs of `also`, at least one of them."""
+    return bool(value) and all(c.isalnum() or c in also for c in value)
+
+
+def _place(path: str) -> tuple[bool, str] | None:
+    """(in `config/`, environment) of an application settings file; None for any other file."""
+    folder, name = posixpath.split(path)
+    stem, _, ending = name.rpartition(".")
+    base, dash, environment = stem.partition("-")
+    if ending not in ("properties", "yml", "yaml") or base != "application" or dash and not is_word(environment, "_-"):
+        return None
+    under = f"/{folder}"
+    config = under.endswith("/src/main/resources/config")
+    return (config, environment) if config or under.endswith("/src/main/resources") else None
+
+
 def is_application_file(path: str) -> bool:
-    return bool(_FILE.search(path))
+    return _place(path) is not None
+
+
+def _escaped(text: str, at: int) -> tuple[str, int]:
+    """The character written at `at`, and where the next one begins."""
+    if text[at] == "\\" and at + 1 < len(text):
+        return _ESCAPES.get(text[at + 1], text[at + 1]), at + 2
+    return text[at], at + 1
+
+
+def _property(text: str) -> tuple[str, str] | None:
+    """(key, value) of one logical line as `java.util.Properties` splits it: the key ends at the first
+    `=`, `:` or white space that no backslash holds."""
+    key, value, at = "", "", 0
+    while at < len(text) and text[at] not in "=:" and not text[at].isspace():
+        one, at = _escaped(text, at)
+        key += one
+    if not key:
+        return None
+    rest = text[at:].lstrip()
+    if rest.startswith(("=", ":")):
+        rest = rest[1:].lstrip()
+    at = 0
+    while at < len(rest):
+        one, at = _escaped(rest, at)
+        value += one
+    return key, value
 
 
 def _properties(source: str) -> Iterator[Document]:
@@ -71,10 +115,9 @@ def _properties(source: str) -> Iterator[Document]:
             continue
         while (len(text) - len(text.rstrip("\\"))) % 2:
             text = text[:-1] + next(rows, (0, ""))[1].strip()
-        found = re.match(r"((?:\\.|[^\\\s=:])+)\s*[=:]?\s*(.*)$", text)
+        found = _property(text)
         if found:
-            key, value = (re.sub(r"\\(.)", r"\1", part) for part in found.groups())
-            document.append((key, None if "\\u" in text else value, number))
+            document.append((found[0], None if "\\u" in text else found[1], number))
     yield document
 
 
@@ -116,10 +159,10 @@ class Settings:
     unread: set[str] = field(default_factory=set)  # environments with a file that is not valid: it may set anything
 
     def add(self, name: str, source: str) -> None:
-        place = _FILE.search(name)
+        place = _place(name)
         assert place is not None
-        own = place.group(3) or ""
-        group = (bool(own), bool(place.group(2)), name.endswith(".properties"))
+        config, own = place
+        group = (bool(own), config, name.endswith(".properties"))
         if own:
             self.environments.add(own)
         try:
@@ -131,7 +174,7 @@ class Settings:
             values = {key: value for key, value, _ in document}
             condition = next((values[k] for k in _ON_PROFILE if k in values), "")
             names: list[str | None] = [n.strip() for n in condition.split(",")] if condition is not None else [None]
-            if _OTHER_CONDITION in values or any(n is None or re.search(r"[^\w-]", n) for n in names):
+            if _OTHER_CONDITION in values or any(n is None or n and not is_word(n, "_-") for n in names):
                 names = [None]
             elif own:
                 names = [own] if names in ([""], [own]) else [None]
@@ -143,7 +186,7 @@ class Settings:
         if self.unread & {"", environment}:
             raise SettingUnsure(name)
         keys = [name]
-        if _CANONICAL.fullmatch(name):  # only a name in small letters and dashes stands for the other spellings
+        if name and _CANONICAL.issuperset(name):  # only a name in small letters and dashes stands for the other spellings
             keys = [key for key in self.found if same_key(key) == same_key(name)]
         there = [s for key in keys for s in self.found.get(key, ()) if s.environment in ("", environment, None)]
         if not there:

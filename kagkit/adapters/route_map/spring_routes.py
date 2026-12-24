@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import json
 import posixpath
-import re
-from collections.abc import Callable, Iterable
+import xml.etree.ElementTree as ElementTree
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, Settings, SettingUnsure, documents, is_application_file
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, text, walk
+from kagkit.adapters.route_map.spring_settings import Setting, SettingMissing, Settings, SettingUnsure, documents, is_application_file, is_word
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.yaml_tree import Entry, parse_yaml
 from kagkit.domain.now_reading import one_by_one
@@ -27,12 +27,29 @@ _SHORTCUTS = {
     "DeleteMapping": "DELETE",
 }
 _OPERATIONS = ("get", "post", "put", "patch", "delete", "head", "options")
-_SETTINGS = re.compile(r"(^|/)src/main/resources/application\.(properties|yml|yaml)$")
-_BUILD = re.compile(r"(^|/)(pom\.xml|build\.gradle(\.kts)?)$")
-_SPEC = re.compile(r"(^|/)([\w.-]*(openapi|swagger|api)[\w.-]*|src/main/resources/.+)\.(ya?ml|json)$",
-                   re.IGNORECASE)
 _KNOWN = {*_SHORTCUTS, "RequestMapping", "RestController", "Controller", "FeignClient"}
-_SITE = re.compile(r"@(Get|Post|Put|Patch|Delete|Request)Mapping\b")
+_MAPPINGS = frozenset((*_SHORTCUTS, "RequestMapping"))
+_DOCUMENTS = (".yaml", ".yml", ".json")
+_BUILD_FOLDERS = ("project.basedir", "basedir", "projectDir", "rootDir", "project.projectDir")
+
+
+def _is_settings(path: str) -> bool:
+    return f"/{path}".endswith(tuple(f"/src/main/resources/application.{e}" for e in ("properties", "yml", "yaml")))
+
+
+def _is_build(path: str) -> bool:
+    return posixpath.basename(path) in ("pom.xml", "build.gradle", "build.gradle.kts")
+
+
+def _may_be_spec(path: str) -> bool:
+    """A file that can be an OpenAPI document: under the resources, or named like one."""
+    lower = path.lower()
+    if not lower.endswith(_DOCUMENTS):
+        return False
+    if "/src/main/resources/" in f"/{lower}":
+        return True
+    stem = posixpath.basename(lower).rsplit(".", 1)[0]
+    return any(w in stem for w in ("openapi", "swagger", "api")) and all(c.isalnum() or c in "_.-" for c in stem)
 
 
 @dataclass
@@ -218,19 +235,32 @@ class _Inherited:
     gap: Callable[..., None]
 
 
+def _unconstrained(source: str) -> str:
+    """`{id:[0-9]{2}}` -> `{id}`: the constraint of a path variable ends where its braces close."""
+    out, at = [], 0
+    while (start := source.find("{", at)) >= 0:
+        end, level = start + 1, 1
+        while end < len(source) and level and source[end] != "/":
+            level += {"{": 1, "}": -1}.get(source[end], 0)
+            end += 1
+        name, colon, _ = source[start + 1:end - 1].partition(":")
+        constrained = not level and colon and is_word(name)
+        out.append(source[at:start] + (f"{{{name}}}" if constrained else source[start]))
+        at = end if constrained else start + 1
+    return "".join(out) + source[at:]
+
+
 def _pattern(source: str) -> tuple[str, ...]:
     """Segments of a Spring path pattern; raises ValueError with the reason code."""
     if "${" in source or "#{" in source:
         raise ValueError("property_placeholder")
-    previous = None
-    while previous != source:  # drop regex constraints, including nested braces
-        previous, source = source, re.sub(r"\{(\w+):(?:[^{}/]|\{[^{}]*\})*\}", r"{\1}", source)
     segments = []
-    for segment in split_path(source):
-        if re.fullmatch(r"\{[\w-]+\}", segment):
+    for segment in split_path(_unconstrained(source)):
+        inner = segment[1:-1] if segment.startswith("{") and segment.endswith("}") else ""
+        if is_word(inner, "_-"):
             segments.append(PARAM)
-        elif named := re.fullmatch(r"\{\$([^{}$]+)\}", segment):
-            segments.append("{" + named.group(1) + "}")  # a setting whose value is not shown
+        elif inner.startswith("$") and len(inner) > 1 and not any(c in "{}$" for c in inner[1:]):
+            segments.append("{" + inner[1:] + "}")  # a setting whose value is not shown
         elif any(c in segment for c in "{}*?"):
             raise ValueError("unsupported_pattern")
         else:
@@ -313,7 +343,8 @@ def _context_path(name: str, source: str) -> list[tuple[str, int]]:
 
 
 def _camel(words: str) -> str:
-    return "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9]+", words) if w)
+    spaced = "".join(c if c.isascii() and c.isalnum() else " " for c in words)
+    return "".join(w[:1].upper() + w[1:] for w in spaced.split())
 
 
 def _operations(name: str, source: str) -> list[tuple[str, str, int, str, str]]:
@@ -342,27 +373,102 @@ def _operations(name: str, source: str) -> list[tuple[str, str, int, str, str]]:
     return found
 
 
-def _generators(files: dict[str, str]) -> list[tuple[str, str, bool]]:
-    """(build file, spec path, interfaces grouped by tag) for every Spring generator."""
-    found = []
+def _pom_says(source: str) -> tuple[str, list[str], bool]:
+    """(all its words, spec paths, grouped by tag) of a Maven file; raises `ElementTree.ParseError`."""
+    words, specs, by_tag = [], [], False
+    for element in ElementTree.fromstring(source).iter():
+        name, value = element.tag.rsplit("}", 1)[-1], (element.text or "").strip()
+        words.append(f"{name} {value}")
+        if name == "inputSpec" and value:
+            specs.append(value)
+        options = [o.partition("=") for o in value.split(",")]
+        by_tag = by_tag or (name == "useTags" and value == "true") or any(
+            k.strip() == "useTags" and v.strip() == "true" for k, _, v in options)
+    return " ".join(words), specs, by_tag
+
+
+def _script_tokens(source: str) -> Iterator[tuple[str, str]]:
+    """Words, quoted strings and signs of a Gradle script, comments left out. No pinned parser knows
+    Groovy or Kotlin."""
+    at, size = 0, len(source)
+    while at < size:
+        here, end = source[at], at + 1
+        if source.startswith("//", at):
+            end = source.find("\n", at)
+            end = size if end < 0 else end
+        elif source.startswith("/*", at):
+            end = source.find("*/", at + 2)
+            end = size if end < 0 else end + 2
+        elif here in "\"'":
+            while end < size and source[end] not in (here, "\n"):
+                end += 2 if source[end] == "\\" else 1
+            yield "string", source[at + 1:end]
+            end += 1
+        elif here.isalnum() or here == "_":
+            while end < size and (source[end].isalnum() or source[end] == "_"):
+                end += 1
+            yield "word", source[at:end]
+        elif not here.isspace():
+            yield "sign", here
+        at = end
+
+
+def _script_value(tokens: list[tuple[str, str]], at: int) -> str:
+    """The text that stands at `at`: a string, the string handed to `file(...)`, else the name written."""
+    name = ""
+    while at < len(tokens) and (
+        (tokens[at][0] == "word" and (not name or name.endswith("."))) or (name and tokens[at] == ("sign", "."))
+    ):
+        name += tokens[at][1]
+        at += 1
+    if not name and at < len(tokens) and tokens[at][0] == "string":
+        return tokens[at][1]
+    if tokens[at:at + 1] == [("sign", "(")] and at + 1 < len(tokens) and tokens[at + 1][0] == "string":
+        return tokens[at + 1][1]
+    return name
+
+
+def _gradle_says(source: str) -> tuple[str, list[str], bool]:
+    """(all its words, spec paths, grouped by tag) of a Gradle script."""
+    tokens = list(_script_tokens(source))
+    specs, by_tag = [], False
+    for at, (kind, value) in enumerate(tokens):
+        after = tokens[at + 1:at + 4]
+        if (kind, value) == ("word", "inputSpec"):
+            if after[:1] == [("sign", "=")]:
+                specs.append(_script_value(tokens, at + 2))
+            elif after == [("sign", "."), ("word", "set"), ("sign", "(")]:
+                specs.append(_script_value(tokens, at + 4))
+        elif value == "useTags" and kind != "sign":
+            by_tag = by_tag or next((v for k, v in after if k != "sign" and v != "to"), "") == "true"
+    return " ".join(v for _, v in tokens), [s for s in specs if s], by_tag
+
+
+def _generators(files: dict[str, str]) -> list[tuple[str, str | None, bool]]:
+    """(build file, spec path, interfaces grouped by tag) for every Spring generator;
+    the path is None for a Maven file that cannot be read."""
+    found: list[tuple[str, str | None, bool]] = []
     for name, source in files.items():
-        if not _BUILD.search(name):
+        if not _is_build(name) or "openapi" not in source.lower() or "spring" not in source:
+            continue  # cheap: such a file has no generator to tell of
+        try:
+            words, specs, by_tag = (_pom_says if name.endswith(".xml") else _gradle_says)(source)
+        except ElementTree.ParseError:
+            found.append((name, None, False))
             continue
-        source = re.sub(r"<!--.*?-->", "", source, flags=re.DOTALL)
-        if "openapi" not in source.lower() or "spring" not in source:
+        if "openapi" not in words.lower() or "spring" not in words:
             continue
-        module = posixpath.dirname(name)
-        for match in re.finditer(r"""(?:<inputSpec>|\binputSpec(?:\.set\(|\s*=\s*))\s*["']?([^<"')\n]+)""", source):
-            spec = re.sub(r"\$\{?(project\.basedir|basedir|projectDir|rootDir|project\.projectDir)\}?/?", "",
-                          match.group(1).strip())
-            tags = re.search(r"""useTags\W{0,5}true""", source) is not None
-            found.append((name, posixpath.normpath(posixpath.join(module, spec)), tags))
+        for spec in specs:
+            for folder in _BUILD_FOLDERS:
+                for written in (f"${{{folder}}}", f"${folder}"):
+                    spec = spec.replace(f"{written}/", "").replace(written, "")
+            found.append((name, posixpath.normpath(posixpath.join(posixpath.dirname(name), spec.strip())), by_tag))
     return found
 
 
 class SpringRouteReader:
     name = "spring-routes"
-    version = f"6+{grammar_version('tree-sitter-java')}+{grammar_version('PyYAML')}"
+    version = f"7+{grammar_version('tree-sitter-java')}+{grammar_version('PyYAML')}"
     side = "route"
     servers: tuple[str, ...] = ("java", "spring")
 
@@ -372,12 +478,15 @@ class SpringRouteReader:
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
             return "java"
-        if is_application_file(rel_path) or _BUILD.search(rel_path) or _SPEC.search(rel_path):
+        if is_application_file(rel_path) or _is_build(rel_path) or _may_be_spec(rel_path):
             return "spring-config"
         return None
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(len(_SITE.findall(source)) for name, source in files.items() if name.endswith(".java"))
+        return sum(
+            node.type in ("annotation", "marker_annotation") and _simple(node) in _MAPPINGS
+            for name, source in files.items() if name.endswith(".java") and "Mapping" in source
+            for node in walk(parse_loosely("java", source.encode("utf-8"))))
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         server = self._servers.open(repo, "java", files) if self._servers is not None else None
@@ -398,7 +507,7 @@ class SpringRouteReader:
         contexts: dict[str, set[str]] = {}
         unsettled: set[str] = set()  # modules with a settings file that may set another path
         for name, source in files.items():
-            if _SETTINGS.search(name):
+            if _is_settings(name):
                 try:
                     parts = _context_path(name, source)
                 except ValueError as error:
@@ -556,6 +665,9 @@ class SpringRouteReader:
     def _generated(self, repo, files, addresses, declared, implementers, result) -> None:
         """Routes the server takes from its OpenAPI file through generated interfaces."""
         for build, spec, by_tag in _generators(files):
+            if spec is None:
+                result.unread.append(Unread(repo, build, "parse_error: not well-formed XML"))
+                continue
             if spec not in files:
                 result.gaps.append(Gap("route", "openapi_spec_not_read", repo, build, 1, detail=spec))
                 continue

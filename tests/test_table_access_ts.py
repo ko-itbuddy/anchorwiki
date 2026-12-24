@@ -150,6 +150,28 @@ ENTITIES = '''
 
 
 @needs_parsers
+class TestPrismaSchema(unittest.TestCase):
+    def test_what_a_schema_says_of_a_model(self) -> None:
+        from kagkit.adapters.table_access.prisma_schema import PrismaSchema
+
+        text = 'datasource db {\n  url = "postgres://h/db"\n}\n// model Old {\nmodel User {\n' \
+               '  id Int @id // @relation("no")\n  posts Post[]\n  note String @default("@@map(\\"no\\") }")\n' \
+               '  boss User? @relation(\n    "boss",\n    fields: [id]\n  )\n  @@map(name: "users")\n}\nmodel Post {\n  id Int\n}\n'
+        schema = PrismaSchema()
+        self.assertEqual(schema.add("s.prisma", text), 1)
+        user = schema.named("User")
+        self.assertEqual((user.table.name, user.named.line, set(schema.models)), ("users", 13, {"user", "post"}))
+        self.assertEqual(sorted(user.fields), ["boss", "id", "note", "posts"])
+        boss = user.relations["boss"]
+        self.assertEqual((boss.name, boss.holds_key, user.relations["posts"].many), ("boss", True, True))
+
+    def test_a_block_that_never_closes_names_nothing(self) -> None:
+        from kagkit.adapters.table_access.prisma_schema import PrismaSchema
+
+        schema = PrismaSchema()
+        self.assertEqual((schema.add("s.prisma", 'model A {\n  id Int\n  s String @default("x\n'), schema.models), (0, {}))
+
+
 class TestTypeOrm(Base):
     def orm(self, code: str, entities: str = ENTITIES, **more: str) -> set[str]:
         return self.links({"src/e.ts": entities, "src/a.ts": f'''

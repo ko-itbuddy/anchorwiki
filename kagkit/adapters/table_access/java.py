@@ -7,14 +7,15 @@ only when `repository` is declared as a repository of an entity whose `@Table` n
 from __future__ import annotations
 
 import functools
-import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from kagkit.adapters.call_graph.java_declarations import without_a_body
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
+from kagkit.adapters.route_map.spring_settings import documents
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
+from kagkit.adapters.route_map.yaml_tree import YamlUnread
 from kagkit.adapters.table_access.java_deletes import JavaDeletes
 from kagkit.adapters.table_access.java_types import (
     TYPE_NODES,
@@ -98,15 +99,13 @@ _INHERITED = {
 _IN_ONE_QUERY = frozenset("deleteInBatch deleteAllInBatch deleteAllByIdInBatch".split())
 _MANAGED = {"persist": CREATE, "merge": WRITE, "save": WRITE, "saveOrUpdate": WRITE, "update": UPDATE, "remove": DELETE, "delete": DELETE}
 _NO_TABLE = frozenset({"flush"})
-_DERIVED_READ = re.compile(r"(find|read|get|query|search|stream|count|exists)(?=[A-Z]|$)")
-_DERIVED_WRITE = re.compile(r"(delete|remove)(?=[A-Z]|$)")
-_SITES = re.compile(r"extends\s+\w*Repository\b|@(?:Select|Insert|Update|Delete)\s*\(|\bEntityManager\b|\bJdbc(?:Template|Client)\b")
-_SETTINGS = re.compile(r"(^|/)((application|bootstrap)[^/]*\.(properties|ya?ml)|(hibernate|jpa)[^/]*\.properties)$")
-# Who decides about table names. The JSON property naming strategy is another thing.
-_STRATEGY = re.compile(
-    r"(?:(?:physical|implicit)[-_]?(?:naming[-_]?)?strategy|(?<!property-)(?<!property_)naming[-_]strategy)[\"']?"
-    r"(?:\s*[:=]\s*|\s+value\s*=\s*)[\"']?([\w.$]+)", re.IGNORECASE)
-_OWN_STRATEGY = re.compile(r"\b(?:Physical|Implicit)NamingStrategy|(?:physical|implicit)_naming_strategy|\bLocalContainerEntityManagerFactoryBean\b|\bLocalSessionFactoryBean\b")
+_DERIVED_READ = ("find", "read", "get", "query", "search", "stream", "count", "exists")  # first words of a query name
+_DERIVED_WRITE = ("delete", "remove")
+_SITE_TYPES = frozenset({"EntityManager", "JdbcTemplate", "JdbcClient"})
+_SITE_ANNOTATIONS = frozenset({"Select", "Insert", "Update", "Delete"})
+_OWN_BEANS = ("LocalContainerEntityManagerFactoryBean", "LocalSessionFactoryBean")
+_OWN_TYPES = ("PhysicalNamingStrategy", "ImplicitNamingStrategy")
+_OWN_KEYS = ("physical_naming_strategy", "implicit_naming_strategy")
 _SNAKE = frozenset({"SpringPhysicalNamingStrategy", "CamelCaseToUnderscoresNamingStrategy"})
 _AS_WRITTEN = frozenset({"PhysicalNamingStrategyStandardImpl"})
 _NEUTRAL = frozenset({"SpringImplicitNamingStrategy", "ImplicitNamingStrategyJpaCompliantImpl"})  # a class keeps its own name
@@ -122,6 +121,25 @@ class _Text:
 
     value: str
     whole: bool  # no holes
+
+
+def _formatted(template: str, mark: str) -> str:
+    """A `String.format` template with `mark` in the place of each value; `%%` is one percent sign."""
+    out, at = "", 0
+    while (start := template.find("%", at)) >= 0:
+        end = start + 1
+        if template[end:end + 1] == "%":
+            out, at = out + template[at:end], end + 1
+            continue
+        while end < len(template) and template[end] in "0123456789$-#+,(<.":
+            end += 1
+        if template[end:end + 1].isalpha():
+            end += 2 if template[end] in "tT" else 1
+            out += template[at:start] + mark
+        else:
+            out += template[at:end]
+        at = end
+    return out + template[at:]
 
 
 @dataclass
@@ -141,31 +159,109 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"10+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"11+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
             return "java"
-        if _SETTINGS.search(rel_path):
+        if _is_settings(rel_path):
             return "settings"
         return "mapper-config" if rel_path.endswith(".xml") and rel_path.rsplit("/", 1)[-1] != "pom.xml" else None
 
     def count_sites(self, files: dict[str, str]) -> int:
-        """What a plain text search finds, to notice a reader that finds nothing."""
-        return sum(len(_SITES.findall(t)) for n, t in files.items() if n.endswith(".java")) + sum(
+        """The places that look like table use, to notice a reader that finds nothing."""
+        return sum(_sites(t) for n, t in files.items() if n.endswith(".java")) + sum(
             "<mapper" in t and "namespace" in t for n, t in files.items() if n.endswith(".xml"))
 
     def read(self, files: dict[str, str]) -> TableUse:
         return _Source(files).use
 
 
+def _is_settings(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    if name.startswith(("application", "bootstrap")):
+        return name.endswith((".properties", ".yml", ".yaml"))
+    return name.startswith(("hibernate", "jpa")) and name.endswith(".properties")
+
+
+def _derived(name: str, words: tuple[str, ...]) -> bool:
+    """Whether a method name begins with one of these words: `find`, `findByName`, not `finder`."""
+    return any(name.startswith(w) and (name == w or name[len(w)].isupper()) for w in words)
+
+
+def _sites(source: str) -> int:
+    if not any(word in source for word in ("Repository", "@", "EntityManager", "Jdbc")):
+        return 0  # cheap: none of the places below can be in such a file
+    count = 0
+    for node in walk(parse_loosely("java", source.encode("utf-8"))):
+        if node.type in ("superclass", "extends_interfaces"):
+            extended = [t for c in named(node) for t in (named(c) if c.type == "type_list" else [c])]
+            count += sum(text(split_generic(t)[0]).endswith("Repository") for t in extended)
+        elif node.type == "annotation":
+            count += text(child(node, "name")).rsplit(".", 1)[-1] in _SITE_ANNOTATIONS
+        elif node.type == "type_identifier":
+            count += text(node) in _SITE_TYPES
+    return count
+
+
+def _sets_own_naming(source: str) -> bool:
+    """Whether Java code builds the persistence unit or names a naming strategy itself."""
+    if not any(word in source for word in (*_OWN_BEANS, *_OWN_TYPES, *_OWN_KEYS)):
+        return False
+    for node in walk(parse_loosely("java", source.encode("utf-8"))):
+        if node.type in ("identifier", "type_identifier"):
+            if text(node) in _OWN_BEANS or text(node).startswith(_OWN_TYPES):
+                return True
+        elif node.type == "string_literal":
+            value = text(node).strip('"')
+            if any(k in value for k in _OWN_KEYS) or any(part.startswith(_OWN_TYPES) for part in value.split(".")):
+                return True
+    return False
+
+
+def _names_strategy(key: str) -> bool:
+    """Whether a setting decides how table names are made. How JSON names are made is another thing."""
+    lower = key.lower()
+    joined = lower.replace("-", "").replace("_", "")
+    if joined.endswith(("physicalstrategy", "implicitstrategy", "physicalnamingstrategy", "implicitnamingstrategy")):
+        return True
+    for written in ("naming-strategy", "naming_strategy"):
+        if lower.endswith(written):
+            return not lower.removesuffix(written).endswith(("property-", "property_"))
+    return False
+
+
+def _pairs(name: str, source: str) -> Iterator[tuple[str, str | None]]:
+    """(key, value) of a settings file or of the elements of an XML file."""
+    if not name.endswith(".xml"):
+        yield from ((key, value) for document in documents(name, source) for key, value, _ in document)
+        return
+    for element in parse_xml(source).below():
+        if key := element.attrs.get("name") or element.attrs.get("key"):
+            yield key, element.attrs.get("value", "".join(p for p in element.parts if isinstance(p, str)))
+
+
+def _chosen_strategies(files: dict[str, str]) -> set[str]:
+    """Class names of the strategies the files choose; "?" for one that cannot be read."""
+    chosen: set[str] = set()
+    for name, source in files.items():
+        if name.endswith(".java") or "strategy" not in source.lower():
+            continue
+        try:
+            for key, value in _pairs(name, source):
+                if _names_strategy(key) and (value is None or value.split()):
+                    chosen.add("?" if value is None else value.split()[0].rpartition(".")[2])
+        except (YamlUnread, XmlUnread):
+            chosen.add("?")
+    return chosen
+
+
 def _naming(files: dict[str, str]) -> str:
     """How JPA table names are made: `snake` | `as written`, or why that is not known."""
     code = [t for n, t in files.items() if n.endswith(".java")]
-    if any(_OWN_STRATEGY.search(t) for t in code):
+    if any(_sets_own_naming(t) for t in code):
         return "the code sets its own naming strategy"
-    settings = "\n".join(re.sub(r"(?m)^\s*#.*$", "", t) for n, t in files.items() if not n.endswith(".java"))
-    chosen = {v.rpartition(".")[2] for v in _STRATEGY.findall(settings)} - _NEUTRAL
+    chosen = _chosen_strategies(files) - _NEUTRAL
     if len(chosen) > 1 or chosen - _SNAKE - _AS_WRITTEN:
         return "a naming strategy is configured that is not known here"
     if chosen:
@@ -181,7 +277,7 @@ class _Source:
         self.mappers = Mappers()
         self.naming = _naming(files)
         for name, source in one_by_one(sorted(files.items())):
-            if _SETTINGS.search(name):
+            if _is_settings(name):
                 continue
             try:
                 if name.endswith(".java"):
@@ -454,8 +550,14 @@ class _Source:
         if node.type != "string_literal":
             return None
         self.used_text.add((self._path_of(node), node.start_byte))
-        body = "".join(text(c) for c in node.children if c.type not in ('"', '"""'))
-        return re.sub(r"\\(.)", lambda m: _ESCAPES.get(m.group(1), m.group(1)), body, flags=re.DOTALL)
+        body = ""
+        for part in node.children:
+            if part.type == "escape_sequence":
+                written = text(part)[1:]
+                body += _ESCAPES.get(written[:1], written[:1]) + written[1:]
+            elif part.type not in ('"', '"""'):
+                body += text(part)
+        return body
 
     def _path_of(self, node: Node) -> str:
         while node.parent is not None:
@@ -488,7 +590,7 @@ class _Source:
             holder, inside = child(node, "object"), named(child(node, "arguments"))
             first = inside[0] if inside and holder is not None and text(holder) == "String" else holder
             found = self._text(first, around, depth + 1)
-            return _Text(re.sub(r"%[^%\s]", hole(node.start_byte), found.value), found.whole and "%" not in found.value) if found else None
+            return _Text(_formatted(found.value, hole(node.start_byte)), found.whole and "%" not in found.value) if found else None
         if kind == "identifier":
             return self._named_text(text(node), around, depth)
         if kind == "field_access":
@@ -517,8 +619,8 @@ class _Source:
         if found is None:
             return None
         declaration, declarator = found
-        modifiers = next((text(c) for c in declaration.named_children if c.type == "modifiers"), "")
-        if "final" not in modifiers.split() and declaration.type != "constant_declaration" and not owner.is_interface:
+        final = any(w.type == "final" for c in declaration.named_children if c.type == "modifiers" for w in c.children)
+        if not final and declaration.type != "constant_declaration" and not owner.is_interface:
             return None
         inside = _Around(owner, None, lines(owner.node), {}, set())
         return self._text(child(declarator, "value"), inside, depth + 1)
@@ -649,9 +751,9 @@ class _Source:
             self.use.unsure.append(Unsure(spot, EITHER, "stored procedure"))
         elif name in _INHERITED:
             self._entity_use(spot, _INHERITED[name], entity, package, name, in_query=name in _IN_ONE_QUERY, by_repository=True)
-        elif _DERIVED_READ.match(name):
+        elif _derived(name, _DERIVED_READ):
             self._entity_use(spot, READ, entity, package)
-        elif _DERIVED_WRITE.match(name):
+        elif _derived(name, _DERIVED_WRITE):
             self._entity_use(spot, DELETE, entity, package, name)
         else:
             self.use.unsure.append(Unsure(spot, does, f"{kind.qualname}.{name} is no query by name"))
@@ -665,7 +767,7 @@ class _Source:
         name = text(child(method, "name"))
         if self._marked(kind, method, _PROCEDURE) is not None:
             return EITHER
-        return _INHERITED.get(name) or (READ if _DERIVED_READ.match(name) else WRITE if _DERIVED_WRITE.match(name) else EITHER)
+        return _INHERITED.get(name) or (READ if _derived(name, _DERIVED_READ) else WRITE if _derived(name, _DERIVED_WRITE) else EITHER)
 
     def _scripts(self, value: str, namespace: str) -> list[tuple[str, str]]:
         if not value.lstrip().startswith("<script>"):
@@ -772,7 +874,7 @@ class _Source:
         tables: set[str | None] = set()
         for node in walk(outer.node):
             if node.type == "method_invocation" and text(child(node, "name")) == "withTableName":
-                if re.search(rf"\b{re.escape(name)}\s*(=|\.)", text(self._statement_of(node))):
+                if self._works_on(self._statement_of(node), name):
                     given = named(child(node, "arguments"))
                     tables.add(self._constant(given[0], around.type) if given else None)
         table = tables.pop() if len(tables) == 1 else None
@@ -780,6 +882,16 @@ class _Source:
             self.use.accesses.append(Access(spot, CREATE, TableName("", table), said="SimpleJdbcInsert"))
         else:
             self.use.unsure.append(Unsure(spot, WRITE, f"{name}: table of the insert is not settled"))
+
+    @staticmethod
+    def _works_on(statement: Node, name: str) -> bool:
+        """Whether the statement gives `name` a value or calls on it."""
+        parts = {"assignment_expression": "left", "variable_declarator": "name",
+                 "method_invocation": "object", "field_access": "object"}
+        return any(
+            node.type in parts and (target := child(node, parts[node.type])) is not None
+            and text(target) in (name, f"this.{name}")
+            for node in walk(statement))
 
     @staticmethod
     def _statement_of(node: Node) -> Node:

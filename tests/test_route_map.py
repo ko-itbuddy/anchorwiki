@@ -311,6 +311,26 @@ class TestServerReaders(unittest.TestCase):
             ({"GET /tower/api/bells/{} BellController.getBell"}, {"handler_unresolved"}),
         )
 
+    def test_what_a_build_script_says_of_its_spec(self) -> None:
+        api = "openapi: 3.0.1\npaths:\n  /gongs:\n    get:\n      operationId: listGongs\n"
+        controller = '@RestController @RequestMapping("/") class GongsController implements GongsApi { public void listGongs() {} }'
+        scripts = {
+            "assigned": 'openApiGenerate { generatorName = "spring"\n // inputSpec = "old.yml"\n'
+                        ' inputSpec = "$projectDir/api.yml" }',
+            "set": 'openApiGenerate { generatorName.set("spring"); /* inputSpec.set("old.yml") */\n'
+                   ' inputSpec.set(file("api.yml")) }',
+        }
+        for case, script in scripts.items():
+            found = routes_of(SpringRouteReader(), {"build.gradle": script, "api.yml": api, "GongsController.java": controller})
+            self.assertEqual(found, ({"GET /gongs GongsController.listGongs"}, set()), case)
+        broken = {"pom.xml": "<plugin>openapi spring <inputSpec>api.yml", "api.yml": api}
+        self.assertEqual([u.file for u in SpringRouteReader().read("s", broken, MapConfig()).unread], ["pom.xml"])
+
+    def test_a_mapping_is_counted_where_it_is_code(self) -> None:
+        source = 'class K {\n // @GetMapping("/a")\n String help = "@PostMapping";\n' \
+                 ' @org.springframework.web.bind.annotation.GetMapping("/{id:[0-9]{2}}") void get() {}\n}'
+        self.assertEqual(SpringRouteReader().count_sites({"K.java": source}), 1)
+
     def test_line_ranges_of_calls_routes_and_handlers(self) -> None:
         files = {"a.ts": "const o = { q: fetch('/top') };\nclass Kites {\n  load = async () => {\n"
                          "    [1].map(n =>\n      fetch('/kites', {\n        method: 'POST',\n      }));\n  };\n"

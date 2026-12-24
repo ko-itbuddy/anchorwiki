@@ -43,6 +43,18 @@ def paths(files: dict[str, str], path: str = "${shop.api}") -> dict[str, str]:
 
 
 @NEEDS_PARSERS
+class TestPropertiesLines(unittest.TestCase):
+    def test_a_line_is_split_as_java_splits_it(self) -> None:
+        cases = {
+            "a.b=/x": ("a.b", "/x"), "a : /x": ("a", "/x"), "a /x": ("a", "/x"), "a": ("a", ""),
+            "a\\=b=c\\:d": ("a=b", "c:d"), "a=x\\ty": ("a", "x\ty"), "=nameless": None,
+            "a=x,\\\n   y": ("a", "x,y"),
+        }
+        for written, expected in cases.items():
+            found = [pair[:2] for document in documents("application.properties", written) for pair in document]
+            self.assertEqual(found, [expected] if expected else [], written)
+
+
 class TestPathsFromSettings(unittest.TestCase):
     def test_one_value_and_the_line_that_sets_it(self) -> None:
         for name, source, line in (
