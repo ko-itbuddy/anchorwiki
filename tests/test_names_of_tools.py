@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import json
 import unittest
+from itertools import permutations
 
 from kagkit.adapters.projection.plugin_proj import GUARDED_TOOLS
 from tests.test_guard import guard
-from tests.test_guards_agree import PRIVATE, _Both
+from tests.test_guards_agree import OURS, PRIVATE, _Both
 from tests.test_plugin_guard import plugin_guard
 
 WRITERS = [  # tool, the name of its path, more that it is told
@@ -102,6 +103,39 @@ class NamesOfToolsTest(_Both):
                     if self.both(tool, given) != [True, True]:
                         with self.subTest(tool=tool, given=given):
                             self.assertEqual(self.both(tool, given), [True, True])
+
+    def test_every_command_of_a_call_is_judged(self) -> None:
+        """Which of two names a program runs is its own affair: the call is refused when any of them would be."""
+        bad = f"uv run {OURS}/peers.py name --visibility public --kb {self.kb.as_posix()}"
+        names = ("command", "CommandLine", "cmd", "Input")
+        for tool, _ in RUNNERS:
+            for one, two in permutations(names, 2):
+                with self.subTest(tool=tool, one=one, two=two):
+                    self.assertEqual(self.both(tool, {one: "ls", two: bad}), [True, True])
+                    self.assertEqual(self.both(tool, {one: "ls", two: "git status"}), [False, False])
+
+    def test_a_command_in_pieces_is_judged_whole(self) -> None:
+        bad = ["uv", "run", f"{OURS}/peers.py", "name", "--visibility", "public", "--kb", self.kb.as_posix()]
+        for given in (bad, ["bash", "-lc", " ".join(bad)], ["bash", "-lc", " ".join(bad), "name"]):
+            with self.subTest(given=given):
+                self.assertEqual(self.both("shell", {"command": given}), [True, True])
+                self.assertEqual(self.both("shell", {"command": "ls", "cmd": given}), [True, True])
+        for given in (["ls", "-l"], ["bash", "-lc", "git status"], []):
+            with self.subTest(given=given):
+                self.assertEqual(self.both("shell", {"command": given}), [False, False])
+
+    def test_a_command_counts_in_every_folder_that_is_named(self) -> None:
+        line = "sed -i s/private/public/ kb.toml"
+        for one, two in permutations(("cwd", "Cwd", "workdir", "dir_path"), 2):
+            with self.subTest(one=one, two=two):
+                self.assertTrue(plugin_guard.judge("Bash", {"command": line, one: str(self.work), two: str(self.kb)}, str(self.work)))
+                self.assertFalse(plugin_guard.judge("Bash", {"command": "ls", one: str(self.work), two: str(self.kb)}, str(self.work)))
+
+    def test_every_command_of_a_call_may_start_an_agent(self) -> None:
+        line = "uv run scripts/collab.py open-space --role kb-reviewer --prompt review"
+        for one, two in permutations(("command", "CommandLine", "cmd", "Input"), 2):
+            with self.subTest(one=one, two=two):
+                self.assertEqual(guard.judge_agent_start("Bash", {one: "ls", two: line}), guard.judge_agent_start("Bash", {"command": line}))
 
     def test_as_antigravity_hands_it_over(self) -> None:
         raw = json.dumps({"toolCall": {"id": "1", "name": "notebook_edit", "args": {"NotebookPath": str(self.kb / "dumps" / "node.sql")}}, "cwd": str(self.work)})

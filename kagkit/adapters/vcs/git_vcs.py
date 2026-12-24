@@ -149,7 +149,8 @@ class GitVersionControl:
             repo_root = known.top.resolve()
         else:
             if cp.returncode != 0:
-                raise RuntimeError(f"not a git repository: {src.location} ({cp.stderr.strip()})")
+                why = cp.stderr.strip() if within_reach(loc) else "it is not on this computer"
+                raise RuntimeError(f"not a git repository: {src.location} ({why})")
             repo_root = Path(cp.stdout.strip()).resolve()
         try:
             rel = loc.relative_to(repo_root).as_posix()
@@ -162,7 +163,7 @@ class GitVersionControl:
     @staticmethod
     def _readings(prefix: str, rel_path: str) -> tuple[str, str]:
         """The repository path of a source path, and the one it has if it was written from the
-        root of the repository, as old KBs did ("" when it cannot be read that way)."""
+        root of the repository, as an old KB may have it ("" when it cannot be read that way)."""
         if unsafe_relpath(rel_path):
             raise ValueError(f"path leaves the source: {rel_path!r}")
         clean = rel_path.replace("\\", "/")

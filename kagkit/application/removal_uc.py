@@ -12,7 +12,7 @@ from kagkit.domain.grouping import is_calculated
 from kagkit.domain.links import without_unused
 from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.removal import LIVE, PURGED, Deletions, take_out
+from kagkit.domain.removal import DELETED, LIVE, PURGED, Deletions, take_out
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import as_text, times_of
 from kagkit.domain.shell_words import in_powershell, quoted
@@ -31,6 +31,7 @@ class Removal:
     error: str = ""
     keys: tuple[str, ...] = ()  # the named rows
     with_them: tuple[str, ...] = ()  # what goes or comes with them
+    beside: dict[str, int] = field(default_factory=dict)  # table -> how many of its rows a deletion takes along
     behind: dict[str, str] = field(default_factory=dict)  # what stays in the deletion -> why
     decisions: tuple[str, ...] = ()  # what changes about the decisions in force
     notes: tuple[str, ...] = ()  # what else the lines hold of the named rows
@@ -122,7 +123,8 @@ def delete_rows(
     except ValueError as exc:
         return Removal(False, str(exc))
     hung = sorted({k for c in taken.values() for k in c.keys()} - set(named))
-    return Removal(True, "", named, tuple(hung), decisions=_decisions(state.rows, left, pack), notes=_notes(state.deletions, named, state.rows), refused=blocked, applied=apply)
+    beside = {table: sum(len(c.rows.get(table, ())) for c in taken.values()) for table in ("review", "evidence", "node_concept")}
+    return Removal(True, "", named, tuple(hung), beside, decisions=_decisions(state.rows, left, pack), notes=_notes(state.deletions, named, state.rows), refused=blocked, applied=apply)
 
 
 @locks_dumps
@@ -142,8 +144,8 @@ def restore_rows(
             return Removal(False, _refusal(refused), named)
     except ValueError as exc:
         return Removal(False, str(exc))
-    return Removal(True, "", named, tuple(k for k in done.came if k not in named), done.behind, _decisions(state.rows, done.rows, pack),
-                   _notes(codec.settled(state), named), applied=apply)
+    return Removal(True, "", named, tuple(k for k in done.came if k not in named), behind=done.behind, decisions=_decisions(state.rows, done.rows, pack),
+                   notes=_notes(codec.settled(state), named), applied=apply)
 
 
 @locks_dumps
@@ -155,10 +157,12 @@ def purge_rows(codec: DumpCodec, dump_dir: str, clock: Clock, keys: Collection[s
         known: Deletions = codec.settled(state)
         if lost := set(known.lost(state.rows)) & set(named):
             raise ValueError(f"only a deletion still holds {min(lost)}: settle it first with restore.py or delete.py")
-        held = {k for key in named if known.status(key) != PURGED for e in known.entries.get(key, ()) for k in e.content.keys()}
+        with_it = known.relations_of(key for key in named if known.status(key) == DELETED)
+        taken = [e for key in {*named, *with_it} if known.status(key) != PURGED for e in known.entries.get(key, ())]
+        held = {*with_it, *(k for e in taken for k in e.content.keys())}
         notes = tuple(f"{key}: the row itself stays, only the text of its earlier deletions goes" for key in named if known.status(key) == LIVE)
         deletions = known.purge(named, as_text(clock.now()), known.revived(state.rows))
-        ends = {str(row[c]) for key in named for e in known.entries.get(key, ()) for t, cs in _ENDS.items() for row in e.content.rows.get(t, ()) for c in cs}
+        ends = {str(row[c]) for key in {*named, *with_it} for e in known.entries.get(key, ()) for t, cs in _ENDS.items() for row in e.content.rows.get(t, ()) for c in cs}
         left, unused = without_unused(state.rows, [tables for _, tables in deletions.held()], ends)
         notes += tuple(f"{key} goes for good too: no link and no deletion needs it any more" for key in unused)
         if apply and (refused := codec.write(dump_dir, left, deletions=deletions)):

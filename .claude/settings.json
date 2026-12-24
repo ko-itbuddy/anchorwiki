@@ -1,5 +1,10 @@
 {
   "model": "sonnet",
+  "skillOverrides": {
+    "change": "user-invocable-only",
+    "plan-release": "user-invocable-only",
+    "who-does-what": "user-invocable-only"
+  },
   "hooks": {
     "PreToolUse": [
       {

@@ -68,9 +68,11 @@ class Facts:
     phrases: Mapping[str, str]  # as compared -> as written there
     commits: tuple[str, ...]  # sorted
     lengths: frozenset[int] = field(init=False, repr=False, compare=False)
+    heads: frozenset[str] = field(init=False, repr=False, compare=False)  # how a phrase can begin
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "lengths", frozenset(map(len, self.phrases)))
+        object.__setattr__(self, "heads", frozenset(phrase[:3] for phrase in self.phrases))
 
 
 def _strings(value: Any) -> Iterator[str]:
@@ -165,11 +167,16 @@ def _ends(text: str) -> list[int]:
 def phrases_in(text: str, facts: Facts) -> set[str]:
     """The phrases of `facts` that stand in `text` as whole words, as they are compared."""
     text = _plain(text)
-    ends = _ends(text)
-    end_set = set(ends)
-    found = set()
+    heads, starts, found = facts.heads, [], set()
     for word in _WORD.finditer(text):
+        if word.group() in facts.phrases:  # also one word longer than the limit
+            found.add(word.group())
         start = _inner(word)[0]
+        if text[start : start + 3] in heads or text[start : start + 2] in heads or text[start : start + 1] in heads:
+            starts.append(start)
+    ends = _ends(text) if starts else []
+    end_set = set(ends)
+    for start in starts:
         first = bisect_left(ends, start + 1)
         last = bisect_left(ends, start + _LONGEST + 1)
         if last - first < len(facts.lengths):
@@ -177,7 +184,6 @@ def phrases_in(text: str, facts: Facts) -> set[str]:
         else:
             pieces = (text[start : start + n] for n in facts.lengths if start + n in end_set)
         found.update(piece for piece in pieces if piece in facts.phrases)
-        found.update(w for w in (word.group(),) if w in facts.phrases)  # one word longer than the limit
     for match in _COMMIT.finditer(text):
         at = bisect_left(facts.commits, match.group())
         if at < len(facts.commits) and facts.commits[at].startswith(match.group()):

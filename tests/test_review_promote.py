@@ -106,28 +106,20 @@ class TestReviewPromote(unittest.TestCase):
             )
             self.assertFalse(promote_row(codec, dump_dir, pack, rk).ok)
 
-            # Pass on round 2 -> mutate row -> promote fails due to hash mismatch.
-            self.assertTrue(
-                add_review_verdict(
-                    codec,
-        clock, dump_dir, pack, row_key=rk, verdict="pass", reason="matches 7 days"
-                ).ok
-            )
-            record_row(
-                codec,
-        dump_dir,
-                pack,
-                "node",
-                {
-                    "id": "fn.a",
-                    "type": "function",
-                    "label": "check_refund_window",
-                    "summary": "14 days mutated",
-                    "attrs_json": '{"path":"refunds.py","symbol":"check_refund_window"}',
-                    "origin": "agent",
-                    "confidence": "heuristic",
-                },
-            )
+            def verdict(verdict: str, reason: str):
+                return add_review_verdict(codec, clock, dump_dir, pack, row_key=rk, verdict=verdict, reason=reason)
+
+            def say(summary: str) -> None:
+                row = dict(codec.read(dump_dir).get("node", ("fn.a",)), summary=summary, origin="agent", confidence="heuristic")
+                self.assertTrue(record_row(codec, dump_dir, pack, "node", row).ok)
+
+            # The same content cannot be passed by asking again; another one can.
+            self.assertFalse(verdict("pass", "matches 7 days").ok)
+            say("10 days")
+            self.assertTrue(verdict("pass", "matches 10 days").ok)
+
+            # The row changes after the pass -> promote fails due to hash mismatch.
+            say("14 days mutated")
             bad_p = promote_row(codec, dump_dir, pack, rk)
             self.assertFalse(bad_p.ok)
             self.assertIn("sha256", bad_p.error)

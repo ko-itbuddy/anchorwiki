@@ -16,12 +16,8 @@ VALID_SYNC_MODES: frozenset[str] = frozenset(
 )
 VALID_ANSWER_FORMATS: frozenset[str] = frozenset({"markdown", "json"})
 
+# Every setting that something reads, and nothing else: `check.py` names the ones in a file that are not here.
 DEFAULT_KAG_CONFIG: dict[str, Any] = {
-    "project": {
-        "name": "anchorwiki",
-        "cross_git_repo": True,
-        "default_kb": "kb",
-    },
     "sync": {
         "mode": "auto_before_io",
         "ttl_seconds": 1800,
@@ -39,22 +35,11 @@ DEFAULT_KAG_CONFIG: dict[str, Any] = {
         "reader_backend": "haiku",
         "ollama_host": "http://127.0.0.1:11434",
         "ollama_model": "qwen2.5:3b",
-        "claude_reader": "haiku",
-        "claude_default": "sonnet",
-        "codex_reader": "gpt-5.1-codex-mini",
-        "codex_default": "gpt-5.4",
-        "agy_reader": "flash_lite",
-        "agy_default": "flash",
-        "gemini_reader": "gemini-2.5-flash-lite",
-        "gemini_default": "gemini-2.5-pro",
     },
     "conventions": {
         "figma": {
             "require_origin_url": True,
-            "allowed_group_units": ["SECTION", "FRAME", "COMPONENT", "COMPONENT_SET"],
-            "forbid_full_canvas": True,
             "max_dimension_px": 4096,
-            "max_bytes": 10485760,
             "naming_regex": "^[A-Za-z0-9가-힣._-]+(?:/[A-Za-z0-9가-힣._-]+)*$",
             "required_sections": ["요약", "구성 및 문구", "상태 및 동작"],
         },
@@ -62,7 +47,6 @@ DEFAULT_KAG_CONFIG: dict[str, Any] = {
             "require_origin_url": True,
             "template_sections": ["개요", "결정 및 규칙", "연관 코드·화면"],
             "require_labels": True,
-            "revision_check_first": True,
             "max_image_px": 4096,
         },
         "jira": {
@@ -73,15 +57,8 @@ DEFAULT_KAG_CONFIG: dict[str, Any] = {
             "max_image_px": 4096,
         },
     },
-    "collab": {
-        "preferred_runtime": "auto",
-        "runtimes": ["herdr-core", "herdr-cli", "orca"],
-        "focus_new_space": False,
-    },
     "context": {
-        "skill_profile": "all",
         "max_always_bytes": 3200,
-        "companion_mcp": "context-mode",
     },
 }
 
@@ -285,9 +262,20 @@ def merge_kag_config(override: dict[str, Any] | None = None) -> dict[str, Any]:
     return deep_merge_dicts(DEFAULT_KAG_CONFIG, override)
 
 
+def settings_without_effect(override: dict[str, Any], known: dict[str, Any] = DEFAULT_KAG_CONFIG, front: str = "") -> list[str]:
+    """The settings in a file, written `section.name`, that nothing reads."""
+    found: list[str] = []
+    for key, value in override.items():
+        if key not in known:
+            found.append(f"{front}{key}")
+        elif isinstance(value, dict) and isinstance(known[key], dict):
+            found += settings_without_effect(value, known[key], f"{front}{key}.")
+    return found
+
+
 def validate_kag_config(cfg: dict[str, Any]) -> list[str]:
     errors: list[str] = []
-    for section in ("project", "sync", "answer", "models", "conventions", "collab", "context"):
+    for section in ("sync", "answer", "models", "conventions", "context"):
         if section in cfg and not isinstance(cfg.get(section), dict):
             errors.append(f"{section} must be a mapping")
     if errors:

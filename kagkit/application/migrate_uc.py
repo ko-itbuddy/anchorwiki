@@ -35,8 +35,8 @@ from kagkit.ports.protocols import (
     WorkspaceFS,
 )
 
-# Written to kb.toml by the id migration: 0.1.0 does not know it, so it stops instead of
-# extracting the old ids again. The dump format itself is unchanged.
+# Written to kb.toml by the id migration: a program that does not know it stops instead of
+# extracting the old ids again. The dumps look the same as those of `sqldump`.
 CURRENT_CODEC = "sqldump-2"
 CODECS = ("sqldump", "sqldump-2", "sqldump-3")  # oldest first
 
