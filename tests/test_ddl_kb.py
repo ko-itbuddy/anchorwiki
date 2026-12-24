@@ -397,6 +397,34 @@ class Shelf {
         found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges("reads", "writes") if "Shelf" in src}
         self.assertEqual(found, {("Shelf.all", "reads", ORDERS), ("Shelf.empty", "writes", ORDERS)})
 
+    def test_two_connections_lead_to_two_tables_of_one_name(self) -> None:
+        files = {"src/Desk.java": """package app;
+import jakarta.persistence.EntityManager;
+class Desk {
+  private EntityManager em;
+  void sell(now.Sale given) { em.persist(given); }
+  void look(Long id) { em.find(past.Sale.class, id); }
+  void lost(Long id) { em.find(other.Sale.class, id); }
+}
+"""}
+        for package in ("now", "past", "other"):
+            files[f"src/{package}/Sale.java"] = (
+                f'package {package};\nimport jakarta.persistence.*;\n@Entity @Table(name = "orders")\npublic class Sale {{ @Id Long id; }}\n')
+        for name, package in (("NowDb", "now"), ("PastDb", "past")):
+            files[f"src/{name}.java"] = (
+                "package app;\nimport org.springframework.data.jpa.repository.config.EnableJpaRepositories;\n"
+                f'@EnableJpaRepositories(basePackages = "{package}")\nclass {name} {{\n'
+                f'  Object factory(Builder builder) {{ return builder.packages("{package}").build(); }}\n}}\n')
+        commit(self.root / "api", files)
+        self.ddl()
+        self.bind("db:NowDb", schema="shop")
+        self.bind("db:PastDb", schema="old")
+        self.ddl()
+        found = {(src.rpartition("::")[2], rel, dst) for src, rel, dst in self.edges("reads", "writes") if "Desk" in src}
+        self.assertEqual(found, {("Desk.sell", "writes", ORDERS), ("Desk.look", "reads", "table.db/old/orders")})
+        waiting = [a for a in self.gaps().values() if str(a.get("from")).endswith("Desk.lost") and a["state"] == "open"]
+        self.assertEqual([a["raw"] for a in waiting], ["one of several connections"])
+
     def test_who_changes_a_table_names_the_job_and_the_job_its_time(self) -> None:
         commit(self.root / "api", {"src/Nightly.java": """import org.springframework.scheduling.annotation.Scheduled;
 class Nightly {

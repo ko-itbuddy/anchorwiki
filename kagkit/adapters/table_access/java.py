@@ -53,7 +53,8 @@ _ROW_QUERY = _names("org.springframework.data.jdbc.repository.query", "Query")
 _PROCEDURE = _names("org.springframework.data.jpa.repository.query", "Procedure")
 _MYBATIS = {f"org.apache.ibatis.annotations.{w}": w for w in "Select Insert Update Delete".split()}
 _MYBATIS_PROVIDED = _names("org.apache.ibatis.annotations", "SelectProvider InsertProvider UpdateProvider DeleteProvider")
-_CONNECTIONS = _names("org.springframework.data.jpa.repository.config", "EnableJpaRepositories") | _names(
+_JPA_CONNECTIONS = _names("org.springframework.data.jpa.repository.config", "EnableJpaRepositories")
+_CONNECTIONS = _JPA_CONNECTIONS | _names(
     "org.mybatis.spring.annotation", "MapperScan")
 _JDBC = _names("org.springframework.jdbc.core", "JdbcTemplate JdbcOperations") | _names(
     "org.springframework.jdbc.core.namedparam", "NamedParameterJdbcTemplate NamedParameterJdbcOperations") | _names(
@@ -110,7 +111,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"4+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"5+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
@@ -193,16 +194,68 @@ class _Source:
         return self.types.could_be(around.file, child(node, "name"), names)
 
     def _connections(self) -> list[tuple[tuple[str, ...], str]]:
-        """(packages, name) of each connection, when the source configures more than one."""
+        """(packages of its repositories, name) of each connection, when the source configures more than one."""
         found = []
+        self.entity_packages: dict[str, tuple[str, ...] | None] = {}  # connection -> packages of its entities; None = not known
         for kind in self.types.all():
             for mark in annotations(kind.node):
                 if self._annotation(kind, mark, _CONNECTIONS):
-                    values = argument(mark, "basePackages") or argument(mark, "value")
-                    items = named(values) if values is not None and values.type == "element_value_array_initializer" else [values]
-                    texts = [self._literal(i) for i in items if i is not None]
-                    found.append((tuple(t for t in texts if t), f"db:{kind.qualname}"))
+                    values = argument(mark, "basePackages") or argument(mark, "value") or argument(mark, "basePackageClasses")
+                    # Without an attribute Spring looks in the package of the class itself.
+                    packages = self._packages([values], kind) if values is not None else (kind.file.package,)
+                    found.append((packages or (), f"db:{kind.qualname}"))
+                    if self._annotation(kind, mark, _JPA_CONNECTIONS):
+                        self.entity_packages[f"db:{kind.qualname}"] = self._scanned(kind, mark)
         return found if len(found) > 1 else []
+
+    def _packages(self, values: Iterable[Node], kind: JavaType) -> tuple[str, ...] | None:
+        """Packages named by texts, or by a class in them; None when one of them cannot be read."""
+        found = []
+        for value in values:
+            if value.type in ("element_value_array_initializer", "array_initializer", "array_creation_expression"):
+                inside = child(value, "value") if value.type == "array_creation_expression" else value
+                name = self._packages(named(inside), kind) if inside is not None else None
+                if name is None:
+                    return None
+                found += name
+            elif value.type == "class_literal":
+                owner = self.types.full_name(kind.file, named(value)[0], kind)
+                if not owner:
+                    return None
+                known = self.types.get(owner)
+                found.append(known.file.package if known is not None else owner.rpartition(".")[0])
+            elif name := self._constant(value, kind):
+                found.append(name)
+            else:
+                return None
+        return tuple(found)
+
+    def _scanned(self, kind: JavaType, mark: Node) -> tuple[str, ...] | None:
+        """The packages in which the entity manager factory of a connection looks for entities."""
+        ref = argument(mark, "entityManagerFactoryRef")
+        name = self._constant(ref, kind) if ref is not None else "entityManagerFactory"
+        beans = [(t, m) for t in self.types.all() for m in t.methods if text(child(m, "name")) == name]
+        owner, node = beans[0] if len(beans) == 1 else (kind, kind.node)
+        found: list[str] = []
+        for call in walk(node):
+            if call.type == "method_invocation" and text(child(call, "name")) in ("packages", "setPackagesToScan"):
+                packages = self._packages(named(child(call, "arguments")), owner)
+                if packages is None:
+                    return None
+                found += packages
+        return tuple(found) or None
+
+    def _base_of(self, entity: str, package: str) -> str:
+        """The connection of a repository's package; without one, of the entity's own package."""
+        if package or not self.connections:
+            return self._base(package)
+        owner = self.types.get(entity)
+        if owner is None or None in self.entity_packages.values():
+            return ""
+        names = {
+            name for name, packages in self.entity_packages.items()
+            if any(f"{owner.file.package}.".startswith(f"{p}.") for p in packages or ())}
+        return names.pop() if len(names) == 1 else ""
 
     def _base(self, package: str) -> str:
         """The connection used by a repository or mapper of this package; "" when it is not settled."""
@@ -307,7 +360,7 @@ class _Source:
 
     def _entity_use(self, spot: Spot, rel: str, entity: str, package: str) -> None:
         table = self.entities.get(entity)
-        base = self._base(package)
+        base = self._base_of(entity, package)
         if isinstance(table, TableName) and base:
             self.use.accesses.append(Access(spot, rel, table, base, self.named[entity]))
         elif entity in self.types.types and table is None and not self._is_entity_like(entity):
@@ -696,6 +749,7 @@ class _Source:
     def _joined_from(self, spot: Spot, entity: str, steps: list[str], path: str, package: str) -> bool:
         """The same for the fields `steps`, one after the other, of an entity."""
         between: list[tuple[str, str]] = []
+        base = self._base_of(entity, package)
         for step in steps:
             owner = self.types.get(entity)
             while owner is not None and owner.field_of(step) is None:
@@ -720,8 +774,8 @@ class _Source:
         self._entity_use(spot, READ, entity, package)
         for name, step in between:
             name = spring_physical(name) if self.naming == "snake" else name
-            if name and self._base(package):
-                self.use.accesses.append(Access(spot, READ, TableName("", name), self._base(package)))
+            if name and base:
+                self.use.accesses.append(Access(spot, READ, TableName("", name), base))
             else:
                 self.use.unsure.append(Unsure(spot, READ, f"{path}: the table between the two entities"))
         return True
