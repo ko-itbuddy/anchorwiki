@@ -105,6 +105,9 @@ class StandIn:
 
     def done(self, server: object) -> None: ...
 
+    def left_out(self, source: str) -> dict[str, str]:
+        return {}
+
     def uses(self) -> list[ServerUse]:
         return list(self.account)
 
