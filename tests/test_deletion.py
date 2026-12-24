@@ -331,7 +331,7 @@ class TestCommands(_KB):
         kb = ("--kb", str(self.kb))
         code, out, err = run(delete.main, X, "--reason", "why", *kb)
         self.assertEqual((code, err), (0, ""))
-        self.assertIn(f"would delete {X}\n  with it: {key_of('a>x')}\nok delete preview: nothing was written", out)
+        self.assertIn(f"would delete {X}\n  with it: {key_of('a>x')}\n  with it: reviews 0, places of evidence 0, links to concepts 0\nok delete preview: nothing was written", out)
         code, out, err = run(delete.main, X, "--reason", "why", "--apply", *kb)
         self.assertEqual((code, err, self.nodes()), (0, "", "a g m z"))
         self.assertIn("ok delete 1 written, store built", out)
