@@ -50,9 +50,9 @@ def load_models_config(repo_root: Path | None = None) -> dict[str, dict[str, str
     kag_yaml = root / "kag.yaml"
     if kag_yaml.is_file():
         try:
-            from kagkit.domain.yaml_config import parse_simple_yaml
+            from kagkit.domain.yaml_config import YamlShapeError, parse_simple_yaml
 
-            ym = (parse_simple_yaml(kag_yaml.read_text(encoding="utf-8")).get("models") or {})
+            ym = (parse_simple_yaml(kag_yaml.read_text(encoding="utf-8"), str(kag_yaml)).get("models") or {})
             if isinstance(ym, dict):
                 if ym.get("reader_backend"):
                     merged["reader"]["backend"] = str(ym["reader_backend"]).strip().lower()
@@ -60,6 +60,8 @@ def load_models_config(repo_root: Path | None = None) -> dict[str, dict[str, str
                     merged["ollama"]["host"] = str(ym["ollama_host"]).strip()
                 if ym.get("ollama_model"):
                     merged["ollama"]["model"] = str(ym["ollama_model"]).strip()
+        except YamlShapeError:
+            raise  # without the file the default reader would take the place of the one it names
         except ValueError:
             pass
 

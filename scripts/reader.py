@@ -74,7 +74,11 @@ def main(argv: list[str] | None = None) -> int:
     p_sum.add_argument("--image", default=None, help="Optional unit image for vision-capable backends")
 
     args = parser.parse_args(argv)
-    cfg = load_models_config(ROOT)
+    try:
+        cfg = load_models_config(ROOT)
+    except ValueError as exc:
+        print(f"FAIL reader {exc}", file=sys.stderr)
+        return 2
 
     if args.cmd == "status":
         ol = OllamaReaderAdapter(host=cfg["ollama"]["host"], model=cfg["ollama"]["model"])

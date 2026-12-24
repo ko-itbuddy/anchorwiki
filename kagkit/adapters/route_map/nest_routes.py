@@ -12,12 +12,13 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from kagkit.adapters.route_map.backend import with_server
+from kagkit.adapters.route_map.colon_address import colon_segments
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import Project, Ref, TsCallReader, _arguments, _function, _unwrap
 from kagkit.adapters.route_map.ts_values import literal_text
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, MapConfig, Path, Route, Unread, split_path
+from kagkit.domain.route_map import ANY_VERB, Gap, MapConfig, Path, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -25,7 +26,6 @@ _COMMON, _CORE = "@nestjs/common", "@nestjs/core"
 _VERBS = {**{v.capitalize(): v.upper() for v in "get post put patch delete head options".split()}, "All": ANY_VERB, "Sse": "GET"}
 _SITE = re.compile(rf"^[ \t]*@(?:{'|'.join(_VERBS)})\(", re.M)
 _CLASSES = ("class_declaration", "abstract_class_declaration", "class")
-_PARAMETER = re.compile(r":\w+(?:\([^/]*\))?")
 _DEPTH = 12
 NEUTRAL = ""  # a version that adds nothing to the address
 
@@ -266,7 +266,7 @@ class _Reading:
                     verb = text(method.node).rpartition(".")[2].replace("ALL", ANY_VERB)
             written = self._text(one)
             front = re.sub(r"/?(?:\{?/?\*\w*\}?|\(\.\*\))$", "", written)
-            path = _segments(front)
+            path = colon_segments(front)
             if path is None:
                 raise _Unsure("options_not_literal")
             app.excluded.append(_Excluded(path, front != written, verb))
@@ -440,7 +440,7 @@ class _Reading:
         app = served.app
         if app.problem or served.front is None:
             raise _Unsure(app.problem or "unmapped_route_prefix")
-        path = _segments(f"{served.front}/{rest}")
+        path = colon_segments(f"{served.front}/{rest}")
         if path is None:
             raise _Unsure("path_parameter_not_one_part")
         versions = (version if version is not None else app.default or (NEUTRAL,)) if app.versioned is not None else (NEUTRAL,)
@@ -457,9 +457,3 @@ class _Reading:
         gap = Gap("route", reason, self.repo, method.file, first, verb, "", name, line_end=last)
         if gap not in self.result.gaps:
             self.result.gaps.append(gap)
-
-
-def _segments(written: str) -> Path | None:
-    """None when a parameter takes several parts of an address, or only a piece of one."""
-    found = tuple(PARAM if _PARAMETER.fullmatch(s) else s for s in split_path(written))
-    return None if any(s != PARAM and re.search(r"[:*?(){}+]", s) for s in found) else found
