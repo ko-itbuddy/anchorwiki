@@ -19,6 +19,7 @@ from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application import wide_uc, words_first_uc  # noqa: E402
 from kagkit.domain.alignment import Expansion  # noqa: E402
+from kagkit.domain.themes import Place  # noqa: E402
 from kagkit.domain.grouping import Group  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
 from scripts import query as query_cli  # noqa: E402
@@ -73,17 +74,29 @@ class QuickTest(GroupCase):
         self.assertIn(A, plural)
 
     def test_an_ending_goes_only_when_the_wiki_has_the_word_without_it(self) -> None:
+        has = {"query": False, "address": False, "price": False, "cancel": False, "news": False, "new": False, "refunds": False, "refund": True}
+
         def forms(*words: str) -> list[str]:
-            return words_first_uc._with_plain_forms(words, lambda some: {"query", "address", "price", "cancel", "is"} & set(some))
+            return words_first_uc._with_plain_forms(words, lambda some: {w: named for w, named in has.items() if w in some})
 
         self.assertEqual(forms("queries", "i", "환불"), ["queries", "환불", "query"])
         self.assertEqual(forms("address", "status", "this"), ["address", "status", "this"])
+        self.assertEqual(forms("news", "refunds"), ["news", "refunds", "refund"])  # `refund` names a concept
         self.assertEqual(forms("addresses", "pricing", "canceled"), ["addresses", "pricing", "canceled", "address", "price", "cancel"])
 
     def test_the_store_knows_whole_words_and_names_of_concepts(self) -> None:
         self.assertEqual(self.cli(build_cli)[0], 0)
         store = SqliteStore(str(Path(self.kb) / "kb.db"))
-        self.assertEqual(store.known_words(["orders", "order", "ord", "addres", "NEAR", '"', "users"]), {"orders", "order", "users"})
+        self.assertEqual(store.known_words(["orders", "order", "ord", "addres", "NEAR", '"', "users"]), {"orders": False, "order": True, "users": False})
+
+    def test_a_row_with_a_key_in_its_name_stands_once(self) -> None:
+        name, key = "app/lamp token=" + "Zq7" * 9 + ".py", "rule.lamp token=" + "Zq7" * 9
+        found = wide_uc.Wide(
+            places=(Place(name, (key,), True, False),), total=1, themes=(), heads={}, rows={key: {"id": key, "confidence": "heuristic"}}, at={}, status={}, selected=1)
+        quick = words_first_uc.Quick(places=((name, (key,)),), rows={key: {"id": key, "confidence": "heuristic"}}, status={}, added=(), match="")
+        hidden = wide_uc._hidden(found)
+        self.assertNotEqual(hidden.places[0].rows, (key,))  # so the next line tries something
+        self.assertEqual(words_first_uc.joined(quick, hidden), [(name, (key,), "sql and words")])
 
     def test_a_module_stands_with_its_file(self) -> None:
         self.tool(node("mod.app/orders.py", "module", path="orders.py"))
