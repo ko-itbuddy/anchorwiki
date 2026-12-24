@@ -498,6 +498,23 @@ class TestUpdate(KbCase):
         self.assertIn("STOPPED at fetch: the KB itself is not sound. Stored: nothing", self.update(stop="fetch", code=1)[1])
 
 
+class TestUnitsOfTheCodec(unittest.TestCase):
+    def test_a_failing_unit_is_the_codecs_fault_and_the_block_is_not(self) -> None:
+        sound = update.SoundCodec(SqlDumpCodec("sqldump-4"))
+        with tempfile.TemporaryDirectory() as tmp:
+            dumps = str(Path(tmp) / "dumps")
+            with self.assertRaises(update.Unsound):
+                with sound.look(dumps, "no_such_table"):
+                    pass
+            with self.assertRaises(update.Unsound):
+                with sound.look(dumps, "source") as unit:
+                    unit.find("source", kind="code")  # no index on it
+            for opened in (sound.look(dumps), sound.change(dumps)):
+                with self.assertRaises(KeyError):
+                    with opened:
+                        raise KeyError("of the caller")
+
+
 class TestBeginnings(unittest.TestCase):
     """A KB of documents, of code, and of a folder that gives nothing: the first update of each."""
 

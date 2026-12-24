@@ -42,8 +42,9 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator
-from contextlib import closing
+from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -142,14 +143,33 @@ class SoundCodec:
         found = getattr(self._codec, name)
         if not callable(found) or name == "locked":  # a lock also passes on what fails while it is held
             return found
+        return partial(_sound, found)
 
-        def run(*args: Any, **kwargs: Any) -> Any:
-            try:
-                return found(*args, **kwargs)
-            except Exception as exc:
-                raise Unsound(str(exc)) from exc
+    def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Any]:
+        return _sound_unit(_sound(self._codec.look, dump_dir, *tables))
 
-        return run
+    def change(self, dump_dir: str) -> AbstractContextManager[Any]:
+        return _sound_unit(_sound(self._codec.change, dump_dir))
+
+
+def _sound(run: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    try:
+        return run(*args, **kwargs)
+    except Exception as exc:
+        raise Unsound(str(exc)) from exc
+
+
+@contextmanager
+def _sound_unit(opened: AbstractContextManager[Any]) -> Iterator[Any]:
+    """Opening, asking and keeping are the codec's; what fails in the block itself passes on as it is."""
+    unit = SoundCodec(_sound(opened.__enter__))
+    try:
+        yield unit
+    except BaseException:
+        if not _sound(opened.__exit__, *sys.exc_info()):
+            raise
+    else:
+        _sound(opened.__exit__, None, None, None)
 
 
 @dataclass(frozen=True)
@@ -182,10 +202,20 @@ class Update:
         self.known = {} if full else load_states(self.readings)
         self.stale = self.unchecked = 0
         self.unreached, self.let_go = unreached, let_go
-        self.followed, self.hashes = Followed(), file_hashes(ctx.codec.read(self.dump_dir))
+        with ctx.codec.look(self.dump_dir) as look:
+            self.followed, self.hashes = Followed(), file_hashes(look.everything())
         self.failures: list[Failure] = []
         self.emptied = False  # a source gives no text any more; it keeps nothing, so it is none of the failures
         self.out: dict[str, str] = {}  # sources that no later step opens, with the reason
+
+    def rows(self) -> Rows:
+        """The rows as they are stored now."""
+        with self.ctx.codec.look(self.dump_dir) as look:
+            return look.everything()
+
+    def _sources(self) -> list[dict[str, Any]]:
+        with self.ctx.codec.look(self.dump_dir, "source") as look:
+            return own_sources(look.find("source"))
 
     def fail(self, step: str, source: str, why: str, out: bool = False) -> None:
         self.failures.append(Failure(step, source, " ".join(why.split())))
@@ -195,7 +225,7 @@ class Update:
     def _states(self, known: dict[str, tuple[str, str]], step: str) -> dict[str, tuple[str, str]]:
         ctx, broken = self.ctx, dict[str, str]()
         found = source_states(
-            ctx.fs, ctx.pack, ctx.codec.read(self.dump_dir), self.vcs, self.kb_dir, self.program, known, self.out, broken)
+            ctx.fs, ctx.pack, self.rows(), self.vcs, self.kb_dir, self.program, known, self.out, broken)
         for name, why in broken.items():
             self.fail(step, name, why, out=True)
         return found
@@ -244,7 +274,7 @@ class Update:
         ctx = self.ctx
         for name, why in self.unreached.items():
             self.fail("fetch", name, f"not checked, its latest state could not be read: {why}", out=True)
-        if not own_sources(ctx.codec.read_table(self.dump_dir, "source")):
+        if not self._sources():
             raise Unsound(f"empty input: zero sources registered; {SOURCE_FIRST}")
         res = fetch_sources(
             ctx.fs, ctx.codec, ctx.clock, self.vcs, kb_dir=self.kb_dir, dump_dir=self.dump_dir, go_on=True, leave=self.out)
@@ -256,7 +286,7 @@ class Update:
     def _fill_read_from(self) -> None:
         """The repository and the branch that sources and old evidence do not name yet."""
         ctx = self.ctx
-        rows = [s for s in own_sources(ctx.codec.read_table(self.dump_dir, "source")) if s["name"] not in self.out]
+        rows = [s for s in self._sources() if s["name"] not in self.out]
         code = {str(s["name"]): resolve_source(s, self.kb_dir, ctx.fs) for s in rows if self._adapter(str(s["kind"])) == "code"}
 
         def address(row: Any) -> tuple[str, str | None] | None:
@@ -366,7 +396,7 @@ class Update:
             return "left out (--no-map)"
         readers = [r for r in make_readers() if r.language("x.py") is None]
         why = map_reason(
-            ctx.codec.read(self.dump_dir), ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir,
+            self.rows(), ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir,
             lambda path: any(r.language(path) for r in readers), self.out,
         )
         if not why:
@@ -389,7 +419,7 @@ class Update:
         ctx, changed = self.ctx, self._changed("extract")
         if not changed:
             return "nothing changed"
-        kinds = {str(s["name"]): self._adapter(str(s["kind"])) for s in own_sources(ctx.codec.read_table(self.dump_dir, "source"))}
+        kinds = {str(s["name"]): self._adapter(str(s["kind"])) for s in self._sources()}
         # Rules may amend each other, and designs share ids, across sources: one of them reads its whole kind.
         groups = [
             [n for n, kind in kinds.items() if kind == whole and n not in self.out]
@@ -442,7 +472,7 @@ class Update:
             print(one_line(f"  WARN the groups were not calculated anew: {exc}"))
             return "not calculated, and the stored groups stay as they are"
         run = ChildRun(ROOT / "scripts" / "group.py", name, TIME_LIMIT)
-        if not self.full and is_current(codec.read(self.dump_dir), pack, name, run):
+        if not self.full and is_current(self.rows(), pack, name, run):
             return f"the groups of {name} are current"
         done = run_grouping(codec, self.dump_dir, pack, self.ctx.check_rows, name, run)
         if not done.ok:
@@ -510,7 +540,7 @@ class Update:
 
     def left(self) -> Iterator[str]:
         ctx = self.ctx
-        rows = ctx.codec.read(self.dump_dir)
+        rows = self.rows()
         if said := document_report(self.hashes, file_hashes(rows), self.followed):
             yield said
             yield from self._to_look_at(rows)
@@ -564,7 +594,7 @@ def run_steps(update: Update) -> int:
     print(f"[check] {how}, {time.monotonic() - started:.1f} s: {what}", flush=True)
     for line in update.left():
         print(line)
-    if line := waiting_line(update.ctx.codec.read(update.dump_dir), Limits()):
+    if line := waiting_line(update.rows(), Limits()):
         print(mask_values(line))
     if update.emptied:
         return GIVES_NONE_NOW
@@ -589,7 +619,8 @@ def _with_parsers(argv: list[str]) -> int:
 def _follow_folders(kb: str) -> None:
     """Writes the new place of a source whose folder was moved inside its repository; what is not clear is only named."""
     ctx = load_kb_context(kb, sources="skip")
-    rows = ctx.codec.read(str(ctx.dump_dir))
+    with ctx.codec.look(str(ctx.dump_dir)) as look:
+        rows = look.everything()
     for gone in folders_moved(ctx.fs, rows, ctx.pack, make_vcs_by_kind()["code"], lambda place: may_read(ctx.kb_dir, Path(place)), kb_dir=str(ctx.kb_dir)):
         row, name = gone.source, gone.source["name"]
         settings = json.loads(row["settings_json"] or "{}")

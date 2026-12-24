@@ -13,7 +13,7 @@ from kagkit.application.documents_uc import draw_documents
 from kagkit.application.index_uc import INDEX, calls_are_mapped, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
-from kagkit.application.fetch_uc import load_fetch_stamp
+from kagkit.application.fetch_uc import all_rows, load_fetch_stamp
 from kagkit.application.migrate_uc import listed_held, listed_reviews
 from kagkit.application.misread import drop_misread
 from kagkit.application.shown_parts import Shown, link_parts
@@ -100,6 +100,13 @@ def _concept_names(rows: Rows) -> dict[str, set[str]]:
     return names
 
 
+def _stored(codec: DumpCodec, dump_dir: str, rows: Rows) -> tuple[Refusal, ...]:
+    """`rows` become the rows of the KB. Returns those that a guard left out."""
+    with codec.change(dump_dir) as unit:
+        unit.become(rows)
+        return unit.keep()
+
+
 @locks_dumps
 def extract_sources(
     fs: WorkspaceFS,
@@ -114,7 +121,7 @@ def extract_sources(
     dump_dir: str,
     source_filter: str | Collection[str] | None = None,
 ) -> ExtractOutcome:
-    rows = codec.read(dump_dir)
+    rows = all_rows(codec, dump_dir)
     sources = own_sources(rows.table("source"))
     if source_filter:
         names = {source_filter} if isinstance(source_filter, str) else source_filter
@@ -444,7 +451,7 @@ def extract_sources(
         # What a document names may be new although nothing was read here, as when the map drew the code of this source.
         drawn, documents, named = with_documents_drawn(rows)
         ends_here = not code.without_code  # else that such a source was read is kept below, with the documents
-        refused = codec.write(dump_dir, drawn) if ends_here and documents and drawn.to_dict() != rows.to_dict() else ()
+        refused = _stored(codec, dump_dir, drawn) if ends_here and documents and drawn.to_dict() != rows.to_dict() else ()
         if ends_here and of_documents and documents:
             return ExtractOutcome(
                 ok=True, exit_code=0, nodes_written=documents, edges_written=named, errors=[], refused=refused, unread=tuple(unread))
@@ -484,7 +491,7 @@ def extract_sources(
     working, documents, named = with_documents_drawn(working)
     nodes_added += documents
     edges_added += named
-    refused = codec.write(dump_dir, working)
+    refused = _stored(codec, dump_dir, working)
     return ExtractOutcome(
         ok=not failed,
         exit_code=int(bool(failed)),

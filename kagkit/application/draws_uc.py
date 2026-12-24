@@ -149,7 +149,8 @@ def draw_screens(
     """Nothing is read in a KB that holds no design, or whose packs cannot say `draws`."""
     if DRAWS not in pack.rels:
         return DrawsOutcome()
-    rows = codec.read(dump_dir)
+    with codec.look(dump_dir) as look:
+        rows = look.everything()
     views = stored_views(rows, pack)
     if not (views or any(e["rel"] == DRAWS and e["origin"] == "extract" for e in rows.table("edge"))):
         return DrawsOutcome()
@@ -183,7 +184,10 @@ def draw_screens(
         if not result.ok:
             return DrawsOutcome(False, (result.error,), plan.failed)
         updated = keep_stored_anchors(rows, updated, {name: src for name, (src, _) in plan.sources.items()}, vcs)
-        refused = () if dry_run else codec.write(dump_dir, updated)
+        if not dry_run:
+            with codec.change(dump_dir) as unit:
+                unit.become(updated)
+                refused = unit.keep()
     return DrawsOutcome(
         True, (), plan.failed, tuple((f"{s}:{path}", why) for (s, path), why in sorted(unread.items()) if why),
         len(statements), len(stated), len(by_hand & set(stated)), tuple(left), tuple(deleted), tuple(lowered), refused)
