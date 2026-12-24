@@ -4,5 +4,10 @@
 *.jpeg binary
 *.webp binary
 *.ico binary
-# What a user installs has no tests; a clone has them.
+# What a user installs has no tests, no examples and nothing only maintainers need; a clone has them. The examples are
+# public on their own too: https://github.com/ko-itbuddy/anchorwiki-examples
 /tests export-ignore
+/examples export-ignore
+/.github export-ignore
+/docs/maintainers export-ignore
+/docs/releasing.md export-ignore

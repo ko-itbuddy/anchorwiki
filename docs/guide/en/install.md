@@ -16,7 +16,7 @@ anc ask "where is the refund period checked?" --kb ../team-wiki/kb
 
 - **Windows:** there is no one-line install yet. Use `git clone` as in the [README](../../i18n/README.en.md#try-it-in-5-minutes), then run `uv run scripts/anc.py setup` in that folder to get `anc`.
 - **Homebrew and winget:** not there yet. They are planned for later.
-- **The example knowledge bases:** a program installed this way has no git history, so the examples in it do not answer. Use `git clone` to try them.
+- **The example knowledge bases:** a program installed this way holds no examples and no tests. To try an example, get [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples) and follow its README.
 
 ## What changes on your computer
 

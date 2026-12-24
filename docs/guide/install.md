@@ -16,7 +16,7 @@ anc ask "환불 가능 기간은 어디서 검사해?" --kb ../team-wiki/kb
 
 - **Windows:** 아직 한 줄 설치가 없습니다. [README](../../README.md#5분-안에-해-보기)대로 `git clone`으로 받고, 그 폴더에서 `uv run scripts/anc.py setup`을 실행하면 `anc`를 쓸 수 있습니다.
 - **Homebrew와 winget:** 아직 없습니다. 나중에 만들 계획입니다.
-- **예제 지식 베이스:** 이렇게 설치한 폴더에는 git 기록이 없어서 예제가 답하지 못합니다. 예제를 해 보려면 `git clone`으로 받으세요.
+- **예제 지식 베이스:** 이렇게 설치하면 예제와 시험 코드는 받지 않습니다. 예제를 해 보려면 [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples)를 받아 그 README를 따르세요.
 
 ## 내 컴퓨터에서 바뀌는 것
 

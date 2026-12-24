@@ -27,9 +27,9 @@ uv run scripts/install.py --verify
 uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
 ```
 
-`install.py --verify`는 실행 환경과 예제를 검사만 합니다. uv가 이 폴더 안에 `.venv`를 만드는 것 말고는 아무것도 설치하지 않고, 에이전트 설정도 바꾸지 않습니다.
+`install.py --verify`는 실행 환경을 검사하고, 임시 폴더에 아주 작은 위키를 만들어 답에 근거가 나오는지 본 뒤 지웁니다. uv가 이 폴더 안에 `.venv`를 만드는 것 말고는 아무것도 설치하지 않고, 에이전트 설정도 바꾸지 않습니다.
 
-Mac과 Linux에서는 예제 없이 프로그램만 한 줄로 설치할 수도 있습니다. 그러면 어느 폴더에서나 `anc`로 묻습니다. 무엇을 확인하고 어디에 쓰는지, 업데이트하고 지우는 법은 [한 줄로 설치하기](docs/guide/install.md)에 있습니다.
+Mac과 Linux에서는 예제 없이 프로그램만 한 줄로 설치할 수도 있습니다. 그러면 어느 폴더에서나 `anc`로 묻습니다. 무엇을 확인하고 어디에 쓰는지, 업데이트하고 지우는 법은 [한 줄로 설치하기](docs/guide/install.md)에 있습니다. 이렇게 설치한 뒤 예제를 해 보려면 [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples)를 받으세요.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh

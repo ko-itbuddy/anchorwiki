@@ -38,6 +38,8 @@ uv run scripts/update.py --no-map --kb ../team-wiki/kb
 
 ## 2. 저장소 등록하기
 
+`../../anchorwiki`는 AnchorWiki를 `git clone`으로 받은 폴더입니다. 한 줄로 설치했다면 [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples)를 받아 그 안의 `bookshop/` 경로를 적으세요.
+
 ```bash
 uv run scripts/add_source.py web ../../anchorwiki/examples/bookshop/web --kind code --branch main --kb ../team-wiki/kb
 uv run scripts/add_source.py api ../../anchorwiki/examples/bookshop/api --kind code --branch main --settings '{"ddl":{"dialect":"mysql","schema":"bookshop"}}' --kb ../team-wiki/kb

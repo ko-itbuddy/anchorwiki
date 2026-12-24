@@ -38,6 +38,8 @@ Within it, `extract.py` finds the functions and classes of Python and the calls 
 
 ## 2. Register the repositories
 
+`../../anchorwiki` is a `git clone` of AnchorWiki. After a one-line install, get [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples) and write the paths of its `bookshop/` instead.
+
 ```bash
 uv run scripts/add_source.py web ../../anchorwiki/examples/bookshop/web --kind code --branch main --kb ../team-wiki/kb
 uv run scripts/add_source.py api ../../anchorwiki/examples/bookshop/api --kind code --branch main --settings '{"ddl":{"dialect":"mysql","schema":"bookshop"}}' --kb ../team-wiki/kb
