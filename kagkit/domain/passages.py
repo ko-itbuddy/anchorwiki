@@ -93,6 +93,8 @@ def spread(hits: Sequence[Hit], strong: Collection[str], held: Mapping[str, Coll
     def most(side: Sequence[Hit]) -> float:
         return max((worth(held.get(h["chunk_id"], ())) for h in side), default=0.0)
 
+    first: list[Hit]
+    rest: list[Hit]
     for sound in (True, False):
         if fitting and not sound and not second:
             out += [h for h in hits if h["chunk_id"] not in strong]
