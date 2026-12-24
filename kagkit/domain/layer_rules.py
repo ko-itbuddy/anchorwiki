@@ -16,6 +16,7 @@ PURE_STDLIB: frozenset[str] = frozenset(
         "bisect",
         "collections", "contextlib",
         "dataclasses",
+        "difflib",
         "datetime",
         "enum",
         "functools",
@@ -35,6 +36,7 @@ PORTS_STDLIB: frozenset[str] = frozenset(
     {
         "__future__",
         "dataclasses",
+        "difflib",
         "datetime",
         "typing",
     }
