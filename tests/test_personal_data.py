@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import io
+import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -87,7 +93,9 @@ class FindPersonalTest(unittest.TestCase):
         self.assertRegex(next(iter(values_of(MOBILE))), "^[0-9a-f]{64}$")
 
 
-class StoreTest(unittest.TestCase):
+class KnowledgeBase(unittest.TestCase):
+    """A knowledge base of its own with a folder of documents. No tests here."""
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -130,10 +138,22 @@ class StoreTest(unittest.TestCase):
                 if file.is_file():
                     self.assertNotIn(value.encode("utf-8"), file.read_bytes(), str(file))
 
+    def sync(self) -> tuple[int, str, str]:
+        """`sync.py once` on a KB whose source is read anew as a git source with an origin is."""
+        import scripts.sync
+
+        loaded = scripts.sync.load_kb_context
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(scripts.sync, "load_kb_context", lambda kb: replace(loaded(kb), snapshotted=frozenset({"docs"}))):
+            with redirect_stdout(out), redirect_stderr(err):
+                code = scripts.sync.main(["once", "--kb", str(self.kb)])
+        return code, out.getvalue(), err.getvalue()
+
     def built_check(self) -> str:
         self.run_script("build")
         return self.run_script("check")
 
+class StoreTest(KnowledgeBase):
     def test_a_document_with_personal_data_is_not_stored_and_the_others_are(self) -> None:
         self.write("contacts.md", f"# Contacts\n\nCall {MOBILE}\nor write to {MAIL}\n\n{RESIDENT}\n")
         self.write("leave.md", "# Leave\n\nTwenty five days a year.\n")
@@ -254,6 +274,58 @@ class StoreTest(unittest.TestCase):
         self.assertIn("NOTE personal data in source 'docs': contacts.md: looks like an e-mail address, 1 found", said)
         for value in (MOBILE, OTHER_MOBILE, MAIL):
             self.assertNotIn(value, said)
+
+
+class UpdateAndSyncTest(KnowledgeBase):
+    """The commands that read sources on their own say what they did not store."""
+
+    def test_update_stores_the_good_document_and_names_the_held_one(self) -> None:
+        self.write("contacts.md", f"# Contacts\n\nCall {MOBILE}\n")
+        self.write("leave.md", "# Leave\n\nTwenty five days a year.\n")
+        self.register()
+        said = self.run_script("update", code=1)
+        self.assertIn("FAIL ingest source 'docs': contacts.md line 3: looks like a mobile number. Not stored.", said)
+        self.assertIn('[[personal_data.allowed]]\nsource = "docs"\ndocument = "contacts.md"\nreason = "<why>"\n', said)
+        self.assertIn("[ingest] 1 FAILED", said)
+        self.assertIn("docs (ingest): contacts.md holds personal data and was not stored", said)
+        self.assertIn("[build] ok", said)
+        self.assertEqual(self.pieces(), ["Twenty five days a year."])
+        again = self.run_script("update", code=1)
+        self.assertEqual(again.count("Not stored."), 1)
+        self.assert_nowhere(said + again, MOBILE)
+        for file in Path(os.environ["KAG_CACHE_DIR"]).rglob("*"):
+            if file.is_file():
+                self.assertNotIn(MOBILE.encode(), file.read_bytes(), str(file))
+
+    def test_update_is_silent_about_an_allowed_document(self) -> None:
+        self.write("contacts.md", f"# Contacts\n\nCall {MOBILE}\n")
+        self.register()
+        self.settings(ALLOW)
+        said = self.run_script("update")
+        self.assertNotIn("Not stored", said)
+        self.assertNotIn("personal data", said)
+        self.assertEqual(self.pieces(), [f"Call {MOBILE}"])
+
+    def test_sync_names_the_held_document_and_keeps_its_pieces(self) -> None:
+        self.write("contacts.md", "# Contacts\n\nAsk at the desk.\n")
+        self.register()
+        self.ingest()
+        self.run_script("build")
+        self.write("contacts.md", f"# Contacts\n\nCall {MOBILE}\n")
+        for _ in range(2):  # the second run says what the first one said, no more often
+            code, out, err = self.sync()
+            self.assertEqual(code, 1, out + err)
+            self.assertEqual(err.count("contacts.md line 3: looks like a mobile number. Not stored."), 1, err)
+            self.assertIn('document = "contacts.md"', err)
+            said = json.loads(out)
+            self.assertFalse(said["ok"])
+            self.assertEqual(said["not_stored"], [{"source": "docs", "document": "contacts.md", "kind": "kr_mobile"}])
+            self.assertEqual(self.pieces(), ["Ask at the desk."])
+            self.assert_nowhere(out + err, MOBILE)
+        self.settings(ALLOW)
+        code, out, err = self.sync()
+        self.assertEqual((code, json.loads(out)["not_stored"]), (0, []), out + err)
+        self.assertNotIn("Not stored", err)
 
 
 class CodeIsNotLookedAtTest(unittest.TestCase):

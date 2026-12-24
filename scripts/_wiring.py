@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import functools
+import json
 import os
 import signal
 import sys
@@ -59,6 +60,7 @@ from kagkit.domain.freshness import RUN_FETCH
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.personal_data import looks_like
 from kagkit.domain.repository import repository_in
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.steps import count, in_step, listening, step, works_on
@@ -209,6 +211,25 @@ def report_refused(refused: Iterable[Any]) -> int:
         print(one_line(entry.format()))
         code = 1
     return code
+
+
+MOST_PERSONAL_LINES = 20
+
+
+def tell_personal(found: list[tuple[str, str, int, str]]) -> None:
+    """Name on stderr what was not stored for its personal data, and how to allow a document. No value is said.
+
+    `found`: (source, document, line, kind).
+    """
+    if not found:
+        return
+    for source, document, line, kind in found[:MOST_PERSONAL_LINES]:
+        print(f"FAIL ingest source {source!r}: {one_line(document)} line {line}: {looks_like(kind)}. Not stored.", file=sys.stderr)
+    if more := len(found[MOST_PERSONAL_LINES:]):
+        print(f"FAIL ingest {more} more lines of personal data are not shown; their documents are not stored either", file=sys.stderr)
+    source, document = (json.dumps(said, ensure_ascii=False) for said in found[0][:2])  # a text of TOML too
+    print("To store a document all the same, write in kb.toml why it may hold this:\n"
+          f'[[personal_data.allowed]]\nsource = {source}\ndocument = {document}\nreason = "<why>"', file=sys.stderr)
 
 
 def _is_recorded(argv: Any) -> bool:

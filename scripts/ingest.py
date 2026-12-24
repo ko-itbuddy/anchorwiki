@@ -9,7 +9,6 @@ or the command failed; what is printed says which,
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -24,7 +23,6 @@ stop_if_too_old("ingest")  # before an import that such a Python cannot do
 from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.domain.not_seen import FOLDER_CLOSED  # noqa: E402
-from kagkit.domain.personal_data import looks_like  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -34,26 +32,11 @@ from scripts._wiring import (  # noqa: E402
     make_evidence_adapters,
     make_vcs_by_kind,
     report_refused,
+    tell_personal,
     GIVES_NONE_NOW,
     SOURCE_NOT_READ,
     exit_4,
 )
-
-
-MOST_LINES = 20
-
-
-def tell_personal(found: list[tuple[str, str, int, str]]) -> None:
-    """Which documents were not stored and how to allow one. No value is said."""
-    if not found:
-        return
-    for source, document, line, kind in found[:MOST_LINES]:
-        print(f"FAIL ingest source {source!r}: {one_line(document)} line {line}: {looks_like(kind)}. Not stored.", file=sys.stderr)
-    if len(found) > MOST_LINES:
-        print(f"FAIL ingest {len(found) - MOST_LINES} more lines of personal data are not shown; their documents are not stored either", file=sys.stderr)
-    source, document = (json.dumps(said, ensure_ascii=False) for said in found[0][:2])  # a text of TOML too
-    print("To store a document all the same, write in kb.toml why it may hold this:\n"
-          f'[[personal_data.allowed]]\nsource = {source}\ndocument = {document}\nreason = "<why>"', file=sys.stderr)
 
 
 @closes_snapshots("ingest")
