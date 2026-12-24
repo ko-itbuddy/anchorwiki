@@ -63,7 +63,7 @@ class FileUnit:
         return self._rows
 
     def deletions(self) -> Deletions:
-        return Deletions([]) if self._only else self._codec.settled(self._state)  # `part` reads all where a line hides a row
+        return self._codec.settled(self._state)
 
     def mark(self) -> str:
         return str(self._state.fingerprint)
