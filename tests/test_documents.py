@@ -134,7 +134,7 @@ class Drawn(Wiki):
         from dataclasses import replace
         import sqlite3
         from kagkit.adapters.store.sqlite_store import SqliteStore
-        from kagkit.domain.validator import generate_sqlite_ddl
+        from kagkit.adapters.store.tables import generate_sqlite_ddl
         types = {**ctx.pack.node_types, "policy_rule": replace(ctx.pack.node_types["policy_rule"], original="burn")}
         wrong = replace(ctx.pack, node_types=types)
         self.assertTrue([e for e in lint_pack(wrong) if "original" in e])

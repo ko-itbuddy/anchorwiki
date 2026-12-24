@@ -22,7 +22,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain.stored_tables import REFERENCES  # noqa: E402
 from kagkit.domain.model import INT_COLUMNS, REVIEWABLE_TABLES, SIDE_SPECS, TABLE_SPECS  # noqa: E402
 from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
-from kagkit.domain.validator import generate_sqlite_ddl  # noqa: E402
+from kagkit.adapters.store.tables import generate_sqlite_ddl  # noqa: E402
 
 SPECS = {**TABLE_SPECS, **SIDE_SPECS}
 ANY_ROW = "any_row"  # no table: what a `row_key` points at
