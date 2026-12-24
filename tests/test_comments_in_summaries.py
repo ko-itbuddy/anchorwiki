@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict  # noqa: E402
 from kagkit.domain.definition_text import MOST_ALIKE  # noqa: E402
 from kagkit.domain.refuted import refuted_rows  # noqa: E402
@@ -33,7 +34,7 @@ class SummaryCase(MapCase):
         return self.draw(defined={FILE: (replace(LOAD_ORDER, comment=comment), LOAD_ANY)}, **parts)
 
     def refute(self) -> None:
-        done = add_review_verdict(self.codec, CLOCK, self.dumps, PACK, row_key=KEY, verdict="refuted", reason="it is not this one")
+        done = add_review_verdict(self.codec, CLOCK, self.dumps, PACK, faults_of, row_key=KEY, verdict="refuted", reason="it is not this one")
         self.assertTrue(done.ok, done.error)
 
 

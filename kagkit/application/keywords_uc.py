@@ -24,7 +24,7 @@ from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.row_time import times_of
 from kagkit.ports.keyword_choice import KeywordChooser
-from kagkit.ports.protocols import DumpCodec
+from kagkit.ports.protocols import DumpCodec, RowChecker
 
 _HANGUL = re.compile(r"[가-힣]")
 _PLACES = 3
@@ -141,9 +141,9 @@ def _term(word: str, concept: str, evidence: str) -> Change:
         "term": word, "concept": concept, "origin": "agent", "evidence": evidence, "confidence": "heuristic"})
 
 
-def _write(codec: DumpCodec, dump_dir: str, pack: Pack, rows: Rows, changes: list[Change]) -> str:
+def _write(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, rows: Rows, changes: list[Change]) -> str:
     """Why nothing was written, or ""."""
-    updated, result = apply_gateway_changes(rows, changes, pack)
+    updated, result = apply_gateway_changes(rows, changes, pack, check_rows)
     if not result.ok:
         return result.error
     return "; ".join(r.format() for r in codec.write(dump_dir, updated, whole=True) or ())
@@ -157,7 +157,7 @@ def _concept(key: str, phrase: str) -> Change:
 def take_in(
     codec: DumpCodec,
     dump_dir: str,
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     chooser: KeywordChooser,
     new: Sequence[Mapping[str, Any]] = (),
     *,
@@ -231,24 +231,24 @@ def take_in(
         return done
     if silent and rows.get("concept", (NOTHING,)) is None:
         changes.append(_concept(NOTHING, "says nothing about the subject"))
-    if error := _write(codec, dump_dir, pack, rows, changes):
+    if error := _write(codec, dump_dir, pack, check_rows, rows, changes):
         return Taken(error=error)
     return Taken(joined, silent, tuple(made), done.refused, done.waits)
 
 
-def join_sure(codec: DumpCodec, dump_dir: str, pack: Pack, *, limits: Limits) -> Taken:
+def join_sure(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, *, limits: Limits) -> Taken:
     """The program itself joins the words that are certain, so that a question finds them in this form too."""
     if not _Words(codec.read(dump_dir), limits).sure():
         return Taken()  # a KB that cannot be written can still be asked
-    return _join_sure(codec, dump_dir, pack, limits=limits)
+    return _join_sure(codec, dump_dir, pack, check_rows, limits=limits)
 
 
 @locks_dumps
-def _join_sure(codec: DumpCodec, dump_dir: str, pack: Pack, *, limits: Limits) -> Taken:
+def _join_sure(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, *, limits: Limits) -> Taken:
     rows = codec.read(dump_dir)
     words = _Words(rows, limits)
     changes = [_term(w, key, f"chosen by program: {len(words.holds[w])} rows") for w, key in words.sure()]
-    error = _write(codec, dump_dir, pack, rows, changes) if changes else ""
+    error = _write(codec, dump_dir, pack, check_rows, rows, changes) if changes else ""
     return Taken(error=error) if error else Taken(joined=len(changes))
 
 
@@ -266,7 +266,7 @@ class _Answered:
 
 
 def ask_outside(
-    codec: DumpCodec, dump_dir: str, pack: Pack, chooser: KeywordChooser, personal: PersonalData, *, limits: Limits
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, chooser: KeywordChooser, personal: PersonalData, *, limits: Limits
 ) -> Taken:
     """Let a service outside choose among the keywords that are there. It gets no word and no keyword that looks
     private, and the files are not locked while it is asked."""
@@ -283,7 +283,7 @@ def ask_outside(
         return Taken()
     answers = tuple(chooser.choose(questions))
     given = _Answered(chooser.name, chooser.most_options, chooser.most_questions, answers)
-    return take_in(codec, dump_dir, pack, given, limits=limits)
+    return take_in(codec, dump_dir, pack, check_rows, given, limits=limits)
 
 
 def decisions(codec: DumpCodec, dump_dir: str, last: int = 20) -> list[dict[str, str]]:

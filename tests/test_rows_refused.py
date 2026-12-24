@@ -16,13 +16,14 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.faults import SHOWN, RowsRefused  # noqa: E402
-from kagkit.domain.model import REVIEWABLE_TABLES, Rows  # noqa: E402
+from kagkit.domain.model import REVIEWABLE_TABLES, Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import FieldSpec, NodeTypeSpec, RelSpec  # noqa: E402
 from kagkit.domain.record_date import RowTimes  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
-from kagkit.domain.validator import validate_rows  # noqa: E402
+from kagkit.domain.stored_tables import with_parents  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 FIELDS = {"a.b": "text", 'q"q': "int?", "it's": "date?", "a b": "float?", "[0]": "bool?"}  # names that a path of JSON would read otherwise
@@ -56,7 +57,6 @@ NAMED = {
 }
 PROBES = [
     ("source", {"kind": "nokind"}, f"Source app: 'nokind' is no kind of source of this knowledge base. Allowed: {KINDS}."),
-    ("node", {"type": "nosuch"}, f"Row {A}: 'nosuch' is no type of this knowledge base. Allowed: {TYPES}."),
     ("node", {"attrs_json": '{"path": "a.py", "symbol": "one", "colour": "red"}'}, f"Row {A}: unknown field 'colour' for node type 'function'."),
     ("node", {"attrs_json": '{"path": "a.py"}'}, f"Row {A}: missing required field 'symbol' for node type 'function'."),
     ("edge", {"dst": A}, f"Relation {A} -> calls -> {A}: a relation cannot lead from a row to itself."),
@@ -103,6 +103,7 @@ PROBES = [
     *(("concept", {"key": blank}, f"Concept {blank}: the name is empty.") for blank in ("", " \u3000", "\xa0", "\x0b\x0c", "\x1f")),
 ]
 OF_FIELDS = [
+    ("node", {"type": "nosuch"}, f"Row {A}: 'nosuch' is no type of this knowledge base. Allowed: {TYPES}."),
     *(("node", {"type": "thing", "attrs_json": json.dumps({"a.b": "x"} | wrong)}, f"Row {A}: {said}.") for wrong, said in (
         ({"a.b": 1}, "field 'a.b' on 'thing': expected text, got int"), ({"a.b": None}, "field 'a.b' on 'thing': cannot be null"),
         ({"a": {"b": "x"}}, "unknown field 'a' for node type 'thing'"),
@@ -134,7 +135,7 @@ class RowsRefusedTest(unittest.TestCase):
         return caught.exception.faults
 
     def test_good_rows_go_in(self) -> None:
-        self.assertEqual(validate_rows(rows_with("node"), PACK), [])
+        self.assertEqual(faults_of(rows_with("node"), PACK), [])
         self.store.rebuild(rows_with("node"), PACK, "x")
 
     def test_every_kind_of_row_takes_what_hangs_on_it(self) -> None:
@@ -160,7 +161,6 @@ class RowsRefusedTest(unittest.TestCase):
                         rows.set_table(other, [])
                 self.assertEqual(self.told(rows), [sentence])
                 self.assertEqual(faults_of(rows, PACK), [sentence])
-                self.assertTrue(validate_rows(rows, PACK), "the commands that check without a database refuse the same")
 
     def test_a_relation_joins_only_types_that_its_pack_lets_it_join(self) -> None:
         bare, module = {"type": "bare", "attrs_json": "{}"}, {"type": "module", "attrs_json": '{"path": "a.py"}'}
@@ -225,6 +225,53 @@ class RowsRefusedTest(unittest.TestCase):
         rows.set_table("term", [dict(rows.table("term")[0], term=f"WORD{n}") for n in range(SHOWN + 5)])
         told = self.told(rows)
         self.assertEqual((len(told), told[0], told[-1]), (SHOWN + 1, f"Row {A}: attrs_json must be a JSON object.", "6 more"))
+
+
+class OfOneChange(unittest.TestCase):
+    """A command looks at the rows that it writes, with what they refer to, and says what is wrong before it writes."""
+
+    def write(self, rows: Rows, table: str, row: dict) -> str:
+        after, done = apply_gateway_changes(rows, [Change("upsert", table, row)], PACK, faults_of)
+        self.assertEqual(after is rows, not done.ok)
+        return done.error or ""
+
+    def test_a_row_stands_with_all_that_it_refers_to(self) -> None:
+        rows = rows_with("node")
+        rows.set_table("evidence", [*rows.table("evidence"), dict(rows.table("evidence")[0], row_key=f"edge:{A}|calls|{B}")])
+        rows.set_table("source", [*rows.table("source"), dict(rows.table("source")[0], name="other")])
+        rows.set_table("node", [*rows.table("node"), dict(rows.table("node")[0], id="fn.apart")])
+        some = with_parents(rows, [("edge", (A, "calls", B)), ("term", ("no such word", "order"))])
+        self.assertEqual({t: n for t, n in some.counts().items() if n}, {"source": 1, "node": 2, "edge": 1, "evidence": 1})
+        self.assertEqual((some.table("evidence")[0]["row_key"], some.table("source")[0]["name"]), (f"edge:{A}|calls|{B}", "app"))
+        self.assertEqual(with_parents(rows, [("review", (f"node:{A}", 1))]).counts()["node"], 1)
+        self.assertEqual(with_parents(rows, [("evidence", ("node:a|b", 1)), ("evidence", ("nothing", 1))]).counts(), Rows().counts())
+
+    def test_an_old_fault_elsewhere_stops_no_repair(self) -> None:
+        rows = rows_with("node", attrs_json='{"path": 1, "symbol": "one"}')  # both ends of the relation and its evidence are at fault
+        rows.set_table("evidence", [dict(rows.table("evidence")[0], source="none")])
+        rows.set_table("edge", [dict(rows.table("edge")[0], confidence="sure")])
+        good = GOOD["node"][0]
+        self.assertEqual(self.write(rows, "edge", GOOD["edge"][0]), "")
+        self.assertEqual(self.write(rows, "node", good), "")
+        self.assertEqual(self.write(rows, "term", dict(GOOD["term"][0], term="another")), "")
+
+    def test_the_fault_of_the_written_row_is_told_once_though_it_is_old(self) -> None:
+        wrong = {"attrs_json": '{"path": 1, "symbol": "one"}'}
+        self.assertEqual(self.write(rows_with("node", **wrong), "node", {**GOOD["node"][0], **wrong, "summary": "new"}),
+                         f"Row {A}: field 'path' on 'function': expected text, got int.")
+
+    def test_nothing_new_is_tied_to_a_row_whose_type_is_unknown(self) -> None:
+        rows = rows_with("node", type="nosuch")
+        for name in ("edge", "evidence"):
+            rows.set_table(name, [])
+        self.assertIn("cannot start at a 'nosuch'", self.write(rows, "edge", GOOD["edge"][0]))
+        self.assertIn("cannot support a 'nosuch'", self.write(rows, "evidence", GOOD["evidence"][0]))
+
+    def test_what_a_change_makes_wrong_in_other_rows_is_told(self) -> None:
+        rows = rows_with("node")
+        rows.set_table("edge", [])
+        self.assertEqual(self.write(rows, "node", dict(GOOD["node"][0], type="decision", attrs_json="{}")),
+                         f"Evidence 1 of node:{A}: evidence of the kind 'code' cannot support a 'decision'.")
 
 
 if __name__ == "__main__":

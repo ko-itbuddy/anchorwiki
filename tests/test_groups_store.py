@@ -90,7 +90,7 @@ class GroupCase(unittest.TestCase):
         return self.codec.read(self.dumps)
 
     def tool(self, *changes: Change) -> None:
-        rows, done = apply_gateway_changes(self.rows(), list(changes), PACK, by_tool=True)
+        rows, done = apply_gateway_changes(self.rows(), list(changes), PACK, faults_of, by_tool=True)
         self.assertTrue(done.ok, done.error)
         self.assertEqual(self.codec.write(self.dumps, rows), ())
 
@@ -99,7 +99,7 @@ class GroupCase(unittest.TestCase):
         self.assertEqual(code, 0, said)
 
     def group(self, run=by_file, name: str = "by-file", **more):
-        return run_grouping(self.codec, self.dumps, PACK, name, run, **more)
+        return run_grouping(self.codec, self.dumps, PACK, faults_of, name, run, **more)
 
     def files(self) -> dict[str, bytes]:
         return {p.name: p.read_bytes() for p in Path(self.dumps).iterdir() if p.is_file()}
@@ -274,7 +274,7 @@ class TestTheRun(GroupCase):
     def test_clear_takes_all_of_it(self) -> None:
         before = self.rows()
         self.group()
-        self.assertEqual(clear_groups(self.codec, self.dumps, PACK).removed, 7)
+        self.assertEqual(clear_groups(self.codec, self.dumps, PACK, faults_of).removed, 7)
         self.assertEqual({t: self.rows().table(t) for t in ("node", "edge")}, {t: before.table(t) for t in ("node", "edge")})
 
 
@@ -330,8 +330,8 @@ class TestItIsNoFact(GroupCase):
         before = self.files()
         for key in (f"node:{ORDERS}", f"edge:{ORDERS}|groups|{A}", f"node:{STATE}"):
             with self.subTest(key):
-                verdict = add_review_verdict(self.codec, CLOCK, self.dumps, PACK, row_key=key, verdict="pass", reason="looks right", by_person=True)
-                raised = promote_row(self.codec, self.dumps, PACK, key)
+                verdict = add_review_verdict(self.codec, CLOCK, self.dumps, PACK, faults_of, row_key=key, verdict="pass", reason="looks right", by_person=True)
+                raised = promote_row(self.codec, self.dumps, PACK, faults_of, key)
                 for done in (verdict, raised):
                     self.assertFalse(done.ok)
                     self.assertIn("calculated", done.error)
@@ -347,7 +347,7 @@ class TestItIsNoFact(GroupCase):
             "node_concept": {"node_id": ORDERS, "concept": "orders", "evidence": "", "confidence": "heuristic"},
         }.items():
             with self.subTest(table):
-                done = record_row(self.codec, self.dumps, PACK, table, row)
+                done = record_row(self.codec, self.dumps, PACK, faults_of, table, row)
                 self.assertFalse(done.ok)
                 self.assertIn("calculated", done.error)
         self.assertEqual(self.files(), before)
@@ -390,7 +390,7 @@ def all_in_one(nodes, edges, seed=0):
 class TestTheMapBesideGroups(MapCase):
     def test_a_group_keeps_nothing_that_the_map_no_longer_finds(self) -> None:
         self.draw()
-        self.assertTrue(run_grouping(self.codec, self.dumps, PACK, "one", all_in_one).ok)
+        self.assertTrue(run_grouping(self.codec, self.dumps, PACK, faults_of, "one", all_in_one).ok)
         self.assertIsNotNone(self.rows().get("edge", ("cluster.one/all", "groups", CART_FN)))
         done = self.draw(routes=(ONE,), gaps=())
         self.assertTrue({f"node:{CART_ID}", f"node:{CART_FN}", f"node:{ANY_FN}"} <= set(done.deleted), done)
@@ -403,7 +403,7 @@ class TestTheMapBesideGroups(MapCase):
     def test_a_reviewed_row_that_is_gone_is_lowered_although_it_is_grouped(self) -> None:
         self.draw()
         self.approve(f"node:{CART_ID}")
-        self.assertTrue(run_grouping(self.codec, self.dumps, PACK, "one", all_in_one).ok)
+        self.assertTrue(run_grouping(self.codec, self.dumps, PACK, faults_of, "one", all_in_one).ok)
         self.assertIsNotNone(self.rows().get("edge", ("cluster.one/all", "groups", CART_ID)))
         self.assertIn(f"node:{CART_ID}", self.draw(routes=(ONE,), gaps=()).lowered)
         self.assertEqual(self.rows().get("node", (CART_ID,))["confidence"], "heuristic")
@@ -585,7 +585,7 @@ class TestTheCommand(GroupCase):
         return TomlPackLoader().load(str(other))
 
     def test_a_pack_without_a_place_for_groups(self) -> None:
-        done = run_grouping(self.codec, self.dumps, self.pack_with("[types.grouping]", "[types.other]"), "by-file", by_file)
+        done = run_grouping(self.codec, self.dumps, self.pack_with("[types.grouping]", "[types.other]"), faults_of, "by-file", by_file)
         self.assertFalse(done.ok)
         self.assertIn("grouping", done.error)
 
@@ -593,7 +593,7 @@ class TestTheCommand(GroupCase):
         fields = 'fields = { grouper = "text", key = "text" }\n'
         pack = self.pack_with(fields + 'writer = "tool-only"', fields)
         row = {**node("cluster.prod", "cluster", "heuristic", grouper="x", key="prod").row, "origin": "agent"}
-        done = record_row(self.codec, self.dumps, pack, "node", row)
+        done = record_row(self.codec, self.dumps, pack, faults_of, "node", row)
         self.assertTrue(done.ok, done.error)
 
     def test_by_table_from_the_setting_to_the_stored_groups(self) -> None:

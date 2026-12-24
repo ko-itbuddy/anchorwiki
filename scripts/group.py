@@ -111,14 +111,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.status:
             return _status(ctx, args.json)
         if args.clear:
-            return _tell("", clear_groups(ctx.codec, str(ctx.dump_dir), ctx.pack, dry_run=args.dry_run), args.dry_run, args.json)
+            return _tell("", clear_groups(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, dry_run=args.dry_run), args.dry_run, args.json)
         name = ctx.cfg.grouper
         if name == NO_GROUPER:
             kept = look(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, name).stored
             print('ok group: kb.toml names no algorithm (grouper = "none")' + ("; stored groups stay, --clear removes them" if kept else ""))
             return 0
         run = ChildRun(Path(__file__).resolve(), name, args.timeout)
-        return _tell(name, run_grouping(ctx.codec, str(ctx.dump_dir), ctx.pack, name, run, dry_run=args.dry_run), args.dry_run, args.json)
+        return _tell(name, run_grouping(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, name, run, dry_run=args.dry_run), args.dry_run, args.json)
     except UnknownGrouper as exc:
         print(f"FAIL group {exc}", file=sys.stderr)
         return 2

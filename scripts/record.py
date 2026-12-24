@@ -186,7 +186,7 @@ def _none_fits(gap_id: str, kb: str, values: list[str]) -> int:
             make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir), gap_id, evidence,
         )
         if not problem:
-            done = record_none(ctx.codec, str(ctx.dump_dir), ctx.pack, gap_id, among, found)
+            done = record_none(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, gap_id, among, found)
             problem = "" if done.ok else done.error
     except Exception as exc:  # noqa: BLE001
         problem = str(exc)
@@ -385,7 +385,7 @@ def main(argv: list[str] | None = None) -> int:
         res = record_row(
             ctx.codec,
             str(ctx.dump_dir),
-            ctx.pack,
+            ctx.pack, ctx.check_rows,
             args.table,
             row_data,
             ev_list,

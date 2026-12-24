@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(mask_tree(asdict(item)), ensure_ascii=False, indent=1) if item else "ok words review none")
             return 0
         if args.judge:
-            errors = judge_words(ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, json.loads(Path(args.judge).read_text(encoding="utf-8")))
+            errors = judge_words(ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, ctx.check_rows, json.loads(Path(args.judge).read_text(encoding="utf-8")))
             for error in errors:
                 print(f"FAIL words {error}", file=sys.stderr)
             if not errors:
@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL words {exc}", file=sys.stderr)
         return 1
-    done = add_words(ctx.codec, str(ctx.dump_dir), ctx.pack, given, reason=args.reason)
+    done = add_words(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, given, reason=args.reason)
     for error in done.errors:
         print(f"FAIL words {error}", file=sys.stderr)
     if done.ok:
@@ -132,7 +132,7 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
 def _settle(ctx: KBContext, limits: Limits) -> bool:
     """The program, then Jev if this user turned it on. One line says how many words each took."""
     dumps = str(ctx.dump_dir)
-    sure = join_sure(ctx.codec, dumps, ctx.pack, limits=limits)
+    sure = join_sure(ctx.codec, dumps, ctx.pack, ctx.check_rows, limits=limits)
     if sure.error:
         print(one_line(f"FAIL words {sure.error}; nothing is changed"), file=sys.stderr)
         return False
@@ -140,7 +140,7 @@ def _settle(ctx: KBContext, limits: Limits) -> bool:
     by_jev = 0
     if jev:
         print(f"note words {WHAT_LEAVES}", file=sys.stderr)
-        done = ask_outside(ctx.codec, dumps, ctx.pack, jev, ctx.cfg.personal, limits=limits)
+        done = ask_outside(ctx.codec, dumps, ctx.pack, ctx.check_rows, jev, ctx.cfg.personal, limits=limits)
         by_jev, why = done.joined, done.error or jev.problem
     if why:
         print(one_line(f"WARN words {why}"), file=sys.stderr)
@@ -154,7 +154,7 @@ def _take(ctx: KBContext, chooser: FileChooser, limits: Limits, file: str) -> in
     if not chooser.readable:
         print(f"FAIL words {file} cannot be read as an object of choices; nothing is changed", file=sys.stderr)
         return 1
-    done = take_in(ctx.codec, str(ctx.dump_dir), ctx.pack, chooser, chooser.new, limits=limits)
+    done = take_in(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, chooser, chooser.new, limits=limits)
     if done.error:
         print(one_line(f"FAIL words {done.error}; nothing is changed"), file=sys.stderr)
         return 1

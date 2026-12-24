@@ -27,7 +27,7 @@ from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.removal import LIVE, take_out
 from kagkit.domain.row_time import as_text, times_of
 from kagkit.domain.shell_words import quoted
-from kagkit.ports.protocols import Clock, DumpCodec, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, RowChecker, WorkspaceFS
 
 GAPS_REL = ".state/link-gaps.json"
 _FORMAT = 2
@@ -114,7 +114,7 @@ def _plan(state: DumpState, reading: PeerReading, name: str, *, answered_too: bo
 
 @locks_dumps
 def scan_links(
-    codec: DumpCodec, dump_dir: str, pack: Pack, reading: PeerReading, *, me: Identity, fs: WorkspaceFS, kb_dir: str,
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, reading: PeerReading, *, me: Identity, fs: WorkspaceFS, kb_dir: str,
     name: str = "", kept: Kept = Kept(), apply: bool = False,
 ) -> Scan:
     """Without `apply` nothing is written, neither rows nor the list of gaps."""
@@ -129,7 +129,7 @@ def scan_links(
         return plan
     if plan.added or plan.updated or plan.removed:
         made = _rows_of((*plan.added, *plan.updated), state.rows, reading, here, kept, by_tool=True)
-        rows, done = apply_gateway_changes(state.rows, [Change("upsert", table, row) for (table, _), row in made.items()], pack, by_tool=True)
+        rows, done = apply_gateway_changes(state.rows, [Change("upsert", table, row) for (table, _), row in made.items()], pack, check_rows, by_tool=True)
         if not done.ok:
             return Scan(done.error)
         rows = take_out(rows, [link.row_key for link in plan.removed])[0]
@@ -173,7 +173,7 @@ class Answered:
 
 @locks_dumps
 def answer_none(
-    codec: DumpCodec, dump_dir: str, pack: Pack, clock: Clock, reading: PeerReading, *, me: Identity, fs: WorkspaceFS, kb_dir: str,
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, clock: Clock, reading: PeerReading, *, me: Identity, fs: WorkspaceFS, kb_dir: str,
     value: str, reason: str, ask_again: bool = False, name: str = "", kept: Kept = Kept(),
 ) -> Answered:
     """A person's "none of these" to the gap of the key `value`, so that no scan asks it again.
@@ -215,7 +215,7 @@ def answer_none(
         for (table, _), row in made.items():
             if table == "source":
                 row["settings_json"] = canonical_json({**json.loads(row["settings_json"]), OTHER_SYSTEMS: said})
-    after, done = apply_gateway_changes(rows, [Change("upsert", table, row) for (table, _), row in made.items()], pack, by_tool=True)
+    after, done = apply_gateway_changes(rows, [Change("upsert", table, row) for (table, _), row in made.items()], pack, check_rows, by_tool=True)
     if not done.ok:
         return Answered(done.error)
     if refused := codec.screen(after, rows, set(made))[1]:

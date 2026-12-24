@@ -102,7 +102,7 @@ def _sources_and_kb(template: Path) -> None:
     )
     for name, kind, branch in (("web", "code", "main"), ("api", "code", "main"), ("notes", "doc", None)):
         row = {"name": name, "kind": kind, "location": f"../{name}", "main_branch": branch, "settings_json": "{}"}
-        done = record_row(codec, str(kb / "dumps"), PACK, "source", row)
+        done = record_row(codec, str(kb / "dumps"), PACK, faults_of, "source", row)
         assert done.ok, done.error
 
 
@@ -133,7 +133,7 @@ class MapCase(unittest.TestCase):
     @command_scope()  # as scripts/map.py runs
     def write_found(self, found: CodeMap):
         adapter = make_evidence_adapters(self.kb)["code"]
-        return write_map(self.fs, self.codec, PACK, self.vcs, adapter, found, kb_dir=str(self.kb), dump_dir=self.dumps)
+        return write_map(self.fs, self.codec, PACK, faults_of, self.vcs, adapter, found, kb_dir=str(self.kb), dump_dir=self.dumps)
 
     def write(self, indexed: tuple[str, ...] = ("web", "api"), **parts: tuple):
         return self.write_found(CodeMap(self.index(*indexed), **parts))
@@ -152,7 +152,7 @@ class MapCase(unittest.TestCase):
         return {"src": src, "rel": rel, "dst": dst, "origin": origin, "confidence": "heuristic"}
 
     def record(self, row: dict, table: str = "edge", evidence: list | None = None, gap: str = ""):
-        return record_row(self.codec, self.dumps, PACK, table, row, evidence, gap_id=gap)
+        return record_row(self.codec, self.dumps, PACK, faults_of, table, row, evidence, gap_id=gap)
 
     def fill(self) -> str:
         done = self.record(self.edge(), gap=self.gap()["id"])
@@ -160,9 +160,9 @@ class MapCase(unittest.TestCase):
         return f"edge:{ANY_FN}|requests|{CART_ID}"
 
     def approve(self, row_key: str) -> None:
-        done = add_review_verdict(self.codec, CLOCK, self.dumps, PACK, row_key=row_key, verdict="pass", reason="read both")
+        done = add_review_verdict(self.codec, CLOCK, self.dumps, PACK, faults_of, row_key=row_key, verdict="pass", reason="read both")
         self.assertTrue(done.ok, done.error)
-        done = promote_row(self.codec, self.dumps, PACK, row_key)
+        done = promote_row(self.codec, self.dumps, PACK, faults_of, row_key)
         self.assertTrue(done.ok, done.error)
 
     @command_scope()  # as scripts/check.py runs
@@ -329,7 +329,7 @@ class TestRowsOfAnotherTool(MapCase):
         wanted = [("node", {**table, **by_tool}), ("node", {**gap, **by_tool}), ("edge", edge)]
         changes = [Change("upsert", t, r) for t, r in wanted]
         changes += [Change("upsert", "evidence", {**proof, "row_key": row_key_for_row(t, r)}) for t, r in wanted]
-        rows, done = apply_gateway_changes(self.rows(), changes, PACK, by_tool=True)
+        rows, done = apply_gateway_changes(self.rows(), changes, PACK, faults_of, by_tool=True)
         self.assertTrue(done.ok, done.error)
         self.codec.write(self.dumps, rows)
 
@@ -547,7 +547,7 @@ class TestGradeAndSearch(MapCase):
     def test_tool_rows_are_neither_reviewed_nor_counted_as_confirmed(self) -> None:
         self.draw()
         while (item := next_review_item(self.rows())) is not None and item.table not in ("node", "edge"):
-            add_review_verdict(self.codec, CLOCK, self.dumps, PACK, row_key=item.row_key, verdict="pass", reason="ok")
+            add_review_verdict(self.codec, CLOCK, self.dumps, PACK, faults_of, row_key=item.row_key, verdict="pass", reason="ok")
         self.assertIsNone(item)
         c9 = self.check("C9")
         self.assertFalse(c9.ok)

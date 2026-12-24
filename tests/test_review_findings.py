@@ -26,7 +26,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
@@ -77,7 +77,7 @@ class RemoteFindingsTest(GitKBCase):
             )
             time.sleep(2)
             self.assertIsNone(refresh.poll())
-            self.assertTrue(record_row(codec, dumps, pack, "node", node("fn.concurrent")).ok)
+            self.assertTrue(record_row(codec, dumps, pack, faults_of, "node", node("fn.concurrent")).ok)
         _, err = refresh.communicate(timeout=60)
         self.assertEqual(refresh.returncode, 0, err)
         self.assertIn("fn.concurrent", self.dumps())
@@ -278,7 +278,7 @@ class DumpSafetyTest(unittest.TestCase):
         self.assertTrue(self.build().ok)
         with mock.patch.object(SqlDumpCodec, "write", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
-                record_row(self.codec, self.folder, self.pack, "node", node("fn.b", "b"))
+                record_row(self.codec, self.folder, self.pack, faults_of, "node", node("fn.b", "b"))
         self.assertEqual(self.ids(), {"fn.a"})
 
     def test_d2_a_crash_between_files_leaves_one_whole_set(self) -> None:

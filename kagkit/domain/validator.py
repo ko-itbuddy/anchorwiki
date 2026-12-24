@@ -1,30 +1,21 @@
-"""Pure pack-driven row validator and SQLite DDL generator.
+"""The rules for rows, as SQLite holds them: tables, foreign keys and triggers made from a pack.
 
-Both the SQLite adapter (via generated DDL/triggers) and any custom
-KnowledgeStore adapter (via validate_rows / validate_single_row) enforce the
-exact same pack rules.
-"""
+Beside them stands only what SQLite cannot know (`faults_without_sqlite`) and the words for the fields of a type (`validate_attrs`)."""
 
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 
 from kagkit.domain.faults import say
 from kagkit.domain.model import (
-    CONFIDENCE_VALUES,
     INT_COLUMNS,
-    ORIGIN_VALUES,
     REVIEWABLE_TABLES,
     TABLE_SPECS,
-    TOOL_CHECKED,
-    VERDICT_VALUES,
     Rows,
-    row_pk_tuple,
 )
 from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack
-from kagkit.domain.row_hash import KEY_SEP, parse_row_key, row_key_for_row
+from kagkit.domain.row_hash import KEY_SEP, row_key_for_row
 from kagkit.domain.stored_tables import CORE_TABLES
 
 
@@ -83,187 +74,6 @@ def validate_attrs(node_type: NodeTypeSpec, attrs_json: str) -> list[str]:
     return errors
 
 
-def _validate_pk_chars(table: str, row: dict[str, Any]) -> list[str]:
-    errors: list[str] = []
-    _, pk_cols = TABLE_SPECS[table]
-    for col in pk_cols:
-        val = str(row[col])
-        if "\n" in val or "\r" in val:
-            errors.append(f"{table}.{col} cannot contain newline: {val!r}")
-        elif col != "row_key" and KEY_SEP in val:
-            errors.append(f"{table}.{col} cannot contain '|' or newline: {val!r}")
-    return errors
-
-
-class _Lookup:
-    """Referenced rows by key, built once for a whole validation pass."""
-
-    def __init__(self, rows: Rows) -> None:
-        self.node_by_id = {n["id"]: n for n in rows.table("node")}
-        self.source_by_name = {s["name"]: s for s in rows.table("source")}
-        self.chunk_by_id = {c["chunk_id"]: c for c in rows.table("chunk")}
-        self.concept_by_key = {c["key"]: c for c in rows.table("concept")}
-        self.reviewable = {
-            (table, row_pk_tuple(table, r)): r for table in REVIEWABLE_TABLES for r in rows.table(table)
-        }
-
-
-def validate_single_row(
-    table: str, row: dict[str, Any], pack: Pack, rows: Rows, lookup: _Lookup | None = None
-) -> list[str]:
-    """Validate one row in the context of `rows` and `pack`."""
-    errors: list[str] = []
-    if table not in TABLE_SPECS:
-        return [f"unknown table {table!r}"]
-    errors.extend(_validate_pk_chars(table, row))
-
-    if table == "source":
-        if row["kind"] not in pack.evidence_kinds:
-            errors.append(f"source {row['name']!r}: unknown kind {row['kind']!r}")
-        return errors
-
-    lookup = lookup or _Lookup(rows)
-    node_by_id = lookup.node_by_id
-    source_by_name = lookup.source_by_name
-    chunk_by_id = lookup.chunk_by_id
-    concept_by_key = lookup.concept_by_key
-
-    if row.get("confidence") == TOOL_CHECKED and row.get("origin") != "extract":
-        errors.append(f"{row_key_for_row(table, row)}: only a tool row can be {TOOL_CHECKED!r}")
-
-    if table == "node":
-        ntype = pack.node_types.get(row["type"])
-        if ntype is None:
-            errors.append(f"node {row['id']!r}: unknown type {row['type']!r}; this pack has {', '.join(sorted(pack.node_types))}")
-        else:
-            for e in validate_attrs(ntype, row["attrs_json"]):
-                errors.append(f"node {row['id']!r}: {e}")
-        if row["origin"] not in ORIGIN_VALUES:
-            errors.append(f"node {row['id']!r}: invalid origin {row['origin']!r}")
-        if row["confidence"] not in CONFIDENCE_VALUES:
-            errors.append(f"node {row['id']!r}: invalid confidence {row['confidence']!r}")
-
-    elif table == "edge":
-        if row["src"] == row["dst"]:
-            errors.append(f"edge {row['src']}->{row['dst']}: self-loop not allowed")
-        rspec = pack.rels.get(row["rel"])
-        if rspec is None:
-            errors.append(f"edge {row['src']}-{row['rel']}->{row['dst']}: unknown relation")
-        src_node = node_by_id.get(row["src"])
-        dst_node = node_by_id.get(row["dst"])
-        if src_node is None:
-            errors.append(f"edge src {row['src']!r} not found in node")
-        elif rspec is not None and src_node["type"] not in rspec.src:
-            errors.append(
-                f"edge rel {row['rel']!r}: src type {src_node['type']!r} not in {list(rspec.src)}"
-            )
-        if dst_node is None:
-            errors.append(f"edge dst {row['dst']!r} not found in node")
-        elif rspec is not None and dst_node["type"] not in rspec.dst:
-            errors.append(
-                f"edge rel {row['rel']!r}: dst type {dst_node['type']!r} not in {list(rspec.dst)}"
-            )
-        elif rspec is not None and src_node is not None and src_node["type"] in rspec.src and not rspec.allows(src_node["type"], dst_node["type"]):
-            errors.append(f"edge rel {row['rel']!r}: no pack joins {src_node['type']!r} -> {dst_node['type']!r} with it")
-        if row["origin"] not in ORIGIN_VALUES:
-            errors.append(f"edge invalid origin {row['origin']!r}")
-        if row["confidence"] not in CONFIDENCE_VALUES:
-            errors.append(f"edge invalid confidence {row['confidence']!r}")
-
-    elif table == "evidence":
-        ev_spec = pack.evidence_kinds.get(row["kind"])
-        if ev_spec is None:
-            errors.append(f"evidence {row['row_key']}#{row['seq']}: unknown kind {row['kind']!r}")
-        if row["source"] not in source_by_name:
-            errors.append(f"evidence {row['row_key']}#{row['seq']}: unknown source {row['source']!r}")
-        if int(row["seq"]) < 1:
-            errors.append(f"evidence {row['row_key']}#{row['seq']}: seq must be >= 1")
-        try:
-            target_table, pk_parts = parse_row_key(row["row_key"])
-            if target_table not in REVIEWABLE_TABLES:
-                errors.append(f"evidence row_key table {target_table!r} is not reviewable")
-            else:
-                target_row = lookup.reviewable.get((target_table, tuple(pk_parts)))
-                if target_row is None:
-                    errors.append(f"evidence row_key {row['row_key']!r} does not exist")
-                elif target_table == "node" and ev_spec is not None and ev_spec.node_types:
-                    if "*" not in ev_spec.node_types and target_row["type"] not in ev_spec.node_types:
-                        errors.append(
-                            f"evidence kind {row['kind']!r} not allowed for node type {target_row['type']!r}"
-                        )
-        except ValueError as exc:
-            errors.append(f"evidence row_key invalid: {exc}")
-
-    elif table == "chunk":
-        if row["source"] not in source_by_name:
-            errors.append(f"chunk {row['chunk_id']!r}: unknown source {row['source']!r}")
-        if row["parent_id"] is not None and row["parent_id"] not in chunk_by_id:
-            errors.append(f"chunk {row['chunk_id']!r}: dangling parent_id {row['parent_id']!r}")
-
-    elif table == "chunk_node":
-        if row["chunk_id"] not in chunk_by_id:
-            errors.append(f"chunk_node: dangling chunk_id {row['chunk_id']!r}")
-        if row["node_id"] not in node_by_id:
-            errors.append(f"chunk_node: dangling node_id {row['node_id']!r}")
-        if row["origin"] not in ORIGIN_VALUES:
-            errors.append(f"chunk_node: invalid origin {row['origin']!r}")
-        if row["confidence"] not in CONFIDENCE_VALUES:
-            errors.append(f"chunk_node: invalid confidence {row['confidence']!r}")
-
-    elif table == "concept":
-        if not row["key"].strip():
-            errors.append("concept.key cannot be empty")
-        if row["confidence"] not in CONFIDENCE_VALUES:
-            errors.append(f"concept {row['key']!r}: invalid confidence {row['confidence']!r}")
-
-    elif table == "concept_rel":
-        if row["src"] not in concept_by_key:
-            errors.append(f"concept_rel: dangling src {row['src']!r}")
-        if row["dst"] not in concept_by_key:
-            errors.append(f"concept_rel: dangling dst {row['dst']!r}")
-        if row["rel"] not in pack.all_concept_rels():
-            errors.append(f"concept_rel: unknown rel {row['rel']!r}")
-        if row["confidence"] not in CONFIDENCE_VALUES:
-            errors.append(f"concept_rel: invalid confidence {row['confidence']!r}")
-
-    elif table == "term":
-        if row["term"] != row["term"].lower():
-            errors.append(f"term {row['term']!r} must be lowercased")
-        if row["concept"] not in concept_by_key:
-            errors.append(f"term {row['term']!r}: dangling concept {row['concept']!r}")
-        if row["origin"] not in ORIGIN_VALUES:
-            errors.append(f"term {row['term']!r}: invalid origin {row['origin']!r}")
-        if row["confidence"] not in CONFIDENCE_VALUES:
-            errors.append(f"term {row['term']!r}: invalid confidence {row['confidence']!r}")
-
-    elif table == "node_concept":
-        if row["node_id"] not in node_by_id:
-            errors.append(f"node_concept: dangling node_id {row['node_id']!r}")
-        if row["concept"] not in concept_by_key:
-            errors.append(f"node_concept: dangling concept {row['concept']!r}")
-        if row["confidence"] not in CONFIDENCE_VALUES:
-            errors.append(f"node_concept: invalid confidence {row['confidence']!r}")
-
-    elif table == "review":
-        rnd = int(row["round"])
-        if rnd < 1:
-            errors.append(f"review {row['row_key']} round {rnd}: must be >= 1")
-        if row["verdict"] not in VERDICT_VALUES:
-            errors.append(f"review {row['row_key']}#{rnd}: invalid verdict {row['verdict']!r}")
-        if not re.match(r"^[0-9a-f]{64}$", str(row["row_sha256"])):
-            errors.append(f"review {row['row_key']}#{rnd}: invalid sha256")
-        try:
-            target_table, pk_parts = parse_row_key(row["row_key"])
-            if target_table not in REVIEWABLE_TABLES:
-                errors.append(f"review row_key table {target_table!r} is not reviewable")
-            elif (target_table, tuple(pk_parts)) not in lookup.reviewable:
-                errors.append(f"review row_key {row['row_key']!r} does not exist")
-        except ValueError as exc:
-            errors.append(f"review row_key invalid: {exc}")
-
-    return errors
-
-
 def faults_without_sqlite(rows: Rows) -> list[tuple[str, dict[str, Any], str]]:
     """Table, row and sentence of what has to be known before SQLite is asked: a name with '|' makes no row key, and SQLite knows the
     small letters of A to Z only."""
@@ -278,41 +88,8 @@ def faults_without_sqlite(rows: Rows) -> list[tuple[str, dict[str, Any], str]]:
     ]
 
 
-def validate_touched(rows: Rows, pack: Pack, touched: list[tuple[str, tuple[Any, ...]]]) -> list[str]:
-    """Validate only the named rows, each against everything in `rows`."""
-    lookup = _Lookup(rows)
-    index = {t: {row_pk_tuple(t, r): r for r in rows.table(t)} for t in {t for t, _ in touched}}
-    errors: list[str] = []
-    for table, pk in touched:
-        if pk in index[table]:
-            errors.extend(validate_single_row(table, index[table][pk], pack, rows, lookup))
-    return errors
-
-
-def validate_rows(rows: Rows, pack: Pack) -> list[str]:
-    """Validate every row against `pack` and referential integrity rules."""
-    errors: list[str] = []
-    lookup = _Lookup(rows)
-    for table in (
-        "source",
-        "node",
-        "edge",
-        "chunk",
-        "chunk_node",
-        "concept",
-        "concept_rel",
-        "term",
-        "node_concept",
-        "evidence",
-        "review",
-    ):
-        for row in rows.table(table):
-            errors.extend(validate_single_row(table, row, pack, rows, lookup))
-    return errors
-
-
 def check_referential_integrity(rows: Rows) -> list[str]:
-    """Standalone FK check (C6) across all tables including polymorphic row_keys."""
+    """References to nothing, for files that are moved to another format: there is no pack yet whose tables could hold the rows."""
     errors: list[str] = []
     sources = {r["name"] for r in rows.table("source")}
     nodes = {r["id"] for r in rows.table("node")}
@@ -396,10 +173,10 @@ def _node_attrs_triggers(pack: Pack, timing: str) -> list[str]:
 
 
 def _edge_endpoint_triggers(timing: str) -> str:
-    """A row, a type or a relation that is not there is no matter of types: the foreign keys tell that."""
+    """A row or a relation that is not there is no matter of types: the foreign keys tell that. A row of an unknown type can be no end."""
     def ends(column: str, listed: str, rule: str) -> str:
         return (
-            f"  SELECT RAISE(ABORT, '{rule}') FROM node n JOIN vocab_node_type t ON t.key = n.type, vocab_rel r\n"
+            f"  SELECT RAISE(ABORT, '{rule}') FROM node n, vocab_rel r\n"
             f"  WHERE n.uid = NEW.{column} AND r.key = NEW.rel\n"
             f"    AND NOT EXISTS (SELECT 1 FROM json_each(r.{listed}) j WHERE j.value = n.type);\n"
         )
@@ -420,7 +197,7 @@ def _evidence_ddl(pack: Pack) -> list[str]:
         f"INSERT INTO vocab_evidence_type VALUES {listed}",
         *(f"CREATE TRIGGER trg_evidence_type_{timing.lower()} BEFORE {timing} ON evidence_row\n"
         "WHEN EXISTS (SELECT 1 FROM vocab_evidence_type WHERE kind = NEW.kind)\nBEGIN\n"
-        "  SELECT RAISE(ABORT, 'evidence_kind') FROM node n JOIN vocab_node_type t ON t.key = n.type WHERE n.uid = NEW.item\n"
+        "  SELECT RAISE(ABORT, 'evidence_kind') FROM node n WHERE n.uid = NEW.item\n"
         "    AND NOT EXISTS (SELECT 1 FROM vocab_evidence_type WHERE kind = NEW.kind AND node_type = n.type);\nEND"
           for timing in ("INSERT", "UPDATE")),
     ]

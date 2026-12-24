@@ -413,7 +413,7 @@ def draw_into_kb(
     servers = make_servers(choice, readings, full)
     try:
         done = draw_map(
-            ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
+            ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
             lambda pinned: CommitSourceTree(vcs, pinned), make_readers(servers),
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),

@@ -26,6 +26,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.codec import old_dumps, sqldump  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, parse_line  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import move_format_uc  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, older_format  # noqa: E402
@@ -532,7 +533,7 @@ class RenamedFileTest(unittest.TestCase):
         self.ok(migrate, "--format")
         codec, clock = SqlDumpCodec(), SystemClock()
         pack = load_kb_context(str(self.kb), sources="skip").pack
-        said = add_review_verdict(codec, clock, str(self.kb / "dumps"), pack, row_key="node:fn.s/a.py::refund", verdict="pass", reason="looked")
+        said = add_review_verdict(codec, clock, str(self.kb / "dumps"), pack, faults_of, row_key="node:fn.s/a.py::refund", verdict="pass", reason="looked")
         self.assertTrue(said.ok, said)
         before = self.carried("a.py")
         self.git(self.code, "mv", "a.py", "b.py")

@@ -667,10 +667,11 @@ class SqlDumpCodec:
                     raise ValueError(f"{table}: row does not survive a dump round trip")
             contents[table] = content.encode("utf-8")
 
-        before = set(check_referential_integrity(state.rows))
-        broken = [e for e in check_referential_integrity(rows) if e not in before]
-        if broken:
-            raise ValueError(f"refusing to write inconsistent dumps: {'; '.join(broken[:3])}")
+        # `first` finds these too, and every other fault.
+        if self._first is None:
+            before = set(check_referential_integrity(state.rows))
+            if broken := [e for e in check_referential_integrity(rows) if e not in before]:
+                raise ValueError(f"refusing to write inconsistent dumps: {'; '.join(broken[:3])}")
 
         def differs(table: str) -> bool:
             path = base / f"{table}.sql"

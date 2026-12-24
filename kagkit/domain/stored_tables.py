@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from kagkit.domain import tsid
-from kagkit.domain.model import TABLE_ORDER, Rows
-from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple
+from kagkit.domain.row_hash import KEY_SEP, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import TIMED_TABLES
 from kagkit.domain.row_uids import Key, Uids, first_key, key_of
 
@@ -214,6 +214,36 @@ CORE_TABLES: tuple[str, ...] = (
     """CREATE VIEW review AS SELECT r.uid, i.row_key, r.round, r.verdict, r.row_sha256, r.reason, r.reviewer_checklist_version, r.reviewed_at
     FROM review_row r JOIN item i ON i.uid = r.item""",
 )
+
+
+def with_parents(rows: Rows, keys: Iterable[tuple[str, tuple[Any, ...]]]) -> Rows:
+    """The rows with these keys (table, primary key), their evidence and reviews, and every row that one of them refers to, up to
+    those that refer to nothing. A row that is not there is simply missing."""
+    todo = list(keys)
+    named = {f"{table}:{KEY_SEP.join(map(str, pk))}" for table, pk in todo}
+    todo += [(table, row_pk_tuple(table, row)) for table in ("evidence", "review") for row in rows.table(table) if row["row_key"] in named]
+    there: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
+    found: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
+    while todo:
+        table, pk = todo.pop()
+        if table not in there:
+            there[table], found[table] = rows.by_key(table), {}
+        row = there[table].get(pk)
+        if row is None or pk in found[table]:
+            continue
+        found[table][pk] = row
+        for column, (kind, _) in REFERENCES.get(table, {}).items():
+            if kind != "item":
+                todo.append((kind, (row[column],)))
+            elif row[column].partition(":")[0] in TIMED_TABLES:
+                try:
+                    todo.append(parse_row_key(row[column]))
+                except ValueError:  # no key of any row
+                    pass
+    made = Rows()
+    for table, items in found.items():
+        made.set_table(table, list(items.values()))
+    return made
 
 
 def numbers_for(rows: Rows, uids: Uids) -> dict[Key, int]:

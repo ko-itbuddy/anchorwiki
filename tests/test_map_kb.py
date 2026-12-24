@@ -762,7 +762,7 @@ class Job {
         self.assertRegex(status, r"api: .* drawn by tool=\d+ model=1 person=0 \| open gaps .*call-unresolved=5")
         self.assertRegex(status, r"relations drawn by tool=\d+ model=1 person=0, not reviewed 1 \| open \d+, for a model \d+")
         self.review("pass")
-        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, f"edge:{self.RUN}|calls|{self.MAIL}").ok)
+        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, faults_of, f"edge:{self.RUN}|calls|{self.MAIL}").ok)
         before = self.bytes()
         self.assertIn(" lowered=0 ", self.full())
         self.assertEqual(self.bytes(), before)
@@ -817,7 +817,7 @@ class Job {
         self.fill(self.send_gap(), self.MAIL)
         self.review("pass")
         key = f"edge:{self.RUN}|calls|{self.MAIL}"
-        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, key).ok)
+        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, faults_of, key).ok)
         commit(self.root / "api", {"src/Jobs.java": GAPS.replace("{ T mail;", "{ Post mail;")})
         said = next(x for x in run(check.main, "--kb", str(self.kb))[1].splitlines() if "C7" in x)
         self.assertTrue(said.startswith("FAIL") and key in said, said)
@@ -919,7 +919,7 @@ class Job {
         self.full()
         self.assertEqual(self.bytes(), before)
         self.review("pass")
-        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, f"node:{gap['id']}").ok)
+        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, faults_of, f"node:{gap['id']}").ok)
         self.assertRegex(self.map("--status")[0], r"not reviewed 0 ")
         commit(self.root / "api", {"src/Jobs.java": "// moved\n" + GAPS.replace("class Post { void send() {} }", "class Post { }")})
         self.map()  # fewer candidates and other lines: still none of them
@@ -961,7 +961,7 @@ class Job {
                 self.none(gap)
                 if reviewed:
                     self.review("pass")
-                    self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, f"node:{gap['id']}").ok)
+                    self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, faults_of, f"node:{gap['id']}").ok)
                 commit(self.root / "api", {"src/Jobs.java": GAPS.replace("mail.send(); }", "}")})
                 self.map()
                 left = self.stored_gap(gap["id"])
@@ -988,7 +988,7 @@ class Job {
         links = self.edges("requests")
         self.assertTrue(links)
         self.assertTrue(add_review_verdict(
-            SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, row_key=f"node:{BIND}", verdict="refuted", reason="another server").ok)
+            SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, faults_of, row_key=f"node:{BIND}", verdict="refuted", reason="another server").ok)
         gone = refuted_rows(self.rows())
         self.assertLessEqual({f"edge:{a}|requests|{b}" for a, b in links}, gone)
         self.map()
@@ -1040,7 +1040,7 @@ class Job {
         gap = self.send_gap()
         self.fill(gap, self.POST)
         self.review("pass")
-        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, f"edge:{self.RUN}|calls|{self.POST}").ok)
+        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, faults_of, f"edge:{self.RUN}|calls|{self.POST}").ok)
         self.sure = "Mail"
         out = self.full()
         self.assertIn(f"  contradicted edge:{self.RUN}|calls|{self.POST}", out)
@@ -1091,10 +1091,10 @@ class TestMapIntoKb(KbCase):
         self.assertEqual(self.gaps("base-unbound"), [])
 
         done = add_review_verdict(
-            SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, row_key=f"node:{BIND}", verdict="pass", reason="read both"
+            SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, faults_of, row_key=f"node:{BIND}", verdict="pass", reason="read both"
         )
         self.assertTrue(done.ok, done.error)
-        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, f"node:{BIND}").ok)
+        self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, faults_of, f"node:{BIND}").ok)
         self.map()
         self.assertEqual(self.edges("requests"), dict.fromkeys(links, "tool-checked"))
         before = self.bytes()

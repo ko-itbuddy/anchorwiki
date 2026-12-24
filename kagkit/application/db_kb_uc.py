@@ -24,7 +24,7 @@ from kagkit.domain.refuted import without_refuted
 from kagkit.domain.table_access import MONGO_BASE, READ, AccessGap, CodeTable, Spot, TableLink, Target, join, own_tables
 from kagkit.domain.writer_rules import GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
-from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 from kagkit.ports.route_map import SourceTree
 from kagkit.ports.table_access import TableReader
 
@@ -134,7 +134,7 @@ def _ddl_gap(gap: Gap) -> DdlGap:
 def draw_tables(
     fs: WorkspaceFS,
     codec: DumpCodec,
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     vcs: VersionControl,
     adapter: EvidenceAdapter,
     tree_at: Callable[[Pinned], SourceTree],
@@ -251,7 +251,7 @@ def draw_tables(
             coverage[USE_KIND], given[USE_KIND] = "none", inputs[name][USE_KIND]
         sources[name] = ReadSource(pinned[name][1], analyzers, coverage, given, ddl=True, uses=uses, unread=frozenset(unread))
     facts.links, facts.gaps, facts.sources, facts.code_tables = links, gaps, sources, code_tables
-    written = write_db(fs, codec, pack, vcs, adapter, facts, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run, tell=tell)
+    written = write_db(fs, codec, pack, check_rows, vcs, adapter, facts, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run, tell=tell)
     return DbRun(written, failed=failed, low=low)
 
 

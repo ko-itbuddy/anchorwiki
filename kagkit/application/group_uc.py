@@ -28,7 +28,7 @@ from kagkit.domain.grouping import (
 )
 from kagkit.domain.model import Change, Rows
 from kagkit.domain.pack_schema import Pack
-from kagkit.ports.protocols import DumpCodec
+from kagkit.ports.protocols import DumpCodec, RowChecker
 
 Item = TypeVar("Item", GroupNode, GroupEdge)
 Answer = tuple[str, str, list[Group]]  # name and version that the algorithm gives itself, and its groups
@@ -91,7 +91,7 @@ def is_current(rows: Rows, pack: Pack, named: str, run: Run) -> bool:
         return False  # the run on the whole input says why
 
 
-def run_grouping(codec: DumpCodec, dump_dir: str, pack: Pack, named: str, run: Run, *, dry_run: bool = False) -> Grouped:
+def run_grouping(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, named: str, run: Run, *, dry_run: bool = False) -> Grouped:
     """The whole result replaces the stored one, or nothing is written. The dumps are locked only for the write."""
     if missing := missing_places(pack):
         return Grouped(False, f"pack {pack.name!r} has no place for groups; copy {', '.join(missing)} from packs/code-repo/types.toml")
@@ -102,20 +102,20 @@ def run_grouping(codec: DumpCodec, dump_dir: str, pack: Pack, named: str, run: R
         given = input_hash(nodes, edges)
         done = Grouped(
             True, version=version, nodes=len(nodes), edges=len(edges), mapped=map_was_drawn(rows), groups=len(groups), members=sum(len(g.members) for g in groups))
-        return _replace(codec, dump_dir, pack, rows_of(named, version, given, groups), given, dry_run, done)
+        return _replace(codec, dump_dir, pack, check_rows, rows_of(named, version, given, groups), given, dry_run, done)
     except UnknownGrouper:
         raise
     except ValueError as exc:  # also text that no file can hold
         return Grouped(False, str(exc))
 
 
-def clear_groups(codec: DumpCodec, dump_dir: str, pack: Pack, *, dry_run: bool = False) -> Grouped:
+def clear_groups(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, *, dry_run: bool = False) -> Grouped:
     """Take every stored group out, of whatever algorithm."""
-    return _replace(codec, dump_dir, pack, {}, "", dry_run, Grouped(True))
+    return _replace(codec, dump_dir, pack, check_rows, {}, "", dry_run, Grouped(True))
 
 
 @locks_dumps
-def _replace(codec: DumpCodec, dump_dir: str, pack: Pack, wanted: Stored, given: str, dry_run: bool, done: Grouped) -> Grouped:
+def _replace(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, wanted: Stored, given: str, dry_run: bool, done: Grouped) -> Grouped:
     rows = codec.read(dump_dir)
     if given and input_hash(*grouping_input(rows, pack)) != given:
         return Grouped(False, "the knowledge base changed while the groups were calculated; run it again")
@@ -125,7 +125,7 @@ def _replace(codec: DumpCodec, dump_dir: str, pack: Pack, wanted: Stored, given:
     done = replace(done, added=len(new), removed=len(gone), renamed=renamed_groups(stored, wanted) if wanted else ())
     if not new and not gone:
         return done
-    updated, result = apply_gateway_changes(rows, [*gone, *new], pack, by_tool=True)
+    updated, result = apply_gateway_changes(rows, [*gone, *new], pack, check_rows, by_tool=True)
     if not result.ok:
         return Grouped(False, result.error)
     if refused := codec.screen(updated, rows)[1]:  # a part of a result is no result

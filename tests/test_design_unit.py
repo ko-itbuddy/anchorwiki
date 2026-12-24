@@ -25,7 +25,7 @@ from kagkit.adapters.evidence.design_adapter import (  # noqa: E402
 )
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.application.fetch_uc import STAMP_REL  # noqa: E402
 from kagkit.application.gateway import init_kb, record_row  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
@@ -414,7 +414,7 @@ class TestDesignUnit(unittest.TestCase):
             store = SqliteStore(str(kb / "kb.db"))
             record_row(
                 codec,
-        str(kb / "dumps"), pack, "source",
+        str(kb / "dumps"), pack, faults_of, "source",
                 {"name": "ui", "kind": "design", "location": str(ui_src), "main_branch": None, "settings_json": "{}"},
             )
             unit_path = ui_src / "card.unit.md"
@@ -443,7 +443,7 @@ class TestDesignUnit(unittest.TestCase):
             # Record & promote a node referencing card.unit.md
             record_row(
                 codec,
-        str(kb / "dumps"), pack, "node",
+        str(kb / "dumps"), pack, faults_of, "node",
                 {
                     "id": "component.card",
                     "type": "component",
@@ -457,10 +457,10 @@ class TestDesignUnit(unittest.TestCase):
             )
             add_review_verdict(
                 codec,
-        clock, str(kb / "dumps"), pack,
+        clock, str(kb / "dumps"), pack, faults_of,
                 row_key="node:component.card", verdict="pass", reason="verified",
             )
-            promote_row(codec, str(kb / "dumps"), pack, "node:component.card")
+            promote_row(codec, str(kb / "dumps"), pack, faults_of, "node:component.card")
             fs.write_json(str(kb / STAMP_REL), {"ui": now.isoformat()})
 
             # Version bump with identical image+text -> MOVED, stays confirmed!

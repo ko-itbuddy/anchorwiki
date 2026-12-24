@@ -35,7 +35,7 @@ from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig
 from kagkit.domain.writer_rules import MAX_CANDIDATES, attrs_of
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
-from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 from kagkit.ports.route_map import Readings, RouteMapReader, SourceTree
 
 Pinned = Mapping[str, tuple[Source, str]]  # source name -> (source, the one commit this run reads)
@@ -658,7 +658,7 @@ def _inputs(
 def draw_map(
     fs: WorkspaceFS,
     codec: DumpCodec,
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     vcs: VersionControl,
     adapter: EvidenceAdapter,
     tree_at: Callable[[Pinned], SourceTree],
@@ -706,7 +706,7 @@ def draw_map(
     if not drawn.map.indexes:
         return DrawOutcome(MapOutcome(ok=False), drawn.failed, found)
     written = write_map(
-        fs, codec, pack, vcs, adapter, drawn.map, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run
+        fs, codec, pack, check_rows, vcs, adapter, drawn.map, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run
     )
     if written.ok and not written.refused and not dry_run:
         by_source: dict[str, dict[str, OpenCall]] = {n: {} for n in found.facts if n not in drawn.failed}

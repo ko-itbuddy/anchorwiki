@@ -161,7 +161,7 @@ def draw_tables_into_kb(
     vcs = make_vcs_by_kind()["code"]
     try:
         run = draw_tables(
-            ctx.fs, ctx.codec, ctx.pack, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
+            ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
             lambda pinned: CommitSourceTree(vcs, pinned), _make_readers,
             names_tables=_names_tables,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run, leave=leave,

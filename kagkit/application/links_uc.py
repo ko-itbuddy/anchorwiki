@@ -20,7 +20,7 @@ from kagkit.domain.redaction import mask_tree
 from kagkit.domain import shell_words
 from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.row_hash import checked_by_person, row_key_for_row
-from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, PeerKB, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, PeerKB, RowChecker, WorkspaceFS
 
 ONLY_THERE = "이 지식 베이스에는 맞는 기록이 없고, 다른 지식 베이스로 이어진 항목만 맞습니다 (nothing of its own, only a link)."
 SHOWN = 10  # links in one answer; the others are counted
@@ -167,7 +167,7 @@ def name_here(rows: Rows, reading: PeerReading, wanted: str, item_id: str) -> tu
 
 @locks_dumps
 def add_link(
-    codec: DumpCodec, dump_dir: str, pack: Pack, reading: PeerReading, *, node: str, item_id: str, rel: str, itself: str = "",
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, reading: PeerReading, *, node: str, item_id: str, rel: str, itself: str = "",
     name: str = "", kept: Kept = Kept(),
 ) -> ApplyResult:
     """Store a link, or bring an existing one up to what the item says now. `name`: what a person wants to call the other KB here."""
@@ -205,7 +205,7 @@ def add_link(
         if cited and json.loads(cited["anchor_json"]).get("sha256") == item.sha256 and before == json.loads(given["settings_json"]):
             return ApplyResult(ok=True, applied=0)
     changes = [Change("upsert", table, row) for table, found in made.items() for row in found]
-    updated, result = apply_gateway_changes(rows, changes, pack, by_tool=True)
+    updated, result = apply_gateway_changes(rows, changes, pack, check_rows, by_tool=True)
     if not result.ok:
         return result
     by_hand = {(table, row_pk_tuple(table, row)) for table, found in made.items() for row in found}

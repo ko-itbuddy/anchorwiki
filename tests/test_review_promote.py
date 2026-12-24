@@ -51,14 +51,14 @@ class TestReviewPromote(unittest.TestCase):
         record_row(
             codec,
         dump_dir,
-            pack,
+            pack, faults_of,
             "source",
             {"name": "s1", "kind": "code", "location": "../code", "main_branch": "main", "settings_json": "{}"},
         )
         record_row(
             codec,
         dump_dir,
-            pack,
+            pack, faults_of,
             "node",
             {
                 "id": "fn.a",
@@ -81,7 +81,7 @@ class TestReviewPromote(unittest.TestCase):
         record_row(
             codec,
         dump_dir,
-            pack,
+            pack, faults_of,
             "concept_rel",
             {"src": "partial_refund", "rel": "isA", "dst": "refund", "evidence": "doc", "confidence": "heuristic"},
         )
@@ -95,23 +95,23 @@ class TestReviewPromote(unittest.TestCase):
             rk = "node:fn.a"
 
             # Unreviewed promote fails.
-            self.assertFalse(promote_row(codec, dump_dir, pack, rk).ok)
+            self.assertFalse(promote_row(codec, dump_dir, pack, faults_of, rk).ok)
 
             # Refuted verdict -> promote fails.
             self.assertTrue(
                 add_review_verdict(
                     codec,
-        clock, dump_dir, pack, row_key=rk, verdict="refuted", reason="wrong window"
+        clock, dump_dir, pack, faults_of, row_key=rk, verdict="refuted", reason="wrong window"
                 ).ok
             )
-            self.assertFalse(promote_row(codec, dump_dir, pack, rk).ok)
+            self.assertFalse(promote_row(codec, dump_dir, pack, faults_of, rk).ok)
 
             def verdict(verdict: str, reason: str):
-                return add_review_verdict(codec, clock, dump_dir, pack, row_key=rk, verdict=verdict, reason=reason)
+                return add_review_verdict(codec, clock, dump_dir, pack, faults_of, row_key=rk, verdict=verdict, reason=reason)
 
             def say(summary: str) -> None:
                 row = dict(codec.read(dump_dir).get("node", ("fn.a",)), summary=summary, origin="agent", confidence="heuristic")
-                self.assertTrue(record_row(codec, dump_dir, pack, "node", row).ok)
+                self.assertTrue(record_row(codec, dump_dir, pack, faults_of, "node", row).ok)
 
             # The same content cannot be passed by asking again; another one can.
             self.assertFalse(verdict("pass", "matches 7 days").ok)
@@ -120,7 +120,7 @@ class TestReviewPromote(unittest.TestCase):
 
             # The row changes after the pass -> promote fails due to hash mismatch.
             say("14 days mutated")
-            bad_p = promote_row(codec, dump_dir, pack, rk)
+            bad_p = promote_row(codec, dump_dir, pack, faults_of, rk)
             self.assertFalse(bad_p.ok)
             self.assertIn("sha256", bad_p.error)
 
@@ -128,10 +128,10 @@ class TestReviewPromote(unittest.TestCase):
             self.assertTrue(
                 add_review_verdict(
                     codec,
-        clock, dump_dir, pack, row_key=rk, verdict="pass", reason="re-verified"
+        clock, dump_dir, pack, faults_of, row_key=rk, verdict="pass", reason="re-verified"
                 ).ok
             )
-            ok_p = promote_row(codec, dump_dir, pack, rk)
+            ok_p = promote_row(codec, dump_dir, pack, faults_of, rk)
             self.assertTrue(ok_p.ok, ok_p.error)
 
             # C9 and C10 both pass now.
@@ -160,12 +160,12 @@ class TestReviewPromote(unittest.TestCase):
 
             def refute():
                 return add_review_verdict(
-                    codec, clock, dump_dir, pack, row_key=rk, verdict="refuted", reason="no"
+                    codec, clock, dump_dir, pack, faults_of, row_key=rk, verdict="refuted", reason="no"
                 )
 
             def rewrite(summary: str) -> None:
                 row = dict(codec.read(dump_dir).get("node", ("fn.a",)), summary=summary)
-                self.assertTrue(record_row(codec, dump_dir, pack, "node", row).ok)
+                self.assertTrue(record_row(codec, dump_dir, pack, faults_of, "node", row).ok)
 
             def queued() -> list[int]:
                 item = next_review_item(codec.read(dump_dir))
@@ -174,7 +174,7 @@ class TestReviewPromote(unittest.TestCase):
             # Pass the seeded rows that sort ahead, so the queue shows the node.
             while (item := next_review_item(codec.read(dump_dir))).row_key != rk:
                 res = add_review_verdict(
-                    codec, clock, dump_dir, pack, row_key=item.row_key, verdict="pass", reason="ok"
+                    codec, clock, dump_dir, pack, faults_of, row_key=item.row_key, verdict="pass", reason="ok"
                 )
                 self.assertTrue(res.ok, res.error)
             for _ in range(3):
@@ -210,7 +210,7 @@ class TestReviewPromote(unittest.TestCase):
             record_row(
                 codec,
         dump_dir,
-                pack,
+                pack, faults_of,
                 "concept_rel",
                 {"src": "refund", "rel": "isA", "dst": "partial_refund", "evidence": "bad", "confidence": "heuristic"},
             )

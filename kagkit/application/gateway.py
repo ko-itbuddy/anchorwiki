@@ -29,16 +29,17 @@ from kagkit.domain.peers import Identity
 from kagkit.domain.row_hash import compute_row_sha256, deciding, row_key_for_row
 from kagkit.domain.signatures import carried, hand_problem as signature_problem
 from kagkit.domain.row_time import with_merge_attributes
+from kagkit.domain.faults import in_words
 from kagkit.domain.stale_note import Seen, subject_of
-from kagkit.domain.validator import validate_touched
+from kagkit.domain.stored_tables import with_parents
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, attrs_of, hand_write_problem
-from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, RowChecker, WorkspaceFS
 
 
 def apply_gateway_changes(
     rows: Rows,
     changes: list[Change],
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     *,
     allow_confirmed: bool = False,
     by_tool: bool = False,
@@ -115,10 +116,22 @@ def apply_gateway_changes(
         working.set_table(name, list(items.values()))
     left = {str(ch.row["id"]) for ch in changes if ch.table == "node" and ch.op == "delete"}
     drop_memberships(working, pack, {i for i in left if (i,) not in tables["node"]})
-    errs = validate_touched(working, pack, touched)
-    if errs:
+    if errs := _faults_of_touched(rows, working, pack, check_rows, touched):
         return rows, ApplyResult(ok=False, error="; ".join(errs[:20]))
     return working, ApplyResult(ok=True, applied=applied)
+
+
+def _faults_of_touched(before: Rows, after: Rows, pack: Pack, check_rows: RowChecker, touched: Sequence[tuple[str, tuple[Any, ...]]]) -> list[str]:
+    """What is wrong with the rows that a change writes, and what is wrong with others because of it. An old fault of another row stops nothing."""
+    looked_at = with_parents(after, touched)
+    if not (found := check_rows(looked_at, pack)):
+        return []
+    written, rest = set(touched), Rows()
+    for table in TABLE_SPECS:
+        rest.set_table(table, [row for row in looked_at.table(table) if (table, row_pk_tuple(table, row)) not in written])
+    own = tuple(f"{in_words(table, row)}: " for table in TABLE_SPECS for row in looked_at.table(table) if (table, row_pk_tuple(table, row)) in written)
+    known = {*check_rows(rest, pack), *check_rows(with_parents(before, touched), pack)}
+    return [f for f in found if f.startswith(own) or f not in known]
 
 
 def keep_out_of_git(fs: WorkspaceFS, kb_dir: str) -> bool:
@@ -236,7 +249,7 @@ def open_again(gap: dict[str, Any], *, refuted: bool = False) -> dict[str, Any]:
 
 @locks_dumps
 def record_none(
-    codec: DumpCodec, dump_dir: str, pack: Pack, gap_id: str, candidates: Sequence[str], found: Sequence[Change]
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, gap_id: str, candidates: Sequence[str], found: Sequence[Change]
 ) -> ApplyResult:
     """Store that an uncertain call means none of its candidates. Review checks it like any row.
 
@@ -266,7 +279,7 @@ def record_none(
             continue
         else:
             changes.append(ch)
-    updated, result = apply_gateway_changes(rows, changes, pack, by_tool=True)
+    updated, result = apply_gateway_changes(rows, changes, pack, check_rows, by_tool=True)
     if not result.ok:
         return result
     refused = codec.write(dump_dir, updated, whole=True)
@@ -308,7 +321,7 @@ def _one_way_round(rows: Rows, pack: Pack, edge: dict[str, Any]) -> dict[str, An
 def record_row(
     codec: DumpCodec,
     dump_dir: str,
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     table: str,
     row_data: dict[str, Any],
     evidence_list: list[dict[str, Any]] | None = None,
@@ -326,7 +339,7 @@ def record_row(
     """
     rows = codec.read(dump_dir)
     if found:
-        rows, added = apply_gateway_changes(rows, list(found), pack, by_tool=True)
+        rows, added = apply_gateway_changes(rows, list(found), pack, check_rows, by_tool=True)
         if not added.ok:
             return added
     try:
@@ -390,7 +403,7 @@ def record_row(
 
     changes = [*changes, *also]  # written with the row, under the same rules
     updated, result = apply_gateway_changes(
-        rows, changes, pack, allow_confirmed=allow_confirmed, by_person=by_person
+        rows, changes, pack, check_rows, allow_confirmed=allow_confirmed, by_person=by_person
     )
     if result.ok and table == "review" and norm_row["verdict"] == "refuted":
         reopened = [
@@ -405,7 +418,7 @@ def record_row(
             reopened += [
                 Change(op="delete", table="evidence", row=e) for e in rows.table("evidence")
                 if e["row_key"] == norm_row["row_key"] and int(e["seq"]) > 1]
-        updated, done = apply_gateway_changes(updated, reopened, pack, by_tool=True)
+        updated, done = apply_gateway_changes(updated, reopened, pack, check_rows, by_tool=True)
         if not done.ok:
             return done
     if result.ok and gap_id:
@@ -414,7 +427,7 @@ def record_row(
         if attrs["reason"] == "call-ambiguous":
             attrs.pop("candidates", None)  # of an answer "none of these" that was refuted
         fill = Change(op="upsert", table="node", row={**gap, "attrs_json": canonical_json(attrs)})
-        updated, filled = apply_gateway_changes(updated, [fill], pack, by_tool=True)
+        updated, filled = apply_gateway_changes(updated, [fill], pack, check_rows, by_tool=True)
         if not filled.ok:
             return filled
     if not result.ok:

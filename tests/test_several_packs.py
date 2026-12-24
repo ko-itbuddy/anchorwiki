@@ -258,7 +258,7 @@ class InAWiki(_Own):
         self.assertEqual([e for e in faults_of(_with(rows, good), ctx.pack) if "Relation" in e], [])
         self.assertIn("no pack joins a 'ticket' to a 'function' with 'blocks'", "".join(faults_of(_with(rows, wrong), ctx.pack)))
         self.assertEqual(writer_of(rows, ctx.pack, "edge", good), "")
-        out, result = apply_gateway_changes(rows, [Change("upsert", "edge", good)], ctx.pack)
+        out, result = apply_gateway_changes(rows, [Change("upsert", "edge", good)], ctx.pack, faults_of)
         self.assertTrue(result.ok, result.error)
         self.assertEqual(len(out.table("edge")), 1)
 
@@ -273,7 +273,7 @@ class InAWiki(_Own):
         ctx.codec.write(str(ctx.dump_dir), rows)
         for src, rel, dst in (("b", "relates_to", "a"), ("a", "relates_to", "b"), ("c", "relates_to", "d"), ("b", "blocks", "a")):
             row = {**joined(src, rel, dst), "confidence": "heuristic"}
-            done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, "edge", row)
+            done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, faults_of, "edge", row)
             self.assertTrue(done.ok, done.error)
         stored = {(e["src"], e["rel"], e["dst"]) for e in ctx.codec.read(str(ctx.dump_dir)).table("edge")}
         self.assertEqual(stored, {("a", "relates_to", "b"), ("d", "relates_to", "c"), ("b", "blocks", "a")})

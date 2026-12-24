@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.vcs import git_env  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
@@ -129,8 +130,8 @@ class TestTheGrade(LogCase):
         place, key = str(ctx.dump_dir), "node:log.2026-12-14.a1"
         for by_person, expected in ((False, "heuristic"), (True, "confirmed")):
             self.assertTrue(add_review_verdict(
-                ctx.codec, ctx.clock, place, ctx.pack, row_key=key, verdict="pass", reason="x", by_person=by_person).ok)
-            self.assertTrue(promote_row(ctx.codec, place, ctx.pack, key).ok)
+                ctx.codec, ctx.clock, place, ctx.pack, faults_of, row_key=key, verdict="pass", reason="x", by_person=by_person).ok)
+            self.assertTrue(promote_row(ctx.codec, place, ctx.pack, faults_of, key).ok)
             self.index()
             self.assertEqual(self.nodes()["a1"]["confidence"], expected)
         self.write("## 한 일\n- [shop] 다르게 고침 (by: agent) ^a1\n")
@@ -160,7 +161,7 @@ class TestTheGrade(LogCase):
         self.index()
         ctx = load_kb_context(str(self.kb), sources="skip")
         self.assertTrue(add_review_verdict(
-            ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, row_key="node:log.2026-12-14.a1", verdict="refuted", reason="x").ok)
+            ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, faults_of, row_key="node:log.2026-12-14.a1", verdict="refuted", reason="x").ok)
         self.index()
         self.assertEqual((self.nodes()["t1"]["status"], self.nodes()["t1"]["confidence"]), ("open", "tool-checked"))
 

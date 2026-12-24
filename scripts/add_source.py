@@ -90,7 +90,7 @@ def _address(ctx: KBContext, name: str) -> int:
     place, why = place_to_keep(ctx.cfg.identity, *repository_of(folder), before, AnonymousQuestion())
     if place != before:
         settings = {k: v for k, v in json.loads(row["settings_json"] or "{}").items() if k != REPOSITORY} | ({REPOSITORY: place} if place else {})
-        res = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, "source", {**row, "settings_json": json.dumps(settings, ensure_ascii=False, sort_keys=True)})
+        res = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, "source", {**row, "settings_json": json.dumps(settings, ensure_ascii=False, sort_keys=True)})
         if not res.ok:
             print(f"FAIL add_source {res.error}", file=sys.stderr)
             return 1
@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         "main_branch": args.branch,
         "settings_json": json.dumps(settings_obj, ensure_ascii=False, sort_keys=True),
     }
-    res = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, "source", row)
+    res = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, "source", row)
     if not res.ok:
         print(f"FAIL add_source {res.error}", file=sys.stderr)
         return 1

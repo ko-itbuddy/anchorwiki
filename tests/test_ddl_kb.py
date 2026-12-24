@@ -207,7 +207,7 @@ class TestTablesInKb(unittest.TestCase):
     def test_a_group_keeps_no_table_that_is_gone(self) -> None:
         self.ddl()
         codec, pack = SqlDumpCodec("sqldump-4"), map_cli.load_kb_context(str(self.kb)).pack
-        done = run_grouping(codec, str(self.kb / "dumps"), pack, "one", lambda nodes, edges, seed=0: ("one", "1", [Group("all", "all", tuple(n.id for n in nodes))]))
+        done = run_grouping(codec, str(self.kb / "dumps"), pack, faults_of, "one", lambda nodes, edges, seed=0: ("one", "1", [Group("all", "all", tuple(n.id for n in nodes))]))
         self.assertTrue(done.ok, done.error)
         self.assertIn("table.db/shop/order_item", {dst for _, _, dst in self.edges("groups")})
         commit(self.root / "db", {"V2__drop.sql": "DROP TABLE order_item;\n"})
@@ -341,10 +341,10 @@ class TestTablesInKb(unittest.TestCase):
 
     def verdict(self, key: str, verdict: str) -> None:
         ctx = map_cli.load_kb_context(str(self.kb))
-        done = add_review_verdict(ctx.codec, CLOCK, str(ctx.dump_dir), ctx.pack, row_key=key, verdict=verdict, reason="read it", by_person=True)
+        done = add_review_verdict(ctx.codec, CLOCK, str(ctx.dump_dir), ctx.pack, faults_of, row_key=key, verdict=verdict, reason="read it", by_person=True)
         self.assertTrue(done.ok, done.error)
         if verdict == "pass":
-            done = promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, key)
+            done = promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, faults_of, key)
             self.assertTrue(done.ok, done.error)
 
     def test_what_a_person_said_of_a_writes_holds_for_the_change_that_is_now_told(self) -> None:
@@ -539,9 +539,9 @@ COMMENT ON TABLE orders IS 'what was sold';
             line = next(e for e in rows.table("evidence") if e["row_key"] == f"node:{gap}")
             rows.upsert("evidence", {**line, "row_key": f"node:{binding}", "seq": 1})
             codec.write(dumps, rows)
-        done = add_review_verdict(codec, CLOCK, dumps, ctx.pack, row_key=f"node:{binding}", verdict="pass", reason="read it")
+        done = add_review_verdict(codec, CLOCK, dumps, ctx.pack, faults_of, row_key=f"node:{binding}", verdict="pass", reason="read it")
         self.assertTrue(done.ok, done.error)
-        done = promote_row(codec, dumps, ctx.pack, f"node:{binding}")
+        done = promote_row(codec, dumps, ctx.pack, faults_of, f"node:{binding}")
         self.assertTrue(done.ok, done.error)
 
     def refute(self, key: str) -> None:
@@ -597,7 +597,7 @@ COMMENT ON TABLE orders IS 'what was sold';
             changes.append(Change("upsert", "edge", {"src": src, "rel": "calls", "dst": dst, "origin": "extract", "confidence": TOOL_CHECKED}))
             changes += [Change("upsert", "evidence", {
                 "row_key": k, "seq": 1, "kind": "code", "source": "api", "locator_json": json.dumps(where), "anchor_json": anchor}) for k in keys]
-        updated, result = apply_gateway_changes(rows, changes, ctx.pack, by_tool=True)
+        updated, result = apply_gateway_changes(rows, changes, ctx.pack, faults_of, by_tool=True)
         self.assertTrue(result.ok, result.error)
         ctx.codec.write(str(ctx.dump_dir), updated)
         return controller, load

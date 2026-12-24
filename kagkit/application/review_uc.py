@@ -16,7 +16,7 @@ from kagkit.domain.pack_merge import pack_of
 from kagkit.domain.pack_schema import CHECKLIST_OF_A_PERSON, Pack
 from kagkit.domain.row_hash import FACT_TABLES, checked_by_person, compute_row_sha256, parse_row_key, refuted_by_person, refused_as_is, row_key_for_row
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
-from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore
+from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore, RowChecker
 
 
 # The limit counts verdicts on the same row_sha256; `round` keeps growing per row.
@@ -160,7 +160,7 @@ def add_review_verdict(
     codec: DumpCodec,
     clock: Clock,
     dump_dir: str,
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     *,
     row_key: str,
     verdict: str,
@@ -225,14 +225,14 @@ def add_review_verdict(
         "reviewer_checklist_version": PERSON if by_person else pack_of(pack, rows, table, target).checklist_version,
         "reviewed_at": clock.now().isoformat(),
     }
-    return record_row(codec, dump_dir, pack, "review", rev_row, by_person=by_person)
+    return record_row(codec, dump_dir, pack, check_rows, "review", rev_row, by_person=by_person)
 
 
 @locks_dumps
 def promote_row(
     codec: DumpCodec,
     dump_dir: str,
-    pack: Pack,
+    pack: Pack, check_rows: RowChecker,
     row_key: str,
 ) -> ApplyResult:
     try:
@@ -280,7 +280,7 @@ def promote_row(
     return record_row(
         codec,
         dump_dir,
-        pack,
+        pack, check_rows,
         table,
         promoted,
         allow_confirmed=True,

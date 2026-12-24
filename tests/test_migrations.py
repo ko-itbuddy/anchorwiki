@@ -19,6 +19,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.gateway import init_kb, record_row  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations  # noqa: E402
 
@@ -39,7 +40,7 @@ class TestMigrations(unittest.TestCase):
         pack = loader.load(str(pack_dir))
         record_row(
             codec,
-        str(kb_dir / "dumps"), pack, "node",
+        str(kb_dir / "dumps"), pack, faults_of, "node",
             {
                 "id": "ob.1",
                 "type": "obligation",

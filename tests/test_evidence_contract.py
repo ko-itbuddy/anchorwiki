@@ -277,7 +277,7 @@ class TestEvidenceContract(unittest.TestCase):
                 "main_branch": None,
                 "settings_json": "{}",
             }
-            record_row(codec, dump_dir, pack, "source", src_row)
+            record_row(codec, dump_dir, pack, faults_of, "source", src_row)
             # Write fresh fetch stamp.
             fs.mkdir(str(kb_dir / ".state"))
             fs.write_json(str(kb_dir / STAMP_REL), {"wiki": clock.now().isoformat()})
@@ -302,7 +302,7 @@ class TestEvidenceContract(unittest.TestCase):
             ):
                 record_row(
                     codec,
-        dump_dir, pack, "node",
+        dump_dir, pack, faults_of, "node",
                     {
                         "id": nid,
                         "type": "policy_rule",
@@ -323,10 +323,10 @@ class TestEvidenceContract(unittest.TestCase):
                 )
                 add_review_verdict(
                     codec,
-        clock, dump_dir, pack,
+        clock, dump_dir, pack, faults_of,
                     row_key=f"node:{nid}", verdict="pass", reason="verified",
                 )
-                promote_row(codec, dump_dir, pack, f"node:{nid}")
+                promote_row(codec, dump_dir, pack, faults_of, f"node:{nid}")
 
             # Reset call counters before refresh #1 (no revisions changed).
             fixture.revision_calls.clear()

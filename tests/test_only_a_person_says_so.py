@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes, record_row
 from kagkit.application.review_uc import add_review_verdict, review_items
 from kagkit.application.words_uc import judge_words
@@ -88,10 +89,10 @@ class OnlyAPersonTest(LinkCase):
             with self.subTest(by):
                 rows, given = self.rows(), self.forged(by)
                 for by_tool in (False, True):
-                    done = apply_gateway_changes(rows, [Change("upsert", "review", given)], self.ctx.pack, by_tool=by_tool)[1]
+                    done = apply_gateway_changes(rows, [Change("upsert", "review", given)], self.ctx.pack, faults_of, by_tool=by_tool)[1]
                     self.assertFalse(done.ok)
                     self.assertIn("--by-person", done.error)
-                self.assertFalse(record_row(self.ctx.codec, self.dumps, self.ctx.pack, "review", given).ok)
+                self.assertFalse(record_row(self.ctx.codec, self.dumps, self.ctx.pack, faults_of, "review", given).ok)
         self.assertEqual(self.reviews(), [])
 
     def test_the_checklist_of_a_pack_cannot_be_called_so(self) -> None:
@@ -99,7 +100,7 @@ class OnlyAPersonTest(LinkCase):
             with self.subTest(name):
                 pack = replace(self.ctx.pack, checklist_version=name)
                 self.assertTrue(any("checklist_version" in e for e in lint_pack(pack)))
-                done = add_review_verdict(self.ctx.codec, self.ctx.clock, self.dumps, pack, row_key=f"node:{POLICY}", verdict="pass", reason="x")
+                done = add_review_verdict(self.ctx.codec, self.ctx.clock, self.dumps, pack, faults_of, row_key=f"node:{POLICY}", verdict="pass", reason="x")
                 self.assertFalse(done.ok)
                 self.assertIn("checklist_version", done.error)
                 folder = self.tmp / "pack"
@@ -113,9 +114,9 @@ class OnlyAPersonTest(LinkCase):
         key = next(f"term:{t['term']}|{t['concept']}" for t in self.rows().table("term") if t["term"] == "money back")
         verdict = {**self.forged(key=key), "row_key": key}
         self.assertTrue(waits)
-        self.assertTrue(judge_words(self.ctx.codec, self.ctx.clock, self.dumps, replace(self.ctx.pack, checklist_version="person"), [verdict]))
+        self.assertTrue(judge_words(self.ctx.codec, self.ctx.clock, self.dumps, replace(self.ctx.pack, checklist_version="person"), faults_of, [verdict]))
         self.assertEqual(self.reviews(), [])
-        self.assertEqual(judge_words(self.ctx.codec, self.ctx.clock, self.dumps, self.ctx.pack, [verdict]), [])  # it says `person`, and nobody listens
+        self.assertEqual(judge_words(self.ctx.codec, self.ctx.clock, self.dumps, self.ctx.pack, faults_of, [verdict]), [])  # it says `person`, and nobody listens
         self.assertEqual([by for _, _, by in self.reviews()], [self.ctx.pack.checklist_version])
 
     def test_a_typed_answer_still_counts_and_stays(self) -> None:
@@ -250,7 +251,7 @@ class AddressByHandTest(LinkCase):
         place = {"address": "https://git.example.org/a/b", "folder": "", "public": True}
         kept = next(s for s in ctx.codec.read(str(ctx.dump_dir)).table("source") if s["name"] == "docs")
         kept = {**kept, "settings_json": json.dumps({"repository": place})}
-        self.assertTrue(record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, "source", kept).ok)  # as add_source.py --address does
+        self.assertTrue(record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, faults_of, "source", kept).ok)  # as add_source.py --address does
         changed = {**kept, "settings_json": json.dumps({"repository": place, "note": "x"})}
         self.ok(record, "source", "--json", json.dumps(changed), "--kb", str(self.plan))
         other = {**kept, "settings_json": json.dumps({"repository": {**place, "address": "https://git.example.org/a/c"}})}

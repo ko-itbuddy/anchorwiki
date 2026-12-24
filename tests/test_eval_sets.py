@@ -21,6 +21,7 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict  # noqa: E402
 from kagkit.application.words_uc import add_words  # noqa: E402
 from kagkit.application.eval_uc import count_blind_use, parse_set, search_version  # noqa: E402
@@ -87,7 +88,7 @@ class EvalSetsTest(unittest.TestCase):
         path = self.write("a.json", [{"question": "쿵짝 타령", "expected": [CHARGE]}])
         folder, clock = str(self.kb / "dumps"), FixedClock(datetime(2026, 1, 2, tzinfo=timezone.utc))
         self.assertNotIn("run build.py", self.run_eval(path))
-        self.assertTrue(add_words(SqlDumpCodec(), folder, PACK, {CHARGE: ["쿵짝 타령"]}).ok)
+        self.assertTrue(add_words(SqlDumpCodec(), folder, PACK, faults_of, {CHARGE: ["쿵짝 타령"]}).ok)
         shown = self.run_eval(path)
         self.assertIn("run build.py", shown)
         self.assertIn("ok eval a.json first=0/1 first5=0/1 first20=0/1 leads=1/1", shown)  # a lead is no answer
@@ -95,7 +96,7 @@ class EvalSetsTest(unittest.TestCase):
         self.assertIn("if a review passed every unreviewed everyday word: first=1/1", shown)
         self.assertIn("without everyday words: first=0/1 first5=0/1 first20=0/1 leads=0/1", shown)
         self.assertTrue(add_review_verdict(
-            SqlDumpCodec(), clock, folder, PACK, row_key=f"term:쿵짝 타령|say.{CHARGE}", verdict="refuted", reason="r").ok)
+            SqlDumpCodec(), clock, folder, PACK, faults_of, row_key=f"term:쿵짝 타령|say.{CHARGE}", verdict="refuted", reason="r").ok)
         shown = self.run_eval(path)
         self.assertEqual(shown.count("first=0/1 first5=0/1 first20=0/1 leads=0/1"), 4, shown)
 

@@ -72,7 +72,7 @@ class _KB:
         return self.codec.read(self.dumps)
 
     def record(self, table: str, row: dict, evidence: list | None = None) -> None:
-        result = record_row(self.codec, self.dumps, self.pack, table, row, evidence)
+        result = record_row(self.codec, self.dumps, self.pack, faults_of, table, row, evidence)
         assert result.ok, result.error
 
     def source(self, name: str, location: Path, kind: str = "code") -> None:
@@ -81,11 +81,11 @@ class _KB:
 
     def review(self, key: str, verdict: str = "pass") -> None:
         self.clock = FixedClock(self.clock.now() + timedelta(minutes=1))
-        result = add_review_verdict(self.codec, self.clock, self.dumps, self.pack, row_key=key, verdict=verdict, reason="checked")
+        result = add_review_verdict(self.codec, self.clock, self.dumps, self.pack, faults_of, row_key=key, verdict=verdict, reason="checked")
         assert result.ok, result.error
 
     def promote(self, key: str) -> None:
-        result = promote_row(self.codec, self.dumps, self.pack, key)
+        result = promote_row(self.codec, self.dumps, self.pack, faults_of, key)
         assert result.ok, result.error
 
     def concept(self, node_id: str, key: str) -> None:

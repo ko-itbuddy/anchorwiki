@@ -13,8 +13,8 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.domain.model import ApplyResult, Change, Rows  # noqa: E402
-from kagkit.domain.validator import validate_single_row  # noqa: E402
 
 
 class InMemoryKnowledgeStore:
@@ -47,7 +47,7 @@ class InMemoryKnowledgeStore:
         for ch in changes:
             if ch.op == "upsert":
                 working.upsert(ch.table, ch.row)
-                errs = validate_single_row(ch.table, ch.row, pack, working)
+                errs = faults_of(working, pack)
                 if errs:
                     return ApplyResult(ok=False, error="; ".join(errs))
         self._rows = working

@@ -375,7 +375,7 @@ class Update:
         run = ChildRun(ROOT / "scripts" / "group.py", name, TIME_LIMIT)
         if not self.full and is_current(codec.read(self.dump_dir), pack, name, run):
             return f"the groups of {name} are current"
-        done = run_grouping(codec, self.dump_dir, pack, name, run)
+        done = run_grouping(codec, self.dump_dir, pack, self.ctx.check_rows, name, run)
         if not done.ok:
             self.fail("group", "", done.error)
             return ""

@@ -22,6 +22,7 @@ from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peer_folder import _moved_ids  # noqa: E402
+from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.gateway import init_kb, record_row  # noqa: E402
 from kagkit.application.map_write_uc import write_map  # noqa: E402
@@ -98,14 +99,14 @@ class RenamedCase(unittest.TestCase):
         self.write(BEFORE, {("web", FILE): (SAVE, OPEN_, PAY)})
 
     def record(self, table: str, row: dict, evidence: list | None = None, gap: str = "") -> None:
-        done = record_row(self.codec, self.dumps, PACK, table, row, evidence, gap_id=gap)
+        done = record_row(self.codec, self.dumps, PACK, faults_of, table, row, evidence, gap_id=gap)
         self.assertTrue(done.ok, done.error)
 
     @command_scope()
     def write(self, found: dict, defined: dict = DEFINED, dry_run: bool = False):
         index = SourceIndex("web", git(self.web, "rev-parse", "HEAD"), {"tree": "1"}, {"requests": "full", "calls": "full"},
                             called=frozenset(path for _, path in defined) if defined else None)
-        done = write_map(self.fs, self.codec, PACK, make_vcs_by_kind()["code"], make_evidence_adapters(self.kb)["code"],
+        done = write_map(self.fs, self.codec, PACK, faults_of, make_vcs_by_kind()["code"], make_evidence_adapters(self.kb)["code"],
                          CodeMap((index,), defined=defined, **found), kb_dir=str(self.kb), dump_dir=self.dumps, dry_run=dry_run)
         self.assertTrue(done.ok, done.errors)
         self.assertEqual(done.refused, ())
@@ -113,9 +114,9 @@ class RenamedCase(unittest.TestCase):
 
     def approve(self, *keys: str) -> None:
         for key in keys:
-            done = add_review_verdict(self.codec, self.clock, self.dumps, PACK, row_key=key, verdict="pass", reason="read it")
+            done = add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, verdict="pass", reason="read it")
             self.assertTrue(done.ok, done.error)
-            done = promote_row(self.codec, self.dumps, PACK, key)
+            done = promote_row(self.codec, self.dumps, PACK, faults_of, key)
             self.assertTrue(done.ok, done.error)
 
     def rows(self):
