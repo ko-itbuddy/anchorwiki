@@ -564,8 +564,7 @@ def call_gap_changes(
     src: Source, commit: str, adapter: EvidenceAdapter, pack: Pack, node_id: str, call: OpenCall
 ) -> list[Change]:
     """The rows of one uncertain call: its gap, the caller and the candidates left in `call`."""
-    comments = {p.node_id: p.comment for p in (call.at, *call.candidates)}
-    drawer = _Drawer({src.name: src}, {src.name: commit}, adapter, pack, comments)
+    drawer = _Drawer({src.name: src}, {src.name: commit}, adapter, pack, {})  # the next map adds what comments say
     drawer.call_gap(call, node_id, drawer.call_statement(call)[1])
     for target in call.candidates:
         drawer.place(target, True)
