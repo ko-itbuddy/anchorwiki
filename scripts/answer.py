@@ -40,7 +40,7 @@ from kagkit.domain.freshness import sync_mode_of  # noqa: E402
 from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.logical_form import QueryPlan  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
-from kagkit.domain.redaction import mask_output  # noqa: E402
+from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
 from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
 from kagkit.domain.told import one_line, quotation, told  # noqa: E402
@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
                 print(program_line(ROOT), file=sys.stderr if args.fmt == "json" else sys.stdout)
             return code
     except (FilterError, ValueError) as exc:
-        print(f"FAIL answer {exc}", file=sys.stderr)
+        print(f"FAIL answer {mask_values(str(exc))}", file=sys.stderr)
         return 2
     if getattr(args, "kbs", None):
         args.kb = kb_or_exit("answer", args.kb)
@@ -238,7 +238,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
             return 0
         listing, _, where, page = search_of(args, ctx)
     except FilterError as exc:
-        print(f"FAIL answer {exc}", file=sys.stderr)
+        print(f"FAIL answer {mask_values(str(exc))}", file=sys.stderr)
         return 2
     try:
         remove_old_parts(ctx.fs, ctx.clock, str(ctx.kb_dir))
@@ -247,7 +247,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
     try:
         plan = plan_of(args, ctx.pack)
     except Exception as exc:  # noqa: BLE001
-        print(f"FAIL answer invalid plan: {exc}", file=sys.stderr)
+        print(f"FAIL answer invalid plan: {mask_values(str(exc))}", file=sys.stderr)
         return 2
 
     mode = sync_mode_of(args.sync, str(cfg["sync"]["mode"]), bool(ctx.snapshotted))
@@ -308,13 +308,13 @@ def _without_answer(
             if said.text:
                 print(said.text)
             if said.error:
-                print(f"FAIL answer {said.error}", file=sys.stderr)
+                print(f"FAIL answer {mask_values(said.error)}", file=sys.stderr)
             if asked:
                 print(program_line(ROOT), file=beside)
             return said.code
         members = groups_of(args, ctx, view)
     except FilterError as exc:
-        print(f"FAIL answer {exc}", file=sys.stderr)
+        print(f"FAIL answer {mask_values(str(exc))}", file=sys.stderr)
         return 2
     print(json.dumps({"group_of": members.to_dict()}, ensure_ascii=False, indent=2) if as_json else list_table(members))
     if asked:

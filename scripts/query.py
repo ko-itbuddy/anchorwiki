@@ -28,6 +28,7 @@ from kagkit.application.words_first_uc import subject_text  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.freshness import sync_mode_of  # noqa: E402
+from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.shown_groups import list_text  # noqa: E402
 from scripts._filters import add_filter_options, as_of_today, deleted_of, deleted_text, groups_of, page_of, plan_of, search_of, wants_deleted  # noqa: E402
 from scripts._values import asked_values  # noqa: E402
@@ -129,12 +130,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         listing, wide, where, page = search_of(args, ctx)
     except FilterError as exc:
-        print(f"FAIL query {exc}", file=sys.stderr)
+        print(f"FAIL query {mask_values(str(exc))}", file=sys.stderr)
         return 2
     try:
         plan = plan_of(args, ctx.pack)
     except Exception as exc:  # noqa: BLE001
-        print(f"FAIL query invalid plan: {exc}", file=sys.stderr)
+        print(f"FAIL query invalid plan: {mask_values(str(exc))}", file=sys.stderr)
         return 2
     try:
         sql = None if args.global_sql is None else Path(args.global_sql).read_text(encoding="utf-8-sig")
@@ -173,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 print(list_text(groups_of(args, ctx, view)))
             except FilterError as exc:
-                print(f"FAIL query {exc}", file=sys.stderr)
+                print(f"FAIL query {mask_values(str(exc))}", file=sys.stderr)
                 return 2
             return 0
         if missing := missing_texts(ctx.codec, str(ctx.dump_dir), where.sources):
@@ -186,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
                     beside=beside_of(view.full, ctx.fs, str(ctx.kb_dir), ctx.pack, files_on),
                 )
             except FilterError as exc:
-                print(f"FAIL query {exc}", file=sys.stderr)
+                print(f"FAIL query {mask_values(str(exc))}", file=sys.stderr)
                 return 2
             if said is not None:
                 print(said)

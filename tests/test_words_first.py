@@ -25,6 +25,7 @@ from kagkit.domain.alignment import Expansion  # noqa: E402
 from kagkit.domain.themes import Place  # noqa: E402
 from kagkit.domain.grouping import Group  # noqa: E402
 from scripts import add_source as add_source_cli  # noqa: E402
+from scripts import answer as answer_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
 from scripts import fetch as fetch_cli  # noqa: E402
 from scripts import ingest as ingest_cli  # noqa: E402
@@ -178,7 +179,22 @@ class QuickTest(GroupCase):
                     nothing = self.quick("zzqx", "--global", *more)
                     self.assertIn("[note] --global gave no answer: ", nothing)
                     self.assertIn("RESULT: nothing found", nothing)
-                    self.assertEqual(self.cli(query_cli, "orders", "--global", *more)[0], 2)  # without --quick it is refused as ever
+                    code, refused = self.cli(query_cli, "orders", "--global", *more)  # without --quick it is refused as ever
+                    self.assertEqual(code, 2, refused)
+                    self.assertIn("FAIL query ", refused)
+                    self.assertNotIn(key, refused)
+
+    def test_a_refusal_names_no_key_that_was_typed(self) -> None:
+        key = "token=" + "0a1b2c3d" * 4  # invented
+        plan = Path(self.kb) / "plan.json"
+        plan.write_text(json.dumps({"steps": [{"op": key}]}), encoding="utf-8")
+        for name, command in (("query", query_cli), ("answer", answer_cli)):
+            for args in (("orders", "--type", key), ("orders", "--group", key), ("--plan", str(plan))):
+                with self.subTest(command=name, args=args[-2]):
+                    code, said = self.cli(command, *args)
+                    self.assertEqual(code, 2, said)
+                    self.assertIn(f"FAIL {name} ", said)
+                    self.assertNotIn(key, said)
 
     def test_what_it_does_not_heed_is_refused(self) -> None:
         self.ready()
