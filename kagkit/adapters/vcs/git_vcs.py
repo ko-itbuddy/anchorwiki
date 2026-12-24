@@ -190,14 +190,15 @@ class GitVersionControl:
             raise RuntimeError(f"not a git repository: {src.location} (it is not on this computer, or closed to this user)")
         try:
             known = repository_at(search_dir)
-            cp = None if known else self._run(search_dir, ["rev-parse", "--show-toplevel"])
+            if known:
+                repo_root = known.top.resolve()
+            else:
+                cp = self._run(search_dir, ["rev-parse", "--show-toplevel"])
         except FileNotFoundError as exc:  # git itself is not here
             if any((d / ".git").exists() for d in (search_dir, *search_dir.parents)):
                 raise SourceUnreachableError(f"source {src.name!r}: {exc}, and its folder lies in a repository") from exc
             raise RuntimeError(f"not a git repository: {src.location} ({exc})") from exc
-        if known:
-            repo_root = known.top.resolve()
-        else:
+        if not known:
             if cp.returncode != 0:
                 why = cp.stderr.strip() if within_reach(loc) else "it is not on this computer"
                 way = "; put a clone of its repository there, or run `git init`, `git add -A` and `git commit` in it" if "not a git repository" in why else ""
@@ -477,11 +478,13 @@ class GitVersionControl:
             if not now:
                 break
             steps = self._taken_away(repo_root, at, sorted(set(now.values())))
-            now = {path: steps[name] for path, name in now.items() if name in steps}
-            for path, new in list(now.items()):
+            moved = {path: steps[name] for path, name in now.items() if name in steps}
+            now = {}
+            for path, new in moved.items():
                 if new is None or not new.startswith(below) or new in there:
                     found[path] = new if new in there and new.startswith(below) else None
-                    del now[path]
+                else:
+                    now[path] = new
         return {path.removeprefix(below): new and new.removeprefix(below) for path, new in found.items()}
 
     def folders_went(self, src: Source, paths: Collection[str]) -> dict[str, int]:
@@ -691,7 +694,8 @@ class GitVersionControl:
                 return  # this command has read them all
             asked = "".join(f"{sha}:{full}\n" for sha, full in places).encode("utf-8", "surrogateescape")
             named = self._bytes(repo_root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], asked)
-            blobs, missing = {}, {}
+            blobs: dict[tuple[str, str], bytes] = {}
+            missing: dict[str, list[str]] = {}
             for (sha, full), line in zip(places, named.split(b"\n"), strict=False):
                 kind, _, blob = line.partition(b" ")
                 if kind == b"blob":
