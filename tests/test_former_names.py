@@ -55,6 +55,14 @@ class FormerNames(unittest.TestCase):
     def number(self, name: str) -> int:
         return self.codec.load(self.files).uids[("node", (name,))]
 
+    def test_a_wiki_without_former_names_has_no_file_and_no_count_for_them(self) -> None:
+        self.assertFalse((Path(self.files) / "former_name.sql").exists())
+        without = self.codec.fingerprint(self.files)
+        (Path(self.files) / "former_name.sql").write_bytes(b"")
+        self.assertEqual(self.codec.fingerprint(self.files), without)
+        self.rename(OLD, NEW)
+        self.assertNotEqual(self.codec.fingerprint(self.files), without)
+
     def test_two_renames_lead_to_the_row_of_today(self) -> None:
         number = self.number(OLD)
         self.rename(OLD, NEW)
