@@ -80,7 +80,7 @@ class CiteTickets(unittest.TestCase):
 
     def test_every_kind_of_place_is_taken_as_an_answer_prints_it(self) -> None:
         printed = set()
-        for word in ("환불", "refund", "Refunds are paid", "PROJ-101"):
+        for word in ("환불", "refund", "Refunds are paid", "PROJ-101", "서비스 아키텍처 개요"):
             for line in self.run_on(query, word)[1].splitlines():
                 if line.startswith("  - ") and " · " in line:
                     printed.add(line[4:].split(" · ")[0].split(" — ")[-1])
@@ -94,6 +94,8 @@ class CiteTickets(unittest.TestCase):
                 self.assertEqual(adapters[name].format(Locator(name, where), Anchor(name, anchor)), place.removeprefix("[heuristic:미확인] "))
                 kinds.add(made["source"])
         self.assertEqual(kinds, {"code", "docs", "notes", "units"})
+        for service in ("jira:", "confluence:", "figma:"):
+            self.assertTrue([p for p in printed if service in p], service)
         for place in ("plain.md#root:1", "notes:plain.md#root:1", "units:jira:PROJ-101"):
             with self.subTest(place):
                 self.assertEqual(len(evidence_at([place], rows, ctx.pack, ctx.fs, str(ctx.kb_dir), adapters)), 1)
