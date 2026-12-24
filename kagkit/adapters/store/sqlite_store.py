@@ -11,7 +11,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.store.bigram import alone, index_text, letters_of, match_expr, side_by_side
 from kagkit.adapters.store.tables import generate_sqlite_ddl
@@ -48,6 +48,9 @@ from kagkit.domain.row_hash import KEY_SEP, node_verdicts, parse_row_key
 from kagkit.domain.row_uids import key_of
 from kagkit.domain.stored_tables import NAMED, REFERENCES, numbers_by_name, numbers_for
 from kagkit.domain.validator import faults_without_sqlite, validate_attrs
+
+if TYPE_CHECKING:  # what writes loads Peewee, and a question needs none
+    from kagkit.adapters.store.rows import Writing
 
 
 TITLE_WEIGHT = 3.0  # a word in a chunk's title counts this many times one in its body
@@ -218,44 +221,34 @@ class SqliteStore:
             except (sqlite3.Error, sqlite3.Warning, IndexError, OverflowError, MemoryError, UnicodeError) as exc:
                 raise ValueError("it ran too long" if time.monotonic() > end else str(exc)) from exc
 
-    def _populate_vocab(self, conn: sqlite3.Connection, pack: Pack) -> None:
-        for tkey, tspec in sorted(pack.node_types.items()):
-            fields_map = {
-                fn: {"type": fs.field_type, "required": fs.required}
-                for fn, fs in sorted(tspec.fields.items())
-            }
-            conn.execute(
-                "INSERT INTO vocab_node_type (key, label_ko, fields_json, original) VALUES (?, ?, ?, ?)",
-                (tkey, tspec.label_ko, json.dumps(fields_map, ensure_ascii=False, sort_keys=True), tspec.original),
-            )
-        for rkey, rspec in sorted(pack.rels.items()):
-            conn.execute(
-                "INSERT INTO vocab_rel (key, label_ko, src_types_json, dst_types_json) VALUES (?, ?, ?, ?)",
-                (
-                    rkey,
-                    rspec.label_ko,
-                    json.dumps(list(rspec.src), ensure_ascii=False),
-                    json.dumps(list(rspec.dst), ensure_ascii=False),
-                ),
-            )
-        for ck in sorted(pack.all_concept_rels()):
-            conn.execute("INSERT INTO vocab_concept_rel (key) VALUES (?)", (ck,))
-        for ek, es in sorted(pack.evidence_kinds.items()):
-            conn.execute(
-                "INSERT INTO vocab_evidence_kind (key, adapter, locator_schema_json) VALUES (?, ?, ?)",
-                (ek, es.adapter, json.dumps(es.locator_schema, ensure_ascii=False, sort_keys=True)),
-            )
-        for v in CONFIDENCE_VALUES:
-            conn.execute("INSERT INTO vocab_confidence (key) VALUES (?)", (v,))
-        for v in ORIGIN_VALUES:
-            conn.execute("INSERT INTO vocab_origin (key) VALUES (?)", (v,))
-        for v in VERDICT_VALUES:
-            conn.execute("INSERT INTO vocab_verdict (key) VALUES (?)", (v,))
+    @staticmethod
+    def _populate_vocab(db: Writing, pack: Pack) -> None:
+        from kagkit.adapters.store.built_tables import VOCABULARIES
+        from kagkit.adapters.store.rows import add
+
+        def said(value: Any) -> str:
+            return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+        lines: dict[str, list[tuple[str, ...]]] = {
+            "node_type": [(key, t.label_ko, said({name: {"type": f.field_type, "required": f.required} for name, f in t.fields.items()}), t.original)
+                          for key, t in sorted(pack.node_types.items())],
+            "rel": [(key, r.label_ko, said(list(r.src)), said(list(r.dst))) for key, r in sorted(pack.rels.items())],
+            "evidence_kind": [(key, e.adapter, said(e.locator_schema)) for key, e in sorted(pack.evidence_kinds.items())],
+            "concept_rel": [(key,) for key in sorted(pack.all_concept_rels())],
+            "confidence": [(v,) for v in CONFIDENCE_VALUES], "origin": [(v,) for v in ORIGIN_VALUES], "verdict": [(v,) for v in VERDICT_VALUES],
+        }
+        for name, model in VOCABULARIES.items():
+            add(db, model, lines[name])
 
     @staticmethod
-    def _insert_rows(conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> list[Refused]:
+    def _insert_rows(db: Writing, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> list[Refused]:
         """`numbers`: kind of row -> its name -> its number, of all rows that go in."""
-        cols, _ = TABLE_SPECS[table]
+        import peewee as pw
+
+        from kagkit.adapters.store.models import MODELS
+        from kagkit.adapters.store.rows import add, batch
+
+        cols, model = TABLE_SPECS[table][0], MODELS[table]
         refers = REFERENCES.get(table, {})
         own = [uids[key_of(table, row)] for row in rows]
 
@@ -264,29 +257,26 @@ class SqliteStore:
                 return row[col]
             return numbers.get(refers[col][0], {}).get(row[col], 0)  # no row has the number 0: the foreign key refuses it
 
-        columns = ", ".join(refers[c][1] if c in refers else c for c in cols)
-        sql = f'INSERT INTO {table}{"_row" if refers else ""} (uid, {columns}) VALUES (?{", ?" * len(cols)})'
-        given = [(uid, *(held(row, c) for c in cols)) for row, uid in zip(rows, own)]
+        given = [(row, (uid, *(held(row, c) for c in cols))) for row, uid in zip(rows, own)]
         refused: list[Refused] = []
-        conn.execute("SAVEPOINT rows")
-        try:
-            conn.executemany(sql, given)
-        except _REFUSES:  # once more, one by one, to know every row that is refused
-            conn.execute("ROLLBACK TO rows")
-            for row, values in zip(rows, given):
-                try:
-                    conn.execute(sql, values)
-                except _REFUSES as exc:
-                    refused.append((table, row, exc))
-        conn.execute("RELEASE rows")
+        for some in pw.chunked(given, batch(db, model)):
+            try:
+                add(db, model, [line for _, line in some])
+            except _REFUSES:  # SQLite took back the whole statement: once more, one by one, to know every row that is refused
+                for row, line in some:
+                    try:
+                        add(db, model, [line])
+                    except _REFUSES as exc:
+                        refused.append((table, row, exc))
         return refused
 
-    def _insert_unchecked(self, conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> None:
+    def _insert_unchecked(self, db: Writing, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> None:
         """Refused rows stand in for themselves, so that the rows that refer to them are checked too. Their fault is known: nobody keeps this database."""
+        conn = db.connection()
         for (trigger,) in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'trigger' AND name GLOB 'trg_node_attrs_*'").fetchall():
             conn.execute(f'DROP TRIGGER "{trigger}"')
         conn.execute("PRAGMA ignore_check_constraints = ON")
-        self._insert_rows(conn, table, rows, numbers, uids)
+        self._insert_rows(db, table, rows, numbers, uids)
         conn.execute("PRAGMA ignore_check_constraints = OFF")
 
     @staticmethod
@@ -384,30 +374,27 @@ class SqliteStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         remove_unfinished(self.db_path)
         tmp_path = self.db_path.with_name(f"{self.db_path.name}-tmp")  # git leaves out `kb.db-*`
-        conn = sqlite3.connect(str(tmp_path))
+        from kagkit.adapters.store.rows import Writing
+
         try:
-            conn.execute("PRAGMA foreign_keys = ON")
-            conn.execute("PRAGMA temp_store = MEMORY")  # an insert that fills `item` too keeps a journal for each statement: not in a file
-            self.fill(conn, rows, pack, fingerprint, times, groups, refuted, uids, dates)
-            conn.commit()
-        except Exception:
-            conn.close()
-            if tmp_path.exists() or tmp_path.is_symlink():
-                tmp_path.unlink()
-            raise
-        conn.close()
-        try:
+            with closing(sqlite3.connect(tmp_path, isolation_level=None)) as conn:
+                conn.execute("PRAGMA foreign_keys = ON")
+                conn.execute("PRAGMA temp_store = MEMORY")  # an insert that fills `item` too keeps a journal for each statement: not in a file
+                db = Writing(conn)
+                with db.atomic():
+                    self.fill(db, rows, pack, fingerprint, times, groups, refuted, uids, dates)
             warning = self._guard_existing(tmp_path, discard)
             tmp_path.replace(self.db_path)
         finally:
             tmp_path.unlink(missing_ok=True)
         return warning
 
-    def put_rows(self, conn: sqlite3.Connection, rows: Rows, pack: Pack, uids: Mapping[Any, int]) -> dict[str, dict[Any, int]]:
+    def put_rows(self, db: Writing, rows: Rows, pack: Pack, uids: Mapping[Any, int]) -> dict[str, dict[Any, int]]:
         """Makes all tables and puts in the rows alone. RowsRefused tells every fault. Returns the numbers by name."""
+        conn = db.connection()
         for stmt in generate_sqlite_ddl(pack):
             conn.execute(stmt)
-        self._populate_vocab(conn, pack)
+        self._populate_vocab(db, pack)
 
         aside = faults_without_sqlite(rows)
         if aside:
@@ -417,111 +404,81 @@ class SqliteStore:
         numbers = numbers_by_name(rows, every)
         refused: list[Refused] = []
         for table in TABLE_ORDER:
-            if bad := self._insert_rows(conn, table, rows.table(table), numbers, every):
+            if bad := self._insert_rows(db, table, rows.table(table), numbers, every):
                 refused += bad
                 if table in NAMED:
-                    self._insert_unchecked(conn, table, [row for _, row, _ in bad], numbers, every)
+                    self._insert_unchecked(db, table, [row for _, row, _ in bad], numbers, every)
         if found := [said for _, _, said in aside] + self._faults(conn, rows, pack, refused, every, numbers, _names_of(aside)):
             raise faults.RowsRefused(found)
         return numbers
 
     def fill(
-        self, conn: sqlite3.Connection, rows: Rows, pack: Pack, fingerprint: str, times: Mapping[str, Mapping[str, str]] | None = None,
+        self, db: Writing, rows: Rows, pack: Pack, fingerprint: str, times: Mapping[str, Mapping[str, str]] | None = None,
         groups: Mapping[str, Collection[str]] | None = None, refuted: Collection[str] = (),
         uids: Mapping[Any, int] | None = None, dates: RowTimes | None = None,
     ) -> None:
         """Makes all tables in an empty database and fills them; who calls commits."""
-        numbers = self.put_rows(conn, rows, pack, uids or {})
+        from kagkit.adapters.store import built_tables as built
+        from kagkit.adapters.store.models import MODELS
+        from kagkit.adapters.store.rows import add, note
+
+        numbers = self.put_rows(db, rows, pack, uids or {})
+        nodes, chunks = rows.table("node"), [c for c in rows.table("chunk") if says_something(c["text"])]  # an older version stored rules (`---`) as pieces
         if dates is not None:
-            conn.executemany("INSERT INTO row_time (uid, created_at, updated_at, elsewhere) VALUES (?, ?, ?, ?)", (
+            add(db, MODELS["row_time"], (
                 (uid, created, updated, int(elsewhere)) for key, (created, updated, elsewhere) in dates.rows.items()
                 if (uid := numbers["item"].get(key)) is not None))
-            conn.execute("INSERT INTO build_info (key, value) VALUES ('times_since', ?)", (json.dumps(dates.since),))
+            note(db, {"times_since": json.dumps(dates.since)})
 
         # Derived tables
         own_words, said = row_words(rows, reviewed=True), row_words(rows, reviewed=False)
-        searchable = [n for n in rows.table("node") if is_searchable(n, pack)]
-        for docid, node in enumerate(searchable, start=1):
-            conn.execute("INSERT INTO node_fts_key (docid, id) VALUES (?, ?)", (docid, node["id"]))
-            conn.execute(
-                "INSERT INTO node_fts (rowid, id_tokens, label, summary, words) VALUES (?, ?, ?, ?, ?)",
-                (docid, *map(index_text, (node_id_tokens(node["id"]), node["label"], node["summary"], own_words.get(node["id"], "")))),
-            )
-            if words := said.get(node["id"]):
-                conn.execute("INSERT INTO said_fts (rowid, words) VALUES (?, ?)", (docid, index_text(words)))
-        # A KB that was ingested by an older version still holds rules (`---`) as pieces.
+        searchable = list(enumerate((n for n in nodes if is_searchable(n, pack)), 1))
+        add(db, built.NODE_FTS_KEY, ((doc, n["id"]) for doc, n in searchable))
+        add(db, built.NODE_FTS, ((doc, *map(index_text, (node_id_tokens(n["id"]), n["label"], n["summary"], own_words.get(n["id"], "")))) for doc, n in searchable))
+        add(db, built.SAID_FTS, ((doc, index_text(words)) for doc, n in searchable if (words := said.get(n["id"]))))
         documents: dict[str, int] = {}
-        for docid, chunk in enumerate((c for c in rows.table("chunk") if says_something(c["text"])), start=1):
-            document = documents.setdefault(document_of(chunk["locator_json"]), len(documents) + 1)
-            conn.execute("INSERT INTO chunk_fts_key (docid, chunk_id, document) VALUES (?, ?, ?)", (docid, chunk["chunk_id"], document))
-            conn.execute(
-                "INSERT INTO chunk_fts (rowid, title, body) VALUES (?, ?, ?)",
-                (docid, index_text(chunk_title(chunk)), index_text(chunk["text"])),
-            )
-        conn.executemany("INSERT INTO document (no, path) VALUES (?, ?)", ((no, path) for path, no in documents.items()))
-        conn.executemany("INSERT INTO document_letters (letters, document) VALUES (?, ?)", sorted(
-            (piece, no) for path, no in documents.items() for piece in {*path.lower()} | letters_of(path.lower())))
-        conn.executemany("INSERT INTO build_info (key, value) VALUES (?, ?)", (
-            ("node_fts_lines", str(len(searchable))), ("chunk_fts_lines", str(sum(says_something(c["text"]) for c in rows.table("chunk"))))))
-        for tr in derive_term_rules(rows, pack):
-            conn.execute(
-                "INSERT INTO term_rule (term, node_id, rule_kind) VALUES (?, ?, ?)",
-                (tr["term"], tr["node_id"], tr["rule_kind"]),
-            )
-        for cnr in derive_chunk_node_rules(rows, pack):
-            conn.execute(
-                "INSERT INTO chunk_node_rule (chunk_id, node_id, matched_literal) VALUES (?, ?, ?)",
-                (cnr["chunk_id"], cnr["node_id"], cnr["matched_literal"]),
-            )
-
-        conn.executemany("INSERT INTO node_name (name, node_id) VALUES (?, ?)", sorted(
-            {(name, n["id"]) for n in rows.table("node") for name in keys_of_row(n["id"], n["label"])}))
+        add(db, built.CHUNK_FTS_KEY, (
+            (doc, c["chunk_id"], documents.setdefault(document_of(c["locator_json"]), len(documents) + 1)) for doc, c in enumerate(chunks, 1)))
+        add(db, built.CHUNK_FTS, ((doc, index_text(chunk_title(c)), index_text(c["text"])) for doc, c in enumerate(chunks, 1)))
+        add(db, built.DOCUMENT, ((no, path) for path, no in documents.items()))
+        add(db, built.DOCUMENT_LETTERS, sorted((piece, no) for path, no in documents.items() for piece in {*path.lower()} | letters_of(path.lower())))
+        add(db, built.TERM_RULE, ((r["term"], r["node_id"], r["rule_kind"]) for r in derive_term_rules(rows, pack)))
+        add(db, built.CHUNK_NODE_RULE, ((r["chunk_id"], r["node_id"], r["matched_literal"]) for r in derive_chunk_node_rules(rows, pack)))
+        add(db, built.NODE_NAME, sorted({(name, n["id"]) for n in nodes for name in keys_of_row(n["id"], n["label"])}))
         names = sorted(names_of_concepts(rows))
-        conn.executemany("INSERT INTO concept_name (name, concept) VALUES (?, ?)", names)
-        conn.execute("INSERT INTO build_info (key, value) VALUES ('longest_name', ?)", (str(max((len(n) for n, _ in names), default=0)),))
+        add(db, built.CONCEPT_NAME, names)
         pairs_of = {word: pairs for word in sorted(known_words(rows)) if (pairs := shared_pairs(word))}
-        conn.executemany("INSERT INTO known_word (no, word, pairs) VALUES (?, ?, ?)", ((no, w, len(p)) for no, (w, p) in enumerate(pairs_of.items(), 1)))
-        conn.executemany("INSERT INTO word_pair (pair, no) VALUES (?, ?)", sorted((pair, no) for no, p in enumerate(pairs_of.values(), 1) for pair in p))
-        conn.executemany("INSERT INTO node_attr (field, node_id, val) VALUES (?, ?, ?)", (
-            (field, n["id"], held) for n in rows.table("node") if n["attrs_json"] not in ("", "{}")
-            for field, held in json.loads(n["attrs_json"]).items() if isinstance(held, (str, int, float))
-        ))
-        there = {n["id"] for n in rows.table("node")}
-        conn.executemany("INSERT INTO node_attr (field, node_id, val) VALUES (?, ?, ?)", (
-            (field, nid, at) for field, held in (times or {}).items() for nid, at in held.items() if nid in there
-        ))
-        conn.executemany("INSERT INTO node_source (source, node_id) VALUES (?, ?)", sorted(
+        add(db, built.KNOWN_WORD, ((no, w, len(p)) for no, (w, p) in enumerate(pairs_of.items(), 1)))
+        add(db, built.WORD_PAIR, sorted((pair, no) for no, p in enumerate(pairs_of.values(), 1) for pair in p))
+        add(db, built.NODE_ATTR, (
+            (field, n["id"], held) for n in nodes if n["attrs_json"] not in ("", "{}")
+            for field, held in json.loads(n["attrs_json"]).items() if isinstance(held, (str, int, float))))
+        there = {n["id"] for n in nodes}
+        add(db, built.NODE_ATTR, ((field, nid, at) for field, held in (times or {}).items() for nid, at in held.items() if nid in there))
+        add(db, built.NODE_SOURCE, sorted(
             {(e["source"], e["row_key"].removeprefix("node:")) for e in rows.table("evidence") if e["row_key"].startswith("node:")}))
-        conn.executemany("INSERT INTO node_review (node_id, verdict) VALUES (?, ?)", node_verdicts(rows))
-        self._insert_groups(conn, rows, pack, groups or {}, refuted)
-
-        conn.execute(
-            "INSERT INTO build_info (key, value) VALUES ('fingerprint', ?)",
-            (fingerprint,),
-        )
-        conn.execute(
-            "INSERT INTO build_info (key, value) VALUES ('pack', ?)",
-            (f"{pack.name}@{pack.version}",),
-        )
-        conn.execute(
-            "INSERT INTO build_info (key, value) VALUES ('content_hash', ?)",
-            (content_hash(conn),),
-        )
+        add(db, built.NODE_REVIEW, node_verdicts(rows))
+        self._insert_groups(db, rows, pack, groups or {}, refuted)
+        note(db, {
+            "node_fts_lines": str(len(searchable)), "chunk_fts_lines": str(len(chunks)), "longest_name": str(max((len(n) for n, _ in names), default=0)),
+            "fingerprint": fingerprint, "pack": f"{pack.name}@{pack.version}", "content_hash": content_hash(db.connection())})
 
     @staticmethod
-    def _insert_groups(conn: sqlite3.Connection, rows: Rows, pack: Pack, groups: Mapping[str, Collection[str]], refuted: Collection[str]) -> None:
+    def _insert_groups(db: Writing, rows: Rows, pack: Pack, groups: Mapping[str, Collection[str]], refuted: Collection[str]) -> None:
         if not groups:
             return
+        from kagkit.adapters.store import built_tables as built
+        from kagkit.adapters.store.rows import add, note
+
         may = sorted((n for n in rows.table("node") if n["type"] in pack.rels[GROUPS].dst and f"node:{n['id']}" not in refuted), key=lambda n: str(n["id"]))
         held = [words_for_groups(n) for n in may]
         number = {n["id"]: no for no, n in enumerate(may, 1)}
         there = {g: sorted({number[m] for m in members if m in number}) for g, members in sorted(groups.items())}
-        conn.executemany("INSERT INTO group_row (no, id, words) VALUES (?, ?, ?)", ((no, n["id"], len(words)) for no, (n, words) in enumerate(zip(may, held), 1)))
-        conn.executemany("INSERT INTO group_word (word, no) VALUES (?, ?)", sorted((w, no) for no, words in enumerate(held, 1) for w in words))
-        conn.executemany("INSERT INTO group_member (grp, no) VALUES (?, ?)", ((g, no) for g, members in there.items() for no in members))
-        conn.executemany("INSERT INTO group_size (grp, members) VALUES (?, ?)", ((g, len(members)) for g, members in there.items() if members))
-        conn.executemany("INSERT INTO build_info (key, value) VALUES (?, ?)", (
-            ("group_rows", str(len(may))), ("groups", str(sum(map(bool, there.values())))), ("group_members", str(sum(map(len, there.values()))))))
+        add(db, built.GROUP_ROW, ((no, n["id"], len(words)) for no, (n, words) in enumerate(zip(may, held), 1)))
+        add(db, built.GROUP_WORD, sorted((w, no) for no, words in enumerate(held, 1) for w in words))
+        add(db, built.GROUP_MEMBER, ((g, no) for g, members in there.items() for no in members))
+        add(db, built.GROUP_SIZE, ((g, len(members)) for g, members in there.items() if members))
+        note(db, {"group_rows": str(len(may)), "groups": str(sum(map(bool, there.values()))), "group_members": str(sum(map(len, there.values())))})
 
     def group_counts(self) -> tuple[int, int, int]:
         with self._read() as conn:
@@ -992,10 +949,13 @@ class SqliteStore:
 
 def faults_of(rows: Rows, pack: Pack) -> list[str]:
     """Every rule that these rows break, in sentences: looked at in a database in memory, without its search tables."""
+    from kagkit.adapters.store.rows import Writing
+
     with closing(sqlite3.connect(":memory:", isolation_level=None)) as conn:
-        conn.execute("BEGIN")
+        db = Writing(conn)
         try:
-            SqliteStore(":memory:").put_rows(conn, rows, pack, {})
+            with db.atomic():
+                SqliteStore(":memory:").put_rows(db, rows, pack, {})
         except faults.RowsRefused as exc:
             return list(exc.every)
     return []

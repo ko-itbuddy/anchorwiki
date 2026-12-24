@@ -29,7 +29,6 @@ from typing import Any
 
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.store.sqlite_store import SqliteStore, content_hash
-from kagkit.adapters.store.sync import apply, compare
 from kagkit.domain.derived import INDEX_VERSION
 from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows
 from kagkit.domain.pack_schema import Pack
@@ -185,6 +184,8 @@ class LivingDatabase:
         return self._even_when_damaged(lambda: self._take(rows, fingerprint, uids, dates, anew))
 
     def _take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool) -> Taken:
+        from kagkit.adapters.store.rows import Writing  # with Peewee: a question whose database is up to date needs none
+
         uids = numbers_for(rows, uids)
         conn = self._open()
         try:
@@ -204,7 +205,7 @@ class LivingDatabase:
             conn.execute("BEGIN IMMEDIATE")
             had = conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() is not None
             _empty(conn)
-            SqliteStore(str(self.path)).fill(conn, rows, self._pack, fingerprint, uids=uids, dates=dates)
+            SqliteStore(str(self.path)).fill(Writing(conn), rows, self._pack, fingerprint, uids=uids, dates=dates)
             self._note(conn, fingerprint, dates)
             if had:
                 note_taken_out(conn)
@@ -216,6 +217,8 @@ class LivingDatabase:
 
     def _change(self, conn: sqlite3.Connection, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None) -> str:
         """"" when filling anew is the way."""
+        from kagkit.adapters.store.sync import Writing, apply, compare
+
         made_by, holds = self._says(conn)
         if (made_by, holds) == (self._made_by, fingerprint):
             return "same"  # another process was faster
@@ -224,7 +227,7 @@ class LivingDatabase:
         change = compare(conn, rows, uids, dates)
         if len(change) * WHOLE > sum(len(rows.table(t)) for t in TABLE_ORDER):
             return ""
-        apply(conn, self._pack, change)
+        apply(Writing(conn), self._pack, change)
         # SQLite looks at references when it commits. That is too late here: files are written before.
         if conn.execute("SELECT 1 FROM pragma_foreign_key_check LIMIT 1").fetchone():
             raise sqlite3.IntegrityError("a reference to nothing")
