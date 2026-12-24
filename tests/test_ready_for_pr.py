@@ -125,6 +125,30 @@ class ReadyTest(unittest.TestCase):
         self.commit("fix: break the measure", "-s")
         self.assertIn("could not be measured: no such file", self.said(1, "--no-tests"))
 
+    def test_files_that_run_on_other_computers_are_named(self) -> None:
+        said = "note    this branch changes files that run on other computers: "
+        self.good()
+        self.write("docs/hooks.md", "How they work.\n")
+        self.write(".claude/skills/ask/SKILL.md", "Ask.\n")
+        self.commit("docs: tell about hooks", "-s")
+        self.assertNotIn(said, self.said(0, "--no-tests"))
+        self.write(".github/workflows/ci.yml", "on: push\n")
+        self.write("uv.lock", "version = 1\n")
+        self.commit("fix: another step", "-s")
+        self.assertIn(said + ".github/workflows/ci.yml, uv.lock\n", self.said(0, "--no-tests"))
+        self.git("rm", "-q", "uv.lock")
+        self.commit("fix: no lock", "-s")
+        self.assertIn(said + ".github/workflows/ci.yml\n", self.said(0, "--no-tests"))
+
+    def test_every_file_here_that_starts_by_itself_is_known(self) -> None:
+        for name in (".claude/settings.json", ".codex/config.toml", ".codex/hooks.json", ".gemini/settings.json", ".agents/hooks.json", "hooks.json", "hooks/hooks.json",
+                     "agent-src/hooks/guard.py", ".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "gemini-extension.json", "lsp-servers.toml",
+                     ".github/actions/verify/action.yml", "pyproject.toml", "uv.lock", ".python-version", "tests/__init__.py", "tests/ready_for_pr.py", "tests/verify.py"):
+            with self.subTest(name):
+                self.assertTrue(ready_for_pr.STARTS.fullmatch(name))
+                self.assertTrue((ROOT / name).is_file())
+        self.assertTrue(ready_for_pr.STARTS.fullmatch(".mcp.json"))
+
     def test_code_without_a_test(self) -> None:
         self.write("kagkit/adapters/grouper/calls.py", "NAME = 'calls'\n")
         self.commit("feat(grouper): group by calls", "-s")

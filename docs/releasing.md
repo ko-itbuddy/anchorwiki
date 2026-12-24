@@ -36,6 +36,8 @@ uv run python tests/check_release.py push X.Y.Z <커밋> --private-words <비공
 
 GitHub에 아직 없는 커밋마다 쓴 사람의 주소와 비공개 낱말을 보고, 모든 브랜치의 기록에 보안 점검을 돌립니다. 하나라도 걸리면 모두 알려 주고 푸시하지 않습니다. 통과하면 `release/X.Y.Z`를 앞으로만 옮기고, 태그는 함께 올리지 않습니다. 쓴 사람의 주소는 GitHub가 주는 `...@users.noreply.github.com`이어야 합니다. 기여한 사람이 자기 주소를 공개해도 된다고 했으면 `--author <주소>`를 붙입니다. `<비공개 낱말 파일>`은 공개하면 안 되는 이름을 정규식으로 한 줄에 하나씩 적은 파일이고, 저장소 밖에 둡니다.
 
+다른 사람의 PR은 브랜치를 받기 전에 GitHub에서 먼저 읽습니다. `.github/`, AI 프로그램의 설정과 훅, `pyproject.toml`, `uv.lock` 같은 파일은 받은 폴더에서 AI를 열거나 테스트를 돌릴 때 실행될 수 있습니다. PR 검사 `ready`의 결과에 `this branch changes files that run on other computers`라는 줄이 있으면 거기 적힌 파일부터 읽습니다. PR은 이 검사 자체도 바꿀 수 있으니, 처음 보는 사람의 PR은 `ready`가 초록이라는 것만으로 믿지 않습니다.
+
 여러 버전이 함께 열려 있을 수 있습니다. 한 버전을 내면 `main`을 열려 있는 다른 `release/` 브랜치에 바로 합칩니다. 빠뜨리면 다음 버전에서 고친 것이 사라지고, `main`을 옮기는 명령도 거절됩니다.
 
 ## 1. 번호를 정하고 바꾸기

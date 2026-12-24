@@ -42,6 +42,9 @@ RELEASE = r"release/\d+\.\d+\.\d+"
 SECONDS = 150.0  # of the slowest system, for all chosen tests together; three run at a time
 ALWAYS = ("test_layers", "test_own_settings", "test_projection", "test_workflows", "test_untrusted_folders")  # they read the whole source
 MAINTAINERS = ("CHANGELOG.md", "kagkit/__init__.py")  # the sentence for the first goes into the text of the pull request
+# What starts by itself, or before anybody has read it, when a reviewer opens the branch with an AI program, runs a test or lets CI run.
+STARTS = re.compile(r"\.github/.*|(?:.*/)?hooks/.*|(?:.*/)?hooks\.json|(?:.*/)?\.?mcp\.json|\.[a-z]+/(?:settings(?:\.local)?\.json|config\.toml)|\.[a-z]+-plugin/.*|gemini-extension\.json"
+                    r"|(?:.*/)?(?:pyproject\.toml|uv\.(?:lock|toml)|\.python-version|sitecustomize\.py)|lsp-servers\.toml|tests/(?:__init__|ready_for_pr|verify)\.py")
 ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")  # a hook of git sets them; the rest is how the user reaches the network
 PARSERS = ("tree_sitter", "sqlglot")  # of the extras map and ddl; without them tests fail that have nothing to do with the change
 SAID = {"ok": "ok     ", "missing": "MISSING", "note": "note   "}
@@ -134,6 +137,12 @@ class Look:
         for name in (name for name in MAINTAINERS if name in self.changed):
             why = "write the sentence into the text of the pull request; a maintainer brings it here" if name == "CHANGELOG.md" else "the number of the version changes with a release"
             self.say("missing", f"{name} is changed: {why}", f"git checkout {self.start[:12]} -- {name}, then: git commit -s")
+
+    def starts(self) -> None:
+        """Nothing is wrong with such a change; whoever fetches the branch reads these files first."""
+        names = [name for name in self.changed if STARTS.fullmatch(name)]
+        if names:
+            self.say("note", f"this branch changes files that run on other computers: {', '.join(names)}", "a reviewer reads them on GitHub before fetching the branch; say in the pull request why they change")
 
     def ran(self, *command: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([sys.executable, *command], cwd=self.folder, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=self.env())
@@ -296,6 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.commit == "HEAD":
             look.left_behind()
         look.others()
+        look.starts()
         with tempfile.TemporaryDirectory(prefix="anchorwiki-ready-", ignore_cleanup_errors=True) as folder:
             look.copy(Path(folder).resolve())
             look.checked("the files for the AI programs are the generated ones", "files for the AI programs differ from what agent-src/ gives", "change agent-src/ and not the copies, then: uv run scripts/project.py", "scripts/project.py", "--check")
