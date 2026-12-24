@@ -504,8 +504,8 @@ class _Reader:
                         at.at(typed) if typed is not None else None)
 
     def _pluralize(self, at: Ref) -> None:
-        args = _arguments(at.node)
-        if args and self._mongoose(at.at(_unwrap(child(at.node, "function")))) == "pluralize":
+        args, function = _arguments(at.node), _unwrap(child(at.node, "function"))
+        if args and text(function).endswith("pluralize") and self._mongoose(at.at(function)) == "pluralize":
             self.rules.add(args[0].type in _NOTHING)
 
     def _function_of_schema(self, at: Ref, middleware: bool) -> None:
@@ -627,9 +627,12 @@ class _Reader:
     def _model_call(self, at: Ref) -> tuple[Connection | None, list[Node]] | None:
         """(connection, arguments) when this call is `model(..)` of Mongoose."""
         function, args = _unwrap(child(at.node, "function")), _arguments(at.node)
+        member = function.type == "member_expression"
+        if member and text(child(function, "property")) != "model":
+            return None  # asked of every call of the source: the name comes first
         if self._mongoose(at.at(function)) == "model":
             return _DEFAULT, args
-        if function.type != "member_expression" or text(child(function, "property")) != "model":
+        if not member:
             return None
         connection = self._connection(at.at(child(function, "object")))
         if connection is not None:
