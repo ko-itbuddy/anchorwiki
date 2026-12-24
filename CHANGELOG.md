@@ -1,32 +1,8 @@
 # 변경 기록 (Changelog)
 
-## 0.6.0
+## 0.8.0
 
-[English](#060-in-english)
-
-### 고친 점
-
-- **설정 파일에 적힌 API 경로:** Spring 코드의 `${shop.api}`처럼 설정 파일에 값이 있는 경로를 읽습니다. 환경마다 값이 다르면 경로를 모두 보여 주고 어느 환경의 것인지 적습니다. 비밀로 보이는 설정은 값 대신 이름을 보여 줍니다(#33).
-- **예약 작업:** Spring의 `@Scheduled` 함수를 시작점으로 보여 주고 언제 도는지 적습니다. 팩을 직접 고쳐 쓰면 `map.py`가 알려 주는 줄을 팩에 넣어야 나옵니다(#29).
-- **코드에만 이름이 있는 테이블:** 테이블을 만드는 SQL 파일이 없어도 `@Table`이나 QueryDSL 클래스에 이름이 있으면 테이블을 보여 줍니다. 정의를 보지 못했다는 표시가 붙습니다(#35).
-- **QueryDSL:** QueryDSL로 테이블을 읽고 쓰는 함수를 테이블과 연결합니다(#36).
-- **여러 데이터베이스:** 앱이 데이터베이스를 여러 개 쓰면 설정에 적힌 엔티티 패키지로 어느 데이터베이스의 테이블인지 정합니다(#43).
-- **`save` 없이 저장되는 곳:** JPA에서 읽어 온 값을 트랜잭션 안에서 바꾸는 함수도 테이블에 쓰는 곳으로 나옵니다(#168).
-
-### 0.6.0 in English
-
-#### Fixed
-
-- **API paths in settings files:** Paths such as `${shop.api}` in Spring code are now read from the settings files. When environments have different values, every path is shown with its environment. A setting that looks private is shown by its name, not its value (#33).
-- **Scheduled jobs:** Functions with Spring's `@Scheduled` are shown as starting points, with their time. With a pack of your own, add the lines that `map.py` prints (#29).
-- **Tables that only the code names:** A table named in `@Table` or in a QueryDSL class is shown even without the SQL file that creates it, marked as not seen (#35).
-- **QueryDSL:** Functions that read or write tables through QueryDSL are linked to those tables (#36).
-- **Several databases:** When an app uses more than one database, the entity packages in its settings decide whose table is meant (#43).
-- **Writes without `save`:** A function that changes a loaded JPA entity inside a transaction is now shown as writing to the table (#168).
-
-## 0.5.1
-
-[English](#051-in-english)
+[English](#080-in-english)
 
 ### 새로워진 점
 
@@ -36,6 +12,8 @@
 - **기여하는 사람을 위한 검사:** `security_audit.py --include-git-history`가 커밋 메시지에 든 토큰과 키도 찾습니다. `ready_for_pr.py`는 AI가 시작할 때 읽는 글의 크기를 재고, 다른 컴퓨터에서 실행되는 파일을 바꿨으면 알려 줍니다([#60](https://github.com/ko-itbuddy/anchorwiki/issues/60), [#45](https://github.com/ko-itbuddy/anchorwiki/issues/45), [#57](https://github.com/ko-itbuddy/anchorwiki/issues/57)).
 - **버전을 내는 관리자를 위한 검사:** `check_release.py ready`가 릴리스 브랜치, 마일스톤, 고정한 이슈가 GitHub에 있는지 확인합니다. 새 명령 `check_release.py push`는 확인을 모두 통과한 커밋만 릴리스 브랜치에 올립니다([#61](https://github.com/ko-itbuddy/anchorwiki/issues/61)).
 - **오래 걸리는 파일:** 파일 하나를 읽는 데 10초가 넘으면 `ingest.py`, `extract.py`, `map.py`, `update.py`가 그 파일의 이름과 걸린 시간을 적습니다([#77](https://github.com/ko-itbuddy/anchorwiki/issues/77)).
+- **화면의 글자:** 지도를 그리면 React 화면의 버튼 글자를 그 버튼이 시작하는 요청에, 제목을 그 화면 파일에 함께 저장합니다. 제목으로 물으면 화면 파일이 나옵니다(#111).
+- **서버 주소를 기다리는 요청:** 지도를 그리면 어떤 주소를 정해야 하고 요청 몇 개가 그것을 기다리는지 알려 줍니다(#222).
 
 ### 고친 점
 
@@ -52,8 +30,15 @@
 - **언어 서버가 받지 못하는 파일:** 그런 파일이 있어도 나머지 소스의 지도를 만들고, `map.py`와 `update.py`가 읽지 못한 파일의 이름을 적습니다([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
 - **자동으로 만든 것으로 보고 넘어간 파일:** 한 줄이 5,000자를 넘는 코드 파일처럼 읽지 않고 넘어간 파일도 `map.py`와 `update.py`가 이름을 적습니다([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
 - **고쳐 적은 내용 지키기:** 티켓, 페이지, 화면, 규정을 고쳐 적어도 다음 갱신 때 말없이 원본 값으로 돌아갔습니다. 이제 고친 내용이 남고, 그 뒤에 원본이 바뀌면 알려 줍니다([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213)).
+- **설정 파일에 적힌 API 경로:** Spring 코드의 `${shop.api}`처럼 설정 파일에 값이 있는 경로를 읽습니다. 환경마다 값이 다르면 경로를 모두 보여 주고 어느 환경의 것인지 적습니다. 비밀로 보이는 설정은 값 대신 이름을 보여 줍니다(#33).
+- **예약 작업:** Spring의 `@Scheduled` 함수를 시작점으로 보여 주고 언제 도는지 적습니다. 팩을 직접 고쳐 쓰면 `map.py`가 알려 주는 줄을 팩에 넣어야 나옵니다(#29).
+- **코드에만 이름이 있는 테이블:** 테이블을 만드는 SQL 파일이 없어도 `@Table`이나 QueryDSL 클래스에 이름이 있으면 테이블을 보여 줍니다. 정의를 보지 못했다는 표시가 붙습니다(#35).
+- **QueryDSL:** QueryDSL로 테이블을 읽고 쓰는 함수를 테이블과 연결합니다(#36).
+- **여러 데이터베이스:** 앱이 데이터베이스를 여러 개 쓰면 설정에 적힌 엔티티 패키지로 어느 데이터베이스의 테이블인지 정합니다(#43).
+- **`save` 없이 저장되는 곳:** JPA에서 읽어 온 값을 트랜잭션 안에서 바꾸는 함수도 테이블에 쓰는 곳으로 나옵니다(#168).
+- **공통 함수로 보내는 요청:** `import * as`로 가져온 공통 함수로 보내는 요청도 읽어 서버의 API와 잇습니다(#222).
 
-### 0.5.1 in English
+### 0.8.0 in English
 
 #### New
 
@@ -63,6 +48,8 @@
 - **Checks for contributors:** `security_audit.py --include-git-history` also finds tokens and keys in commit messages. `ready_for_pr.py` measures what an AI program reads at each start, and names changed files that run on other computers ([#60](https://github.com/ko-itbuddy/anchorwiki/issues/60), [#45](https://github.com/ko-itbuddy/anchorwiki/issues/45), [#57](https://github.com/ko-itbuddy/anchorwiki/issues/57)).
 - **Checks for maintainers who release:** `check_release.py ready` looks whether the release branch, the milestone and the pinned issue are on GitHub. The new command `check_release.py push` brings only commits that pass every check to the release branch ([#61](https://github.com/ko-itbuddy/anchorwiki/issues/61)).
 - **Files that take long:** when one file takes more than 10 seconds to read, `ingest.py`, `extract.py`, `map.py` and `update.py` print its name and the time ([#77](https://github.com/ko-itbuddy/anchorwiki/issues/77)).
+- **Words on a screen:** Drawing the map now keeps the text of a button in a React screen with the request it starts, and the titles of the screen with its file. Asking for a title finds the file (#111).
+- **Calls that wait for an address:** Drawing the map now says which server address is missing and how many calls wait for it (#222).
 
 #### Fixed
 
@@ -79,6 +66,13 @@
 - **Files a language server cannot take:** the rest of the source is still mapped, and `map.py` and `update.py` name the files that were not read ([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
 - **Files taken for generated ones:** `map.py` and `update.py` also name the code files they pass over, such as one with a line over 5,000 characters ([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
 - **Corrections stay:** the next update undid a correction of a ticket, page, screen or regulation without a word. The correction now stays, and you are told when its original changes afterwards ([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213)).
+- **API paths in settings files:** Paths such as `${shop.api}` in Spring code are now read from the settings files. When environments have different values, every path is shown with its environment. A setting that looks private is shown by its name, not its value (#33).
+- **Scheduled jobs:** Functions with Spring's `@Scheduled` are shown as starting points, with their time. With a pack of your own, add the lines that `map.py` prints (#29).
+- **Tables that only the code names:** A table named in `@Table` or in a QueryDSL class is shown even without the SQL file that creates it, marked as not seen (#35).
+- **QueryDSL:** Functions that read or write tables through QueryDSL are linked to those tables (#36).
+- **Several databases:** When an app uses more than one database, the entity packages in its settings decide whose table is meant (#43).
+- **Writes without `save`:** A function that changes a loaded JPA entity inside a transaction is now shown as writing to the table (#168).
+- **Requests of a common function:** A request sent through a common function imported with `import * as` is now read and linked to the API of the server (#222).
 
 ## 0.5.0
 
