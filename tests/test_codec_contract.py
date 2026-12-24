@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -16,6 +17,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.folders import keep_dumps_in_git  # noqa: E402
+from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.domain import model, redaction  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows  # noqa: E402
@@ -23,7 +25,8 @@ from scripts._wiring import make_codec  # noqa: E402
 
 
 def _make_codecs() -> list[object]:
-    return [make_codec(name) for name in DUMP_FORMATS]
+    """With a clock that stands still: every row is kept with the time of its write."""
+    return [make_codec(name, clock=FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc))) for name in DUMP_FORMATS]
 
 
 class TestCodecContract(unittest.TestCase):
@@ -151,8 +154,9 @@ class TestTablesOfAFormat(unittest.TestCase):
         make_codec("sqldump-new").write(str(self.dumps), self.rows)
         self.assertIn("memo.sql", self.content())
         for read in (lambda c: c.read(str(self.dumps)), lambda c: c.read_table(str(self.dumps), "node"), lambda c: c.read_table(str(self.dumps), "memo")):
-            with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql"):
+            with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki") as caught:
                 read(make_codec("sqldump-2"))
+            self.assertNotRegex(str(caught.exception), "away|delete|remove")  # its rows are nowhere else
         self.assertEqual(make_codec("sqldump-new").read_table(str(self.dumps), "memo"), self.rows.table("memo"))
 
     def test_an_interrupted_write_is_finished_by_its_own_format_only(self) -> None:

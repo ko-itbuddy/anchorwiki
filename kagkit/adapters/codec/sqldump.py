@@ -9,6 +9,7 @@ import shutil
 import time
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -304,7 +305,7 @@ def _parse_files(
                         f"{errors[-1]}: it belongs to the format sqldump-3 and kb.toml names an older one. Take kb.toml from git, "
                         "or, when the move to that format was undone, take this file away"
                     )
-                raise ValueError(f"{errors[-1]} (written by a newer version? update AnchorWiki, or take the file away)")
+                raise ValueError(f"{errors[-1]} (written by a newer version? update AnchorWiki; the file stays as it is)")
             continue
         text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         if text and not text.endswith("\n"):
@@ -363,12 +364,38 @@ def _waiting(journal: Path) -> dict[str, bytes]:
     raise ValueError(f"another session is writing into {journal.parent.parent}; run this again")
 
 
-def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
-    """The rows of a KB that is not the one in use, without a trace in it: no lock, nothing finished.
+@dataclass(frozen=True)
+class Apart:
+    """The files of a KB that is not the one in use, all read once: the mark names just the rows that are taken from them.
 
     A committed write that waits to be moved into place is read as well, so a table can hold the
     old and the new version of a row.
     """
+
+    base: dict[str, bytes]
+    waiting: dict[str, bytes]
+
+    def mark(self) -> str:
+        told = hashlib.sha256()
+        for part in (self.waiting, self.base):
+            for table, data in part.items():
+                told.update(f"{table}\0{hashlib.sha256(data).hexdigest()}\0".encode())
+            told.update(b"\0")
+        return told.hexdigest()
+
+    def rows(self, *only: str) -> dict[str, list[dict[str, Any]]]:
+        """The rows of all tables, or of these: what was deleted from them is among them."""
+        def wanted(files: dict[str, bytes]) -> dict[str, bytes]:
+            return {t: data for t, data in files.items() if t in (*only, deleted.TABLE)} if only else files
+
+        tables = _parse_apart(wanted(self.base))
+        for table, rows in _parse_apart(wanted(self.waiting)).items():
+            tables.setdefault(table, []).extend(rows)
+        return tables
+
+
+def files_apart(kb_dir: Path) -> Apart:
+    """Without a trace in that KB: no lock, nothing finished."""
     for name in ("dumps", ".state"):
         refuse_kb_link(kb_dir, name)
     base = kb_dir / "dumps"
@@ -376,10 +403,11 @@ def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
         raise ValueError(f"{base} is not there")
     # What waits comes first: a file that moves into place in between is then read there.
     waiting = _waiting(_journal_dir(base))
-    tables = _parse_apart(_files(base))
-    for table, rows in _parse_apart(waiting).items():
-        tables.setdefault(table, []).extend(rows)
-    return tables
+    return Apart(_files(base), waiting)
+
+
+def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
+    return files_apart(kb_dir).rows()
 
 
 def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
@@ -500,7 +528,7 @@ class SqlDumpCodec:
     def write(
         self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
         restored: Mapping[str, tuple[str | None, str | None]] | None = None, deletions: Deletions | None = None,
-        seen: Seen = Seen(),
+        seen: Seen = Seen(), whole: bool = False,
     ) -> tuple[Refusal, ...]:
         """Validate, then atomically replace only the table files whose content changed.
 
@@ -509,13 +537,16 @@ class SqlDumpCodec:
         a model wrote, whatever origin they give. `moved`: the key of a row -> the keys it had before;
         `restored`: the key of a row that comes back -> when it was created and last changed;
         `seen`: which cited texts were compared with their originals just now;
-        `deletions`: the lines as `removal_uc` alone changes them, else the stored ones stay.
+        `deletions`: the lines as `removal_uc` alone changes them, else the stored ones stay;
+        `whole`: one refused row stops the whole write, for the call of a person or a model.
         """
         with self.locked(dump_dir):
             state = self.load(dump_dir)
             if deletions is None:
                 deletions = self.settled(state)
             rows, refused = self.screen(deleted.not_deleted(rows, deletions, by_hand), state.rows, by_hand)
+            if refused and whole:
+                return refused
             deletions = deletions.gone_with(state.rows, rows, as_text(self._clock.now()))
             self._write_locked(Path(dump_dir), rows, state, moved, restored, deletions, seen)
         return refused

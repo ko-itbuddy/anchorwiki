@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
+from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 
 MASK = "[masked]"
@@ -449,17 +449,20 @@ def refuse_rows(
         else:
             after[table].pop(pk, None)
 
-    for table, pk in bad:
-        row = after[table].get(pk)
+    # A row and its evidence stay as they were together: a review judged both.
+    targets: set[str] = set()
+    for table, pk, row in [(t, k, after[t][k]) for t, k in bad]:
         revert(table, pk)
-        if table == "evidence" and row is not None:
-            # A fact must not stay without the evidence it arrived with.
+        if table == "evidence":
             target_table, target_pk = parse_row_key(str(row["row_key"]))
             revert(target_table, target_pk)
-            target = format_row_key(target_table, target_pk)
-            for ev_pk, ev in list(after["evidence"].items()):
-                if ev["row_key"] == target:
-                    revert("evidence", ev_pk)
+            targets.add(format_row_key(target_table, target_pk))
+        elif table in REVIEWABLE_TABLES:
+            targets.add(row_key_for_row(table, row))
+    if targets:
+        for rows_of in (before, after):
+            for ev_pk in [k for k, ev in rows_of["evidence"].items() if ev["row_key"] in targets]:
+                revert("evidence", ev_pk)
 
     changed = True
     while changed:

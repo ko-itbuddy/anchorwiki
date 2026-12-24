@@ -286,7 +286,7 @@ def record_none(
     updated, result = apply_gateway_changes(rows, changes, pack, by_tool=True)
     if not result.ok:
         return result
-    refused = codec.write(dump_dir, updated)
+    refused = codec.write(dump_dir, updated, whole=True)
     return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result
 
 
@@ -417,7 +417,7 @@ def record_row(
     by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
     # Cited just now: the text holds again, also when an earlier change of it was noted.
     cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
-    refused = codec.write(dump_dir, updated, by_hand, seen=Seen(holds=cited))
+    refused = codec.write(dump_dir, updated, by_hand, seen=Seen(holds=cited), whole=True)
     if refused:
         return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
     return result

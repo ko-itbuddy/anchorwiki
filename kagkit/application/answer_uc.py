@@ -10,7 +10,7 @@ from kagkit.application.parts_uc import waiting
 from kagkit.application.query_uc import FOUND, NOTHING, UNDECIDED, CitedEvidence, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.stated_links_uc import stated_links
-from kagkit.application.view_uc import dates_of, drift_of, open_view, query_view, refresh_stamp
+from kagkit.application.view_uc import CheckedView, dates_of, drift_of, open_view, query_view, refresh_stamp
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.links_uc import OpenOriginals, ONLY_THERE, links_for
 from kagkit.application.sources import own_sources, resolve_source
@@ -74,6 +74,16 @@ def _filter_lines(done: Filtered, listing: bool) -> list[str]:
     if done.passages:
         lines.append(f"원문 문단 {done.passages}개는 바뀐 날짜를 몰라 가리지 못함" if listing else f"질문에 맞는 원문 문단 {done.passages}개는 이 조건으로 가릴 수 없어 뺌 (조건 없이 물으면 보임)")
     return lines + ([f"{NEXT_PAGE} --after {quoted(done.next)}{in_powershell(done.next)}"] if done.next else [])
+
+
+def about_others(view: CheckedView) -> list[str]:
+    """What the answer says of rows with content of other KBs. Only how many: a name or a word would tell what was left out."""
+    said = []
+    if view.left_out:
+        said.append(f"다른 지식 베이스의 이름이나 내용이 든 행 {view.left_out}개를 뺐습니다. 어떤 행인지는 `check.py`가 알려 줍니다.")
+    if view.not_compared:
+        said.append(f"목록에 있는 지식 베이스 {view.not_compared}개를 읽지 못해, 거기 내용이 섞였는지 확인하지 못했습니다.")
+    return said
 
 
 def produce_answer(
@@ -174,11 +184,13 @@ def produce_answer(
     links, more_links = links_for(content_words(qres.question), view.links, listed, folders, originals, view.by_person)
     if links and qres.result == NOTHING:
         warnings.append(ONLY_THERE)
+    warnings.extend(about_others(view))
     if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
         warnings.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
     for rk in view.downgraded:
         seen = any(e["status"] != DriftStatus.UNCHECKED.value for e in view.stale.get(rk, ()))
-        warnings.append(f"{'원본이 바뀌어' if seen else '원본을 확인하지 못해'} `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
+        why = "원본이 바뀌어" if seen else "원본을 확인하지 못해" if rk in view.stale else "지금 내용은 검토를 통과한 적이 없어"
+        warnings.append(f"{why} `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
 
     drift_by_ev: dict[tuple[str, int], tuple[str, str]] = {}
     for (item, seq), new_cite in view.superseded.items():
