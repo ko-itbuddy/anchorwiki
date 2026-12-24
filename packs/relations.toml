@@ -77,7 +77,7 @@ follows = "src"
 purpose = "execution"
 means = "src is the method that runs in place of the declared method dst"
 way = "one"
-at_src = { ko = "이것이 따르는 상위 메서드", en = "overrides" }
+at_src = { ko = "이것이 구현하는 상위 메서드", en = "overrides" }
 at_dst = { ko = "이것을 구현한 하위 메서드", en = "overridden by" }
 between = [["code", "code"]]
 writer = "tool"
