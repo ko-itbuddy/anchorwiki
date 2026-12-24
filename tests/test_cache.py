@@ -78,8 +78,8 @@ class TestSourceCache(unittest.TestCase):
             cache.put("k", "a.py", "a text of a private service", {"source": "s", "kind": "code"})
             cache.get("k", "a.py")
 
-    def test_clearing_nothing_does_not_load_the_library(self) -> None:
-        code = "import sys, scripts._copies; print('peewee' in sys.modules)"
+    def test_clearing_nothing_does_not_load_the_cache(self) -> None:
+        code = "import sys, scripts._copies; print('kagkit.adapters.cache.sqlite_cache' in sys.modules)"
         done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[1], capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "False"), done.stderr)
 

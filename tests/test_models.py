@@ -137,10 +137,23 @@ class TestWhereThePeeweeIs(unittest.TestCase):
                     self.assertTrue(check_module_imports(layer, module, line))
         self.assertEqual(check_module_imports("adapters", "store/x.py", "import peewee"), [])
 
-    def test_a_question_does_not_load_it(self) -> None:
-        code = "import sys, scripts.answer; print([m for m in ('scripts.answer', 'peewee') if m in sys.modules])"
-        done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)
-        self.assertEqual((done.returncode, done.stdout.strip()), (0, "['scripts.answer']"), done.stderr)
+    def loaded(self, code: str, *named: str) -> list[str]:
+        """Which of these modules another process has after this code."""
+        done = subprocess.run([sys.executable, "-c", f"import sys\n{code}\nprint(*(m for m in {named!r} if m in sys.modules))"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.split()
+
+    def test_a_question_loads_it_and_nothing_that_only_writes_need(self) -> None:
+        only_writes = ("kagkit.adapters.store.models", "kagkit.adapters.store.rows", "kagkit.adapters.store.sync")
+        self.assertEqual(self.loaded("import scripts.answer", "scripts.answer", "peewee", *only_writes), ["scripts.answer", "peewee"])
+
+    def test_no_hook_loads_it(self) -> None:
+        hooks = sorted((ROOT / "agent-src" / "hooks").glob("*.py"))
+        self.assertTrue(hooks)
+        for hook in hooks:
+            with self.subTest(hook.name):
+                load = f"sys.path.insert(0, {str(hook.parent)!r})\nimport {hook.stem}"
+                self.assertEqual(self.loaded(load, hook.stem, "peewee", "kagkit"), [hook.stem])
 
 
 if __name__ == "__main__":

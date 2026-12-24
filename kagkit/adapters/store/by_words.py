@@ -5,8 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+import peewee as pw
+
 from kagkit.adapters.store.bigram import match_expr
-from kagkit.adapters.store.filtered import Filtered, _order_sql, _where_sql
+from kagkit.adapters.store.filtered import Filtered, _where_sql, left, paged
+from kagkit.adapters.store.read_models import NODE, NODE_FTS, NODE_FTS_KEY, SAID_FTS, cols
 from kagkit.domain.filters import Page, Where
 
 
@@ -34,35 +37,11 @@ class ByWords(Filtered):
         expr = match_expr(query_terms)
         if not expr:
             return []
-        with self._read() as conn:
-            sql = (
-                "SELECT n.id, n.type, n.label, n.summary, n.attrs_json, n.origin, n.confidence, "
-                f"bm25({index}) AS rank "
-                f"FROM {index} "
-                f"JOIN node_fts_key k ON k.docid = {index}.rowid "
-                "JOIN node n ON n.id = k.id "
-                + ("LEFT JOIN node_attr v ON v.field = ? AND v.node_id = n.id " if page else "")
-                + f"WHERE {index} MATCH ? "
-            )
-            params: list[Any] = [*([page.by] if page else []), expr]
-            if types:
-                placeholders = ", ".join("?" for _ in types)
-                sql += f"AND n.type IN ({placeholders}) "
-                params.extend(types)
-            also, given = _where_sql(where)
-            sql += also
-            params.extend(given)
-            then, order, values = _order_sql(page, start) if page else ("", "ORDER BY rank ASC, n.id ASC ", [])
-            sql += f"{then}{order}LIMIT ?"
-            params.extend(values)
-            params.append(limit)
-            rows = conn.execute(sql, params).fetchall()
-            out: list[dict[str, Any]] = []
-            for r in rows:
-                d = dict(r)
-                d["score"] = round(-float(d.pop("rank")), 6)
-                out.append(d)
-            return out
+        words = {"node_fts": NODE_FTS, "said_fts": SAID_FTS}[index]
+        query = words.select(*cols("node"), words.bm25().alias("rank")).join(NODE_FTS_KEY, on=NODE_FTS_KEY.docid == words.rowid)
+        query = query.join(NODE, on=NODE.id == NODE_FTS_KEY.id).where(words.match(expr), *([NODE.type.in_(types)] if types else []), *left(where))
+        query = paged(query, page, start) if page else query.order_by(pw.SQL("rank"), NODE.id)
+        return [row | {"score": round(-row.pop("rank"), 6)} for row in self.dicts(query.limit(limit))]
 
     def search_chunks(self, query_terms: list[str], limit: int = 20, where: Where = Where()) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
