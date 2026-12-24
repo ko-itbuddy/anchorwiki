@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from kagkit.domain.grouping import Group, GroupEdge, GroupNode
+from kagkit.domain.table_access import READ, WRITES
 
 
 class ByTable:
@@ -15,7 +16,7 @@ class ByTable:
         tables = {node.id: node.label for node in nodes if node.type == "table"}
         users: dict[str, set[str]] = {}
         for src, rel, dst in edges:
-            if rel in ("reads", "writes") and dst in tables:
+            if (rel == READ or rel in WRITES) and dst in tables:
                 users.setdefault(dst, set()).add(src)
         # The id of the table is the key: it stays when code around the table changes.
         return [Group(table, tables[table], (table, *sorted(users[table]))) for table in sorted(users)]
