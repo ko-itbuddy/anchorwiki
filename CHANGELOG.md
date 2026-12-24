@@ -21,6 +21,7 @@
 - **종료 코드 4의 까닭:** 소스를 읽지 못했으면 `exit 4: source_not_read`, 아직 믿지 않는 폴더면 `exit 4: not_trusted`가 나옵니다([#88](https://github.com/ko-itbuddy/anchorwiki/issues/88)).
 - **읽지 못하는 언어의 코드:** 저장소에 Kotlin, Go, C#처럼 읽지 못하는 언어의 파일이 있으면 `map.py`와 `map.py --status`가 그 수와 이름을 보여 주고, 모두 읽었다(`full`)고 하지 않습니다([#118](https://github.com/ko-itbuddy/anchorwiki/issues/118)).
 - **더 있을 수 있는 관계:** "이 테이블에 누가 써?"에 답할 때, 테이블 이름을 실행 중에 정하는 코드나 읽지 못하는 언어의 파일이 있으면 개수 아래에 그 수와 위치를 적습니다([#119](https://github.com/ko-itbuddy/anchorwiki/issues/119)).
+- **토큰 안내:** 토큰이 거절되면 처음 거절된 이유를 보여 줍니다. 토큰을 안전하게 넣는 방법은 [작성 규격](docs/conventions.md)에 있습니다([#150](https://github.com/ko-itbuddy/anchorwiki/issues/150)).
 
 ### 0.4.3 in English
 
@@ -41,6 +42,7 @@
 - **The reason for exit code 4:** `exit 4: source_not_read` when a source could not be read, `exit 4: not_trusted` for a folder that is not trusted yet ([#88](https://github.com/ko-itbuddy/anchorwiki/issues/88)).
 - **Code in a language that is not read:** when a repository holds files in Kotlin, Go, C# or another such language, `map.py` and `map.py --status` show how many and which, and no longer call the source `full` ([#118](https://github.com/ko-itbuddy/anchorwiki/issues/118)).
 - **Relations that may be missing:** the answer to "who writes this table?" names below the count the places where the table is only known at run time, and the files in a language that is not read ([#119](https://github.com/ko-itbuddy/anchorwiki/issues/119)).
+- **Token advice:** when a token is refused, the first reason is shown. [The conventions page](docs/conventions.md) tells how to enter a token safely ([#150](https://github.com/ko-itbuddy/anchorwiki/issues/150)).
 
 ## 0.4.2
 
