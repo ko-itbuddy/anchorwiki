@@ -244,6 +244,10 @@ class Pack:
         return meant is not None and meant.way == TWO_WAY
 
 
+# The built-in rules alone, for who may not open the pack of a wiki yet.
+NO_PACK = Pack("none", "0", "", "", 0, 0, {}, {}, (), {}, (), (), (), (), "", (), False, False)
+
+
 def _unknown_types(label: str, named: Iterable[str], known: Container[str]) -> list[str]:
     return [f"{label} references unknown node type {key!r}" for key in named if key not in known]
 

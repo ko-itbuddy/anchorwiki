@@ -33,6 +33,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.follow_renames_uc import write_renamed  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER  # noqa: E402
+from kagkit.domain.pack_schema import NO_PACK  # noqa: E402
 from kagkit.domain.peers import Identity, ListedKB  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, D, PACK, SEED, node  # noqa: E402
 from tests.test_files_opened import reading  # noqa: E402
@@ -128,6 +129,25 @@ class TestWithoutItsDatabase(_Wiki):
             with self.assertRaisesRegex(ValueError, "node.sql:"), codec.look(self.dir):
                 pass
 
+    def test_the_sources_are_told_before_anybody_accepted_the_pack(self) -> None:
+        delete_rows(self.codec(self.cache), self.dir, PACK, CLOCK, [f"node:{D}"], reason="nothing calls it", apply=True)
+        with self.codec(self.cache).look(self.dir) as unit:
+            sources, mark = unit.find("source"), unit.mark()
+        before, first = self.trace(), RowsFirst(lambda: None, NO_PACK)
+        with LivingCodec(SqlDumpCodec("sqldump-4", clock=CLOCK), first, CLOCK).look_at_some(self.dir, "source") as unit:
+            self.assertEqual((unit.find("source"), unit.mark(), unit.deletions().keys()), (sources, mark, {f"node:{D}"}))
+            with self.assertRaises(ValueError):
+                unit.find("node")
+        self.assertEqual(self.trace(), before)
+
+    def test_a_folder_that_is_not_there_has_no_rows_and_is_not_made(self) -> None:
+        nowhere = self.home / "nowhere" / "dumps"
+        for tables in ((), ("source",)):
+            with self.codec(self.cache).look(str(nowhere), *tables) as unit:
+                self.assertEqual(unit.find("source"), [])
+        with self.codec(self.cache).look(str(nowhere)) as unit:
+            self.assertEqual((unit.format_errors(), unit.mark()), (["empty input"], self.codec(self.cache).fingerprint(str(nowhere))))
+        self.assertFalse(nowhere.parent.exists())
 
     def test_a_file_with_rows_that_is_gone_is_told_without_git(self) -> None:
         for name in ("evidence", "review", "row_time"):
