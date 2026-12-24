@@ -6,7 +6,6 @@ import hashlib
 import os
 import re
 import shutil
-import threading
 import time
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
@@ -16,6 +15,7 @@ from typing import Any
 
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted
+from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
@@ -163,30 +163,14 @@ def parse_line(line: str, expected_table: str) -> dict[str, Any]:
     return row
 
 
-_HELD = threading.local()
-
-
-def _lock_file(handle: Any) -> None:
-    if os.name == "nt":
-        import msvcrt
-
-        while True:
-            try:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                return
-            except OSError:
-                time.sleep(0.1)
-    else:
-        import fcntl
-
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-
-
 def _fsync_write(path: Path, data: bytes) -> None:
     with path.open("wb") as handle:
         handle.write(data)
         handle.flush()
         os.fsync(handle.fileno())
+
+
+_LOOKS = 40
 
 
 def _journal_dir(base: Path) -> Path:
@@ -361,6 +345,16 @@ def _parse_apart(files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]:
     return known
 
 
+def _waiting(journal: Path) -> dict[str, bytes]:
+    """The files of a committed write that are not in place yet. Without the lock they can go while they are read."""
+    for _ in range(_LOOKS):
+        try:
+            return _files(journal) if _is_plain(journal / "COMMIT") and not journal.is_symlink() else {}
+        except FileNotFoundError:
+            time.sleep(0.05)
+    raise ValueError(f"another session is writing into {journal.parent.parent}; run this again")
+
+
 def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
     """The rows of a KB that is not the one in use, without a trace in it: no lock, nothing finished.
 
@@ -372,8 +366,8 @@ def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
     base = kb_dir / "dumps"
     if not base.is_dir():
         raise ValueError(f"{base} is not there")
-    journal = _journal_dir(base)
-    waiting = _files(journal) if _is_plain(journal / "COMMIT") and not journal.is_symlink() else {}
+    # What waits comes first: a file that moves into place in between is then read there.
+    waiting = _waiting(_journal_dir(base))
     tables = _parse_apart(_files(base))
     for table, rows in _parse_apart(waiting).items():
         tables.setdefault(table, []).extend(rows)
@@ -400,24 +394,24 @@ class SqlDumpCodec:
 
     @contextmanager
     def locked(self, dump_dir: str) -> Iterator[None]:
-        """Exclusive lock for one read-modify-write of the dumps (reentrant per thread)."""
-        path = Path(dump_dir).resolve().parent / ".state" / "dumps.lock"
-        held: set[Path] = _HELD.__dict__.setdefault("paths", set())
-        if path in held:
+        """Alone with the dumps for one read-modify-write (reentrant per thread)."""
+        base = Path(dump_dir).resolve()
+        with state_lock(base.parent) as taken:
+            if taken:
+                _recover(base, self.tables)
             yield
-            return
-        path.parent.mkdir(parents=True, exist_ok=True)
-        refuse_kb_link(path.parent.parent, ".state")
-        if path.is_symlink() or (path.parent / "dumps-journal").is_symlink():
-            raise ValueError(f"{path.parent} is a link or holds one; delete it, it is made again")
-        with path.open("a+b") as handle:  # closing the handle releases the lock
-            _lock_file(handle)
-            held.add(path)
-            try:
-                _recover(Path(dump_dir).resolve(), self.tables)
+
+    @contextmanager
+    def _reading(self, dump_dir: str) -> Iterator[None]:
+        """The dumps as one write left them. Readers do not wait for each other."""
+        base = Path(dump_dir).resolve()
+        with state_lock(base.parent, shared=True):
+            # Nobody writes now, so a journal here is one of a command that was cut off.
+            if not _journal_dir(base).is_dir():
                 yield
-            finally:
-                held.discard(path)
+                return
+        with self.locked(dump_dir):
+            yield
 
     def refuse_newer(self, dump_dir: str) -> None:
         """Raise ValueError for rows that only a later version understands, before a command does anything.
@@ -425,7 +419,7 @@ class SqlDumpCodec:
         Only lines that can be one are parsed, so that it costs no second reading of a large KB.
         """
         if Path(dump_dir).is_dir():
-            with self.locked(dump_dir):
+            with self._reading(dump_dir):
                 files = _files(Path(dump_dir))
             _refuse_newer_rows(files)
 
@@ -449,7 +443,7 @@ class SqlDumpCodec:
         base = Path(dump_dir)
         if not base.is_dir():
             return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"], deletions=Deletions([]))
-        with self.locked(dump_dir):
+        with self._reading(dump_dir):
             files = _files(base)
         tables, errors = _parse_files(files, self.tables, strict=True)
         times, notes, lines = by_key(tables.pop("row_time", ())), noticed(tables.pop("note", ())), tables.pop(deleted.TABLE, ())
@@ -460,7 +454,7 @@ class SqlDumpCodec:
         path = Path(dump_dir) / f"{table}.sql"
         if not Path(dump_dir).is_dir():
             return []
-        with self.locked(dump_dir):
+        with self._reading(dump_dir):
             files = {table: _read_dump(path)} if path.is_file() else {}
             # Their content is not needed, but a table this program does not know must not go unnoticed.
             files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in self.tables}
@@ -474,7 +468,7 @@ class SqlDumpCodec:
         for key in keys:
             table, pk = parse_row_key(key)
             wanted.setdefault(table, set()).add(pk[0])
-        with self.locked(dump_dir):
+        with self._reading(dump_dir):
             found = {
                 table: _lines_of(_read_dump(path), values)
                 for table, values in wanted.items() if (path := Path(dump_dir) / f"{table}.sql").is_file()
@@ -488,7 +482,7 @@ class SqlDumpCodec:
         path = Path(dump_dir) / "note.sql"
         if "note" not in self.tables or not path.is_file():
             return {}
-        with self.locked(dump_dir):
+        with self._reading(dump_dir):
             return noticed(_parse_files({"note": _read_dump(path)}, self.tables, strict=True)[0].get("note", ()))
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
@@ -605,5 +599,5 @@ class SqlDumpCodec:
         base = Path(dump_dir)
         if not base.is_dir():
             return _fingerprint({}, self.tables)
-        with self.locked(dump_dir):
+        with self._reading(dump_dir):
             return _fingerprint(_files(base), self.tables)
