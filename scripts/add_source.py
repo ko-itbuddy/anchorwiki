@@ -238,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
         say_what_is_left_out(args.name, ctx.kb_dir, resolved, args.branch)
     if placed := placed_in(resolved):
         outer, inner = placed
-        print(f"note: this folder is in the submodule at '{inner.relative_to(outer).as_posix()}' of {outer}; "
+        print(f"note: this folder is in the submodule at {one_line(inner.relative_to(outer).as_posix())!r} of {one_line(str(outer))}; "
               "the commit that repository pins is read, not the newest of the submodule")
     if why:
         print(f"note: the address of its repository is not kept: {why}. This looks, and keeps it if it is: "

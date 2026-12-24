@@ -660,7 +660,7 @@ class GitWorktreeSnapshotter:
             part = f"{name}-{path.replace('/', '-')}"
             self._warn(one_line(
                 f"source {name!r}: submodule {path!r} was not read. To read it, {first}register it{in_powershell(part, str(folder), kb_dir)}: "
-                f"uv run scripts/add_source.py {quoted(part)} {quoted(str(folder))} --kind code --kb {quoted(kb_dir) if kb_dir else '<dir>'}"
+                f"uv run scripts/add_source.py {quoted(part)} {quoted(str(folder))} --kind code --kb {quoted(kb_dir or '<dir>')}"
             ))
 
     def branches_read(self) -> dict[str, str]:
