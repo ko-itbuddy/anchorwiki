@@ -15,6 +15,7 @@
 
 ### 고친 점
 
+- **키워드로 찾은 결과 지키기:** `query.py --global --quick`에서 넓은 검색이 실패해도, 키워드로 찾은 곳은 그대로 보여 주고 실패한 까닭을 한 줄로 알려 줍니다([#238](https://github.com/ko-itbuddy/anchorwiki/issues/238)).
 - **나눠 읽는 도우미의 권한:** 글이 많아 나눠 읽을 때, 글을 읽는 도우미 AI는 이제 파일 하나를 여는 일만 합니다. 글 안에 누가 지시를 넣어 두어도 실행할 명령 도구가 없습니다. Codex에서는 명령 도구가 남아 있습니다([#70](https://github.com/ko-itbuddy/anchorwiki/issues/70)).
 - **단어 사전으로 찾기:** `query.py --quick`이 `news`를 `new`로 바꿔 찾는 것처럼, 복수형으로 보일 뿐인 낱말의 끝을 떼지 않습니다([#217](https://github.com/ko-itbuddy/anchorwiki/issues/217)).
 - **테이블을 읽지 않은 이유:** 등록된 테이블 정의가 없으면 `ddl.py`, `map.py`, `update.py`가 그 사실과 등록하는 방법이 적힌 문서를 한 줄로 알려 줍니다([#34](https://github.com/ko-itbuddy/anchorwiki/issues/34)).
@@ -41,6 +42,7 @@
 
 #### Fixed
 
+- **What the keywords found stays:** when the wide search of `query.py --global --quick` fails, the places found by the word tables are still shown, and one line says why the other half gave nothing ([#238](https://github.com/ko-itbuddy/anchorwiki/issues/238)).
 - **What the reader of a part may do:** when a long text is read in parts, the AI that reads it can now only open files. An order hidden in the text finds no tool to run a command with. In Codex the tool for commands stays ([#70](https://github.com/ko-itbuddy/anchorwiki/issues/70)).
 - **The word tables:** `query.py --quick` no longer cuts the ending of a word that only looks like a plural, as in `news` and `new` ([#217](https://github.com/ko-itbuddy/anchorwiki/issues/217)).
 - **Why no table was read:** when no table definitions are registered, `ddl.py`, `map.py` and `update.py` say so in one line, with the page that tells how to register them ([#34](https://github.com/ko-itbuddy/anchorwiki/issues/34)).
