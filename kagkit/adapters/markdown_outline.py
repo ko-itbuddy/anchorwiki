@@ -15,6 +15,7 @@ from kagkit.domain.markdown import Heading, Outline
 
 if TYPE_CHECKING:
     from markdown_it import MarkdownIt
+    from markdown_it.rules_block import StateBlock
     from markdown_it.rules_inline import StateInline
     from markdown_it.token import Token
 
@@ -34,7 +35,29 @@ def _parser() -> MarkdownIt:
             "FAIL documents are read with the package markdown-it-py, which this Python does not have "
             f"({sys.executable}). Run: {starter(Path(__file__).resolve().parents[2])} install parsers --yes"
         ) from None
-    return MarkdownIt("commonmark").enable("table").disable(["inline", "text_join"])  # only the blocks are asked for
+    parser = MarkdownIt("commonmark").enable("table").disable(["inline", "text_join"])  # only the blocks are asked for
+    parser.block.ruler.at("html_block", _html_block, {"alt": ["paragraph", "reference", "blockquote"]})
+    return parser
+
+
+def _html_block(state: StateBlock, start: int, end: int, silent: bool) -> bool:
+    """Tags end where a heading or fenced code begins. To GitHub all is HTML up to the next empty line, but
+    who writes `<orders>` and a heading below it means a heading, and the section would lose its name."""
+    from markdown_it.rules_block import fence, heading, html_block
+    from markdown_it.rules_block.html_block import HTML_SEQUENCES
+
+    if silent or not html_block(state, start, end, False):
+        return silent and html_block(state, start, end, True)
+    block = state.tokens[-1]
+    first = block.content.split("\n", 1)[0].lstrip()
+    if not next(ends for begins, ends, _ in HTML_SEQUENCES if begins.search(first)).search(""):
+        return True  # comments, scripts and pre last to their own end, and a line in them is no heading
+    for line in range(start + 1, state.line):
+        if heading(state, line, end, True) or fence(state, line, end, True):
+            state.line = line
+            block.map, block.content = [start, line], state.getLines(start, line, state.blkIndent, True)
+            break
+    return True
 
 
 _PLACED = ("link_open", "code_inline", "html_inline")
@@ -59,6 +82,7 @@ def _inline_parser() -> MarkdownIt:
     from markdown_it.rules_inline import backtick, html_inline, link
 
     parser = MarkdownIt("commonmark").enable("table").disable("text_join")
+    parser.block.ruler.at("html_block", _html_block, {"alt": ["paragraph", "reference", "blockquote"]})
     parser.options["store_labels"] = True  # tells a link by its definition from a link that says where it leads
     parser.normalizeLink = lambda url: url  # type: ignore[method-assign]  # a destination as it is written
     for name, rule in (("backticks", backtick), ("link", link), ("html_inline", html_inline)):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +18,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
 from kagkit.application.check_uc import missing_inputs, run_checks  # noqa: E402
+from kagkit.domain.pack_schema import TermRuleSpec  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 
 
@@ -96,7 +98,7 @@ class TestWhatTheSourcesShouldGive(unittest.TestCase):
         rows.set_table("source", [{"name": n, "kind": k, "location": n, "main_branch": "main", "settings_json": "{}"} for n, k in sources.items()])
         rows.set_table("chunk", [{"chunk_id": f"c.{n}", "source": n, "locator_json": "{}", "anchor_json": "{}", "parent_id": None, "text": "x"} for n in chunks])
         if facts:
-            rows.set_table("node", [{"id": "n", "type": "function", "label": "n", "summary": "", "attrs_json": "{}", "origin": "extract",
+            rows.set_table("node", [{"id": "n", "type": "function", "label": "refund_days", "summary": "", "attrs_json": "{}", "origin": "extract",
                                      "confidence": "heuristic"}])
             rows.set_table("evidence", [{"row_key": "node:n", "seq": 1, "kind": "code", "source": "a", "locator_json": "{}", "anchor_json": "{}"}])
         return rows
@@ -120,6 +122,8 @@ class TestWhatTheSourcesShouldGive(unittest.TestCase):
                 self.assertEqual(missing_inputs(given, pack, 1), missing)
         self.assertEqual(missing_inputs(self.rows(docs), pack, 0, {"d"}), [])  # not reached: C7 and the fetch say so
         self.assertEqual(missing_inputs(self.rows(code, facts=True), pack, 0), ["term_rules=0"])
+        others = replace(pack, term_rules=[TermRuleSpec("title_words", ("ticket",)), TermRuleSpec("field_value", ("ticket",), "ticket_key")])
+        self.assertEqual(missing_inputs(self.rows(code, facts=True), others, 0), [])  # no rule of the pack is for a type that is there
 
 
 if __name__ == "__main__":
