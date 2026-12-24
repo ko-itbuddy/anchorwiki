@@ -48,6 +48,45 @@ uv run scripts/update.py --kb ../team-wiki/kb
 
 지운 것도 아래처럼 팀에 나눠야 다른 사람에게서 사라집니다. 명령으로 직접 하는 방법은 [행을 지우고 되살리기](../reference.md#행을-지우고-되살리기)에 있습니다.
 
+## 자주 묻는 말에 아직 답하는지 확인하기
+
+내용을 더 적으면 비슷한 낱말이 늘어, 잘 나오던 답이 뒤로 밀릴 수 있습니다. 자주 묻는 말과 나와야 할 항목을 파일에 적어 두면 명령 하나로 확인합니다. 함께 들어 있는 쇼핑몰 예제로 해 보려면 아래를 `eval.try.json`으로 저장하세요.
+
+```json
+{
+  "floor": {"first5": 2},
+  "questions": [
+    {"question": "환불은 며칠까지 돼?", "expected": ["rule.refund_window"]},
+    {"question": "출고 전에 주문을 취소할 수 있어?", "expected": ["rule.cancel_before_ship"]}
+  ]
+}
+```
+
+```bash
+uv run scripts/build.py --kb examples/shop/kb
+uv run scripts/eval.py --kb examples/shop/kb --eval eval.try.json
+```
+
+`expected`에는 나와야 할 항목의 ID를 적습니다(답의 근거 명세표 둘째 열). `"first5": 2`는 5번째 안에 나오는 질문이 2개 이상이어야 한다는 뜻이고, `first`는 1번째, `first20`은 20번째 안입니다. 통과하면 `ok eval`로 시작하는 줄이 나오고 종료코드는 0입니다.
+
+실패를 보려면 `floor`를 `{"first": 2}`로, 첫 질문의 `expected`를 `["rule.partial_refund"]`로 바꿔 다시 실행하세요. 종료코드 1과 함께 이런 줄이 나옵니다.
+
+```text
+FAIL eval eval.try.json is below its floor: first 1 < 2
+FAIL eval eval.try.json: "환불은 며칠까지 돼?" expected rule.partial_refund, now place 4 (needed 1)
+```
+
+4번째에 나오는데 1번째여야 한다는 뜻입니다. 20번째 안에 없으면 `not among the first 20`이라고 나옵니다. 고치는 방법은 둘 중 하나입니다.
+
+- 적어 둔 항목이 맞는 답이면 낱말을 붙입니다. 에이전트에게 "이렇게 물으면 이 항목이 나오게 낱말을 붙여 줘"라고 질문과 ID를 알려 주세요. 붙인 낱말은 검토를 통과해야 순위에 반영됩니다.
+- 답이 바뀌어 다른 항목이 맞다면 파일의 `expected`를 고칩니다.
+
+내 지식 베이스의 질문 파일은 KB 폴더 옆의 `eval.json`(`../team-wiki/eval.json`)입니다. 커밋하기 전에 실행하고, 종료코드가 0이 아니면 먼저 고치세요. 자동으로 실행하는 장치는 설치하지 않습니다.
+
+```bash
+uv run scripts/eval.py --kb ../team-wiki/kb
+```
+
 ## 팀에 나누기
 
 ```bash
