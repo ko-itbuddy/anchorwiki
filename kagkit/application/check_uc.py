@@ -114,7 +114,7 @@ def missing_inputs(rows: Rows, pack: Pack | None, term_rules: int, unreached: Co
     A code source without nodes is named by C15; here it counts when no code source gave any.
     """
     if not own_sources(rows.table("source")):
-        return ["sources=0"]
+        return [] if rows.table("node") else ["sources=0"]  # a KB may hold only what was written down by hand
     kinds = pack.evidence_kinds if pack else {}
     adapter = {str(s["name"]): kinds[s["kind"]].adapter if s["kind"] in kinds else str(s["kind"]) for s in own_sources(rows.table("source"))}
     split = {rule.source_kind for rule in pack.chunkers} if pack else set()
@@ -233,7 +233,9 @@ def run_checks(
         unreadable, store, term_rules = str(exc), None, []
     n_tr = len(term_rules)
     missing = missing_inputs(own, pack, n_tr or int(bool(unreadable)), unreached)
-    if missing or not n_ev:
+    if n_nodes and not n_sources:
+        results.append(CheckResult(C3, True, f"{n_nodes} row(s) written down by hand, no source is registered"))
+    elif missing or not n_ev:
         if missing and n_sources:
             fix = "run update.py; if it stays, look at the folder and the kind of the source: nothing in it could be read"
         else:
