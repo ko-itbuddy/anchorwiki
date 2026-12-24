@@ -51,6 +51,8 @@ CONDITIONS = {
     "--updated-since": (["--updated-since", "2020-01-01"], False, 1),
     "--updated-until": (["--updated-until", "2099-01-01"], False, 1),
     "--include-unknown": (["--updated-since", "2020-01-01", "--include-unknown"], True, 0),
+    "--since": (["--since", "2020-01-01"], False, 1),
+    "--until": (["--until", "2099-01-01"], False, 1),
 }
 # These say how to search or how to show, and choose nothing.
 OTHERS = {

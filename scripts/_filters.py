@@ -39,7 +39,8 @@ def add_filter_options(parser: argparse.ArgumentParser) -> None:
     )
     for field, does in (("created", "were written down"), ("updated", "or whose evidence last changed")):
         for way, side in (("since", "from D on"), ("until", "up to the end of D")):
-            group.add_argument(f"--{field}-{way}", metavar="D", default=None, help=f"Rows that {does} {side}: 2026-12-01, 2026-12, today, 7d, 2w, 3m, 1y, last-week, this-month, ...")
+            names = [f"--{field}-{way}", *([f"--{way}"] if field == "updated" else [])]  # the plain word means the date of the original
+            group.add_argument(*names, metavar="D", default=None, help=f"Rows that {does} {side}: 2026-12-01, 2026-12, today, 7d, 2w, 3m, 1y, last-week, this-month, 지난주, ...")
     group.add_argument("--deleted", action="store_true", help="List what was deleted, when and why, instead of rows; goes with --tz, --limit and --after only")
     for way, side in (("since", "from D on"), ("until", "up to the end of D")):
         group.add_argument(f"--deleted-{way}", metavar="D", default=None, help=f"The same, only what was deleted {side}")
