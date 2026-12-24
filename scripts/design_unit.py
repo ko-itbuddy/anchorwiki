@@ -37,7 +37,8 @@ def _sha256_file(path: Path) -> str:
 
 
 def _tells_of_others(ctx: KBContext) -> Callable[[str, str, Iterable[str]], Refusal | None]:
-    rows = ctx.codec.read(str(ctx.dump_dir))
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        rows = unit.everything().copy()  # asked after the unit has ended
     return lambda source, unit_id, texts: ctx.peers.refuse_unit(rows, source, unit_id, texts) if ctx.peers else None
 
 

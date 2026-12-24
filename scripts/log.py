@@ -392,7 +392,8 @@ def _learn(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
 
 
 def _stored(ctx: KBContext, node: str) -> bool:
-    return ctx.codec.read(str(ctx.dump_dir)).get("node", (node,)) is not None
+    with ctx.codec.look(str(ctx.dump_dir), "node") as unit:
+        return unit.get("node", (node,)) is not None
 
 
 def _confirm(ctx: KBContext, ids: list[str]) -> int:

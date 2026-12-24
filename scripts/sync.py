@@ -56,7 +56,9 @@ def _refused_sources(ctx: KBContext) -> tuple[dict[str, str], str]:
     Nothing is fetched to find out."""
     vcs, refused, waiting = make_vcs_by_kind()["code"], {}, {}
     vcs.tracked(str(ctx.kb_dir))  # the KB's own repository: refused, it ends the command
-    for raw in ctx.codec.read_table(str(ctx.dump_dir), "source"):
+    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+        stored = unit.find("source")
+    for raw in stored:
         if str(raw["location"]).startswith(("http://", "https://")):
             continue
         if asked := open_questions(ctx.kb_dir, [ctx.kb_dir / str(raw["location"])]):
