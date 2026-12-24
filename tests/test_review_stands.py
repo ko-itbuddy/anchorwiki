@@ -173,6 +173,7 @@ class TestShownAsConfirmed(Shop):
         self.assertEqual(self.shown(), {"heuristic"})
         self.assertEqual(self.shown(), {"heuristic"})  # from the kept view
         self.assertEqual(self.grades(), {**before, CANCEL: "heuristic"})
+        self.assertIn(f"지금 내용은 검토를 통과한 적이 없어 `heuristic` 으로 취급 (덤프는 그대로): `{ROW}`", self.ok(answer, "cancel_order"))
 
 
 if __name__ == "__main__":

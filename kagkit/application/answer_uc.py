@@ -178,7 +178,8 @@ def produce_answer(
         warnings.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
     for rk in view.downgraded:
         seen = any(e["status"] != DriftStatus.UNCHECKED.value for e in view.stale.get(rk, ()))
-        warnings.append(f"{'원본이 바뀌어' if seen else '원본을 확인하지 못해'} `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
+        why = "원본이 바뀌어" if seen else "원본을 확인하지 못해" if rk in view.stale else "지금 내용은 검토를 통과한 적이 없어"
+        warnings.append(f"{why} `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
 
     drift_by_ev: dict[tuple[str, int], tuple[str, str]] = {}
     for (item, seq), new_cite in view.superseded.items():
