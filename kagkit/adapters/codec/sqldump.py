@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import os
 import re
@@ -11,6 +12,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +26,7 @@ from kagkit.domain import tsid
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
 from kagkit.domain.joined_lines import each_once
 from kagkit.domain.model import (
+    TABLE_ORDER,
     DUMP_FORMATS,
     DumpFormatError,
     INT_COLUMNS,
@@ -33,7 +36,7 @@ from kagkit.domain.model import (
     Rows,
     row_pk_tuple,
 )
-from kagkit.domain.record_date import RecordDate, record_dates
+from kagkit.domain.record_date import RecordDate, all_times, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions
 from kagkit.domain.row_hash import parse_row_key
@@ -41,7 +44,7 @@ from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_o
 from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, lines_from_history, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_problem, noticed, notes_after
 from kagkit.domain.validator import check_referential_integrity
-from kagkit.ports.protocols import Clock
+from kagkit.ports.protocols import Attach, Clock, RowsFirst
 
 _INSERT_RE = re.compile(
     r'^INSERT INTO "([a-z_]+)" \(([^)]+)\) VALUES \((.*)\);$'
@@ -64,6 +67,8 @@ def _encode_value(val: Any) -> str:
     if isinstance(val, int):
         return str(val)
     text = str(val)
+    if "\n" not in text and "\r" not in text:
+        return "'" + text.replace("'", "''") + "'"
     parts: list[str] = []
     buf: list[str] = []
     for ch in text:
@@ -147,6 +152,12 @@ def _parse_values_expr(expr: str) -> list[Any]:
 
 
 def parse_line(line: str, expected_table: str) -> dict[str, Any]:
+    """The row a line says. One write reads each line several times; the same text always says the same row."""
+    return dict(_parsed_line(line, expected_table))
+
+
+@lru_cache(maxsize=1 << 17)
+def _parsed_line(line: str, expected_table: str) -> dict[str, Any]:
     m = _INSERT_RE.match(line)
     if not m:
         raise ValueError("line is not canonical single-line INSERT")
@@ -228,6 +239,14 @@ def _read_dump(path: Path) -> bytes:
     if path.is_symlink():
         raise ValueError(f"{path.name} is a link; a dump must be a file of its own")
     return path.read_bytes()
+
+
+def _new_or_changed(stored: Rows, rows: Rows) -> frozenset[RowKey]:
+    found: set[RowKey] = set()
+    for table in TABLE_ORDER:
+        had = {row_pk_tuple(table, r): r for r in stored.table(table)}
+        found |= {(table, pk) for r in rows.table(table) if had.get(pk := row_pk_tuple(table, r)) != r}
+    return frozenset(found)
 
 
 def _files(base: Path) -> dict[str, bytes]:
@@ -464,12 +483,23 @@ def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[d
 class SqlDumpCodec:
     name = "sqldump"
 
-    def __init__(self, dump_format: str = "sqldump-4", guard: Guard | None = None, clock: Clock | None = None) -> None:
+    def __init__(
+        self, dump_format: str = "sqldump-4", guard: Guard | None = None, clock: Clock | None = None,
+        first: RowsFirst | None = None, attach: Attach | None = None,
+    ) -> None:
         """`guard` names the rows that would tell of another KB what this one may not say; `clock` gives the
-        times of the rows, which only a write sets."""
+        times of the rows, which only a write sets. `first` takes the rows of a write into the database before the files are
+        written, and refuses those that break a rule. `attach` adds the rows that follow from others, such as keywords."""
+        self._first, self._attach = first, attach
         self.tables = DUMP_FORMATS[dump_format]
         self._clock = clock or SystemClock()
         self._guard = guard
+
+    def checked_by(self, first: RowsFirst | None) -> SqlDumpCodec:
+        """This codec for rows that keep the rules of another pack than the one it was made for."""
+        other = copy.copy(self)
+        other._first = first
+        return other
 
     @contextmanager
     def locked(self, dump_dir: str) -> Iterator[None]:
@@ -591,6 +621,8 @@ class SqlDumpCodec:
             state = self.load(dump_dir)
             if deletions is None:
                 deletions = self.settled(state)
+            if self._attach is not None:  # before the deletions are looked at: what a person deleted is not attached again
+                rows = self._attach(state.rows, rows, _new_or_changed(state.rows, rows))
             rows, refused = self.screen(deleted.not_deleted(rows, deletions, by_hand), state.rows, by_hand)
             if refused and whole:
                 return refused
@@ -654,10 +686,16 @@ class SqlDumpCodec:
             changed["note.sql"] = _lines_file("note", said, UID)
         if not changed:
             return  # also when lines of times wait to be settled: only a write that says something new does that
-        contents["row_time"] = _times_file(stamp(state.rows, rows, state.times, self._clock.now(), moved, restored))
+        lines_of_times = stamp(state.rows, rows, state.times, self._clock.now(), moved, restored)
+        contents["row_time"] = _times_file(lines_of_times)
         if differs("row_time"):
             changed["row_time.sql"] = contents["row_time"]
-        self._replace(base, changed)
+        if self._first is None:
+            self._replace(base, changed)
+            return
+        dates = all_times(rows, by_key(lines_of_times.values()))
+        files = _files(base) | {name.removesuffix(".sql"): data for name, data in changed.items()}
+        self._first(state.rows, rows, uids, dates, _fingerprint(files, self.tables), lambda: self._replace(base, changed))
 
     def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
         """Gives the rows without times those that the history tells (None = nobody read it)."""

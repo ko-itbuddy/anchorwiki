@@ -7,7 +7,7 @@ import json
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
-from functools import partial
+from functools import lru_cache, partial
 from typing import Any
 
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
@@ -187,7 +187,18 @@ def _with_old_text(
     return {**entry, "recorded": mask_values(text, code=name == "code")}
 
 
-def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str) -> tuple[str, str]:
+Cut = Callable[[str, str, str], dict[Any, str]]
+
+
+def _symbol_texts(source: str, path: str, text: str) -> dict[Any, str]:
+    """Symbol -> its text; of two with one name the first."""
+    found: dict[Any, str] = {}
+    for chunk in chunk_code_symbols(source, path, text):
+        found.setdefault(chunk.locator.get("symbol"), chunk.text)
+    return found
+
+
+def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str, cut: Cut) -> tuple[str, str]:
     """Text at the recorded symbol or place as it is now, plus its version ("" text: unreadable)."""
     from kagkit.domain.extraction import definition_span
 
@@ -202,9 +213,8 @@ def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str)
         symbol = loc.data.get("symbol")
         if symbol and "." in str(symbol) and (span := definition_span(full, str(symbol))):
             return "\n".join(full.split("\n")[span[0] - 1 : span[1]]), version
-        for chunk in chunk_code_symbols(src.name, path, full):
-            if symbol and chunk.locator.get("symbol") == symbol:
-                return chunk.text, version
+        if isinstance(symbol, str) and symbol and (text := cut(src.name, path, full).get(symbol)) is not None:
+            return text, version
         line = int(loc.data.get("line", 1))
         end = int(loc.data.get("line_end", line))
         lines = full.split("\n")
@@ -468,6 +478,8 @@ def build_view(
     sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
     view = View(rows, refuted=refuted, by_person=checked_by_person(stored), cut=cut)
 
+    cut_code = lru_cache(maxsize=64)(_symbol_texts)  # many rows cite one file, and they stand together
+
     def inspect(table: str, item: str, seq: int, kind: str, record: dict) -> dict:
         """Check one piece of evidence; record it when stale, re-anchor it when moved."""
         adapter_name = _adapter_name(pack, kind)
@@ -503,7 +515,7 @@ def build_view(
             recorded = _recorded(adapter, src, loc, anc, history) if readable and loc and anc else ""
             current, version = ("", "")
             if readable and status != DriftStatus.GONE and loc:
-                current, version = _current(adapter, src, loc, recorded)
+                current, version = _current(adapter, src, loc, recorded, cut_code)
             view.stale.setdefault(item, []).append(
                 {
                     "id": item,
@@ -544,14 +556,21 @@ def build_view(
         checked = [inspect(table, *item) for item in items]
         if any(new is not item[3] for new, item in zip(checked, items, strict=True)):
             rows.set_table(table, checked)
+    by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
+    lowered: set[str] = set()
     for item in dict.fromkeys([*view.stale, *sorted(unbacked)]):
         if ":" not in item:
             continue
         table, key = parse_row_key(item)
-        row = rows.get(table, key)
+        if table not in by_key:
+            by_key[table] = rows.by_key(table)
+        row = by_key[table].get(key)
         if row is not None and row.get("confidence") in ("confirmed", TOOL_CHECKED):
-            rows.upsert(table, dict(row, confidence="heuristic"))
+            by_key[table][key] = dict(row, confidence="heuristic")
+            lowered.add(table)
             view.downgraded.append(item)
+    for table in lowered:
+        rows.set_table(table, list(by_key[table].values()))
     view.addresses = addresses(rows, view.by_person)
     unchecked = {DriftStatus.UNCHECKED.value}
     view.decisions = standing(

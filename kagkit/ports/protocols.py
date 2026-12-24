@@ -28,6 +28,7 @@ from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Content, Deletions, Held
 from kagkit.domain.source_date import SourceDate
 from kagkit.domain.stale_note import Seen
+from kagkit.domain.disclosure import RowKey
 
 
 class Clock(Protocol):
@@ -122,6 +123,19 @@ class PeerKB(Protocol):
     def read(self, kb_id: str) -> PeerReading:
         """The KB with this id, wherever it lies on this machine. What cannot be read is a `problem`, never an error."""
         ...
+
+
+# (stored rows, rows of a write, keys of the new and changed ones among them) -> the rows with those that follow from them.
+# Called once in every write, before anything is checked or stored. The same rows a second time add nothing.
+Attach = Callable[[Rows, Rows, frozenset[RowKey]], Rows]
+
+
+class RowsFirst(Protocol):
+    """Takes the rows of a write into the database, checks them there and calls `write` for the files, all or nothing."""
+
+    def __call__(
+        self, stored: Rows, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None, state: str, write: Callable[[], None],
+    ) -> None: ...
 
 
 class KnowledgeStore(Protocol):

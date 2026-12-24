@@ -148,6 +148,13 @@ class TestRemovedTextIsCleared(unittest.TestCase):
         self.assertIn("must be changed", self.ok(update))
         self.assertEqual(self.holding(), [])
 
+    def test_an_update_whose_build_fails_keeps_nothing_that_waits_for_the_build(self) -> None:
+        self.write(WITHOUT)
+        with mock.patch.object(update, "build_kb", return_value=mock.Mock(ok=False, warning=None, errors=["broken"])):
+            code, said = run(update, "--kb", str(self.kb))
+        self.assertNotEqual(code, 0, said)
+        self.assertEqual(self.holding(self.cache), [])
+
     def test_sync_clears_it(self) -> None:
         self.write(WITHOUT)
         self.ok(ingest)
@@ -165,7 +172,8 @@ class TestRemovedTextIsCleared(unittest.TestCase):
         raw.close()
         self.assertIn("cache/cache.db", self.holding(self.cache))
         self.ok(build)
-        self.assertEqual(self.holding(self.cache), [])
+        # The word is still in the rows, so it is in the living database, as it is in the database of the KB: and nowhere else.
+        self.assertEqual({Path(f).name for f in self.holding(self.cache)}, {"rows.db"})
 
     def test_nothing_changed_keeps_the_answers(self) -> None:
         self.ok(update)  # the first one reads every source as new

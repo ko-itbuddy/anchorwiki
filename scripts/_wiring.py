@@ -34,6 +34,8 @@ from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
 from kagkit.adapters.program import kind_of, starter
 from kagkit.adapters.store.findings_store import FindingsStore
+from kagkit.adapters.store.first import RowsFirst
+from kagkit.adapters.store.following import FollowingStore, seeded_view
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.dump_history import GitDumpHistory
@@ -328,9 +330,9 @@ def add_kb_option(
     parser.add_argument("--kb", type=folder, default=None if preview else _NotGiven("kb"), help=what, metavar="KB")
 
 
-def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None) -> Any:
+def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None) -> Any:
     if name in DUMP_FORMATS:
-        return SqlDumpCodec(name, guard, clock)
+        return SqlDumpCodec(name, guard, clock, first)
     if name in OLD_FORMATS:
         raise ValueError(older_format(name))
     raise ValueError(f"unknown codec adapter: {name!r} (supported: {', '.join(map(repr, DUMP_FORMATS))})")
@@ -340,6 +342,20 @@ def make_store(name: str, kb_dir: Path) -> Any:
     if name == "sqlite":
         return SqliteStore(str(kb_dir / "kb.db"))
     raise ValueError(f"unknown store adapter: {name!r} (supported: 'sqlite')")
+
+
+def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
+    """What checks the rows of a write before the files are written."""
+    if cfg.store != "sqlite":
+        return None
+    return RowsFirst((lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder, pack)
+
+
+def make_kept_store(cfg: KBConfig, kb_dir: Path) -> Any:
+    """`kb.db`. A KB that sets `cache = "null"` keeps nothing on the machine: its file is made anew by every build."""
+    if cfg.store != "sqlite" or cfg.cache == "null":
+        return make_store(cfg.store, kb_dir)
+    return FollowingStore(str(kb_dir / "kb.db"), FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder)
 
 
 def drawn_again_now(ctx: KBContext) -> list[str]:
@@ -361,8 +377,11 @@ def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], 
         (work / part).mkdir(exist_ok=True)
         return make_store(cfg.store, work / part)
 
-    cache = None if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, work)
-    return stores, cache, FindingsStore(str(work / "notes" / "findings.db"))  # below `work`: kept with the view
+    findings = FindingsStore(str(work / "notes" / "findings.db"))  # below `work`: kept with the view
+    if cfg.cache == "null":
+        return stores, None, findings
+    cache = FolderViewCache(default_cache_dir() / "views", kb_dir, work)
+    return seeded_view(cache.rows_folder, work) if cfg.store == "sqlite" else stores, cache, findings
 
 
 def make_readings(cfg: KBConfig, kb_dir: Path) -> FolderReadings | None:
@@ -683,9 +702,9 @@ def load_kb_context(
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
     moves = moving and cfg.codec in OLD_FORMATS and cfg.codec != "sqldump"  # that one is moved with an older program first
-    codec = make_codec("sqldump-4" if moves else cfg.codec, peers.refuse, clock)
+    codec = make_codec("sqldump-4" if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack))
     codec.refuse_newer(str(kb_dir / "dumps"))
-    store = make_store(cfg.store, kb_dir)
+    store = make_kept_store(cfg, kb_dir)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()
