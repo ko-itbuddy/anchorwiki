@@ -13,11 +13,13 @@ import tomllib
 from collections.abc import Collection, Iterable, Mapping
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.kept_facts import KeptFacts
+from kagkit.adapters.cache.view_cache import FolderViewCache
 from kagkit.adapters.codec.deletions import TABLE as DELETIONS
-from kagkit.adapters.codec.sqldump import Apart, files_apart, parse_line
+from kagkit.adapters.codec.sqldump import Apart, parse_line
 from kagkit.adapters.own_source import OwnSource, address_marks, addresses_of, folders_of
 from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.adapters.vcs.inside import refuse_kb_link
@@ -43,6 +45,9 @@ from kagkit.domain.removal import Deletions, Held
 from kagkit.domain.repository import not_known_public, repository_in
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.telling import Facts, facts_of, texts_of, told, written_by_hand
+
+if TYPE_CHECKING:
+    from kagkit.adapters.store.apart import StoredApart
 
 _ADDED = re.compile(rb'[ +]*\+(?=INSERT INTO "([a-z_]+)" )')
 _TABLE = re.compile(r"(?m)^[ \t]*\[[ \t]*kb[ \t]*\][ \t]*(?:#.*)?$")
@@ -131,7 +136,7 @@ class PeersOfThisMachine:
     def __init__(self, kb_dir: Path, me: Identity, problems: Iterable[str] = (), kept: KeptFacts | None = None) -> None:
         self._kb_dir, self._me, self._problems = kb_dir.resolve(), me, tuple(problems)
         self._kept = kept
-        self._seen: dict[str, tuple[Apart | None, str]] = {}
+        self._seen: dict[str, tuple[Apart | StoredApart | None, str]] = {}
         self._read: dict[str, tuple[Facts, str]] = {}
 
     @cached_property
@@ -336,13 +341,16 @@ class PeersOfThisMachine:
                 )
         return ""
 
-    def _files(self, peer: Peer) -> tuple[Apart | None, str]:
+    def _files(self, peer: Peer) -> tuple[Apart | StoredApart | None, str]:
         """Read once for the whole command, so the mark in `state` is of the very files that are compared."""
         if peer.name not in self._seen:
+            from kagkit.adapters.store.apart import rows_apart  # only a public wiki beside a private one needs it
+
             files, problem = None, peer.problem
             if not problem:
                 try:
-                    files = files_apart(Path(peer.path))
+                    place = Path(peer.path)
+                    files = rows_apart(place, FolderViewCache(default_cache_dir() / "views", place, place).rows_there())
                 except Exception as exc:  # noqa: BLE001  # whatever it is, nothing can be compared
                     problem = shown(f"{type(exc).__name__}: {exc}", 300)
             self._seen[peer.name] = files, problem
@@ -360,7 +368,7 @@ class PeersOfThisMachine:
             self._read[peer.name] = facts, problem
         return self._read[peer.name]
 
-    def _taken_out(self, peer: Peer, files: Apart) -> Facts:
+    def _taken_out(self, peer: Peer, files: Apart | StoredApart) -> Facts:
         place = Path(peer.path)
         sources = files.rows("source").get("source", ())
         folders = folders_of(place, sources).values()

@@ -129,10 +129,10 @@ def restore_rows(
 ) -> Removal:
     """All of `keys` or none. What no longer fits stays in the deletion and is named."""
     with codec.change(dump_dir) as unit:
-        rows = unit.everything()
+        rows, known = unit.everything(), unit.deletions()
         try:
             named = _known(keys)
-            done = unit.deletions().restore(
+            done = known.restore(
                 rows, named, as_text(clock.now()), pack, lambda back, applied: upgraded_rows(back, pack, applied, rows.table("schema_migration")),
                 lambda back: check_rows(back, pack))
             refused = codec.screen(done.rows, rows)[1]  # the guard may have learned of a KB since
@@ -144,7 +144,7 @@ def restore_rows(
         except ValueError as exc:
             return Removal(False, str(exc))
         return Removal(True, "", named, tuple(k for k in done.came if k not in named), behind=done.behind, decisions=_decisions(rows, done.rows, pack),
-                       notes=_notes(unit.deletions(), named), applied=apply)
+                       notes=_notes(known, named), applied=apply)
 
 
 def purge_rows(codec: DumpCodec, dump_dir: str, clock: Clock, keys: Collection[str], *, apply: bool = False) -> Removal:

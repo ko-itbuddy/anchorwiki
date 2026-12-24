@@ -2,7 +2,7 @@
 
 A file is opened when its size, times or place on the disk are others than the last time, or when it was looked at so soon after
 its last change that another change could have the same time. What it holds has git's own number for it (`blob`), so the same
-content under other times is no change. No command uses this module yet.
+content under other times is no change.
 """
 
 from __future__ import annotations
@@ -169,11 +169,16 @@ def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int], besid
 
 
 def state_of(stamps: Mapping[str, Stamp]) -> str:
-    """The fingerprint of the files of all tables. One that is empty says what one that is not there says."""
+    """The fingerprint of the files of all tables."""
+    return state_of_blobs({name: stamp.blob for name, stamp in stamps.items() if "." not in name})
+
+
+def state_of_blobs(blobs: Mapping[str, str]) -> str:
+    """The same from table -> what its file holds. One that is empty says what one that is not there says."""
     told = hashlib.sha256()
-    for name, stamp in sorted(stamps.items()):
-        if stamp.blob != _EMPTY and "." not in name:
-            told.update(f"{name}\0{stamp.blob}\0".encode())
+    for name, blob in sorted(blobs.items()):
+        if blob != _EMPTY:
+            told.update(f"{name}\0{blob}\0".encode())
     return told.hexdigest()
 
 

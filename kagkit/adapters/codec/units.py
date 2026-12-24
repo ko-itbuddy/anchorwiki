@@ -31,6 +31,11 @@ def checked(table: str, row: Row) -> Row:
     return new
 
 
+def is_changing(dump_dir: str) -> bool:
+    """Whether this thread has a `change` of this knowledge base open."""
+    return Path(dump_dir).resolve() in _open("changes")
+
+
 class Asked:
     """What a unit refuses to be asked, wherever its rows come from."""
 

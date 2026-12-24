@@ -23,7 +23,7 @@ import time
 import unicodedata
 import zlib
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack, closing, contextmanager, suppress
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -64,12 +64,21 @@ class NotLiving(Exception):
     """This place cannot hold a database for several processes. The caller works from the SQL files."""
 
 
+class BeingChanged(ValueError):
+    """The files changed each time they were read, so there is no one state to answer from."""
+
+
 @functools.cache
 def _program() -> str:
     from kagkit.adapters.cache.view_cache import files_id  # that module asks this one what a database holds
 
     root = Path(__file__).resolve().parents[3]
     return files_id(["uv.lock", *(f.relative_to(root).as_posix() for folder in MADE_IN for f in (root / folder).glob("*.py"))])
+
+
+def made_here() -> str:
+    """What a database of this program begins to say of itself, whatever its pack is."""
+    return f"{INDEX_VERSION} {_program()} {sqlite3.sqlite_version} "
 
 
 Taken = tuple[ExitStack[bool | None], str]  # the open transaction, which the end of its block commits; "same", "changed" or "whole"
@@ -81,7 +90,7 @@ class LivingDatabase:
         self.path = folder / NAME
         self.pack, self._wait = pack, wait
         # A database that other files or another SQLite made may hold other search tables: it is filled anew.
-        self.made_by = f"{INDEX_VERSION} {_program()} {sqlite3.sqlite_version} {pack.raw_fingerprint} {unicodedata.unidata_version}"
+        self.made_by = f"{made_here()}{pack.raw_fingerprint} {unicodedata.unidata_version}"
 
     def _connect(self, checks: bool = True) -> sqlite3.Connection:
         """`checks`: foreign keys as rows go in; filling anew looks at all of them at the end."""
@@ -128,6 +137,30 @@ class LivingDatabase:
             conn.execute("BEGIN")
             yield conn
             conn.execute("COMMIT")
+
+    @contextmanager
+    def up_to_date(self, files: Path, reading: Callable[[], AbstractContextManager[Any]], bring_up: Callable[[], Any]) -> Iterator[sqlite3.Connection]:
+        """One state of the rows for the whole block: that of the files when it began, or a later one. `reading` holds the files as one
+        write left them; `bring_up` is asked only where they may hold another state."""
+        def seen() -> tuple[ExitStack[bool | None], sqlite3.Connection]:
+            current = False
+            with reading():
+                if current := self.agrees_with(files):
+                    self.clean()
+            if not current:
+                bring_up()
+            with ExitStack() as unit:
+                conn = unit.enter_context(self.reading())
+                if self.says(conn)[0] != self.made_by:
+                    raise NotLiving("another version of this program has just filled the database")
+                if not fits(conn.serialize()):
+                    raise Damaged(str(self.path))
+                return unit.pop_all(), conn
+            raise AssertionError("no block of this keeps an error")
+
+        unit, conn = self.even_when_damaged(seen)
+        with unit:
+            yield conn
 
     def says(self, conn: sqlite3.Connection) -> tuple[str, str]:
         """(by what it was made, which state of the files it holds)."""
@@ -190,7 +223,13 @@ class LivingDatabase:
             return self.even_when_damaged(lambda: self._take(rows, fingerprint, uids, dates, anew))
 
     def _take(self, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None, anew: bool) -> Taken:
-        return self.become(rows, uids, dates, lambda db: self.note_state(db, fingerprint, dates), fingerprint, anew)
+        def last(db: Writing) -> None:
+            from kagkit.adapters.store.file_tables import keep_stamps
+
+            self.note_state(db, fingerprint, dates)
+            keep_stamps(db, {})  # nobody has looked at the files: a stamp of before would say that they hold these rows
+
+        return self.become(rows, uids, dates, last, fingerprint, anew)
 
     def become(
         self, rows: Rows, uids: Mapping[Any, int], dates: RowTimes | None, last: Callable[[Writing], None], holds: str | None = None, anew: bool = False,
@@ -278,10 +317,8 @@ class LivingDatabase:
             with self.reading() as conn:
                 if self.says(conn) != (self.made_by, fingerprint) or not fits(conn.serialize()):
                     return None
-                since = conn.execute("SELECT value FROM build_info WHERE key = 'times_since'").fetchone()
-                return None if since is None else (*rows_in(conn), RowTimes(json.loads(since[0]), {
-                    r[0]: [r[1], r[2], bool(r[3])] for r in conn.execute(
-                        "SELECT i.row_key, t.created_at, t.updated_at, t.elsewhere FROM row_time t JOIN item i ON i.uid = t.uid")}))
+                times = times_in(conn)
+                return None if times is None else (*rows_in(conn), times)
         except (NotLiving, sqlite3.DatabaseError):
             return None
 
@@ -453,6 +490,18 @@ def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
         at = [cols.index(c) + 1 for c in key]
         uids |= {(table, tuple(r[i] for i in at)): r[0] for r in found}
     return Rows.in_order(tables), uids
+
+
+def says_same(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM build_info WHERE key = ?", (SAME,)).fetchone() is not None
+
+
+def times_in(conn: sqlite3.Connection) -> RowTimes | None:
+    """The times of all rows, None where nothing is said of them."""
+    since = conn.execute("SELECT value FROM build_info WHERE key = 'times_since'").fetchone()
+    return None if since is None else RowTimes(json.loads(since[0]), {
+        r[0]: [r[1], r[2], bool(r[3])] for r in conn.execute(
+            "SELECT i.row_key, t.created_at, t.updated_at, t.elsewhere FROM row_time t JOIN item i ON i.uid = t.uid")})
 
 
 def _empty(conn: sqlite3.Connection) -> None:

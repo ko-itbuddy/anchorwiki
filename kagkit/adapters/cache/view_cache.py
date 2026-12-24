@@ -144,6 +144,14 @@ class FolderViewCache:
         except OSError:
             return None
 
+    def rows_there(self) -> Path | None:
+        """`rows_folder` for who only looks: nothing is made."""
+        folder = self.kept / ".rows"
+        try:
+            return folder if all(_private(f) for f in (self.base.parent, self.base, self.kept, folder)) else None
+        except OSError:
+            return None
+
     def forget(self, rows: str | None = None, building: bool = False) -> bool:
         """Deletes every kept copy of this KB, for text that must be nowhere. False: something could not be deleted.
 

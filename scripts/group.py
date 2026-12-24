@@ -41,11 +41,13 @@ def _not_here(name: str) -> str:
 
 
 def _status(ctx: KBContext, as_json: bool) -> int:
-    state, named = ctx.codec.load(str(ctx.dump_dir)), ctx.cfg.grouper
-    found, missing = look(state.rows, ctx.pack, named), _not_here(named)
-    at = None
-    if found.made_from:
-        at = times_of(state.rows, state.times, {found.made_from})[found.made_from]["updated_at"]
+    named = ctx.cfg.grouper
+    missing, at = _not_here(named), None
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        rows = unit.everything()
+        found = look(rows, ctx.pack, named)
+        if found.made_from:
+            at = times_of(rows, unit.times([found.made_from]), {found.made_from})[found.made_from]["updated_at"]
     if as_json:
         said: dict[str, Any] = {
             "named": named, "stored": found.stored, "grouper": found.name, "version": found.version,

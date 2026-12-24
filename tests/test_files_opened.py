@@ -28,7 +28,10 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.domain.row_time import as_text  # noqa: E402
 from kagkit.ports.rows import Why  # noqa: E402
+from scripts import build, delete, fetch, migrate, query, restore, sync  # noqa: E402
 from tests.living_codec import LivingCodec  # noqa: E402
+from tests.test_deletion import _KB, X  # noqa: E402
+from tests.test_peers import run  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, D, PACK, SEED, node  # noqa: E402
 
 # A hook cannot be taken away again: it counts only while a test has put a counter here.
@@ -202,6 +205,55 @@ class FilesOpened:
         with reading(self.kb) as opened:
             self.two_commands()
         self.assertEqual(set(opened), {"node.sql"})
+
+
+class TestFilesOpenedByCommands(_KB):
+    """The scripts themselves, from the first line of the wiring on. A command before has made the database."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.start("a g m x z", "a>x")
+        self.opened(build)
+        self.opened(fetch)
+
+    def opened(self, command: Any, *args: str) -> dict[str, int]:
+        with reading(self.kb) as opened:
+            code, out = run(command, *args, "--kb", str(self.kb))
+        self.assertEqual(code, 0, out)
+        return dict(opened)
+
+    def test_questions_open_no_file(self) -> None:
+        self.opened(query, "x")  # the first one makes the checked view
+        for args in (("x",), ("--quick", "x"), ("--include-refuted", "x")):
+            with self.subTest(args):
+                self.assertEqual(self.opened(query, *args), {})
+
+    def test_a_first_question_and_a_build_open_no_file(self) -> None:
+        self.assertEqual((self.opened(query, "x"), self.opened(build)), ({}, {}))
+
+    def test_a_status_opens_no_file(self) -> None:
+        self.assertEqual(self.opened(sync, "plan"), {})
+
+    def test_a_deletion_and_a_restore_open_the_deleted_rows_alone(self) -> None:
+        self.assertEqual(self.opened(delete, X, "--reason", "why", "--apply"), {})  # nothing was deleted before
+        self.assertEqual(set(self.opened(restore, X, "--apply")), {"deleted_row.sql"})
+
+    def test_a_purge_opens_the_deleted_rows_alone(self) -> None:
+        self.opened(delete, X, "--reason", "why", "--apply")
+        self.assertEqual(set(self.opened(delete, X, "--purge", "--apply")), {"deleted_row.sql"})
+        self.assertNotIn("'x'", "".join(data.decode() for name, data in self.files().items() if name != "deleted_row.sql"))
+
+    def test_ids_are_moved_by_reading_the_files_and_the_database_follows(self) -> None:
+        self.assertEqual(self.opened(migrate, "--apply"), {})
+        self.assertEqual(set(self.opened(migrate, "--ids", "--apply")), set(self.files()) & {f"{t}.sql" for t in SqlDumpCodec().tables})
+        self.assertEqual(self.opened(query, "x"), {})
+
+    def test_after_a_pull_a_question_opens_the_changed_file(self) -> None:
+        self.opened(query, "x")
+        path = Path(self.dumps) / "node.sql"
+        path.write_bytes(path.read_bytes().replace(b"'m'", b"'mm'"))
+        self.assertEqual(self.opened(query, "x"), {"node.sql": 1})
+        self.assertEqual(self.opened(query, "x"), {})
 
 
 class TestFilesOpenedOverTheFiles(FilesOpened, unittest.TestCase):

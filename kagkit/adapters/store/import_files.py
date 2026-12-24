@@ -3,8 +3,7 @@
 The files depend on each other: a line of `deleted_row` hides rows of all others, and a merge can leave a key or a number twice. So
 the short way, a changed file by itself, is taken only while the lines that SQLite writes were the lines of the files (`SAME`), and it
 proves at its end that they are again. Whatever is unusual makes it step aside: then the whole way reads all files. That one alone
-refuses files, and it reads them as the codec does, so there is one place that says what is wrong with them. No command uses this
-module yet.
+refuses files, and it reads them as the codec does, so there is one place that says what is wrong with them.
 """
 
 from __future__ import annotations
@@ -12,7 +11,7 @@ from __future__ import annotations
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
+from contextlib import AbstractContextManager, ExitStack, suppress
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +21,7 @@ from kagkit.adapters.codec.sqldump import state_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.store import dump_lines
 from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
-from kagkit.adapters.store.living import FORM_ERRORS, SAME, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum
+from kagkit.adapters.store.living import FORM_ERRORS, SAME, BeingChanged, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum, says_same
 from kagkit.adapters.store.models import MODELS
 from kagkit.adapters.store.rows import Writing, add, note, take
 from kagkit.adapters.store.stamps import Found, Stamp, clock_at, kept, look, migrations, state_of, still
@@ -64,14 +63,8 @@ class FileImport:
         with self._reading(), unquoted(self.database.path):
             return str(self.database.even_when_damaged(self._up))
 
-    @contextmanager
-    def up_to_date(self) -> Iterator[sqlite3.Connection]:
-        """One state of the rows for the whole block: that of the files when it began, or a later one."""
-        self.bring_up()
-        with self.database.reading() as conn:
-            if self.database.says(conn)[0] != self.database.made_by:
-                raise NotLiving("another version of this program has just filled the database")
-            yield conn
+    def up_to_date(self) -> AbstractContextManager[sqlite3.Connection]:
+        return self.database.up_to_date(self._files, self._reading, self.bring_up)
 
     def _up(self) -> str:
         if self.database.agrees_with(self._files):
@@ -80,7 +73,7 @@ class FileImport:
         for _ in range(2):  # the lock keeps out who asks for it; git and an editor do not
             with suppress(_Changed):
                 return self._once()
-        raise ValueError(f"the files in {self._files} are being changed while they are read; run this again when that has ended")
+        raise BeingChanged(f"the files in {self._files} are being changed while they are read; run this again when that has ended")
 
     def _once(self) -> str:
         with suppress(Aside), ExitStack() as unit:
@@ -276,10 +269,6 @@ def numbers_there(conn: sqlite3.Connection, uids: Iterable[int], but: str = "") 
     """Whether a row has one of these numbers, in any table `but` this one."""
     wanted = (js(uids),)
     return any(conn.execute(f"SELECT 1 FROM {t} WHERE uid {IN} LIMIT 1", wanted).fetchone() for t in TABLE_ORDER if t != but)
-
-
-def says_same(conn: sqlite3.Connection) -> bool:
-    return conn.execute("SELECT 1 FROM build_info WHERE key = ?", (SAME,)).fetchone() is not None
 
 
 def _as_stored(data: bytes) -> bytes:

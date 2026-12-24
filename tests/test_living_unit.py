@@ -18,9 +18,8 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.store import opened, unit as units  # noqa: E402
+from kagkit.adapters.store import look as looks, opened, unit as units  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
-from kagkit.domain.faults import RowsRefused  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, row_pk_tuple  # noqa: E402
 from kagkit.domain.stored_tables import with_parents  # noqa: E402
 from kagkit.ports.rows import FINDABLE  # noqa: E402
@@ -56,7 +55,7 @@ class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
             plans.extend(f"{r[3]} in {sql}" for r in conn.execute(f"EXPLAIN QUERY PLAN {sql}", given) if r[3].startswith("SCAN") and "json_each" not in r[3])
             return opened.ask(conn, query)
 
-        with mock.patch.object(units, "ask", ask), self.look() as unit:
+        with mock.patch.object(looks, "ask", ask), self.look() as unit:
             for table in TABLE_ORDER:
                 row = SEED[table][-1]
                 self.assertEqual(unit.get(table, row_pk_tuple(table, row)), row)
@@ -186,8 +185,8 @@ class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
 
     def test_a_wiki_that_a_merge_broke_can_be_repaired(self) -> None:
         self.merged()
-        with self.assertRaises(RowsRefused), self.look():
-            pass
+        with self.look() as unit, self.today().look(self.dir) as files:
+            self.assertEqual((unit.everything().to_dict(), unit.mark()), (files.everything().to_dict(), files.mark()))
         with self.change() as unit:
             self.assertEqual([row["node"] for row in unit.find("former_name")], [D])
             unit.put("node", [node(A, summary="repaired")])

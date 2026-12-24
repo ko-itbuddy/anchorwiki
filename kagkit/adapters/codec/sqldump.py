@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import re
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
@@ -20,6 +19,7 @@ from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover, _re
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
+from kagkit.adapters.store.stamps import blob_of, state_of_blobs
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.domain import former_names, tsid
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
@@ -210,16 +210,8 @@ def _files(base: Path) -> dict[str, bytes]:
 
 
 def _fingerprint(files: dict[str, bytes], tables: tuple[str, ...]) -> str:
-    h = hashlib.sha256()
-    h.update(b"sqldump\n")
-    for table in tables:
-        if table == former_names.TABLE and not files.get(table):
-            continue  # a wiki without former names is the same wiki with or without a file for them
-        h.update(table.encode("utf-8"))
-        h.update(b"\0")
-        h.update(files.get(table, b"").replace(b"\r\n", b"\n"))
-        h.update(b"\0")
-    return h.hexdigest()
+    """What the living database says of the same files (`stamps.state_of`)."""
+    return state_of_blobs({table: blob_of(files[table]) for table in tables if table in files})
 
 
 def _parse_time(line: str) -> dict[str, Any]:
@@ -415,12 +407,8 @@ class Apart:
     waiting: dict[str, bytes]
 
     def mark(self) -> str:
-        told = hashlib.sha256()
-        for part in (self.waiting, self.base):
-            for table, data in part.items():
-                told.update(f"{table}\0{hashlib.sha256(data).hexdigest()}\0".encode())
-            told.update(b"\0")
-        return told.hexdigest()
+        """The fingerprint of the files, and of those that wait where there are any."""
+        return " ".join(state_of_blobs({table: blob_of(data) for table, data in part.items()}) for part in (self.base, self.waiting) if part or part is self.base)
 
     def rows(self, *only: str) -> dict[str, list[dict[str, Any]]]:
         """The rows of all tables, or of these: what was deleted from them is among them."""
@@ -516,7 +504,7 @@ class SqlDumpCodec:
             yield
 
     @contextmanager
-    def _reading(self, dump_dir: str) -> Iterator[None]:
+    def reading(self, dump_dir: str) -> Iterator[None]:
         """The dumps as one write left them. Readers do not wait for each other."""
         base = Path(dump_dir).resolve()
         with state_lock(base.parent, shared=True):
@@ -533,7 +521,7 @@ class SqlDumpCodec:
         Only lines that can be one are parsed, so that it costs no second reading of a large KB.
         """
         if Path(dump_dir).is_dir():
-            with self._reading(dump_dir):
+            with self.reading(dump_dir):
                 files = _files(Path(dump_dir))
             _refuse_newer_rows(files)
 
@@ -560,7 +548,7 @@ class SqlDumpCodec:
         if not base.is_dir():
             refuse_gone(base, self.tables)
             return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"], deletions=Deletions([]))
-        with self._reading(dump_dir):
+        with self.reading(dump_dir):
             files = _files(base)
             refuse_gone(base, self.tables, files)
         if known is not None and _tells_all(base, files) and (held := known(_fingerprint(files, self.tables))) is not None:
@@ -573,7 +561,7 @@ class SqlDumpCodec:
         path = Path(dump_dir) / f"{table}.sql"
         if not Path(dump_dir).is_dir():
             return []
-        with self._reading(dump_dir):
+        with self.reading(dump_dir):
             refuse_gone(Path(dump_dir), self.tables)
             files = {table: _read_dump(path)} if path.is_file() else {}
             # Their content is not needed, but a table this program does not know must not go unnoticed.
@@ -588,7 +576,7 @@ class SqlDumpCodec:
         base = Path(dump_dir)
         if not base.is_dir():
             return self.load(dump_dir)
-        with self._reading(dump_dir):
+        with self.reading(dump_dir):
             files = _files(base)
             refuse_gone(base, self.tables, files)
             if files.get(deleted.TABLE) and set(tables) != {"source"}:
@@ -613,7 +601,7 @@ class SqlDumpCodec:
         for key in keys:
             table, pk = parse_row_key(key)
             wanted.setdefault(table, set()).add(pk[0])
-        with self._reading(dump_dir):
+        with self.reading(dump_dir):
             found = {
                 table: _lines_of(_read_dump(path), values)
                 for table, values in wanted.items() if (path := Path(dump_dir) / f"{table}.sql").is_file()
@@ -627,7 +615,7 @@ class SqlDumpCodec:
         path = Path(dump_dir) / "note.sql"
         if not path.is_file():
             return {}
-        with self._reading(dump_dir):
+        with self.reading(dump_dir):
             return noticed(_parse_files({"note": _read_dump(path)}, self.tables, strict=True, uids={})[0].get("note", ()))
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
@@ -763,7 +751,7 @@ class SqlDumpCodec:
         if not base.is_dir():
             refuse_gone(base, self.tables)
             return _fingerprint({}, self.tables)
-        with self._reading(dump_dir):
+        with self.reading(dump_dir):
             files = _files(base)
             refuse_gone(base, self.tables, files)
             return _fingerprint(files, self.tables)
