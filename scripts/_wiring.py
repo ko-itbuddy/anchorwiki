@@ -29,13 +29,14 @@ from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.fs import LocalFS, is_closed, is_empty, is_here
+from kagkit.adapters.kept_store import KeptStore
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
 from kagkit.adapters.program import kind_of, starter
 from kagkit.adapters.store.findings_store import FindingsStore
 from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.store.following import FollowingStore, seeded_view
+from kagkit.adapters.store.following import seeded_view
 from kagkit.adapters.store.living import NotLiving
 from kagkit.adapters.store.living_codec import LivingCodec
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
@@ -454,11 +455,17 @@ def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
     return RowsFirst((lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder, pack)
 
 
-def make_kept_store(cfg: KBConfig, kb_dir: Path) -> Any:
+def make_kept_store(cfg: KBConfig, kb_dir: Path, codec: Any) -> Any:
     """`kb.db`. A KB that sets `cache = "null"` keeps nothing on the machine: its file is made anew by every build."""
-    if cfg.store != "sqlite" or cfg.cache == "null":
+    if cfg.store != "sqlite":
         return make_store(cfg.store, kb_dir)
-    return FollowingStore(str(kb_dir / "kb.db"), FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder)
+
+    def missing() -> set[str]:
+        with codec.look(str(kb_dir / "dumps"), "chunk") as look:
+            return {str(row["chunk_id"]) for row in look.missing_texts()}
+
+    folder = (lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder
+    return KeptStore(str(kb_dir / "kb.db"), folder, missing)
 
 
 def drawn_again_now(ctx: KBContext) -> list[str]:
@@ -855,7 +862,7 @@ def load_kb_context(
     codec.refuse_newer(str(kb_dir / "dumps"))
     if sources != "skip" and (questions := open_questions(kb_dir, _places_in(kb_dir, codec))):
         raise UntrustedRepositoryError(refusal(kb_dir, questions))
-    store = make_kept_store(cfg, kb_dir)
+    store = make_kept_store(cfg, kb_dir, codec)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()

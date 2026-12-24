@@ -95,12 +95,13 @@ class StoredPieces:
         return self._by_document.get((source, document), [])
 
     def unchanged(self, source: str, document: str, text: str, digest: Callable[[], str]) -> list[Piece]:
-        """The stored pieces of a document that is the same as when they were cut; [] = it has to be read."""
+        """The stored pieces of a document that is the same as when they were cut; [] = it has to be read, also for a text that is not here."""
         if source not in self.settled or (known := self._hashes.get((source, document))) is None or known != digest():
             return []
         pieces = self.of(source, document)
         cut = sorted(c.chunk_id for c in chunk_markdown_sections(source, document, text) if says_something(c.text))
-        whole = cut == sorted(str(c["chunk_id"]) for c in pieces) and not any("revision" in json.loads(str(c["anchor_json"])) for c in pieces)
+        whole = cut == sorted(str(c["chunk_id"]) for c in pieces) and not any(
+            c["text"] is None or "revision" in json.loads(str(c["anchor_json"])) for c in pieces)
         return [dict(c) for c in pieces] if whole else []
 
     def personal(self, source: str, document: str, text: str) -> list[tuple[str, str, int, str]]:

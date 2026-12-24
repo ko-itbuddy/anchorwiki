@@ -58,7 +58,7 @@ def cut_mark(rows: Rows, name: str, state: str) -> str:
     parts = [
         [s for s in own_sources(rows.table("source")) if s["name"] == name],
         state,
-        sorted([str(c["chunk_id"]), str(c["locator_json"])] for c in chunks),
+        sorted([str(c["chunk_id"]), str(c["locator_json"]), c["text"] is None] for c in chunks),
         sorted(str(c["chunk_id"]) for c in chunks if c["chunk_id"] in held),
     ]
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode("utf-8")).hexdigest()

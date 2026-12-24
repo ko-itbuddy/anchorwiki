@@ -21,7 +21,14 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.git_facts import forget  # noqa: E402
-from kagkit.application import texts_uc  # noqa: E402
+from kagkit.application import texts_uc, view_uc  # noqa: E402
+from kagkit.application.build_uc import build_kb  # noqa: E402
+from kagkit.application.cut_files import StoredPieces  # noqa: E402
+from kagkit.application.ingest_uc import cut_mark  # noqa: E402
+from kagkit.application.view_uc import open_view  # noqa: E402
+from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402
+from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
+from kagkit.domain.personal_data import Settings  # noqa: E402
 from scripts import _wiring, answer, fetch, query  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
@@ -151,6 +158,50 @@ class TextsInCommandsTest(TwoComputersCase):
             self.assertEqual(run(fetch.main, "--kb", kb)[0], 0)
         self.assertEqual(brought.call_args.kwargs, {"again": True})
 
+    def test_a_view_without_text_is_not_reused(self) -> None:
+        def shown(ctx: _wiring.KBContext) -> set[Any]:
+            with tempfile.TemporaryDirectory() as work:
+                stores, cache, notes = _wiring.make_view(ctx.cfg, ctx.kb_dir, Path(work))
+                view, errors = open_view(
+                    ctx.fs, ctx.codec, ctx.clock, ctx.pack, _wiring.make_vcs_by_kind(), _wiring.make_evidence_adapters(ctx.kb_dir),
+                    kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache)
+                self.assertEqual(errors, [])
+                return {row["text"] for row in view.full.load_all().table("chunk")}
+
+        with self.on("a") as kb:
+            ctx = _wiring.load_kb_context(kb, sources="skip")
+            self.assertEqual(shown(ctx), {None})
+            _wiring.bring_missing_texts(ctx)
+            self.assertEqual(shown(ctx), {row["text"] for row in self.rows.table("chunk")})
+            with mock.patch.object(view_uc, "build_view", side_effect=AssertionError("checked again")):
+                self.assertNotIn(None, shown(ctx))  # that one is kept
+
+    def test_a_database_that_was_built_without_the_texts_is_out_of_date(self) -> None:
+        with self.on("a") as kb:
+            ctx = _wiring.load_kb_context(kb, sources="skip")
+            dumps = str(ctx.dump_dir)
+            built = build_kb(ctx.codec, ctx.store, ctx.clock, dumps, ctx.pack)
+            self.assertEqual((built.ok, ctx.store.fingerprint()), (True, built.fingerprint))
+            _wiring.bring_missing_texts(ctx)
+            self.assertNotEqual(ctx.store.fingerprint(), built.fingerprint)
+            again = build_kb(ctx.codec, ctx.store, ctx.clock, dumps, ctx.pack)
+            self.assertEqual((again.fingerprint, ctx.store.fingerprint()), (built.fingerprint, built.fingerprint))
+
+    def test_the_mark_of_a_cut_knows_whether_the_texts_are_here(self) -> None:
+        bare = Rows.in_order({t: [{**c, "text": None} for c in self.rows.table(t)] if t == "chunk" else self.rows.table(t) for t in TABLE_ORDER})
+        self.assertNotEqual(cut_mark(self.rows, "lib-rules", "x"), cut_mark(bare, "lib-rules", "x"))
+
+
+    def test_a_document_whose_text_is_not_here_is_read_again(self) -> None:
+        text = "# Leave\n\nTwenty five days a year.\n"
+        piece = {"source": "s", "locator_json": '{"doc_id":"leave.md"}', "anchor_json": "{}", "parent_id": None}
+        pieces = [{**piece, "chunk_id": c.chunk_id, "text": c.text} for c in chunk_markdown_sections("s", "leave.md", text)]
+        for there, kept in ((pieces, pieces), ([{**p, "text": None} for p in pieces], [])):
+            rows = Rows()
+            rows.set_table("chunk", there)
+            stored = StoredPieces(rows, Settings(), ("s",))
+            stored.__dict__["_hashes"] = {("s", "leave.md"): "same"}
+            self.assertEqual(stored.unchanged("s", "leave.md", text, lambda: "same"), kept)
 
 
 def _told(calls: list[Any], real: Any) -> Any:
