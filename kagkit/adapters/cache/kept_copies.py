@@ -10,7 +10,6 @@ from pathlib import Path
 
 from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.passing_folder import remove_left
-from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
 from kagkit.adapters.cache.view_cache import FolderViewCache
 
 ANSWERS, EXCERPTS, PASSING = "the kept answers", "the kept excerpts", "a temporary folder"
@@ -46,8 +45,11 @@ class KeptCopies:
             done.append(ANSWERS)
         try:
             # One file for all KBs of the user; what another one loses is read again from its originals.
-            if (self.base / "cache.db").exists() and SqliteSourceCache(self.base).purge():
-                done.append(EXCERPTS)
+            if (self.base / "cache.db").exists():
+                from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache  # it loads Peewee
+
+                if SqliteSourceCache(self.base).purge():
+                    done.append(EXCERPTS)
         except (OSError, sqlite3.Error):
             left.append(EXCERPTS)
         if not remove_left():

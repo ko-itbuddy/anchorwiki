@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -33,6 +34,54 @@ class TestSourceCache(unittest.TestCase):
             file_mode = stat.S_IMODE(cache.db_path.stat().st_mode)
             self.assertEqual(dir_mode, 0o700)
             self.assertEqual(file_mode, 0o600)
+
+    def test_the_file_on_the_computer_stays_as_it_was(self) -> None:
+        """`cache.db` outlives the program: an older one is read, and a new one has the same columns for an older program."""
+        made = (
+            "CREATE TABLE cache_entry (key TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, anchor_json TEXT NOT NULL,"
+            " locator_path TEXT NOT NULL, text TEXT NOT NULL, byte_size INTEGER NOT NULL, last_read_seq INTEGER NOT NULL)",
+            "CREATE TABLE cache_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            "CREATE TABLE cache_stats (key TEXT PRIMARY KEY, value INTEGER NOT NULL)",
+        )
+
+        def shape(db: sqlite3.Connection) -> list[object]:
+            return [(db.execute(f"PRAGMA table_xinfo({t})").fetchall(), db.execute(f"PRAGMA table_list({t})").fetchall())
+                    for t in ("cache_entry", "cache_meta", "cache_stats")]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            old = sqlite3.connect(Path(tmp) / "cache.db")
+            for statement in made:
+                old.execute(statement)
+            old.execute("INSERT INTO cache_entry VALUES ('k', 's', 'code', '{}', 'a.py', 'kept', 4, 7)")
+            old.execute("INSERT INTO cache_meta VALUES ('read_seq', '7')")
+            old.execute("INSERT INTO cache_stats VALUES ('hits', 5)")
+            old.commit()
+            cache = SqliteSourceCache(cache_dir=tmp)
+            self.assertEqual(cache.get("k", "a.py"), "kept")
+            self.assertEqual((cache.stats()["hits"], cache.stats()["bytes"]), (6, 4))
+            self.assertEqual(old.execute("SELECT last_read_seq FROM cache_entry").fetchone(), (8,))
+            new = sqlite3.connect(SqliteSourceCache(cache_dir=Path(tmp) / "new").db_path)
+            self.assertEqual(shape(new), shape(old))
+            new.close()
+            old.close()
+
+    def test_a_damaged_file_gives_the_error_of_sqlite(self) -> None:
+        """Who clears the copies catches `sqlite3.Error`; the errors of the library are no such thing."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "cache.db").write_bytes(b"not a database " * 300)
+            with self.assertRaisesRegex(sqlite3.DatabaseError, "^file is not a database$"):
+                SqliteSourceCache(cache_dir=tmp)
+
+    def test_no_value_of_a_row_is_logged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, self.assertNoLogs(level="DEBUG"):
+            cache = SqliteSourceCache(cache_dir=tmp)
+            cache.put("k", "a.py", "a text of a private service", {"source": "s", "kind": "code"})
+            cache.get("k", "a.py")
+
+    def test_clearing_nothing_does_not_load_the_library(self) -> None:
+        code = "import sys, scripts._copies; print('peewee' in sys.modules)"
+        done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[1], capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "False"), done.stderr)
 
     def test_allowlist_and_denylist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

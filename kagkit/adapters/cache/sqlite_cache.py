@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import os
-import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import peewee as pw
+
 from kagkit.adapters.cache._paths import default_cache_dir
+from kagkit.adapters.cache.models import CacheEntry, CacheMeta, CacheStats
 from kagkit.domain.cache_policy import (
     DEFAULT_CACHE_CAP_BYTES,
     MAX_CACHE_BYTES,
@@ -56,143 +60,117 @@ class SqliteSourceCache:
             except OSError:
                 pass
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _opened(self) -> Iterator[pw.SqliteDatabase]:
+        """One connection for one step. The models stay unbound: each statement is handed this database."""
         self._ensure_dir_mode()
-        conn = sqlite3.connect(str(self.db_path))
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA secure_delete=ON")  # a dropped text is overwritten, not only marked as free
-        self._ensure_file_mode()
-        return conn
+        # secure_delete: a dropped text is overwritten, not only marked as free
+        db = pw.SqliteDatabase(str(self.db_path), pragmas={"secure_delete": "ON"}, autoconnect=False)
+        try:
+            db.connect()
+            self._ensure_file_mode()
+            yield db
+        except pw.PeeweeException as exc:
+            raise getattr(exc, "orig", exc) from None  # callers know the errors of SQLite
+        finally:
+            db.close()
 
     def _ensure_db(self) -> None:
-        conn = self._connect()
-        try:
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS cache_entry (
-                    key TEXT PRIMARY KEY,
-                    source TEXT NOT NULL,
-                    kind TEXT NOT NULL,
-                    anchor_json TEXT NOT NULL,
-                    locator_path TEXT NOT NULL,
-                    text TEXT NOT NULL,
-                    byte_size INTEGER NOT NULL,
-                    last_read_seq INTEGER NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS cache_meta (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS cache_stats (
-                    key TEXT PRIMARY KEY,
-                    value INTEGER NOT NULL
-                );
-                """
-            )
-            conn.execute(
-                "INSERT OR IGNORE INTO cache_meta (key, value) VALUES ('read_seq', '0')"
-            )
-            for k in _STAT_KEYS:
-                conn.execute(
-                    "INSERT OR IGNORE INTO cache_stats (key, value) VALUES (?, 0)", (k,)
-                )
-            conn.commit()
-        finally:
-            conn.close()
+        with self._opened() as db:
+            for model in (CacheEntry, CacheMeta, CacheStats):
+                pw.SchemaManager(model, db).create_table(safe=True)
+            with db.atomic("IMMEDIATE"):
+                # What is there already stays; unlike OR IGNORE, this passes over no other broken rule.
+                CacheMeta.insert(key="read_seq", value="0").on_conflict(
+                    conflict_target=[CacheMeta.key], preserve=[CacheMeta.value], where=pw.SQL("0")
+                ).execute(db)
+                CacheStats.insert_many([(k, 0) for k in _STAT_KEYS], fields=[CacheStats.key, CacheStats.value]).on_conflict(
+                    conflict_target=[CacheStats.key], preserve=[CacheStats.value], where=pw.SQL("0")
+                ).execute(db)
         self._ensure_file_mode()
 
-    def _inc(self, conn: sqlite3.Connection, stat_key: str, delta: int = 1) -> None:
-        conn.execute(
-            "INSERT INTO cache_stats (key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = value + excluded.value",
-            (stat_key, delta),
-        )
+    def _inc(self, db: pw.SqliteDatabase, stat_key: str, delta: int = 1) -> None:
+        CacheStats.insert(key=stat_key, value=delta).on_conflict(
+            conflict_target=[CacheStats.key], update={CacheStats.value: CacheStats.value + pw.EXCLUDED.value}
+        ).execute(db)
 
-    def _next_seq(self, conn: sqlite3.Connection) -> int:
-        row = conn.execute(
-            "SELECT value FROM cache_meta WHERE key = 'read_seq'"
-        ).fetchone()
-        nxt = int(row["value"]) + 1 if row else 1
-        conn.execute(
-            "INSERT INTO cache_meta (key, value) VALUES ('read_seq', ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (str(nxt),),
-        )
+    def _count(self, stat_key: str) -> None:
+        with self._opened() as db:
+            self._inc(db, stat_key)
+
+    def _meta(self, db: pw.SqliteDatabase, key: str) -> Any:
+        row = db.execute(CacheMeta.select(CacheMeta.value).where(CacheMeta.key == key)).fetchone()
+        return row[0] if row else None
+
+    def _set_meta(self, db: pw.SqliteDatabase, key: str, value: str) -> None:
+        CacheMeta.insert(key=key, value=value).on_conflict(conflict_target=[CacheMeta.key], preserve=[CacheMeta.value]).execute(db)
+
+    def _next_seq(self, db: pw.SqliteDatabase) -> int:
+        last = self._meta(db, "read_seq")
+        nxt = 1 if last is None else int(last) + 1
+        self._set_meta(db, "read_seq", str(nxt))
         return nxt
 
+    def _refuse(self, db: pw.SqliteDatabase, key: str, stat_key: str) -> None:
+        """Count the refusal and drop what is stored under the key."""
+        with db.atomic("IMMEDIATE"):
+            self._inc(db, stat_key)
+            CacheEntry.delete().where(CacheEntry.key == key).execute(db)
+
+    def _forget(self, db: pw.SqliteDatabase, keys: list[str], stat_key: str) -> int:
+        if keys:
+            with db.atomic("IMMEDIATE"):
+                for some in pw.chunked(keys, 1000):
+                    CacheEntry.delete().where(CacheEntry.key.in_(some)).execute(db)
+                self._inc(db, stat_key, len(keys))
+        return len(keys)
+
+    def _size(self, db: pw.SqliteDatabase) -> tuple[int, int]:
+        """(entries, bytes of their texts)."""
+        total = pw.fn.COALESCE(pw.fn.SUM(CacheEntry.byte_size), 0)
+        count, size = db.execute(CacheEntry.select(pw.fn.COUNT(pw.SQL("*")), total)).fetchone()
+        return int(count), int(size)
+
     def _trim_lru(self) -> int:
-        conn = self._connect()
-        evicted = 0
-        try:
-            total = int(
-                conn.execute(
-                    "SELECT COALESCE(SUM(byte_size), 0) AS s FROM cache_entry"
-                ).fetchone()["s"]
-            )
+        with self._opened() as db:
+            total = self._size(db)[1]
             if total <= self.cap_bytes:
                 return 0
-            rows = conn.execute(
-                "SELECT key, byte_size FROM cache_entry ORDER BY last_read_seq ASC, key ASC"
-            ).fetchall()
+            oldest = CacheEntry.select(CacheEntry.key, CacheEntry.byte_size).order_by(CacheEntry.last_read_seq, CacheEntry.key)
             to_delete: list[str] = []
-            for r in rows:
+            for key, byte_size in db.execute(oldest).fetchall():
                 if total <= self.cap_bytes:
                     break
-                to_delete.append(str(r["key"]))
-                total -= int(r["byte_size"])
-            for k in to_delete:
-                conn.execute("DELETE FROM cache_entry WHERE key = ?", (k,))
-                evicted += 1
-            if evicted:
-                self._inc(conn, "evicted", evicted)
-            conn.commit()
-            return evicted
-        finally:
-            conn.close()
+                to_delete.append(str(key))
+                total -= int(byte_size)
+            return self._forget(db, to_delete, "evicted")
 
     def get(self, key: str, locator_path: str) -> str | None:
         # Re-check filter 2 before serving.
         if is_denied_cache_path(locator_path) is not None:
-            conn = self._connect()
-            try:
-                self._inc(conn, "refused_name")
-                conn.execute("DELETE FROM cache_entry WHERE key = ?", (key,))
-                conn.commit()
-            finally:
-                conn.close()
+            with self._opened() as db:
+                self._refuse(db, key, "refused_name")
             return None
 
-        conn = self._connect()
-        try:
-            row = conn.execute(
-                "SELECT text, locator_path FROM cache_entry WHERE key = ?", (key,)
-            ).fetchone()
+        with self._opened() as db:
+            query = CacheEntry.select(CacheEntry.text, CacheEntry.locator_path).where(CacheEntry.key == key)
+            row = db.execute(query).fetchone()
             if row is None:
-                self._inc(conn, "misses")
-                conn.commit()
+                self._inc(db, "misses")
                 return None
-            text = str(row["text"])
-            stored_path = str(row["locator_path"])
+            text, stored_path = str(row[0]), str(row[1])
             # Re-check filters 2 & 3 on stored entry before serving.
             if is_denied_cache_path(stored_path) is not None:
-                self._inc(conn, "refused_name")
-                conn.execute("DELETE FROM cache_entry WHERE key = ?", (key,))
-                conn.commit()
+                self._refuse(db, key, "refused_name")
                 return None
             if has_secret_content(text, stored_path):
-                self._inc(conn, "refused_secret")
-                conn.execute("DELETE FROM cache_entry WHERE key = ?", (key,))
-                conn.commit()
+                self._refuse(db, key, "refused_secret")
                 return None
-            seq = self._next_seq(conn)
-            conn.execute(
-                "UPDATE cache_entry SET last_read_seq = ? WHERE key = ?", (seq, key)
-            )
-            self._inc(conn, "hits")
-            conn.commit()
+            with db.atomic("IMMEDIATE"):
+                seq = self._next_seq(db)
+                CacheEntry.update(last_read_seq=seq).where(CacheEntry.key == key).execute(db)
+                self._inc(db, "hits")
             return text
-        finally:
-            conn.close()
 
     def put(
         self,
@@ -207,120 +185,62 @@ class SqliteSourceCache:
         # Filters 1 & 2: allowlist + denylist.
         denied = is_denied_cache_path(locator_path)
         if denied is not None:
-            conn = self._connect()
-            try:
-                self._inc(conn, "refused_name")
-                conn.commit()
-            finally:
-                conn.close()
+            self._count("refused_name")
             return False, denied
 
         ok_path, path_reason = check_cache_path_admission(locator_path)
         if not ok_path:
-            conn = self._connect()
-            try:
-                self._inc(conn, "refused_ext")
-                conn.commit()
-            finally:
-                conn.close()
+            self._count("refused_ext")
             return False, path_reason
 
         # Size cap (complete file).
         if len(scan_blob.encode("utf-8")) > MAX_CACHE_BYTES:
-            conn = self._connect()
-            try:
-                self._inc(conn, "refused_size")
-                conn.commit()
-            finally:
-                conn.close()
+            self._count("refused_size")
             return False, f"file exceeds {MAX_CACHE_BYTES} bytes"
 
         # Filter 3: whole-file secret scan (never log matched text).
         if has_secret_content(scan_blob, locator_path):
-            conn = self._connect()
-            try:
-                self._inc(conn, "refused_secret")
-                conn.commit()
-            finally:
-                conn.close()
+            self._count("refused_secret")
             return False, "refused_secret"
 
         byte_size = len(text.encode("utf-8"))
-        conn = self._connect()
-        try:
-            seq = self._next_seq(conn)
-            conn.execute(
-                """
-                INSERT INTO cache_entry (
-                    key, source, kind, anchor_json, locator_path, text, byte_size, last_read_seq
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(key) DO UPDATE SET
-                    source = excluded.source,
-                    kind = excluded.kind,
-                    anchor_json = excluded.anchor_json,
-                    locator_path = excluded.locator_path,
-                    text = excluded.text,
-                    byte_size = excluded.byte_size,
-                    last_read_seq = excluded.last_read_seq
-                """,
-                (
-                    key,
-                    str(meta.get("source", "")),
-                    str(meta.get("kind", "")),
-                    str(meta.get("anchor_json", "{}")),
-                    locator_path,
-                    text,
-                    byte_size,
-                    seq,
-                ),
-            )
-            conn.commit()
-        finally:
-            conn.close()
+        with self._opened() as db, db.atomic("IMMEDIATE"):
+            CacheEntry.insert(
+                key=key,
+                source=str(meta.get("source", "")),
+                kind=str(meta.get("kind", "")),
+                anchor_json=str(meta.get("anchor_json", "{}")),
+                locator_path=locator_path,
+                text=text,
+                byte_size=byte_size,
+                last_read_seq=self._next_seq(db),
+            ).on_conflict(
+                conflict_target=[CacheEntry.key],
+                preserve=[field for field in CacheEntry._meta.sorted_fields if field is not CacheEntry.key],
+            ).execute(db)
         self._trim_lru()
         return True, "cached"
 
     def prune(self, is_servable_fn: Any) -> int:
-        conn = self._connect()
-        pruned = 0
-        try:
-            rows = conn.execute(
-                "SELECT key, source, kind, anchor_json FROM cache_entry"
-            ).fetchall()
-            to_delete: list[str] = []
-            for r in rows:
-                if not is_servable_fn(
-                    str(r["source"]), str(r["kind"]), str(r["anchor_json"])
-                ):
-                    to_delete.append(str(r["key"]))
-            for k in to_delete:
-                conn.execute("DELETE FROM cache_entry WHERE key = ?", (k,))
-                pruned += 1
-            if pruned:
-                self._inc(conn, "pruned", pruned)
-            conn.commit()
-            return pruned
-        finally:
-            conn.close()
+        with self._opened() as db:
+            query = CacheEntry.select(CacheEntry.key, CacheEntry.source, CacheEntry.kind, CacheEntry.anchor_json)
+            to_delete = [
+                str(key)
+                for key, source, kind, anchor_json in db.execute(query).fetchall()
+                if not is_servable_fn(str(source), str(kind), str(anchor_json))
+            ]
+            return self._forget(db, to_delete, "pruned")
 
     def purge(self) -> int:
-        conn = self._connect()
-        try:
-            count = int(conn.execute("SELECT COUNT(*) AS c FROM cache_entry").fetchone()["c"])
-            conn.execute("DELETE FROM cache_entry")
-            conn.commit()
-            conn.execute("VACUUM")  # the free pages may still hold dropped texts
+        with self._opened() as db:
+            with db.atomic("IMMEDIATE"):
+                count = int(CacheEntry.delete().execute(db))
+            db.execute_sql("VACUUM")  # by hand: Peewee has no word for it; the free pages may still hold dropped texts
             return count
-        finally:
-            conn.close()
 
     def stats(self) -> dict[str, Any]:
-        conn = self._connect()
-        try:
-            entries = int(conn.execute("SELECT COUNT(*) AS c FROM cache_entry").fetchone()["c"])
-            total_bytes = int(
-                conn.execute("SELECT COALESCE(SUM(byte_size), 0) AS s FROM cache_entry").fetchone()["s"]
-            )
+        with self._opened() as db:
+            entries, total_bytes = self._size(db)
             out: dict[str, Any] = {
                 "backend": "sqlite-cache",
                 "path": str(self.db_path),
@@ -328,33 +248,17 @@ class SqliteSourceCache:
                 "bytes": total_bytes,
                 "cap_bytes": self.cap_bytes,
             }
+            query = CacheStats.select(CacheStats.key, CacheStats.value).where(CacheStats.key.in_(_STAT_KEYS))
+            counted = dict(db.execute(query).fetchall())
             for k in _STAT_KEYS:
-                row = conn.execute(
-                    "SELECT value FROM cache_stats WHERE key = ?", (k,)
-                ).fetchone()
-                out[k] = int(row["value"]) if row else 0
+                out[k] = int(counted[k]) if k in counted else 0
             return out
-        finally:
-            conn.close()
 
     def mark_pruned(self, stamp_iso: str) -> None:
-        conn = self._connect()
-        try:
-            conn.execute(
-                "INSERT INTO cache_meta (key, value) VALUES ('last_pruned', ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (stamp_iso,),
-            )
-            conn.commit()
-        finally:
-            conn.close()
+        with self._opened() as db:
+            self._set_meta(db, "last_pruned", stamp_iso)
 
     def last_pruned(self) -> str | None:
-        conn = self._connect()
-        try:
-            row = conn.execute(
-                "SELECT value FROM cache_meta WHERE key = 'last_pruned'"
-            ).fetchone()
-            return str(row["value"]) if row else None
-        finally:
-            conn.close()
+        with self._opened() as db:
+            value = self._meta(db, "last_pruned")
+        return None if value is None else str(value)
