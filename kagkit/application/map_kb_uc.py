@@ -455,13 +455,15 @@ class _Translator:
         return routes, gaps
 
     def _files(self) -> Iterable[MapGap]:
-        """One gap per source and kind for the files that could not be read."""
+        """One gap per source and kind for the files that could not be read; a file is told once."""
         for name, files in self.unread.items():
             if name in self.failed:
                 continue
+            told: set[str] = set()
             for side, kind in _KIND_OF_SIDE.items():
                 # A sensitive file is never opened, not even to cite it.
-                lost = sorted(f for f, why in files.items() if side in self._sides(f) and why != "sensitive_name")
+                lost = sorted(f for f, why in files.items() if side in self._sides(f) and why != "sensitive_name" and f not in told)
+                told.update(lost)
                 if lost:
                     yield MapGap(
                         self._place(name, lost[0]), 1, 1, f"files-{side}", "parse-error",
