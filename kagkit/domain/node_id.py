@@ -62,8 +62,7 @@ def place_of(node_id: str) -> tuple[str, str, str, str] | None:
     if not dot or not slash:
         return None
     path, _, name = rest.partition("::")
-    plain = (_unescape(part) for part in (source, path, name))
-    return (kind, *plain)
+    return kind, _unescape(source), _unescape(path), _unescape(name)
 
 
 def in_file(node_id: str, source: str, old_path: str, new_path: str) -> str | None:

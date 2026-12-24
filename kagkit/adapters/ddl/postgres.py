@@ -336,14 +336,14 @@ class _StatementReader(StatementBase):
                 w = _words(item[after:])
                 return [CopyColumns(table, frozenset(b for a, b in zip(w, w[1:]) if a == "INCLUDING"))]
             if of_partition:
-                return self._attributes(item[1:], _name(item, 0), item)[1]
+                return [*self._attributes(item[1:], _name(item, 0), item)[1]]
             column, extra = self._column(item)
             return [AddColumn(column), *extra]
         except _Unread as unread:
             self.gap(item, unread, item[0].value if item[0].kind == "name" else "")
             return []
 
-    def _column(self, item: Tokens) -> tuple[Column, list[Action]]:
+    def _column(self, item: Tokens) -> tuple[Column, list[AddKey | AddForeignKey]]:
         name = _name(item, 0)
         try:
             type_text, index = _type(item, 1)
@@ -354,10 +354,10 @@ class _StatementReader(StatementBase):
             facts = {"nullable": False, "auto_increment": True, "has_default": True, **facts}
         return Column(name, type_text, self._place(item), **facts), extra  # type: ignore[arg-type]
 
-    def _attributes(self, tokens: Tokens, column: str, item: Tokens) -> tuple[dict[str, object], list[Action]]:
+    def _attributes(self, tokens: Tokens, column: str, item: Tokens) -> tuple[dict[str, object], list[AddKey | AddForeignKey]]:
         w, index, place = _words(tokens), 0, self._place(item)
         facts: dict[str, object] = {}
-        extra: list[Action] = []
+        extra: list[AddKey | AddForeignKey] = []
         named = ""
         while index < len(tokens):
             word, after = w[index], w[index + 1 : index + 2]

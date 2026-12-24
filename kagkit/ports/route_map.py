@@ -20,6 +20,13 @@ class ReadResult:
     registered: list[Registration] = field(default_factory=list)  # also those that gave no route
     screens: list[Screen] = field(default_factory=list)
 
+    def request(self, found: Call | Gap) -> None:
+        """What was made of one request: a call, or why it is none."""
+        if isinstance(found, Call):
+            self.calls.append(found)
+        else:
+            self.gaps.append(found)
+
 
 class RouteMapReader(Protocol):
     """Reads facts from the files of one repository; `files` maps relative path to text."""

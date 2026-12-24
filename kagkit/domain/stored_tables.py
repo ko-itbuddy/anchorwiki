@@ -83,14 +83,15 @@ def walk(keys: Iterable[tuple[str, Pk]], by_key: Callable[[str, Collection[Pk]],
 def numbers_for(rows: Rows, uids: Uids) -> dict[Key, int]:
     """The number of every row: the one it is stored with, else the first free one that its key makes. A view holds rows that are
     stored nowhere, such as passages cut again and rows of a test."""
-    found, taken = {}, set(uids.values())
+    found: dict[Key, int] = {}
+    taken = set(uids.values())
     for table in TABLE_ORDER:
         for row in rows.table(table):
             key, turn = key_of(table, row), 0
             if (uid := uids.get(key)) is None:
-                while (uid := tsid.from_key(table, first_key(table, row), turn)) in taken:
+                while (free := tsid.from_key(table, first_key(table, row), turn)) in taken:
                     turn += 1
-                taken.add(uid)
+                taken.add(uid := free)
             found[key] = uid
     return found
 

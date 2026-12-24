@@ -134,7 +134,8 @@ def _set_of(inside: str) -> _Set:
 
 def _parts_of(pattern: str, at: int) -> list[str]:
     """The texts between the commas of the `{...}` that begins at `at`; [] when it is not closed."""
-    parts, depth, start = [], 0, at + 1
+    parts: list[str] = []
+    depth, start = 0, at + 1
     for i in range(at, len(pattern)):
         if pattern[i] == "{":
             depth += 1

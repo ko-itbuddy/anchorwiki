@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from kagkit.adapters.route_map.syntax import Node, named, text, walk
+from kagkit.adapters.route_map.syntax import Node, named, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.java_types import JavaType, argument, split_generic
 from kagkit.domain.signs import begins_with
@@ -82,7 +82,7 @@ class ManagedChanges:
             self._referred(node, around, member)
         loaded = self._loaded(holder, around) if holder is not None else None
         owner = self.types.get(loaded.entity) if loaded else None
-        if loaded is None or owner is None:
+        if holder is None or loaded is None or owner is None:
             return
         method, given = text(child(node, "name")), named(child(node, "arguments"))
         if not (holder.type == "method_invocation" and method in _HANDS_ON | _GIVES_TO_LAMBDA):
@@ -123,7 +123,7 @@ class ManagedChanges:
 
     def assigned(self, node: Node, around: _Around, member: Node) -> None:
         """`item.n = 5`"""
-        left = child(node, "left") if node.type == "assignment_expression" else named(node)[0]
+        left = required(node, "left") if node.type == "assignment_expression" else named(node)[0]
         if left.type != "field_access":
             return
         loaded = self._loaded(child(left, "object"), around)

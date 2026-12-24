@@ -77,6 +77,7 @@ class _Module:
 
     def _visit(self, node: ast.AST, scope: _Scope) -> None:
         self.scope_of[node] = scope
+        part: ast.AST
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             scope.bind(node.name, node)
         if isinstance(node, _SCOPES) and node is not scope.node:
@@ -147,9 +148,11 @@ class _Module:
 
     @staticmethod
     def class_of(scope: _Scope | None) -> ast.ClassDef | None:
-        while scope is not None and not isinstance(scope.node, ast.ClassDef):
+        while scope is not None:
+            if isinstance(scope.node, ast.ClassDef):
+                return scope.node
             scope = scope.parent
-        return scope.node if scope is not None else None
+        return None
 
     def look(self, name: str, node: ast.AST) -> list[object]:
         """Everything bound to a name where `node` stands."""
@@ -220,7 +223,7 @@ class _Source:
         for cls in {id(c): c for c in map(module.class_of, module.scope_of.values()) if c is not None}.values():
             own = next((s for s in module.scope_of.values() if s.node is cls), None)
             given = [*module.fields.get(cls, {}).get(node.attr, []), *(own.names.get(node.attr, []) if own else [])]
-            if any(isinstance(g, ast.AST) and g.lineno == line for g in given):
+            if any(isinstance(g, ast.AST) and getattr(g, "lineno", None) == line for g in given):
                 return (where, given[0]) if len(given) == 1 and isinstance(given[0], ast.expr) else None
         return None
 
@@ -411,7 +414,7 @@ class PythonClientReader:
             for spot, call in _calls(repo, name, module.tree):
                 item = _request(source, name, spot, call)
                 if item is not None:
-                    (result.calls if isinstance(item, Call) else result.gaps).append(item)
+                    result.request(item)
         return result
 
 

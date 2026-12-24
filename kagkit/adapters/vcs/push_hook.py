@@ -105,6 +105,8 @@ class GitPushHook:
 
     def __init__(self, kb_dir: Path, root: Path) -> None:
         self.kb_dir, self.root = kb_dir, root.as_posix()
+        self.top: Path
+        self.common: Path | None
         self.top, self.common = _checkout(kb_dir) or (kb_dir, None)
         self.repository = str(self.common or "")
 
@@ -232,7 +234,8 @@ class GitPushedTrees:
     def _kbs(self, pushed: list[str]) -> list[PushedKB]:
         if not all(is_commit(name) for name in pushed):
             raise ValueError("git named something that is no commit")
-        roots, commits = [], []
+        roots: list[str] = []
+        commits: list[str] = []
         said = self._cat("--batch-check=%(objecttype) %(objectname)", [f"{name}^{{}}" for name in pushed]).decode("ascii", "replace")
         for name, line in zip(pushed, said.splitlines(), strict=True):
             kind, _, peeled = line.partition(" ")

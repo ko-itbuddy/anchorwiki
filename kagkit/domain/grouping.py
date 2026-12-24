@@ -123,7 +123,7 @@ def hand_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any]) -> 
     """Why nobody but `group.py` writes this row: it is one of a grouping, or it would hang on one. "" = it is neither."""
     if is_calculated(pack, table, row):
         return f"{row_key_for_row(table, dict(row))} is calculated: only scripts/group.py writes such rows"
-    named = [("node", (str(row[c]),)) for c in NODE_REFERENCES.get(table, ())]
+    named: list[tuple[str, tuple[str, ...]]] = [("node", (str(row[c]),)) for c in NODE_REFERENCES.get(table, ())]
     if table in ("evidence", "review"):
         try:
             named = [parse_row_key(str(row["row_key"]))]
@@ -241,7 +241,7 @@ def look(rows: Rows, pack: Pack, named: str) -> Look:
 def renamed_groups(before: Stored, after: Stored) -> tuple[tuple[str, str], ...]:
     """(old key, new key) of groups that kept more than half of their members under another key: keys should be stable."""
     def held(stored: Stored) -> dict[str, tuple[str, set[str]]]:
-        of = {r["id"]: (str(attrs_of(r)["key"]), set()) for _, r in stored.values() if r.get("type") == CLUSTER}
+        of: dict[str, tuple[str, set[str]]] = {r["id"]: (str(attrs_of(r)["key"]), set()) for _, r in stored.values() if r.get("type") == CLUSTER}
         for table, row in stored.values():
             if table == "edge" and row["src"] in of:
                 of[row["src"]][1].add(row["dst"])

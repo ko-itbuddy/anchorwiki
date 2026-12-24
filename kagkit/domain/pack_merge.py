@@ -111,7 +111,12 @@ def _relations(packs: Sequence[Pack], types: dict[str, NodeTypeSpec], catalogue:
                     pairs.setdefault((a, b), shared.writer)
         if not pairs:
             continue
-        first = said[0][1] if said else RelSpec(name, name, (), (), shared.writer, shared=catalogue.of(name))
+        if said:
+            first = said[0][1]
+        elif shared:
+            first = RelSpec(name, name, (), (), shared.writer, shared=catalogue.of(name))
+        else:  # a name is one of a pack or of the catalogue
+            continue
         if not shared:
             for part in ("label_ko", "said"):
                 clash.one_of(f"relation {name!r}, {'meaning' if part == 'said' else 'label_ko'}", [(p, getattr(s, part)) for p, s in said], None)

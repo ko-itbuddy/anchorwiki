@@ -106,7 +106,8 @@ class ServerDefinitions:
 
     def check(self, source: str, files: Mapping[str, str], found: Found) -> tuple[dict[str, tuple[Defined, ...] | None], list[str]]:
         """`found` as the servers confirm it, and what a person should know. A file that its parser could not read stays unread."""
-        result, told, differ = dict(found), [], []
+        result, told = dict(found), []
+        differ: list[str] = []
         by_language: dict[str, dict[str, str]] = {}  # language -> name for the server -> path
         for path in files:
             if found.get(path) is not None and (language := _LANGUAGES.get(path.rpartition(".")[2].lower())):

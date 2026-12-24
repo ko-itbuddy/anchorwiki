@@ -190,9 +190,9 @@ class ConfluenceConnector(AtlassianConnector):
         version = f"v{ver_num}" if ver_num is not None else "v1"
         uid = unit_id.strip() or sanitize_unit_slug(str(target.get("slug") or f"confluence-{page_id}"))
 
-        links = data.get("_links") or {}
-        api_webui = str(links.get("webui") or "")
-        api_base = base if is_cloud(base) else str(links.get("base") or base).rstrip("/")
+        api_links = data.get("_links") or {}
+        api_webui = str(api_links.get("webui") or "")
+        api_base = base if is_cloud(base) else str(api_links.get("base") or base).rstrip("/")
         raw_origin = str(target.get("origin_url") or "")
         if not raw_origin:
             raw_origin = f"{api_base}{api_webui}" if api_webui.startswith("/") else f"{base}/pages/viewpage.action?pageId={page_id}"

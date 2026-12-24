@@ -135,7 +135,7 @@ class PhpReceivers(Receivers):
             if text(name).lstrip("\\") == "factory" and self._top_level("factory") == EXTERNAL:
                 return outside(_FACTORY)
             plain = not any(n.type in ("class_constant_access_expression", "variable_name") for n in walk(child(node, "arguments")))
-            known = name.type not in ("name", "qualified_name") or self._top_level(text(name).rpartition("\\")[2]) != EXTERNAL
+            known = name is None or name.type not in ("name", "qualified_name") or self._top_level(text(name).rpartition("\\")[2]) != EXTERNAL
             return OUT if plain and not known else None
         if kind in ("member_call_expression", "nullsafe_member_call_expression", "scoped_call_expression"):
             return self._result(file, node, depth)

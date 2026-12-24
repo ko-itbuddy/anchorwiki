@@ -72,7 +72,7 @@ def load_catalog(path: Path = CATALOG) -> dict[str, Pinned]:
     for name, entry in data.items():
         if unknown := sorted(set(entry) - _KEYS):
             raise ValueError(f"{path.name}: unknown keys in {name}: {unknown}")
-        lists = {k: tuple(v) if isinstance(v, list) else v for k, v in entry.items()}
+        lists: dict[str, Any] = {k: tuple(v) if isinstance(v, list) else v for k, v in entry.items()}
         server = Pinned(name=name, **lists)
         if not name[:1].isalpha() or not is_word(name, "-") or name != name.lower() or server.kind not in _KINDS:
             raise ValueError(f"{path.name}: bad name or kind of {name}")

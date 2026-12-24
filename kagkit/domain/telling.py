@@ -158,7 +158,7 @@ def facts_of(
 
 
 def _ends(text: str) -> list[int]:
-    ends = set()
+    ends: set[int] = set()
     for word in _WORD.finditer(text):
         tail = _HANGUL_TAIL.search(word.group())
         tails = range(word.end() - (len(tail.group()) if tail else 0), word.end() + 1)

@@ -165,6 +165,6 @@ def _answers(questions: Sequence[Question], said: Any) -> list[Answer]:
         if not isinstance(one, dict):
             continue
         choice, sure = one.get("choice"), one.get("confidence")
-        if isinstance(choice, str) and choice in (*_options(question), NONE) and type(sure) in (int, float) and 0 <= sure <= 1:
+        if isinstance(choice, str) and choice in (*_options(question), NONE) and isinstance(sure, (int, float)) and not isinstance(sure, bool) and 0 <= sure <= 1:
             found.append(Answer(question.word, choice, float(sure)))
     return found

@@ -124,7 +124,9 @@ class PhpCode:
     def inherited(self, file: str, node: Node) -> tuple[str, list[Node]] | None:
         """The property of a parent or a trait, and everything that class gives it."""
         found = self._declared(file, child(node, "name"))
-        cls = around(found[1], CLASSES) if found is not None else None
+        if found is None:
+            return None
+        cls = around(found[1], CLASSES)
         own = around(node, CLASSES)
         name = text(child(node, "name"))
         given = self._given(cls, name) if cls is not None and cls != own else []
@@ -270,7 +272,9 @@ class PhpCode:
         if (found := self._declared(file, parts[1])) is not None:
             cls = around(found[1], CLASSES)
             owner = (found[0], cls) if cls is not None else None
-        for item in walk(owner[1]) if owner is not None else ():
+        if owner is None:
+            return OPAQUE
+        for item in walk(owner[1]):
             if item.type == "const_element" and text(named(item)[0]) == text(parts[1]):
                 return self.value(owner[0], named(item)[-1], depth)
         return OPAQUE

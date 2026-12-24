@@ -24,9 +24,10 @@ from kagkit.adapters.call_graph.templates import for_server as template_server_t
 from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, text, required
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, point, required, text
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
+from kagkit.domain.model import Source
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.qualified_name import around, last, without_types
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
@@ -198,7 +199,8 @@ def _resolve(
     found = _look_up(read, file, site, server, fallback, receivers)
     if judge is not None and not isinstance(found, Outside) and found.target is None and found.reason == NOT_HERE:
         reason = judge(file, site, NOT_HERE)  # no such name is defined here, yet the tag may hold a value of ours
-        found = found if reason == NOT_HERE else replace(found, reason=reason)
+        if isinstance(reason, str) and reason != NOT_HERE:
+            found = replace(found, reason=reason)
     if not isinstance(found, Outside):
         found = _by_definitions(read, site, found)
     if isinstance(found, Outside) or not site.unsure:
@@ -436,12 +438,12 @@ class TsFunctionCallReader(_Reader):
             found, given = project.resolve(site.name, at), 0
             if (own := _own_name(at.node, site.name)) is not None and (
                     found is None or found.ref is not None and not _holds(own, found.ref.node)):
-                place = read.others.get((file, *required(own, "name").start_point), ("", 0, 0))
+                place = read.others.get((file, *point(required(own, "name"))), ("", 0, 0))
                 return (file, read.places[place].symbol.qualname) if place in read.places else None
             while found is not None and found.kind == "var" and found.ref is not None:
                 inside = within(found.ref.node, names_around(found.ref.node))
                 if inside is not None and inside.type in FUNCTIONS:
-                    place = read.others.get((found.ref.file, *inside.start_point), ("", 0, 0))
+                    place = read.others.get((found.ref.file, *point(inside)), ("", 0, 0))
                     return (place[0], read.places[place].symbol.qualname) if place in read.places else None
                 given += 1
                 if inside is None or inside.type != "identifier" or given > _MOST_WRAPPED:
@@ -453,7 +455,7 @@ class TsFunctionCallReader(_Reader):
             label = node.child_by_field_name("name")
             if label is None and node.parent is not None and node.parent.type == "variable_declarator":
                 label = node.parent.child_by_field_name("name")
-            item = read.places.get((found.ref.file, *label.start_point)) if label is not None else None
+            item = read.places.get((found.ref.file, *point(label))) if label is not None else None
             return (found.ref.file, item.symbol.qualname) if item is not None else None
 
         return answer
@@ -473,7 +475,7 @@ class TsFunctionCallReader(_Reader):
             bound = project.lookup(name, at)
             imported = bound is not None and bound.kind == "import"
             of_library = False
-            if imported and not bound.source.startswith(_OWN_FILES):
+            if imported and bound is not None and not bound.source.startswith(_OWN_FILES):
                 package = bound.source.partition("/")[0]
                 of_library = package in _REACT or package.lstrip("@") not in folders
             if not reason:
@@ -505,7 +507,7 @@ class PythonCallReader(_Reader):
         from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 
         certain: dict[tuple[str, str, int, int], set[Target]] = {}
-        for facts in PythonAstAnalyzer(_Given(files)).analyze(_Named(), "", list(read.codes)):
+        for facts in PythonAstAnalyzer(_Given(files)).analyze(Source(name="", kind="", location=""), "", list(read.codes)):
             for ref in facts.refs:
                 if ref.rel == "calls" and ref.target is not None:
                     certain.setdefault((facts.path, ref.from_qualname, ref.line, ref.line_end), set()).add(ref.target)
@@ -535,16 +537,11 @@ class _Given:
     def __init__(self, files: dict[str, str]) -> None:
         self._files = files
 
-    def list_files(self, src: object, sha: str) -> list[str]:
+    def list_files(self, src: Source, sha: str) -> list[str]:
         return list(self._files)
 
-    def show(self, src: object, sha: str, path: str) -> str:
-        return self._files[path]
-
-
-class _Named:
-    name = ""
-    settings: dict[str, object] = {}
+    def show(self, src: Source, sha: str, rel_path: str) -> str:
+        return self._files[rel_path]
 
 
 class AngularTemplateReader(_Reader):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 import sqlglot
@@ -64,7 +64,7 @@ def _cutter(dialect: str) -> Callable[[str], list[Token]]:
 
 
 @functools.lru_cache(maxsize=8)  # one statement is asked about several times in a row
-def tokens(text: str, dialect: str = "mysql") -> tuple[Token, ...]:
+def tokens(text: str, dialect: str = "mysql") -> Sequence[Token]:
     """The tokens of a text; a string or comment left open is closed first. Empty when it cannot be cut."""
     for end in ("", "'", '"', "`", "*/"):
         try:
@@ -187,7 +187,7 @@ def _value(given: exp.Expression) -> str | None:
     return CALL if isinstance(given, exp.Func) and not isinstance(given, (exp.Case, exp.If, exp.Coalesce)) else None
 
 
-def _does(statement: exp.Expression, replaces: bool) -> Does:
+def _does(statement: exp.Expr, replaces: bool) -> Does:
     """What a statement does to the rows of the table it writes. `REPLACE` takes the old row out and puts another one
     in its place, so whoever looks for changed values needs it as well."""
     if isinstance(statement, exp.Insert):
@@ -215,7 +215,7 @@ def _with_open_end(uses: tuple[Use, ...]) -> tuple[Use, ...]:
     return tuple(dict.fromkeys((*uses, *((WRITE, table, word) for rel, table, word in uses if (rel, word) == (CREATE, "INSERT")))))
 
 
-def _written(statement: exp.Expression, tables: list[exp.Table]) -> list[exp.Table] | None:
+def _written(statement: exp.Expr, tables: list[exp.Table]) -> list[exp.Table] | None:
     """The tables a data-changing statement writes; None when the text does not settle it."""
     if isinstance(statement, exp.Insert):
         target = statement.this.this if isinstance(statement.this, exp.Schema) else statement.this

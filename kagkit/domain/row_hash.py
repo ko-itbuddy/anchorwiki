@@ -203,7 +203,7 @@ def latest_verdicts(rows: Rows) -> dict[str, Mapping[str, Any]]:
     found: dict[str, list[dict[str, Any]]] = {}
     for review in rows.table("review"):
         found.setdefault(str(review["row_key"]), []).append(review)
-    current = {}
+    current: dict[str, Mapping[str, Any]] = {}
     by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
     for key, reviews in found.items():
         table, pk = parse_row_key(key)
@@ -213,9 +213,9 @@ def latest_verdicts(rows: Rows) -> dict[str, Mapping[str, Any]]:
         if row is None:
             continue
         now = compute_row_sha256(table, row, evidence.get(key, []))
-        review = deciding(reviews, now)
-        if review is not None and review["row_sha256"] == now:
-            current[key] = review
+        counted = deciding(reviews, now)
+        if counted is not None and counted["row_sha256"] == now:
+            current[key] = counted
     return current
 
 

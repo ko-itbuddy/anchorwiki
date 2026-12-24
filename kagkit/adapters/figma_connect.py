@@ -108,11 +108,11 @@ class FigmaConnectReader(TsFunctionCallReader):
         url = given[1] if with_component else first
         written = _written(url) if url is not None else None
         address, reason = address_of(written) if written is not None else (None, NOT_WRITTEN_OUT)
-        if not with_component or first.type != "identifier":
+        if not with_component or first is None or first.type != "identifier":
             reason = NO_COMPONENT
         line, last = call.start_point[0] + 1, (url if url is not None else call).end_point[0] + 1
         name = text(first) if with_component else ""
         self._said.setdefault(file, []).append(_Said(line, last, name, address, reason))
-        if not reason:
+        if not reason and first is not None:
             row, column = first.start_point
             code.sites.append(Site(name, row, column, line, last, "", "", "bare"))

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from kagkit.adapters.call_graph.java_parameters import java_types
 from kagkit.adapters.call_graph.sites import syntax_code
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, field
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, field, point
 
 
 class JavaDeclarations:
@@ -22,7 +22,8 @@ class JavaDeclarations:
             except ParseFailed as error:
                 found, self.unread[root.id] = [], str(error)
             self._names[root.id] = {(d.row, d.column): d.symbol.qualname for d in found if d.symbol.kind == "function"}
-        return self._names[root.id].get(tuple(field(routine, "name").start_point), "")
+        name = field(routine, "name")
+        return "" if name is None else self._names[root.id].get(point(name), "")
 
 
 def without_a_body(methods: list[Node]) -> list[Node]:

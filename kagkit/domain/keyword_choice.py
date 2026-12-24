@@ -111,8 +111,9 @@ def refused_keyword(
     `covered`: word of the entry -> how many rows hold it. `rows`: all rows whose names count.
     """
     key, words, origin = entry.get("key"), entry.get("words"), entry.get("from", [])
-    lists = all(isinstance(v, list) and all(isinstance(w, str) and squeeze(w) for w in v) for v in (words, origin))
-    if not isinstance(key, str) or not _KEY.fullmatch(key) or key.startswith(OWN_WORDS) or key == NOTHING or not lists:
+    if (not isinstance(key, str) or not _KEY.fullmatch(key) or key.startswith(OWN_WORDS) or key == NOTHING
+            or not isinstance(words, list) or not isinstance(origin, list)
+            or not all(isinstance(w, str) and squeeze(w) for w in (*words, *origin))):
         return 'a new keyword is {"key": "lower_case", "words": [...], "from": [...], "reason": ""}'
     reason = str(entry.get("reason") or "").strip()
     said = [*words, *origin]

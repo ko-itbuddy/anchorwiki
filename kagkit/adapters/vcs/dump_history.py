@@ -74,7 +74,8 @@ class GitDumpHistory:
 
     def authors(self, table: str) -> dict[str, str]:
         """See `RecordHistory`."""
-        found, commit, names = {}, "", {}
+        found, commit = {}, ""
+        names: dict[str, str] = {}
         try:
             with stream_git(self.dump_dir, ["blame", "--", f"{table}.sql"]) as answer:
                 for raw in answer.out:  # what is known of a commit stands only where it is named first

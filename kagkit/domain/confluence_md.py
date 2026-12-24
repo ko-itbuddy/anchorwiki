@@ -19,7 +19,7 @@ from kagkit.domain.jira_md import parse_jira_url
 from kagkit.domain.kinds import note
 from kagkit.domain.struck import strike
 from kagkit.domain.unit_links import UnitLink, host_of, page_at, ticket_at
-from kagkit.domain.whole_html import WholeHtml
+from kagkit.domain.whole_html import WholeXml
 
 _IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".svg")
 
@@ -131,10 +131,8 @@ _EMPTY = frozenset({"br", "hr", "img", "col"})
 _DEEPEST = 200  # elements inside each other; what stands deeper keeps its text and loses its form
 
 
-class _Page(WholeHtml):
+class _Page(WholeXml):
     """The elements of a page. `faults` counts the places that are not well formed: their text is kept."""
-
-    CDATA_CONTENT_ELEMENTS = RCDATA_CONTENT_ELEMENTS = ()  # XML knows no element whose content is read in another way
 
     def __init__(self, xhtml: str) -> None:
         super().__init__(convert_charrefs=True)
@@ -337,10 +335,13 @@ class _Writer:
             if item.name == "ac:task":
                 status, body = item.first("ac:task-status"), item.first("ac:task-body") or item
                 mark = f"- [{'x' if status and status.text().strip() == 'complete' else ' '}] "
-            own, below = _Element(""), []
+            own = _Element("")
+            below: list[_Element] = []
             for child in body.children:
-                apart = isinstance(child, _Element) and child.name in _OWN_LINES and not _is_inline_macro(child)
-                (below if apart else own.children).append(child)
+                if isinstance(child, _Element) and child.name in _OWN_LINES and not _is_inline_macro(child):
+                    below.append(child)
+                else:
+                    own.children.append(child)
             if item.name in _LISTS:
                 below, own = [item], _Element("")
             lines = [ln for child in below for ln in _tidy(self.one(child, False)).split("\n") if ln]
@@ -406,7 +407,7 @@ class _Writer:
         return attrs.get("ri:filename") or attrs.get("ri:value") or attrs.get("ri:space-key") or ""
 
     def left_out(self) -> list[str]:
-        told = []
+        told: list[str] = []
         if self.elsewhere:
             told.append(note(f"다른 곳의 내용을 보여 주는 매크로 {self.elsewhere.total()}개", self.elsewhere))
         if self.away["user"]:

@@ -138,7 +138,8 @@ def _name(typed: str, start: int, end: int, pieces: Sequence[str], between: Sequ
             runs.append([])
         else:
             runs[-1].append(piece.lower())
-    return Name(typed, start, end, tuple(max(runs, key=len)), tuple(pieces), tuple(between), cut)
+    longest = max(runs, key=len)
+    return Name(typed, start, end, tuple(longest), tuple(pieces), tuple(between), cut)
 
 
 def _pattern(pieces: Sequence[str], between: Sequence[str]) -> re.Pattern[str]:

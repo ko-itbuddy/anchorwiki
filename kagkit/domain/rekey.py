@@ -193,6 +193,13 @@ class Rekey:
                 parts.append(f"{_ENDS[column]} {end}: {'held itself, choose there' if own else reason}")
         return "; ".join(parts)
 
+    def _row(self, table: str, pk: tuple[Any, ...]) -> Row:
+        """The row at a key that was read from these rows, or that another row names."""
+        row = self.rows.get(table, pk)
+        if row is None:
+            raise LookupError(f"no row {format_row_key(table, pk)}")
+        return row
+
     # --- carry -----------------------------------------------------------------------------
     def _keep(self, table: str, row: Row, reason: str) -> None:
         """Leave a row, its evidence and its reviews under the old key."""
@@ -391,7 +398,7 @@ class Rekey:
         if item.chosen:
             return False
         table, parts = parse_row_key(item.old_key)
-        current = compute_row_sha256(table, self.rows.get(table, parts), self.evidence.get(item.old_key, []))
+        current = compute_row_sha256(table, self._row(table, parts), self.evidence.get(item.old_key, []))
         verdicts = [
             (datetime.fromisoformat(str(r["reviewed_at"])), r["verdict"] != "pass", int(r["round"]))
             for r in self.reviews.get(item.old_key, [])
@@ -424,7 +431,7 @@ class Rekey:
                     continue
             for item in losers:
                 table, parts = parse_row_key(item.old_key)
-                old_row = self.rows.get(table, parts)
+                old_row = self._row(table, parts)
                 if table == "node":
                     self._why[str(parts[0])] = reason
                 else:
@@ -498,11 +505,11 @@ class Rekey:
             for item in group:
                 if item is not best and item.old_key == key and self._hand(item):
                     if self._wording(item) != self._wording(best):
-                        self.replaced[key] = self.rows.get(table, parse_row_key(key)[1])
+                        self.replaced[key] = self._row(table, parse_row_key(key)[1])
             untouched = len(group) == 1 and best.old_key == key
             reviews: list[tuple[tuple[Any, ...], str, Row]] = []
             for item in group:
-                old_row = self.rows.get(table, parse_row_key(item.old_key)[1])
+                old_row = self._row(table, parse_row_key(item.old_key)[1])
                 before = compute_row_sha256(table, old_row, self.evidence.get(item.old_key, []))
                 ends_unmixed = not any(row[c] in mixed for c in NODE_REFERENCES.get(table, ()))
                 same = not item.chosen and ends_unmixed and compute_row_sha256(table, item.row, item.evidence) == final
@@ -536,8 +543,8 @@ class Rekey:
                 if was and not good:
                     self.lowered.append(key)
             self._out[table][row_pk_tuple(table, row)] = row
-            for item in evidence:
-                self._out["evidence"][(key, int(item["seq"]))] = item
+            for proof in evidence:
+                self._out["evidence"][(key, int(proof["seq"]))] = proof
             for item in group:
                 self.fate[(table, parse_row_key(item.old_key)[1])] = ("mapped" if item is best else "merged", key)
 
@@ -571,7 +578,7 @@ class Rekey:
             else:
                 # A chunk link has no evidence of its own: the chunk says which file it was read from.
                 chunk = table == "chunk_node"
-                evidence = self.rows.get("chunk", (row["chunk_id"],)) if chunk else self.evidence[key][0]
+                evidence = self._row("chunk", (row["chunk_id"],)) if chunk else self.evidence[key][0]
                 if self.history.unchanged(evidence):
                     self.fate[(table, pk)] = ("deleted", "same file, not reproduced by the analyzer")
                 elif any(self._blocked(str(part)) for part in pk if str(part) in self.old):

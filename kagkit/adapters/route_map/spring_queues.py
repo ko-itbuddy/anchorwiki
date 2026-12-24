@@ -252,7 +252,7 @@ class SpringQueues:
 
     def _chosen(self, options: Node) -> Node:
         """What the one `.queue(..)` on the lambda's own parameter is given; a block must run straight through."""
-        given, body = child(options, "parameters"), child(options, "body")
+        given, body = required(options, "parameters"), required(options, "body")
         if given.type != "identifier":
             given = named(given)[0]
             given = child(given, "name") or given
@@ -373,7 +373,7 @@ class SpringQueues:
         elif node.type == "method_invocation" and child(node, "object") is None:
             method = self.java.method(file, node)
             made = self.java.returned(method[1]) if method is not None else None
-            if made is not None:
+            if method is not None and made is not None:
                 return self._made(method[0], made, wanted, depth + 1)
         elif node.type == "method_invocation":
             root = node
@@ -395,7 +395,7 @@ class SpringQueues:
             kind = self.java.full(where, text(written), wanted) if written is not None else ""
             bean = self.java.bean(where, declared, kind) if kind else None
             made = self.java.returned(bean[1]) if bean is not None else None
-            if made is not None:
+            if bean is not None and made is not None:
                 return self._made(bean[0], made, wanted, depth + 1)
         raise _Unsure("name_not_literal")
 

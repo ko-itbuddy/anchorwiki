@@ -224,7 +224,8 @@ def markup(data: bytes, finder: Finder, empty: frozenset[str]) -> Iterator[tuple
                 break
         if not covered:
             break
-    past, still, count = 0, [], Counter()
+    past, still = 0, []
+    count: Counter[str] = Counter()
     for node, begin, end in _runs(root, len(data)):
         if node is None:
             at = max(begin, past)
@@ -345,7 +346,7 @@ class Expression:
         name, form = called, "bare"
         if called.type == "member_expression":
             name, holder = child(called, "property"), child(called, "object")
-            form = "self" if holder.type == "this" else "other"
+            form = "self" if holder is not None and holder.type == "this" else "other"
         elif scope.has(text(name)):
             sure = False
         return Use(self.source.where(name.start_byte - self._before), text(name), form, sure and not self.broken)

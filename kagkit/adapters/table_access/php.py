@@ -358,9 +358,11 @@ class _Source:
     def _user_model(self) -> str:
         """The model that `auth()->user()` returns, by config/auth.php."""
         file = next((f for f in self.files if f.path.endswith("config/auth.php")), None)
+        if file is None:
+            return ""
         found = {
             self._full(file, named(node)[0])
-            for value in (self._entry(file.root, "model") if file else ())
+            for value in self._entry(file.root, "model")
             for node in walk(value) if node.type == "class_constant_access_expression"
         }
         return found.pop() if len(found) == 1 else ""
@@ -489,7 +491,7 @@ class _Source:
             root = child(root, "object")
         if root is not None and root.type == "scoped_call_expression":
             links.append((text(child(root, "name")), _given(root)))
-            scope = child(root, "scope")
+            scope = required(root, "scope")
             links.reverse()
             written = text(scope)
             if written in ("self", "static"):

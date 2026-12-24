@@ -99,5 +99,11 @@ def required(node: Node, name: str) -> Node:
     return found
 
 
+def point(node: Node) -> tuple[int, int]:
+    """(row, column) where `node` begins, both from 0."""
+    row, column = node.start_point
+    return row, column
+
+
 def named(node: Node) -> list[Node]:
     return [child for child in node.named_children if child.type != "comment"]

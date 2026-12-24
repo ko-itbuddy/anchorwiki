@@ -101,7 +101,7 @@ def _table_makers(body: Node) -> int:
         elif node.type == "member_call_expression" and text(child(node, "name")) == "create":
             given = _given(node)
             name = _literal(given[0]) if len(given) > 1 else None
-            count += bool(name) and _words(name) == [name] and given[1].type == "anonymous_function"
+            count += bool(name and _words(name) == [name] and given[1].type == "anonymous_function")
     return count
 
 
@@ -377,7 +377,7 @@ class _Blueprint:
             name = self._key_name(names, _DROPPED_KEYS.get(method, "foreign")) if array else names[0]
             self.changes.append(DropForeignKey(name) if method == "dropForeign" else DropKey(name))
         elif method == "dropConstrainedForeignId":
-            name = _names(given[0])
-            self.changes += [DropForeignKey(self._key_name(name, "foreign")), DropColumn(name[0])]
+            columns = _names(given[0])
+            self.changes += [DropForeignKey(self._key_name(columns, "foreign")), DropColumn(columns[0])]
         else:
             raise _Unread("not a known change")

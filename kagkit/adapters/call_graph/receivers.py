@@ -53,7 +53,7 @@ EXTERNAL = Verdict(external=True)
 class ClassInfo:
     file: str
     qualname: str
-    node: object
+    node: Node
     supers: tuple[str, ...] = ()  # simple names
 
 
