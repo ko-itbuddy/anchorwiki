@@ -29,9 +29,9 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 
 The example knowledge base is in Korean; the question in the last command means "Where is the refund period checked?"
 
-`install.py --verify` only checks the runtime environment and the examples. Apart from the `.venv` that uv makes in this folder, it installs nothing, and it does not change any agent settings.
+`install.py --verify` checks the runtime environment, then makes a tiny wiki in a temporary folder, looks that its answer cites the source, and removes it. Apart from the `.venv` that uv makes in this folder, it installs nothing, and it does not change any agent settings.
 
-On macOS and Linux you can also install only the program, without the examples, with one line. You can then ask with `anc` in any folder. [Install with one line](../guide/en/install.md) says what it checks, where it writes, and how to update and uninstall.
+On macOS and Linux you can also install only the program, without the examples, with one line. You can then ask with `anc` in any folder. [Install with one line](../guide/en/install.md) says what it checks, where it writes, and how to update and uninstall. To try the examples after installing this way, get [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
