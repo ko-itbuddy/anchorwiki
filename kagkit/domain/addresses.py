@@ -11,7 +11,6 @@ from typing import Any
 
 from kagkit.domain.model import MODEL, TOOL_CHECKED, Rows
 from kagkit.domain.node_id import source_of
-from kagkit.domain.route_map import split_path
 from kagkit.domain.table_access import READ, WRITES
 from kagkit.domain.told import told
 from kagkit.domain.writer_rules import attrs_of
@@ -56,6 +55,8 @@ def rests_on(edge: Mapping[str, Any], known: Iterable[Address]) -> list[dict[str
 
 def fitting(edge: Mapping[str, Any], known: Iterable[Address]) -> list[Address]:
     """The addresses that lead from the source of this relation to where it ends, whatever its grade."""
+    from kagkit.domain.route_map import split_path
+
     kind, dst = base_kind(str(edge["rel"])), str(edge["dst"])
     if kind is None:
         return []

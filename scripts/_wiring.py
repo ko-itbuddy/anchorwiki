@@ -16,24 +16,18 @@ from contextlib import suppress
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
-from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.reading_cache import FolderReadings
 from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
-from kagkit.adapters.evidence.folder_first import folder_first
-from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
 from kagkit.adapters.fs import LocalFS, is_closed, is_empty, is_here
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
@@ -52,9 +46,7 @@ from kagkit.adapters.vcs.trust import Question, spelled
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.adapters.seen_kbs import note  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
-from kagkit.application.drawn_again_uc import drawn_again, files_now
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
-from kagkit.application.links_uc import Originals
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard, RESERVED
@@ -70,6 +62,9 @@ from kagkit.domain.steps import count, in_step, listening, step, works_on
 from kagkit.domain.told import one_line
 from scripts._output import plain_output
 from kagkit.ports.protocols import Clock
+
+if TYPE_CHECKING:  # a command loads the readers only when it builds them: most commands read no source
+    from kagkit.application.links_uc import Originals
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -349,6 +344,8 @@ def make_store(name: str, kb_dir: Path) -> Any:
 
 def drawn_again_now(ctx: KBContext) -> list[str]:
     """Drawn rows that look like deleted ones whose file is gone (`drawn_again_uc`)."""
+    from kagkit.application.drawn_again_uc import drawn_again, files_now
+
     state = ctx.codec.load(str(ctx.dump_dir))
     sources = {str(s["name"]): resolve_source(s, str(ctx.kb_dir), ctx.fs) for s in own_sources(state.rows.table("source"))}
     return drawn_again(state, files_now(sources, make_vcs_by_kind()["code"]))
@@ -426,6 +423,8 @@ def make_vcs_by_kind() -> dict[str, Any]:
 
 def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
     """Opens the sources of another KB as they lie here. Only of one the user trusts, and nothing is fetched for it."""
+    from kagkit.application.links_uc import Originals
+
     def opened(kb_id: str) -> Originals | str:
         entry = place_of(kb_id)
         if isinstance(entry, str):
@@ -453,6 +452,11 @@ def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
 
 
 def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | None = None) -> dict[str, Any]:
+    from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
+    from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
+    from kagkit.adapters.evidence.folder_first import folder_first
+    from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
+
     git_vcs = vcs or GitVersionControl(_pinned_commit, _is_kb_repo)
     adapters: dict[str, Any] = {
         "kb": KbItemEvidence(PeerFolders()),
@@ -492,6 +496,9 @@ def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | 
 
 def make_code_analyzers(pack: Pack) -> dict[str, Any]:
     """`python` for *.py, `rules` for everything else. Used by extraction and by the id migration."""
+    from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
+    from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
+
     git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo)
     return {
         "python": PythonAstAnalyzer(git_vcs),

@@ -27,7 +27,6 @@ from kagkit.domain.answer_schema import extract_version_and_locator, grade_badge
 from kagkit.domain.chunking import chunk_code_symbols, chunk_markdown_sections
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.disclosure import Readable
-from kagkit.domain.extraction import definition_span
 from kagkit.domain.faults import RowsRefused
 from kagkit.domain.filters import FilterError, Page, Where
 from kagkit.domain.logical_form import QueryPlan
@@ -190,6 +189,8 @@ def _with_old_text(
 
 def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, recorded: str) -> tuple[str, str]:
     """Text at the recorded symbol or place as it is now, plus its version ("" text: unreadable)."""
+    from kagkit.domain.extraction import definition_span
+
     bare = Anchor(kind=loc.kind, data={})
     try:
         if loc.kind != "code":
