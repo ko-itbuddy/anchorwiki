@@ -65,11 +65,10 @@ class TestWithoutItsDatabase(_Wiki):
             with codec.look(self.dir) as unit, files.look(self.dir) as wanted:
                 self.assertEqual(unit.get("node", (A,))["label"], label)
                 self.assertEqual(
-                    (unit.everything().to_dict(), unit.mark(), unit.uids(), unit.times(), unit.format_errors()),
-                    (wanted.everything().to_dict(), wanted.mark(), wanted.uids(), wanted.times(), wanted.format_errors()))
+                    (unit.everything().to_dict(), unit.mark(), unit.uids(), unit.times(), unit.notes(), unit.format_errors()),
+                    (wanted.everything().to_dict(), wanted.mark(), wanted.uids(), wanted.times(), wanted.notes(), wanted.format_errors()))
             keys = [f"node:{A}", f"node:{B}"]
             self.assertEqual(codec.fingerprint(self.dir), files.fingerprint(self.dir))
-            self.assertEqual(codec.notes(self.dir), files.notes(self.dir))
             self.assertEqual(codec.record_dates(self.dir, keys, CLOCK.now()), files.record_dates(self.dir, keys, CLOCK.now()))
 
     def test_with_it(self) -> None:

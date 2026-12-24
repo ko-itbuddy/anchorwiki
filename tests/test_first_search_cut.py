@@ -40,7 +40,7 @@ class CutCase(FirstSearchCase):
         toml.write_text(toml.read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-4"'), encoding="utf-8")
 
     def index(self) -> None:
-        if not any(s["name"] == "guide" for s in SqlDumpCodec("sqldump-4").read_table(str(self.kb / "dumps"), "source")):
+        if not any(s["name"] == "guide" for s in SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("source")):
             self.ok("add_source", "guide", str(self.user / "docs"), "--kind", "doc", "--branch", "main")
         super().index()
 

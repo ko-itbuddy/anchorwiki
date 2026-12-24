@@ -64,7 +64,7 @@ class WhileTheOriginalsAreAsked(Wiki):
 
     def rows(self, table: str) -> list[dict[str, Any]]:
         """Read by a codec that knows nothing of the one that wrote."""
-        return SqlDumpCodec().read_table(str(Path(self.kb) / "dumps"), table)
+        return SqlDumpCodec().read(str(Path(self.kb) / "dumps")).table(table)
 
     def nodes(self) -> set[str]:
         return {str(n["id"]) for n in self.rows("node")}
@@ -139,7 +139,7 @@ class ChangesOfPacks(unittest.TestCase):
         kb = str(top / "wiki" / "kb")
 
         def recorded() -> set[str]:
-            return {str(r["pack"]) for r in SqlDumpCodec().read_table(str(Path(kb) / "dumps"), "schema_migration")}
+            return {str(r["pack"]) for r in SqlDumpCodec().read(str(Path(kb) / "dumps")).table("schema_migration")}
 
         self.assertEqual(run_script(init.main, "--pack", "packs/code-repo", "--kb", kb)[0], 0)
         ctx = load_kb_context(kb, sources="skip")

@@ -22,7 +22,7 @@ from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.stale_note import Compared, Seen
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, RevisionedDocPort, VersionControl, WorkspaceFS
-from kagkit.ports.rows import Why
+from kagkit.ports.rows import Look, Why
 
 
 @dataclass(frozen=True)
@@ -228,16 +228,16 @@ def refresh_evidence(
 
     The originals are asked before the unit of work opens; again inside it when somebody wrote to the KB meanwhile."""
 
-    def compare(rows: Rows) -> _Run | RefreshOutcome:
-        return _compare(rows, codec.notes(dump_dir), fs, clock, pack, evidence_adapters, kb_dir=kb_dir, revisioned_doc=revisioned_doc,
+    def compare(unit: Look) -> _Run | RefreshOutcome:
+        return _compare(unit.everything(), unit.notes(), fs, clock, pack, evidence_adapters, kb_dir=kb_dir, revisioned_doc=revisioned_doc,
                         only=only, code_vcs=code_vcs)
 
     with codec.look(dump_dir) as look:
-        mark, run = look.mark(), compare(look.everything())
+        mark, run = look.mark(), compare(look)
     if isinstance(run, RefreshOutcome):
         return run
     with codec.change(dump_dir) as unit:
-        if unit.mark() != mark and isinstance(run := compare(unit.everything()), RefreshOutcome):
+        if unit.mark() != mark and isinstance(run := compare(unit), RefreshOutcome):
             return run
         unit.become(run.working)
         refused = unit.keep(Why(seen=run.compared.seen() if run.compared else Seen()))

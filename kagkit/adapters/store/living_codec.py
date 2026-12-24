@@ -109,11 +109,5 @@ class LivingCodec:
                 self._files.refuse_newer(dump_dir)
 
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
-        with self._living(dump_dir) as unit:
-            if unit is None:
-                return self._files.record_dates(dump_dir, keys, now)
+        with self.look(dump_dir) as unit:
             return record_dates(keys, unit.about([parse_row_key(key) for key in keys]), unit.times({*keys, SINCE}), now)
-
-    def notes(self, dump_dir: str) -> dict[str, str]:
-        with self._living(dump_dir) as unit:
-            return self._files.notes(dump_dir) if unit is None else unit.notes()

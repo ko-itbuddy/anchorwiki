@@ -108,7 +108,7 @@ class LivingUnit(Asked):
         return [] if there or not says_same(self._conn) else ["empty input"]  # not the same: all rows there are are hidden
 
     def notes(self) -> dict[str, str]:
-        """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
+        self._whole()
         columns = SIDE_SPECS["note"][0]
         return noticed(dict(zip(columns, line)) for line in self._conn.execute(f"SELECT {', '.join(columns)} FROM note"))
 

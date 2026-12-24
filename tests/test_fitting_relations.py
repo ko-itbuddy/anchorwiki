@@ -94,8 +94,7 @@ class FittingRelations(unittest.TestCase):
 
         codec = type(load_kb_context(self.kb, sources="skip").codec)
         with unittest.mock.patch.object(SqliteStore, "_connect", traced), \
-                unittest.mock.patch.object(codec, "read", side_effect=AssertionError("read whole")), \
-                unittest.mock.patch.object(codec, "read_table", side_effect=AssertionError("read whole")):
+                unittest.mock.patch.object(codec, "load", side_effect=AssertionError("read whole")):
             self.assertEqual(self.between("ticket.a", "fn.a")[0], 0)
         of_nodes = [sql for sql in asked if re.search(r"(?i)\bfrom\s+\"?node\b", sql)]
         self.assertTrue(of_nodes, asked)

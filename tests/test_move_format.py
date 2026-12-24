@@ -191,7 +191,8 @@ class MoveTest(_Wiki):
     def test_every_line_of_every_table_moves(self) -> None:
         before = self.files()
         self.assertEqual({name[:-4] for name, data in before.items() if data}, set(TABLES), "the wiki has a row of every table")
-        valid = set(latest_verdicts(Rows(old_dumps.read_old({name[:-4]: data for name, data in before.items() if name.endswith(".sql")}, "sqldump-3")[0])))
+        lines = old_dumps.read_lines({name[:-4]: data for name, data in before.items() if name.endswith(".sql")}, TABLE_ORDER)
+        valid = set(latest_verdicts(Rows({table: [line.row for line in lines if line.table == table] for table in TABLE_ORDER})))
         self.assertIn("node:rule:refund-window", valid)
 
         code, out, err = self.move()

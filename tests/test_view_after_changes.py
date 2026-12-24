@@ -93,7 +93,7 @@ class ViewAfterChanges(_KeptCase):
 
     def written(self) -> list[str]:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return [n["id"] for n in ctx.codec.read_table(str(ctx.dump_dir), "node") if n["id"].startswith("rule.")]
+        return [n["id"] for n in ctx.codec.read(str(ctx.dump_dir)).table("node") if n["id"].startswith("rule.")]
 
     def step(self, r: random.Random) -> str:
         kind = r.choice(["row", "row", "row", "delete", "review", "doc", "doc", "code", "rename", "gone", "program", "build"])

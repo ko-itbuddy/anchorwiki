@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec import sqldump  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, read_apart  # noqa: E402
+from kagkit.adapters.codec.sqldump import SqlDumpCodec, files_apart  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
@@ -130,7 +130,7 @@ class TestWhileAnotherSessionWrites(Case):
             return real(path)
 
         with mock.patch.object(sqldump, "_read_dump", gone):
-            told = {row["id"] for row in read_apart(self.kb)["node"]}
+            told = {row["id"] for row in files_apart(self.kb).rows()["node"]}
         self.assertEqual(told, {"n.old", "n.new"})
 
     def test_it_says_so_when_the_other_does_not_come_to_an_end(self) -> None:
@@ -139,7 +139,7 @@ class TestWhileAnotherSessionWrites(Case):
             mock.patch.object(sqldump, "_read_dump", side_effect=FileNotFoundError), mock.patch.object(sqldump.time, "sleep"),
             self.assertRaisesRegex(ValueError, "another session is writing .* run this again"),
         ):
-            read_apart(self.kb)
+            files_apart(self.kb).rows()
 
 
 class TestTheLock(Case):
@@ -192,7 +192,7 @@ class TestTheLock(Case):
                     meanwhile.join(0.3)  # it waits for the lock; without one it is done by now, and then lost
                 now.upsert("node", rows(f"m{number}").table("node")[0])
                 codec.write(str(self.dumps), now)
-            read_apart(self.kb)
+            files_apart(self.kb).rows()
 
         other = threading.Thread(target=add, args=(2,))
         add(1, other)

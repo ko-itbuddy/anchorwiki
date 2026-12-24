@@ -222,15 +222,6 @@ def _parse_time(line: str) -> dict[str, Any]:
     return {"row_key": key.replace("''", "'"), "created_at": created, "updated_at": updated, "said": said}
 
 
-_FIRST_VALUE = re.compile(rb"^INSERT INTO \"[a-z_]+\" \([^)\n]*\) VALUES \('((?:[^'\n]|'')*)'.*$", re.M)
-
-
-def _lines_of(data: bytes, first_values: Collection[str]) -> bytes:
-    """The lines whose first value is one of these: parsing a large file for a few rows takes long."""
-    wanted = {v.replace("'", "''").encode("utf-8") for v in first_values}
-    return b"\n".join(m[0] for m in _FIRST_VALUE.finditer(data.replace(b"\r\n", b"\n")) if m[1] in wanted)
-
-
 def _encoded(table: str, columns: tuple[str, ...], items: list[dict[str, Any]]) -> list[str]:
     head = f'INSERT INTO "{table}" ({", ".join(f"{chr(34)}{c}{chr(34)}" for c in columns)}) VALUES ('
     return [f"{head}{', '.join(_encode_value(r[c]) for c in columns)});" for r in items]
@@ -433,10 +424,6 @@ def files_apart(kb_dir: Path) -> Apart:
     return Apart(_files(base), waiting)
 
 
-def read_apart(kb_dir: Path) -> dict[str, list[dict[str, Any]]]:
-    return files_apart(kb_dir).rows()
-
-
 def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
     """The rows of another KB that these files hold, without their numbers, or ValueError for anything a write of this program
     would not have left."""
@@ -557,17 +544,6 @@ class SqlDumpCodec:
             return DumpState(held[0], _fingerprint(files, self.tables), [], notes=told, uids=held[1], dates=held[2])
         return state_in(base, files, self.tables)
 
-    def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
-        path = Path(dump_dir) / f"{table}.sql"
-        if not Path(dump_dir).is_dir():
-            return []
-        with self.reading(dump_dir):
-            refuse_gone(Path(dump_dir), self.tables)
-            files = {table: _read_dump(path)} if path.is_file() else {}
-            # Their content is not needed, but a table this program does not know must not go unnoticed.
-            files |= {p.stem: b"" for p in Path(dump_dir).glob("*.sql") if p.stem not in self.tables}
-        return Rows(_parse_files(files, self.tables, strict=True, uids={})[0]).table(table)
-
     def part(self, dump_dir: str, tables: Collection[str]) -> DumpState:
         """The rows of these tables alone, from one state of the files, with the fingerprint of the whole state.
 
@@ -596,27 +572,9 @@ class SqlDumpCodec:
         return units.change(self, dump_dir)
 
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
-        """Row key -> since when the row exists and says what it says. Reads the lines of these rows alone."""
-        wanted: dict[str, set[str]] = {"row_time": {*keys, SINCE}, "evidence": set(keys)}
-        for key in keys:
-            table, pk = parse_row_key(key)
-            wanted.setdefault(table, set()).add(pk[0])
-        with self.reading(dump_dir):
-            found = {
-                table: _lines_of(_read_dump(path), values)
-                for table, values in wanted.items() if (path := Path(dump_dir) / f"{table}.sql").is_file()
-            }
-        tables = _parse_files(found, self.tables, strict=True, uids={})[0]
-        times = by_key(tables.pop("row_time", ()))
-        return record_dates(keys, Rows(tables), times, now)
-
-    def notes(self, dump_dir: str) -> dict[str, str]:
-        """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
-        path = Path(dump_dir) / "note.sql"
-        if not path.is_file():
-            return {}
-        with self.reading(dump_dir):
-            return noticed(_parse_files({"note": _read_dump(path)}, self.tables, strict=True, uids={})[0].get("note", ()))
+        """Row key -> since when the row exists and says what it says."""
+        with self.look(dump_dir) as unit:
+            return record_dates(keys, unit.about([parse_row_key(key) for key in keys]), unit.times({*keys, SINCE}), now)
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""

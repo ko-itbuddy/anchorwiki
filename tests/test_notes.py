@@ -73,7 +73,8 @@ class NoteCase(unittest.TestCase):
         return load_kb_context(str(self.kb), sources="skip").codec.read(str(self.kb / "dumps"))
 
     def notes(self) -> dict[str, str]:
-        return load_kb_context(str(self.kb), sources="skip").codec.notes(str(self.kb / "dumps"))
+        with load_kb_context(str(self.kb), sources="skip").codec.look(str(self.kb / "dumps")) as unit:
+            return unit.notes()
 
     def at(self, moment: str) -> None:
         """From now on the commands take this for the present."""

@@ -59,10 +59,6 @@ class DumpCodec(Protocol):
         """Rows, fingerprint and format errors from a single read of the files. `known` may give the rows of a fingerprint."""
         ...
 
-    def read_table(self, dump_dir: str, table: str) -> list[dict[str, Any]]:
-        """The rows of one table, without reading the others."""
-        ...
-
     def write(
         self, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = (),
         moved: Mapping[str, Collection[str]] | None = None,
@@ -78,10 +74,6 @@ class DumpCodec(Protocol):
 
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
         """Row key -> since when the row exists and says what it says."""
-        ...
-
-    def notes(self, dump_dir: str) -> dict[str, str]:
-        """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
         ...
 
     def settled(self, state: DumpState, more: Mapping[str, Content] | None = None) -> Deletions:

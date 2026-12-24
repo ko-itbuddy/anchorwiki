@@ -293,7 +293,7 @@ class FormatTest(unittest.TestCase):
         (dumps / "later.sql").write_text("", encoding="utf-8")
         for name, use in (
             ("read", lambda: codec.read(str(dumps))), ("load", lambda: codec.load(str(dumps))),
-            ("one table", lambda: codec.read_table(str(dumps), "source")), ("write", lambda: codec.write(str(dumps), Rows.empty())),
+            ("one table", lambda: codec.look(str(dumps), "source").__enter__()), ("write", lambda: codec.write(str(dumps), Rows.empty())),
         ):
             with self.subTest(name), self.assertRaisesRegex(ValueError, "unknown dump table file: later.sql"):
                 use()

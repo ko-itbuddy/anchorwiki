@@ -6,7 +6,7 @@
  "kagkit/adapters/analyzer/regex_rules.py": 3,
  "kagkit/adapters/cache/passing_folder.py": 1,
  "kagkit/adapters/codec/old_dumps.py": 1,
- "kagkit/adapters/codec/sqldump.py": 5,
+ "kagkit/adapters/codec/sqldump.py": 4,
  "kagkit/adapters/ddl/mysql_lexer.py": 1,
  "kagkit/adapters/ddl/postgres_lexer.py": 1,
  "kagkit/adapters/fs.py": 1,
