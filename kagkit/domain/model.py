@@ -88,6 +88,10 @@ TABLE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("version", "pack", "applied_at", "sha256"),
         ("version",),
     ),
+    "former_name": (
+        ("name", "node"),
+        ("name", "node"),
+    ),
 }
 
 TABLE_ORDER: tuple[str, ...] = tuple(TABLE_SPECS.keys())
@@ -109,7 +113,7 @@ SIDE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("row_key", "n"),
     ),
 }
-DUMP_FORMATS: dict[str, tuple[str, ...]] = {"sqldump-4": (*_TABLES_2, *SIDE_SPECS)}
+DUMP_FORMATS: dict[str, tuple[str, ...]] = {"sqldump-4": (*_TABLES_2, "former_name", *SIDE_SPECS)}
 # No command reads these; `migrate.py --format` moves a wiki of them. `sqldump` is also the one of a kb.toml that names none.
 # In DUMP_FORMATS every stored row but those of `row_time` has a number of its own, `uid`, the last column of its line. It is no
 # column of TABLE_SPECS: `Rows` never hold it (`domain/row_uids.py`).

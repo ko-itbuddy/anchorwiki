@@ -28,7 +28,7 @@ from kagkit.domain.validator import faults_without_sqlite
 
 Row = dict[str, Any]
 STORED = {t: f"{t}_row" if t in REFERENCES else t for t in TABLE_ORDER}
-PARENTS_FIRST = ("source", "node", "concept", "schema_migration", "chunk", "edge", "concept_rel", "term", "node_concept", "chunk_node", "evidence", "review")
+PARENTS_FIRST = ("source", "node", "concept", "schema_migration", "chunk", "edge", "concept_rel", "term", "node_concept", "chunk_node", "evidence", "review", "former_name")
 _IN = "IN (SELECT value FROM json_each(?))"
 _NAME = {"source": "name", "node": "id", "chunk": "chunk_id", "concept": "key", "item": "row_key"}
 

@@ -1,0 +1,100 @@
+"""What was written under an old name of a row still finds the row, after every rename and in every command."""
+
+from __future__ import annotations
+
+import sqlite3
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402,F401
+from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.first import RowsFirst  # noqa: E402
+from kagkit.domain.former_names import Found, find, find_key, settled  # noqa: E402
+from kagkit.domain.renamed import Renames, take_along  # noqa: E402
+from tests.test_living_database import node  # noqa: E402
+from tests.test_sync_of_rows import SHOP  # noqa: E402
+
+PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+OLD, NEW, NEWEST = (f"fn.s/P.java::P.{n}" for n in ("of", "of(int)", "from(int)"))
+OTHER, CALLER = "fn.s/P.java::P.of(String)", "fn.s/P.java::P.main()"
+
+
+class FormerNames(unittest.TestCase):
+    def setUp(self) -> None:
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.files = str(self.home / "kb" / "dumps")
+        rows = SqlDumpCodec().read(str(SHOP))
+        for one in (OLD, CALLER):
+            rows.upsert("node", node(one))
+        rows.upsert("edge", {"src": CALLER, "rel": "calls", "dst": OLD, "origin": "extract", "confidence": "heuristic"})
+        SqlDumpCodec("sqldump-4").write(self.files, rows)
+        self.codec = SqlDumpCodec("sqldump-4", first=RowsFirst(lambda: self.home / "rows", PACK))
+
+    def rename(self, old: str, new: str) -> None:
+        rows, moved = take_along(self.codec.load(self.files).rows, Renames({old: new}))
+        self.codec.write(self.files, rows, moved=moved)
+
+    def stored(self) -> list[tuple[str, str]]:
+        """As the files have it, and the database the same."""
+        rows = [(r["name"], r["node"]) for r in self.codec.load(self.files).rows.table("former_name")]
+        with closing(sqlite3.connect(self.home / "rows" / "rows.db")) as conn:
+            self.assertEqual(conn.execute("SELECT name, node FROM former_name ORDER BY name, node").fetchall(), rows)
+        return rows
+
+    def number(self, name: str) -> int:
+        return self.codec.load(self.files).uids[("node", (name,))]
+
+    def test_two_renames_lead_to_the_row_of_today(self) -> None:
+        number = self.number(OLD)
+        self.rename(OLD, NEW)
+        self.rename(NEW, NEWEST)
+        self.assertEqual(self.stored(), [(OLD, NEWEST), (NEW, NEWEST)])
+        self.assertEqual(self.number(NEWEST), number)
+        rows = self.codec.load(self.files).rows
+        self.assertEqual(find(rows, OLD), Found((NEWEST,), True))
+        self.assertEqual(find_key(rows, f"edge:{CALLER}|calls|{NEW}"), [f"edge:{CALLER}|calls|{NEWEST}"])
+        self.assertEqual(find_key(rows, f"node:{NEWEST}"), [f"node:{NEWEST}"])
+
+    def test_a_row_that_goes_takes_its_names_along_and_one_renamed_back_has_none_of_its_own(self) -> None:
+        self.rename(OLD, NEW)
+        self.rename(NEW, OLD)
+        self.assertEqual(self.stored(), [(NEW, OLD)])
+        rows = self.codec.load(self.files).rows
+        rows.set_table("edge", [e for e in rows.table("edge") if OLD != e["dst"]])
+        rows.set_table("node", [n for n in rows.table("node") if n["id"] != OLD])
+        self.codec.write(self.files, rows)
+        self.assertEqual(self.stored(), [])
+
+    def test_a_name_that_another_has_today(self) -> None:
+        self.rename(OLD, NEW)
+        rows = self.codec.load(self.files).rows
+        rows.upsert("node", node(OTHER))
+        self.codec.write(self.files, rows)
+        rows = self.codec.load(self.files).rows
+        self.assertEqual(find(rows, OLD), Found((NEW,), True, (OTHER,)), "the old one is meant, and the other is told")
+        rows.upsert("node", node(OLD))
+        self.assertEqual(find(rows, OLD), Found((OLD,)), "a name of today comes first")
+        self.assertEqual(find(rows, "fn.s/P.java::P.main"), Found((CALLER,)))
+        self.assertEqual(find(rows, "fn.s/P.java::P.none"), Found(()))
+
+    def test_a_refused_rename_keeps_the_names_and_a_sensitive_name_is_not_kept(self) -> None:
+        self.rename(OLD, NEW)
+        rows = self.codec.load(self.files).rows
+        kept = settled(rows, {f"node:{NEWEST}": (f"node:{NEW}",)})  # no row is called NEWEST
+        self.assertEqual(kept.table("former_name"), [{"name": OLD, "node": NEW}])
+        made_up = "ghp_" + "a1B2" * 9
+        hidden = f"fn.s/P.java::P.{made_up}"
+        kept = settled(rows, {f"node:{NEW}": (f"node:{hidden}",)})
+        self.assertEqual(kept.table("former_name"), [{"name": OLD, "node": NEW}])
+
+
+if __name__ == "__main__":
+    unittest.main()
