@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from collections.abc import Collection
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1] if False else __import__("pathlib").Path(__file__).resolve().parents[1]
@@ -33,6 +34,9 @@ class InMemoryKnowledgeStore:
 
     def evidence(self, row_key: str) -> list[dict[str, Any]]:
         return [e for e in self._rows.table("evidence") if e["row_key"] == row_key]
+
+    def evidence_of(self, row_keys: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        return {key: self.evidence(key) for key in row_keys}
 
     def rebuild(self, rows: Rows, pack: Any, fingerprint: str) -> None:
         self._rows = rows.copy()

@@ -210,7 +210,7 @@ class QueryPlanTest(_TempCase):
                 plan = self.plans(store, call)
                 # Full-text search is a "scan" of its own index, plus one read of its settings.
                 scans = [p for p in plan if p.startswith("SCAN") and "_fts VIRTUAL TABLE INDEX" not in p]
-                scans = [p for p in scans if not p.endswith("_fts_config")]
+                scans = [p for p in scans if not p.endswith("_fts_config") and not p.startswith("SCAN json_each ")]  # the list that the caller gives
                 self.assertEqual(scans, [], plan)
                 if name.startswith(("in", "both")):
                     self.assertTrue(any("edge_by_dst" in p for p in plan), plan)

@@ -61,7 +61,7 @@ def _collected(
     here = edges if shown is view.full else shown.neighbours(list(called), depth=1)[1]
     nodes = {str(n["id"]): n for n in found}
     keys, newer = {_key(e) for e in here}, {row: cite for (row, _), cite in view.superseded.items()}
-    evidence: dict[str, list[dict[str, Any]]] = {}
+    evidence = view.full.evidence_of([_key(e) for e in edges])
 
     def cited(key: str) -> list[dict[str, Any]]:
         if key not in evidence:

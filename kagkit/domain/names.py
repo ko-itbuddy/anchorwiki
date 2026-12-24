@@ -16,7 +16,9 @@ from kagkit.domain.alignment import content_words, names_in, squeeze, strip_kore
 _WORD = "[A-Za-z0-9가-힣_]+"
 # A place in an address that takes any value: `{orderId}`, `${id}`, `<name>`, `[slug]`, `:id`, and `{}` as the map writes it.
 _ANY_VALUE = r"(?:\$?\{[^{}\s]{0,99}\}|<[^<>\s]{1,99}>|\[{1,2}[^\[\]\s]{1,99}\]{1,2}|:[A-Za-z_][A-Za-z0-9_]{0,99})"
-_JOINED = re.compile(rf"(?:{_WORD}|(?<=/){_ANY_VALUE})(?:(?:::|->|[-‐‑./\\#]){_WORD}|/{_ANY_VALUE})+")
+# A word is read from its beginning and whole. A Korean one may follow a place such as `/:id` without a space.
+_WHOLE = r"(?:(?<![A-Za-z0-9가-힣_])|(?<=[A-Za-z0-9_])(?=[가-힣]))" + _WORD + "+"
+_JOINED = re.compile(rf"(?:{_WHOLE}|(?<=/){_ANY_VALUE})(?:(?:::|->|[-‐‑./\\#]){_WORD}+|/{_ANY_VALUE})+")
 _PIECE = re.compile(rf"(?:(?<=/)|^){_ANY_VALUE}|::|->|[-‐‑./\\#_]|[A-Za-z0-9가-힣]+")
 _PLACE = re.compile(_ANY_VALUE)
 _IN_ADDRESS = re.compile(rf"(?<=/){_ANY_VALUE}")
@@ -200,6 +202,30 @@ def _address(name: str) -> str:
     return _IN_ADDRESS.sub("{}", f"/{name}")[1:]
 
 
+_PARTS_AN_ID = "./:#"
+
+
+def keys_of_name(name: str) -> set[str]:
+    """Under which of `keys_of_row` the rows stand that `is_called` finds for this name (small letters)."""
+    if "{}" in (address := _address(name)):
+        return {address}
+    return {name, _last_piece(name)} - {""}
+
+
+def keys_of_row(row_id: str, label: str) -> set[str]:
+    """What a row can be looked up by: its label, the last piece of its id, and every end of an address."""
+    end, label = row_id.lower(), label.lower()
+    keys = {label, _last_piece(end), _IN_ADDRESS.sub("{}", label)}
+    if "{}" in (address := _IN_ADDRESS.sub("{}", end)):
+        keys |= {address[at:] for at in range(len(address)) if at == 0 or address[at - 1] in _PARTS_AN_ID}
+    return keys - {""}
+
+
+def _last_piece(name: str) -> str:
+    name = name.rstrip(_PARTS_AN_ID)
+    return name[max(map(name.rfind, _PARTS_AN_ID)) + 1:]
+
+
 def is_called(row_id: str, label: str, name: str) -> bool:
     """Whether `name` (small letters) is the whole label of a row, its id, or the last part of its id.
 
@@ -209,7 +235,7 @@ def is_called(row_id: str, label: str, name: str) -> bool:
         name, end, label = address, _IN_ADDRESS.sub("{}", end), _IN_ADDRESS.sub("{}", label)
     if label == name:
         return True
-    return end.endswith(name) and end[: len(end) - len(name)][-1:] in ("", ".", "/", ":", "#")
+    return end.endswith(name) and end[: len(end) - len(name)][-1:] in ("", *_PARTS_AN_ID)
 
 
 def _only_endings(run: str) -> bool:

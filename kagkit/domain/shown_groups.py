@@ -62,11 +62,11 @@ class StoredGroups:
                 return found[0]
         return ""
 
-    def head(self, group: str, outdated: Mapping[str, str]) -> dict[str, Any]:
+    def head(self, group: str, outdated: Mapping[str, str] | None = None) -> dict[str, Any]:
         """`outdated`: row -> what became of its original. A key may be such a row, or a name that the algorithm made."""
         key, label = self.titles[group]
         return {
-            **({"title_status": outdated[key]} if outdated.get(key) else {}),
+            **({"title_status": outdated[key]} if outdated and outdated.get(key) else {}),
             "id": group, "key": key, "label": label, "grouper": self.name, "version": self.version, "calculated_at": self.at or None,
             "current": not self.state, "size": len(self.members[group])}
 

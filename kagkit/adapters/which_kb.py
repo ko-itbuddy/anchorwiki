@@ -25,7 +25,7 @@ class WhichKBError(ValueError):
 
 
 class ChosenKB(str):
-    """The folder, as a text that every command takes as before; `why` is empty where 0.2.0 found it too."""
+    """The folder, as a text that every command takes; `why` is empty for the folder `kb` that lies here."""
 
     label: str
     why: str
@@ -44,7 +44,7 @@ class Defaults:
 
 
 def defaults_file() -> Path:
-    """Not in the list of KBs: 0.2.0 refuses that file when anything else stands in it."""
+    """Not in the list of KBs: a program that knows only the list refuses that file when anything else stands in it."""
     return settings_dir() / "defaults.toml"
 
 
@@ -182,7 +182,7 @@ def choose(written: str | None, may_default: bool) -> ChosenKB:
     """`written`: what stands after `--kb`, None when it was not given. Raises `WhichKBError`."""
     if written is not None:
         return _named(written)
-    if Path("kb").is_dir():  # as in 0.2.0
+    if Path("kb").is_dir():  # the folder that lies here goes before every default
         return ChosenKB("kb")
     if may_default:
         return _default(Path.cwd().resolve())

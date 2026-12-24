@@ -78,7 +78,7 @@ _BUILDERS = frozenset({"Illuminate\\Database\\Eloquent\\Builder", "Illuminate\\D
 _JOINS = frozenset("join leftJoin rightJoin crossJoin from".split())
 _SUBQUERIES = frozenset("joinSub leftJoinSub rightJoinSub fromSub fromRaw union unionAll whereHas orWhereHas with load joinRelationship".split())
 _SITES = re.compile(r"\bDB::(?:table|select|insert|update|delete|statement|connection)\b|extends\s+(?:Model|Authenticatable|Pivot)\b")
-_ALIAS = re.compile(r"\s+(?:as\s+)?\w+\s*$", re.IGNORECASE)
+_ALIAS = re.compile(r"\s++(?:as\s++)?\w++\s*+$", re.IGNORECASE)
 _CLASS_NODES = ("class_declaration", "trait_declaration", "interface_declaration", "enum_declaration")
 _ROUTINES = ("method_declaration", "function_definition")
 

@@ -36,17 +36,28 @@ def refuse_foreign_state(kb_dir: Path) -> None:
     place = kb_dir / STATE
     if tops := sorted({name.split("/")[0] for name in _tracked(kb_dir) or () if _is_state(name.split("/")[0])}):
         kb = str(kb_dir)
+        tops += _store_files(kb_dir)
         raise ValueError(  # the command stands last and without marks: a folder can be named so that it ends them
             "git tracks files in the .state folder of this knowledge base, which belongs to one machine only. A write that waits there "
-            "would replace the dumps unseen, so nothing in it was read. Add .state/ to .gitignore, run the command at the end of this line, "
+            "would replace the dumps unseen, so nothing in it was read. Add the lines .state/, kb.db and kb.db-* to the file .gitignore in the folder of the knowledge base, run the command at the end of this line, "
             "which leaves the files on the disk, commit, and run fetch.py, because the fetch times in it may be those of someone else"
-            f"{in_powershell(kb, tops[0])}: git -C {quoted(kb)} rm -r --cached -- {quoted(tops[0])}"
+            + in_powershell(kb, *tops) + ": " + " ".join(["git -C", quoted(kb), "rm -r --cached --", *map(quoted, tops)])
         )
     if place.is_dir():
         real = place.resolve()  # the folder itself may lie elsewhere when the user accepted that
         for path in _below(place):
             if not (is_inside(real, path) or is_inside(kb_dir, path)):
                 raise ValueError(f"{spelled(path)} is a link that leads out of the knowledge base; delete the link, nothing in the folder was read")
+
+
+def tracked_store(kb_dir: Path) -> str:
+    """The command that takes the search database out of git and leaves it on the disk. Empty when git does not track it."""
+    kb, names = str(kb_dir), _store_files(kb_dir)
+    return " ".join(["git -C", quoted(kb), "rm --cached --", *map(quoted, names)]) + in_powershell(kb, *names) if names else ""
+
+
+def _store_files(kb_dir: Path) -> list[str]:
+    return sorted(name for name in _tracked(kb_dir) or () if name == "kb.db" or name.startswith("kb.db-"))
 
 
 def _below(folder: Path) -> Iterator[Path]:

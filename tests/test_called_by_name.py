@@ -6,13 +6,14 @@ import json
 import os
 import shutil
 import tempfile
+import random
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.domain.model import DUMP_FORMATS
-from kagkit.domain.names import is_called
+from kagkit.domain.names import is_called, keys_of_name, keys_of_row
 from scripts import answer, build, init, query, review
 from tests.test_peers import run
 
@@ -131,6 +132,21 @@ class CalledByNameTest(unittest.TestCase):
     def test_a_name_that_no_row_has_changes_nothing(self) -> None:
         out = self.do(answer, "parcel_daily_info 테이블에 누가 써?", "--format", "json")
         self.assertNotIn(TABLE, str(json.loads(out[out.index("{"):])["facts"][:1]))
+
+
+class TestKeys(unittest.TestCase):
+    def test_whoever_is_called_so_stands_under_a_key_of_the_name(self) -> None:
+        rnd = random.Random(4)
+        pieces = ["orders", "Order", "주문", "{id}", "{}", ":no", "<n>", "a_b", "GET", "x-y"]
+        hits = 0
+        for _ in range(20_000):
+            row = rnd.choice(["route.", "fn.", ""]) + "".join(rnd.choice(pieces) + rnd.choice("././:#/") for _ in range(rnd.randint(1, 4))) + rnd.choice(pieces)
+            label = rnd.choice([row, rnd.choice(pieces), "/" + rnd.choice(pieces)])
+            name = (row[rnd.randrange(len(row)):] if rnd.random() < 0.7 else rnd.choice([label, row, *pieces])).lower().replace("{id}", rnd.choice(["{id}", "{other}", "{}"]))
+            if is_called(row, label, name):
+                hits += 1
+                self.assertTrue(keys_of_name(name) & keys_of_row(row, label), (row, label, name))
+        self.assertGreater(hits, 2_000)
 
 
 if __name__ == "__main__":

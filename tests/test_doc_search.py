@@ -39,7 +39,7 @@ PAST = """# 지난 일
 
 예약 문자를 보내는 작업의 성능을 쟀다.
 """
-FIRST, FIRST5, MARKED, PLAIN = 28, 37, 8, 80  # of 44 with an answer; the wrong rows without a mark were 177 before
+FIRST, FIRST5, MARKED, PLAIN = 28, 37, 8, 80  # of 44 with an answer; PLAIN: wrong rows without a mark
 CV = """# 홍길동
 
 ## 기술 스택
@@ -229,9 +229,9 @@ class QuestionSetTest(DocKbCase):
             shown += any(right)
             wrong = sum(not f["weak"] and not ok for f, ok in zip(found, right, strict=True))
             plain, strange = plain + wrong * item["answerable"], strange + wrong * (not item["answerable"])
-        self.assertGreaterEqual(shown, 25)  # of 26 with an answer, as before
-        self.assertLessEqual(plain, 16)  # 129 before
-        self.assertLessEqual(strange, 20)  # 60 before
+        self.assertGreaterEqual(shown, 25)  # of 26 with an answer
+        self.assertLessEqual(plain, 16)
+        self.assertLessEqual(strange, 20)
 
 
 class ChoosingTest(unittest.TestCase):
