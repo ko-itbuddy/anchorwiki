@@ -39,9 +39,9 @@ def without_reader(paths: Iterable[str]) -> dict[str, str]:
     return {path: language for path in sorted(paths) if (language := language_without_reader(path))}
 
 
-def holds_code(paths: Iterable[str]) -> bool:
-    """Whether one of the files is program code, in whatever folder and whether or not a reader understands it."""
-    return any(path.rsplit("/", 1)[-1].rpartition(".")[2].lower() in _READ | _NO_READER.keys() for path in paths)
+def first_code(paths: Iterable[str]) -> str:
+    """The first file that is program code, in whatever folder and whether or not a reader understands it; "" when none is."""
+    return next((path for path in sorted(paths) if path.rsplit("/", 1)[-1].rpartition(".")[2].lower() in _READ | _NO_READER.keys()), "")
 
 
 def counted(languages: Iterable[str]) -> str:

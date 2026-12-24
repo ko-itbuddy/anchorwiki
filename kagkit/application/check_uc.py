@@ -557,6 +557,8 @@ def run_checks(
             found = missing + behind
             counts = f"open gaps={n_gaps}" + (f", read without a language server={len(parsed)}" if parsed else "")
             detail = "; ".join([*found[:5], fix]) if found else f"{len(statuses)} ({counts})"
+            if not found and statuses and not any(rule.source_kind == "code" for rule in pack.extractors):
+                detail += f"; pack {pack.name!r} has no extractor for code, so no function is known unless map.py read it"
             red = bool(missing) or (merge_gate and bool(behind))
             results.append(CheckResult("C15_sources_indexed", not red, detail, warning=bool(behind or parsed)))
 

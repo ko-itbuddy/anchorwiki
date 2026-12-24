@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from kagkit.application.code_rows import CodeRows, extract_code_rows
 from kagkit.application.documents_uc import draw_documents
@@ -57,7 +57,7 @@ class ExtractOutcome:
     unread: tuple[tuple[str, str, str], ...] = ()  # source, file and why it cannot be read; its rows stay
     parts_not_stored: tuple[tuple[str, str], ...] = ()  # (screen, "<file>/<node>") of a component that it shows
     nothing_matched: bool = False  # no rule of the pack reads anything in these sources
-    without_code: tuple[str, ...] = ()  # code sources that were read whole and hold no program code
+    without_code: Mapping[str, str] = field(default_factory=dict)  # code sources with nothing to extract -> a code file, when the pack takes none
     tables_only: tuple[str, ...] = ()  # the same, and the map reads their table definitions
 
 
@@ -456,6 +456,7 @@ def extract_sources(
         whole = {*code.without_code, *code.tables_only}
         gives_rows = bool(kinds & {"law", "design"}) or any(s.name not in whole for s in all_code_sources)
         if gives_rows and not unread and not (of_documents and documents):
+            failed += [f"source {name!r}: {why}" for name, why in code.nothing_read.items()]
             failed.append("empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts")
         if ends_here:
             return ExtractOutcome(
@@ -504,6 +505,6 @@ def extract_sources(
         dropped=tuple(dropped),
         unread=tuple(unread),
         parts_not_stored=shown.not_stored,
-        without_code=tuple(code.without_code),
+        without_code=code.without_code,
         tables_only=tuple(code.tables_only),
     )

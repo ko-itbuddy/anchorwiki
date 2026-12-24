@@ -167,7 +167,7 @@ def fillable_gaps(
     skipped = {s.source: f"{s.problem or s.lag}; run the map first" for s in statuses if s.problem or s.lag}
     usable, lost = usable_calls(rows, known)
     for name in lost:
-        skipped.setdefault(name, f"its uncertain calls are not listed on this machine; run map.py --full")
+        skipped.setdefault(name, "its uncertain calls are not listed on this machine; run map.py --full")
     proofs = evidence_by_key(rows)
     nodes = {str(n["id"]) for n in rows.table("node")}
     found: dict[str, dict[str, Any]] = {}

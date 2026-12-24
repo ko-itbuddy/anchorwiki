@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -96,6 +98,20 @@ class TestSourceWithoutCode(unittest.TestCase):
         self.assertIn("zero extractor matches", err)
         self.assertTrue(self.index("seeds"))
         self.assertIn("tool: not indexed", self.c15())
+        self.assertIn("source 'tool': no extractor of pack 'code-repo' takes its code, as main.go", err)
+
+    def test_a_pack_that_takes_no_code_is_not_asked_for_it(self) -> None:
+        pack = self.root / "pack"
+        shutil.copytree(ROOT / "packs" / "code-repo", pack)
+        rules = pack / "extract.toml"
+        kept = [part for part in re.split(r"(?m)^(?=\[)", rules.read_text(encoding="utf-8")) if not part.startswith("[[extractor")]
+        rules.write_text("".join(kept), encoding="utf-8")
+        toml = self.kb / "kb.toml"
+        toml.write_text(toml.read_text(encoding="utf-8").replace(tomllib.loads(toml.read_text(encoding="utf-8"))["pack"], str(pack)), encoding="utf-8")
+        self.source("seeds", {**DATA, "load.py": "def load():\n    return 1\n"})
+        out = self.ok(extract.main)
+        self.assertRegex(out, "has no extractor for code, so load.py and other code is NOT read")
+        self.assertRegex(self.c15(), "^ok .*has no extractor for code")
 
     def test_table_definitions_wait_for_the_map(self) -> None:
         self.source("schema", {"tables.sql": "CREATE TABLE colour (id INT);\n"}, "--settings", '{"ddl": {}}')
@@ -104,7 +120,9 @@ class TestSourceWithoutCode(unittest.TestCase):
 
     def test_an_empty_or_a_missing_folder_fails(self) -> None:
         self.source("empty", {})
-        self.assertEqual(run(extract.main, "--kb", str(self.kb))[0], 1)
+        code, _, err = run(extract.main, "--kb", str(self.kb))
+        self.assertEqual(code, 1)
+        self.assertIn("source 'empty': no file of its folder is in commit ", err)
         self.assertFalse(self.index("empty"))
 
         gone = self.source("seeds", DATA)

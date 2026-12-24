@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from kagkit.domain.code_files import holds_code
+from kagkit.domain.code_files import first_code
 from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.extraction import Candidate, code_candidates
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
@@ -44,7 +44,8 @@ class CodeRows:
     downgraded: list[str] = field(default_factory=list)
     stranded: list[str] = field(default_factory=list)
     read: list[SourceRead] = field(default_factory=list)
-    without_code: list[str] = field(default_factory=list)  # sources that were read whole and hold no program code
+    without_code: dict[str, str] = field(default_factory=dict)  # sources with nothing to extract -> a code file, when the pack takes no code at all
+    nothing_read: dict[str, str] = field(default_factory=dict)  # source -> why no fact came from it
     tables_only: list[str] = field(default_factory=list)  # the same, and their table definitions are for the map to read
 
 
@@ -160,11 +161,16 @@ def extract_code_rows(
                 )
             )
 
-        elif files and not holds_code(files):  # without a file, the folder may be a wrong one
+        elif not files:  # the folder may be a wrong one
+            result.nothing_read[src.name] = f"no file of its folder is in commit {sha[:12]}; commit them, or correct the folder"
+        elif (code_file := first_code(files)) and globs:
+            result.nothing_read[src.name] = (
+                f"no extractor of pack {pack.name!r} takes its code, as {code_file}" if not matched else f"no file that the pack takes could be read, as {matched[0]}")
+        else:
             if src.settings.get("ddl") is not None:
                 result.tables_only.append(src.name)
             else:
-                result.without_code.append(src.name)
+                result.without_code[src.name] = code_file
                 result.read.append(SourceRead(src, sha, {}, {} if src.name in mapped else {"calls": "none"}))
 
         def evidence_row(key: str, candidate: Candidate) -> dict[str, Any]:
