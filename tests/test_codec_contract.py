@@ -154,8 +154,9 @@ class TestTablesOfAFormat(unittest.TestCase):
         make_codec("sqldump-new").write(str(self.dumps), self.rows)
         self.assertIn("memo.sql", self.content())
         for read in (lambda c: c.read(str(self.dumps)), lambda c: c.read_table(str(self.dumps), "node"), lambda c: c.read_table(str(self.dumps), "memo")):
-            with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql"):
+            with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki") as caught:
                 read(make_codec("sqldump-2"))
+            self.assertNotRegex(str(caught.exception), "away|delete|remove")  # its rows are nowhere else
         self.assertEqual(make_codec("sqldump-new").read_table(str(self.dumps), "memo"), self.rows.table("memo"))
 
     def test_an_interrupted_write_is_finished_by_its_own_format_only(self) -> None:
