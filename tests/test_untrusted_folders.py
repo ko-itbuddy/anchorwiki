@@ -46,7 +46,24 @@ from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa
 from kagkit.domain.model import Anchor, Locator, Rows, Source, SourceUnreachableError, UntrustedRepositoryError  # noqa: E402
 
 LINE = re.compile(r"^  ([0-9a-f]{64} .+)$", re.MULTILINE)
-POSIX = unittest.skipUnless(os.name == "posix", "the markers are written by a POSIX shell")
+MODES = unittest.skipUnless(os.name == "posix", "Windows has no modes that close a file or a folder")
+# How plain git starts what stands under a key: a marker that cannot fire there would prove nothing.
+STARTED_BY = {
+    "core.sshCommand": ("ls-remote", "ssh://git.example.invalid/x"),
+    "core.fsmonitor": ("status",),
+    "diff.external": ("diff", "HEAD~1", "HEAD"),
+    "diff.x.textconv": ("diff", "HEAD~1", "HEAD", "--", "code/app.py"),
+    "filter.x.clean": ("hash-object", "--path=code/app.py", "code/app.py"),
+    "filter.x.smudge": ("cat-file", "--filters", "HEAD:code/app.py"),
+    "remote.origin.uploadpack": ("ls-remote", "origin"),
+}
+
+
+def link(at: Path, to: Path) -> None:
+    try:
+        at.symlink_to(to, target_is_directory=(at.parent / to).is_dir())
+    except OSError as exc:
+        raise unittest.SkipTest(f"no links here: {exc}") from exc
 
 
 class Case(GitKBCase):
@@ -62,7 +79,18 @@ class Case(GitKBCase):
         self.list = self.settings / "trusted-folders.txt"
 
     def mark(self, name: str, then: str = "") -> str:
-        return f"touch '{self.marks / name}'; {then or 'true'}"
+        """A line for the shell of git that leaves a marker. It was started once by git, so it can."""
+        line = f"touch '{(self.marks / name).as_posix()}'; {then or 'true'}"
+        there = self.ran()
+        self.started("-c", f"alias.fire=!{line}", "fire")
+        self.assertIn(name, self.ran(), "the marker does not work")
+        if name not in there:
+            (self.marks / name).unlink()
+        return line
+
+    def started(self, *args: str, folder: Path | None = None) -> None:
+        """Plain git, without what the program does to be safe. Whether it ends well is not asked."""
+        subprocess.run(["git", *args], cwd=folder or self.tmp, stdin=subprocess.DEVNULL, capture_output=True, check=False)
 
     def ran(self) -> list[str]:
         return sorted(p.name for p in self.marks.iterdir())
@@ -133,12 +161,11 @@ class Case(GitKBCase):
         return self.user / "code" / "part"
 
 
-@POSIX
 class TestSettingsOfTheFolder(Case):
     def test_any_setting_a_clone_does_not_have_stops_git_and_is_named(self) -> None:
-        commit_push(self.author, {".gitattributes": "*.py filter=x diff=x\n"}, "attributes")
+        commit_push(self.author, {".gitattributes": "*.py filter=x diff=x\n", "code/app.py": "x = 2\n"}, "attributes")
         git(self.user, "pull", "-q")
-        run = self.mark("RAN")
+        run, fired = self.mark("RAN"), set()
         for key, value in {
             "core.sshCommand": run,
             "core.gitProxy": run,
@@ -202,6 +229,11 @@ class TestSettingsOfTheFolder(Case):
             with self.subTest(key):
                 git(self.user, "config", key, value)
                 try:
+                    if key in STARTED_BY:
+                        self.started(*STARTED_BY[key], folder=self.user)
+                        self.assertEqual(self.ran(), ["RAN"], "plain git does not start it either")
+                        (self.marks / "RAN").unlink()
+                        fired.add(key)
                     said = self.use()
                     self.assertEqual(self.ran(), [])
                     self.assertIn(short_name(key).lower(), said.lower())
@@ -215,6 +247,7 @@ class TestSettingsOfTheFolder(Case):
                     git(self.user, "config", "--unset", key)
                     for left in self.marks.iterdir():
                         left.unlink()
+        self.assertEqual(fired, set(STARTED_BY))
         self.assertEqual(self.use(), "")
 
     def test_the_message_says_what_it_is_and_what_to_do(self) -> None:
@@ -312,8 +345,9 @@ class TestSettingsOfTheFolder(Case):
         git(self.user, "config", "core.hooksPath", str(hooks))  # husky does this
         git(self.user, "config", "gc.auto", "1")
         commit_push(self.author, {"code/more.py": "x = 1\n"}, "something to fetch")
-        for left in self.marks.iterdir():
-            left.unlink()  # our own set-up ran git with these settings
+        git(self.user, "update-ref", "refs/heads/other", "HEAD")
+        self.assertEqual(self.ran(), ["RAN"], "plain git does not start them either")
+        (self.marks / "RAN").unlink()
         self.assertEqual(self.use(), "")
         self.assertEqual(self.ran(), [])
 
@@ -427,7 +461,6 @@ class TestSettingsThatCameWithGit(Case):
         with mock.patch.dict(os.environ, GIT_EXEC_PATH=str(self.tmp)):  # git sets it for its hooks
             self.assertEqual(self.said(self.beside()), "")
 
-    @POSIX
     def test_git_is_asked_once_where_it_is_installed(self) -> None:
         """The repository itself is looked at again each time; a git that was replaced is asked anew."""
         asked: list[str] = []
@@ -437,8 +470,8 @@ class TestSettingsThatCameWithGit(Case):
             asked.append(args[0])
             return real(cwd, *args, **how)
 
-        program = self.tmp / "git"
-        program.write_text(f'#!/bin/sh\nexec "{git_env._program()}" "$@"\n', encoding="utf-8")
+        program = self.tmp / ("git.cmd" if os.name == "nt" else "git")
+        program.write_text(f'@"{git_env._program()}" %*\n' if os.name == "nt" else f'#!/bin/sh\nexec "{git_env._program()}" "$@"\n', encoding="utf-8")
         program.chmod(0o755)
         with mock.patch.object(git_env, "_ask", ask), mock.patch.object(git_env, "_program", lambda: str(program)), \
                 mock.patch.dict(git_env._PROGRAMS_OF_GIT, clear=True):
@@ -491,22 +524,22 @@ class TestSettingsThatCameWithGit(Case):
             with self.subTest(prefix=prefix.parent.name, folder=folder.name):
                 self.assertIn("credential.helper", self.said(self.beside(prefix), programs=prefix / "libexec" / "git-core", folder=folder))
 
-    @POSIX
     def test_links(self) -> None:
-        link = self.tmp / "link"
-        link.symlink_to(self.prefix)
-        self.assertEqual(self.said(self.beside(link), programs=link / "libexec" / "git-core"), "")
-        self.assertEqual(self.said(self.beside(), programs=link / "libexec" / "git-core"), "")
-        for end in (" ", "."):  # Windows drops them, so it is the same file there; a link makes it so here
+        way = self.tmp / "link"
+        link(way, self.prefix)
+        self.assertEqual(self.said(self.beside(way), programs=way / "libexec" / "git-core"), "")
+        self.assertEqual(self.said(self.beside(), programs=way / "libexec" / "git-core"), "")
+        for end in (" ", "."):  # Windows drops them, so it is the same file there; elsewhere a link makes it so
             same = self.prefix / "share" / "git-core" / f"gitconfig{end}"
-            same.symlink_to("gitconfig")
+            if os.name != "nt":
+                same.symlink_to("gitconfig")
             self.assertIn("credential.helper", self.said(f"file:{same}"))
         out = self.user / "out"  # the repository leads to the file of git
-        out.symlink_to(self.prefix)
+        link(out, self.prefix)
         self.assertIn("credential.helper", self.said(self.beside(out)))
         settings = self.prefix / "share" / "git-core" / "gitconfig"  # the file of git leads into the repository
         settings.unlink()
-        settings.symlink_to(self.user / "code" / "app.py")
+        link(settings, self.user / "code" / "app.py")
         self.assertIn("credential.helper", self.said(self.beside()))
 
     def test_only_this_file_is_let_through(self) -> None:
@@ -534,25 +567,20 @@ class TestSettingsThatCameWithGit(Case):
 
 
 class TestMarksOfThisFile(unittest.TestCase):
-    def test_what_needs_a_shell_or_file_modes_is_left_out_on_windows(self) -> None:
-        """A class put between `@POSIX` and the class it stood over takes the mark away from that one."""
-        def marked(node: ast.ClassDef | ast.FunctionDef) -> bool:
-            return any(isinstance(d, ast.Name) and d.id == "POSIX" for d in node.decorator_list)
+    def test_only_what_needs_file_modes_is_left_out_on_windows(self) -> None:
+        def marked(node: ast.FunctionDef) -> bool:
+            return any(isinstance(d, ast.Name) and d.id == "MODES" for d in node.decorator_list)
 
-        def needs_posix(node: ast.AST) -> bool:
-            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
-                return False
-            if node.func.attr == "chmod":  # Windows knows no modes; only our own list is closed there too
-                return not (node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == 0o600)
-            return node.func.attr == "mark"
+        def needs_modes(node: ast.AST) -> bool:
+            """Windows takes any mode; one that opens or closes a file to somebody does nothing there."""
+            return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "chmod" and not (
+                node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value in (0o600, 0o755))
 
         tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
-        tests = [
-            (c, f) for c in tree.body if isinstance(c, ast.ClassDef) for f in c.body
-            if isinstance(f, ast.FunctionDef) and any(map(needs_posix, ast.walk(f)))
-        ]
-        self.assertGreater(len(tests), 5)
-        self.assertEqual([f"{c.name}.{f.name}" for c, f in tests if not (marked(c) or marked(f))], [])
+        tests = [f for c in tree.body if isinstance(c, ast.ClassDef) for f in c.body if isinstance(f, ast.FunctionDef)]
+        needing = {f.name for f in tests if any(map(needs_modes, ast.walk(f)))}
+        self.assertTrue(needing)
+        self.assertEqual({f.name for f in tests if marked(f)}, needing)
 
 
 class TestSettingsGitCannotRead(unittest.TestCase):
@@ -567,7 +595,6 @@ class TestSettingsGitCannotRead(unittest.TestCase):
             git_facts.forget()
 
 
-@POSIX
 class TestTrustList(Case):
     def test_the_line_from_the_message_lets_this_folder_with_these_settings_through(self) -> None:
         git(self.user, "config", "remote.origin.uploadpack", self.mark("RAN", "git-upload-pack"))
@@ -578,9 +605,18 @@ class TestTrustList(Case):
         for wrong in ("", f"# {line}", str(self.user), "z" + line[1:], f"{line}/code"):
             self.list.write_text(wrong + "\n", encoding="utf-8")
             self.assertIn("remote.origin.uploadpack", self.use(), wrong)
+        self.assertEqual(self.ran(), [])
         self.list.write_text(line + "\n", encoding="utf-8")
+        self.list.chmod(0o600)
+        self.assertEqual(self.use(), "")
+        self.assertEqual(self.ran(), ["RAN"])
+
+    @MODES
+    def test_a_list_that_others_may_write_lets_nothing_through(self) -> None:
+        git(self.user, "config", "remote.origin.uploadpack", self.mark("RAN", "git-upload-pack"))
+        self.accept(self.use())
         self.list.chmod(0o666)
-        self.assertIn("remote.origin.uploadpack", self.use(), "others may have written this list")
+        self.assertIn("remote.origin.uploadpack", self.use())
         self.assertEqual(self.ran(), [])
         self.list.chmod(0o600)
         self.assertEqual(self.use(), "")
@@ -599,7 +635,7 @@ class TestTrustList(Case):
         self.assertIn("core.askpass", self.use())
 
     def test_a_name_that_cannot_be_shown_is_never_offered(self) -> None:
-        for name in ("a\nb", "a\x1b[2Kb", "a\u202eb"):
+        for name in ("a\u202eb",) if os.name == "nt" else ("a\nb", "a\x1b[2Kb", "a\u202eb"):  # Windows has no names with the others
             folder = self.tmp / name
             shutil.copytree(self.user, folder)
             git(folder, "config", "core.sshCommand", "x")
@@ -610,7 +646,6 @@ class TestTrustList(Case):
                 self.assertNotIn(name, said)
 
 
-@POSIX
 class TestOtherPlaces(Case):
     def test_git_folders_that_lead_elsewhere(self) -> None:
         mine = self.tmp / "mine"
@@ -624,8 +659,8 @@ class TestOtherPlaces(Case):
         def pointer() -> None:
             real.write_text(f"gitdir: {mine}/.git\n", encoding="utf-8")
 
-        def link() -> None:
-            real.symlink_to(mine / ".git")
+        def linked() -> None:
+            link(real, mine / ".git")
 
         def common() -> None:
             shutil.copytree(kept, real)
@@ -638,20 +673,20 @@ class TestOtherPlaces(Case):
         def refs() -> None:
             shutil.copytree(kept, real)
             shutil.rmtree(real / "refs" / "remotes")
-            (real / "refs" / "remotes").symlink_to(mine / ".git" / "refs" / "remotes")
+            link(real / "refs" / "remotes", mine / ".git" / "refs" / "remotes")
 
         real.rename(kept)
-        for change, word in ((pointer, ".git leads to"), (link, ".git leads to"), (common, "commondir leads to"),
+        for change, word in ((pointer, ".git leads to"), (linked, ".git leads to"), (common, "commondir leads to"),
                              (borrowed, "alternates leads to"), (refs, ".git/refs/remotes leads to")):
             with self.subTest(change.__name__):
+                if real.is_dir() and not real.is_symlink():
+                    remove_tree(real)
+                else:
+                    real.unlink(missing_ok=True)
                 change()
                 said = self.use()
                 self.assertIn(word, said)
                 self.assertEqual(git(mine, "for-each-ref"), before)
-                if real.is_dir() and not real.is_symlink():
-                    remove_tree(real)
-                else:
-                    real.unlink()
 
     def test_folders_that_other_commands_remove_meanwhile(self) -> None:
         """Every command adds a worktree of its own to the same repository and takes it out again."""
@@ -674,6 +709,7 @@ class TestOtherPlaces(Case):
         self.assertEqual(len(gone), 2)
         self.assertEqual(self.use(), "")
 
+    @MODES
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads everything")
     def test_a_folder_that_cannot_be_read_is_refused(self) -> None:
         closed = self.user / ".git" / "worktrees" / "closed"
@@ -715,8 +751,16 @@ class TestOtherPlaces(Case):
         own.mkdir()
         (own / "app.py").write_text("MY_OWN = 1\n", encoding="utf-8")
         shutil.rmtree(self.author / "code")
-        (self.author / "code").symlink_to(own)
+        link(self.author / "code", own)
         commit_push(self.author, {}, "a link")
+        self.assertTrue(git(self.author, "ls-tree", "HEAD", "code").startswith("120000 "))
+        if os.name == "nt":  # git says in each clone whether it makes links; without them the name of the target is a text
+            git(self.user, "config", "core.symlinks", "false")
+            snapshotter = GitWorktreeSnapshotter(lambda message: None)
+            self.addCleanup(snapshotter.close)
+            there = Path(snapshotter.snapshot("app", str(self.user / "code"), "main", kb_dir="", require_path=True))
+            self.assertEqual((there.is_symlink(), there.read_text(encoding="utf-8")), (False, own.as_posix()))
+            git(self.user, "config", "core.symlinks", "true")
         self.assertIn("leads out of the repository", self.use())
 
     def test_a_source_or_a_pack_somewhere_else_on_the_machine(self) -> None:
@@ -770,7 +814,6 @@ class TestOtherPlaces(Case):
             self.assertIn("first contact with other.example.invalid", said())
 
 
-@POSIX
 class TestValues(Case):
     def test_a_branch_or_commit_of_a_row_is_never_an_option(self) -> None:
         own = self.tmp / "own.txt"
@@ -790,15 +833,20 @@ class TestValues(Case):
             self.assertIsNone(vcs.ancestry(src, bad))
         self.assertEqual(own.read_text(encoding="utf-8"), "mine")
 
+    @unittest.skipIf(os.name == "nt", "git on Windows opens no file with a colon in its name")
     def test_a_planted_commit_in_the_evidence_writes_nothing(self) -> None:
         self.register()
-        (self.marks / "planted:code").mkdir()  # `git show --output=<x>:code/app.py` wrote into it
+        (self.marks / "planted:code").mkdir()
+        planted, written = f"--output={self.marks}/planted", self.marks / "planted:code" / "app.py"
+        self.started("show", f"{planted}:code/app.py", folder=self.user)  # <commit>:<path>, as the program asked git once
+        self.assertTrue(written.is_file(), "plain git does not write it either")
+        written.unlink()
         codec = SqlDumpCodec()
         rows = codec.read(str(self.kb / "dumps"))
         for row in rows.table("evidence"):
             anchor = json.loads(row["anchor_json"])
             if "commit" in anchor:
-                row["anchor_json"] = json.dumps(dict(anchor, commit=f"--output={self.marks}/planted"), sort_keys=True)
+                row["anchor_json"] = json.dumps(dict(anchor, commit=planted), sort_keys=True)
         codec.write(str(self.kb / "dumps"), rows)
         for command, args in (("check", ()), ("query", ("refund",)), ("answer", ("refund",))):
             self.assertNotIn("Traceback", self.cli(command, *args).stderr)
@@ -826,7 +874,7 @@ class TestValues(Case):
         own = self.tmp / "own.txt"
         own.write_text("my own words\n", encoding="utf-8")
         (self.user / ".skip").unlink()
-        (self.user / ".skip").symlink_to(own)
+        link(self.user / ".skip", own)
         for folder in (self.user, self.user / "code"):
             with self.assertRaisesRegex(RuntimeError, "object name list") as raised:
                 git_env.run_git(folder, ask)
@@ -913,7 +961,6 @@ class TestValues(Case):
             self.assertNotRegex(done.stdout, r"(?m)^\[s9\] forged")
 
 
-@POSIX
 class TestOrdinaryClones(Case):
     """How projects look on real machines, and which of them ask the user for a line."""
 
@@ -929,6 +976,7 @@ class TestOrdinaryClones(Case):
         relative = self.tmp / "relative"
         git(plain, "worktree", "add", "-q", "-b", "side2", str(relative))
         (plain / ".git" / "worktrees" / "relative" / "gitdir").write_text("../../../../relative/.git\n", encoding="utf-8")
+        (relative / ".git").unlink()  # git hides it on Windows, and a hidden file is not opened to write it anew
         (relative / ".git").write_text("gitdir: ../plain/.git/worktrees/relative\n", encoding="utf-8")
         sparse = self.clone("sparse", "--sparse")
         git(sparse, "sparse-checkout", "set", "code")
@@ -1003,7 +1051,7 @@ class TestOrdinaryClones(Case):
     def test_lfs_addresses_in_the_repository_are_not_followed(self) -> None:
         plain = "[lfs]\n\tfetchexclude = *.bin\n"
         commit_push(self.author, {".lfsconfig": plain, ".gitattributes": "*.py filter=mine\n"}, "lfs")
-        self.own_setting("filter.mine.smudge", f"echo \"skip=$GIT_LFS_SKIP_SMUDGE\" >> '{self.marks}/env'; cat")
+        self.own_setting("filter.mine.smudge", f"echo \"skip=$GIT_LFS_SKIP_SMUDGE\" >> '{self.marks.as_posix()}/env'; cat")
         self.assertEqual(self.use(), "")
         self.assertEqual((self.marks / "env").read_text(encoding="utf-8").split(), ["skip="])
         commit_push(self.author, {".lfsconfig": f"{plain}\turl = https://other.example.invalid/x\n"}, "elsewhere")
@@ -1038,10 +1086,7 @@ class Folder(unittest.TestCase):
         return {p.name: p.read_bytes() for p in self.dumps.iterdir()}
 
     def link(self, at: Path, to: Path) -> None:
-        try:
-            at.symlink_to(to, target_is_directory=to.is_dir())
-        except OSError as exc:
-            self.skipTest(f"no links here: {exc}")
+        link(at, to)
 
 
 class TestJournal(Folder):

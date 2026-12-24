@@ -23,6 +23,7 @@ from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.peers import PeersOfThisMachine, read_identity, read_list  # noqa: E402
 from kagkit.adapters.seen_kbs import commit_of, note, search_file, search_folders, seen  # noqa: E402
 from kagkit.adapters.which_kb import WhichKBError, choose  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts import build, peers, query  # noqa: E402
 from tests.test_which_kb import _Settings, run  # noqa: E402
 from tests.effort import must_end  # noqa: E402
@@ -201,7 +202,7 @@ class TestOnlyAHint(_Seen):
         note(other)
         said = self.refused("other")
         self.assertIn("other is not on your list (empty). One that calls itself so was seen at", said)
-        self.assertIn(f"uv run scripts/peers.py add {other}", said)
+        self.assertIn(f"uv run scripts/peers.py add {quoted(str(other))}", said)
         self.assertEqual(run(query, "--kb", "@other", "x")[0], 2)
         note(self.plain("c/kb", "other", kb_id=B))
         self.assertIn("was seen in 2 folders: uv run scripts/peers.py list --copies", self.refused("other"))
