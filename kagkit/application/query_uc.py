@@ -31,6 +31,7 @@ from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.logical_form import QueryPlan, default_plan, list_plan
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.names import another_number
+from kagkit.domain.not_seen import NO_TEXT
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.record_date import RecordDate
@@ -184,7 +185,8 @@ def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None) ->
                              "citation": wiki.citation(ev), "text": text, "read_error": error})
     # Passages: beside rows those that answer too, without any row all that were found.
     passages = [ch for ch in hits if ch.get("beside")] if excerpts else ([it for it in items if "chunk_id" in it] or hits)[:limit]
-    excerpts += [{"id": ch["chunk_id"], "label": str(ch["source"]), "confidence": "heuristic", "citation": wiki.place_of(ch) or str(ch["chunk_id"]), "text": str(ch["text"])} for ch in passages]
+    excerpts += [{"id": ch["chunk_id"], "label": str(ch["source"]), "confidence": "heuristic", "citation": wiki.place_of(ch) or str(ch["chunk_id"]),
+                  "text": ch["text"] or "", **({"read_error": NO_TEXT} if ch["text"] is None else {})} for ch in passages]
     so_far.citations |= dict.fromkeys(one["citation"] for one in excerpts)
     return {"kind": "sources", "items": excerpts}
 

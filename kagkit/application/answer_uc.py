@@ -18,6 +18,7 @@ from kagkit.application.view_uc import CheckedView, ViewQuery, dates_of, drift_d
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.links_uc import OpenOriginals, ONLY_THERE, links_for
 from kagkit.application.missed_uc import note_missed
+from kagkit.application.missing_text_uc import missing_texts
 from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
@@ -303,6 +304,7 @@ def produce_answer(
         relations=tuple(result.relations), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near),
         left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out,
         about=(*about_the_search(qres, passages), *about()), warnings=tuple(dict.fromkeys(warnings)),
+        missing_text=missing_texts(codec, dump_dir, where.sources),
     )
     if unread := never_read(view.current, pack, sources):
         line = f"아직 도구로 읽지 않은 저장소: {', '.join(told(u) for u in unread)} (그 코드의 함수와 관계는 답에 없음. 먼저 extract.py, 지도는 map.py)"

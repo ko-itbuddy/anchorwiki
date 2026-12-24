@@ -107,10 +107,16 @@ class StoredPieces:
     def personal(self, source: str, document: str, text: str) -> list[tuple[str, str, int, str]]:
         return new_personal_data(self.settings, source, document, text, self.of(source, document))
 
-    def had_text(self, source: str, names_file: str, file: str) -> bool:
-        """Whether the real text of this file was read before. A pointer that was always one is stored as it is."""
+    def had_text(self, source: str, names_file: str, file: str, pointer: str) -> bool:
+        """Whether the real text of this file was read before. A pointer that was always one is stored as it is; where the stored text is
+        not here, only its hash can say that it was this `pointer`."""
+        def is_pointer(piece: Piece) -> bool:
+            if piece["text"] is None:
+                return bool(json.loads(str(piece["anchor_json"])).get("sha256") == sha256_text(pointer.strip()))
+            return is_lfs_pointer(piece["text"])
+
         return any(
-            c["source"] == source and not is_lfs_pointer(str(c["text"])) and json.loads(str(c["locator_json"])).get(names_file) == file
+            c["source"] == source and json.loads(str(c["locator_json"])).get(names_file) == file and not is_pointer(c)
             for c in self.rows.table("chunk"))
 
 
@@ -198,7 +204,7 @@ def cut_files(
         except (RuntimeError, OSError, ValueError) as exc:
             cutting.unread[(src.name, file)] = why_unreadable(exc)
             continue
-        if is_lfs_pointer(text) and stored.had_text(src.name, NAMES_FILE.get(kind, ""), file):
+        if is_lfs_pointer(text) and stored.had_text(src.name, NAMES_FILE.get(kind, ""), file, text):
             not_here[file] = LFS_POINTER
             continue
         _cut_file(cutting, stored, at, file, rule.strategy, text)

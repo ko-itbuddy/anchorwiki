@@ -19,6 +19,7 @@ from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.application.answer_uc import beside_the_text  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
+from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
 from kagkit.domain.found_rows import NOTHING, QueryOutcome  # noqa: E402
 from kagkit.application.view_uc import CheckedView, open_view, query_view, refresh_stamp  # noqa: E402
 from kagkit.application.words_first_uc import subject_text  # noqa: E402
@@ -159,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"FAIL query {exc}", file=sys.stderr)
                 return 2
             return 0
+        if missing := missing_texts(ctx.codec, str(ctx.dump_dir), where.sources):
+            print(missing.sentence(str(ctx.kb_dir)))
         if wide:
             try:
                 said = subject_text(

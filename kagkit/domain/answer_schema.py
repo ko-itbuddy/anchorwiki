@@ -18,7 +18,7 @@ from kagkit.domain.decision import OPEN, REPLACED, doubt_about, is_open, place, 
 from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.links import render_links
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
-from kagkit.domain.not_seen import reason_in_korean
+from kagkit.domain.not_seen import NO_TEXT, MissingTexts, reason_in_korean
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.names import is_written_in
 from kagkit.domain.read_from import read_from
@@ -158,6 +158,7 @@ class AnswerPacket:
     stale: tuple[dict[str, str], ...] = ()
     unchecked: tuple[dict[str, str], ...] = ()  # nobody could look at the original now; it may be as it was
     gone: int = 0
+    missing_text: MissingTexts = MissingTexts()  # passages that this answer could not search
     answered_at: str = ""
     about: tuple[str, ...] = ()  # what was searched and read; no warning
     ended: tuple[tuple[str, str], ...] = ()  # (source, what is said behind it on each of its rows)
@@ -192,6 +193,7 @@ class AnswerPacket:
             "schema_version": 3,
             "question": self.question,
             "answered_at": self.answered_at,
+            **({"missing_text": self.missing_text.to_dict()} if self.missing_text else {}),
             "kb": self.kb,
             "kbs": [dict(k) for k in self.kbs],
             "sync": {
@@ -475,6 +477,7 @@ class _Packing:
         if any(ev.source == ch.get("source") and ev.locator == said and ev.excerpt for f in rows if not f.weak for ev in f.evidence):
             return None
         text = str(ch.get("text") or "")
+        pin = self.pin(ch.get("source"), kind, locator, anchor, (cid, 0), text[:400])
         return CitedFact(
             id=cid,
             node_type="chunk",
@@ -487,9 +490,9 @@ class _Packing:
             unknown=tuple(ch.get("unknown") or ()),
             undecided=tuple(ch.get("undecided") or ()),
             label=str(ch.get("source") or ""),
-            summary=text.splitlines()[0][:120] if text else "",
+            summary=NO_TEXT if ch.get("text") is None else text.splitlines()[0][:120] if text else "",
             confidence="heuristic",
-            evidence=(replace(self.pin(ch.get("source"), kind, locator, anchor, (cid, 0), text[:400]), superseded_by=""),),
+            evidence=(replace(pin, superseded_by="", read_error=NO_TEXT) if ch.get("text") is None else replace(pin, superseded_by=""),),
         )
 
 
@@ -854,7 +857,10 @@ class _Page:
                 return plain(line)
             return f"{NEXT_PAGE} {to_copy('--after', after, 'JSON 답의 filter 에 있는 next 값 다음부터')}"
 
-        out = [f"# AnchorWiki 응답: {packet.question}", "", *_not_running(packet)]
+        out = [f"# AnchorWiki 응답: {packet.question}", ""]
+        if packet.missing_text:
+            out += [f"> {packet.missing_text.in_korean(packet.kb)}", ""]
+        out += _not_running(packet)
         if packet.stale or packet.gone:
             out += [f"> **원본이 바뀌었습니다 (the original has changed): {len(packet.stale) + packet.gone}건.** 바뀐 항목은 4b 를 확인하세요.", ""]
         if packet.unchecked:

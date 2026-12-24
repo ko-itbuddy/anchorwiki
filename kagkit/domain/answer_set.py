@@ -78,6 +78,8 @@ def _named(one: Asked) -> dict[str, Any]:
 def _not_shown(packet: AnswerPacket) -> str:
     said = [f"원본이 바뀌었거나 없어져 뺀 항목 {n}개" for n in [len(packet.stale) + packet.gone] if n]
     said += [f"원본을 확인하지 못한 항목 {len(packet.unchecked)}개" for _ in packet.unchecked[:1]]
+    if packet.missing_text and packet.facts:  # without a row the whole sentence follows
+        said.append(f"이 컴퓨터에 원문이 없어 찾지 못한 구절 {packet.missing_text.passages}개")
     said += [f"경고 {len(packet.warnings)}개" for _ in packet.warnings[:1]]
     return f" ({', '.join(said)})" if said else ""
 
@@ -101,7 +103,7 @@ def overview(question: str, asked: Sequence[Asked]) -> str:
             weak = "" if one.result == FOUND else ", 질문에 꼭 맞지는 않음"
             said = f"행 {len(one.packet.facts)}개{weak}{_not_shown(one.packet)}"
         else:
-            said = f"맞는 기록 없음{_not_shown(one.packet)}"
+            said = f"맞는 기록 없음{_not_shown(one.packet)}" + (f". {one.packet.missing_text.in_korean(one.packet.kb)}" if one.packet.missing_text else "")
         lines.append(f"- {one.shown} ({_who(one)}): {said}")
     return "\n".join(lines) + "\n"
 
