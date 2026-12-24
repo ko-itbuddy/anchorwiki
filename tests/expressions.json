@@ -104,7 +104,6 @@
  "kagkit/domain/disclosure.py": 1,
  "kagkit/domain/filters.py": 1,
  "kagkit/domain/framework_names.py": 10,
- "kagkit/domain/given_and_stored.py": 9,
  "kagkit/domain/jira_md.py": 1,
  "kagkit/domain/keyword_choice.py": 4,
  "kagkit/domain/links.py": 5,
