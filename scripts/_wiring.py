@@ -505,7 +505,7 @@ def packs_that_know(part: str, key: str) -> str:
     if not key.startswith(RESERVED):
         places = sorted(p.parent for p in (REPO_ROOT / "packs").glob("*/pack.toml"))
         having = [f"packs/{p.name}" for p in places if key in getattr(loader.load(str(p)), part)]
-    return f". {', '.join(having)} know it: `uv run scripts/pack.py add <pack> --kb <dir>` brings one into this KB" if having else ""
+    return f". It is in {', '.join(having)}: `uv run scripts/pack.py add <pack> --kb <dir>` brings a pack into this KB" if having else ""
 
 
 def pack_as_written(pack: Path, kb_dir: Path) -> str:
