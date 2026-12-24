@@ -460,6 +460,7 @@ class ConnectorPort(Protocol):
     """Port for external design/wiki/ticket connectors (Figma, Confluence, Jira)."""
 
     kind: str
+    reader: str
 
     def parse_target(self, target: str) -> dict[str, Any]: ...
     def current_revision(self, target: dict[str, Any]) -> str | None: ...

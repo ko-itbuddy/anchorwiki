@@ -46,6 +46,7 @@ def _is_cloud(base: str) -> bool:
 
 class ConfluenceConnector:
     kind = "confluence"
+    reader = "2"  # raise it when the same answer is stored as another text
 
     def __init__(
         self,
@@ -307,6 +308,7 @@ class ConfluenceConnector:
             version=version,
             changed_at=moment_of((data.get("version") or {}).get("when")),
             connector="confluence",
+            reader=self.reader,
             origin_url=origin_url,
             page_id=page_id,
             image_sha256=img_sha,

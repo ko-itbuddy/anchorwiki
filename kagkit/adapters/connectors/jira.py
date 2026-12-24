@@ -51,6 +51,7 @@ def _relation(link: dict[str, Any]) -> str:
 
 class JiraConnector:
     kind = "jira"
+    reader = "2"  # raise it when the same answer is stored as another text
 
     def __init__(
         self,
@@ -229,6 +230,7 @@ class JiraConnector:
             unit_kind="ticket",
             version=updated,
             connector="jira",
+            reader=self.reader,
             origin_url=origin_url,
             ticket_key=key,
             ticket_status=status_name,

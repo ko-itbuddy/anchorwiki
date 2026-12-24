@@ -34,6 +34,8 @@ from kagkit.adapters.connectors import _http  # noqa: E402
 from kagkit.adapters.connectors.confluence import ConfluenceConnector  # noqa: E402
 from kagkit.adapters.connectors.figma import FigmaConnector  # noqa: E402
 from kagkit.adapters.connectors.jira import JiraConnector  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.application.connect_uc import check_remote_unit_status  # noqa: E402
 from kagkit.domain.confluence_md import confluence_storage_to_markdown  # noqa: E402
 from kagkit.domain.given_and_stored import adf_texts, compare, figma_texts, storage_texts  # noqa: E402
 from kagkit.domain.jira_md import jira_adf_to_markdown  # noqa: E402
@@ -513,6 +515,31 @@ class TestAddresses(Case):
             conn.list_units(target)
             self.assertGreaterEqual(len(self.asked), 3)
             self.assertEqual([url for url in self.asked if not re.match(allowed, url)], [])
+
+
+class TestStatus(Case):
+    def test_a_unit_read_in_another_way_is_stale(self) -> None:
+        jira = {"fields": {"summary": "s", "updated": "u", "description": DESCRIPTION}}
+        wiki = {"title": "가", "version": {"number": 1}, "body": {"storage": {"value": "<p>가</p>"}}}
+        file = {"version": "1", "nodes": {"12:34": {"document": layer("FRAME")}}}
+        for conn, address in (
+            (JiraConnector(base_url=SITE, token="t", http_get_json=lambda url, headers: jira), TestJira.ADDRESS),
+            (ConfluenceConnector(base_url=WIKI, token="t", http_get_json=lambda url, headers: wiki), f"{WIKI}/spaces/SHOP/pages/7"),
+            (FigmaConnector(token="t", http_get_json=lambda url, headers: file), TestFigma.ADDRESS),
+        ):
+            target, folder = conn.parse_target(address), self.folder / conn.kind
+            conn.sync_unit(target, source_name="docs", source_dir=str(folder), unit_id="one")
+
+            def status() -> dict:
+                return check_remote_unit_status(LocalFS(self.folder), conn, target, source_dir=str(folder), unit_id="one").data
+
+            self.assertEqual(status()["status"], "unchanged")
+            unit = folder / "one.unit.md"
+            text = unit.read_text(encoding="utf-8")
+            for other in ("", "reader: 1\n"):
+                unit.write_text(text.replace(f"reader: {conn.reader}\n", other), encoding="utf-8")
+                self.assertEqual(status()["status"], "stale")
+                self.assertIn("sync it again", status()["detail"])
 
 
 class TestAnswersOfTheService(unittest.TestCase):
