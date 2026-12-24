@@ -21,7 +21,7 @@ _POSTGRES = ("BIGSERIAL", "SMALLSERIAL", "JSONB", "TIMESTAMPTZ", "BYTEA", "LANGU
 
 class SqlDdlReader:
     def __init__(self) -> None:
-        self._readers = {MYSQL: MySqlDdlReader(), POSTGRES: PostgresDdlReader()}
+        self._readers: dict[str, MySqlDdlReader | PostgresDdlReader] = {MYSQL: MySqlDdlReader(), POSTGRES: PostgresDdlReader()}
         self.name = " ".join(r.name for r in self._readers.values()) + " sql-dialect/1"
 
     def dialects(self, file: str, text: str) -> frozenset[str]:
