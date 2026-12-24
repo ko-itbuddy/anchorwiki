@@ -128,7 +128,7 @@ def prepare_screen_fill(
         return [], [], f"the answer to {gap_id!r} is one of its candidates as src, {DRAWS!r} and {view!r}"
     own = place_of(chosen.code)
     if own is None or not any((e["source"], json.loads(e["locator_json"]).get("path")) == own[1:3] for e in cited if e["kind"] == "code"):
-        return [], [], f"add --evidence with the lines of {chosen.code!r} that show what the screen shows"
+        return [], [], f"no evidence lies in {chosen.code!r}: cite the lines there that show what the screen shows"
     evidence = evidence_by_key(rows)
     proof = {same_place(e): e for e in [*cited, *proof_in_code(evidence, chosen), proof_of_screen(evidence, view)]}
     label = str((rows.get("node", (view,)) or {}).get("label", ""))
