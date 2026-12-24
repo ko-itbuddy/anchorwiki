@@ -8,7 +8,11 @@ the one before it. A read is one transaction and sees one committed state, whate
 is the outer one: nobody asks for it while he holds a transaction of this database.
 
 A word that was taken out may still lie in a page, also in one that SQLite moved it away from long before. So the file is written
-anew after every change that takes rows out or replaces them, and until that has worked the database says that it is not clean."""
+anew after every change that takes rows out or replaces them, and until that has worked the database says that it is not clean.
+
+Every write ends with a sum over all pages, in the header of the file. A page that something else changed no longer fits it: such
+a database is taken away and filled anew, and no copy of it is used. While the file is written anew the sum does not fit either.
+Who cleans has the lock of the folder then; who finds a sum that does not fit takes that lock and looks again."""
 
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ import json
 import sqlite3
 import time
 import unicodedata
+import zlib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager, suppress
 from pathlib import Path
@@ -38,6 +43,13 @@ NOT_CLEAN = "not_clean"  # in build_info while words that were taken out may sti
 MADE_IN = ("kagkit/domain", "kagkit/adapters/store")  # the program files that say what stands in the tables
 
 
+class Damaged(sqlite3.DatabaseError):
+    """Something else than this program changed a page of the file."""
+
+
+HEADER = ((18, 20), (24, 28), (40, 44), (60, 64), (92, 100))  # what a copy says otherwise than its original, and the sum itself
+
+
 class NotLiving(Exception):
     """This place cannot hold a database for several processes. The caller works from the SQL files."""
 
@@ -53,14 +65,14 @@ def _program() -> str:
 class Taken:
     """Rows in an open transaction. `done`: "same", "changed" or "whole"."""
 
-    def __init__(self, conn: sqlite3.Connection, done: str) -> None:
-        self._conn, self.done = conn, done
+    def __init__(self, conn: sqlite3.Connection, done: str, folder: Path) -> None:
+        self._conn, self.done, self._folder = conn, done, folder
 
     def keep(self) -> None:
         with closing(self._conn) as conn:
             conn.execute("COMMIT")
             with suppress(sqlite3.DatabaseError):  # the rows are in; the mark stays, and who comes next cleans
-                clean_up(conn)
+                clean_up(conn, self._folder)
 
     def undo(self) -> None:
         self._conn.close()
@@ -140,18 +152,26 @@ class LivingDatabase:
         try:
             return work()
         except sqlite3.DatabaseError as exc:
-            if type(exc) is not sqlite3.DatabaseError:  # busy, no right to write, or rows that break a rule
+            if type(exc) not in (sqlite3.DatabaseError, Damaged):  # busy, no right to write, or rows that break a rule
                 raise
             with state_lock(self.path.parent):
-                self._take_away()
+                if type(exc) is not Damaged or not self._fits_now():
+                    self._take_away()
             return work()
+
+    def _fits_now(self) -> bool:
+        try:
+            with self.reading() as conn:
+                return _fits(conn.serialize())
+        except sqlite3.DatabaseError:
+            return False
 
     def _follow(self, fingerprint: str, load: Callable[[], Loaded], anew: bool) -> str:
         with self.reading() as conn:
             same = not anew and self._says(conn) == (self._made_by, fingerprint)
         if same:
             with closing(self._open()) as conn:
-                clean_up(conn)  # what somebody before could not
+                clean_up(conn, self.path.parent)  # what somebody before could not
             return "same"
         rows, fingerprint, uids, dates = load()
         taken = self.take(rows, fingerprint, uids, dates, anew)
@@ -168,8 +188,10 @@ class LivingDatabase:
         conn = self._open()
         try:
             conn.execute("BEGIN IMMEDIATE")
+            if self._says(conn)[0] == self._made_by and not _fits(conn.serialize()):
+                raise Damaged(str(self.path))
             if not anew and (done := self._change(conn, rows, fingerprint, uids, dates)):
-                return Taken(conn, done)
+                return Taken(conn, done, self.path.parent)
         except sqlite3.IntegrityError:
             pass  # filling anew says what is wrong, row by row
         except BaseException:
@@ -185,10 +207,11 @@ class LivingDatabase:
             self._note(conn, fingerprint, dates)
             if had:
                 note_taken_out(conn)
+            _put_sum(conn)
         except BaseException:
             conn.close()
             raise
-        return Taken(conn, "whole")
+        return Taken(conn, "whole", self.path.parent)
 
     def _change(self, conn: sqlite3.Connection, rows: Rows, fingerprint: str, uids: Mapping[Any, int], dates: RowTimes | None) -> str:
         """"" when filling anew is the way."""
@@ -209,6 +232,7 @@ class LivingDatabase:
             note_taken_out(conn)
         conn.execute("UPDATE build_info SET value = ? WHERE key = 'content_hash'", (content_hash(conn),))
         self._note(conn, fingerprint, dates)
+        _put_sum(conn)
         return "changed"
 
     def _note(self, conn: sqlite3.Connection, fingerprint: str, dates: RowTimes | None) -> None:
@@ -249,21 +273,59 @@ def _not_clean(conn: sqlite3.Connection) -> bool:
     return conn.execute("SELECT 1 FROM build_info WHERE key = ?", (NOT_CLEAN,)).fetchone() is not None
 
 
-def clean_up(conn: sqlite3.Connection) -> None:
+def clean_up(conn: sqlite3.Connection, folder: Path) -> None:
     """Outside a transaction, where the mark stands: writes the file anew and empties its side file. The mark goes when both have
     worked. It stays while somebody still reads an older state, or while there is no room."""
     if not _not_clean(conn):
         return
+    with state_lock(folder):
+        conn.execute("BEGIN")
+        fits = _fits(conn.serialize())
+        conn.execute("COMMIT")
+        if not fits:
+            raise Damaged(str(folder))
+        with suppress(sqlite3.OperationalError):
+            conn.execute("VACUUM")
+            state = conn.execute("PRAGMA data_version").fetchone()
+            emptied = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()[0][0] == 0
+            conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("PRAGMA data_version").fetchone() == state:  # else another program filled it meanwhile: sum and mark are its own
+                if emptied:
+                    conn.execute("DELETE FROM build_info WHERE key = ?", (NOT_CLEAN,))
+                _put_sum(conn)
+            conn.execute("COMMIT")
+
+
+def _sum(data: bytes) -> int:
+    whole = bytearray(data)
+    for start, end in HEADER:
+        whole[start:end] = bytes(end - start)
+    return zlib.crc32(whole)
+
+
+def _fits(data: bytes) -> bool:
+    return len(data) >= 100 and int.from_bytes(data[60:64], "big") == _sum(data)
+
+
+def _put_sum(conn: sqlite3.Connection) -> None:
+    """The last step of a transaction. `user_version` is a number of 32 bits with a sign that SQLite keeps for programs."""
+    conn.execute("SAVEPOINT words")  # the search tables write what they still hold in memory; else they do so at COMMIT
+    conn.execute("RELEASE words")
+    conn.execute(f"PRAGMA user_version = {int.from_bytes(_sum(conn.serialize()).to_bytes(4, 'big'), 'big', signed=True)}")
+
+
+def unharmed(place: Path) -> bool:
+    """A copy with every page as it was written."""
     try:
-        conn.execute("VACUUM")
-        if conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()[0][0] == 0:
-            conn.execute("DELETE FROM build_info WHERE key = ?", (NOT_CLEAN,))
-    except sqlite3.OperationalError:
-        pass
+        return _fits(place.read_bytes())
+    except OSError:
+        return False
 
 
 def sound(place: Path) -> bool:
-    """A copy that SQLite finds whole, with the rows that were put in."""
+    """A copy with every page as it was written, that SQLite finds whole, with the rows that were put in."""
+    if not unharmed(place):
+        return False
     try:
         with closing(sqlite3.connect(place)) as conn:
             said = conn.execute("SELECT value FROM build_info WHERE key = 'content_hash'").fetchone()

@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving, drop_old_words, sound
+from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving, drop_old_words, sound, unharmed
 from kagkit.adapters.store.sqlite_store import SqliteStore, remove_unfinished
 from kagkit.adapters.store.sync import apply, compare, write_filter_times
 from kagkit.domain.model import TABLE_ORDER, Rows
@@ -114,7 +114,7 @@ def seeded_view(folder: Callable[[], Path | None], work: Path) -> Callable[[str]
 
     def from_living(place: Path, pack: Pack) -> bool:
         kept = folder()
-        return kept is not None and LivingDatabase(kept, pack, wait=1.0).copy_to(place) and sound(place)
+        return kept is not None and LivingDatabase(kept, pack, wait=1.0).copy_to(place) and unharmed(place)
 
     def from_full(place: Path, pack: Pack) -> bool:
         full = work / "full" / place.name

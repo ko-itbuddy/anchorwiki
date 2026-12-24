@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -250,6 +251,52 @@ class LivingDatabaseTest(unittest.TestCase):
             for name in r.sample(sorted(nodes), 250 // 40):
                 nodes[name] = (mark(), mark())
             add(250 // 15)
+
+    def test_no_damaged_page_reaches_a_copy(self) -> None:
+        """One changed letter in every table and index that has letters: the build finds it, and a small write does not take it for good."""
+        self.bring_up()
+        whole = one_file(self.database.path)
+        good = told(self.database.path)
+        with closing(sqlite3.connect(self.database.path)) as conn:
+            names = [n for (n,) in conn.execute("SELECT DISTINCT name FROM dbstat WHERE pagetype = 'leaf' ORDER BY name")]
+        tried = 0
+        for name in names:
+            try:
+                damaged = with_a_changed_letter(whole, name)
+            except AssertionError:
+                continue
+            tried += 1
+            with self.subTest(name):
+                self.database.path.write_bytes(damaged)
+                self.assertTrue(name == "build_info" or not self.copied())
+                self.bring_up_and_change()
+                self.assertTrue(self.copied())
+                self.assertEqual(told(self.home / "copy.db"), self.after_the_change)
+        self.assertGreater(tried, 30)
+        self.assertNotEqual(good, self.after_the_change)
+
+    def copied(self) -> bool:
+        return self.database.copy_to(self.home / "copy.db") and living.sound(self.home / "copy.db")
+
+    def bring_up_and_change(self) -> None:
+        """One small write, always the same, into a database that holds the files as they are."""
+        rows, state, uids, dates = loaded(self.files)
+        rows.upsert("node", node("fn.new::after"))
+        self.database.bring_up("after", lambda: (rows, "after", uids, dates))
+        if not hasattr(self, "after_the_change"):
+            anew = LivingDatabase(self.home / "anew", PACK)
+            anew.bring_up("after", lambda: (rows, "after", uids, dates))
+            self.after_the_change = told(anew.path)
+
+    def test_every_way_to_write_leaves_a_database_that_is_found_whole(self) -> None:
+        self.assertEqual((self.bring_up(), self.copied()), ("whole", True))
+        self.add("fn.new::a")
+        self.assertEqual((self.bring_up(), self.copied()), ("changed", True))
+        self.add("fn.new::a", label="another label")  # a row is replaced: the file is written anew
+        self.assertEqual((self.bring_up(), self.copied()), ("changed", True))
+        self.assertEqual((self.bring_up(), self.copied()), ("same", True))
+        fingerprint = self.codec.fingerprint(str(self.files))
+        self.assertEqual((self.database.bring_up(fingerprint, lambda: loaded(self.files), anew=True), self.copied()), ("whole", True))
 
     def test_until_the_words_are_gone_the_database_says_so(self) -> None:
         database = LivingDatabase(self.home / "held", PACK, wait=0.2)
