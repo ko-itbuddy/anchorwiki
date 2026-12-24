@@ -82,9 +82,8 @@ class TestWorkflows(unittest.TestCase):
         self.assertNotIn("if:", steps[at])
         self.assertLess(at, min(n for n, step in enumerate(steps) if "uv run" in step))
         self.assertIn("value: ${{ steps.tests.outputs.part }}", action)
-        # Tests with the temporary folder and the repository on one drive, and one part with them on two.
-        (on_c,) = re.findall(r"- name: Temporary folders on D\n        if: matrix\.part != (\d+)\n", ci)
-        self.assertIn(int(on_c), numbers)
+        # All parts but the last, to which verify.py gives the tests for two drives.
+        self.assertIn("- name: Temporary folders on D\n        if: matrix.part != strategy.job-total\n", ci)
         for workflow in (ci, mac):
             self.assertIn("uses: ./.github/actions/verify", workflow)
             self.assertNotIn("continue-on-error", workflow)

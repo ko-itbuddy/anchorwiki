@@ -6,6 +6,7 @@ import json
 import re
 import shlex
 import subprocess
+import tomllib
 from pathlib import Path
 
 from scripts import add_source, build, check, delete, eval as eval_script, init, pack, query, record, review, update
@@ -60,7 +61,11 @@ class SkillExamplesTest(PeersCase):
         return self.ok(record, table, "--json", json.dumps(row), *more, "--kb", str(kb))
 
     def test_a_rule_and_a_decision_can_be_recorded(self) -> None:
-        self.assertEqual(set(RULE_TYPES), {p.name for p in (ROOT / "packs").iterdir() if (p / "types.toml").is_file()})
+        by_hand = set()  # a pack whose rows are all written by a tool has nothing to record
+        for types in (ROOT / "packs").glob("*/types.toml"):
+            if any(t.get("writer") != "tool" for t in tomllib.loads(types.read_text(encoding="utf-8"))["types"].values()):
+                by_hand.add(types.parent.name)
+        self.assertEqual(set(RULE_TYPES), by_hand)
         states = [o for o in objects(text_of("skills/record/SKILL.md")) if "state" in o]
         self.assertEqual([o["state"] for o in states], ["open", "valid"])
         for pack_name in RULE_TYPES:

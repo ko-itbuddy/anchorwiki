@@ -174,7 +174,7 @@ def bare(name: str) -> set[str]:
 
 class Shipped(unittest.TestCase):
     def test_every_pair_of_every_pack_has_a_meaning(self) -> None:
-        self.assertEqual(len(SHIPPED), 5)
+        self.assertEqual(len(SHIPPED), 6)
         without = set()
         for folder in SHIPPED:
             pack = TomlPackLoader().load(str(folder))

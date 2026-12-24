@@ -1,0 +1,5 @@
+# `doc_lines`: one item of a list is one block, cited by its line. It goes with the strategy `list_lines` in extract.toml.
+[kinds.log]
+adapter = "doc_lines"
+node_types = ["*"]
+locator_schema = { doc_id = "text", section = "text", line = "int", line_end = "int?" }

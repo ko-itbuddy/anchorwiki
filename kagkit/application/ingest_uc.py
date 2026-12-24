@@ -16,6 +16,7 @@ from kagkit.domain.chunking import (
     chunk_code_symbols,
     chunk_design_units,
     chunk_law_articles,
+    chunk_list_lines,
     chunk_markdown_sections,
     chunk_paper_paragraphs,
     stable_chunk_id,
@@ -104,7 +105,7 @@ def _sha256_text(text: str) -> str:
 
 
 # Which part of a chunk's locator names its file; the chunks of other kinds name an act or a page.
-NAMES_FILE = {"code": "path", "doc": "doc_id", "design": "file"}
+NAMES_FILE = {"code": "path", "doc": "doc_id", "doc_lines": "doc_id", "design": "file"}
 
 
 def _adapter_name(pack: Pack, kind: str) -> str:
@@ -288,6 +289,8 @@ def chunk_rows(
             raw_chunks = []
             if matched_rule.strategy == "markdown_sections":
                 raw_chunks = chunk_markdown_sections(src.name, rel, text)
+            elif matched_rule.strategy == "list_lines":
+                raw_chunks = chunk_list_lines(src.name, rel, text)
             elif matched_rule.strategy == "code_symbols":
                 raw_chunks = chunk_code_symbols(src.name, rel, text)
             elif matched_rule.strategy == "law_articles":

@@ -1,0 +1,141 @@
+"""Write lines into the file of a day, and take a person's yes for lines that a model wrote."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from kagkit.application.locking import locks_dumps
+from kagkit.application.log_index_uc import CannotIndex, read_log, source_of
+from kagkit.application.review_uc import add_review_verdict, promote_row
+from kagkit.application.sources import resolve_source
+from kagkit.domain.log_lines import GIT, TYPES, Line, completed, fitting, placed, read_day
+from kagkit.domain.model import TOOL_CHECKED
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.row_hash import compute_row_sha256
+from kagkit.ports.protocols import Clock, DumpCodec, WorkspaceFS
+
+_TRIES = 5
+
+
+@locks_dumps
+def add_lines(
+    fs: WorkspaceFS,
+    codec: DumpCodec,
+    pack: Pack,
+    *,
+    kb_dir: str,
+    dump_dir: str,
+    doc: str,
+    kind: str,
+    given: Sequence[Line],
+    by: str,
+    new_id: Callable[[], str],
+) -> list[str]:
+    """All of these lines go into the file of the day, or none; the lines as they stand there now.
+
+    `by` is for those that do not say it. Raises `CannotIndex`. The rows come with the next index.
+    """
+    stored = codec.read(dump_dir)
+    folder = resolve_source(source_of(stored, pack), kb_dir, fs).location
+    in_kb = {str(n["id"]).rpartition(".")[2] for n in stored.table("node") if n["type"] in TYPES}
+    for _ in range(_TRIES):
+        log = read_log(fs, folder, may_be_empty=True)
+        if doc in log.unread:
+            raise CannotIndex(f"{doc} cannot be read as UTF-8 text; nothing was written into it")
+        days = [read_day(name, log.texts[name]) for name in sorted(log.texts)]
+        before = {x.line_id for x in fitting(days)[0] if x.line_id}
+        taken = in_kb | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}
+        rows, ids = [], []
+        for line in given:
+            if line.line_id in taken:
+                raise CannotIndex(f"^{line.line_id} is taken; leave the id out and the line gets one")
+            line_id = line.line_id or next((i for _ in range(1000) if (i := new_id()) not in taken), "")
+            if not line_id:
+                raise CannotIndex("no free id was found for a new line")
+            taken.add(line_id)
+            ids.append(line_id)
+            rows.append(completed(line, by, line_id))
+
+        text = placed(log.texts.get(doc, ""), doc, kind, rows)
+        _refuse_what_does_not_fit({**log.texts, doc: text}, doc, rows, ids, before)
+        old = log.texts.get(doc)
+        path = fs.join_path(folder, doc)
+        if fs.create_private(path, text.encode("utf-8")) if old is None else fs.exchange_bytes(path, old.encode("utf-8"), text.encode("utf-8")):
+            return rows
+    raise CannotIndex(f"{doc} was changed again and again while it was written; nothing was added. Run this again")
+
+
+def _refuse_what_does_not_fit(texts: dict[str, str], doc: str, rows: list[str], ids: list[str], before: set[str]) -> None:
+    """Read the whole log as it would be: the new lines have to be in it, and no other may get lost by them."""
+    lines, wrong = fitting([read_day(name, texts[name]) for name in sorted(texts)])
+    now = {x.line_id for x in lines}
+    numbers = {row.rstrip("\r"): n for n, row in enumerate(texts[doc].split("\n"), start=1)}
+    for n, (row, line_id) in enumerate(zip(rows, ids, strict=True), start=1):
+        if line_id not in now:
+            why = next((w.why for w in wrong if w.doc == doc and w.line == numbers.get(row)), "")
+            raise CannotIndex(f"line {n}: {why or f'it would not be read as a line where it belongs in {doc}; is a block of code left open there?'}")
+    if lost := sorted(before - now):
+        raise CannotIndex(f"^{lost[0]} could not be read any more with it; nothing was written")
+
+
+@dataclass(frozen=True)
+class Asked:
+    """What a person is asked about: one row, and all the lines it rests on, as they stand in the files."""
+
+    line_id: str
+    key: str
+    grade: str
+    lines: tuple[Line, ...]
+    sha: str
+
+    @property
+    def needs_nobody(self) -> bool:
+        return self.grade in (TOOL_CHECKED, "confirmed")
+
+
+def to_confirm(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str, ids: Sequence[str]) -> list[Asked]:
+    """Right after an index, so that the rows say what the lines say. Raises `CannotIndex`."""
+    stored = codec.read(dump_dir)
+    log = read_log(fs, resolve_source(source_of(stored, pack), kb_dir, fs).location)
+    lines = fitting([read_day(doc, log.texts[doc]) for doc in sorted(log.texts)])[0]
+    by_id = {line.line_id: line for line in lines}
+    asked = []
+    for line_id in dict.fromkeys(ids):
+        line = by_id.get(line_id)
+        row = stored.get("node", (line.node,)) if line else None
+        if line is None or row is None:
+            raise CannotIndex(f"^{line_id} is no readable line of this log; nothing was confirmed")
+        proof = [e for e in stored.table("evidence") if e["row_key"] == f"node:{line.node}"]
+        newer = json.loads(row["attrs_json"] or "{}").get("corrected_by")
+        ends = [x for x in lines if line_id in x.refs("ends") or x.node == newer] if len(proof) > 1 else []
+        asked.append(Asked(line_id, f"node:{line.node}", str(row["confidence"]), (line, *ends), compute_row_sha256("node", row, proof)))
+    return asked
+
+
+def known_lines(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str) -> tuple[set[str], set[str]]:
+    """The ids that the log has or had, also of what a person took out, and the commits that its lines by git name."""
+    state = codec.load(dump_dir)
+    stored = state.rows
+    log = read_log(fs, resolve_source(source_of(stored, pack), kb_dir, fs).location, may_be_empty=True)
+    days = [read_day(doc, log.texts[doc]) for doc in sorted(log.texts)]
+    nodes = {str(n["id"]) for n in stored.table("node")} | (state.deletions.node_ids() if state.deletions else set())
+    ids = {i.rpartition(".")[2] for i in nodes if i.startswith("log.")} | {i for day in days for i in (*day.left_out, *(x.line_id for x in day.lines))}
+    return ids - {""}, {c for day in days for x in day.lines if x.by == GIT for c in x.keys["commits"]}
+
+
+def holds_already(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, line: Line, *, kb_dir: str, dump_dir: str) -> str:
+    """Where a log says the same as this line, "" for nowhere. Raises `CannotIndex` when it is no log."""
+    log = read_log(fs, resolve_source(source_of(codec.read(dump_dir), pack), kb_dir, fs).location, may_be_empty=True)
+    lines = (x for doc in sorted(log.texts) for x in read_day(doc, log.texts[doc]).lines)
+    return next((f"{x.doc}:{x.number}" for x in lines if (x.type, x.project, x.said) == (line.type, line.project, line.said)), "")
+
+
+def confirm_line(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, asked: Asked) -> str:
+    """A person has said yes to exactly this. "" when it is stored, else why not. What the line ties follows with the next index."""
+    done = add_review_verdict(
+        codec, clock, dump_dir, pack, row_key=asked.key, verdict="pass", reason="a person confirmed the line in a terminal",
+        expected_sha256=asked.sha, by_person=True)
+    done = promote_row(codec, dump_dir, pack, asked.key) if done.ok else done
+    return "" if done.ok else str(done.error)

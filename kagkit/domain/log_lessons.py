@@ -1,0 +1,87 @@
+"""Which lessons of the log fit the work at hand, in few words: an AI reads this in the middle of its work."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from kagkit.domain.answer_schema import grade_badge
+
+Fact = Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Lessons:
+    """All lessons that an answer gives as they stand in the log now; refuted ones and changed lines are not among them."""
+
+    facts: Mapping[str, Fact]
+    attrs: Mapping[str, Mapping[str, Any]]
+    proposed: Mapping[str, str]  # a lesson that nobody confirmed yet -> the one that it wants to correct
+    badge: str = "미확인"
+
+    def holds_for(self, one: str) -> str:
+        """The lesson that holds in place of this one, which may be itself."""
+        seen = {one}
+        while True:
+            newer = str(self.attrs[one].get("corrected_by") or self.proposed.get(one) or "")
+            if newer not in self.facts or newer in seen:
+                return one
+            seen.add(newer)
+            one = newer
+
+
+def _parts(path: str) -> list[str]:
+    return [p for p in path.strip().replace("\\", "/").split("/") if p not in ("", ".")]
+
+
+def same_file(one: str, other: str) -> int:
+    """How many parts at the end of both paths agree, when the shorter one agrees whole; else 0."""
+    a, b = _parts(one), _parts(other)
+    short = min(len(a), len(b))
+    return short if short and a[-short:] == b[-short:] else 0
+
+
+def files_of(attrs: Mapping[str, Any]) -> list[str]:
+    return [name for part in str(attrs.get("files") or "").split(",") if (name := part.strip())]
+
+
+def fitting(lessons: Lessons, *, project: str = "", files: Sequence[str] = (), found: Sequence[str] | None = None) -> list[str]:
+    """The lessons that hold and fit, best first. `found`: what the words found, best first; None = no words were given.
+
+    A lesson of the project alone does not fit when files or words were named.
+    """
+    ranks: dict[str, tuple[Any, ...]] = {}
+    for one, attrs in lessons.attrs.items():
+        if one not in lessons.facts or project and attrs.get("project") != project:
+            continue
+        near = max((same_file(mine, asked) for mine in files_of(attrs) for asked in files), default=0)
+        place = found.index(one) if found is not None and one in found else None
+        if (files or found is not None) and not near and place is None:
+            continue
+        rank = (-near, place if place is not None else len(lessons.attrs), -int(str(attrs.get("day")).replace("-", "")), one)
+        holds = lessons.holds_for(one)
+        ranks[holds] = min(rank, ranks.get(holds, rank))
+    return sorted(ranks, key=lambda i: ranks[i])
+
+
+def _words(text: object) -> str:
+    return " ".join(str(text or "").split())
+
+
+def render(lessons: Lessons, chosen: Collection[str], notes: Mapping[str, Sequence[str]]) -> list[str]:
+    """Two lines for a lesson, and one for each that it corrects, that wants to correct it, or that a reader must know."""
+    lines = []
+    for one in chosen:
+        fact, attrs = lessons.facts[one], lessons.attrs[one]
+        place = next((str(pin.get("locator") or "") for pin in fact.get("evidence") or []), "")
+        lines.append(
+            f"- {_words(attrs.get('next_time'))} `{grade_badge(fact, lessons.badge)}` `{one}` ({place.split('#')[0]}:{place.rpartition(':')[2]})")
+        when = f"; 언제: {_words(attrs['applies_when'])}" if attrs.get("applies_when") else ""
+        lines.append(f"  [{_words(attrs.get('project'))}] 일어난 일: {_words(attrs.get('happened'))}{when}")
+        lines += [f"  {_words(note)}" for note in notes.get(one, ())]
+        for other in lessons.facts:
+            if other != one and lessons.holds_for(other) == one:
+                said = f"고치자는 제안, {lessons.badge}" if other in lessons.proposed else "바로잡기 전"
+                lines.append(f"  {said}: {_words(lessons.attrs[other].get('next_time'))} `{other}`")
+    return lines

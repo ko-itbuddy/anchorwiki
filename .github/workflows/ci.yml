@@ -75,10 +75,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # D, where the checkout lies, is about twice as fast as C. One part, the shortest, stays on C: people have their
-      # temporary folder and their repository on one drive or on two.
+      # D, where the checkout lies, is more than twice as fast as C. The last part stays on C: people have their
+      # temporary folder and their repository on one drive or on two. TWO_DRIVES in tests/verify.py says what runs there.
       - name: Temporary folders on D
-        if: matrix.part != 6
+        if: matrix.part != strategy.job-total
         shell: bash
         run: |
           mkdir -p /d/temporary

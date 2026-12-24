@@ -32,6 +32,7 @@ from tests.test_removal import AUTHOR
 
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = {p.parent.name: p.parent for p in sorted((ROOT / "packs").glob("*/types.toml"))}
+TOGETHER = [n for n in SHIPPED if n != "work-log"]  # decisions of the journal are written by a tool alone, those of the others by anyone
 LOADER = TomlPackLoader()
 
 TICKET = '{"ticket_key":"SHOP-1","unit_id":"SHOP-1","origin_url":"https://tickets.example.com/SHOP-1"}'
@@ -62,17 +63,24 @@ class Merging(unittest.TestCase):
             self.assertTrue(all(rel.pairs is None for rel in one.rels.values()))
             self.assertNotIn("vocab_rel_pair", "".join(generate_sqlite_ddl(one)))
 
-    def test_every_pair_of_shipped_packs_and_all_five_go_together(self) -> None:
-        for names in (*combinations(SHIPPED, 2), tuple(SHIPPED)):
+    def test_every_pair_of_shipped_packs_and_all_but_the_journal_go_together(self) -> None:
+        for names in [*combinations(SHIPPED, 2), tuple(TOGETHER)]:
+            if set(names) in ({"work-log", "code-repo"}, {"work-log", "jira-tickets"}):
+                continue
             with self.subTest(names):
                 self.assertEqual(lint_pack(shipped(*names)), [])
 
+    def test_the_journal_whose_decisions_only_a_tool_writes_is_refused_beside_decisions_of_anyone(self) -> None:
+        for other in ("code-repo", "jira-tickets"):
+            with self.subTest(other), self.assertRaisesRegex(ValueError, "type 'decision', writer: .*work-log says 'tool'"):
+                shipped(other, "work-log")
+
     def test_inside_one_pack_only_its_own_pairs_count(self) -> None:
-        both = shipped(*SHIPPED)
-        for name in SHIPPED:
+        both = shipped(*TOGETHER)
+        for name in TOGETHER:
             one = LOADER.load(str(SHIPPED[name]))
             known = [t for t in one.node_types if not t.startswith("ext.")]
-            others = [LOADER.load(str(p)) for n, p in SHIPPED.items() if n != name]
+            others = [LOADER.load(str(p)) for n, p in SHIPPED.items() if n in TOGETHER and n != name]
             for rel, spec in both.rels.items():
                 if rel.startswith("ext."):
                     continue
@@ -87,7 +95,7 @@ class Merging(unittest.TestCase):
         self.assertFalse(references.allows("column", "page") or references.allows("page", "column"))
 
     def test_roles_join_types_of_two_packs(self) -> None:
-        all_five = shipped(*SHIPPED)
+        all_five = shipped(*TOGETHER)
         for src, rel, dst in (
             ("ticket", "changes", "function"), ("ticket", "changes", "column"), ("screen", "requests", "route"),
             ("function", "implements", "article"), ("requirement", "specifies", "table"), ("decision", "decides", "screen"),
@@ -98,7 +106,18 @@ class Merging(unittest.TestCase):
         self.assertFalse(all_five.rels["blocks"].allows("ticket", "function"))
 
     def test_only_decisions_replace_each_other_as_decisions(self) -> None:
-        self.assertEqual(set(shipped(*SHIPPED).rels["replaces"].pairs), {("decision", "decision")})
+        self.assertEqual(set(shipped(*TOGETHER).rels["replaces"].pairs), {("decision", "decision")})
+
+    def test_what_only_a_person_refutes_stays_so_beside_other_packs(self) -> None:
+        docs, log = (LOADER.load(str(SHIPPED[name])) for name in ("policy-docs", "work-log"))
+        for both in (shipped("policy-docs", "work-log"), shipped("work-log", "policy-docs")):
+            for of, protected in ((log, True), (docs, False)):
+                other = docs if of is log else log
+                own = [t for t in of.node_types if t not in other.node_types]
+                self.assertTrue(own)
+                self.assertEqual({both.person_refutes(t) for t in own}, {protected})
+            self.assertTrue(both.person_refutes(None))
+        self.assertFalse(docs.person_refutes(None))
 
     def test_the_order_of_the_list_changes_no_rule(self) -> None:
         names = ("code-repo", "jira-tickets", "ui-design")

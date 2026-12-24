@@ -46,4 +46,6 @@ conventions:
 
 # 초기 컨텍스트 예산 (scripts/skill_share.py)
 context:
-  max_always_bytes: 3200
+  # Every skill keeps the sentences that people say in its description: without them agents pick the wrong skill more often.
+  # All of them and the rules need 3297. A new skill frees its own room (about 100) before it comes in.
+  max_always_bytes: 3300

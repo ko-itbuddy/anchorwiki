@@ -97,3 +97,14 @@ match = [
   "같이 묶이", "같이 묶인", "함께 묶이", "함께 묶인", "what belongs together", "what grouped with",
   "where handled", "where implemented", "what evidence", "what wiki say*", "which rule", "ask wiki", "last week* decision*", "last month* decision*", "recent decision*", "decisions since", "written last week",
 ]
+
+[log]
+say = ["오늘 한 일 적어 둬", "지난주에 뭐 했지?", "what did I do?"]
+match = [
+  # Not a bare "한 일": both words stand in many others ("이상한 파일", "중요한 일정").
+  "오늘 적어", "오늘 한 일 정리", "오늘 한 일 남겨", "오늘 한 일 기록", "어제 한 일 적어", "어제 한 일 정리",
+  "오늘 뭐 했", "어제 뭐 했", "그제 뭐 했", "지난주 뭐 했", "이번 주 뭐 했", "지난달 뭐 했",
+  "작업 일지", "업무 일지", "일지 적", "일지 남겨", "미룬 일", "미룬 거", "미뤄 둔", "답 기다리는", "답을 기다리", "답 대기", "마감 남은", "이번 주 보고서", "지난주 보고서", "주간 보고", "일일 보고",
+  "교훈 적어", "교훈 남겨", "교훈 뭐", "교훈 있", "얻은 교훈", "배운 거", "배운 것",
+  "what did i do", "weekly report", "work log", "worklog", "log what did", "lesson* learned", "lessons from", "put off todo*", "waiting for answer*",
+]

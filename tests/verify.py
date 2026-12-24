@@ -158,6 +158,11 @@ def _end(process: subprocess.Popen[bytes]) -> None:
         os.killpg(process.pid, signal.SIGKILL)
 
 
+# On Windows the last part has its temporary folders on C and the repository on D, as many people have them. C takes
+# more than twice as long, so only the tests about folders, programs and repositories in other places run there.
+TWO_DRIVES = frozenset({"test_on_path.py", "test_opened_folder.py", "test_pack_beside_kb.py", "test_public_push.py", "test_trust.py"})
+
+
 class Processes:
     """The jobs that run now, so that they can be ended by their ids and nothing else is."""
 
@@ -209,7 +214,12 @@ def plan(names: dict[str, list[str]], seconds: dict[str, float]) -> list[tuple[f
 
 
 def deal(jobs: list[tuple[float, str, list[str]]], total: int) -> list[list[tuple[str, list[str]]]]:
-    """The jobs of each of `total` parts: the longest goes first, to the part with the least to do."""
+    """The jobs of each of `total` parts: the longest goes first, to the part with the least to do.
+
+    The last of several parts gets the files of `TWO_DRIVES` and nothing else.
+    """
+    if total > 1 and (apart := [(file, tests) for _, file, tests in jobs if file in TWO_DRIVES]):
+        return [*deal([job for job in jobs if job[1] not in TWO_DRIVES], total - 1), apart]
     parts: list[list[tuple[str, list[str]]]] = [[] for _ in range(total)]
     loads = [0.0] * total
     for took, file, tests in jobs:

@@ -1,0 +1,5 @@
+[[chunkers]]
+name = "work-log"
+source_kind = "log"
+globs = ["*.md"]
+strategy = "list_lines"
