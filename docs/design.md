@@ -12,8 +12,8 @@ A starter repository that turns any set of sources (code repositories, document 
 
 1. **No API key anywhere.** The thinking is done by the agent the user already runs. Scripts are deterministic: they parse, store, search, check and read. They never call a model.
 2. **No vectors.** Retrieval is full-text search (BM25), graph traversal, then reading the real cited thing through its evidence adapter.
-3. **One source of truth.** Canonical data is line-oriented dump files in git, one row per line. The query store (`kb.db` for SQLite) is derived by `build` and gitignored.
-4. **Writes go through one gateway.** Only the scripts write the dumps. A hook blocks the agent from editing them.
+3. **One source of truth.** What git keeps and people share is line-oriented dump files, one row per line. That says where the data is kept, not how a program reaches it: see 4. The query store (`kb.db` for SQLite) is derived by `build` and gitignored.
+4. **Every row is read, created, changed and deleted through SQLite.** Commands ask the port for rows (`codec.look`, `codec.change`); SQLite checks the rows, and the storage adapter alone exports the changed ones to the dumps and imports what others changed there. No use case and no script opens, parses, compares or writes a dump file. Rows of an agent pass one gateway before that, and a hook blocks the agent from editing the dumps.
 5. **Every check fails on empty input.** A check that passes because it found nothing is a bug.
    `check.py` and `update.py` tell a KB that has not come that far from one that lost something: C3, C6, C7 and C8 without any evidence, C9 without any passed review and C10 without any `concept_rel` row, now or ever in the git history of the KB, are shown as `NOT YET` with the next step, never as ok. Outside of a repository the rows that are left tell of a loss: one that a tool or a person proved, a review, the stored time of a relation that is gone. A history that is cut off or cannot be read counts as a loss, and `check.py` says so. Both end with 0 when nothing else failed.
 6. **Evidence or "unverified".** Every fact carries an evidence record from a registered evidence adapter (§4). A claim without one is `heuristic` and shown as unverified.
@@ -236,7 +236,7 @@ dst = ["regulation"]
 ### 3.3 Versioned migrations
 
 - A pack carries `migrations/NNNN_<slug>.toml`. Each holds declarative steps: `add_type`, `add_field` (with default), `rename_field`, `rename_type`, `add_rel`, `retire_type` (rows must be zero or re-typed in the same migration), `map_values`.
-- `build` applies migrations in order to the **dumps** through the gateway (the dumps are the truth), records each in `schema_migration` with the file's sha256, then rebuilds the store.
+- `build` applies migrations in order to the stored rows through the gateway, so that they are exported to the dumps, records each in `schema_migration` with the file's sha256, then rebuilds the store.
 - **Several packs in one KB.** `pack` in `kb.toml` may be a list. `domain/pack_merge.py` reads the packs as one; what two packs say differently is refused with both names. A relation then joins *pairs* of types: those that one pack names, and between types of two packs those whose roles fit in `packs/relations.toml`. Who may write is kept for each pair. One pack alone is used as it is, and its generated DDL is the same.
 - **Numbers for each pack.** `version` is the key of `schema_migration` and every pack begins with `0001`, so one pack has the plain numbers and the others `<pack>/<number>`. The column `pack` says which one, never the order in `kb.toml`.
 - **Order of writing.** `pack.py add` writes `kb.toml` first and the dumps last, `pack.py remove` the other way round. A pack whose changes are not recorded is only pending; a recorded change without its pack stops every command.

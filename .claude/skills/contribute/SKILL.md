@@ -29,10 +29,11 @@ In a contribution you may change every file that the area map gives to the kind 
 
 1. A branch from the newest `release/X.Y.Z` of the repository itself, never from `main` or `next`: `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes.
 2. Write the test first and see it fail for the reason you expect. Invented data only, no network.
-3. Make the smallest change that passes. Small commits, each `git commit -s -m "feat(area): what changes"`. The sign-off is the user's statement and shows their name and address to everybody: before the first commit show `git config user.name` and `git config user.email` and let the user say that these are right.
+3. Rows are read, created, changed and deleted through SQLite (`codec.look`, `codec.change`); new code never opens, parses or writes `dumps/*.sql`.
+4. Make the smallest change that passes. Small commits, each `git commit -s -m "feat(area): what changes"`. The sign-off is the user's statement and shows their name and address to everybody: before the first commit show `git config user.name` and `git config user.email` and let the user say that these are right.
    Write files with your editing tool, not with a shell command: the guard hook of this folder reads the whole text of a command and can take code in it, such as the attribute `key` of a group, for a file with a key. Leave the hook as it is.
    Before you change the arguments of a function, add an option, show rows in a new way, write a text pattern, compare speed or change a stored format, list the headings with `grep -n "^##" docs/i18n/tips-for-contributors.en.md` and read only the one that fits.
-4. Commit, then `uv run --extra map --extra ddl python tests/ready_for_pr.py`. Its first line says with which `release/X.Y.Z` it compared: that has to be the milestone's; if not, add `--base release/X.Y.Z`. Do what stands behind each `->` until the last line says `READY`. Do not call it ready without that line.
+5. Commit, then `uv run --extra map --extra ddl python tests/ready_for_pr.py`. Its first line says with which `release/X.Y.Z` it compared: that has to be the milestone's; if not, add `--base release/X.Y.Z`. Do what stands behind each `->` until the last line says `READY`. Do not call it ready without that line.
 
 ## 3. Draft PR
 

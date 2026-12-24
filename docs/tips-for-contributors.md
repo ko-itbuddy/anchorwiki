@@ -249,6 +249,16 @@ uv run python -m cProfile -s cumulative scripts/answer.py --kb examples/shop/kb 
 
 ## 읽는 부품이나 저장 형식을 바꿀 때
 
+### 줄은 SQLite를 거쳐 읽고 고칩니다
+
+- 할 일: 줄을 읽거나, 만들거나, 고치거나, 지울 때는 `codec.look()`과 `codec.change()`를 씁니다. 명령이나 `kagkit/application`에서 `dumps/*.sql`을 열거나 해석하거나 직접 쓰지 않습니다. 파일로 내보내고 가져오는 일은 저장 부품(`kagkit/adapters/store`, `kagkit/adapters/codec`)만 합니다.
+- 이유: SQL 파일이 원본이라는 말은 git에 남기고 함께 쓰는 것이 그 파일이라는 뜻입니다. 이 말을 "프로그램이 파일을 직접 다룬다"로 읽은 코드는 외래 키와 타입 검사를 거치지 않고, 명령마다 모든 파일을 읽습니다.
+- 확인: 아래 테스트는 파일을 직접 읽거나 쓰는 곳이 늘면 실패합니다.
+
+```bash
+uv run python -m unittest discover -s tests -p test_layers.py
+```
+
 ### 문법이 있는 글은 언어 서버나 파서로 읽습니다
 
 - 할 일: 코드는 그 언어의 언어 서버에 먼저 묻고, 서버가 답하지 못하는 것만 파서로 읽습니다. SQL, YAML, HTML, Markdown, 웹주소는 표준 라이브러리나 그 형식의 파서로 읽습니다.
