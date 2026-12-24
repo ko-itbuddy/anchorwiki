@@ -61,3 +61,51 @@ keywords: 환불, 결제, in review
 uv run scripts/sync.py config --kb kb
 ```
 `kag.yaml`(전체 기본값) 또는 `kb/kag.yaml`(특정 KB만 덮어쓰기)을 편집해 섹션 이름·최대 해상도·명명 규칙을 팀에 맞게 바꾸세요. `answer`의 `unverified_badge`·`require_locator`·`require_commit_or_version`은 루트 `kag.yaml`에서만 읽습니다. 받은 KB가 답의 표시를 바꾸지 못하게 하기 위해서입니다.
+
+---
+
+## 5. 가져올 때 알아 둘 것
+
+### 빠진 것은 알려 줍니다
+
+`connect.py sync`와 `list`는 가져오지 않은 것을 `WARN connect <서비스> not taken: …`으로 알려 줍니다. 가져온 글에도 「가져오지 않은 것」 줄로 남습니다. 취소선을 그은 글은 `~~옛 기한 3일~~`처럼 표시해 지금 규칙과 구분합니다.
+
+| 서비스 | 가져오는 것 | 가져오지 않고 알리는 것 |
+|---|---|---|
+| Figma | 화면에 보이는 모든 글자, 주석, 컴포넌트 설명, 화면 그림 | 숨긴 글자, 끼워 넣은 외부 화면, 받지 못한 그림 |
+| Confluence | 본문의 글, 표, 코드, 할 일, 링크, 날짜, 본문 그림 | 댓글, 그림이 아닌 첨부, 다른 곳의 내용을 보여 주는 매크로, 언급한 사람 이름 |
+| Jira | 본문, 상태, 상위·하위·이어진 티켓과 그 관계, 그림 첨부 | 댓글, 그림이 아닌 첨부, 에픽 아래 티켓 목록 |
+
+Jira의 담당자, 기한, 직접 만든 칸은 읽지 않습니다. Confluence 공간 목록에는 게시된 페이지만 나오고 블로그 글은 나오지 않습니다.
+
+### 필요한 설정과 권한
+
+| 서비스 | 환경 변수 | 권한 |
+|---|---|---|
+| Figma | `FIGMA_TOKEN` | 개인 토큰의 `file_content:read` 하나 |
+| Confluence | `CONFLUENCE_BASE_URL`(Cloud는 `https://<사이트>.atlassian.net/wiki`), `CONFLUENCE_TOKEN`, Cloud는 `CONFLUENCE_EMAIL`도 | 읽을 공간을 볼 수 있는 계정 |
+| Jira | `JIRA_BASE_URL`(`https://<사이트>.atlassian.net`), `JIRA_TOKEN`, Cloud는 `JIRA_EMAIL`도 | 읽을 프로젝트를 볼 수 있는 계정 |
+
+Atlassian Cloud에서는 **범위(scope)를 정하지 않은 API 토큰**을 씁니다. 범위를 정한 토큰은 `api.atlassian.com`에서만 받아들여져서 지금은 쓸 수 없습니다([Atlassian 안내](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/)). 범위를 정하지 않은 토큰은 계정의 권한을 모두 가지므로, 읽기만 되는 계정으로 만드는 편이 안전합니다.
+
+### 비용과 요청 수
+
+추가 요금이 드는 기능은 쓰지 않습니다. Jira와 Confluence는 사이트의 기본 REST 호출로만 읽고, Rovo나 Atlassian Intelligence는 부르지 않습니다. Figma도 유료 추가 기능 없이 읽습니다.
+
+Figma는 요금제와 자리에 따라 요청 수를 제한합니다. 화면 하나를 가져오는 데 제한되는 요청을 2번 씁니다. 보기 전용 자리(View, Collab)는 **한 달에 20번**까지라 화면 10개쯤이 한도입니다([Figma 안내](https://developers.figma.com/docs/rest-api/rate-limits/)). 서비스가 요청이 많다고 하면(429) 알려 준 시간만큼 기다렸다가 다시 묻습니다. 5분 넘게 기다려야 하면 멈추고 언제 다시 하면 되는지 말합니다.
+
+### 내 계정으로 확인하기
+
+빠지는 것이 있는지 한 번에 확인합니다. 주소를 한 줄에 하나씩, 3개까지 파일에 적습니다.
+
+```bash
+uv run scripts/connect.py confluence check --from addresses.txt
+```
+
+글, 제목, 주소는 화면에 나오지 않고 개수와 빠진 글자의 종류만 나옵니다. 가져온 것은 확인이 끝나면 지워지고, 지식 베이스는 바뀌지 않습니다.
+
+| 서비스 | 확인한 방법 | 결과 |
+|---|---|---|
+| Confluence Cloud | 2026-12-24, 로그인 없이 공개 페이지 12개 | 글자 묶음 2,126개 중 빠진 것 0개. 그림 내려받기는 확인하지 않음 |
+| Confluence Data Center | 확인하지 않음 | 공식 문서의 모양으로 만든 시험만 통과 |
+| Jira, Figma | 실제 계정으로 확인하지 않음 | 공식 문서의 모양으로 만든 시험만 통과 |
