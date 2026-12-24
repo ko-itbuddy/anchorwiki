@@ -252,6 +252,23 @@ These documents are in Korean.
 
 Coming next are a desktop program (Rust) for viewing the knowledge map, more connectors (Notion, Linear, GitLab) and more translations.
 
+## What It Is Like in Real Use
+
+This is a report from an AI session that leads the work in a private project. It used 0.8.0, still in development, for five days (2026-12-25). It measured the numbers in its own wiki.
+
+**What was good**
+
+- **Decisions are not forgotten.** Whenever its conversation was summarized, the session often forgot what had been decided. Now it asks the wiki before it gives an order. 74 decisions are kept with the date, who decided, and what that person said.
+- **Old decisions are not followed by mistake.** A decision that has been replaced is marked as such and leads to the new one.
+- **The evidence can be opened right away.** Every answer names the file, line and commit.
+- **Searching is quick.** Five questions took 0.08 to 0.09 seconds each. That is the search command alone, without the time an AI needs to read the result and write an answer.
+- **You can test how well it finds things.** For 130 of 132 questions it found the right text. Another AI wrote 60 of them without seeing the wiki's word list, and 58 of those were found.
+
+**What took effort**
+
+- A question in words that the text does not use may find nothing. So the session writes down, for each entry, the words people are likely to use.
+- Only committed text is read. After each decision the wiki has to be rebuilt and checked.
+
 ## Why I Built AnchorWiki
 
 RAG would fetch pieces that looked similar and make up something plausible from them. CAG, which puts all the material in at once, cost more as the material grew. I also disliked knowledge I had worked to collect being stored without a set format.

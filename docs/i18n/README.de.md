@@ -122,6 +122,23 @@ Diese Dokumente sind auf Koreanisch.
 
 Als Nächstes geplant sind ein Desktop-Programm (Rust) zum Betrachten der Wissenskarte, weitere Connectoren (Notion, Linear, GitLab) und weitere Übersetzungen.
 
+## Erfahrungen aus der Praxis
+
+Dies ist der Bericht einer KI-Sitzung, die in einem privaten Projekt die Arbeit leitet. Sie hat die noch in Entwicklung befindliche Version 0.8.0 fünf Tage lang benutzt (2026-12-25). Die Zahlen hat sie in ihrem eigenen Wiki gemessen.
+
+**Was gut war**
+
+- **Entscheidungen gehen nicht vergessen.** Früher vergaß die Sitzung nach jeder Zusammenfassung des Gesprächs oft, was entschieden worden war. Jetzt fragt sie das Wiki, bevor sie einen Auftrag gibt. 74 Entscheidungen sind mit Datum, der Person, die entschieden hat, und deren Worten festgehalten.
+- **Alte Entscheidungen werden nicht versehentlich befolgt.** Eine ersetzte Entscheidung ist als solche markiert und führt zur neuen.
+- **Der Beleg lässt sich sofort öffnen.** Jede Antwort nennt Datei, Zeile und Commit.
+- **Die Suche ist schnell.** Fünf Fragen dauerten je 0,08 bis 0,09 Sekunden. Das ist nur der Suchbefehl, ohne die Zeit, in der eine KI das Ergebnis liest und die Antwort schreibt.
+- **Man kann prüfen, wie gut gefunden wird.** Bei 130 von 132 Fragen wurde der richtige Text gefunden. 60 davon schrieb eine andere KI, ohne die Wortliste des Wikis zu kennen; 58 davon wurden gefunden.
+
+**Was Mühe macht**
+
+- Wer mit Wörtern fragt, die im Text nicht vorkommen, findet vielleicht nichts. Deshalb werden zu jedem Eintrag die Wörter notiert, die Menschen wahrscheinlich benutzen.
+- Gelesen wird nur Text, der committet ist. Nach jeder Entscheidung muss das Wiki neu gebaut und geprüft werden.
+
 ## Warum ich AnchorWiki gebaut habe
 
 RAG holte oft Stücke, die ähnlich aussahen, und erfand daraus etwas Plausibles. CAG, das das gesamte Material auf einmal hineingibt, wurde mit wachsendem Material auch teurer. Es gefiel mir auch nicht, dass mühsam gesammeltes Wissen ohne festes Format gespeichert wird.
