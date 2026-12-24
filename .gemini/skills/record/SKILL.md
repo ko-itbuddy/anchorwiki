@@ -9,6 +9,7 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 1. Never edit `kb/**/dumps/*` or `kb.db*` directly.
 2. Call `uv run scripts/record.py <table> --kb <dir> --json '{...}' --evidence '<place>'` with `confidence: "heuristic"` and `origin: "agent"`.
+   An `edge` joins two items. Which relation, and which way: `uv run scripts/record.py relations --between '<id>' '<id>' --kb <dir>` prints each that fits, with its row.
    A place is `<source>:<path>:<line>` or `<source>:<path>:<first>-<last>` in code, `<source>:<document>:<heading>` in a document, `<source>:<number or name>` for a whole ticket, page or screen (`tickets:SHOP-7`). The place that an answer printed can be given back as it is. Repeat `--evidence` for more than one.
    A rule from a document, as a whole: `record.py node --kb <dir> --json '{"id": "rule.<short-name>", "type": "policy_rule", "label": "<name>", "summary": "<the fact in one sentence>", "attrs_json": {"doc_id": "<document>"}, "origin": "agent", "confidence": "heuristic"}' --evidence '<source>:<document>:<heading>'`. A row of another type has the same seven fields; the types and what `attrs_json` holds stand in `types.toml` of the pack.
    A relation that tools draw (`calls`, `imports`, `requests`, `routes`) is refused unless `--gap '<gap id>'` names the open gap it fills: use the `map` skill for those.

@@ -27,6 +27,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("record")  # before an import that such a Python cannot do
 
+from kagkit.domain.fitting_relations import fitting  # noqa: E402
 from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
 from kagkit.application.base_uc import binding_evidence, binding_problem  # noqa: E402
 from kagkit.application.cite_uc import evidence_at  # noqa: E402
@@ -96,6 +97,26 @@ def _show(key: str, kb: str) -> int:
     return 0
 
 
+def _between(ctx: KBContext, ends: list[str]) -> list[str]:
+    """The relations that fit these two, each an item of the KB or a type. ValueError: one is neither."""
+    nodes, known = {str(n["id"]): str(n["type"]) for n in ctx.codec.read_table(str(ctx.dump_dir), "node")}, []
+    for end in ends:
+        if end not in nodes and end not in ctx.pack.node_types:
+            raise ValueError(f"{end!r} is no item of this KB and no type of its packs{packs_that_know('node_types', end)}")
+        known.append((nodes.get(end, end), end))
+    joins = " and ".join(kind for kind, _ in known)
+    return fitting(ctx.pack, known[0], known[1]) or [f"no relation joins {joins} in the packs of this KB"]
+
+
+def _relations_for(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
+    """For a relation that is unknown or does not join these two: those that do."""
+    nodes = {str(n["id"]): str(n["type"]) for n in ctx.codec.read_table(str(ctx.dump_dir), "node")} if table == "edge" else {}
+    ends, rel = [str(row.get("src")), str(row.get("dst"))], ctx.pack.rels.get(str(row.get("rel")))
+    if not all(end in nodes for end in ends) or (rel and rel.allows(nodes[ends[0]], nodes[ends[1]])):
+        return ""
+    return "\nBetween these two:\n" + "\n".join(f"  {line}" for line in _between(ctx, ends))
+
+
 def _pack_for(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
     """For a type or a relation that no pack of the KB has."""
     part, column = {"node": ("node_types", "type"), "edge": ("rels", "rel")}.get(table, ("", ""))
@@ -150,7 +171,8 @@ def main(argv: list[str] | None = None) -> int:
         description="Write a validated row through the gateway.",
         epilog=(__doc__ or "").partition("\n\n")[2], formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("table", help="Target table name; `none`: the call of --gap means none of its candidates; `show`: print --row")
+    parser.add_argument("table", help="Target table name; `none`: the call of --gap means none of its candidates; `show`: print --row; `relations`: those that join --between")
+    parser.add_argument("--between", nargs=2, default=None, metavar=("A", "B"), help="With relations: two items or types")
     parser.add_argument("--row", default="", metavar="ROW_KEY", help="With show: the stored row to print, as `edge:<src>|calls|<dst>`")
     parser.add_argument("--json", dest="row_json", default=None, help="Row data as JSON object")
     parser.add_argument(
@@ -173,6 +195,15 @@ def main(argv: list[str] | None = None) -> int:
         return _show(args.row, args.kb)
     if args.row:
         parser.error("--row belongs to show")
+    if (args.table == "relations") != (args.between is not None):
+        parser.error("relations takes --between A B, and nothing else does")
+    if args.table == "relations":
+        try:
+            print("\n".join(_between(load_kb_context(args.kb, sources="skip"), args.between)))
+        except Exception as exc:  # noqa: BLE001
+            print(f"FAIL record relations {exc}", file=sys.stderr)
+            return 1
+        return 0
     if args.table == "none":
         if not args.gap or args.row_json:
             parser.error("none takes --gap, --evidence and no row")
@@ -285,7 +316,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL record {mask_values(str(exc))}", file=sys.stderr)
         return 1
     if not res.ok:
-        print(f"FAIL record {mask_values(res.error)}{_deleted_ends(ctx, args.table, row_data)}{_pack_for(ctx, args.table, row_data)}", file=sys.stderr)
+        print(f"FAIL record {mask_values(res.error)}{_deleted_ends(ctx, args.table, row_data)}{_pack_for(ctx, args.table, row_data)}{_relations_for(ctx, args.table, row_data)}", file=sys.stderr)
         return 1
     print(f"ok record {args.table} applied={res.applied}")
     if args.table == "node" and row_data.get("type") in decision_types(ctx.pack):
