@@ -141,28 +141,6 @@ def timed_keys(rows: Rows) -> list[str]:
     return [row_key_for_row(table, row) for table in TIMED_TABLES for row in rows.table(table)]
 
 
-def lines_from_history(rows: Rows, times: Lines, known: Mapping[str, tuple[str | None, str | None]] | None) -> dict[str, Line]:
-    """`known`: row key -> when it was created and last changed, by commits; None = the history was not read.
-
-    The rows can have lines in `times` already, when a migration was stopped: what these tell stays.
-    """
-    evidence, lines, told = evidence_by_key(rows), times_of(rows, times), []
-    if known is None:
-        return lines
-    for table in TIMED_TABLES:
-        for row in rows.table(table):
-            key = row_key_for_row(table, row)
-            if key not in known:
-                continue
-            line = lines.get(key) or _line(key, None, None, said_by(table, row, evidence.get(key, ())))
-            created, updated = (line[c] or at for c, at in zip(("created_at", "updated_at"), known[key], strict=True))
-            if created and updated:
-                created = min(created, updated)  # clocks of two computers: what says something then exists then
-            told += [at for at, had in ((created, line["created_at"]), (updated, line["updated_at"])) if at and at != had]
-            lines[key] = _line(key, created, updated, line["said"])
-    return {SINCE: _line(SINCE, None, max(told, default=None), None), **lines}
-
-
 def precision(at: str | None, times: Lines) -> str:
     """How `at`, a time of a row, is known."""
     return precision_since(at, since_of(times))

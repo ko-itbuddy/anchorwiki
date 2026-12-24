@@ -84,10 +84,6 @@ class DumpCodec(Protocol):
         """Cited text (`stale_note.subject_of`) -> when its change was first noticed."""
         ...
 
-    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
-        """Gives a KB without times those that its history tells."""
-        ...
-
     def settled(self, state: DumpState, more: Mapping[str, Content] | None = None) -> Deletions:
         """The deletions of `state` with what a merge, or a move of ids (`more`), has brought beside them."""
         ...

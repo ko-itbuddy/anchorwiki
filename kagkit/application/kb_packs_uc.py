@@ -42,8 +42,9 @@ def add_pack(
     if wrong := lint_pack(merged):
         return PackAdded("; ".join(wrong))
     config = fs.join_path(kb_dir, "kb.toml")
-    with codec.locked(dump_dir):
-        rows = codec.read(dump_dir)
+    with codec.locked(dump_dir):  # nobody writes between what is looked at here and the changes that follow
+        with codec.look(dump_dir) as look:
+            rows = look.everything()
         after, status = migrate_rows(rows, merged, clock.now().isoformat())
         if not status.ok:
             return PackAdded("; ".join(status.errors))
@@ -57,7 +58,7 @@ def add_pack(
         if lowered and not apply:
             return PackAdded(lowered=lowered)
         fs.write_text(config, text)
-        done = apply_pending_migrations(codec, clock, dump_dir, merged)
+        done = apply_pending_migrations(codec, clock, dump_dir, merged, rows)
     if not done.ok:
         return PackAdded(f"kb.toml names the new pack, its changes are not recorded yet: {'; '.join(done.errors)}", lowered, written=True)
     return PackAdded(lowered=lowered, applied=tuple(done.applied), written=True)
@@ -76,8 +77,8 @@ def remove_pack(
     if wrong := lint_pack(rest):
         return PackRemoved("; ".join(wrong))
     config = fs.join_path(kb_dir, "kb.toml")
-    with codec.locked(dump_dir):
-        rows = codec.read(dump_dir)
+    with codec.change(dump_dir) as unit:
+        rows = unit.everything()
         known = set(check_rows(rows, now))
         if in_use := [e for e in check_rows(rows, rest) if e not in known]:
             return PackRemoved(in_use=tuple(in_use))
@@ -86,8 +87,7 @@ def remove_pack(
             text = renamed(fs.read_text(config))
         except ValueError as exc:
             return PackRemoved(str(exc))
-        after = rows.copy()
-        after.set_table("schema_migration", [r for r in rows.table("schema_migration") if r["version"] not in gone])
-        codec.write(dump_dir, after)
+        unit.take("schema_migration", [(number,) for number in gone])
+        unit.keep()
         fs.write_text(config, text)
     return PackRemoved()

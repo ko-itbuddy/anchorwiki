@@ -14,6 +14,7 @@ from kagkit.domain.redaction import Refusal
 from kagkit.domain.renamed import Defined, Drawn, Renames, find_renames, take_along
 from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, WorkspaceFS
+from kagkit.ports.rows import Why
 
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 
@@ -87,14 +88,16 @@ def write_renamed(
     moved: Mapping[str, Collection[str]],
 ) -> tuple[Refusal, ...]:
     """Writes the dumps. New ids are written down beside them: deletions and other knowledge bases follow those."""
-    if not nodes:
-        return codec.write(dump_dir, rows, moved=moved)
-    path, after = new_table(fs, kb_dir, codec.fingerprint(dump_dir)[:8])
-    outcomes = [{"table": "node", "key": [old], "outcome": "mapped", "to": format_row_key("node", (new,))}
-                for old, new in sorted(nodes.items())]
-    fs.write_json(path, {"after": after, "outcomes": outcomes, "held": {}})
-    try:
-        return codec.write(dump_dir, rows, moved=moved)
-    except ValueError:
-        fs.write_json(path, {"failed": True, "after": after, "outcomes": [], "held": {}})
-        raise
+    with codec.change(dump_dir) as unit:
+        unit.become(rows)
+        if not nodes:
+            return unit.keep(Why(moved=moved))
+        path, after = new_table(fs, kb_dir, unit.mark()[:8])
+        outcomes = [{"table": "node", "key": [old], "outcome": "mapped", "to": format_row_key("node", (new,))}
+                    for old, new in sorted(nodes.items())]
+        fs.write_json(path, {"after": after, "outcomes": outcomes, "held": {}})
+        try:
+            return unit.keep(Why(moved=moved))
+        except ValueError:
+            fs.write_json(path, {"failed": True, "after": after, "outcomes": [], "held": {}})
+            raise

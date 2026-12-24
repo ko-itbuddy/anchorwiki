@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.ingest_uc import NAMES_FILE
-from kagkit.application.locking import locks_dumps
 from kagkit.application.follow_renames_uc import write_renamed
 from kagkit.application.removal_uc import delete_rows, restore_rows
 from kagkit.application.snapshot_uc import folders_away
@@ -24,7 +23,7 @@ from kagkit.domain.documents import (
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import evidence_by_key, new_id, place_of
 from kagkit.domain.pack_schema import FOLLOW, Pack
-from kagkit.domain.removal import DELETED, LIVE, Deletions
+from kagkit.domain.removal import DELETED, LIVE
 from kagkit.domain.renamed import Renames, take_along
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.stand_in import in_the_cloud
@@ -125,14 +124,21 @@ def folders_moved(fs: WorkspaceFS, rows: Rows, pack: Pack, history: PathHistory,
     return found
 
 
-@locks_dumps
-def follow_documents(
-    fs: WorkspaceFS, codec: DumpCodec, clock: Clock, pack: Pack, check_rows: RowChecker, vcs: VersionControl, history: PathHistory, *,
-    kb_dir: str, dump_dir: str, leave: Collection[str] = (), let_go: Collection[str] = (),
-) -> Followed:
-    """`let_go`: sources of which any share of the documents may go at once."""
-    done, state = Followed(), codec.load(dump_dir)
-    rows, documents = state.rows, _documents(state.rows)
+@dataclass
+class _Asked:
+    """What git says of the documents that are stored."""
+
+    done: Followed
+    documents: dict[Place, Row]
+    present: dict[str, set[str]]  # source -> its files
+    gone: set[Place]
+    moves: dict[Place, Place]
+
+
+def _ask_git(
+    fs: WorkspaceFS, rows: Rows, pack: Pack, vcs: VersionControl, history: PathHistory, *, kb_dir: str, leave: Collection[str], let_go: Collection[str],
+) -> _Asked:
+    done, documents = Followed(), _documents(rows)
     sources = _doc_sources(rows, pack, leave) if DOCUMENT in pack.node_types else []
     away = set(folders_away(fs, sources, kb_dir, rows.table)) if sources else set()
     present: dict[str, set[str]] = {}
@@ -159,20 +165,43 @@ def follow_documents(
             done.stopped[name] = (len(left), total)
             continue
         gone |= {(name, path) for path in left}
-    moves = {old: new for old, new in moves.items() if old[0] not in done.stopped}
-    if moves:
-        gone |= _rename(fs, codec, state.deletions, rows, documents, moves, done, kb_dir, dump_dir)
-    _bring_back(codec, clock, pack, check_rows, present, done, dump_dir)
-    if gone:
-        _delete(codec, clock, pack, documents, gone, done, dump_dir)
+    return _Asked(done, documents, present, gone, {old: new for old, new in moves.items() if old[0] not in done.stopped})
+
+
+def follow_documents(
+    fs: WorkspaceFS, codec: DumpCodec, clock: Clock, pack: Pack, check_rows: RowChecker, vcs: VersionControl, history: PathHistory, *,
+    kb_dir: str, dump_dir: str, leave: Collection[str] = (), let_go: Collection[str] = (),
+) -> Followed:
+    """`let_go`: sources of which any share of the documents may go at once.
+
+    Git is asked before the KB is locked; again under the lock when somebody wrote to the KB meanwhile."""
+
+    def ask(rows: Rows) -> _Asked:
+        return _ask_git(fs, rows, pack, vcs, history, kb_dir=kb_dir, leave=leave, let_go=let_go)
+
+    with codec.look(dump_dir) as look:
+        mark, asked = look.mark(), ask(look.everything())
+    with codec.locked(dump_dir):
+        with codec.look(dump_dir, "source") as look:
+            same = look.mark() == mark
+        if not same:
+            with codec.look(dump_dir) as look:
+                asked = ask(look.everything())
+        done, gone = asked.done, asked.gone
+        if asked.moves:
+            gone |= _rename(fs, codec, asked.documents, asked.moves, done, kb_dir, dump_dir)
+        _bring_back(codec, clock, pack, check_rows, asked.present, done, dump_dir)
+        if gone:
+            _delete(codec, clock, pack, asked.documents, gone, done, dump_dir)
     return done
 
 
 def _rename(
-    fs: WorkspaceFS, codec: DumpCodec, deletions: Deletions, rows: Rows, documents: Mapping[Place, Row], moves: Mapping[Place, Place], done: Followed,
-    kb_dir: str, dump_dir: str,
+    fs: WorkspaceFS, codec: DumpCodec, documents: Mapping[Place, Row], moves: Mapping[Place, Place], done: Followed, kb_dir: str, dump_dir: str,
 ) -> set[Place]:
     """Writes the new names; the documents whose name another row has already are given back: those go."""
+    with codec.look(dump_dir) as look:
+        rows, deletions = look.everything(), look.deletions()
     held, reviewed = _held(rows), {str(r["row_key"]) for r in rows.table("review")}
     nodes, double, taken, back = {}, set(), set(), set()
     for old, new in sorted(moves.items()):
@@ -191,7 +220,9 @@ def _rename(
         return back
     if double:
         rows = _without(rows, double)
-        done.errors += [r.format() for r in codec.write(dump_dir, rows)]  # alone, so that its number is free for the older row
+        with codec.change(dump_dir) as unit:  # alone, so that its number is free for the older row
+            unit.become(rows)
+            done.errors += [r.format() for r in unit.keep()]
     renamed, moved = take_along(rows, Renames(nodes=nodes))
     followed = {old: new for old, new in moves.items() if old not in back}
     evidence = []
@@ -224,12 +255,13 @@ def _without(rows: Rows, ids: Collection[str]) -> Rows:
 
 def _bring_back(codec: DumpCodec, clock: Clock, pack: Pack, check_rows: RowChecker, present: Mapping[str, Collection[str]], done: Followed, dump_dir: str) -> None:
     """A document that this module deleted and that is there again gets its row back, with its reviews and its number."""
-    state = codec.load(dump_dir)
+    with codec.look(dump_dir) as look:
+        deletions = look.deletions()
     keys = []
-    for key in state.deletions.entries:
-        if not key.startswith("node:") or state.deletions.status(key) != DELETED:
+    for key in deletions.entries:
+        if not key.startswith("node:") or deletions.status(key) != DELETED:
             continue
-        entries = [e for e in state.deletions.holding(key) if e.line["reason"] == GONE]
+        entries = [e for e in deletions.holding(key) if e.line["reason"] == GONE]
         cited = {_cited(item) for e in entries for item in e.content.rows.get("evidence", ()) if item["row_key"] == key}
         if cited and all(path in present.get(source, ()) for source, path in cited):
             keys.append(key)
@@ -242,7 +274,8 @@ def _bring_back(codec: DumpCodec, clock: Clock, pack: Pack, check_rows: RowCheck
 
 
 def _delete(codec: DumpCodec, clock: Clock, pack: Pack, documents: Mapping[Place, Row], gone: Collection[Place], done: Followed, dump_dir: str) -> None:
-    rows = codec.read(dump_dir)
+    with codec.look(dump_dir) as look:
+        rows = look.everything()
     held, evidence = _held(rows), evidence_by_key(rows)
     keys = []
     for node in rows.table("node"):

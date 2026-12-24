@@ -9,7 +9,6 @@ from dataclasses import dataclass, field, replace
 from functools import cache
 
 from kagkit.application.keep_anchors import keep_stored_anchors
-from kagkit.application.locking import locks_dumps
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import (
@@ -512,7 +511,6 @@ def chunk_rows(
                               held=tuple(str(c["chunk_id"]) for c in held), personal=personal, told=tuple(told))
 
 
-@locks_dumps
 def ingest_sources(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -527,29 +525,44 @@ def ingest_sources(
     go_on: bool = False,
     settled: Collection[str] = (),
 ) -> IngestOutcome:
-    stored = codec.read(dump_dir)
-    rows, outcome = chunk_rows(
-        fs,
-        pack,
-        vcs_by_kind,
-        evidence_adapters,
-        stored,
-        kb_dir=kb_dir,
-        source_filter=source_filter,
-        only_if_changed=only_if_changed,
-        go_on=go_on,
-        settled=settled,
-    )
-    if outcome.ok and (outcome.chunks_written or outcome.refused or go_on or (outcome.personal and not only_if_changed)):
+    """The originals are read before the unit of work opens; again inside it when somebody wrote to the KB meanwhile."""
+
+    def cut(stored: Rows) -> tuple[Rows | None, IngestOutcome]:
+        """(the rows to write, None when there is nothing to write; what was found)."""
+        rows, outcome = chunk_rows(
+            fs,
+            pack,
+            vcs_by_kind,
+            evidence_adapters,
+            stored,
+            kb_dir=kb_dir,
+            source_filter=source_filter,
+            only_if_changed=only_if_changed,
+            go_on=go_on,
+            settled=settled,
+        )
+        if not (outcome.ok and (outcome.chunks_written or outcome.refused or go_on or (outcome.personal and not only_if_changed))):
+            return None, outcome
         sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(stored.table("source"))}
         rows = keep_stored_anchors(stored, rows, sources, vcs_by_kind.get("code"))
-        late = codec.write(dump_dir, rows)
-        if late:
-            outcome = replace(
-                outcome,
-                chunks_written=outcome.chunks_written - sum(r.table == "chunk" for r in late),
-                refused=outcome.refused + late,
-            )
         before, now = ({str(c["text"]) for c in r.table("chunk")} for r in (stored, rows))
-        outcome = replace(outcome, gone=len(before - now))
+        return rows, replace(outcome, gone=len(before - now))
+
+    with codec.look(dump_dir) as look:
+        mark, (rows, outcome) = look.mark(), cut(look.everything())
+    if rows is None:
+        return outcome
+    with codec.change(dump_dir) as unit:
+        if unit.mark() != mark:
+            rows, outcome = cut(unit.everything())
+            if rows is None:
+                return outcome
+        unit.become(rows)
+        late = unit.keep()
+    if late:
+        outcome = replace(
+            outcome,
+            chunks_written=outcome.chunks_written - sum(r.table == "chunk" for r in late),
+            refused=outcome.refused + late,
+        )
     return outcome

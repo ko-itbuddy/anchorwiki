@@ -39,7 +39,7 @@ from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
-from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, lines_from_history, stamp
+from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_problem, noticed, notes_after
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Attach, Clock, RowsFirst
@@ -699,14 +699,6 @@ class SqlDumpCodec:
         dates = all_times(rows, by_key(lines_of_times.values()))
         files = _files(base) | {name.removesuffix(".sql"): data for name, data in changed.items()}
         self._first(state.rows, rows, uids, dates, _fingerprint(files, self.tables), lambda: _replace(base, self.tables, changed))
-
-    def begin_times(self, dump_dir: str, known: Mapping[str, tuple[str | None, str | None]] | None) -> None:
-        """Gives the rows without times those that the history tells (None = nobody read it)."""
-        with self.locked(dump_dir):
-            state = self.load(dump_dir)
-            if SINCE in state.times:
-                raise ValueError("this KB has times already")
-            _replace(Path(dump_dir), self.tables, {"row_time.sql": _times_file(lines_from_history(state.rows, state.times, known))})
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)

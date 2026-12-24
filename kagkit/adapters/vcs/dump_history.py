@@ -34,12 +34,6 @@ class GitDumpHistory:
     def head(self) -> tuple[str, bool]:
         return self._vcs.head(self._src, "HEAD"), not self._vcs.is_shallow(self._src)
 
-    def uncommitted(self) -> bool:
-        try:
-            return bool(self._lines(["status", "--porcelain", "--", "."]))
-        except RuntimeError:
-            return False
-
     def _lines(self, args: list[str]) -> list[str]:
         with stream_git(self.dump_dir, args) as answer:
             found = [raw.lstrip(b"\x01").decode("ascii", "replace") for raw in answer.out]

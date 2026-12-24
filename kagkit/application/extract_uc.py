@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 from dataclasses import dataclass, field
 
@@ -19,7 +19,7 @@ from kagkit.application.misread import drop_misread
 from kagkit.application.shown_parts import Shown, link_parts
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.unit_links_uc import Said, link_units
-from kagkit.domain.chunking import chunk_design_units, chunk_law_articles
+from kagkit.domain.chunking import RawChunk, chunk_design_units, chunk_law_articles
 from kagkit.domain.design_unit import parse_unit_markdown, sanitize_unit_slug
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json
@@ -107,6 +107,14 @@ def _stored(codec: DumpCodec, dump_dir: str, rows: Rows) -> tuple[Refusal, ...]:
         return unit.keep()
 
 
+def _has_text(passages: Collection[str], cut: Iterable[RawChunk], source: str, file: str, unread: list[tuple[str, str, str]]) -> bool:
+    """Whether the passages that rows of this file link to are stored; else the file goes to `unread` with what to run."""
+    if all(chunk.chunk_id in passages for chunk in cut):
+        return True
+    unread.append((source, file, "its text is not stored yet, run ingest.py first and then extract.py again"))
+    return False
+
+
 @locks_dumps
 def extract_sources(
     fs: WorkspaceFS,
@@ -161,11 +169,8 @@ def extract_sources(
     edges_added = 0
     all_code_sources: list[Source] = []
 
-    design_sources = [
-        raw
-        for raw in sources
-        if (pack.evidence_kinds.get(str(raw["kind"])).adapter if pack.evidence_kinds.get(str(raw["kind"])) else str(raw["kind"])) == "design"
-    ]
+    design_sources = [raw for raw in sources if pack.adapter_of(str(raw["kind"])) == "design"]
+    passages = {str(c["chunk_id"]) for c in rows.table("chunk")}
     multi_design_sources = len(design_sources) > 1
     emitted_design_ids: set[str] = set()
 
@@ -197,7 +202,7 @@ def extract_sources(
                 if (full := text_of(vcs_law, src, rel)) is None:
                     continue
                 lchunks = chunk_law_articles(src.name, rel, full)
-                if not lchunks:
+                if not lchunks or "article" in pack.node_types and not _has_text(passages, lchunks, src.name, rel, unread):
                     continue
                 matches += 1
                 act = str(lchunks[0].locator["act"])
@@ -287,6 +292,8 @@ def extract_sources(
                 elif "ticket" in pack.node_types:
                     preferred_type = "ticket"
                 else:
+                    continue
+                if not _has_text(passages, dchunks[:1], src.name, rel, unread):
                     continue
                 ntype = preferred_type
                 slug = sanitize_unit_slug(spec.unit_id)
