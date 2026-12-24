@@ -14,7 +14,7 @@ import subprocess
 import sys
 import unittest
 from collections.abc import Iterator
-from itertools import combinations, product
+from itertools import combinations, islice, product
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +37,17 @@ def lines() -> Iterator[str]:
     for one, two in combinations(SIGNS, 2):
         yield (one + two) * 30
         yield one * 30 + two * 30
+
+
+def own_lines(pattern: re.Pattern) -> Iterator[str]:
+    """Rows of what the pattern itself names: a repeat of words is entered by those words only."""
+    text = pattern.pattern if isinstance(pattern.pattern, str) else pattern.pattern.decode("latin-1")
+    words = list(dict.fromkeys(re.findall(r"[A-Za-z가-힣]{1,12}", re.sub(r"\\.|\(\?[:=!<>P]\w*", " ", text))))[:60]
+    for word in words:
+        for unit in (word, word + " ", word + ".", word + "a", word + ","):
+            yield unit * 30
+    for one, two in islice(combinations(words, 2), 300):
+        yield (one + two) * 30
 
 
 def modules() -> list[str]:
@@ -94,7 +105,7 @@ def try_all() -> None:
         raise SystemExit("patterns that are put together from pieces are not seen")
     for where, pattern in found.values():
         print(where, flush=True)  # before the work: the last line names the one that does not end
-        for text in texts:
+        for text in (*texts, *own_lines(pattern)):
             for line in (text, text + "\n"):
                 line = line if isinstance(pattern.pattern, str) else line.encode()
                 for _ in pattern.finditer(line):
@@ -137,6 +148,44 @@ def compare() -> None:
     print("the same", found)
 
 
+def long_rows() -> None:
+    """The patterns that go over a whole answer or a whole statement, on one line of 20,000 signs."""
+    from kagkit.adapters.table_access.php import _ALIAS
+    from kagkit.domain.answer_schema import _LOCATOR_RE
+    from kagkit.domain.names import _JOINED
+
+    for pattern in (_LOCATOR_RE, _JOINED, _ALIAS):
+        for unit in (*SIGNS, "a.", "a#", "#:", "a:", "a/", "as ", "제"):
+            for front in ("", "제"):
+                line = front + (unit * 20_000)[:20_000] + "!"
+                print(pattern.pattern[:40], ascii(front + unit), flush=True)
+                for _ in pattern.finditer(line):
+                    pass
+    print("all ended", flush=True)
+
+
+def same_places() -> None:
+    """Each fast pattern says the same as the plain way to write it, on short texts mixed by chance."""
+    from kagkit.adapters.table_access.php import _ALIAS
+    from kagkit.domain import names
+    from kagkit.domain.answer_schema import _LOCATOR_RE
+
+    pieces = ("#", ":", ".", "/", "1", "a", "B", "`", " ", "\t", "as", "가", "제3조", "->", "::", "{id}", ":id", "x" * 90, "-", "\n", "figma:", "jira:")
+    chance, found = random.Random(43), 0
+    slow = re.compile(r"[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+|[^\s`]+#[^\s`:]+:\d+|" + _LOCATOR_RE.pattern[_LOCATOR_RE.pattern.index("figma:") : -1])
+    joined, alias = re.compile(names._JOINED.pattern.replace(names._WHOLE, names._WORD).replace("]++", "]+")), re.compile(r"\s+(?:as\s+)?\w+\s*$", re.IGNORECASE)
+    for _ in range(25_000):
+        text = "".join(chance.choices(pieces, k=chance.randint(1, 9)))
+        rows = [(bool(p.search(text)) for p in (slow, _LOCATOR_RE)), ([m.span() for m in p.finditer(text)] for p in (joined, names._JOINED)),
+                (p.sub("", text) for p in (alias, _ALIAS))]
+        for plain, fast in rows:
+            if plain != fast:
+                print("not the same:", ascii(text), plain, fast)
+                return
+            found += bool(plain)
+    print("the same", found)
+
+
 def run_apart(what: str) -> subprocess.CompletedProcess[str]:
     child = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from tests import test_patterns_end; test_patterns_end.{what}()"
     return subprocess.run([sys.executable, "-X", "utf8", "-c", child], cwd=ROOT, capture_output=True, encoding="utf-8", timeout=LIMIT)
@@ -147,6 +196,20 @@ class PatternsEndTest(unittest.TestCase):
         done = run_apart("compare")
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertRegex(done.stdout, r"\Athe same \d{4,}\n\Z")
+
+    def test_fast_patterns_find_what_the_plain_ones_find(self) -> None:
+        done = run_apart("same_places")
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        self.assertRegex(done.stdout, r"\Athe same \d{4,}\n\Z")
+
+    def test_a_long_line_is_gone_over_in_time(self) -> None:
+        try:
+            done = run_apart("long_rows")
+        except subprocess.TimeoutExpired as late:
+            said = late.stdout.decode("utf-8", "replace") if isinstance(late.stdout, bytes) else late.stdout or ""
+            self.fail(f"too slow on a long line: {(said.splitlines() or ['none was begun'])[-1]}")
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        self.assertEqual(done.stdout.splitlines()[-1], "all ended")
 
     def test_no_pattern_runs_without_end_on_a_line_of_signs(self) -> None:
         try:
