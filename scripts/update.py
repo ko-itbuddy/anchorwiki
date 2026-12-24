@@ -592,12 +592,12 @@ def _follow_folders(kb: str) -> None:
         settings = json.loads(row["settings_json"] or "{}")
         if gone.new:
             absolute = os.path.isabs(row["location"])
-            place = gone.new if absolute else os.path.relpath(gone.new, ctx.kb_dir)
+            place = (gone.new if absolute else os.path.relpath(gone.new, ctx.kb_dir)).replace("\\", "/")
             if before := repository_in(row):
                 kept, _ = place_to_keep(ctx.cfg.identity, *repository_of(Path(gone.new)), before, None)
                 settings = {k: v for k, v in settings.items() if k != REPOSITORY} | ({REPOSITORY: kept} if kept else {})
             done = record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, "source", {
-                **row, "location": place.replace("\\", "/"), "settings_json": json.dumps(settings, ensure_ascii=False, sort_keys=True)})
+                **row, "location": place, "settings_json": json.dumps(settings, ensure_ascii=False, sort_keys=True)})
             if done.ok:
                 print(one_line(f"source {name!r}: its folder was moved, {row['location']} -> {place}; its rows stay"))
                 continue
