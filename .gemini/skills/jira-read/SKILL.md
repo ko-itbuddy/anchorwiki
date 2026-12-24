@@ -7,6 +7,10 @@ description: Sync Jira tickets. "지라 티켓 가져와", "jira ticket".
 
 In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
+Never call Rovo, Atlassian Intelligence or the search tools of an Atlassian MCP server, even when one is connected: they can cost extra. Ask the user for the ticket address.
+
+A `WARN connect ... not taken` line names what was not read: tell the user.
+
 1. Parse Jira browse URL (or key with `JIRA_BASE_URL`):
    ```bash
    uv run scripts/connect.py jira parse-url 'https://<host>/browse/<KEY>'
