@@ -13,7 +13,7 @@ from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, lates
 
 NAME_LIMIT = 200
 # Nodes a KB keeps for its own work. They say nothing about its subject.
-_BOOKKEEPING = frozenset({"source_index", "gap", "binding", "cluster"})
+BOOKKEEPING = frozenset({"source_index", "gap", "binding", "cluster"})
 
 
 @dataclass(frozen=True)
@@ -63,7 +63,7 @@ def items_of(rows: Rows) -> tuple[dict[str, PeerItem], bool]:
             sha256=compute_row_sha256("node", row, evidence.get(key, [])), evidence=tuple(evidence.get(key, [])),
         )
         for key, row in nodes.items()
-        if row["type"] not in _BOOKKEEPING and not str(row["id"]).startswith(STAND_IN)
+        if row["type"] not in BOOKKEEPING and not str(row["id"]).startswith(STAND_IN)
     }
     return items, not any(key.startswith("node:") and key not in nodes for key in named)
 
