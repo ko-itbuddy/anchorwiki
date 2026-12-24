@@ -17,6 +17,7 @@ import tests  # noqa: F401  (settings of the test run)
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.fs import LocalFS, pack_line, with_packs
 from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.application import kb_packs_uc
 from kagkit.application.gateway import apply_gateway_changes, record_row
 from kagkit.application.migrate_uc import apply_pending_migrations, check_migrations
@@ -228,15 +229,15 @@ class InAWiki(_Own):
         self.works()
 
     def test_a_stop_at_each_point_leaves_a_wiki_that_opens(self) -> None:
-        real = LocalFS.write_text
+        real = LocalFS.replace_text
 
         def half(fs, path, text):  # the file is written, and then the computer goes off
             real(fs, path, text)
             raise KeyboardInterrupt
 
         stops = {
-            "before kb.toml": mock.patch.object(LocalFS, "write_text", side_effect=KeyboardInterrupt),
-            "after kb.toml": mock.patch.object(LocalFS, "write_text", half),
+            "before kb.toml": mock.patch.object(LocalFS, "replace_text", side_effect=KeyboardInterrupt),
+            "after kb.toml": mock.patch.object(LocalFS, "replace_text", half),
             "before the dumps": mock.patch.object(kb_packs_uc, "apply_pending_migrations", side_effect=KeyboardInterrupt),
         }
         for name, stop in stops.items():
@@ -249,6 +250,12 @@ class InAWiki(_Own):
                 rows = self.opened().codec.read(str(self.kb / "dumps"))
                 there = "pack:jira-tickets/terms.toml" in {t["evidence"] for t in rows.table("term")}
                 self.assertEqual(there, name != "before kb.toml")
+
+    def test_what_fails_leaves_kb_toml_as_it_was(self) -> None:
+        config, dumps = (self.kb / "kb.toml").read_bytes(), self.dumps()
+        with mock.patch.object(LivingChange, "keep", side_effect=OSError(28, "No space left on device")):
+            code, out = self.add("packs/jira-tickets")
+        self.assertEqual((code, (self.kb / "kb.toml").read_bytes(), self.dumps()), (1, config, dumps), out)
 
     def test_a_relation_across_two_packs_is_taken_and_a_wrong_one_is_not(self) -> None:
         self.add("packs/jira-tickets")
@@ -443,7 +450,7 @@ class InAWiki(_Own):
 
     def test_a_removal_that_is_stopped_leaves_a_wiki_that_opens(self) -> None:
         self.add("packs/jira-tickets")
-        with mock.patch.object(LocalFS, "write_text", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with mock.patch.object(LocalFS, "replace_text", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.remove("jira-tickets")
         self.works()
         self.assertEqual(len(self.opened().pack.parts), 2)
