@@ -23,7 +23,7 @@ from kagkit.application import seed_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.alignment import judge_each  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.decision import back_in_force, describe, doubts, open_decisions, standing, stored_problems  # noqa: E402
+from kagkit.domain.decision import back_in_force, describe, doubts, is_open, standing, stored_problems  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review, words  # noqa: E402
@@ -107,7 +107,7 @@ class StandingTest(unittest.TestCase):
         waits = decision(NEW, state="open", question="q", owner="lead", default="none")
         early = self.rows(valid(OLD, "2026-01-05"), waits, edges=(link(NEW, OLD),))
         self.assertEqual(standing(early, PACK)[OLD]["state"], "valid")
-        self.assertEqual(open_decisions(early, PACK), {NEW})
+        self.assertTrue(is_open(standing(early, PACK)[NEW]))
         self.assertTrue(any("only a valid decision" in p for p in stored_problems(early, PACK)[0]))
 
     def test_where_the_ways_part_every_end_is_named(self) -> None:

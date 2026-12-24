@@ -22,7 +22,7 @@ from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.domain.jira_md import parse_jira_url  # noqa: E402
 from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
 from kagkit.domain.route_map import PARAM  # noqa: E402
-from kagkit.domain.yaml_config import dump_simple_yaml, parse_simple_yaml  # noqa: E402
+from kagkit.domain.yaml_config import parse_simple_yaml  # noqa: E402
 
 COLON = ":"  # apart from the rest, as scripts/security_audit.py stops at a login in an address
 
@@ -59,9 +59,10 @@ class TestShapesOfKagYamlThatWouldBeReadWrongly(unittest.TestCase):
             {"a": "{x}", "b": "*x", "c": "it''s", "d": "it''s", "e": "", "f": "x{2}", "g": "5 * 3", "'h'": 1},
         )
 
-    def test_what_is_written_is_read_back(self) -> None:
+    def test_a_quoted_value_is_read_as_it_stands(self) -> None:
         data = {"a": "{x}", "b": "*x", "c": "it''s", "d": ["{y}", "*y"]}
-        self.assertEqual(parse_simple_yaml(dump_simple_yaml(data)), data)
+        written = 'a: "{x}"\nb: "*x"\nc: "it\'\'s"\nd: ["{y}", "*y"]\n'
+        self.assertEqual(parse_simple_yaml(written), data)
 
     def test_the_file_is_named_by_its_path_wherever_it_is_loaded(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

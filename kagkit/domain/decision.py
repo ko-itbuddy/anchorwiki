@@ -315,11 +315,6 @@ def place(item: Mapping[str, Any] | None) -> int:
     return {OPEN: 1, REPLACED: 2}.get(item["state"], 0)
 
 
-def open_decisions(rows: Rows, pack: Pack) -> frozenset[str]:
-    """Ids of the decisions that are not taken yet."""
-    return frozenset(i for i, item in standing(rows, pack, refuted=refuted_directly(rows)).items() if is_open(item))
-
-
 def arranged(ids: Iterable[str], known: Mapping[str, Standing], available: Collection[str]) -> list[str]:
     """`ids` in the order of reading, see `place`.
 

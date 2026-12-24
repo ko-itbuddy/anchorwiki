@@ -225,11 +225,6 @@ def _elements(root: _Element) -> Iterator[_Element]:
         waiting += element.elements()[::-1]
 
 
-def storage_elements(xhtml: str) -> Iterator[_Element]:
-    """Every element of a page, in the order of the page."""
-    return _elements(_Page(xhtml).root)
-
-
 def is_struck(element: _Element) -> bool:
     """By its name or by its style."""
     return element.name in _STRUCK or _struck_by_style(element)

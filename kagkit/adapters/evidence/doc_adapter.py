@@ -68,34 +68,6 @@ def _committed_span(source: str, text: str, loc: Locator, sha: str) -> tuple[int
     return exact[0] if len(exact) == 1 else None
 
 
-class FixtureRevisionedDocAdapter:
-    """In-memory fixture implementing `RevisionedDocPort` for tests (no live service)."""
-
-    def __init__(self, docs: dict[str, tuple[str, str]] | None = None) -> None:
-        # doc_id -> (revision, markdown_text)
-        self._docs: dict[str, tuple[str, str]] = dict(docs or {})
-        self.revision_calls: dict[str, int] = {}
-        self.fetch_calls: dict[str, int] = {}
-
-    def set_doc(self, doc_id: str, revision: str, text: str) -> None:
-        self._docs[doc_id] = (revision, text)
-
-    def current_revision(self, src: Source, doc_id: str) -> str | None:
-        self.revision_calls[doc_id] = self.revision_calls.get(doc_id, 0) + 1
-        entry = self._docs.get(doc_id)
-        return entry[0] if entry is not None else None
-
-    def fetch_doc(self, src: Source, doc_id: str, revision: str) -> str:
-        self.fetch_calls[doc_id] = self.fetch_calls.get(doc_id, 0) + 1
-        entry = self._docs.get(doc_id)
-        if entry is None:
-            raise FileNotFoundError(f"revisioned doc not found: {doc_id}")
-        cur_rev, text = entry
-        if revision and cur_rev != revision:
-            raise FileNotFoundError(f"revision mismatch for {doc_id}: requested {revision}, current {cur_rev}")
-        return text
-
-
 class DocEvidenceAdapter:
     kind = "doc"
     part_key = "doc_id"
@@ -325,7 +297,7 @@ class DocEvidenceAdapter:
         return since_missing(versions, lambda text: sha in self._blocks(src.name, name, text).by_sha)
 
     def text_then(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str] | None:
-        """The cited block as git last had it, and the day of that commit; see `ports/earlier_text.py`."""
+        """The cited block as git last had it, and the day of that commit; None when it cannot be read any more."""
         name, sha = str(loc.data.get("doc_id") or ""), str(anc.data.get("sha256") or "")
         if self.revision_port is not None or not name or not sha:
             return None
