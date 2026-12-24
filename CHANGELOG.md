@@ -1,14 +1,8 @@
 # 변경 기록 (Changelog)
 
-## 0.6.0
+## 0.8.0
 
-[English](#060-in-english)
-
-### 0.6.0 in English
-
-## 0.5.1
-
-[English](#051-in-english)
+[English](#080-in-english)
 
 ### 새로워진 점
 
@@ -34,8 +28,14 @@
 - **언어 서버가 받지 못하는 파일:** 그런 파일이 있어도 나머지 소스의 지도를 만들고, `map.py`와 `update.py`가 읽지 못한 파일의 이름을 적습니다([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
 - **자동으로 만든 것으로 보고 넘어간 파일:** 한 줄이 5,000자를 넘는 코드 파일처럼 읽지 않고 넘어간 파일도 `map.py`와 `update.py`가 이름을 적습니다([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
 - **고쳐 적은 내용 지키기:** 티켓, 페이지, 화면, 규정을 고쳐 적어도 다음 갱신 때 말없이 원본 값으로 돌아갔습니다. 이제 고친 내용이 남고, 그 뒤에 원본이 바뀌면 알려 줍니다([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213)).
+- **설정 파일에 적힌 API 경로:** Spring 코드의 `${shop.api}`처럼 설정 파일에 값이 있는 경로를 읽습니다. 환경마다 값이 다르면 경로를 모두 보여 주고 어느 환경의 것인지 적습니다. 비밀로 보이는 설정은 값 대신 이름을 보여 줍니다(#33).
+- **예약 작업:** Spring의 `@Scheduled` 함수를 시작점으로 보여 주고 언제 도는지 적습니다. 팩을 직접 고쳐 쓰면 `map.py`가 알려 주는 줄을 팩에 넣어야 나옵니다(#29).
+- **코드에만 이름이 있는 테이블:** 테이블을 만드는 SQL 파일이 없어도 `@Table`이나 QueryDSL 클래스에 이름이 있으면 테이블을 보여 줍니다. 정의를 보지 못했다는 표시가 붙습니다(#35).
+- **QueryDSL:** QueryDSL로 테이블을 읽고 쓰는 함수를 테이블과 연결합니다(#36).
+- **여러 데이터베이스:** 앱이 데이터베이스를 여러 개 쓰면 설정에 적힌 엔티티 패키지로 어느 데이터베이스의 테이블인지 정합니다(#43).
+- **`save` 없이 저장되는 곳:** JPA에서 읽어 온 값을 트랜잭션 안에서 바꾸는 함수도 테이블에 쓰는 곳으로 나옵니다(#168).
 
-### 0.5.1 in English
+### 0.8.0 in English
 
 #### New
 
@@ -61,6 +61,12 @@
 - **Files a language server cannot take:** the rest of the source is still mapped, and `map.py` and `update.py` name the files that were not read ([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
 - **Files taken for generated ones:** `map.py` and `update.py` also name the code files they pass over, such as one with a line over 5,000 characters ([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
 - **Corrections stay:** the next update undid a correction of a ticket, page, screen or regulation without a word. The correction now stays, and you are told when its original changes afterwards ([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213)).
+- **API paths in settings files:** Paths such as `${shop.api}` in Spring code are now read from the settings files. When environments have different values, every path is shown with its environment. A setting that looks private is shown by its name, not its value (#33).
+- **Scheduled jobs:** Functions with Spring's `@Scheduled` are shown as starting points, with their time. With a pack of your own, add the lines that `map.py` prints (#29).
+- **Tables that only the code names:** A table named in `@Table` or in a QueryDSL class is shown even without the SQL file that creates it, marked as not seen (#35).
+- **QueryDSL:** Functions that read or write tables through QueryDSL are linked to those tables (#36).
+- **Several databases:** When an app uses more than one database, the entity packages in its settings decide whose table is meant (#43).
+- **Writes without `save`:** A function that changes a loaded JPA entity inside a transaction is now shown as writing to the table (#168).
 
 ## 0.5.0
 
