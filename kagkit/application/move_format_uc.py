@@ -17,8 +17,9 @@ from datetime import datetime
 from typing import Any, ContextManager, Protocol
 
 from kagkit.application.migrate_uc import set_codec
-from kagkit.application.move_rest_uc import LIST, Notes, list_left
+from kagkit.application.move_rest_uc import KEPT, LIST, Answered, LinesLeft, Rest, answered
 from kagkit.domain import tsid
+from kagkit.domain.redaction import mask_values
 from kagkit.domain.model import TABLE_ORDER, DumpLine, Rows, canonical_json, normalize_row
 from kagkit.domain.row_hash import latest_verdicts
 from kagkit.domain.row_time import with_merge_attributes
@@ -33,7 +34,7 @@ _ALL = (*TABLE_ORDER, _TIMES, _NOTE, _DELETED)
 Key = tuple[str, tuple[Any, ...]]
 
 
-class MovableWiki(Notes, Protocol):
+class MovableWiki(Rest, Protocol):
     def locked(self) -> ContextManager[None]: ...
     def strangers(self, old: str) -> list[str]: ...
     def files(self) -> dict[str, bytes]: ...
@@ -146,27 +147,34 @@ def _repairs(lines: list[DumpLine]) -> list[str]:
     return [f"repaired dumps/{table}.sql {f'line {a}' if a == b else f'lines {a}-{b}'}: {what}" for table, what, a, b in runs]
 
 
-def _accounted(old: list[DumpLine]) -> str:
+def _accounted(old: list[DumpLine], answers: int) -> str:
     repaired = sum(1 for line in old if line.repair)
-    if not repaired:
+    if not repaired and not answers:
         return f"all {len(old)} rows moved"
-    return f"all {len(old)} lines accounted for: {len(old) - repaired} moved, {repaired} repaired"
+    said = f"all {len(old)} lines accounted for: {len(old) - repaired - answers} moved, {repaired} repaired"
+    return f"{said}, {answers} answered" if answers else said
 
 
-def _moved(old: list[DumpLine], new: list[DumpLine], backup: object) -> list[str]:
+def _moved(old: list[DumpLine], new: list[DumpLine], backup: object, answers: int, again: list[str]) -> list[str]:
     before, after = (Counter(line.table for line in lines) for lines in (old, new))
     return [
         "ok migrate --format every row has a number of its own now",
         *_repairs(old),
+        *([f"review these again: {mask_values(', '.join(again))}"] if again else []),
         *(f"{table}: before {before[table]}, after {after[table]}" for table in _ALL),
         f"the old files are in {backup}; to go back, put its dumps/ and kb.toml in their old place and use the version of AnchorWiki you had",
         "next: commit kb.toml and dumps/",
-        _accounted(old),
+        _accounted(old, answers),
     ]
 
 
-def move_format(wiki: MovableWiki, ids: Maker, fs: WorkspaceFS, clock: Clock, *, kb_dir: str, stored_as: str) -> list[str]:
-    """The lines to print. ValueError, without a word of what stands in a row, when nothing was exchanged."""
+def move_format(
+    wiki: MovableWiki, ids: Maker, fs: WorkspaceFS, clock: Clock, *, kb_dir: str, stored_as: str, answers: Any = None
+) -> list[str]:
+    """The lines to print. LinesLeft, or ValueError without a word of what stands in a row, when nothing was exchanged.
+
+    `answers`: what an answers file holds, for the lines that an earlier run left.
+    """
     if stored_as == NEW_FORMAT:
         return ["ok migrate --format nothing to do"]
 
@@ -186,52 +194,66 @@ def move_format(wiki: MovableWiki, ids: Maker, fs: WorkspaceFS, clock: Clock, *,
         numbered = [line for line in stand if line.table != _TIMES]
         if numbered and all(line.uid is not None and not line.problem for line in numbered):
             found = wiki.last_backup(stored_as)  # an earlier run was stopped after the exchange
-            as_before = wiki.lines(stored_as, found[1]) if found else []
-            compared = bool(found) and not _differences(as_before, stand) and not _misnumbered(stand)
+            was = wiki.lines(stored_as, found[1]) if found else []
+            try:
+                wanted = answered(wiki, _unread(was), was, None, "") if _unread(was) else Answered(was, 0, [])
+            except LinesLeft:
+                wanted = Answered([], 0, [])
+            compared = bool(found) and not _differences(wanted.lines, stand) and not _misnumbered(stand)
             switch()
             if compared:
                 assert found
-                return _moved(as_before, stand, found[0])
+                return _moved(was, stand, found[0], wanted.count, wanted.again)
             return ["ok migrate --format kb.toml now names the format of the files, which were moved before",
                     "note: no backup holds the same rows, so they were not compared with the old files now"]
         backup = wiki.back_up(stored_as, clock.now())
         old = wiki.lines(stored_as, files)
-        if unread := _unread(old):
-            raise list_left(wiki, unread, len(old))
+        unread = _unread(old)
+        wanted = answered(wiki, unread, old, answers, clock.now().strftime("%Y-%m-%dT%H:%M:%SZ")) if unread else Answered(old, 0, [])
         wiki.note_of_move(LIST, None)
-        rows_before = Rows({table: [x.row for x in old if x.table == table and x.row is not None] for table in TABLE_ORDER})
-        numbers = _numbers(old, ids)
-        changed = {
-            f"{table}.sql": wiki.encode(table, [
-                x.row if table == _TIMES else {**x.row, UID: numbers[_key(x)]} for x in old if x.table == table and x.row is not None])
-            for table in dict.fromkeys(line.table for line in old if line.table != _TIMES or line.repair)
-        }
-        new: list[DumpLine] = []
-
-        def check(as_new: dict[str, bytes], strange: list[str]) -> None:
-            now = wiki.files()
-            said = [f"a file that nobody wrote here waits to be moved in: {name}" for name in strange]
-            said += [f"dumps/ holds what is no file of this format: {name}" for name in wiki.strangers(stored_as)]
-            if now != files:
-                said.append("the files in dumps/ changed while they were moved")
-            new[:] = wiki.lines(stored_as, as_new, repair=False)
-            said += _differences(old, new) or _misnumbered(new)
-            if not said:
-                try:
-                    rows_after = Rows(wiki.new_rows(as_new))
-                except ValueError:  # its message can name a row
-                    said.append("the new files cannot be read by the new format")
-                else:
-                    if check_referential_integrity(rows_before) != check_referential_integrity(rows_after):
-                        said.append("the rows refer to each other differently than before")
-                    if latest_verdicts(rows_before) != latest_verdicts(rows_after):
-                        said.append("not the same reviews count as before")
-            if said:
-                raise ValueError("\n".join([
-                    "nothing was exchanged, the old files are as they were: the new files are not the old ones with numbers.", *said,
-                    f"Run the command again. If it says the same, stay with your version of AnchorWiki and report it; a copy is in {backup}.",
-                ]))
-
-        wiki.exchange(changed, check)
+        said = _move(wiki, ids, stored_as, files, old, wanted, backup)
         switch()
-    return _moved(old, new, backup)
+        wiki.note_of_move(KEPT, None)
+        return said
+
+
+def _move(
+    wiki: MovableWiki, ids: Maker, stored_as: str, files: dict[str, bytes], old: list[DumpLine], wanted: Answered, backup: object
+) -> list[str]:
+    """Writes the new files from `wanted`, compares them with it and exchanges them. `old`: the lines as they were read."""
+    stands = wanted.lines
+    rows_before = Rows({table: [x.row for x in stands if x.table == table and x.row is not None] for table in TABLE_ORDER})
+    numbers = _numbers(stands, ids)
+    changed = {
+        f"{table}.sql": wiki.encode(table, [
+            x.row if table == _TIMES else {**x.row, UID: numbers[_key(x)]} for x in stands if x.table == table and x.row is not None])
+        for table in dict.fromkeys(line.table for line in (*old, *stands) if line.table != _TIMES or line.repair or line in stands[len(old):])
+    }
+    new: list[DumpLine] = []
+
+    def check(as_new: dict[str, bytes], strange: list[str]) -> None:
+        now = wiki.files()
+        said = [f"a file that nobody wrote here waits to be moved in: {name}" for name in strange]
+        said += [f"dumps/ holds what is no file of this format: {name}" for name in wiki.strangers(stored_as)]
+        if now != files:
+            said.append("the files in dumps/ changed while they were moved")
+        new[:] = wiki.lines(stored_as, as_new, repair=False)
+        said += _differences(stands, new) or _misnumbered(new)
+        if not said:
+            try:
+                rows_after = Rows(wiki.new_rows(as_new))
+            except ValueError:  # its message can name a row
+                said.append("the new files cannot be read by the new format")
+            else:
+                if check_referential_integrity(rows_before) != check_referential_integrity(rows_after):
+                    said.append("the rows refer to each other differently than before")
+                if latest_verdicts(rows_before) != latest_verdicts(rows_after):
+                    said.append("not the same reviews count as before")
+        if said:
+            raise ValueError("\n".join([
+                "nothing was exchanged, the old files are as they were: the new files are not the old ones with numbers.", *said,
+                f"Run the command again. If it says the same, stay with your version of AnchorWiki and report it; a copy is in {backup}.",
+            ]))
+
+    wiki.exchange(changed, check)
+    return _moved(old, new, backup, wanted.count, wanted.again)

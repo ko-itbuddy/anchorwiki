@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.codec import deletions as deleted
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, _files, _parse_files, _parse_time, _refuse_newer, parse_line
+from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, _files, _parse_files, _parse_time, _parse_values_expr, _refuse_newer, parse_line
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.state_folder import STATE, ignored
 from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, DumpLine, normalize_row
@@ -29,6 +30,7 @@ OLD_TABLES: dict[str, tuple[str, ...]] = {"sqldump-2": _TWELVE, "sqldump-3": (*_
 _NEW_TABLES: tuple[str, ...] = (*_TWELVE, "row_time", "note", "deleted_row")
 _ATTRIBUTES = ".gitattributes"
 _BOM = b"\xef\xbb\xbf"
+_WHOLE = re.compile(r"-?[0-9]+")
 _ONE_LINE = (*_TWELVE, deleted.TABLE)  # one row has one line: the same line again says nothing new
 
 Rows_ = dict[str, list[dict[str, Any]]]
@@ -148,6 +150,7 @@ class OldWiki:
     def __init__(self, kb_dir: Path, codec: SqlDumpCodec) -> None:
         self.kb_dir, self.dumps, self._codec = kb_dir, kb_dir / "dumps", codec
         self._kept = kb_dir / STATE / "backup"
+        self._readable: dict[str, list[DumpLine]] = {}  # table -> its file in the last commit in which every line reads
 
     def locked(self) -> Any:
         """Alone with the dumps. A write that was stopped after its COMMIT is finished first."""
@@ -192,20 +195,72 @@ class OldWiki:
         self.dumps.mkdir(parents=True, exist_ok=True)
         self._codec._replace(self.dumps, changed, looked_at)
 
+    def leading_values(self, table: str, text: str) -> list[Any]:
+        """The values, from the first column on, that a line written by this program still says whole, however it ends."""
+        columns = SIDE_SPECS[table][0] if table in SIDE_SPECS else TABLE_SPECS[table][0]
+        head = f'INSERT INTO "{table}" (' + ", ".join(f'"{column}"' for column in columns) + ") VALUES ("
+        found: list[Any] = []
+        start = at = len(head)
+        while text.startswith(head) and len(found) < len(columns):
+            if text.startswith("'", at):
+                end = text.find("'", at + 1)
+                while end >= 0 and text.startswith("''", end):
+                    end = text.find("'", end + 2)
+                if end < 0:
+                    break
+                at = end + 1
+            elif text.startswith(("char(10)", "char(13)"), at):
+                at += len("char(10)")
+            elif text.startswith("NULL", at):
+                at += len("NULL")
+            else:
+                number = _WHOLE.match(text, at)
+                if not number:
+                    break
+                at = number.end()
+            if text.startswith(" || ", at):
+                at += len(" || ")
+                continue
+            if not text.startswith((", ", ")"), at):  # a value is whole only where its end is written
+                break
+            try:
+                found += _parse_values_expr(text[start:at])
+            except ValueError:
+                break
+            if text[at] == ")":
+                break
+            start = at = at + 2
+        return found
+
+    def as_line(self, table: str, row: Mapping[str, Any]) -> DumpLine:
+        """The line that the older format writes for this row, as it is read back."""
+        columns = SIDE_SPECS[table][0] if table in SIDE_SPECS else TABLE_SPECS[table][0]
+        try:
+            written = next(iter(_encoded(table, columns, [dict(row)])))
+        except (ValueError, TypeError, KeyError):
+            return DumpLine(table, 1, None, problem="a column holds what it cannot hold")
+        return read_lines({table: written.encode("utf-8", "replace")}, (table,), repair=False)[0]
+
     def proposal(self, table: str, text: str) -> dict[str, Any] | None:
         """The one row that begins with `text`, in the last commit in which this file could be read. None where git has none."""
+        if not text.strip():
+            return None
+        if table not in self._readable:
+            self._readable[table] = self._last_readable(table)
+        fits = [line.row for line in self._readable[table] if line.row is not None and line.text != text and line.text.startswith(text)]
+        return fits[0] if len(fits) == 1 else None
+
+    def _last_readable(self, table: str) -> list[DumpLine]:
         name = f"dumps/{table}.sql"
         told = run_git(self.kb_dir, ["log", "-n30", "--format=%H", "--", name])
-        for commit in told.stdout.decode().split() if told.returncode == 0 and text.strip() else []:
+        for commit in told.stdout.decode().split() if told.returncode == 0 else []:
             held = run_git(self.kb_dir, ["cat-file", "blob", f"{commit}:./{name}"])
             if held.returncode:
                 continue
             lines = read_lines({table: held.stdout}, (table,))
-            if any(line.problem for line in lines):
-                continue
-            fits = [line.row for line in lines if line.row is not None and line.text != text and line.text.startswith(text)]
-            return fits[0] if len(fits) == 1 else None
-        return None
+            if not any(line.problem for line in lines):
+                return lines
+        return []
 
     def notes_of_move(self, name: str) -> dict[str, Any]:
         """A file of `.state/move/`, {} where there is none or it holds no JSON object."""

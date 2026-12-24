@@ -9,6 +9,7 @@ TypeScript code; without it those rows are held and the output says so.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from kagkit.adapters.vcs.state_folder import tracked_store  # noqa: E402
 from kagkit.application.gateway import keep_out_of_git  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
 from kagkit.application.move_format_uc import move_format  # noqa: E402
-from kagkit.application.move_rest_uc import NEED_LOOK, LinesLeft  # noqa: E402
+from kagkit.application.move_rest_uc import ANSWERS, NEED_LOOK, LinesLeft  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -64,20 +65,22 @@ def _parse_paths(values: list[str]) -> tuple[tuple[str, str, str], ...]:
     return tuple(moves)
 
 
-def _move_format(kb: str) -> int:
+def _move_format(kb: str, answers_file: str | None = None) -> int:
     folder = str(Path(kb).resolve())
     again = f"then run this{in_powershell(folder)}: uv run scripts/migrate.py --format --kb {quoted(folder)}"
     try:
         ctx = load_kb_context(kb, sources="skip", moving=True)
         wiki = OldWiki(ctx.kb_dir, ctx.codec)
-        for line in move_format(wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec):
+        for line in move_format(wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec,
+                                answers=json.loads(Path(answers_file).read_text(encoding="utf-8-sig")) if answers_file else None):
             print(one_line(line))
     except LinesLeft as left:
         print("FAIL migrate format: nothing was changed. These lines cannot be moved as they stand:", file=sys.stderr)
-        for line in left.why:
+        for line in left.said:
             print(one_line(line), file=sys.stderr)
-        print("Put them right in the files (the version of AnchorWiki you had reads them as before; git keeps what they were),", file=sys.stderr)
-        print(again, file=sys.stderr)
+        answers = str(Path(str(left.path)).with_name(ANSWERS))
+        print(f"Answer each number of the list below in {one_line(answers)}, then run this{in_powershell(answers, folder)}: "
+              f"uv run scripts/migrate.py --format --answers {quoted(answers)} --kb {quoted(folder)}", file=sys.stderr)
         print(one_line(str(left)), file=sys.stderr)
         return NEED_LOOK
     except Exception as exc:  # noqa: BLE001
@@ -149,6 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Apply pending pack migrations, move the format, or re-key code node ids.")
     add_kb_option(parser)
     parser.add_argument("--format", action="store_true", help="Write a KB of an older format in the newest one (makes a backup first)")
+    parser.add_argument("--answers", metavar="FILE", help="With --format: the answers for the lines that an earlier run left")
     parser.add_argument("--ids", action="store_true", help="Move code node ids, as after a file has moved (preview by default)")
     parser.add_argument("--apply", action="store_true", help="With --ids: write the result")
     parser.add_argument("--resolve", action="append", default=[], metavar="ROW_KEY=NEW_ID", help="Choose for a held row")
@@ -162,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.format:
-        return _move_format(args.kb)
+        return _move_format(args.kb, args.answers)
 
     try:
         ctx = load_kb_context(args.kb, sources="read" if args.ids else "skip")

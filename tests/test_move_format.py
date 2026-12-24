@@ -272,7 +272,7 @@ class StopsTest(_Wiki):
         self.assertEqual(code, ended, out + err)
         self.assertNotIn("rows moved", out)
         self.assertRegex(err, expected)
-        self.assertIn("uv run scripts/migrate.py --format --kb ", err)
+        self.assertIn("uv run scripts/migrate.py --format ", err)
         self.assertNotIn(SAID, out + err)
         self.assertEqual((self.files(), self.settings()), (before, settings))
         self.assertFalse((self.kb / ".state" / "dumps-journal").exists())
