@@ -73,7 +73,18 @@ git -C ../team-wiki push
 
 After the push the merge button works again.
 
-If the third command stops with `CONFLICT`, two people changed the same line or lines next to each other. Do not repair the files by hand. Make a new branch from the other person's state and do your own work again there. Your old branch stays as it is. If you had deleted something:
+If the third command stops with `CONFLICT`, two people changed the same line or lines next to each other. First see what the two of you did.
+
+**If both only added something new,** keep the lines of both sides and take out only the lines that begin with `<<<<<<<`, `=======` and `>>>>>>>`. Then run `update.py`, which also puts the lines in order. What both wrote alike is read as one. If you wrote the same thing differently, it names the file and the lines and stops; take out the wrong line.
+
+```bash
+uv run scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit --no-edit
+git -C ../team-wiki push
+```
+
+**If one of you deleted or changed something,** do not repair the files by hand. Make a new branch from the other person's state and do your own work again there. Your old branch stays as it is. If you had deleted something:
 
 ```bash
 git -C ../team-wiki merge --abort

@@ -1,0 +1,27 @@
+"""Rows that stand twice in a dump. Dumps are sorted, so that happens only where a merge kept the lines of both sides."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from kagkit.domain.model import row_pk_tuple
+
+_NUMBERED = {"evidence": "seq", "review": "round"}
+
+
+def each_once(table: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every row once; `rows` are the lines of the file in their order.
+
+    ValueError names a row that the two sides wrote differently, and never what they wrote: it may be private.
+    """
+    first: dict[tuple[Any, ...], int] = {}
+    for at, row in enumerate(rows):
+        key = row_pk_tuple(table, row)
+        before = first.setdefault(key, at)
+        if rows[before] == row:
+            continue
+        both = f", or give one of them another number ({_NUMBERED[table]}) to keep both" if table in _NUMBERED else ""
+        raise ValueError(
+            f"{table}.sql: lines {before + 1} and {at + 1} are both {'|'.join(map(str, key))!r} and say different things, "
+            f"as after a merge that kept both sides. Take out the wrong one{both}")
+    return [rows[at] for at in first.values()]
