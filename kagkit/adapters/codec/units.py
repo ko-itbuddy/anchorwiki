@@ -62,9 +62,12 @@ class FileUnit:
     def about(self, keys: Collection[tuple[str, Key]]) -> Rows:
         return with_parents(self.everything(), keys).copy()
 
-    def everything(self) -> Rows:
+    def _whole(self) -> None:
         if self._only:
             raise ValueError("only some tables were asked for")
+
+    def everything(self) -> Rows:
+        self._whole()
         return self._rows
 
     def deletions(self) -> Deletions:
@@ -72,6 +75,20 @@ class FileUnit:
 
     def mark(self) -> str:
         return str(self._state.fingerprint)
+
+    def times(self, keys: Collection[str] | None = None) -> dict[str, list[Row]]:
+        self._whole()
+        lines = self._state.times
+        wanted = lines if keys is None else [key for key in set(keys) if key in lines]
+        return {key: [dict(line) for line in lines[key]] for key in wanted}
+
+    def uids(self) -> dict[tuple[str, Key], int]:
+        self._whole()
+        return dict(self._state.uids)
+
+    def format_errors(self) -> list[str]:
+        self._whole()
+        return list(self._state.format_errors)
 
 
 class FileChange(FileUnit):
