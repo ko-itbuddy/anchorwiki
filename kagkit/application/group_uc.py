@@ -8,7 +8,6 @@ from dataclasses import dataclass, replace
 from typing import Protocol, TypeVar
 
 from kagkit.application.gateway import apply_gateway_changes
-from kagkit.application.locking import locks_dumps
 from kagkit.application.index_uc import map_was_drawn
 from kagkit.domain.grouping import (
     Group,
@@ -92,11 +91,12 @@ def is_current(rows: Rows, pack: Pack, named: str, run: Run) -> bool:
 
 
 def run_grouping(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, named: str, run: Run, *, dry_run: bool = False) -> Grouped:
-    """The whole result replaces the stored one, or nothing is written. The dumps are locked only for the write."""
+    """The whole result replaces the stored one, or nothing is written. The knowledge base is locked only for the write."""
     if missing := missing_places(pack):
         return Grouped(False, f"pack {pack.name!r} has no place for groups; copy {', '.join(missing)} from packs/code-repo/types.toml")
     try:
-        rows = codec.read(dump_dir)
+        with codec.look(dump_dir) as unit:
+            rows = unit.everything()
         nodes, edges = grouping_input(rows, pack)
         version, groups = _calculate(named, run, nodes, edges)
         given = input_hash(nodes, edges)
@@ -114,22 +114,23 @@ def clear_groups(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChe
     return _replace(codec, dump_dir, pack, check_rows, {}, "", dry_run, Grouped(True))
 
 
-@locks_dumps
 def _replace(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, wanted: Stored, given: str, dry_run: bool, done: Grouped) -> Grouped:
-    rows = codec.read(dump_dir)
-    if given and input_hash(*grouping_input(rows, pack)) != given:
-        return Grouped(False, "the knowledge base changed while the groups were calculated; run it again")
-    stored = stored_rows(rows, pack)
-    new = [Change("upsert", *wanted[k]) for k in sorted(wanted) if stored.get(k) != wanted[k]]
-    gone = [Change("delete", *stored[k]) for k in sorted(stored.keys() - wanted.keys())]
-    done = replace(done, added=len(new), removed=len(gone), renamed=renamed_groups(stored, wanted) if wanted else ())
-    if not new and not gone:
-        return done
-    updated, result = apply_gateway_changes(rows, [*gone, *new], pack, check_rows, by_tool=True)
-    if not result.ok:
-        return Grouped(False, result.error)
-    if refused := codec.screen(updated, rows)[1]:  # a part of a result is no result
-        return Grouped(False, f"nothing was written: {'; '.join(r.format() for r in refused[:5])}")
-    if not dry_run:
-        codec.write(dump_dir, updated)
-    return replace(done, written=not dry_run)
+    with codec.change(dump_dir) as unit:
+        rows = unit.everything()
+        if given and input_hash(*grouping_input(rows, pack)) != given:
+            return Grouped(False, "the knowledge base changed while the groups were calculated; run it again")
+        stored = stored_rows(rows, pack)
+        new = [Change("upsert", *wanted[k]) for k in sorted(wanted) if stored.get(k) != wanted[k]]
+        gone = [Change("delete", *stored[k]) for k in sorted(stored.keys() - wanted.keys())]
+        done = replace(done, added=len(new), removed=len(gone), renamed=renamed_groups(stored, wanted) if wanted else ())
+        if not new and not gone:
+            return done
+        updated, result = apply_gateway_changes(rows, [*gone, *new], pack, check_rows, by_tool=True)
+        if not result.ok:
+            return Grouped(False, result.error)
+        if refused := codec.screen(updated, rows)[1]:  # a part of a result is no result
+            return Grouped(False, f"nothing was written: {'; '.join(r.format() for r in refused[:5])}")
+        if not dry_run:
+            unit.become(updated)
+            unit.keep()
+        return replace(done, written=not dry_run)

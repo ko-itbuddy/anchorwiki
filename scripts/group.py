@@ -116,7 +116,8 @@ def main(argv: list[str] | None = None) -> int:
             return _tell("", clear_groups(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, dry_run=args.dry_run), args.dry_run, args.json)
         name = ctx.cfg.grouper
         if name == NO_GROUPER:
-            kept = look(ctx.codec.read(str(ctx.dump_dir)), ctx.pack, name).stored
+            with ctx.codec.look(str(ctx.dump_dir)) as unit:
+                kept = look(unit.everything(), ctx.pack, name).stored
             print('ok group: kb.toml names no algorithm (grouper = "none")' + ("; stored groups stay, --clear removes them" if kept else ""))
             return 0
         run = ChildRun(Path(__file__).resolve(), name, args.timeout)
