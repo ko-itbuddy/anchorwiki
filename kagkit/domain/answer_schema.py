@@ -652,6 +652,12 @@ def _cell_mark(fact: CitedFact) -> str:
     return f" {cell_note(describe_decision(fact.decision))}" if fact.decision else ""
 
 
+def marks(fact: CitedFact) -> str:
+    """All that a row says beside its grade, for a line that shows neither the table nor the excerpt."""
+    status = sorted({ev.drift_status for ev in fact.evidence} & {*NOT_CURRENT, "superseded"})
+    return "".join(f" **[{one}]**" for one in status) + _cell_mark(fact) + _notes(fact)
+
+
 def why_unchecked(entries: Sequence[Mapping[str, str]], korean: bool) -> str:
     """The different reasons why originals could not be looked at, the first three of them."""
     why = list(dict.fromkeys(str(e["detail"]) for e in entries))

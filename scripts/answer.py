@@ -1,4 +1,4 @@
-"""Thin CLI driving adapter: uv run scripts/answer.py [--kb FOLDER|NAME] [--sync auto|always|manual] [--format markdown|json] QUESTION"""
+"""Thin CLI driving adapter: uv run scripts/answer.py [--kb FOLDER|NAME ... | --every-kb] [--sync auto|always|manual] [--format markdown|json] QUESTION"""
 
 from __future__ import annotations
 
@@ -44,6 +44,7 @@ from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
 from kagkit.domain.told import one_line, quotation, told  # noqa: E402
 from scripts._filters import add_filter_options, as_of_today, deleted_of, deleted_table, groups_of, page_of, wants_deleted, wants_groups, where_of  # noqa: E402
+from scripts._several import Kept, answer_several, names_of  # noqa: E402
 from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, make_cache, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of, with_fetch_line  # noqa: E402
 
@@ -106,7 +107,8 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     )
     parser.add_argument("question", nargs="?", default=None, help="Question text")
     parser.add_argument("--plan", default=None, help="Optional logical-form JSON plan")
-    add_kb_option(parser, may_default=True, required=False)
+    add_kb_option(parser, may_default=True, required=False, several=True, what="KB folder, or a name on your list; more than once to ask several")
+    parser.add_argument("--every-kb", action="store_true", help="Ask every KB of your list (peers.py list), one after the other")
     parser.add_argument("--sync", default=None, choices=["auto", "always", "manual"])
     parser.add_argument("--format", dest="fmt", default=None, choices=["markdown", "json"])
     parser.add_argument("--no-align", action="store_true")
@@ -124,6 +126,19 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
         count("question", len(args.question))
+
+    try:
+        names = names_of(args)
+        if names is not None:
+            code = answer_several(args, names, _answer, _fitted)
+            if asked:
+                print(program_line(ROOT), file=sys.stderr if args.fmt == "json" else sys.stdout)
+            return code
+    except (FilterError, ValueError) as exc:
+        print(f"FAIL answer {exc}", file=sys.stderr)
+        return 2
+    if getattr(args, "kbs", None):
+        args.kb = kb_or_exit("answer", args.kb)
 
     if args.validate_file:
         fp = Path(args.validate_file)
@@ -182,6 +197,11 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         return 0
 
     kb = args.kb if isinstance(args.kb, ChosenKB) else kb_or_exit("answer", None, may_default=True)
+    return _answer(args, kb, asked=asked)
+
+
+def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *, asked: bool = False) -> int:
+    """The answer of one KB: printed, or left in `kept` for an answer of several."""
     try:
         ctx = load_kb_context(kb)
         cfg, cfg_errs = load_effective_kag_config(ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml"))
@@ -202,7 +222,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
     if asked or kb.why not in ("", "--kb"):
         print(f"KB: {kb.label}{f' ({kb.why})' if kb.why else ''}", file=beside)
 
-    if args.max_bytes is not None and (as_json or args.max_bytes < LEAST):
+    if kept is None and args.max_bytes is not None and (as_json or args.max_bytes < LEAST):
         print(f"FAIL answer the limit has to be {LEAST} bytes or more, and JSON is never shortened", file=sys.stderr)
         return 2
 
@@ -327,16 +347,19 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         return res.exit_code
 
     packet = res.packet
-    if res.result == NOTHING and not where:  # a filter that leaves nothing is no gap in the KB
+    if kept is None and res.result == NOTHING and not where:  # a filter that leaves nothing is no gap in the KB
         try:
-            if kept := note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), packet.question):
-                packet = replace(packet, about=(*packet.about, f"이 질문을 이 컴퓨터의 {kept} 에 남겼습니다 (kb.toml 의 missed)"))
+            if where_kept := note_missed(ctx.fs, ctx.clock, ctx.cfg, str(ctx.kb_dir), packet.question):
+                packet = replace(packet, about=(*packet.about, f"이 질문을 이 컴퓨터의 {where_kept} 에 남겼습니다 (kb.toml 의 missed)"))
         except OSError as exc:  # a KB folder that cannot be written still answers
             print(f"WARN answer the question was not kept in the missed list: {exc}", file=sys.stderr)
 
     if not where and page is None and (words := not_covered(packet)) is not None and (folders := _folders(ctx)):
         packet = replace(packet, about=(*packet.about, _look_there(words, folders)))
 
+    if kept is not None:
+        kept.packet, kept.ctx = packet, ctx
+        return 0
     if as_json:
         print(json.dumps(packet.to_dict(), ensure_ascii=False, indent=2))
     else:
