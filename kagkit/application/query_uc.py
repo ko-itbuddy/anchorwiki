@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import json
 from collections import defaultdict, deque
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -271,6 +271,16 @@ def _places(ids: Collection[str], passages: Mapping[str, Mapping[str, Any]], nod
     return list(dict.fromkeys([*rows, *(document_of(passages[i]["locator_json"]) or str(passages[i]["source"]) for i in texts)]))[:3]
 
 
+@dataclass(frozen=True)
+class _Asked:
+    """What one search of a plan asks of what it finds."""
+
+    where: Where  # as it was asked, without the types that a search leaves out by itself
+    rows: Collection[str]  # those that meet it
+    may: Callable[[str], bool]  # whether such a row may be one of this search
+    left: set[str] = field(default_factory=set)  # passages that it left out, because that cannot be told of them
+
+
 class CitedEvidence(dict[str, list[dict[str, Any]]]):
     """Evidence rows by row key, read from the store when a row is cited."""
 
@@ -412,7 +422,8 @@ def execute_query(
     """`refuted` rows that the store still holds are marked, come last and join no path.
 
     With `known_fields`, a plan that names a field which no row in hand has fails. Every search of the
-    plan finds only rows that `where` leaves; what it adds as their neighbours may be others.
+    plan finds only rows that `where` leaves; what it adds as their neighbours may be others. A passage
+    comes out only if it meets the conditions of the search behind it.
     """
     if check_store_fresh:
         expected_fp = compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))
@@ -640,34 +651,65 @@ def execute_query(
                     errors=[err],
                 )
 
-    def by_themselves(linked: list[dict[str, Any]], own: list[dict[str, Any]], asked: Where) -> tuple[list[dict[str, Any]], set[str]]:
-        """(the passages that the filter leaves, best first, those whose date nobody knows).
+    def cited_by(rows: Iterable[str]) -> set[tuple[str, str]]:
+        """(source, place) of everything that these rows rest on."""
+        keys = [format_row_key("node", (i,)) for i in rows]
+        ev_by_key.read(keys)
+        return {(str(ev["source"]), str(ev["locator_json"])) for key in keys for ev in ev_by_key.get(key, [])}
 
-        `linked` came with a row that matches; `own` are all of the sources asked for, judged by the date of their text.
+    def sifted(found: Sequence[dict[str, Any]], asked: _Asked, at_hand: Collection[str] = ()) -> tuple[list[dict[str, Any]], set[str]]:
+        """(the passages of `found` that meet the conditions, in their order; the ids of those of which that cannot be told).
+
+        The rest do not meet them. The source is the passage's own. Everything else only a row has: a row that meets all of it
+        and is linked to the passage, or, of the rows `at_hand`, cites it. A date a passage has too: where nothing else is
+        asked, that of its text judges a passage that no such row holds.
         """
-        brought = [c for c in linked if not asked.sources or c["source"] in asked.sources]
-        known = {c["chunk_id"] for c in brought}
-        others = [c for c in own if c["chunk_id"] not in known]
+        only = asked.where
+        if not only:
+            return list(found), set()
+        own = [c for c in found if not only.sources or c["source"] in only.sources]
+        rows_of = links.rows_of([c["chunk_id"] for c in own])
+        node_by_id.read(nid for linked in rows_of.values() for nid in linked if nid in asked.rows)
+        cited = cited_by(nid for nid in at_hand if asked.may(nid))
+        meet = {c["chunk_id"] for c in own if (c["source"], c["locator_json"]) in cited or any(map(asked.may, rows_of[c["chunk_id"]]))}
+        others = [c for c in own if c["chunk_id"] not in meet]
         blank: set[str] = set()
-        when: dict[Cited, SourceDate] = {}
-        for n, c in enumerate(others):
-            if n in (0, AT_FIRST):  # two steps and no more: each asks git again for every file that it touches
-                if len(brought) >= row_budget:
-                    break
-                if asked.times:
+        dated: dict[str, list[str]] = {}  # passage that its date lets through -> the dates that nobody knows of it
+        if not only.fits_passages:
+            blank = {c["chunk_id"] for c in others}
+        else:
+            when: dict[Cited, SourceDate] = {}
+            for n, c in enumerate(others):
+                if only.times and n in (0, AT_FIRST):  # two steps and no more: each asks git again for every file that it touches
+                    if len(meet) + len(dated) >= row_budget:
+                        break
                     step_of = (chunk_as_cited(one, src_map) for one in (others[:AT_FIRST] if n == 0 else others[AT_FIRST:]))
                     when = date_citations(step_of, pack, src_map, evidence_adapters, clock.now(), drift or {})
-            found = when.get((c["chunk_id"], 0))
-            yes, unknown = asked.by_date(as_text(datetime.fromisoformat(found.at)) if found and found.at and found.meaning != IN_FORCE else None)
-            if yes:
-                brought.append({**c, "unknown": [name.removeprefix("@") for name in unknown]} if unknown else c)
-            elif unknown:
-                blank.add(c["chunk_id"])
-        return sorted(brought, key=lambda c: (-c["score"], c["chunk_id"]))[:row_budget], blank
+                date = when.get((c["chunk_id"], 0))
+                yes, unknown = only.by_date(as_text(datetime.fromisoformat(date.at)) if date and date.at and date.meaning != IN_FORCE else None)
+                if yes:
+                    dated[c["chunk_id"]] = [name.removeprefix("@") for name in unknown]
+                elif unknown:
+                    blank.add(c["chunk_id"])
+        kept = [c if not dated.get(c["chunk_id"]) else {**c, "unknown": dated[c["chunk_id"]]} for c in own if c["chunk_id"] in meet or c["chunk_id"] in dated]
+        return kept, blank
+
+    def best_of(terms: list[str], most: int, asked: _Asked, at_hand: Collection[str], of_source: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """The best `most` passages for these words that meet the conditions; of those, `most` of all, the ones left out are noted."""
+        found = store.search_chunks(terms, limit=-1 if asked.where else most, **of_source)
+        meet, blank = sifted(found, asked, at_hand)
+        asked.left.update(blank & {c["chunk_id"] for c in found[:most]})
+        return meet[:most]
+
+    searches: list[_Asked] = []  # those of them with a filter, one for each entry of `done`
+    asked_of: dict[str, _Asked] = {}  # result of a step -> what the search behind it asked
+    latest = _Asked(where, (), lambda nid: False)  # for a step behind no search: no row is known to meet anything
 
     for step in active_plan.steps:
         op = step.op
         args = step.args
+        if behind_it := asked_of.get(str(args.get("var") or args.get("a") or "")):
+            asked_of[step.out] = behind_it
 
         if op == "Seed":
             text = str(args.get("text", active_plan.question))
@@ -681,7 +723,6 @@ def execute_query(
                 raise FilterError(f"Seed {step.out!r}: `where` is a list of conditions, such as [\"decided_on >= 2026-12-01\"]")
             only = replace(where, conditions=(*where.conditions, *(parse_condition(str(c), pack, types or where.types, where.calendar) for c in given)))
             allowed: set[str] | None = None
-            unjudged: set[str] = set()  # passages that match the question and that the filter cannot judge
             filters: dict[str, Any] = {}
             free = bool(only) and only.fits_passages  # the filter says something about passages too
             of_passages = Where(sources=only.sources, passages=True)
@@ -708,6 +749,13 @@ def execute_query(
                     missing["state"] = sum(node_by_id[i]["type"] in by_state[0].types and recorded(node_by_id[i], "state") is None for i in left)
                 order_said = page.by.removeprefix("@") + " desc" * page.desc if page and page.by else "id" if listing else "rank"
                 done.append(Filtered(asked, len(allowed), missing, only.include_unknown, order_said))
+
+            def may(nid: str, types: list[str] | None = types, allowed: set[str] | None = allowed) -> bool:
+                return (allowed is None or nid in allowed) and nid in node_by_id and (not types or node_by_id[nid]["type"] in types)
+
+            asked_of[step.out] = latest = _Asked(dated_by if only else Where(), allowed or (), may)
+            if only:
+                searches.append(latest)
             if listing:
                 listed = store.list_nodes(filters["where"], page, start)
                 more = len(listed) > page.limit
@@ -722,19 +770,14 @@ def execute_query(
             sorting = {"page": page, "start": start} if page and page.by else {}
             ends: list[str] = []  # where a sorted search stopped at its limit: what comes behind is not known yet
 
-            def may(nid: str) -> bool:
-                return nid in node_by_id and (not types or node_by_id[nid]["type"] in types) and (allowed is None or nid in allowed)
-
-            chunk_hits = store.search_chunks([*words.typed, *words.added], limit=row_budget, **filters)
-            if allowed is not None:
-                rows_of = links.rows_of([c["chunk_id"] for c in chunk_hits])
-                node_by_id.read(nid for found in rows_of.values() for nid in found)
-                chunk_hits = [c for c in chunk_hits if any(may(nid) for nid in rows_of[c["chunk_id"]])]
+            if allowed is None:
+                chunk_hits = store.search_chunks([*words.typed, *words.added], limit=row_budget)
+                withheld: list[dict[str, Any]] = []  # passages that match the question and that the filter cannot judge
+            else:
                 own = store.search_chunks([*words.typed, *words.added], limit=-1, where=of_passages)  # no bound: the only one that fits may rank last
-                if free:
-                    chunk_hits, unjudged = by_themselves(chunk_hits, own, dated_by)
-                else:
-                    unjudged = {c["chunk_id"] for c in own} - {c["chunk_id"] for c in chunk_hits}
+                meet, blank = sifted(own, latest)
+                chunk_hits = meet[:row_budget]
+                withheld = [c for c in own if c["chunk_id"] in blank]
             named_words += words.named
             searched.append(text)
 
@@ -774,7 +817,7 @@ def execute_query(
                 there = {c["chunk_id"] for c in chunk_hits}
                 named_here = dict.fromkeys(i for of_one in (*(has_name[key] for key in kept), *(ids for _, ids in pairs_as_typed)) for i in sorted(of_one))
                 brought = store.chunks([i for i in named_here if i not in there]) if named_here else []
-                chunk_hits += [c for c in brought if not only.sources or c["source"] in only.sources][:row_budget]
+                chunk_hits += sifted(brought, latest)[0][:row_budget]
 
             subject = words_with(text, list(kept.values())) if kept else content_words(text)
             plain = [w for w in subject if w not in kept]
@@ -884,6 +927,11 @@ def execute_query(
             typed.update(dict.fromkeys(called_so, max(typed.values(), default=1.0)))
             for nid in [i for i, node in just_so.items() if may(i) and str(node["label"]).lower() in everyday][:limit]:
                 typed.setdefault(nid, min(typed.values(), default=1.0))
+            if withheld:  # what a row that was found cites meets the conditions all the same
+                cited = cited_by(nid for nid in {*typed, *added, *named, *called_so} if may(nid))
+                chunk_hits += [c for c in withheld if (c["source"], c["locator_json"]) in cited]
+                withheld = [c for c in withheld if (c["source"], c["locator_json"]) not in cited]
+            unjudged = {c["chunk_id"] for c in withheld}
             offered = {*typed, *added, *named, *(c["chunk_id"] for c in chunk_hits)}
             by_added = {c["chunk_id"] for c in store.search_chunks(words.added, limit=limit, **filters)} if words.added else set()
             if free and words.added:
@@ -905,7 +953,7 @@ def execute_query(
                 answering, strong, faint = {}, weigh_of, {i: list(holding.get(i, ())) for i in {*keep, *weigh_of} if i not in weigh_of}
                 keep = {*strong, *faint}
             if unjudged:
-                done[-1] = replace(done[-1], passages=sum(map(len, fit(unjudged))))
+                latest.left.update(*fit(unjudged))
             chunk_hits = [c for c in chunk_hits if c["chunk_id"] in keep]
             looks_alike = alike(store.search_nodes)
             node_by_id.read({*typed, *added, *named, *looks_alike})
@@ -1036,24 +1084,27 @@ def execute_query(
 
         elif op == "Chunks":
             var_data = env[str(args["var"])]
+            asked_here = asked_of.get(str(args["var"]), latest)
             # A row of the source asked for is linked to every passage that names it, also to those of other sources.
             of_source: dict[str, Any] = {"where": Where(sources=where.sources, passages=True)} if where.sources else {}
             collected: dict[str, dict[str, Any]] = {ch["chunk_id"]: ch for ch in var_data.get("chunk_hits", []) if ch.get("beside")}
-            passages_of = links.passages_of([item["id"] for item in var_data.get("items", []) if item.get("id")])
+            at_hand = [str(item["id"]) for item in var_data.get("items", []) if item.get("id")]
+            passages_of = links.passages_of(at_hand)
             chunk_by_id.read(cid for found in passages_of.values() for cid in found)
-            for item in var_data.get("items", []):
-                nid = item.get("id")
-                if not nid:
-                    continue
+            linked: dict[str, dict[str, Any]] = {}
+            for nid in at_hand:
                 for cid in passages_of[nid]:
                     linked_by.setdefault(cid, set()).add(nid)
-                    ch = chunk_by_id.get(cid)
-                    if ch is not None and (not where.sources or ch["source"] in where.sources):
-                        collected.setdefault(cid, ch)
+                    if (ch := chunk_by_id.get(cid)) is not None:
+                        linked[cid] = ch
+            meet, blank = sifted(list(linked.values()), asked_here, at_hand)
+            asked_here.left.update(blank)
+            for ch in meet:
+                collected.setdefault(ch["chunk_id"], ch)
             if not collected:
                 labels = [str(r.get("label", "")) for r in var_data.get("items", []) if r.get("label")]
                 if labels:
-                    for ch in store.search_chunks(labels, limit=10, **of_source):
+                    for ch in best_of(labels, 10, asked_here, at_hand, of_source):
                         collected.setdefault(ch["chunk_id"], ch)
             # Also include direct chunk hits from Seed when present.
             for ch in var_data.get("chunk_hits", []):
@@ -1065,7 +1116,7 @@ def execute_query(
                     active_plan.question, store.concepts_in(active_plan.question), store.term_rules, use_alignment=use_alignment
                 )
                 q_limit = min(int(args.get("limit", 10)), row_budget)
-                for ch in store.search_chunks(q_terms, limit=q_limit, **of_source):
+                for ch in best_of(q_terms, q_limit, asked_here, at_hand, of_source):
                     collected.setdefault(ch["chunk_id"], ch)
             env[step.out] = {
                 "kind": "chunks",
@@ -1291,6 +1342,10 @@ def execute_query(
                     if drift.status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
                         cite = f"{cite} [superseded -> {ad.format(loc, drift.new_anchor)}]"
                 add_cite(cite)
+
+    # A passage that a later step shows was not left out.
+    shown_passages = {c["chunk_id"] for data in env.values() for c in (*data.get("chunk_hits", ()), *data.get("items", ())) if "chunk_id" in c}
+    done = [replace(one, passages=len(asked.left - shown_passages)) for one, asked in zip(done, searches)]
 
     # Render human-readable evidence output.
     lines: list[str] = [f"Q: {active_plan.question}"]
