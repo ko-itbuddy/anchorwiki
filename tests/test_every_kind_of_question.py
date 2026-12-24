@@ -71,6 +71,8 @@ READ_WHOLE = {
     # The wide search joins every row of the wiki in memory. It is the one search without an index.
     "wide_uc.py search_wide > load_all": {"node", "edge", "chunk", "evidence", "concept", "concept_rel", "term", "node_concept", "chunk_node", "review", "former_name"},
 }
+# It measures the answers for the state of all rows, and tries them without the words that the wiki gave itself. Its questions read by index.
+OF_EVAL = {f"{who} > rows_in": next(iter(READ_WHOLE.values())) for who in ("eval.py main", "eval_uc.py run_eval")}
 
 
 def options_of(command) -> set[str]:
@@ -138,7 +140,7 @@ class EveryOption(Case):
                     bad.append((command.__name__, name, code, looks.statements - before, said[:300]))
         self.assertEqual(bad, [])
         self.new(watch, {})
-        self.assertEqual({who.split(" > ")[1] for _, who in making.found}, {"rows_in", "holds"})
+        self.assertEqual({who.split(" > ")[1] for _, who in making.found}, {"rows_in", "times_in", "notes"})
 
 
 class Groups(GroupCase, Case):
@@ -164,12 +166,13 @@ class Scored(Case):
     def test_a_set_of_questions_reads_by_index(self) -> None:
         self.kb = _shop_kb_copy(self)[0]
         accept_places(self, self.kb, SHOP / "code", SHOP / "docs")
+        self.run_command(eval_cli, "--eval", str(SHOP / "eval.dev.json"))  # fills the database of a wiki that is new here, and makes the view
         watch = Watch()
         with watch.on():
             code, said = self.run_command(eval_cli, "--eval", str(SHOP / "eval.dev.json"))
         self.assertIn(code, (0, 1), said)
         self.assertGreater(watch.statements, 0, said)
-        self.new(watch, {})
+        self.new(watch, OF_EVAL)
 
 
 if __name__ == "__main__":

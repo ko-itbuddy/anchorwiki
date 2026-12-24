@@ -75,12 +75,16 @@ def whole_reads(conn: sqlite3.Connection, sql: str) -> list[str]:
         named.setdefault(alias or table, []).append(table)  # two parts of a statement may use one alias for two tables
         for inner, short in _NAMED.findall(views.get(table, "")):  # the plan names the tables inside a view: the view is meant
             named.setdefault(short or inner, []).append(inner if inner in SMALL else table)
+    # An index with a condition holds those rows alone, as the passages without a text: reading all of it is no whole read.
+    partial = {name for name, made in conn.execute("SELECT name, sql FROM sqlite_schema WHERE type = 'index'") if " WHERE " in (made or "").upper()}
     found = []
     for (_, _, _, step) in conn.execute("EXPLAIN QUERY PLAN " + sql):
         if not (scan := re.match(r"SCAN (\w+)(.*)", step)):
             continue
         if "VIRTUAL TABLE" in scan[2] and not re.search(r"INDEX \d+:$", scan[2]):
             continue  # a search with MATCH, or a list that was handed over
+        if scan[2].rpartition(" INDEX ")[2] in partial:
+            continue
         for name in named.get(scan[1], [scan[1]]):
             if name not in SMALL and name not in ("CONSTANT", "json_each") and name not in found:
                 found.append(name)
@@ -165,6 +169,7 @@ class LookupsTest(unittest.TestCase):
             ('SELECT "id" FROM "node"', ["node"]), ("SELECT count(*) FROM edge", ["edge"]), ("SELECT n.id FROM node n WHERE n.summary = 'x'", ["node"]),
             ("SELECT l.node_id FROM chunk_node l UNION ALL SELECT l.node_id FROM chunk_node_rule l", ["chunk_node", "chunk_node_rule"]),
             ("SELECT rowid FROM node_fts", ["node_fts"]), ("SELECT id FROM node WHERE id = 'x'", []), ("SELECT src FROM edge WHERE dst = 'x'", []),
+            ("SELECT chunk_id FROM chunk WHERE text IS NULL", []), ("SELECT chunk_id FROM chunk ORDER BY chunk_id", ["chunk"]),
             ("SELECT rowid FROM node_fts WHERE node_fts MATCH 'x'", []), ("SELECT id FROM node WHERE id IN (SELECT value FROM json_each('[1]'))", []),
         ):
             with self.subTest(sql):
