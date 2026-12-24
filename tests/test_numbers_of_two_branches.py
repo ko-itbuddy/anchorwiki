@@ -192,7 +192,7 @@ class NumbersOfTwoBranches(unittest.TestCase):
             self.assertEqual(self.reviews(now), [(F, "late"), (G, "of f")])
             code, out = base.run(build, "--kb", str(self.kb))
             self.assertEqual(code, 1, out)
-            self.assertIn(f"review row_key '{F}' does not exist", out)
+            self.assertIn(f"the row '{F}' is not in this knowledge base", out)
 
     def test_a_deletion_meets_new_reviews_and_restore_brings_every_one_back(self) -> None:
         self.two_functions()
