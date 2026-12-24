@@ -16,6 +16,7 @@ from typing import Any
 
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted
+from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
@@ -37,7 +38,7 @@ from kagkit.domain.record_date import NO_TIMES, RecordDate, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions
 from kagkit.domain.row_hash import parse_row_key
-from kagkit.domain.row_uids import COLUMN as UID, key_of
+from kagkit.domain.row_uids import COLUMN as UID, assign, key_of
 from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, lines_from_history, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_problem, noticed, notes_after
 from kagkit.domain.validator import check_referential_integrity
@@ -267,8 +268,9 @@ def _encoded(table: str, columns: tuple[str, ...], items: list[dict[str, Any]]) 
     return [f"{head}{', '.join(_encode_value(r[c]) for c in columns)});" for r in items]
 
 
-def _lines_file(table: str, items: list[dict[str, Any]]) -> bytes:
-    return "".join(f"{line}\n" for line in _encoded(table, SIDE_SPECS[table][0], items)).encode("utf-8")
+def _lines_file(table: str, items: list[dict[str, Any]], *more: str) -> bytes:
+    """`more`: columns after those of the table."""
+    return "".join(f"{line}\n" for line in _encoded(table, (*SIDE_SPECS[table][0], *more), items)).encode("utf-8")
 
 
 def _times_file(times: Mapping[str, dict[str, Any]]) -> bytes:
@@ -611,10 +613,20 @@ class SqlDumpCodec:
         if foreign := [t for t, count in rows.counts().items() if count and t not in self.tables]:
             raise ValueError(f"the format of this KB has no table for {', '.join(foreign)}; nothing was written")
         base.mkdir(parents=True, exist_ok=True)
+        more: tuple[str, ...] = ()  # columns after those of the table
+        if self.with_uids:
+            held = [(t, row, tsid.from_text(uid) if uid else None) for t, row, uid in state.deletions.numbered()]
+            ids = RowIds(self._clock, {*state.uids.values(), *(uid for _, _, uid in held if uid is not None)})
+            uids = assign(rows, state.rows, state.uids, ids, moved, held)
+            deletions = deletions.with_uids(
+                lambda table, row: None if (uid := state.uids.get(key_of(table, row))) is None else tsid.to_text(uid))
+            more = (UID,)
         contents: dict[str, bytes] = {}
         for table in (t for t in self.tables if t not in SIDE_SPECS):
             cols, _ = TABLE_SPECS[table]
             items = sorted(rows.table(table), key=lambda r: row_pk_tuple(table, r))
+            if self.with_uids:
+                cols, items = (*cols, *more), [{**r, UID: tsid.to_text(uids[key_of(table, r)])} for r in items]
             lines = _encoded(table, cols, items)
             content = ("\n".join(lines) + "\n") if lines else ""
             for line, row in zip(_lines(content), items, strict=True):
@@ -637,11 +649,17 @@ class SqlDumpCodec:
         if deletions.lines() != state.deletions.lines():
             if deleted.TABLE not in self.tables:
                 raise ValueError("the format of this KB has no table for deletions; nothing was written (scripts/migrate.py --times)")
-            changed[f"{deleted.TABLE}.sql"] = _lines_file(deleted.TABLE, deletions.lines())
+            gone = deletions.lines()
+            if self.with_uids:  # a line without a number is new
+                gone = [{**line, UID: line.get(UID) or tsid.to_text(ids.new())} for line in gone]
+            changed[f"{deleted.TABLE}.sql"] = _lines_file(deleted.TABLE, gone, *more)
         if "note" in self.tables:
             notes = notes_after(state.notes, state.rows, rows, seen, self._clock.now())
             if notes != state.notes:
-                changed["note.sql"] = _lines_file("note", note_lines(notes))
+                said = note_lines(notes)
+                if self.with_uids:  # the key of a note never changes, so its number is worked out each time
+                    said = [{**n, UID: tsid.to_text(tsid.from_key("note", (n["kind"], n["subject"])))} for n in said]
+                changed["note.sql"] = _lines_file("note", said, *more)
         if not changed:
             return  # also when lines of times wait to be settled: only a write that says something new does that
         if "row_time" in self.tables:
