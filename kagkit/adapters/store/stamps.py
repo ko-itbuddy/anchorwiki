@@ -106,6 +106,12 @@ def still(folder: Path, known: Mapping[str, Stamp], beside: Iterable[Path]) -> b
     return there.keys() == known.keys() and all(known[name].same_file(here) for name, here in there.items())
 
 
+def unchanged(path: Path, known: Stamp) -> bool:
+    """Whether a file holds what it held when its stamp was taken. It is opened only where the stamp cannot tell."""
+    here = _look_at(path, 0)
+    return here is not None and (known.trusted and known.same_file(here) or blob_of(path.read_bytes()) == known.blob)
+
+
 def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int], beside: Iterable[Path] = ()) -> Found:
     """The files of the dumps beside what is known of them, by the names of their tables. `beside`: other files that say what the
     rows are, by their whole names; they are no part of `state_of`.

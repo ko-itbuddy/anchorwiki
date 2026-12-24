@@ -20,16 +20,12 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.store import dump_lines, import_files, living, stamps  # noqa: E402
-from kagkit.adapters.store.file_tables import FILE_TABLES, GONE, TIME_LINE  # noqa: E402
-from kagkit.adapters.store.import_files import Aside, Everything, FileImport, ShortWay, lines_in_database  # noqa: E402
+from kagkit.adapters.store.import_files import Aside, FileImport, ShortWay  # noqa: E402
 from kagkit.adapters.store.living import SAME, LivingDatabase, rows_in  # noqa: E402
-from kagkit.adapters.store.models import MODELS  # noqa: E402
-from kagkit.adapters.store.rows import Writing, add, make_tables  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.domain import tsid  # noqa: E402
+from kagkit.domain.faults import RowsRefused  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.record_date import all_times  # noqa: E402
-from kagkit.domain.stale_note import note_lines, subject_of  # noqa: E402
-from kagkit.domain.stored_tables import numbers_for  # noqa: E402
+from kagkit.domain.stale_note import note_lines, note_number, subject_of  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
 from tests.test_living_database import PACK  # noqa: E402
 from tests.test_sync_of_rows import Changes, told  # noqa: E402
@@ -38,8 +34,8 @@ THEN = 1_700_000_000_000_000_000  # long before a test runs, so a stamp of such 
 ORDERS = "cla.shop-code/orders.py::Order"
 
 
-class NotAsked(Exception):
-    """The whole way began."""
+class TakenBack(Exception):
+    """The end of a trial of the short way."""
 
 
 class ImportFilesTest(unittest.TestCase):
@@ -54,30 +50,13 @@ class ImportFilesTest(unittest.TestCase):
         self.codec.write(str(self.files), rows)
         subjects = sorted({subject_of(e) for e in rows.table("evidence")})[:2]
         notes = note_lines(dict.fromkeys(subjects, "2026-01-31T09:30:00Z"))
-        self.write("note", dump_lines.lines_of("note", [{**note, "uid": f"01FXV1JC12Z{n}{n}"} for n, note in enumerate(notes, 2)]))
+        self.write("note", dump_lines.lines_of("note", [{**note, "uid": tsid.to_text(note_number(note))} for note in notes]))
         self.old()
         self.database = LivingDatabase(self.home / "cache", PACK)
-        self.asked = 0
         self.way = self.importer(self.database)
 
     def importer(self, database: LivingDatabase) -> FileImport:
-        return FileImport(database, self.files, lambda: state_lock(self.kb, shared=True), lambda db, files: self.whole(database, db, files))
-
-    def whole(self, database: LivingDatabase, db: Writing, files: Everything) -> bool:
-        """The whole way as far as these tests need it: today's reader settles the files, and their lines are kept beside."""
-        self.asked += 1
-        conn = db.connection()
-        living._empty(conn)
-        state = self.codec.load(str(self.files))
-        SqliteStore(str(database.path)).fill(
-            db, state.rows, PACK, "", uids=numbers_for(state.rows, state.uids), dates=all_times(state.rows, state.times))
-        make_tables(db, FILE_TABLES)
-        for table, model in (("note", MODELS["note"]), ("row_time", TIME_LINE), ("deleted_row", GONE)):
-            taken = list(dump_lines.take(table, enumerate(dump_lines.lines_in(table, files.contents.get(table, b"")), 1)))
-            names = [name for name in model._meta.sorted_field_names if name != "uid"]
-            add(db, model, [(*((t.uid,) if table != "row_time" else ()), *(t.row[c] for c in names)) for t in taken])
-        return all(dump_lines.lines_in(table, data) == lines_in_database(conn, table)
-                   for table, data in files.contents.items() if table in import_files.ORDER)
+        return FileImport(database, self.files, lambda: state_lock(self.kb, shared=True))
 
     def old(self) -> None:
         """Every file that was written since is a second younger than all before."""
@@ -103,7 +82,6 @@ class ImportFilesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=self.home) as folder:
             other = LivingDatabase(Path(folder), PACK)
             self.assertEqual(self.importer(other).bring_up(), "whole")
-            self.asked -= 1
             return self.held(other)
 
     def held(self, database: LivingDatabase | None = None) -> dict[str, list]:
@@ -132,7 +110,6 @@ class ImportFilesTest(unittest.TestCase):
             with self.subTest(name):
                 step()
                 self.assertEqual(self.way.bring_up(), "changed")
-                self.assertEqual(self.asked, 1, "only the first time")
                 self.assertEqual(self.held(), self.anew())
                 self.assertEqual(self.way.bring_up(), "same")
 
@@ -142,7 +119,7 @@ class ImportFilesTest(unittest.TestCase):
         linked(rows, "fn.shop-code/coupons.py::apply_coupon", "rule.two", "another rule elsewhere")
         self.codec.write(str(self.files), rows)
         self.old()
-        self.assertEqual((self.way.bring_up(), self.asked), ("changed", 1))
+        self.assertEqual(self.way.bring_up(), "changed")
         with self.database.reading() as conn:
             self.assertEqual(rows_in(conn)[0].table("node"), self.codec.load(str(self.files)).rows.table("node"))
         self.assertEqual(self.held(), self.anew())
@@ -178,7 +155,7 @@ class ImportFilesTest(unittest.TestCase):
         before = self.held()
         os.utime(self.files / "node.sql", ns=(THEN, THEN + 10**14))
         self.assertFalse(self.database.agrees_with(self.files))
-        self.assertEqual((self.way.bring_up(), self.asked), ("same", 1))
+        self.assertEqual(self.way.bring_up(), "same")
         self.assertTrue(self.database.agrees_with(self.files))
         self.assertEqual(self.held(), before)
 
@@ -186,15 +163,15 @@ class ImportFilesTest(unittest.TestCase):
         """Why the short way does not take the files as they are; nothing of its work stays."""
         before = self.held()
         why = ""
-        with suppress(NotAsked), ExitStack() as unit:
+        with suppress(TakenBack), ExitStack() as unit:
             db = self.database.begin(unit)
             conn = db.connection()
             found = stamps.look(self.files, stamps.kept(conn), lambda: THEN + 10**16, stamps.migrations(self.files))
             try:
                 ShortWay(db, self.database).go(found)
-            except (Aside, *import_files._REFUSED) as exc:
-                why = f"{type(exc).__name__}: {exc}"
-            raise NotAsked  # takes everything back
+            except Aside as exc:
+                why = str(exc)
+            raise TakenBack  # takes everything back
         self.assertEqual(self.held(), before)
         return why
 
@@ -233,7 +210,7 @@ class ImportFilesTest(unittest.TestCase):
                 for path, data in was.items():
                     path.write_bytes(data)
         self.old()
-        self.assertEqual((self.way.bring_up(), self.asked), ("same", 1))
+        self.assertEqual(self.way.bring_up(), "same")
 
     def test_the_key_of_a_deleted_row_and_lines_that_were_not_those_of_sqlite(self) -> None:
         state, node, evidence = self.codec.load(str(self.files)), self.lines("node"), self.lines("evidence")
@@ -259,9 +236,9 @@ class ImportFilesTest(unittest.TestCase):
         self.way.bring_up()
         before = self.held()
         self.write("node", self.lines("node")[1:])
-        way = FileImport(self.database, self.files, lambda: state_lock(self.kb, shared=True), mock.Mock(side_effect=NotAsked))
-        with self.assertRaises(NotAsked):
-            way.bring_up()
+        with self.assertRaises(ValueError) as said:
+            self.way.bring_up()
+        self.assertIsInstance(said.exception, RowsRefused)
         self.assertEqual(self.held(), before)
 
     def test_a_writer_between_the_look_and_the_commit(self) -> None:
@@ -285,7 +262,7 @@ class ImportFilesTest(unittest.TestCase):
         with writing("four"):
             self.assertEqual(self.way.bring_up(), "changed")
         self.assertIn("four class Order in", str(self.held()["node"]))
-        self.assertEqual((self.held(), self.asked), (self.anew(), 1))
+        self.assertEqual(self.held(), self.anew())
 
     def test_a_damaged_database_is_filled_anew(self) -> None:
         self.way.bring_up()
@@ -293,7 +270,7 @@ class ImportFilesTest(unittest.TestCase):
         place.execute("UPDATE build_info SET value = 'x' WHERE key = 'content_hash'")  # without the sum of the pages
         place.close()
         self.replace("node", "'class Order in orders.py'", "'another text'")
-        self.assertEqual((self.way.bring_up(), self.asked), ("whole", 2))
+        self.assertEqual(self.way.bring_up(), "whole")
         self.assertEqual(self.held(), self.anew())
 
     def test_the_stamps_are_those_of_the_files(self) -> None:

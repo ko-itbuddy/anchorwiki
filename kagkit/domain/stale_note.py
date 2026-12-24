@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from kagkit.domain import tsid
 from kagkit.domain.model import Rows
 from kagkit.domain.row_hash import cited_subject
 from kagkit.domain.row_time import as_text
@@ -82,3 +83,8 @@ def _subjects(rows: Rows) -> Collection[str]:
 
 def note_lines(notes: Mapping[str, str]) -> list[dict[str, Any]]:
     return [{"kind": STALE, "subject": s, "reason": REASON, "noticed_at": at} for s, at in sorted(notes.items())]
+
+
+def note_number(line: Mapping[str, Any]) -> int:
+    """The key of a note never changes, so its number is worked out each time."""
+    return tsid.from_key("note", (line["kind"], line["subject"]))
