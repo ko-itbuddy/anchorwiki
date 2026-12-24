@@ -22,6 +22,7 @@ from kagkit.domain.not_seen import (
     NOT_HELD,
     NOT_REGISTERED,
     NOT_UTF8,
+    OTHER_KIND,
     OTHER_TEXT,
     SENSITIVE,
     counted,
@@ -176,10 +177,8 @@ def bring_texts(
                 readings.append(opened)
         _read_code([one for one in readings if one.at.kind == "code"], git)
         for one in readings:
-            if one.at.kind in FILE_IN:
+            if one.at.kind != "code":
                 one.cut_files(git)
-            elif one.at.kind != "code":
-                one.missed(one.rows, NO_RULE)
     for one in readings:
         if left := [row for row in one.rows if row["chunk_id"] not in one.texts]:
             reasons = Counter(one.why[row["chunk_id"]] for row in left)
@@ -198,10 +197,11 @@ def _open(
         return closed[name]
     if (raw := look.get("source", (name,))) is None:
         return NOT_REGISTERED
+    if (kind := pack.adapter_of(str(raw["kind"]))) != "code" and kind not in FILE_IN:
+        return OTHER_KIND
     src = resolve_source(raw, kb_dir, fs)
     if not fs.can_be_read(src.location):
         return FOLDER_AWAY
-    kind = pack.adapter_of(src.kind)
     vcs = vcs_by_kind.get(kind) or vcs_by_kind["none"]
     try:
         at = SourceAt(src, kind, vcs, vcs.head(src), adapters)

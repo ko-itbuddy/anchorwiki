@@ -30,10 +30,11 @@ from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
 from kagkit.adapters.vcs import git_env  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from kagkit.application import texts_uc  # noqa: E402
 from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
 from kagkit.application.texts_uc import TextsOutcome, bring_texts  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.not_seen import FILE_GONE, FOLDER_AWAY, NOT_HELD, OTHER_TEXT, SENSITIVE  # noqa: E402
+from kagkit.domain.not_seen import FILE_GONE, FOLDER_AWAY, NOT_HELD, OTHER_KIND, OTHER_TEXT, SENSITIVE  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
 from tests.test_living_codec import CLOCK  # noqa: E402
 from tests.test_local_text import without_texts  # noqa: E402
@@ -207,6 +208,11 @@ class TextsComeBackTest(TextsComeBackCase):
         self.assertEqual(self.why(self.bring()), {"s": (FOLDER_AWAY, len(self.known))})
         (self.home / "elsewhere").rename(self.repo)
         self.assertEqual(self.why(self.bring()), {})
+
+    def test_a_kind_that_is_not_read_again_is_named(self) -> None:
+        self.forget_texts(self.read_first("doc"))
+        with mock.patch.dict(texts_uc.FILE_IN, clear=True):
+            self.assertEqual(self.why(self.bring()), {"s": (OTHER_KIND, len(self.known))})
 
     def test_all_code_of_a_repository_is_read_by_one_process(self) -> None:
         self.forget_texts(self.read_first("code", beside="def b():\n    return 1\n"))
