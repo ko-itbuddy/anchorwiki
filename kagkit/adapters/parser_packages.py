@@ -18,7 +18,7 @@ from kagkit.adapters.program import kind_of, starter
 
 EXTRAS = ("map", "ddl")
 PLAIN = ("markdown_it", "peewee", "pydantic")  # what reads Markdown, writes rows into SQLite and checks them
-SIZE = "4.9 MB from pypi.org, pinned in uv.lock"
+SIZE = "5.0 MB from pypi.org, pinned in uv.lock"
 
 
 def compiled_files() -> Path:

@@ -4,13 +4,20 @@ version = "0.8.0.dev0"
 description = "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and multi-agent plugins."
 readme = "README.md"
 requires-python = ">=3.11"
-# markdown-it-py is read by every command that cuts Markdown, peewee by the models of the stored tables, pydantic by the checks of rows that come in; hooks and `anc --version` start without them.
-dependencies = ["markdown-it-py==4.4.0", "peewee==4.5.4", "pydantic==2.14.4"]
+# markdown-it-py is read by every command that cuts Markdown, peewee by the models of the stored tables, pydantic by the checks of rows that come in,
+# pyyaml by the readers of YAML, imagesize by the store of design images, psutil by the watch over a language server; hooks and `anc --version` start without them.
+dependencies = [
+    "imagesize==2.0.1",
+    "markdown-it-py==4.4.0",
+    "peewee==4.5.4",
+    "psutil==7.2.2",
+    "pydantic==2.14.4",
+    "pyyaml==6.0.5",
+]
 
 [project.optional-dependencies]
 # Parsers of scripts/map.py, pinned; uv.lock records their sha256.
 map = [
-    "pyyaml==6.0.5",
     "tree-sitter==0.27.0",
     "tree-sitter-html==0.23.2",
     "tree-sitter-java==0.23.5",
@@ -32,7 +39,7 @@ files = ["kagkit", "scripts"]
 
 # Packages that ship no types, named one by one.
 [[tool.mypy.overrides]]
-module = ["yaml", "playhouse.pydantic_utils"]
+module = ["yaml", "psutil", "imagesize", "playhouse.pydantic_utils"]
 ignore_missing_imports = true
 
 [tool.uv]
