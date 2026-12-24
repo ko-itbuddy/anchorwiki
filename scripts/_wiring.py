@@ -538,6 +538,20 @@ def make_connector(kind: str) -> Any:
     raise ValueError(f"unsupported connector: {kind!r}")
 
 
+def make_sign_in() -> Any:
+    from kagkit.adapters.connectors.atlassian_sign_in import AtlassianSignIn
+    from kagkit.adapters.key_store import key_store
+    from kagkit.adapters.vcs.trust import settings_dir
+
+    return AtlassianSignIn(key_store, settings_dir())
+
+
+def make_atlassian(sign_in: Any) -> Any:
+    from kagkit.adapters.connectors.atlassian_mcp import AtlassianMcp
+
+    return AtlassianMcp(sign_in.access)
+
+
 def resolve_pack_path(pack_ref: str, kb_dir: Path | None = None) -> Path:
     """The folder that is meant: as seen from the program, from the KB, from the folder around it, or from here."""
     tops = (REPO_ROOT, *((kb_dir, kb_dir.parent) if kb_dir else ()), Path.cwd())
