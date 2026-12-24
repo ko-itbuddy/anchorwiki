@@ -1,4 +1,7 @@
-"""Outside values: entities of a page are read by Python's own library; `kag.yaml` refuses what our reader would read wrongly."""
+"""Outside values: entities of a page are read by Python's own library; `kag.yaml` refuses what our reader would read wrongly.
+
+Also: the two route readers of `:name` addresses cut them by one function.
+"""
 
 from __future__ import annotations
 
@@ -14,8 +17,10 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.reader.config import load_models_config  # noqa: E402
+from kagkit.adapters.route_map import express_routes, nest_routes  # noqa: E402
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.domain.confluence_md import confluence_storage_to_markdown  # noqa: E402
+from kagkit.domain.route_map import PARAM  # noqa: E402
 from kagkit.domain.yaml_config import dump_simple_yaml, parse_simple_yaml  # noqa: E402
 
 
@@ -91,6 +96,17 @@ class TestShapesOfKagYamlThatWouldBeReadWrongly(unittest.TestCase):
                 with self.assertRaises(ValueError) as caught:
                     load()
                 self.assertIn(expected, str(caught.exception))
+
+
+class TestAddressWithColonParameters(unittest.TestCase):
+    def test_express_and_nest_cut_it_by_the_same_function(self) -> None:
+        from kagkit.adapters.route_map.colon_address import colon_segments
+
+        for reader in (express_routes, nest_routes):
+            self.assertIs(reader.colon_segments, colon_segments)
+        self.assertEqual(colon_segments("/items/:id(\\d+)/parts"), ("items", PARAM, "parts"))
+        for part_of_a_piece_or_several in ("/a/*", "/a/:id?", "/file-:name", "/a/{b}", "/a/:path+"):
+            self.assertIsNone(colon_segments(part_of_a_piece_or_several), part_of_a_piece_or_several)
 
 
 if __name__ == "__main__":

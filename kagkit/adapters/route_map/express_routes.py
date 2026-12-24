@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from kagkit.adapters.route_map.backend import with_server
+from kagkit.adapters.route_map.colon_address import colon_segments
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import (
@@ -19,7 +20,7 @@ from kagkit.adapters.route_map.ts_calls import (
 )
 from kagkit.adapters.route_map.ts_values import literal_text
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Path, Registration, Route, Unread, split_path
+from kagkit.domain.route_map import ANY_VERB, Gap, Lines, MapConfig, Registration, Route, Unread
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -30,7 +31,6 @@ _NAMED_SO = re.compile(r"(?:app|router|routes?|server)$", re.I)
 _SITE = re.compile(rf"\b\w*(?:app|router)\.(?:{'|'.join(_VERBS)})\(\s*(['\"`])/[^'\"`]*\1\s*,", re.I)
 _WRAPS = re.compile(r"async|catch|wrap|handle", re.I)  # `asyncHandler(list)` hands the request on to `list`
 _GIVES_TEXT = re.compile(r"path|url|prefix|join|concat|resolve", re.I)
-_PARAMETER = re.compile(r":\w+(?:\([^/]*\))?")
 _WHOLE = "module.exports"
 _DEPTH = 12
 
@@ -396,7 +396,7 @@ class _Reading:
         at = self._lines(call, chain)
         for front in sorted(self._fronts(made), key=str):
             for written in paths:
-                path = _segments(f"{front}/{written}") if front is not None else None
+                path = colon_segments(f"{front}/{written}") if front is not None else None
                 if path is None:
                     self._gap("unmapped_route_prefix" if front is None else "path_parameter_not_one_part", call, verb, written, name)
                     continue
@@ -473,9 +473,3 @@ class _Reading:
         gap = Gap("route", reason, self.repo, call.file, first, verb, path, detail, line_end=last)
         if gap not in self.result.gaps:
             self.result.gaps.append(gap)
-
-
-def _segments(written: str) -> Path | None:
-    """None when a parameter takes several parts of an address, or only a piece of one."""
-    found = tuple(PARAM if _PARAMETER.fullmatch(s) else s for s in split_path(written))
-    return None if any(s != PARAM and re.search(r"[:*?(){}+]", s) for s in found) else found
