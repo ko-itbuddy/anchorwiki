@@ -196,8 +196,11 @@ class TestTheCommandsOfTheSkills(unittest.TestCase):
                 seen.add((skill, script))
                 with self.subTest(skill=skill, command=f"{script} {rest}"), mock.patch.object(argparse.ArgumentParser, "parse_args", only_parse):
                     out = io.StringIO()
-                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), self.assertRaises(_Taken, msg=out):
-                        COMMANDS[script].main(filled(rest, dir=shlex.quote(str(ROOT / "examples" / "shop" / "kb"))))
+                    argv = filled(rest, dir=shlex.quote(str(ROOT / "examples" / "shop" / "kb")))
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), self.assertRaises((_Taken, SystemExit), msg=out) as ended:
+                        COMMANDS[script].main(argv)
+                    if isinstance(ended.exception, SystemExit):  # only the help ends by itself, and with success
+                        self.assertEqual((argv, ended.exception.code), (["--help"], 0), out.getvalue())
         for skill, script in (("add-source", "init"), ("add-source", "peers"), ("add-source", "pack"),
                               ("map", "ddl"), ("map", "link"), ("map", "peers"), ("build-terms", "words")):
             self.assertIn((skill, script), seen)
