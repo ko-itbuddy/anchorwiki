@@ -78,7 +78,11 @@ class HandRows(unittest.TestCase):
             with self.subTest(text[:12]):
                 if text != CODE:
                     self.commit(text)
-                self.ok(update)
+                code, out, err = run_script(update.main, "--kb", self.kb)
+                self.assertEqual(code, 0, out + err)
+                if "def pay" in text:
+                    changed = int(text != CODE)
+                    self.assertIn(f"1 item(s) corrected by hand and kept, {changed} of them with a changed original", out)
                 self.assertEqual((self.stored("node", (PAY,)), self.stored("edge", (CLASS, "contains", METHOD))), mine)
 
 

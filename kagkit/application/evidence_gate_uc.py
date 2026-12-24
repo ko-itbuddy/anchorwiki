@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from kagkit.application.sources import resolve_source
 from kagkit.domain.disclosure import PEER_KIND
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
+from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, WorkspaceFS
 
@@ -24,8 +24,16 @@ def stale_evidence(
     dump_dir: str,
 ) -> list[str]:
     """Return one message per evidence item that is changed, gone or cannot be checked."""
-    sources = {str(s["name"]): s for s in codec.read(dump_dir).table("source")}
-    problems: list[str] = []
+    return [said for _, said in stale_items(fs, codec.read(dump_dir), pack, evidence_adapters, evidence, kb_dir=kb_dir)]
+
+
+def stale_items(
+    fs: WorkspaceFS, rows: Rows, pack: Pack, evidence_adapters: Mapping[str, EvidenceAdapter], evidence: Iterable[dict[str, Any]],
+    *, kb_dir: str,
+) -> list[tuple[dict[str, Any], str]]:
+    """Each evidence item that is changed, gone or cannot be checked, and why."""
+    sources = {str(s["name"]): s for s in rows.table("source")}
+    problems: list[tuple[dict[str, Any], str]] = []
     for ev in evidence:
         name = str(ev["source"])
         raw = sources.get(name)
@@ -37,17 +45,17 @@ def stale_evidence(
         adapter_name = spec.adapter if spec else str(ev["kind"])
         adapter = evidence_adapters.get(adapter_name)
         if adapter is None:
-            problems.append(f"source {name!r}: evidence cannot be checked (nothing here reads {adapter_name!r})")
+            problems.append((ev, f"source {name!r}: evidence cannot be checked (nothing here reads {adapter_name!r})"))
             continue
         try:
             loc = Locator(kind=adapter_name, data=json.loads(str(ev["locator_json"])))
             anc = Anchor(kind=adapter_name, data=json.loads(str(ev["anchor_json"])))
             drift = adapter.is_current(src, loc, anc)
             if "text" in ev and adapter.read(src, loc, anc).strip() != str(ev["text"]).strip():
-                problems.append(f"source {name!r}: chunk text is not what the source says at its locator")
+                problems.append((ev, f"source {name!r}: chunk text is not what the source says at its locator"))
         except Exception as exc:  # noqa: BLE001
-            problems.append(f"source {name!r}: evidence cannot be checked ({exc})")
+            problems.append((ev, f"source {name!r}: evidence cannot be checked ({exc})"))
             continue
         if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED):
-            problems.append(f"source {name!r}: evidence is {drift.status.value} at the source ({drift.detail})")
+            problems.append((ev, f"source {name!r}: evidence is {drift.status.value} at the source ({drift.detail})"))
     return problems
