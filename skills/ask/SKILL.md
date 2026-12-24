@@ -31,6 +31,11 @@ In a command, put every id and every name in single quotes. One that itself hold
    - Give each file to a `kb-part-reader` of its own, at most four at a time: its path, nothing else. No such agent in your tool, or no files can be written: read the parts yourself with `--part N --of ID`, one after the other.
    - Then the same command with `--of ID` and `--read 'N: MARKS'` for each part, the marks as they came back. Never add or guess one. This deletes the files. A part that is not read: `--of ID --as-files` once more, one new reader for it, then `--read` for all parts; after that it stays unread.
    - It prints what was chosen. Read each, drop what does not answer, and cite the rest as printed. Say in the answer how much was given to a reader ("조각 12개 중 12개를 빠짐없이 읽혔습니다. 하나하나 바르게 골랐다는 뜻은 아닙니다"), which part was not, and that text without a word of the question was not looked at.
+   **Several wikis** ("다른 위키에도 물어봐", "어느 위키에 있어?", "ask all my wikis"): `--kb` once for each, or `--every-kb` for all on the user's list, in place of `--kb <dir>`:
+   ```bash
+   anc answer --every-kb --max-bytes 3800 '<question>'
+   ```
+   Name the wiki of every fact. Say which wikis did not answer (`답하지 못함`) and why; never that they have nothing. Rows without excerpts: ask the one wiki that fits again, alone. Pass on the line about content of wikis that are not public, and record nothing of one wiki in another.
 2. **Looking for code** ("어디서 해?", "어디어디서 처리해?") and the question names no function, file or id: first the question alone. The word tables of the wiki turn everyday words into those of the code; do not guess synonyms.
    ```bash
    anc query --kb <dir> --quick '<question>'

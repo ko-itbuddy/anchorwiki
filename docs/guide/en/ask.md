@@ -59,6 +59,17 @@ When you ask with an exact name, you can rely on the number of relations.
 - `30개 중 28개, 2개는 원본이 바뀜` means that 28 of 30 hold now and that the original of 2 has changed. `--include-stale` lists those too, marked.
 - If the name is an everyday word such as `order`, add its type (`the order table`) or ask with the name alone.
 
+## Ask several wikis at once
+
+When you do not know which wiki has the answer, say "ask all my wikis". As a command:
+
+```bash
+uv run scripts/answer.py --every-kb "How long can I ask for a refund?"
+uv run scripts/answer.py --kb shop --kb library "How long can I ask for a refund?"
+```
+
+`--every-kb` asks every wiki on your list (`peers.py list`). Each wiki answers in a section of its own, and each piece of evidence has the name of its wiki. A wiki that could not be read is named with the reason; that does not mean that it has no answer. When content of a wiki that is not public is in the answer, the answer says so at its beginning. Nothing of one wiki is stored in another.
+
 ## See from screen to table at once
 
 If you know a function name, you can see which tables that function reaches. This is the result of running it on the bookshop example after finishing [Fill the gaps](fill-gaps.md).

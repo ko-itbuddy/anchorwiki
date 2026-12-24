@@ -285,6 +285,14 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
     return decorate
 
 
+class _EachKB(argparse.Action):
+    """`kbs` holds every `--kb` of the call as written; with one of them `kb` is what it always is."""
+
+    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, values: Any, option_string: str | None = None) -> None:
+        namespace.kbs = [*getattr(namespace, "kbs", ()), values]
+        namespace.kb = values
+
+
 class _NotGiven(str):
     """What argparse hands over when `--kb` does not stand in the call; whoever writes `--kb kb` means something."""
 
@@ -309,13 +317,14 @@ def kb_or_exit(command: str, arg: str | None, may_default: bool = False) -> Chos
 
 def add_kb_option(
     parser: argparse.ArgumentParser, *, may_default: bool = False, required: bool = True, preview: bool = False, new: bool = False,
-    what: str = "KB folder, or a name on your list",
+    what: str = "KB folder, or a name on your list", several: bool = False,
 ) -> None:
     """Every script takes `--kb` from here; tests/test_which_kb.py holds that.
 
     `may_default`: only for commands that answer and write nothing. Not every use of a command needs a KB:
     with `required=False` it gets the plain text "kb" when none is named, with `preview` None.
     `new`: the command makes the folder, so what is written is no name.
+    `several`: it may stand more than once; the command gets the texts as written in `kbs` and resolves them itself.
     """
 
     command = Path(sys._getframe(1).f_code.co_filename).stem  # the script that asks for it
@@ -323,11 +332,12 @@ def add_kb_option(
     def folder(written: str) -> str:
         if isinstance(written, _NotGiven):
             return kb_or_exit(command, None, may_default) if required and not new else str(written)
-        return written if new else kb_or_exit(command, written)
+        return written if new or several else kb_or_exit(command, written)
 
     folder.may_default = may_default  # type: ignore[attr-defined]
     parser.add_argument("--debug", action="store_true", help="write down where the time goes, on this computer only; show_times.py shows it")
-    parser.add_argument("--kb", type=folder, default=None if preview else _NotGiven("kb"), help=what, metavar="KB")
+    parser.add_argument("--kb", type=folder, default=None if preview else _NotGiven("kb"), help=what, metavar="KB",
+                        **({"action": _EachKB} if several else {}))
 
 
 def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None) -> Any:
