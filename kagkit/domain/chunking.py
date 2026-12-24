@@ -31,9 +31,9 @@ def stable_chunk_id(source: str, locator_hint: str, text: str) -> str:
     return f"chk.{h.hexdigest()[:16]}"
 
 
-def says_something(text: str) -> bool:
-    """A rule, a table's separator line or bare punctuation is a paragraph to count, but nothing to find or show."""
-    return any(ch.isalnum() for ch in text)
+def says_something(text: str | None) -> bool:
+    """No for a text that is missing (None). A rule, a table's separator line or bare punctuation is a paragraph to count, but nothing to find or show."""
+    return text is not None and any(ch.isalnum() for ch in text)
 
 
 def chunk_markdown_sections(source: str, doc_id: str, text: str, outline: Outline | None = None) -> list[RawChunk]:

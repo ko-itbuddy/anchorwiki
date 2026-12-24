@@ -1,7 +1,8 @@
 """The database of a wiki that is kept up to date with its SQL files, used by many processes at once.
 
 It lies in the cache of the user, on a disk of this computer: every computer has its own, and no repository sees its side files.
-Everything in it comes from the SQL files, so it can be thrown away at any time.
+Everything in it comes from the SQL files but the texts of passages that they do not say: those stay by the id of their row, whatever
+fills it anew (`local_text.py`). Thrown away, it loses them, and they are missing then.
 
 Rules for several processes: a connection belongs to one process and one thread. A write begins with BEGIN IMMEDIATE and waits for
 the one before it. A read is one transaction and sees one committed state, whatever is written meanwhile. The lock of the SQL files
@@ -29,7 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.state_lock import state_lock
-from kagkit.adapters.store.refused import Refused, any_refused, parted, put_refused, refused_in, with_refused
+from kagkit.adapters.store.refused import Refused, any_refused, parted, put_refused, refused_in, refused_texts, with_refused
 from kagkit.adapters.store.sqlite_store import SqliteStore, content_hash
 from kagkit.adapters.store.stamps import kept, migrations, still
 from kagkit.adapters.store.stored_text import unquoted
@@ -187,7 +188,7 @@ class LivingDatabase:
             if type(exc) not in (sqlite3.DatabaseError, Damaged):  # busy, no right to write, or rows that break a rule
                 raise
             with state_lock(self.path.parent):
-                if type(exc) is not Damaged or not self._fits_now():
+                if (type(exc) is not Damaged or not self._fits_now()) and not self._rows_are_whole():
                     self._take_away()
             return work()
 
@@ -196,6 +197,25 @@ class LivingDatabase:
             with self.reading() as conn:
                 return fits(conn.serialize())
         except sqlite3.DatabaseError:
+            return False
+
+    def _rows_are_whole(self) -> bool:
+        """The rows are those that were put in, though the sum does not fit, as after a process that was ended while it wrote the file
+        anew. The database says then that nobody made it: it is filled anew, and the texts that it alone has stay. Nothing proves those of
+        refused rows."""
+        from kagkit.adapters.store.built_tables import BUILD_INFO
+        from kagkit.adapters.store.file_tables import RefusedRow
+        from kagkit.adapters.store.rows import Writing, take
+
+        try:
+            with closing(self._connect()) as conn, (db := Writing(conn)).atomic():
+                if not _as_put_in(conn):
+                    return False
+                RefusedRow.delete().execute(db)
+                take(db, BUILD_INFO, ["made_by"])
+                put_sum(conn)
+                return True
+        except (NotLiving, sqlite3.DatabaseError):
             return False
 
     def _follow(self, fingerprint: str, load: Callable[[], Loaded], anew: bool) -> str:
@@ -262,6 +282,7 @@ class LivingDatabase:
                     put_sum(conn)
                     return self.ready(unit, db), "changed"
         from kagkit.adapters.store.file_tables import FILE_TABLES
+        from kagkit.adapters.store.local_text import held_texts, with_texts
         from kagkit.adapters.store.rows import make_tables
 
         with ExitStack() as unit:
@@ -269,6 +290,10 @@ class LivingDatabase:
             conn = db.connection()
             had = conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() is not None
             refused: list[Refused] = []
+            if held := held_texts(conn, rows.table("chunk")) | refused_texts(conn, rows.table("chunk")):
+                if not fits(conn.serialize()):  # a page that something else changed can hold another text
+                    raise Damaged(str(self.path))
+                rows = with_texts(rows, held)
             _empty(conn)
             try:
                 SqliteStore(str(self.path)).fill(db, rows, self.pack, "", uids=uids, dates=dates)
@@ -466,14 +491,18 @@ def unharmed(place: Path) -> bool:
         return False
 
 
+def _as_put_in(conn: sqlite3.Connection) -> bool:
+    said = conn.execute("SELECT value FROM build_info WHERE key = 'content_hash'").fetchone()
+    return conn.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)] and said == (content_hash(conn),)
+
+
 def sound(place: Path) -> bool:
     """A copy with every page as it was written, that SQLite finds whole, with the rows that were put in."""
     if not unharmed(place):
         return False
     try:
         with closing(sqlite3.connect(place)) as conn:
-            said = conn.execute("SELECT value FROM build_info WHERE key = 'content_hash'").fetchone()
-            return conn.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)] and said == (content_hash(conn),)
+            return _as_put_in(conn)
     except sqlite3.DatabaseError:
         return False
 

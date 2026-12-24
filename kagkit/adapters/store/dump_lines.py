@@ -29,6 +29,7 @@ COLUMNS: dict[str, tuple[str, ...]] = {
 }
 _NOT_OURS = "line is not canonical single-line INSERT"
 _NO_NUMBER = f"the line has no number ({UID}): a merge or a hand put it there"
+NO_TEXT = "the text of the passage is missing"
 _LINE_ENDS = {"char(10)": "\n", "char(13)": "\r"}
 
 
@@ -80,7 +81,7 @@ class _Writer:
     """Writes the line of a row for one table."""
 
     def __init__(self, conn: sqlite3.Connection, table: str) -> None:
-        self._conn, self._columns = conn, _columns(table)
+        self._conn, self._table, self._columns = conn, table, _columns(table)
         self._head = _head(table, self._columns)
         # quote() ends a text at its first NUL without a word, replace() does not.
         said = (f"CASE typeof(?{n}) WHEN 'text' THEN '''' || replace(?{n}, '''', '''''') || '''' ELSE quote(?{n}) END"
@@ -91,6 +92,8 @@ class _Writer:
         for column, value in zip(self._columns, values, strict=True):
             if value is not None and not isinstance(value, int if column in INT_COLUMNS else str):
                 raise ValueError(f"{column} is not a {'number' if column in INT_COLUMNS else 'text'}")
+            if value is None and (self._table, column) == ("chunk", "text"):  # NULL in the database means that this computer does not have it
+                raise ValueError(NO_TEXT)
         try:
             quoted = self._conn.execute(self._ask, values).fetchone()
         except OverflowError:

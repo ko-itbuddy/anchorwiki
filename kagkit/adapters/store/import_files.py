@@ -22,6 +22,7 @@ from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.store import dump_lines
 from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
 from kagkit.adapters.store.living import FORM_ERRORS, SAME, BeingChanged, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum, says_same
+from kagkit.adapters.store.local_text import TABLE as PASSAGES, held_texts, with_text
 from kagkit.adapters.store.models import MODELS
 from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing, add, note, take
@@ -212,6 +213,9 @@ class ShortWay:
         for table in (t for t in new if t in TABLE_SPECS):
             change.rows[table] = {t.uid: t.row for t in new[table] if t.uid is not None}
             change.gone[table] = {t.uid for t in gone[table] if t.uid is not None} - change.rows[table].keys()
+        if passages := change.rows.get(PASSAGES):
+            held = held_texts(conn, list(passages.values()))
+            change.rows[PASSAGES] = {uid: with_text(row, held) for uid, row in passages.items()}
         if len(change):
             apply(self._db, self._pack, change)
         self._put_notes(new.get("note", []), gone.get("note", []))

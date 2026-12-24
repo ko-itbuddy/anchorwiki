@@ -160,7 +160,7 @@ class SameAsSqldumpTest(unittest.TestCase):
                 columns = dump_lines.COLUMNS[table]
                 rows: list[dict[str, Any]] = [
                     {c: 7 if c in ("seq", "round", "n") else text for c in columns},
-                    {c: -1 if c in ("seq", "round", "n") else None for c in columns},
+                    {c: -1 if c in ("seq", "round", "n") else "x" if (table, c) == ("chunk", "text") else None for c in columns},
                     {c: None if c in ("seq", "round", "n") else "" for c in columns},
                 ]
                 self.assertEqual(dump_lines.lines_of(table, rows), sqldump._encoded(table, columns, rows))
