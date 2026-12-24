@@ -14,6 +14,7 @@ from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import new_table
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.code_map import (
     CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
 )
@@ -33,7 +34,7 @@ from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, W
 _MAP_RELS = frozenset({"requests", "routes", "publishes", "consumes", "runs_at"})
 _ALWAYS_DRAWN = frozenset({"requests", "routes"})  # a pack without them cannot hold a map
 _THINGS = frozenset({"route", "queue", "schedule"})  # drawn only by the map
-_CALL_RELS = frozenset({"calls", "overrides"})
+_CALL_RELS = frozenset({"calls", "overrides", USES_COMPONENT})
 _MAP_TYPES = frozenset({*_THINGS, GAP})
 _OTHER_GAPS = frozenset({"ddl", "table", "db"})  # gap kinds that another command draws and settles
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
@@ -77,6 +78,7 @@ class MapOutcome:
     reworded: tuple[str, ...] = ()  # reviewed with a comment that says something else by now: they need a new review
     refused: tuple[Refusal, ...] = ()
     schedules_left_out: int = 0  # the pack has no place for them
+    components_left_out: int = 0  # places that use a component, for which the pack has no relation
     open_calls: Mapping[str, OpenCall] = field(default_factory=dict)  # gap id -> uncertain call, not stored
     vanishing: tuple[Vanishing, ...] = ()  # only of a dry run; reviewed items first, then nodes, then relations
 
@@ -85,6 +87,12 @@ def holds_schedules(pack: Pack) -> bool:
     """A pack that people keep themselves may not have this kind; the rest of the map does not need it."""
     kinds = [k for k in pack.evidence_kinds.values() if k.adapter == "code" and k.node_types]
     return "schedule" in pack.node_types and "runs_at" in pack.rels and all({"*", "schedule"} & set(k.node_types) for k in kinds)
+
+
+def holds_components(pack: Pack) -> bool:
+    """The same for the relation between a part of the code and a component that it shows."""
+    rel = pack.rels.get(USES_COMPONENT)
+    return rel is not None and rel.allows("function", "function") and "component-unresolved" in pack.gap_reasons
 
 
 class _MapError(ValueError):
@@ -653,6 +661,12 @@ def write_map(
     if not holds_schedules(pack):
         kept = tuple(u for u in found.uses if u.type != "schedule")
         left_out, found = len(found.uses) - len(kept), replace(found, uses=kept)
+    parts_left_out = 0
+    if not holds_components(pack):
+        calls = tuple(c for c in found.calls if c.rel != USES_COMPONENT)
+        gaps = tuple(g for g in found.gaps if g.rel != USES_COMPONENT)
+        parts_left_out = len(found.calls) - len(calls) + sum(g.waits for g in found.gaps if g.rel == USES_COMPONENT)
+        found = replace(found, calls=calls, gaps=gaps)
     types = {INDEX, "route", GAP, *(u.type for u in found.uses)}
     rels = {*_ALWAYS_DRAWN, *(x.rel for x in (*found.calls, *found.uses))}
     missing = sorted(types - set(pack.node_types)) + sorted(rels - set(pack.rels))
@@ -725,6 +739,7 @@ def write_map(
     return replace(
         stored_counts(updated),
         schedules_left_out=left_out,
+        components_left_out=parts_left_out,
         deleted=tuple(merge.deleted),
         lowered=tuple(merge.lowered),
         contradicted=tuple(merge.contradicted),

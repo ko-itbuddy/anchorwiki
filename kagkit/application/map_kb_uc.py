@@ -17,9 +17,10 @@ from kagkit.application.gap_uc import OpenCalls, save_open_calls
 from kagkit.application.index_uc import SERVER, indexed_tree, up_to_date
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
 from kagkit.application.readings_uc import Shelf
-from kagkit.application.map_write_uc import MapOutcome, holds_schedules, stored_counts, write_map
+from kagkit.application.map_write_uc import MapOutcome, holds_components, holds_schedules, stored_counts, write_map
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import language_without_reader
+from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.code_map import (
     CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
     is_test_file,
@@ -40,11 +41,12 @@ Pinned = Mapping[str, tuple[Source, str]]  # source name -> (source, the one com
 _MAX_CANDIDATES = 20
 _KIND_OF_SIDE = {"call": "requests", "route": "routes"}
 _CALLS = "calls"
+_COMPONENTS = "components"  # the kind of the gap of the open uses of components
 _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a library's call, not a missing one
 # No definition can be offered for these: a parameter or a field was found, or the class of the
 # receiver is known and shows no such member.
 _NOTHING_TO_OFFER = ("not a function of this source", "its class shows no such member")
-_REL_OF_FACT = {"calls": "calls", "implements": "overrides"}
+_REL_OF_FACT = {"calls": "calls", "implements": "overrides", USES_COMPONENT: USES_COMPONENT}
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
 NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name", "generated_file"})
 # Reader reason -> gap reason of the pack. Every other call reason is `url-dynamic`, every other
@@ -77,6 +79,10 @@ class CallCount:
     repeated: int = 0  # certain, but the function calls itself; no relation is stored
     read: int = 0  # all calls that were read; the first five add up to it
     unaccounted: dict[str, int] = field(default_factory=dict)  # file -> calls that were read and are nowhere
+    # The uses of components (`<X/>`), apart from the calls:
+    components_linked: int = 0  # places
+    components_open: int = 0  # which component is meant was not decided
+    components_outside: int = 0  # of libraries
 
 
 @dataclass(frozen=True)
@@ -295,14 +301,24 @@ class _Translator:
         calls: list[MapCall] = []
         unsure: list[tuple[str, int, int]] = []
         choices: dict[tuple[CodePlace, int, int, str], list[OpenCall]] = {}
+        lost: list[tuple[str, int, int]] = []  # open uses of components
         for reader, item in [(r, f) for r in self.callers for f in self.found.facts[name].get(r.name, ()) if not f.error]:
             count.read += item.calls_read
             count.by_server += item.outside_by_server
             count.by_receiver += item.outside_by_receiver
+            count.components_outside += item.components_outside
             if item.unaccounted:
                 count.unaccounted[item.path] = count.unaccounted.get(item.path, 0) + item.unaccounted
             for ref in item.refs:
                 target = places.get(ref.target) if ref.target else None
+                component = ref.rel == USES_COMPONENT
+                if component and target is None:
+                    if ref.target is None and ref.reason == _OTHER_PLACE:
+                        count.components_outside += 1
+                    else:  # no model is asked about these
+                        count.components_open += 1
+                        lost.append((item.path, ref.line, ref.line_end))
+                    continue
                 if target is None:
                     if ref.target is None and ref.reason == _OTHER_PLACE:
                         count.outside += 1
@@ -321,21 +337,25 @@ class _Translator:
                     continue
                 source = around(item.path, ref.from_qualname)
                 count.certain += ref.rel == _CALLS
-                if source == target:
-                    count.repeated += 1
+                count.components_linked += component
+                if source == target:  # a component that shows itself is repeated in the same way
+                    count.repeated += not component
                     continue
                 calls.append(MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end, ref.name))
         # Two calls of one name in one statement cannot be told apart later: nobody is asked about them.
         self.open_calls[name] = [c[0] for c in choices.values() if len(c) == 1 and c[0].candidates]
         count.choice = len(self.open_calls[name])
         gaps = []
-        if unsure:
-            path, line, line_end = min(unsure)
-            gaps.append(MapGap(
-                self._place(name, path), line, line_end, "calls", "call-unresolved", _CALLS, waits=len(unsure),
-                tool=" ".join(sorted(f"{r.name}@{r.version}" for r in self.callers if self.found.read_by[name].get(r.name))),
-                per_source=True,
-            ))
+        readers = " ".join(sorted(f"{r.name}@{r.version}" for r in self.callers if self.found.read_by[name].get(r.name)))
+        for open_places, kind, reason, rel in (
+            (unsure, _CALLS, "call-unresolved", _CALLS), (lost, _COMPONENTS, "component-unresolved", USES_COMPONENT)
+        ):
+            if open_places:
+                path, line, line_end = min(open_places)
+                gaps.append(MapGap(
+                    self._place(name, path), line, line_end, kind, reason, rel, waits=len(open_places), tool=readers,
+                    per_source=True,
+                ))
         calls.sort(key=lambda c: (c.src.path, c.line, c.line_end, c.rel, c.src.qualname, c.dst.path, c.dst.qualname))
         return calls, gaps
 
@@ -613,7 +633,7 @@ def _inputs(
         for name, c in plan.config.sources.items()
     }
     routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]))
-    calls = digest(tools((r.name, r.version, (r.server,)) for r in callers))
+    calls = digest(tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]))
     return {name: {"map": routes, **({_CALLS: calls} if callers else {})} for name in plan.sources}
 
 

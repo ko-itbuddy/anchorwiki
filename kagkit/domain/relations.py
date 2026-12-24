@@ -11,6 +11,7 @@ from typing import Any
 
 from kagkit.domain.addresses import address_note
 from kagkit.domain.alignment import strip_korean_particle
+from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.model import PERSON
 from kagkit.domain.record_date import RecordDate, describe_record, describe_record_korean
 from kagkit.domain.table_access import CREATE, DELETE, MARKS, RESTORES, UNKNOWN_VALUE, UPDATE, WRITE
@@ -27,20 +28,27 @@ def _change(korean: str, english: str, done: str) -> re.Pattern[str]:
                       rf"|\b(?:is|are|was|were|gets?|be|been)\s+(?:\S+\s+){{0,3}}?(?:{done})\b|\b(?:{done})\s+(?:by|from|in|into)\b", re.I)
 
 
-# Words of a question -> the relation of a pack. `쓰이다` says only that a thing is used: that is no kind.
+# Words of a question -> the relation of a pack. `쓰이다` says only that a thing is used: of a table that is no kind, of a
+# component it asks who shows it.
 _KINDS = {
     "writes": re.compile(r"(?<![가-힣])(?:써(?!레)|썼|쓰(?:는|나|니|고|지|기|면|던|려|냐)|쓴|쓸|씁|씀|기록하|기록한|저장하|저장한)|\b(?:writ(?:es?|ing|ten|ers?)|wrote)\b", re.I),
     "reads": re.compile(r"(?<![가-힣])(?:읽|조회하|조회한)|\bread(?:s|ing|ers?)?\b", re.I),
     "calls": re.compile(r"(?<![가-힣])(?:불러(?!오|와|온|올)|불렀|부르|부른|부릅|불리|불려|불린|호출)|\bcall(?:s|ed|ing|ers?|ees?)?\b", re.I),
+    # A request to show something ("보여 주세요", "show me") asks for no relation.
+    USES_COMPONENT: re.compile(
+        r"(?<![가-힣])(?:써(?!레)|쓰(?:는|나|이|여)|쓴|사용하|사용되|보여\s?주(?!세|시|십|렴|라)|그리(?:는|나))"
+        r"|\b(?:use[sd]?|using|render(?:s|ed|ing)?|shows|shown)\b|(?<!^)(?<!please )(?<!you )\bshow\b(?!\s+(?:me|us)\b)", re.I),
     "imports": re.compile(r"(?<![가-힣])임포트|\bimport(?:s|ed|ing|ers?)?\b", re.I),
     CREATE: _change("넣|만드|만들|추가|생성", "creat(?:es?|ing|ors?)|insert(?:s|ing|ers?)?|adds?|adding", "created|inserted|added"),
     UPDATE: _change("고치|고쳐|고친|고칠|바꾸|바꿔|바꾼|바꿀|수정|변경|갱신", "updat(?:es?|ing|ers?)|chang(?:es?|ing)|modif(?:y|ies|ying)", "updated|changed|modified"),
     DELETE: _change("지우|지워|지운|지울|삭제", "delet(?:es?|ing|ers?)|remov(?:es?|ing|ers?)", "deleted|removed"),
     RESTORES: _change("되살리|되살려|되살린|복구|복원", "restor(?:es?|ing)", "restored"),
 }
-# Which lists answer who creates, updates, deletes or restores, in their order: (relation, what is apart from a common change).
-# A place where the code does not say what it does may do the thing asked for, so it is named, in a list that says so.
+# Which lists answer who calls, creates, updates, deletes or restores, in their order: (relation, what is apart from a common
+# change). A place where the code does not say what it does may do the thing asked for, so it is named, in a list that says so.
+# A component is "called" by what shows it as a tag; an address by what requests it, so requests count towards the thing only.
 _ANSWERED_BY = {
+    "calls": (("calls", ""), (USES_COMPONENT, ""), ("requests", "")),
     CREATE: ((CREATE, ""), (WRITE, "")),
     UPDATE: ((UPDATE, ""), (UPDATE, MARKS), (UPDATE, RESTORES), (WRITE, ""), (UPDATE, UNKNOWN_VALUE)),
     DELETE: ((DELETE, ""), (UPDATE, MARKS), (WRITE, ""), (UPDATE, UNKNOWN_VALUE)),
@@ -50,7 +58,8 @@ _KOREAN = {
     ("writes", IN): "쓰는 곳", ("writes", OUT): "쓰는 대상", ("reads", IN): "읽는 곳", ("reads", OUT): "읽는 대상",
     (CREATE, IN): "행을 넣는 곳", (CREATE, OUT): "행을 넣는 대상", (UPDATE, IN): "행을 고치는 곳", (UPDATE, OUT): "행을 고치는 대상",
     (DELETE, IN): "행을 지우는 곳", (DELETE, OUT): "행을 지우는 대상",
-    ("calls", IN): "부르는 곳", ("calls", OUT): "부르는 대상", ("imports", IN): "가져다 쓰는 곳", ("imports", OUT): "가져다 쓰는 대상",
+    ("calls", IN): "부르는 곳", ("calls", OUT): "부르는 대상",
+    (USES_COMPONENT, IN): "이 부품을 사용하는 곳", (USES_COMPONENT, OUT): "이것이 사용하는 부품", ("imports", IN): "가져다 쓰는 곳", ("imports", OUT): "가져다 쓰는 대상",
 }
 _APART = {  # Korean before 곳 or 대상, English
     MARKS: ("지웠다고 표시만 하는", "marks as deleted, the row stays"),
@@ -114,8 +123,17 @@ def asked_for(question: str, written: str, names: Iterable[str], known: Iterable
     return {rel: direction(m) for rel, m in found.items()}
 
 
+def _answers(rel: str, place: Place, wider: set[str]) -> bool:
+    """Whether the list at `place` answers who was asked for `rel`."""
+    answers = _ANSWERED_BY.get(rel, ())
+    if rel == "calls":
+        return rel in wider or place[:2] in answers and (place[0] != "requests" or place[2] == IN)
+    return place[:2] in answers if answers else rel == place[0] or rel in wider
+
+
 def grouped(entries: Sequence[Mapping[str, Any]], asked: Mapping[str, str], labels: Mapping[str, str]) -> list[dict[str, Any]]:
     """The relations of one thing by kind and direction, the kinds asked for first; one that it does not have is there with 0.
+    The use of a component is listed only where the thing has it: a table or an address has no components.
 
     An entry has `rel`, `direction`, `why` ("" or why it is left out) and `item`; `under`: the wider relation it belongs to. Who asks for
     the wider one is asking for it too. `apart`: MARKS, RESTORES or UNKNOWN_VALUE, which have a list of their own. `labels`: relation -> its
@@ -129,13 +147,19 @@ def grouped(entries: Sequence[Mapping[str, Any]], asked: Mapping[str, str], labe
     for rel, way in asked.items():
         answers = _ANSWERED_BY.get(rel, ())
         for place, wider in places.items():
-            if way in ("", place[2]) and (place[:2] in answers if answers else rel == place[0] or rel in wider):
-                rank = answers.index(place[:2]) if answers else 0
+            if way in ("", place[2]) and _answers(rel, place, wider):
+                rank = answers.index(place[:2]) if place[:2] in answers else 0
                 wanted[place] = min(rank, wanted.get(place, rank))
                 if answers and place[0] == WRITE:
                     may.setdefault(place, rel)
         first = (*(answers[0] if answers else (rel, "")), way or IN)
-        if first not in wanted and (answers or not any(rel in places[p] for p in wanted if p in places)):
+        if rel == "calls":  # nobody calls it: said when no list that answers has a row in this direction
+            covered = any(p[2] == first[2] and p[:2] in answers or rel in places[p] for p in wanted)
+        elif rel == WRITE:  # "써" asks for both: what shows a component uses it, though nothing writes to it
+            covered = USES_COMPONENT in asked and (USES_COMPONENT, "", first[2]) in places
+        else:
+            covered = not answers and any(rel in places[p] for p in wanted if p in places)
+        if rel != USES_COMPONENT and first not in wanted and not covered:
             wanted[first] = 0
             places.setdefault(first, set())
     order = {rel: at for at, rel in enumerate(labels)}

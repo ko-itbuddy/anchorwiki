@@ -83,7 +83,8 @@ class Shelf:
         else:
             data["facts"] = [
                 [f.path, [_flat(s) for s in f.symbols], [_flat(r) for r in f.refs], f.error, f.doc, f.line_count,
-                 f.calls_read, f.outside_by_server, f.outside_by_receiver] for f in found]
+                 f.calls_read, f.outside_by_server, f.outside_by_receiver, f.components_read, f.components_outside]
+                for f in found]
         self.store.put(source, name, key, data)
 
 
@@ -103,7 +104,7 @@ def _made(cls: type, values: list[Any]) -> Any:
 
 def _facts(item: list[Any]) -> FileFacts:
     path, symbols, refs, error, doc, *counts = item
-    if len(counts) != 4:
+    if len(counts) != 6:
         raise ValueError("FileFacts has other fields")
     return FileFacts(
         path, tuple(_made(SymbolFact, s) for s in symbols), tuple(_made(RefFact, r) for r in refs), error, doc, *counts)

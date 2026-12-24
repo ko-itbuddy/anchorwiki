@@ -293,7 +293,7 @@ def print_status(ctx: KBContext) -> int:
             f"{s.source}: branch {s.branch}, latest {s.tip[:7] or '?'}, indexed {s.indexed[:7] or 'never'}"
             f" | method {_pairs(s.methods)} | coverage {_pairs(s.coverage)}"
             f" | read by {' '.join(f'{k}@{v}' for k, v in s.analyzers.items()) or 'none'}"
-            f" | links {s.links} | calls {s.calls} | drawn by {_pairs(s.drawn_by)} | open gaps {_pairs(s.open_gaps)}"
+            f" | links {s.links} | calls {s.calls}{f' | components {s.components}' if s.components else ''} | drawn by {_pairs(s.drawn_by)} | open gaps {_pairs(s.open_gaps)}"
         ))
         if s.not_read:
             print(_other_languages(list(s.not_read), s.not_read))
@@ -432,6 +432,8 @@ def draw_into_kb(
     for name, c in done.inside.items():
         print(f"calls inside {one_line(name)}: {c.certain} certain, {c.uncertain} uncertain ({c.choice} with candidates), {c.outside} to names it does not define, "
               f"{c.by_server + c.by_receiver} to a library ({c.by_server} by the language server, {c.by_receiver} by the type they are called on)")
+        if c.components_linked or c.components_open or c.components_outside:
+            print(f"components inside {one_line(name)}: {c.components_linked} linked, {c.components_open} open, {c.components_outside} of libraries")
         for path, lost in sorted(c.unaccounted.items()):
             print(one_line(f"WARN map {name}: {path}: {lost} calls read but not accounted for; this is a mistake of this program"), file=sys.stderr)
     if done.unchanged:
@@ -468,6 +470,12 @@ def draw_into_kb(
               '  [types.schedule]\n  label_ko = "예약 시각"\n  fields = { when = "text", setting = "text?" }\n  writer = "tool"\n'
               '  [rels.runs_at]\n  label_ko = "정해진 시각에 시작"\n  src = ["function"]\n  dst = ["schedule"]\n  writer = "tool"\n'
               '  and "schedule" to node_types of [kinds.code] in its evidence.toml; then run map.py again')
+    if written.components_left_out:
+        print(f"NOTE map {written.components_left_out} use(s) of a component (<X/>) were left out: the pack of this KB does not know "
+              "the relation. To have them, add to its types.toml:\n"
+              '  [rels.uses_component]\n  label_ko = "컴포넌트 사용"\n  src = ["function", "class", "module"]\n'
+              '  dst = ["function", "class"]\n  writer = "tool"\n'
+              '  and component-unresolved = "tool" under its [gap_reasons]; then run map.py again')
     passed_over = [u for u in left_unread(done.found.unread) if u in not_read or u.reason == "generated_file"]
     for item in passed_over[:_NAMED]:
         why = _GENERATED if item.reason == "generated_file" else item.reason.removeprefix("parse_error: ")

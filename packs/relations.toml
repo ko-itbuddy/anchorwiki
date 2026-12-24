@@ -138,7 +138,7 @@ means = "src shows the component dst inside itself"
 way = "one"
 at_src = { ko = "이것이 사용하는 부품", en = "uses" }
 at_dst = { ko = "이 부품을 사용하는 곳", en = "used by" }
-between = [["view", "view"]]
+between = [["view", "view"], ["code", "code"]]
 follows = "src"
 
 [navigates_to]

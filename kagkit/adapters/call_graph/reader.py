@@ -24,10 +24,10 @@ from kagkit.adapters.call_graph.templates import Component, components, template
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
 from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
-from kagkit.adapters.route_map.react import FUNCTIONS, names_around, within
+from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, text
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.domain.code_facts import FileFacts, RefFact
+from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
 from kagkit.domain.now_reading import one_by_one
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 
@@ -36,6 +36,12 @@ _GENERATED = re.compile(r"__webpack_require__|[^\n]{5000}")
 _MOST_WRAPPED = 20  # `memo(memo(...))`; more is a name that is given to itself
 Target = tuple[str, str]
 Fallback = Callable[[str, Site], "Target | None"]
+# Of a use of a component, before and after it is looked up: (file, site, the reason it was left with) -> the reason.
+Components = Callable[[str, Site, str], "str | Outside"]
+_OF_CONTEXT = ("Provider", "Consumer")
+# A specifier that begins so names a file of the repository.
+_OWN_FILES = (".", "/", "@/", "~/", "#")
+_REACT = ("react", "react-dom")  # never a short name for a folder of the source
 
 NOT_HERE = "no such name in this source"  # a library's, or one a build generates
 NO_ANSWER = "definition not certain"
@@ -117,15 +123,22 @@ def _holds(outer: Node, inner: Node) -> bool:
 
 def _call(site: Site, target: Target | None, reason: str = "", among: Iterable[Target] = ()) -> RefFact:
     return RefFact(
-        "calls", site.caller, target, site.line, site.line_end, "" if target else reason, site.name,
+        site.rel, site.caller, target, site.line, site.line_end, "" if target else reason, site.name,
         () if target else tuple(sorted(among)))
 
 
 def _resolve(
     read: _Read, file: str, site: Site, server: LanguageServer | None, shown: dict[str, str],
-    real: dict[str, str], fallback: Fallback, receivers: Receivers | None,
+    real: dict[str, str], fallback: Fallback, receivers: Receivers | None, components: Components | None,
 ) -> RefFact | Outside:
+    judge = components if site.rel == USES_COMPONENT else None
+    # What holds a component may show that it is a library's, whatever is called the same here.
+    if judge is not None and site.holder and judge(file, site, "") is Outside.BY_RECEIVER:
+        return Outside.BY_RECEIVER
     found = _look_up(read, file, site, server, shown, real, fallback, receivers)
+    if judge is not None and not isinstance(found, Outside) and found.target is None and found.reason == NOT_HERE:
+        reason = judge(file, site, NOT_HERE)  # no such name is defined here, yet the tag may hold a value of ours
+        found = found if reason == NOT_HERE else replace(found, reason=reason)
     if isinstance(found, Outside) or not site.unsure:
         return found
     return _call(site, None, site.unsure, (found.target,) if found.target else found.among)
@@ -185,14 +198,17 @@ def _implementations(read: _Read, server: LanguageServer, shown: dict[str, str],
 
 
 def _facts(
-    read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[Outside]]
+    read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[tuple[str, Outside]]]
 ) -> list[FileFacts]:
     result = [FileFacts(name, error=error) for name, error in read.errors.items()]
     for name, code in read.codes.items():
+        shown, outside = sum(s.rel == USES_COMPONENT for s in code.sites), left[name]
         result.append(FileFacts(
             name, tuple(d.symbol for d in code.definitions), tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
-            line_count=files[name].count("\n") + 1, calls_read=len(code.sites),
-            outside_by_server=left[name][Outside.BY_SERVER], outside_by_receiver=left[name][Outside.BY_RECEIVER]))
+            line_count=files[name].count("\n") + 1, calls_read=len(code.sites) - shown,
+            outside_by_server=outside["calls", Outside.BY_SERVER], outside_by_receiver=outside["calls", Outside.BY_RECEIVER],
+            components_read=shown,
+            components_outside=outside[USES_COMPONENT, Outside.BY_SERVER] + outside[USES_COMPONENT, Outside.BY_RECEIVER]))
     return sorted(result, key=lambda f: f.path)
 
 
@@ -256,17 +272,22 @@ class _Reader:
         """What tells a library's call from an uncertain one, where the text can."""
         return None
 
+    def _components(self, read: _Read, files: dict[str, str]) -> Components | None:
+        """Where the language has components written as tags; asked for after `_fallback`."""
+        return None
+
     def _answer(
         self, read: _Read, files: dict[str, str], server: LanguageServer | None, shown: dict[str, str]
     ) -> list[FileFacts]:
         real = {there: here for here, there in shown.items()}
         fallback, receivers = self._fallback(read, files), self._receivers(read, files)
+        components = self._components(read, files)
         refs = _implementations(read, server, shown, real) if server and self.asks_implementations else {}
-        left: dict[str, Counter[Outside]] = {}
+        left: dict[str, Counter[tuple[str, Outside]]] = {}
         for file, code in read.codes.items():
-            made = [_resolve(read, file, s, server, shown, real, fallback, receivers) for s in code.sites]
-            refs.setdefault(file, []).extend(r for r in made if isinstance(r, RefFact))
-            left[file] = Counter(r for r in made if isinstance(r, Outside))
+            made = [(s.rel, _resolve(read, file, s, server, shown, real, fallback, receivers, components)) for s in code.sites]
+            refs.setdefault(file, []).extend(r for _, r in made if isinstance(r, RefFact))
+            left[file] = Counter((rel, r) for rel, r in made if isinstance(r, Outside))
         return _facts(read, files, refs, left)
 
 
@@ -303,7 +324,7 @@ class PhpCallReader(_Reader):
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"6+{grammar_version('tree-sitter-typescript')}"
+    version = f"7+{grammar_version('tree-sitter-typescript')}"
     server = "typescript"
     asks_implementations = True
 
@@ -339,6 +360,7 @@ class TsFunctionCallReader(_Reader):
 
     def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
         project = self._project(read, files)
+        self._followed = project  # for `_components`, which follows names in the same way
 
         def answer(file: str, site: Site) -> Target | None:
             if site.form == "self":
@@ -372,6 +394,39 @@ class TsFunctionCallReader(_Reader):
             return (found.ref.file, item.symbol.qualname) if item is not None else None
 
         return answer
+
+    def _components(self, read: _Read, files: dict[str, str]) -> Components:
+        project = self._followed
+        folders: set[str] = set()  # what a specifier without a dot may begin with and still mean this source
+        for name in read.codes:
+            folders.update(name.rsplit(".", 1)[0].split("/"))
+
+        def judge(file: str, site: Site, reason: str) -> str | Outside:
+            """With `reason` NOT_HERE: that, when the text shows the tag to be a library's, else why it is open.
+            With no reason, for a component of an object: whether what holds it is a library's or React's."""
+            root = project.modules[file].root
+            at = root.at(root.node.descendant_for_point_range((site.row, site.column), (site.row, site.column + 1)))
+            name = site.holder.partition(".")[0] if site.holder else site.name
+            bound = project.lookup(name, at)
+            imported = bound is not None and bound.kind == "import"
+            of_library = False
+            if imported and not bound.source.startswith(_OWN_FILES):
+                package = bound.source.partition("/")[0]
+                of_library = package in _REACT or package.lstrip("@") not in folders
+            if not reason:
+                if of_library:
+                    return Outside.BY_RECEIVER
+                if site.name in _OF_CONTEXT and site.holder == name:
+                    value = project.resolve(name, at)
+                    if value is not None and value.kind == "var" and value.ref is not None \
+                            and is_context(value.ref.node, names_around(value.ref.node)):
+                        return Outside.BY_RECEIVER
+                return ""
+            if of_library or bound is None:  # a name that nothing in the file binds is of the program around it
+                return NOT_HERE
+            return NO_ANSWER if imported else NOT_A_FUNCTION
+
+        return judge
 
 
 class PythonCallReader(_Reader):
