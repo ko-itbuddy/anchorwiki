@@ -60,7 +60,14 @@ def _collected(
     found, edges = view.full.neighbours(list(called), depth=1)
     here = edges if shown is view.full else shown.neighbours(list(called), depth=1)[1]
     nodes = {str(n["id"]): n for n in found}
-    keys, newer = {_key(e) for e in here}, {row: cite for (row, _), cite in view.superseded.items()}
+    keys = {_key(e) for e in here}
+    view.newer.read(_key(e) for e in edges)
+
+    def newer(key: str) -> str:
+        """The citation of the newer version of the evidence of this relation; of several that of the greatest number."""
+        found = view.newer.get(key, {})
+        return found[max(found, key=int)] if found else ""
+
     evidence = view.full.evidence_of([_key(e) for e in edges])
 
     def cited(key: str) -> list[dict[str, Any]]:
@@ -85,7 +92,8 @@ def _collected(
         """What is wrong with the evidence of a row that is shown all the same."""
         if entries := view.stale.get(key):
             return {"status": _worst([e["status"] for e in entries])}
-        return {"status": "superseded", "superseded_by": newer[key]} if key in newer else {}
+        by = newer(key)
+        return {"status": "superseded", "superseded_by": by} if by else {}
 
     def item(edge: Mapping[str, Any], other: str, proof: Mapping[str, Any] | None, what: Mapping[str, Any]) -> dict[str, Any]:
         key, node = _key(edge), nodes.get(other, {})
@@ -126,7 +134,8 @@ def _collected(
                 entries[nid] += [{**about, "apart": kind, "item": item(row, other, proof, what)} for kind, proof, what in statements(row)] if row else [
                     {**about, "item": None}]
     there = {_key(e) for e in edges}
-    for key in sorted(k for k in view.refuted if k.startswith("edge:") and k not in there):
+    view.refuted_at.read(called)
+    for key in sorted({k for nid in called for k in view.refuted_at.get(nid, ())} - there):
         src, rel, dst = key.removeprefix("edge:").split("|")
         for nid, way in ((dst, IN), (src, OUT)):
             if nid in entries:

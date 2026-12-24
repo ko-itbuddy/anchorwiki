@@ -25,6 +25,7 @@ from kagkit.adapters.connectors.figma import FigmaConnector  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.findings_store import FindingsStore  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application.answer_uc import produce_answer  # noqa: E402
@@ -255,6 +256,7 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
                 fs=fs,
                 codec=codec,
                 stores=lambda part: SqliteStore(str(Path(tmp) / f"{part}.db")),
+                findings=FindingsStore(str(Path(tmp) / "findings.db")),
                 clock=FixedClock(datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)),
                 pack=pack,
                 vcs_by_kind=make_vcs_by_kind(),

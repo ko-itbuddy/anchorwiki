@@ -34,9 +34,10 @@ class CutCase(FirstSearchCase):
     def _write_kb_toml(self, pack: Path) -> None:
         super()._write_kb_toml(pack)
         toml = self.kb / "kb.toml"
+        toml.write_text(toml.read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-3"'), encoding="utf-8")
 
     def index(self) -> None:
-        if not any(s["name"] == "guide" for s in SqlDumpCodec("sqldump-4").read_table(str(self.kb / "dumps"), "source")):
+        if not any(s["name"] == "guide" for s in SqlDumpCodec("sqldump-3").read_table(str(self.kb / "dumps"), "source")):
             self.ok("add_source", "guide", str(self.user / "docs"), "--kind", "doc", "--branch", "main")
         super().index()
 
@@ -58,7 +59,7 @@ class CutCase(FirstSearchCase):
                 rows = codec.read(folder)
                 keys = [row_key_for_row(table, r) for table in ("node", "edge") for r in rows.table(table)] + ["node:none"]
                 self.assertEqual(view_uc.dates_of(view, codec, folder, keys[-1:], now), codec.record_dates(folder, keys[-1:], now), what)
-                nodes = [k for k in keys[:-1] if k.startswith("node:")]
+                nodes = [k for k in keys[:-1] if k.startswith("node:")]  # rows only: for another key the dumps may be asked
                 stored = codec.record_dates(folder, keys, now)
                 with mock.patch.object(codec, "record_dates", side_effect=AssertionError("the dumps were read again")):
                     self.assertEqual(view_uc.dates_of(view, codec, folder, nodes, now), {k: stored[k] for k in nodes}, what)
@@ -74,7 +75,7 @@ class CutCase(FirstSearchCase):
         return names
 
     def edit(self, change: Callable[[Rows], None]) -> None:
-        codec = SqlDumpCodec("sqldump-4")
+        codec = SqlDumpCodec("sqldump-3")
         rows = codec.read(str(self.kb / "dumps"))
         change(rows)
         codec.write(str(self.kb / "dumps"), rows)
@@ -144,7 +145,7 @@ class CutTest(CutCase):
         self.assertEqual(self.cut("a line less"), ["app"])
 
     def test_a_chunk_that_was_renamed_by_hand_gets_its_id_back(self) -> None:
-        rows = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
+        rows = SqlDumpCodec("sqldump-3").read(str(self.kb / "dumps"))
         old = next(c["chunk_id"] for c in rows.table("chunk") if c["source"] == "app")
         for table in ("chunk", "chunk_node"):
             if any(old in row.values() for row in rows.table(table)):

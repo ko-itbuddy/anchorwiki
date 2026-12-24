@@ -16,6 +16,7 @@ from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.application.stated_links_uc import documents_of, stated_links
+from kagkit.application.findings import Found, Made
 from kagkit.domain.alignment import (
     LEADS,
     LONGER,
@@ -326,6 +327,10 @@ class ById(Mapping[str, dict[str, Any]]):
             raise KeyError(one)
         return row
 
+    def in_hand(self) -> Collection[str]:
+        """The ids that were asked for so far."""
+        return self._found.keys()
+
     def __iter__(self) -> Iterator[str]:
         raise TypeError("a question reads the rows it needs, not all of them")
 
@@ -506,10 +511,16 @@ def execute_query(
 
     dated: dict[str, dict[str, str]] = {}
 
-    def moments(name: str) -> dict[str, str]:
-        if name not in dated:
-            dated[name] = store.values(name)
-        return dated[name]
+    read_of: dict[str, set[str]] = {}
+
+    def moment(name: str, nid: str) -> str | None:
+        """A time of a row; read together with those of the other rows in hand."""
+        read, found = read_of.setdefault(name, set()), dated.setdefault(name, {})
+        if nid not in read:
+            new = {nid, *node_by_id.in_hand()} - read
+            found.update(store.values(name, new))
+            read.update(new)
+        return found.get(nid)
 
     def under(names: Collection[str]) -> dict[str, dict[str, Any]]:
         found = {str(n["id"]): n for n in store.under_names(names)}
@@ -522,14 +533,14 @@ def execute_query(
     def value(row: dict[str, Any], name: str) -> Any:
         """A field as it stands now: a plan that asks for valid decisions must not get replaced ones."""
         if name in STEP_TIMES and has_times and "attrs_json" in row:
-            return moments(STEP_TIMES[name]).get(str(row.get("id")))
+            return moment(STEP_TIMES[name], str(row.get("id")))
         item = known.get(str(row.get("id")))
         return (not_in_force(item) or item["state"]) if item and name == "state" else fields_of(row).get(name)
 
     def recorded(row: dict[str, Any], name: str) -> Any:
         """Like `value`, and nothing for a decision whose state nobody recorded."""
         if name in TIMES.values():
-            return moments(name).get(str(row.get("id")))
+            return moment(name, str(row.get("id")))
         found = value(row, name)
         return None if name == "state" and found == NOT_RECORDED else found
 
@@ -544,7 +555,7 @@ def execute_query(
     def held(nid: str) -> Any:
         """The value that rows are sorted by; true and false as the numbers a store makes of them."""
         if page and page.by in TIMES.values():
-            return moments(page.by).get(nid)
+            return moment(page.by, nid)
         given = attrs_of(node_by_id[nid]).get(page.by) if page and page.by else None
         return int(given) if isinstance(given, bool) else given
 
@@ -590,8 +601,6 @@ def execute_query(
         left_out.difference_update(out)
         return [given.get(i) or dict(node_by_id[i], score=0.0) for i in out]
 
-    undecided = {one for one, item in known.items() if is_open(item)}
-
     def decision_of(nid: str) -> Standing | None:
         return known.get(nid)
 
@@ -614,8 +623,12 @@ def execute_query(
                     return False
         return True
 
+    def open_among(ids: Collection[str]) -> list[str]:
+        """The open decisions among these ids."""
+        return sorted(i for i in ids if is_open(known.get(i)))
+
     def to_undecided(edge: dict[str, Any]) -> dict[str, Any]:
-        ends = sorted(undecided & {edge["src"], edge["dst"]})
+        ends = open_among({edge["src"], edge["dst"]})
         return dict(edge, undecided=ends) if ends else edge
 
     row_budget = pack.max_rows
@@ -684,7 +697,7 @@ def execute_query(
                     if len(meet) + len(dated) >= row_budget:
                         break
                     step_of = (chunk_as_cited(one, src_map) for one in (others[:AT_FIRST] if n == 0 else others[AT_FIRST:]))
-                    when = date_citations(step_of, pack, src_map, evidence_adapters, clock.now(), drift or {})
+                    when = date_citations(step_of, pack, src_map, evidence_adapters, clock.now(), {} if drift is None else drift)
                 date = when.get((c["chunk_id"], 0))
                 yes, unknown = only.by_date(as_text(datetime.fromisoformat(date.at)) if date and date.at and date.meaning != IN_FORCE else None)
                 if yes:
@@ -730,13 +743,16 @@ def execute_query(
                 asked, dated_by = only.said(), only
                 if not hasattr(store, "matching"):
                     raise FilterError("the store of this KB cannot filter")
-                holds = [i for i, item in known.items() if not not_in_force(item)]
+                by_state = [c for c in only.conditions if c.field == "state"]
+                # only a question about states is about every decision
+                about = (known.every() if isinstance(known, Found) else known) if by_state or only.states or only.in_force else {}
+                holds = [i for i, item in about.items() if not not_in_force(item)]
                 if not only.types:  # what the tools note for themselves is found only by its type
                     only = replace(only, types=tuple(k for k, spec in pack.node_types.items() if spec.writer != "tool-only"))
-                states = {i: str(item["state"]) for i, item in known.items()}
+                states = {i: str(item["state"]) for i, item in about.items()}
                 with_state: dict[str, dict[str, Any]] = {}
-                if by_state := [c for c in only.conditions if c.field == "state"]:  # the rows that have a state, and those that could have one
-                    may_have = {*known, *store.values("state"), *(store.matching(Where(types=by_state[0].types)) if only.include_unknown else ())}
+                if by_state:  # the rows that have a state, and those that could have one
+                    may_have = {*about, *store.values("state"), *(store.matching(Where(types=by_state[0].types)) if only.include_unknown else ())}
                     node_by_id.read(may_have)
                     with_state = {i: node_by_id[i] for i in may_have if i in node_by_id}
                 filters = {"where": settled(only, with_state, states, holds, recorded)}
@@ -1310,10 +1326,10 @@ def execute_query(
             data["items"] = [to_undecided(e) for e in data["items"]]
         elif data.get("kind") == "chunks":
             data["items"] = [dict(c, **found_how(c["chunk_id"]), weak=c["chunk_id"] in weak or not c.get("beside") and bool(by := linked_by.get(c["chunk_id"])) and by <= weak.keys(),
-                                  undecided=sorted(undecided & linked_by.get(c["chunk_id"], set()))) for c in data["items"]]
+                                  undecided=open_among(linked_by.get(c["chunk_id"], set()))) for c in data["items"]]
         elif data.get("kind") == "sources":
             data["items"] = [dict(s, **found_how(s["id"]), weak=s["id"] in weak, decision=decision_of(s["id"]),
-                                  undecided=sorted(undecided & linked_by.get(s["id"], set()))) for s in data["items"]]
+                                  undecided=open_among(linked_by.get(s["id"], set()))) for s in data["items"]]
 
     # Collect citations from primary node/chunk results as well.
     ev_by_key.read_for(env.values())
@@ -1401,10 +1417,13 @@ def execute_query(
         parts_of = {w: f" (only in parts: {', '.join(found)})" for w, found in only_parts.items()}
         lines.append(f"not in this knowledge base: {', '.join(w + parts_of.get(w, '') for w in nowhere)}")
     lines.extend(f"searched {in_text(w)}" for w in widened)
-    marks = dict(item_labels or {})
-    for one, item in known.items():
-        key = format_row_key("node", (one,))
-        marks[key] = f"{describe_decision(item)}{marks.get(key, '')}"
+    def mark_of(key: str) -> str | None:
+        """What stands beside a row: how its decision stands, then what is wrong with its evidence or review."""
+        said = "" if item_labels is None else item_labels.get(key, "")
+        table, _, one = key.partition(":")
+        return (describe_decision(known.get(one)) if table == "node" else "") + said or None
+
+    marks = Made(mark_of)
     last_var = active_plan.steps[-1].out
     last_data = env.get(last_var, {})
     bundle = last_data.get("bundle", {last_var: last_data})
@@ -1446,8 +1465,8 @@ def execute_query(
                 shown += [chunk_as_cited(chunk_by_id[s["id"]], src_map) for s in items if s["id"] in chunk_by_id]
             elif vdata.get("kind") == "chunks":
                 shown += [chunk_as_cited(ch, src_map) for ch in items[:10]]
-        stated = stated_links(shown, store.passages_in(documents_of(shown)), drift or {})
-        dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), drift or {})
+        stated = stated_links(shown, store.passages_in(documents_of(shown)), {} if drift is None else drift)
+        dates = date_citations(shown, pack, src_map, evidence_adapters, clock.now(), {} if drift is None else drift)
         listed = [format_row_key("node", (n["id"],)) for v in dated if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])[:20]]
         written = dates_of(listed, clock.now()) if dates_of else codec.record_dates(dump_dir, listed, clock.now())
 
