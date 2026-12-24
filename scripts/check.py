@@ -26,7 +26,7 @@ from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
 from kagkit.application.check_uc import CheckResult, run_checks, stored_personal  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
-from kagkit.application.sources import own_sources  # noqa: E402
+from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.personal_data import looks_like  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -48,8 +48,14 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
     code_vcs = make_vcs_by_kind()["code"]
     # Code is read by git, which ends with an error where there is no repository.
     in_git = {k for k, spec in ctx.pack.evidence_kinds.items() if spec.adapter == "code"}
-    no_repository = {str(s["name"]) for s in own_sources(ctx.codec.read_table(str(ctx.dump_dir), "source")) if s["kind"] in in_git} & set(ctx.away())
+    code = {str(s["name"]): s for s in own_sources(ctx.codec.read_table(str(ctx.dump_dir), "source")) if s["kind"] in in_git}
     unseen = ctx.unseen()
+    unread = {**ctx.closed(), **{name: unseen[name] for name in sorted(code.keys() & set(ctx.away()))}, **(unreached or {})}
+    for name in sorted(code.keys() - unread.keys()):
+        try:
+            code_vcs.prefix(resolve_source(code[name], str(ctx.kb_dir), ctx.fs))
+        except RuntimeError as exc:
+            unread[name] = str(exc)
     return run_checks(
         fs=ctx.fs,
         codec=ctx.codec,
@@ -67,7 +73,7 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
         merge_gate=gate == "merge",
         fallback_ok=ctx.cfg.fallback_ok,
         server_versions=pinned_versions(),
-        unreached={**ctx.closed(), **{name: unseen[name] for name in sorted(no_repository)}, **(unreached or {})},
+        unreached=unread,
         peers=ctx.peers,
         now=ctx.clock.now(),
         grouper=ctx.cfg.grouper,

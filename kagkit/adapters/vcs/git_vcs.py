@@ -173,7 +173,8 @@ class GitVersionControl:
         else:
             if cp.returncode != 0:
                 why = cp.stderr.strip() if within_reach(loc) else "it is not on this computer"
-                raise RuntimeError(f"not a git repository: {src.location} ({why})")
+                way = "; put a clone of its repository there, or run `git init`, `git add -A` and `git commit` in it" if "not a git repository" in why else ""
+                raise RuntimeError(f"not a git repository: {src.location} ({why}){way}")
             repo_root = Path(cp.stdout.strip()).resolve()
         try:
             rel = loc.relative_to(repo_root).as_posix()

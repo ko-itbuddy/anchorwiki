@@ -68,6 +68,7 @@ _MANIFESTS = (
 _HOOKS = {"Claude Code": ".claude/settings.json", "Codex": ".codex/hooks.json", "Gemini CLI": ".gemini/settings.json", "Antigravity": ".agents/hooks.json"}
 _PLUGIN_HOOKS = {"Claude Code, Codex and Gemini CLI": "hooks/hooks.json", "Antigravity": "hooks.json"}
 _GUARD = "agent-src/hooks/guard.py"
+_UTF8 = 65001  # the code page
 _UV = "https://docs.astral.sh/uv/"
 
 
@@ -237,12 +238,30 @@ def _recording() -> Iterator[Finding]:
     yield Finding("log", NOTE, f"{VARIABLE} is set, so {said}: {one_line(place)}", f"when the fault is found, take {VARIABLE} out of the environment again; the folder can be deleted")
 
 
+def _code_page() -> int:
+    """The code page by which a Windows console reads the output of programs; 0 on other systems and without a console."""
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+
+    return int(ctypes.windll.kernel32.GetConsoleOutputCP())
+
+
+def _console() -> Iterator[Finding]:
+    """This program writes UTF-8, and PowerShell reads captured output by the code page of its console."""
+    if (page := _code_page()) not in (0, _UTF8):
+        yield Finding(
+            "console", NOTE, f"the output code page is {page} and not {_UTF8}: Korean text that PowerShell captures from a command comes out garbled",
+            "run this in each new PowerShell window, or put it into your profile: [Console]::OutputEncoding = [Text.Encoding]::UTF8")
+
+
 def examine() -> Iterator[Finding]:
     doctor = Doctor()
     yield Finding("program", FITS, f"{program_line(ROOT)}{'' if doctor.kind == 'copy' else f' in {ROOT}'}")
     yield judge_shim(doctor.shim, __version__, str(ROOT), doctor.anc, doctor.update)
     yield doctor.manifests()
     yield from doctor.tools()
+    yield from _console()
     yield from doctor.kbs()
     yield from _recording()
     yield doctor.guard()

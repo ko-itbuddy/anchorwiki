@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import re
@@ -193,6 +194,25 @@ class DoctorTest(_Settings):
         (self.top / "settings" / "knowledge-bases.toml").write_text("[", encoding="utf-8")
         code, found = self.asked()
         self.assertEqual((code, found["your list"]["state"]), (1, WRONG))
+
+    def test_a_windows_console_that_does_not_read_utf8(self) -> None:
+        for page, told in ((949, True), (65001, False), (0, False)):  # 0: there is no console
+            with self.subTest(page), mock.patch.object(doctor, "_code_page", lambda page=page: page):
+                code, found = self.asked()
+                self.assertEqual((code, "console" in found), (0, told))
+                if told:
+                    self.assertEqual(found["console"]["state"], NOTE)
+                    self.assertIn("949", found["console"]["said"])
+                    self.assertIn("[Console]::OutputEncoding = [Text.Encoding]::UTF8", found["console"]["do"])
+
+    def test_only_windows_is_asked_for_its_code_page(self) -> None:
+        windll = mock.Mock()
+        windll.kernel32.GetConsoleOutputCP.return_value = 949
+        with mock.patch.object(ctypes, "windll", windll, create=True):
+            for system, page in (("darwin", 0), ("linux", 0), ("win32", 949)):
+                with self.subTest(system), mock.patch.object(sys, "platform", system):
+                    self.assertEqual(doctor._code_page(), page)
+        self.assertEqual(windll.kernel32.GetConsoleOutputCP.call_count, 1)
 
     def test_uv_that_is_missing(self) -> None:
         del self.found["uv"]
