@@ -60,6 +60,7 @@ class GitWorktreeSnapshotter:
         self._tips: dict[tuple[Path, str], str] = {}  # what origin said in this command
         self._unreachable: dict[Path, str] = {}
         self._read: dict[str, tuple[str, str]] = {}
+        self._branches: dict[str, str] = {}  # source -> the branch that was read for it
         self._large_files: dict[tuple[Path, str], str] = {}  # why those of a commit were not loaded
 
     def _git(self, repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -132,6 +133,7 @@ class GitWorktreeSnapshotter:
         if said := self._large_files.pop((repo, commit), ""):
             self._warn(f"source {name!r}: {said}")
         self._warn_unread(name, repo, rel, commit, remote_branch)
+        self._branches[name] = remote_branch
         self._read[name] = (commit, git_facts.once(
             ("committed", str(repo), commit), lambda: self._git(repo, "log", "-1", "--format=%cI", commit).stdout.strip()
         ))
@@ -395,6 +397,9 @@ class GitWorktreeSnapshotter:
         if any(line.startswith("160000 ") for line in listing.splitlines()):
             self._warn(f"source {name!r}: submodule contents under {repo / rel} were not read")
 
+    def branches_read(self) -> dict[str, str]:
+        return dict(self._branches)
+
     def commits_read(self) -> dict[str, tuple[str, str]]:
         """Source -> the commit it is read at and when that was committed (ISO 8601)."""
         return dict(self._read)
@@ -438,5 +443,6 @@ class GitWorktreeSnapshotter:
         self._tips.clear()
         self._unreachable.clear()
         self._read.clear()
+        self._branches.clear()
         self._pinned.clear()
         git_facts.forget()
