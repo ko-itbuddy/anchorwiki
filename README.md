@@ -154,6 +154,7 @@ AI는 답할 때 이렇게 하라는 지침을 받습니다.
 - **종료코드 `4`:** 원격 저장소를 확인하지 못했습니다. 오래된 내용으로 답하는 대신 멈춘 것입니다. 메시지에 나온 저장소에 접속되는지 보고 다시 실행하세요. `git was not started`나 `names places outside its own repository`가 나오면 [처음 여는 폴더](docs/reference.md#처음-여는-폴더와-받은-kb)를 보세요.
 - **`check.py`가 `empty input`으로 실패:** 새 지식 베이스에서는 정상입니다. 아직 비어 있는 항목을 알려 주는 것입니다.
 - **`UnknownIssuer` 오류:** 회사 보안 프로그램이 통신을 검사하는 환경입니다. 명령 앞에 `UV_SYSTEM_CERTS=1`을 붙이세요. Windows PowerShell에서는 먼저 `$env:UV_SYSTEM_CERTS = "1"`을 실행합니다. 이 설정은 `uv`에만 통합니다. `anc install`이 언어 서버를 받다가 인증서 때문에 실패하면, 메시지에 나온 환경 변수에 회사 인증서 파일(PEM 형식)의 경로를 지정하세요. 파일을 직접 받는 언어 서버는 `SSL_CERT_FILE`, `npm`으로 받는 언어 서버는 `NODE_EXTRA_CA_CERTS`입니다. PowerShell에서는 `$env:SSL_CERT_FILE = "C:\certs\company.crt"`처럼 지정합니다.
+- **Windows PowerShell에서 받아 둔 출력의 한글이 깨짐:** 명령의 출력을 변수에 담거나 다른 명령으로 넘길 때, 콘솔이 UTF-8이 아니면 생깁니다. 먼저 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`을 실행하세요. 그 창에서만 통하므로 PowerShell 창을 새로 열 때마다 실행하거나 프로필에 직접 넣습니다. 콘솔이 UTF-8이 아니면 `anc doctor`가 알려 줍니다.
 - **`map.py`가 언어 서버가 없다며 멈춤:** 메시지에 나온 `anc install ...`은 `uv run scripts/anc.py install ...`로 바꿔 실행하세요. 방법은 [지도 그리기](docs/guide/connect-repositories.md)에 있습니다.
 - **`build.py`가 멈춤:** 누가 `kb.db`를 직접 고쳤습니다. 메시지에 나온 복사본을 확인하세요. 버려도 되는 내용이면 `build.py --discard-db-changes`를 실행합니다.
 
