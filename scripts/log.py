@@ -41,15 +41,17 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("log")  # before an import that such a Python cannot do
 
+from kagkit.adapters.log_rows import LogRows, keep_seen, not_seen, states  # noqa: E402
 from kagkit.adapters.own_log import OwnLog, OwnRepo, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
 from kagkit.application.log_add_uc import add_lines, confirm_line, holds_already, known_lines, to_confirm  # noqa: E402
 from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
-from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, not_indexed, source_of  # noqa: E402
+from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, log_folder, not_indexed, source_of  # noqa: E402
+from kagkit.application.view_uc import open_view  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.log_lessons import Lessons, files_of, fitting, render as render_lessons  # noqa: E402
+from kagkit.domain.log_lessons import Lessons, files_of, fitting, render as render_lessons, same_file  # noqa: E402
 from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
@@ -66,7 +68,9 @@ from scripts._wiring import (  # noqa: E402
     kb_or_exit,
     load_kb_context,
     make_evidence_adapters,
+    make_history,
     make_vcs_by_kind,
+    make_view,
 )
 from scripts.push_check import agrees, keep_push_check, missing_push_check  # noqa: E402
 
@@ -201,11 +205,35 @@ def _clones() -> list[OwnClone]:
     return [OwnClone(r.name, r.folder, r.emails, r.tickets) for r in read_own_log().repos]
 
 
+def _folder(ctx: KBContext) -> Path:
+    return Path(log_folder(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir)))
+
+
 def _index(ctx: KBContext) -> Indexed:
-    return index_log(
+    folder = _folder(ctx)
+    before = states(folder)
+    done = index_log(
         ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), new_id=new_line_id,
         look_up=lambda lines, known: look_up(lines, _clones(), known), today=_today(ctx).isoformat())
+    left_out: dict[str, list[int]] = {day: [0] for day in done.unread}
+    for wrong in done.wrong:
+        left_out.setdefault(wrong.doc, []).append(wrong.line)
+    keep_seen(ctx.kb_dir, folder, {} if done.refused else before, ctx.dump_dir, left_out)
+    return done
+
+
+@contextlib.contextmanager
+def _rows(ctx: KBContext) -> Iterator[LogRows]:
+    """The rows as the answer reads them: the view that it keeps, not the dumps."""
+    with tempfile.TemporaryDirectory(prefix="kag-view-") as folder:
+        stores, cache = make_view(ctx.cfg, ctx.kb_dir, Path(folder))
+        view, errors = open_view(
+            ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir),
+            dump_dir=str(ctx.dump_dir), stores=stores, cache=cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
+        if view is None:
+            raise CannotIndex("; ".join(errors))
+        yield LogRows(Path(view.full.db_path))
 
 
 def _collect(ctx: KBContext, args: argparse.Namespace) -> int:
@@ -352,7 +380,14 @@ def _today(ctx: KBContext) -> date:
 def _say_not_indexed(ctx: KBContext) -> None:
     """Asking writes nothing, so what the rows do not hold yet is only told."""
     try:
-        left = not_indexed(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+        folder = _folder(ctx)
+        days, left = not_seen(ctx.kb_dir, folder, ctx.dump_dir)
+
+        def there(ids: list[str]) -> set[str]:
+            with _rows(ctx) as rows:
+                return set(rows.nodes(ids))
+
+        left = sorted([*left, *not_indexed(ctx.fs, str(folder), days, there)])
     except CannotIndex as exc:
         print(f"WARN log: {exc}", file=sys.stderr)
         return
@@ -402,26 +437,30 @@ def _only_with(words: str, limit: int) -> Iterator[list[str]]:
 def _say_what_open_leaves_out(ctx: KBContext, kb: str, args: argparse.Namespace) -> None:
     """A decision has no status, and a line may have been ended by one that nobody confirmed."""
     asked = argparse.Namespace(**{**vars(args), "words": ""})
-    now, rows = _today(ctx), ctx.codec.read(str(ctx.dump_dir))
-    nodes = {str(n["id"]): (n, json.loads(n["attrs_json"] or "{}")) for n in rows.table("node") if n["type"] in HEADINGS}
+    now = _today(ctx)
 
-    def ids(given: list[str]) -> list[str]:
-        return [str(f["id"]) for f in _packet(ctx, kb, given)["facts"] if f["id"] in nodes]
+    def lines(given: list[str]) -> dict[str, dict]:
+        ids = [str(f["id"]) for f in _packet(ctx, kb, given)["facts"]]
+        with _rows(ctx) as rows:
+            found = rows.nodes(ids)
+        return {i: found[i] for i in ids if i in found and found[i]["type"] in HEADINGS}
 
-    def say(what: str, left: list[str], command: str) -> None:
+    def say(what: str, left: list[dict], command: str) -> None:
         if left:
-            names = [f"^{nodes[i][1]['line_id']}" for i in left]
+            names = [f"^{line['attrs']['line_id']}" for line in left]
             print(f"WARN log: {len(left)} {what} ({', '.join(names[:5])}{', ...' if len(left) > 5 else ''}): {command}", file=sys.stderr)
 
     if args.open and args.due_within is None and args.type != (DECISION,) and (not args.type or DECISION in args.type):
         asked.type = (DECISION,)
-        say("open decision(s) are not in this answer", [i for i in ids(_conditions(asked, now)) if nodes[i][0]["type"] == DECISION], _command("ask", "--type", DECISION, "--open"))
+        say("open decision(s) are not in this answer", [x for x in lines(_conditions(asked, now)).values() if x["type"] == DECISION], _command("ask", "--type", DECISION, "--open"))
         asked.type = args.type
-    passed = passed_by_person(rows)
-    left = [
-        i for i in ids(_conditions(asked, now, "ended"))
-        if nodes[i][1].get("status") == "ended" and nodes[i][0]["confidence"] == "heuristic" and (nodes[i][1].get("by") == PERSON or f"node:{i}" in passed)]
-    say("line(s) of a person were ended by a line that nobody confirmed and are not in this answer", left, _command("confirm", *(str(nodes[i][1]["line_id"]) for i in left[:5])))
+    ended = [x for x in lines(_conditions(asked, now, "ended")).values() if x["attrs"].get("status") == "ended" and x["confidence"] == "heuristic"]
+    if not ended:
+        return
+    with _rows(ctx) as rows:
+        passed = passed_by_person(rows.reviews(f"node:{x['id']}" for x in ended))
+    left = [x for x in ended if x["attrs"].get("by") == PERSON or f"node:{x['id']}" in passed]
+    say("line(s) of a person were ended by a line that nobody confirmed and are not in this answer", left, _command("confirm", *(str(x["attrs"]["line_id"]) for x in left[:5])))
 
 
 def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
@@ -498,8 +537,9 @@ def _report(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     _say_not_indexed(ctx)
     packet = _packet(ctx, kb, [
         "--where", f"day >= {first.isoformat()}", "--where", f"day <= {last.isoformat()}", "--type", ",".join(HEADINGS), "--sort", "day"])
-    attrs = {str(n["id"]): json.loads(n["attrs_json"] or "{}") for n in ctx.codec.read(str(ctx.dump_dir)).table("node") if n["type"] in HEADINGS}
     changed = dict.fromkeys(str(s["id"]).removeprefix("node:") for s in packet["stale"])
+    with _rows(ctx) as rows:
+        attrs = {i: n["attrs"] for i, n in rows.nodes([*(str(f["id"]) for f in packet["facts"]), *changed]).items() if n["type"] in HEADINGS}
     report = Reported(
         first, last, tuple(f for f in packet["facts"] if f["id"] in attrs),
         tuple(i for i in changed if first.isoformat() <= str(attrs.get(i, {}).get("day", "")) <= last.isoformat()), attrs, packet["unverified_badge"])
@@ -571,16 +611,25 @@ def _repos(args: argparse.Namespace) -> int:
 # ---- lessons ------------------------------------------------------------------------------------
 
 
-def _lessons_of(ctx: KBContext, kb: str) -> tuple[Lessons, list[str]]:
-    """Every lesson as its line stands now, and the nodes whose line says something else, or is gone."""
-    packet = _packet(ctx, kb, ["--type", LESSON, "--sort", "day", "--desc"])
-    rows = ctx.codec.read(str(ctx.dump_dir))
-    attrs = {str(n["id"]): json.loads(n["attrs_json"] or "{}") for n in rows.table("node") if n["type"] == LESSON}
+def _lessons_of(ctx: KBContext, kb: str, files: list[str], project: str, found: list[str] | None) -> tuple[Lessons, list[str]]:
+    """The lessons that may fit and all that correct them, as their lines stand now, and those whose line says something else, or is gone."""
+    with _rows(ctx) as rows:
+        ids = set(found or [])
+        if files:
+            ids |= {i for i, held in rows.holding("files").items() if any(same_file(mine, asked) for mine in files_of({"files": held}) for asked in files)}
+        elif found is None:
+            ids = rows.named("project", project)
+        ids = {i for i, n in rows.nodes(ids).items() if n["type"] == LESSON}
+        ties = rows.corrections(ids)
+        attrs = {i: n["attrs"] for i, n in rows.nodes(ids.union(*ties)).items() if n["type"] == LESSON}
+    if not attrs:
+        return Lessons({}, {}, {}), []
+    named = ",".join(sorted(str(a["line_id"]) for a in attrs.values()))
+    packet = _packet(ctx, kb, ["--type", LESSON, "--where", f"line_id in {named}", "--sort", "day", "--desc"])
     facts = {str(f["id"]): f for f in packet["facts"] if f["id"] in attrs}
     proposed = {
-        str(e["src"]): str(e["dst"]) for e in rows.table("edge")
-        if e["rel"] == "corrects" and e["src"] in facts and attrs.get(str(e["dst"]), {}).get("corrected_by") != e["src"]
-        and facts[str(e["src"])].get("confidence") == "heuristic"}
+        new: old for new, old in ties
+        if new in facts and attrs.get(old, {}).get("corrected_by") != new and facts[new].get("confidence") == "heuristic"}
     changed = dict.fromkeys(i for s in packet["stale"] if (i := str(s["id"]).removeprefix("node:")) in attrs)
     return Lessons(facts, attrs, proposed, packet["unverified_badge"]), list(changed)
 
@@ -605,14 +654,13 @@ def _look_again(attrs: dict, own: OwnLog, now: str) -> list[str]:
 
 def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words: str | None, limit: int) -> int:
     """Prints them and returns how many fit."""
-    lessons, changed = _lessons_of(ctx, kb)
-    if changed:
-        print(f"WARN log: {len(changed)} lesson(s) left out, their line changed or is gone ({', '.join(changed[:3])}): {_command('index')}", file=sys.stderr)
     found = None
     if words:
         with _only_with(words, ctx.pack.max_rows) as plan:
-            packet = _page(kb, ["--type", LESSON, *plan])
-        found = [str(f["id"]) for f in packet["facts"]]
+            found = [str(f["id"]) for f in _page(kb, ["--type", LESSON, *plan])["facts"]]
+    lessons, changed = _lessons_of(ctx, kb, files, project, found)
+    if changed:
+        print(f"WARN log: {len(changed)} lesson(s) left out, their line changed or is gone ({', '.join(changed[:3])}): {_command('index')}", file=sys.stderr)
     chosen = fitting(lessons, project=project, files=files, found=found)
     now, own = _today(ctx).isoformat(), read_own_log()
     for line in render_lessons(lessons, chosen[:limit], {one: _look_again(lessons.attrs[one], own, now) for one in chosen[:limit]}):

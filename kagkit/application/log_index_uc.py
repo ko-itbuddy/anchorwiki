@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -85,7 +85,7 @@ def source_of(rows: Rows, pack: Pack) -> dict[str, Any]:
     return found[0] if found else {"name": SOURCE, "kind": kinds[0], "location": SOURCE, "main_branch": None, "settings_json": "{}"}
 
 
-def read_log(fs: WorkspaceFS, folder: str, *, may_be_empty: bool = False) -> LogFiles:
+def read_log(fs: WorkspaceFS, folder: str, *, may_be_empty: bool = False, only: Collection[str] | None = None) -> LogFiles:
     log = LogFiles()
     for path in fs.list_files(folder) if fs.is_dir(folder) else []:
         name = path.replace("\\", "/").removeprefix(folder.replace("\\", "/").rstrip("/") + "/")
@@ -93,6 +93,8 @@ def read_log(fs: WorkspaceFS, folder: str, *, may_be_empty: bool = False) -> Log
             continue
         if not is_day(name):
             log.skipped.append(mask_values(name))
+            continue
+        if only is not None and name not in only:
             continue
         try:
             text = fs.read_bytes(path).decode("utf-8")
@@ -338,11 +340,23 @@ def _with_blocks(
     return cut
 
 
-def not_indexed(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str) -> list[str]:
-    """`2026-12-14.md:5` for each line that no question can find yet: a new one, or one that cannot be read. Writes nothing."""
-    stored = codec.read(dump_dir)
-    log = read_log(fs, resolve_source(source_of(stored, pack), kb_dir, fs).location, may_be_empty=True)
-    lines, wrong = fitting([read_day(doc, log.texts[doc]) for doc in sorted(log.texts)])
-    nodes = {str(n["id"]) for n in stored.table("node")}
-    found = {(x.doc, x.number) for x in lines if not x.line_id or x.node not in nodes} | {(x.doc, x.line) for x in wrong}
+def log_folder(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str) -> str:
+    rows = Rows.empty()
+    rows.set_table("source", codec.read_table(dump_dir, "source"))
+    return resolve_source(source_of(rows, pack), kb_dir, fs).location
+
+
+def not_indexed(fs: WorkspaceFS, folder: str, days: Collection[str], there: Callable[[list[str]], Collection[str]]) -> list[str]:
+    """`2026-12-14.md:5` for each line of these days that no question can find yet: a new one, or one that cannot be read. Writes nothing.
+
+    `there`: which of these ids have a row. What a line refers to in another day is not looked at: a line that was
+    left out for that has no row either.
+    """
+    if not days:
+        return []
+    log = read_log(fs, folder, may_be_empty=True, only=days)
+    read = [read_day(doc, log.texts[doc]) for doc in sorted(log.texts)]
+    lines = [x for day in read for x in day.lines]
+    rows = set(there([x.node for x in lines if x.line_id]))
+    found = {(x.doc, x.number) for x in lines if not x.line_id or x.node not in rows} | {(x.doc, x.line) for day in read for x in day.wrong}
     return [f"{doc}:{number}" for doc, number in sorted(found)] + log.unread
