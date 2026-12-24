@@ -6,7 +6,7 @@ import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.locking import locks_dumps
@@ -15,7 +15,8 @@ from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.freshness import require_fresh_fetch
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
+from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source
+from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import parse_row_key
@@ -34,6 +35,7 @@ class RefreshOutcome:
     skipped_docs: list[str] | None = None
     refetched_docs: list[str] | None = None
     refused: tuple[Refusal, ...] = ()
+    unchecked: dict[str, tuple[int, str]] = field(default_factory=dict)  # source -> evidence that was not compared, and why the first was not
 
 
 def _sha256_text(text: str) -> str:
@@ -117,6 +119,7 @@ def refresh_evidence(
     moved = 0
     downgraded: list[str] = []
     superseded: list[str] = []
+    unchecked: dict[str, tuple[int, str]] = {}
     skipped_docs: list[str] = []
     refetched_docs: list[str] = []
 
@@ -217,7 +220,13 @@ def refresh_evidence(
             continue
         loc = Locator(kind=adapter_name, data=json.loads(ev["locator_json"]))
         anc = Anchor(kind=adapter_name, data=json.loads(ev["anchor_json"]))
-        drift = adapter.is_current(src, loc, anc)
+        try:
+            drift = adapter.is_current(src, loc, anc)
+        except (OSError, RuntimeError, ValueError) as exc:
+            drift = Drift(status=DriftStatus.UNCHECKED, detail=why_unreadable(exc))
+        if drift.status == DriftStatus.UNCHECKED:
+            count, why = unchecked.get(src.name, (0, drift.detail))
+            unchecked[src.name] = (count + 1, why)
         # Code is always in git. What is gone may only be missing on this machine: that gets no note.
         if compared and adapter_name != "code" and drift.status in (DriftStatus.SAME, DriftStatus.MOVED, DriftStatus.CHANGED):
             compared.saw(ev, drift.status == DriftStatus.CHANGED, lambda: _dated_by_git(adapter, src, loc, anc))
@@ -246,4 +255,5 @@ def refresh_evidence(
         refused=refused,
         skipped_docs=skipped_docs,
         refetched_docs=refetched_docs,
+        unchecked=unchecked,
     )

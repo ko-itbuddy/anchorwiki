@@ -88,7 +88,7 @@ class FileThatCannotBeReadTest(unittest.TestCase):
         self.assertNotIn("no text was found", out)
         self.assertIn("lamp shines", self.pieces())
 
-    def test_a_source_whose_pieces_name_no_file_stays_as_it_was(self) -> None:
+    def test_pieces_that_name_no_file_stay_unless_a_new_one_takes_their_place(self) -> None:
         self.write("law/a.md", "## 제1조 목적\n\nThe bridge opens at noon.")
         self.write("law/odd.md", "## 제2조 정의\n\nThe harbour is closed in winter.")
         self.assertEqual(self.run_it(add_source, "law", str(self.top / "law"), "--kind", "law")[0], 0)
@@ -100,7 +100,7 @@ class FileThatCannotBeReadTest(unittest.TestCase):
         code, out = self.run_it(ingest)
         self.assertEqual(code, 1, out)
         self.assertIn("UTF-8", out)
-        for text, there in (("harbour is closed", True), ("opens at noon", True), ("opens at dawn", False), ("lamp is broken", True)):
+        for text, there in (("harbour is closed", True), ("opens at noon", False), ("opens at dawn", True), ("lamp is broken", True)):
             self.assertEqual(text in self.pieces(), there, text)
 
 

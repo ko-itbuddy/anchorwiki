@@ -65,15 +65,27 @@ class LawEvidenceAdapter:
         return f"{act} {art}{meta}{suffix}"
 
     def _scan_versions(self, src: Source) -> list[dict[str, Any]]:
-        """Every article across all regulation files in `src`, read once per command."""
+        """Every article across all regulation files in `src`, read once per command. A file that cannot be read may hold
+        a newer version: then nobody can say which one holds, and its error goes to the caller."""
+        entries, error = self._versions_and_error(src)
+        if error:
+            raise error
+        return entries
+
+    def _versions_and_error(self, src: Source) -> tuple[list[dict[str, Any]], Exception | None]:
         return once(("law_versions", src.name, src.location), lambda: self._read_versions(src))
 
-    def _read_versions(self, src: Source) -> list[dict[str, Any]]:
+    def _read_versions(self, src: Source) -> tuple[list[dict[str, Any]], Exception | None]:
+        error: Exception | None = None
         base = Path(src.location).resolve()
         entries: list[dict[str, Any]] = []
         for p in files_under(base, "*.md", "*.txt"):
             rel = p.name if base.is_file() else p.relative_to(base).as_posix()
-            full = read_text(p)
+            try:
+                full = read_text(p)
+            except (OSError, ValueError) as exc:
+                error = error or exc
+                continue
             amends = _parse_amends_target(full)
             for c in chunk_law_articles(src.name, rel, full):
                 entries.append(
@@ -90,7 +102,7 @@ class LawEvidenceAdapter:
                         "sha256": sha256_text(c.text),
                     }
                 )
-        return entries
+        return entries, error
 
     def _family_entries(self, entries: list[dict[str, Any]], act: str, article: str) -> list[dict[str, Any]]:
         """Return all versions of `article` in the same act or amending that act."""
@@ -138,7 +150,7 @@ class LawEvidenceAdapter:
         art = str(loc.data.get("article", ""))
         eff = str(loc.data.get("effective_from", ""))
         ver = str(loc.data.get("version", ""))
-        entries = self._scan_versions(src)
+        entries, _ = self._versions_and_error(src)  # this very article is wanted, whatever another file holds
         for e in entries:
             if e["act"] == act and e["article"] == art:
                 if eff and e["effective_from"] != eff:

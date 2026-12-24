@@ -138,8 +138,8 @@ def chunk_rows(
     `go_on`: a source without anything to chunk is no error, and loses the chunks it had.
 
     A file that cannot be read is named in `unread` and keeps the chunks it had. So do the files of a folder that this
-    user may not open: it is named there with a "/" at its end. Where the chunks do not name their file, the whole
-    source stays as it was.
+    user may not open: it is named there with a "/" at its end. Where the chunks do not name their file, each
+    old one stays that no new one takes the place of.
     """
     sources = own_sources(rows.table("source"))
     if source_filter:
@@ -317,12 +317,12 @@ def chunk_rows(
     gave = {str(c["source"]) for c in new_chunks} | refused_sources | set(away)  # before the old chunks of unread files are added
     if unread:
         names_file = {str(s["name"]): _NAMES_FILE.get(_adapter_name(pack, str(s["kind"])), "") for s in sources}
-        had_before = {str(c["source"]) for c in rows.table("chunk")}
-        as_it_was = {source for source, _ in unread if not names_file[source] and source in had_before}
-        new_chunks = [c for c in new_chunks if c["source"] not in as_it_was]
+        nameless = {source for source, _ in unread if not names_file[source]}
+        places = {(c["source"], c["locator_json"]) for c in new_chunks}
         for old_chunk in rows.table("chunk"):
-            if old_chunk["source"] in as_it_was:
-                new_chunks.append(dict(old_chunk))
+            if old_chunk["source"] in nameless:
+                if (old_chunk["source"], old_chunk["locator_json"]) not in places:
+                    new_chunks.append(dict(old_chunk))
                 continue
             where = json.loads(old_chunk["locator_json"]).get(names_file.get(old_chunk["source"], ""))
             if any(source == old_chunk["source"] and (where == at or at.endswith("/") and str(where).startswith(at)) for source, at in unread):

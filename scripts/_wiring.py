@@ -34,6 +34,7 @@ from kagkit.adapters.fs import LocalFS, is_closed, is_empty, is_here
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
 from kagkit.adapters.peers import PeersOfThisMachine
+from kagkit.adapters.program import kind_of, starter
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.dump_history import GitDumpHistory
@@ -52,9 +53,11 @@ from kagkit.application.links_uc import Originals
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.disclosure import Guard
+from kagkit.domain.freshness import RUN_FETCH
 from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.shell_words import quoted
 from kagkit.domain.told import one_line
 from scripts._output import plain_output
 from kagkit.ports.protocols import Clock
@@ -165,6 +168,17 @@ atexit.register(close_snapshots)
 
 
 GIVES_NONE_NOW = 5  # the exit code of ingest.py and update.py when a source that gave text gives none any more
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def with_fetch_line(error: str, kb_dir: Path) -> str:
+    """The error, and where reading the originals helps the whole line that does it."""
+    if not error.endswith(RUN_FETCH):
+        return error
+    program = f"{starter(ROOT)} fetch" if kind_of(ROOT) == "plugin" else "uv run scripts/fetch.py"
+    return f"{error.removesuffix(RUN_FETCH)}run: {program} --kb {quoted(str(kb_dir))}"
 
 
 def report_refused(refused: Iterable[Any]) -> int:

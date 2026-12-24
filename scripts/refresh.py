@@ -23,6 +23,7 @@ from scripts._wiring import (  # noqa: E402
     make_evidence_adapters,
     make_vcs_by_kind,
     report_refused,
+    with_fetch_line,
 )
 
 
@@ -50,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not res.ok:
         for err in res.errors:
-            print(f"FAIL refresh {err}", file=sys.stderr)
+            print(f"FAIL refresh {with_fetch_line(err, ctx.kb_dir)}", file=sys.stderr)
         return res.exit_code
     print(
         f"{'FAIL' if res.refused else 'ok'} refresh moved={res.moved} downgraded={len(res.downgraded)} "
@@ -61,6 +62,12 @@ def main(argv: list[str] | None = None) -> int:
         print(one_line(f"  review_needed {item}"))
     for item in res.superseded:
         print(one_line(f"  superseded {item}"))
+    away, unseen = ctx.away(), ctx.unseen()
+    for name, (count, reason) in res.unchecked.items():
+        if name not in unseen:
+            print(one_line(f"WARN source {name!r}: {count} piece(s) of evidence were not compared: {reason}"))
+    for name, reason in unseen.items():
+        print(f"WARN {ctx.not_checked(name, reason, away.get(name, ''))}")
     return report_refused(res.refused)
 
 
