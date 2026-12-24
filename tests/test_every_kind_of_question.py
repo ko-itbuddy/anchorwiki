@@ -114,7 +114,7 @@ class EveryOption(Case):
         for command, *more in ((fetch,), (build,)):
             code, said = self.run_command(command, *more)
             self.assertEqual(code, 0, said)
-        self.run_command(query, WORDS)  # the first question after a build makes the view from all rows; every other one is looked at here
+        self.assertEqual(self.run_command(query, WORDS)[0], 0)  # makes the view from all rows; every later question is looked at here
 
     def test_every_option_is_in_a_list(self) -> None:
         for command in (query, answer):
@@ -124,26 +124,28 @@ class EveryOption(Case):
     def test_each_reads_by_index(self) -> None:
         plan = self.kb.parent / "plan.json"
         plan.write_text(json.dumps(PLAN), encoding="utf-8")
-        watch, bad = Watch(), []
+        watch, making, bad = Watch(), Watch(), []  # a view with refuted rows is asked for rarely and made each time
         for command in (query, answer):
             for name, more in {**ASKED, **ONLY[command], "--plan": ("", "--plan", str(plan))}.items():
                 if command is answer and name not in OF_ANSWER:
                     continue
                 asked = more[1:] if more[:1] == ("",) else (WORDS, *more)
-                before = watch.statements
-                with watch.on():
+                looks = making if "refuted" in " ".join(asked) else watch
+                before = looks.statements
+                with looks.on():
                     code, said = self.run_command(command, *asked)
-                if code or (watch.statements == before and not name.startswith("--deleted")):
-                    bad.append((command.__name__, name, code, watch.statements - before, said[:300]))
+                if code or (looks.statements == before and not name.startswith("--deleted")):
+                    bad.append((command.__name__, name, code, looks.statements - before, said[:300]))
         self.assertEqual(bad, [])
         self.new(watch, {})
+        self.assertEqual({who for _, who in making.found}, {"living.py rows_in > ?", "living.py holds > ?"})
 
 
 class Groups(GroupCase, Case):
     def test_each_reads_by_index(self) -> None:
         self.group(lambda nodes, edges, seed=0: ("by-file", "1", [Group("reading", "reading", (A, D)), Group("rest", "rest", (B, C))]))
         self.assertEqual(self.cli(build)[0], 0)
-        self.cli(query, "read")  # makes the view
+        self.assertEqual(self.cli(query, "read")[0], 0)  # makes the view
         file = Path(self.kb) / "select.sql"
         file.write_text(f"SELECT id FROM node WHERE id = '{A}'", encoding="utf-8")
         watch = Watch()
