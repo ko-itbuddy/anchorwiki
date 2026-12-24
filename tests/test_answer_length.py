@@ -6,7 +6,7 @@ import unittest
 from dataclasses import replace
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.answer_schema import ALL_EXCERPTS, EXCERPT_LINES, ROWS, AnswerPacket, CitedFact, EvidencePin, not_covered, render_answer_markdown
+from kagkit.domain.answer_schema import ALL_EXCERPTS, EXCERPT_LINES, FRONT_ROWS, OTHER_RELATIONS, ROWS, AnswerPacket, CitedFact, EvidencePin, not_covered, render_answer_markdown
 
 
 def fact(n: int, lines: int = 0) -> CitedFact:
@@ -37,9 +37,9 @@ class TestAnswerLength(unittest.TestCase):
         self.assertNotIn("--all-rows", said([fact(n) for n in range(ROWS)]))
 
     def test_relations_of_other_rows_are_counted_the_same_way(self) -> None:
-        edges = [edge(n) for n in range(ROWS + 3)]
+        edges = [edge(n) for n in range(OTHER_RELATIONS + 3)]
         self.assertRegex(said([fact(1)], edges), r"left out: 3 more relation\(s\)\)\. 같은 명령에 `--all-rows`")
-        self.assertIn(f"`fn.a{ROWS + 2}`", said([fact(1)], edges, all_rows=True))
+        self.assertIn(f"`fn.a{OTHER_RELATIONS + 2}`", said([fact(1)], edges, all_rows=True))
 
     def test_a_passage_stands_whole_and_a_long_one_says_that_it_is_cut(self) -> None:
         self.assertIn("text 1-29", said([fact(1, 30)]))
@@ -71,6 +71,28 @@ class TestAnswerLength(unittest.TestCase):
         packet = AnswerPacket(question="who", kb="kb", synced_at="", store_fingerprint="", sync_mode="", sync_fetched=(), facts=(fact(1),), edges=(), missing=("handled",))
         self.assertIsNone(not_covered(packet))
         self.assertEqual(not_covered(replace(packet, result="weak")), ("handled",))
+
+    def test_the_best_rows_come_with_their_excerpts_before_all_others(self) -> None:
+        text = said([fact(n, 2) for n in range(FRONT_ROWS + 2)])
+        front, behind = text.split("## 5a. ")
+        for n in range(FRONT_ROWS + 2):
+            here, other = (front, behind) if n < FRONT_ROWS else (behind, front)
+            for part in (f"`rule.r{n}`", f"text {n}-1"):
+                self.assertIn(part, here)
+                self.assertNotIn(part, other)
+        self.assertIn("the next 2 row(s) stand in 5a", front)
+        self.assertNotIn("5a", said([fact(n) for n in range(FRONT_ROWS)]))
+
+    def test_an_answer_with_one_sure_row_is_short(self) -> None:
+        self.assertLess(len(said([fact(1, 12)])), 4000)
+
+    def test_a_best_row_that_holds_a_third_of_the_question_or_less_is_not_sure(self) -> None:
+        def asked(holds: int, lacks: int) -> tuple[str, ...] | None:
+            row = replace(fact(1), holds=tuple(f"h{n}" for n in range(holds)), lacks=tuple(f"l{n}" for n in range(lacks)))
+            return not_covered(AnswerPacket(question="who", kb="kb", synced_at="", store_fingerprint="", sync_mode="", sync_fetched=(), facts=(row,), edges=()))
+        self.assertEqual(asked(1, 2), ("l0", "l1"))
+        self.assertIsNone(asked(2, 3))
+        self.assertIsNone(asked(0, 0))  # found by its name or by a filter, not by words
 
 
 if __name__ == "__main__":
