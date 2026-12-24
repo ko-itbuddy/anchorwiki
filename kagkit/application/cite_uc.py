@@ -8,13 +8,16 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.model import Locator, Rows
+from kagkit.domain.answer_schema import extract_version_and_locator
+from kagkit.domain.model import Anchor, Locator, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.proof import plain_path
 from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
 
+_UNIT_NAMES = ("ticket_key", "unit_id", "page_id", "node_id", "file")
+_MARK = re.compile(r"^\s*\[(?:heuristic|confirmed)[^\]]*\]\s+")  # how sure an answer is, printed before the place
 _LINES = re.compile(r"(\d+)(?:-(\d+))?")
-HOW = "<source>:<path>:<line> or <source>:<path>:<first>-<last> in code, <source>:<document>:<heading> in documents (#2 behind it: its second paragraph)"
+HOW = "<source>:<path>:<line> or <source>:<path>:<first>-<last> in code, <source>:<document>:<heading> in documents (#2 behind it: its second paragraph), <source>:<number or name> for a whole ticket, page or screen; or the place exactly as an answer prints it"
 
 
 def evidence_at(
@@ -24,11 +27,12 @@ def evidence_at(
     kind and the anchor may be left out. ValueError says what is wrong with one."""
     found: list[dict[str, Any]] = []
     for value in values:
+        value = _MARK.sub("", value)
         if value.lstrip()[:1] in ("[", "{"):
             parsed = json.loads(value)
             items = parsed if isinstance(parsed, list) else [parsed]
         else:
-            items = [_place(value, rows, pack)]
+            items = [_lines(value, rows, pack) or _printed(value.strip(), rows, pack, adapters) or _place(value, rows, pack)]
         for item in items:
             if not isinstance(item, dict):
                 raise ValueError("each evidence item must be a JSON object")
@@ -60,22 +64,77 @@ def _adapter_of(kind: str, pack: Pack) -> str:
     return spec.adapter if spec else kind
 
 
-def _place(value: str, rows: Rows, pack: Pack) -> dict[str, Any]:
+def _lines(value: str, rows: Rows, pack: Pack) -> dict[str, Any] | None:
+    """Lines of code in a source that is named: they are cited as they are now."""
     source, _, rest = value.partition(":")
     path, _, where = rest.rpartition(":")
-    if not (source and path and where):
-        raise ValueError(f"{value!r} names no place; write {HOW}")
-    adapter = _adapter_of(str(_source(source, rows)["kind"]), pack)
-    if adapter == "doc":
-        doc, _, heading = rest.partition(":")
-        return {"source": source, "locator_json": _paragraph(source, doc, heading, rows)}
-    lines = _LINES.fullmatch(where)
-    if adapter != "code" or lines is None:
-        raise ValueError(f"{value!r} names no place in a source of the kind {adapter!r}; write {HOW}")
+    raw, lines = rows.get("source", (source,)), _LINES.fullmatch(where)
+    if raw is None or not path or lines is None or _adapter_of(str(raw["kind"]), pack) != "code":
+        return None
     first, last = int(lines[1]), int(lines[2] or lines[1])
     if not 1 <= first <= last:
         raise ValueError(f"{value!r}: the lines go from {first} to {last}")
     return {"source": source, "locator_json": {"path": path, "line": first, "line_end": last}}
+
+
+def _printed(value: str, rows: Rows, pack: Pack, adapters: Mapping[str, EvidenceAdapter]) -> dict[str, Any] | None:
+    """The stored piece whose place an answer prints like this, with the hash of what the answer showed."""
+    kinds = {str(s["name"]): str(s["kind"]) for s in own_sources(rows.table("source"))}
+    for table in ("chunk", "evidence"):  # a chunk is the whole passage, and comes first
+        found: dict[tuple[str, str, str], tuple[str, str]] = {}
+        for row in rows.table(table):
+            source, kind = str(row["source"]), str(row.get("kind") or kinds.get(str(row["source"]), ""))
+            if source not in kinds or (name := _adapter_of(kind, pack)) not in adapters:
+                continue
+            where, anchor = json.loads(row["locator_json"]), json.loads(row["anchor_json"])
+            short, full = extract_version_and_locator(name, where, anchor)[0], adapters[name].format(Locator(name, where), Anchor(name, anchor))
+            forms = (f"{source}:{short}", f"{source}:{full}")
+            if value in (short, full, *forms):
+                found.setdefault((source, str(row["locator_json"]), str(row["anchor_json"])), forms)
+                cited = kind
+        if len(found) > 1:
+            told = next((names for i in (0, 1) if len(names := sorted({f[i] for f in found.values()})) > 1), [])
+            raise ValueError(f"{value!r} fits more than one place" + (f"; write one of: {'; '.join(told[:5])}" if told else ""))
+        for source, where_json, anchor_json in found:
+            return {"kind": cited, "source": source, "locator_json": where_json, "anchor_json": anchor_json}
+    return None
+
+
+def _place(value: str, rows: Rows, pack: Pack) -> dict[str, Any]:
+    source, _, rest = value.partition(":")
+    path, _, where = rest.rpartition(":")
+    if not (source and rest):
+        raise ValueError(f"{value!r} names no place; write {HOW}")
+    adapter = _adapter_of(str(_source(source, rows)["kind"]), pack)
+    if adapter == "design":
+        return {"source": source, "locator_json": _unit(source, rest.strip(), rows)}
+    if not (path and where):
+        raise ValueError(f"{value!r} names no place; write {HOW}")
+    if adapter == "doc":
+        doc, _, heading = rest.partition(":")
+        return {"source": source, "locator_json": _paragraph(source, doc, heading, rows)}
+    raise ValueError(f"{value!r} names no place in a source of the kind {adapter!r}; write {HOW}")
+
+
+def _unit(source: str, name: str, rows: Rows) -> dict[str, Any]:
+    """The ticket, page or screen that has this number or name. It is cited as a whole, as when it was read."""
+    units = {
+        str(where.get("unit_id")): where for c in rows.table("chunk")
+        if c["source"] == source and (where := json.loads(c["locator_json"])).get("unit_id")}
+
+    def called(text: str) -> list[str]:
+        return [u for u, where in units.items() if text.casefold() in {str(where.get(k) or "").casefold() for k in _UNIT_NAMES}]
+
+    if len(fits := called(name)) == 1:
+        return units[fits[0]]
+    if fits:
+        raise ValueError(f"{source} has more than one {name!r}: {'; '.join(sorted(fits))}")
+    whole = name.partition(":")[0].strip()
+    if len(called(whole)) == 1:
+        raise ValueError(f"{whole!r} is cited as a whole, without a heading: write '{source}:{whole}'")
+    names = sorted({str(where.get("ticket_key") or unit) for unit, where in units.items()})
+    near = ([n for n in names if n[:4].casefold() == name[:4].casefold()] or names)[:3]
+    raise ValueError(f"{source} has no {name!r}; it has {len(names)}" + (f", such as {', '.join(near)}" if near else ": read it first with update.py"))
 
 
 def _paragraph(source: str, doc: str, heading: str, rows: Rows) -> dict[str, Any]:

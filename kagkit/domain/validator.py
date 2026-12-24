@@ -160,6 +160,8 @@ def validate_single_row(
             errors.append(
                 f"edge rel {row['rel']!r}: dst type {dst_node['type']!r} not in {list(rspec.dst)}"
             )
+        elif rspec is not None and src_node is not None and src_node["type"] in rspec.src and not rspec.allows(src_node["type"], dst_node["type"]):
+            errors.append(f"edge rel {row['rel']!r}: no pack joins {src_node['type']!r} -> {dst_node['type']!r} with it")
         if row["origin"] not in ORIGIN_VALUES:
             errors.append(f"edge invalid origin {row['origin']!r}")
         if row["confidence"] not in CONFIDENCE_VALUES:
@@ -438,6 +440,28 @@ def _edge_endpoint_triggers(timing: str) -> str:
     )
 
 
+def _pair_ddl(pack: Pack) -> list[str]:
+    """Of several packs read as one: a relation joins certain pairs, not each of its sources with each of its ends."""
+    pairs = [(name, a, b) for name, rel in sorted(pack.rels.items()) for a, b in sorted(rel.pairs or ())]
+    if not pairs:
+        return []
+    listed = ", ".join(f"({', '.join(map(_sql_quote, pair))})" for pair in pairs)
+    return [
+        "CREATE TABLE vocab_rel_pair (rel TEXT, src TEXT, dst TEXT, PRIMARY KEY (rel, src, dst)) STRICT, WITHOUT ROWID",
+        f"INSERT INTO vocab_rel_pair VALUES {listed}",
+        *(
+            f"CREATE TRIGGER trg_edge_pair_{timing.lower()}\nBEFORE {timing} ON edge\n"
+            f"WHEN EXISTS (SELECT 1 FROM vocab_rel_pair WHERE rel = NEW.rel)\nBEGIN\n"
+            f"  SELECT RAISE(ABORT, 'edge joins two types that no pack joins with this relation')\n"
+            f"  WHERE NOT EXISTS (\n"
+            f"    SELECT 1 FROM node a, node b, vocab_rel_pair p\n"
+            f"    WHERE a.id = NEW.src AND b.id = NEW.dst AND p.rel = NEW.rel AND p.src = a.type AND p.dst = b.type\n"
+            f"  );\nEND"
+            for timing in ("INSERT", "UPDATE")
+        ),
+    ]
+
+
 def generate_sqlite_ddl(pack: Pack) -> list[str]:
     """Generate STRICT, WITHOUT ROWID SQLite DDL + triggers from `pack`."""
     stmts: list[str] = [
@@ -687,4 +711,5 @@ def generate_sqlite_ddl(pack: Pack) -> list[str]:
     ]
     stmts.extend(_node_attrs_triggers(pack, "INSERT"))
     stmts.extend(_node_attrs_triggers(pack, "UPDATE"))
+    stmts += _pair_ddl(pack)
     return stmts

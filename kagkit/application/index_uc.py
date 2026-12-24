@@ -237,7 +237,7 @@ def source_status(
     in_force = {a.get("filled_by") for n in rows.table("node") if n["type"] == GAP and (a := attrs_of(n))["state"] == FILLED}
     for edge in sound:
         key = row_key_for_row("edge", edge)
-        if writer_of(pack, "edge", edge) != "tool" or (edge["origin"] == "agent" and key not in in_force):
+        if writer_of(rows, pack, "edge", edge) != "tool" or (edge["origin"] == "agent" and key not in in_force):
             continue  # what a model wrote counts while it fills its gap
         name = first.get(key, "")
         drawn.setdefault(name, Counter())[_DRAWN_BY[edge["origin"]]] += 1

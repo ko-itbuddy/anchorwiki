@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -31,6 +32,9 @@ from kagkit.application.review_uc import (  # noqa: E402
 )
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.links import links_of  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.pack_merge import pack_of  # noqa: E402
+from kagkit.domain.pack_schema import Pack  # noqa: E402
 from kagkit.ports.route_map import SourceFiles  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -41,6 +45,14 @@ from scripts._wiring import (  # noqa: E402
     make_vcs_by_kind,
     originals_of,
 )
+
+
+def _meaning(pack: Pack, rows: Rows, edge: dict[str, Any]) -> str:
+    """The relation as a sentence, "" when only its label is known."""
+    ends = [rows.get("node", (edge[end],)) for end in ("src", "dst")]
+    if None in ends or not (meant := pack.meaning(edge["rel"], ends[0]["type"], ends[1]["type"])) or not meant.means:
+        return ""
+    return f"src {edge['src']}, dst {edge['dst']}: {meant.means}"
 
 
 def _typed_by_person(row_key: str, verdict: str) -> bool:
@@ -126,8 +138,12 @@ def main(argv: list[str] | None = None) -> int:
             "row_sha256": item.row_sha256,
             "row": item.row,
             "evidence": item.evidence,
-            "checklist_version": ctx.pack.checklist_version,
+            "checklist_version": (owner := pack_of(ctx.pack, rows, item.table, item.row)).checklist_version,
         }
+        place = next(place for place, part in zip(ctx.pack_paths, ctx.pack.parts or (ctx.pack,)) if part is owner)
+        payload["checklist"] = str(place / "reviewer.md")
+        if item.table == "edge" and (meant := _meaning(ctx.pack, rows, item.row)):
+            payload["direction"] = f"{meant}. Is that what the evidence says, and this way round?"
         if (found := _where_the_name_stands(ctx, rows, item)) is not None:
             payload["name_in_code"] = found
         if link := next((x for x in links_of(rows) if item.row_key == x.row_key), None):

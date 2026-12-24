@@ -357,8 +357,7 @@ def extract_sources(
                     rspec = pack.rels.get(candidate_rel)
                     if (
                         rspec is not None
-                        and parent_node["type"] in rspec.src
-                        and child_ntype in rspec.dst
+                        and rspec.allows(parent_node["type"], child_ntype)
                     ):
                         chosen_rel = candidate_rel
                         break
