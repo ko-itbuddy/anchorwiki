@@ -101,7 +101,10 @@ def _for_me_alone() -> Iterator[None]:
 
 
 def _command(*words: str) -> str:
-    return " ".join(["uv run scripts/log.py", *map(quoted, words)])
+    said = "uv run scripts/log.py"
+    for word in words:
+        said += f" {quoted(word)}"
+    return said
 
 
 # ---- init ---------------------------------------------------------------------------------------

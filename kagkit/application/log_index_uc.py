@@ -342,7 +342,7 @@ def _with_blocks(
 
 def log_folder(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str) -> str:
     rows = Rows.empty()
-    rows.set_table("source", codec.read_table(dump_dir, "source"))
+    rows.set_table("source", own_sources(codec.read_table(dump_dir, "source")))
     return resolve_source(source_of(rows, pack), kb_dir, fs).location
 
 
