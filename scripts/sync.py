@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import plistlib
-import shutil
 import sys
 import time
 from os.path import isdir  # those of Path stop with an error below a closed folder
@@ -22,6 +21,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("sync")  # before an import that such a Python cannot do
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
@@ -146,7 +146,7 @@ _CRON = {
 def _schedules(minutes: int, root: str, kb: str) -> dict[str, str]:
     """What to paste for each program that starts something again and again. A command that one of them starts stands
     in no folder and finds only the programs of the system, so the folder and the place of uv are written out."""
-    uv, sec = os.environ.get("UV") or shutil.which("uv") or "uv", minutes * 60
+    uv, sec = on_path(os.environ.get("UV") or "uv") or on_path("uv") or "uv", minutes * 60
     if not _can_be_copied(uv):
         uv = "uv"
     near = min(_CRON, key=lambda one: (abs(one - minutes), one))

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import importlib
+import os
 import re
 import shlex
 import subprocess
 from pathlib import Path
+from unittest import mock
 
 from scripts import check, init
 from tests.test_peers import PeersCase, run
@@ -30,6 +32,12 @@ def commands(guide: Path) -> list[list[str]]:
 
 
 class GuidesTest(PeersCase):
+    def setUp(self) -> None:
+        super().setUp()
+        # The guides take it that git knows who commits; a computer that only runs tests has told it nothing.
+        self.enterContext(mock.patch.dict(os.environ, {
+            "GIT_AUTHOR_NAME": "Kim", "GIT_AUTHOR_EMAIL": "kim@example.org", "GIT_COMMITTER_NAME": "Kim", "GIT_COMMITTER_EMAIL": "kim@example.org"}))
+
     def one(self, line: str) -> str:
         """Runs one line as if it had been typed in the folder of the program, with the folders beside it in a place of its own."""
         line = line.replace("../", f"{self.tmp}/")
