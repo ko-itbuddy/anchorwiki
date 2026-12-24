@@ -304,5 +304,111 @@ class LeaveOutTest(_Answered):
         self.assertNotIn(KEY, checked_by_person(self.rows()))
 
 
+class SaidByTheUserTest(_Answered):
+    SAID = "said by the user"
+    NEW = "A refund is possible for 30 days."
+
+    def told(self, *columns: str, **values: str) -> dict[str, Any]:
+        return {"row": {**ROW, "summary": self.NEW, **values}, self.SAID: list(columns)}
+
+    def asked(self) -> None:
+        self.break_the_rule()
+        self.look()
+        self.assertEqual(self.answer({"1": {"ask": "For how many days?"}})[0], NEED_LOOK)
+
+    def test_after_the_ask_the_value_is_taken_and_counted(self) -> None:
+        self.asked()
+
+        code, said = self.answer({"1": self.told("summary")})
+
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.node("rule:refund-window"), {**ROW, "summary": self.NEW, "confidence": "heuristic"})
+        self.assertEqual(latest_verdicts(self.rows())[KEY]["verdict"], "unresolved")
+        self.assertIn(f"\nvalues that came from the user: 1; check these rows: {KEY}\n", said)
+
+    def test_the_answer_holds_while_other_lines_are_open(self) -> None:
+        self.put("edge", *self.lines("edge"), b"half a row\n")
+        self.asked()
+        self.assertEqual(self.answer({"1": self.told("summary")})[0], NEED_LOOK)
+        self.assertEqual([entry["number"] for entry in self.left()], [2])
+        self.assertEqual(self.answer({"2": {"ask": "What was this?"}})[0], NEED_LOOK)
+
+        code, said = self.answer({"2": "leave it out"})
+
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.node("rule:refund-window")["summary"], self.NEW)
+        self.assertIn(f"values that came from the user: 1; check these rows: {KEY}", said)
+
+    def test_without_an_earlier_ask_it_is_refused(self) -> None:
+        self.break_the_rule()
+        self.look()
+
+        code, said = self.answer({"1": self.told("summary")})
+
+        self.assertEqual(code, NEED_LOOK, said)
+        self.assertEqual(self.left()[0]["refused"], "a value of the user is taken only after the person was asked about the line")
+        self.assertNotIn("30 days", said)
+
+    def test_a_column_that_is_not_named_holds_as_before(self) -> None:
+        self.asked()
+
+        code, said = self.answer({"1": self.told("summary", label="money back")})
+
+        self.assertEqual(code, NEED_LOOK, said)
+        self.assertEqual(self.left()[0]["refused"], "column label: this value is not in the line, in its proposal or a default")
+
+    def test_the_names_are_columns_of_the_row(self) -> None:
+        self.asked()
+        for names in ([], ["days"], "summary", [1]):
+            with self.subTest(names=names):
+                code, said = self.answer({"1": {**self.told(), self.SAID: names}})
+
+                self.assertEqual(code, NEED_LOOK, said)
+                self.assertIn(self.SAID, self.left()[0]["refused"])
+
+    def test_a_key_personal_data_or_a_mask_is_not_taken_from_the_user(self) -> None:
+        for value in ("pass" "word=" + "hunter2" * 2, "call 010-0000-1234", "[masked]"):
+            with self.subTest(value=value):
+                self.setUp()
+                self.asked()
+
+                code, said = self.answer({"1": self.told("summary", summary=value)})
+
+                self.assertEqual(code, NEED_LOOK, said)
+                self.assertTrue(self.left()[0]["refused"])
+                self.assertNotIn(value, said)
+
+
+class LoopTest(_Answered):
+    def test_three_bad_lines_are_carried_to_the_end_and_none_is_lost(self) -> None:
+        sound = [(name, line) for name, data in self.files().items() for line in data.splitlines()]
+        rule = self.lines("node")[3].rstrip(b"\n")
+        self.break_the_rule()
+        self.put("node", *self.lines("node"), b"half a row of rule:refund-window\n")
+        self.put("edge", *self.lines("edge"), b"half a row about the basket\n")
+        total = self.total()
+        self.look()
+        self.assertEqual([entry["number"] for entry in self.left()], [1, 2, 3])
+
+        code, said = self.answer({"1": {"row": ROW}, "2": {"same as": 1}, "3": {"ask": "What is this line?"}})
+
+        self.assertEqual(code, NEED_LOOK, said)
+        self.assertEqual([(entry["number"], entry["ask"]) for entry in self.left()], [(3, "What is this line?")])
+
+        code, said = self.answer({"3": "leave it out"})
+
+        self.assertEqual(code, 0, said)
+        self.assertEqual(said.splitlines()[-1],
+                         f"all {total} lines accounted for: {total - 3} moved, 0 repaired, 2 answered, 1 left out (move-left-out.md)")
+        moved = self.files()
+        for name, line in sound:
+            if line != rule:
+                values = line.partition(b" VALUES (")[2].removesuffix(b");")
+                self.assertTrue(values)
+                self.assertIn(values, moved[name], name)
+        self.assertEqual(self.node("rule:refund-window"), {**ROW, "confidence": "heuristic"})
+        self.assertIn("\n    half a row about the basket\n", (self.kb / "move-left-out.md").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

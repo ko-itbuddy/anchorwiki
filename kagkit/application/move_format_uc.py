@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import Any, ContextManager, Protocol
 
 from kagkit.application.migrate_uc import set_codec
-from kagkit.application.move_rest_uc import KEPT, LIST, NOTE, NOTE_HEAD, Answered, LinesLeft, Rest, answered, left_out_note
+from kagkit.application.move_rest_uc import KEPT, LIST, NOTE, NOTE_HEAD, Answered, LinesLeft, MayStand, Rest, answered, left_out_note
 from kagkit.domain import tsid
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.model import TABLE_ORDER, DumpLine, Rows, canonical_json, normalize_row
@@ -179,6 +179,8 @@ def _moved(old: list[DumpLine], new: list[DumpLine], backup: object, wanted: Ans
     return [
         "ok migrate --format every row has a number of its own now",
         *_repairs(old),
+        *([f"values that came from the user: {wanted.told}; check these rows: {mask_values(', '.join(wanted.told_in))}"]
+          if wanted.told else []),
         *([f"review these again: {mask_values(', '.join(wanted.again))}"] if wanted.again else []),
         *_left_out(wanted, tells, kb_dir),
         *(f"{table}: before {before[table]}, after {after[table]}" for table in _ALL),
@@ -186,10 +188,6 @@ def _moved(old: list[DumpLine], new: list[DumpLine], backup: object, wanted: Ans
         "next: commit kb.toml and dumps/",
         _accounted(old, wanted.count, len(wanted.out)),
     ]
-
-
-# (rows of the wiki, words of lines) -> for each whether it may stand in a file that is committed
-MayStand = Callable[[Rows, list[str]], list[bool]]
 
 
 def move_format(
@@ -232,7 +230,7 @@ def move_format(
             found = wiki.last_backup(stored_as)  # an earlier run was stopped after the exchange
             was = wiki.lines(stored_as, found[1]) if found else []
             try:
-                wanted = answered(wiki, _unread(was), was, None, "") if _unread(was) else Answered(was, 0, [], [], [])
+                wanted = answered(wiki, _unread(was), was, None, "", may_stand) if _unread(was) else Answered(was, 0, [], [], [])
             except LinesLeft:
                 wanted = Answered([], 0, [], [], [])
             compared = bool(found) and not _differences(wanted.lines, stand) and not _misnumbered(stand)
@@ -245,7 +243,7 @@ def move_format(
         backup = wiki.back_up(stored_as, clock.now())
         old = wiki.lines(stored_as, files)
         unread = _unread(old)
-        wanted = answered(wiki, unread, old, answers, clock.now().strftime("%Y-%m-%dT%H:%M:%SZ")) if unread else Answered(old, 0, [], [], [])
+        wanted = answered(wiki, unread, old, answers, clock.now().strftime("%Y-%m-%dT%H:%M:%SZ"), may_stand) if unread else Answered(old, 0, [], [], [])
         wiki.note_of_move(LIST, None)
         said = _move(wiki, ids, stored_as, files, old, wanted, backup, _words(wanted, may_stand), kb_dir)
         switch()
