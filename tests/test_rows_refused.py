@@ -15,7 +15,10 @@ import tests  # noqa: E402,F401
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.domain.faults import SHOWN, RowsRefused  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.model import REVIEWABLE_TABLES, Rows  # noqa: E402
+from kagkit.domain.record_date import RowTimes  # noqa: E402
+from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
 from kagkit.domain.validator import validate_rows  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -92,12 +95,41 @@ class RowsRefusedTest(unittest.TestCase):
         self.assertEqual(validate_rows(rows_with("node"), PACK), [])
         self.store.rebuild(rows_with("node"), PACK, "x")
 
+    def test_every_kind_of_row_takes_what_hangs_on_it(self) -> None:
+        """Evidence, reviews and times; a search word and a concept link hang on their concept."""
+        rows = rows_with("node")
+        rows.set_table("concept_rel", [{"src": "a spare one", "rel": "isA", "dst": "order", "evidence": "", "confidence": "heuristic"}])
+        kinds = sorted(REVIEWABLE_TABLES)
+        keys = [row_key_for_row(table, rows.table(table)[0]) for table in kinds]
+        for name in ("evidence", "review"):
+            rows.set_table(name, [dict(GOOD[name][0], row_key=key) for key in keys])
+        timed = {row_key_for_row(table, row): ["2026-02-03T04:05:06+00:00", None, False] for table in TIMED_TABLES for row in rows.table(table)}
+        self.store.rebuild(rows, PACK, "x", dates=RowTimes("2026-01-01", timed))
+        back = self.store.load_all()
+        for name in ("evidence", "review"):
+            self.assertEqual(sorted(r["row_key"] for r in back.table(name)), sorted(keys), name)
+        self.assertEqual(self.store.row_times(timed).rows, timed)
+
     def test_every_rule_is_told_in_one_sentence(self) -> None:
         for table, change, sentence in PROBES:
             with self.subTest(table, **change):
                 rows = rows_with(table, **change)
                 self.assertEqual(self.told(rows), [sentence])
                 self.assertTrue(validate_rows(rows, PACK), "the commands that check without a database refuse the same")
+
+    def test_rows_that_name_what_is_not_there_are_not_said_to_be_twice(self) -> None:
+        """A store has no number for what is not there, so two such rows look alike to it."""
+        rows = rows_with("node")
+        for table, column, gone in (("review", "row_key", ("node:fn.none", "node:fn.gone")), ("evidence", "row_key", ("node:fn.none", "node:fn.gone")),
+                                    ("edge", "dst", ("fn.none", "fn.gone")), ("term", "concept", ("none", "gone"))):
+            rows.set_table(table, [dict(rows.table(table)[0], **{column: name}) for name in gone])
+        rows.set_table("edge", [*rows.table("edge"), dict(rows.table("edge")[0], src="fn.none", dst="fn.gone")])  # not "to itself"
+        self.assertEqual(sorted(self.told(rows)), sorted([
+            *(f"Relation fn.none -> calls -> fn.gone: the row {name!r} {NOT_HERE}" for name in ("fn.none", "fn.gone")),
+            *(f"{said} the row 'node:{name}' {NOT_HERE}" for name in ("fn.none", "fn.gone") for said in (f"Review 1 of node:{name}:", f"Evidence 1 of node:{name}:")),
+            *(f"Relation {A} -> calls -> {name}: the row {name!r} {NOT_HERE}" for name in ("fn.none", "fn.gone")),
+            *(f"Search word order for {name}: the concept {name!r} {NOT_HERE}" for name in ("none", "gone")),
+        ]))
 
     def test_all_faults_are_told_at_once_and_none_that_only_follows(self) -> None:
         rows = rows_with("node", attrs_json="[]")  # the first row is refused, and with it everything that refers to it
