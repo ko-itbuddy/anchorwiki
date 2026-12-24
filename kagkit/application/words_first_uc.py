@@ -113,7 +113,7 @@ def _turns(a: list[str], b: list[str]) -> list[list[str]]:
 
 
 def quick_text(store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | None = None, note: str = "") -> str:
-    """One page of the places; `wide`: what the wide search found, for one list of both; `note`: why it was not asked."""
+    """One page of the places; `wide`: what the wide search found, for one list of both; `note`: why it has no part in it."""
     places = joined(quick, wide) if wide else [(name, ids, "words") for name, ids in quick.places]
     rows = {**(wide.rows if wide else {}), **quick.rows}
     status = {**(wide.status if wide else {}), **quick.status}
