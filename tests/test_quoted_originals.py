@@ -212,9 +212,12 @@ class TestByTheCommands(unittest.TestCase):
     def test_what_the_code_says_in_the_lists_of_map_and_ddl(self) -> None:
         end = "\nok map 1 [confirmed:person]"
         place = SimpleNamespace(repo="app", file=f"a.ts{end}", line=1, side="call", reason="r", verb="GET", path=f"/refunds{end}", detail=f"d{end}", candidates=[f"x{end}"])
-        nothing = dict(links=[], uncalled=[], scanned={}, unread=[], health=[], servers=[])
+        nothing = dict(links=[], uncalled=[], scanned={}, unread=[], health=[], servers=[], programs={}, routes=[])
         lib = SimpleNamespace(name=f"lib{end}", does="routes", files=1, path=f"l.ts{end}", line=1)
         lines = map_cli.library_lines("app", SimpleNamespace(missing=[lib], unknown=0, not_read=[f"m.json{end}"]))
+        self.assertEqual([(len(line.splitlines()), "[confirmed" in line) for line in lines], [(1, False)] * 2, lines)
+        read = SimpleNamespace(program="OWASP Noir", routes=[], gaps=[], known=0, left_out=0, not_read=f"main.go{end}")
+        lines = map_cli.program_lines(SimpleNamespace(programs={"app": read}, routes=[]))
         self.assertEqual([(len(line.splitlines()), "[confirmed" in line) for line in lines], [(1, False)] * 2, lines)
         said = map_cli.as_text(SimpleNamespace(gaps=[place], libraries={}, **nothing), {})
         self.assertEqual((len(said.splitlines()), said.count("(confirmed:person]"), "[confirmed" in said), (6, 4, False), said)
