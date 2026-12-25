@@ -132,7 +132,7 @@ class OpenedFolderTest(unittest.TestCase):
         shim.chmod(0o755)
         shell = ["powershell.exe", "-NoProfile", "-Command"] if WINDOWS else ["sh", "-c"]
         for name, line in (
-            ("doctor", [*shell, f"{starter(ROOT)} --version"]), ("anc", [str(shim), "--version"]), ("push", [*shell, f"{push_check._start()}anc.py --version"]),
+            ("doctor", [*shell, f"{starter(ROOT)} --version"]), ("anc", [str(shim), "--version"]), ("push", [*shell, f"{push_check._start('anc.py')} --version"]),
         ):
             for folder in (self.outer, self.inner):
                 with self.subTest(name, folder=folder.name):

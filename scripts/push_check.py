@@ -182,17 +182,18 @@ def already_public(kb_dir: Path) -> str:
 def _commands(folders: Sequence[str], address: Address) -> Commands:
     """They work in any folder: the person stands in the repository of the KB, not in ours."""
     return Commands(
-        [f"{_start()}peers.py name --visibility public --kb {quoted(str(pushed_repository() / folder))}" for folder in folders],
-        f"{_start()}push_check.py --not-public {quoted(address.shown)}",
+        [f"{_start('peers.py')} name --visibility public --kb {quoted(str(pushed_repository() / folder))}" for folder in folders],
+        f"{_start('push_check.py')} --not-public {quoted(address.shown)}",
     )
 
 
-def _start() -> str:
-    return f"uv run --project {quoted(str(ROOT))} {quoted(str(ROOT / 'scripts'))}{os.sep}"
+def _start(script: str) -> str:
+    """The whole path between the quotes: PowerShell takes what follows a closing quote for an argument of its own."""
+    return f"uv run --project {quoted(str(ROOT))} {quoted(str(ROOT / 'scripts' / script))}"
 
 
 def _accept() -> list[str]:
-    return [f"{_start()}trust.py --kb {quoted(str(kb))}" for kb in kbs_in_checkout(pushed_repository())]
+    return [f"{_start('trust.py')} --kb {quoted(str(kb))}" for kb in kbs_in_checkout(pushed_repository())]
 
 
 def _copied(kb: Path, folder: str) -> str:
@@ -203,7 +204,7 @@ def _copied(kb: Path, folder: str) -> str:
             rows = unit.everything()
         looked = copied_originals(ctx.fs, rows, ctx.pack, str(ctx.kb_dir), partial(in_same_repository, ctx.kb_dir))
         said = copied_said(folder, passages_in_files(rows.table("chunk"), ctx.cfg.codec), looked,
-                           f"{_start()}migrate.py --format --kb {quoted(str(kb))}", f"{_start()}check.py --kb {quoted(str(kb))}")
+                           f"{_start('migrate.py')} --format --kb {quoted(str(kb))}", f"{_start('check.py')} --kb {quoted(str(kb))}")
     except Exception as exc:  # noqa: BLE001
         said = (f"AnchorWiki: {folder}/ 에 옮겨 적은 글이 있는지 세지 못했습니다. / "
                 f"could not count the copied text of {folder}/: {shown(exc, 200)}")
@@ -225,7 +226,7 @@ def _hook(pushed_to: str) -> int:
 
     if off := switched_off(repository, kbs, answers):  # by a line in someone else's hook, or for the whole computer
         if off == "this" and (later := came_later(repository, kbs(), answers)):
-            print(_also_off(later, f"{_start()}push_check.py --on --kb {quoted(str(top / later[0]))}"), file=sys.stderr)
+            print(_also_off(later, f"{_start('push_check.py')} --on --kb {quoted(str(top / later[0]))}"), file=sys.stderr)
         return 0
     judged = judge_push(lines, pushed_to, trees, AnonymousQuestion(), answers, _commands, _accept, WINDOWS)
     if judged.said:

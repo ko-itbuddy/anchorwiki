@@ -403,7 +403,7 @@ class TestJudging(PushCase):
         code, out = self.push(f"{self.url}/open", sha)
         self.assertEqual(code, 3, out)
         self.assertIn("core.sshcommand", out)
-        self.assertEqual(out.count("trust.py --kb "), 2, out)  # once in each language
+        self.assertEqual(out.count(f"{push_check._start('trust.py')} --kb "), 2, out)  # once in each language
         self.assertIn(str(self.kb), out)
         self.assertEqual(self.asked, [])
         self.assertEqual(self.push(str(self.tmp / "bare.git"), sha), (0, ""))  # a folder on this computer
