@@ -16,7 +16,7 @@ import tests  # noqa: E402,F401
 from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain import tsid  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS  # noqa: E402
+from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, every_column  # noqa: E402
 from kagkit.domain.row_uids import first_key, key_of  # noqa: E402
 from kagkit.domain.stored_tables import REFERENCES, numbers_for  # noqa: E402
 from tests.made_tables import make_core  # noqa: E402
@@ -40,7 +40,7 @@ class StoredTables(unittest.TestCase):
                 self.assertEqual([(c[1], c[2]) for c in columns if c[5]], [("uid", "INTEGER")])
                 self.assertEqual(conn.execute("SELECT strict FROM pragma_table_list WHERE name = ?", (name,)).fetchone()[0], 1)
         for table in TABLE_ORDER:  # by its own name each table shows the columns of the files, and the number
-            self.assertEqual({c[1] for c in conn.execute(f"PRAGMA table_info({table})")}, {"uid", *TABLE_SPECS[table][0]}, table)
+            self.assertEqual({c[1] for c in conn.execute(f"PRAGMA table_info({table})")}, {"uid", *every_column(table)}, table)
 
     def test_every_natural_key_is_unique_and_every_reference_is_a_foreign_key_with_an_index(self) -> None:
         conn = self.conn

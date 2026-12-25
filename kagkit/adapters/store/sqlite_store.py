@@ -34,9 +34,11 @@ from kagkit.domain.grouping import GROUPS
 from kagkit.domain.links import without_links
 from kagkit.domain.model import (
     CONFIDENCE_VALUES,
+    OPTIONAL_COLUMNS,
     ORIGIN_VALUES,
     TABLE_ORDER,
     TABLE_SPECS,
+    every_column,
     VERDICT_VALUES,
     Rows,
     StoreDivergedError,
@@ -48,7 +50,7 @@ from kagkit.domain.record_date import RowTimes
 from kagkit.domain.row_hash import node_verdicts
 from kagkit.domain.row_uids import key_of
 from kagkit.domain.stored_tables import NAMED, REFERENCES, numbers_by_name, numbers_for
-from kagkit.domain.validator import joined_types, supported_types, validate_attrs
+from kagkit.domain.validator import joined_types, supported_types, validate_attrs, validate_values
 
 if TYPE_CHECKING:  # what writes loads Peewee, and a question needs none
     from kagkit.adapters.store.rows import Writing
@@ -78,7 +80,8 @@ def _why(exc: Exception, table: str, row: dict[str, Any], pack: Pack, rows: Rows
     elif rule == "evidence_kind":
         values = {"kind": row["kind"], "type": (rows.get("node", (row["row_key"].partition(":")[2],)) or {}).get("type")}
     elif rule == "attrs":
-        values = {"said": "; ".join(validate_attrs(pack.node_types[row["type"]], row["attrs_json"])) or "its fields do not fit its type"}
+        said = validate_values(pack.rels[row["rel"]], row["attrs_json"]) if table == "edge" else validate_attrs(pack.node_types[row["type"]], row["attrs_json"])
+        values = {"said": "; ".join(said) or "its fields do not fit its type"}
     elif rule.endswith("word_small"):
         values = {"small": str(row["term"]).lower()}
     return faults.of_sqlite(getattr(exc, "sqlite_errorname", ""), rule, table, row, values)
@@ -162,13 +165,13 @@ class SqliteStore(ByWords, ByName, Stored):
         from kagkit.adapters.store.models import MODELS
         from kagkit.adapters.store.rows import add, batch
 
-        cols, model = TABLE_SPECS[table][0], MODELS[table]
+        cols, model = every_column(table), MODELS[table]
         refers = REFERENCES.get(table, {})
         own = [uids[key_of(table, row)] for row in rows]
 
         def held(row: dict[str, Any], col: str) -> Any:
             if col not in refers or row[col] is None:
-                return row[col]
+                return row.get(col) if col in OPTIONAL_COLUMNS.get(table, ()) else row[col]
             return numbers.get(refers[col][0], {}).get(row[col], 0)  # no row has the number 0: the foreign key refuses it
 
         given = [(row, (uid, *(held(row, c) for c in cols))) for row, uid in zip(rows, own)]
@@ -187,7 +190,7 @@ class SqliteStore(ByWords, ByName, Stored):
     def _insert_unchecked(self, db: Writing, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> None:
         """Refused rows stand in for themselves, so that the rows that refer to them are checked too. Their fault is known: nobody keeps this database."""
         conn = db.connection()
-        for trigger in things(conn, "trigger", SCHEMA.name.startswith("trg_node_attrs_")):
+        for trigger in things(conn, "trigger", SCHEMA.name.startswith("trg_node_attrs_") | SCHEMA.name.startswith("trg_edge_attrs_")):
             conn.execute(f'DROP TRIGGER "{trigger}"')
         conn.execute("PRAGMA ignore_check_constraints = ON")
         self._insert_rows(db, table, rows, numbers, uids)

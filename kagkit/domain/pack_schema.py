@@ -117,6 +117,7 @@ class RelSpec:
     dst: tuple[str, ...]
     writer: str = ""
     role: str = ""  # REPLACES, AMENDS or SAME_SUBJECT, between decisions
+    fields: dict[str, FieldSpec] = field(default_factory=dict)  # see domain/relation_values.py; none of them is required
     said: dict[str, Any] = field(default_factory=dict)  # what the pack itself says about the meaning
     own: RelationMeaning | None = None  # read from `said`
     asked: Asked = Asked()  # its words here: what the pack says and what the catalogue says of its name
@@ -331,6 +332,9 @@ def _rel_errors(pack: Pack) -> list[str]:
     for rkey, rspec in sorted(pack.rels.items()):
         if rspec.writer not in VALID_WRITERS:
             errors.append(f"relation {rkey!r} has invalid writer {rspec.writer!r}")
+        errors += [
+            f"relation {rkey!r} field {fname!r} must be one of {', '.join(f'{kind}?' for kind in sorted(VALID_FIELD_TYPES))}: no relation has to have it"
+            for fname, fspec in sorted(rspec.fields.items()) if fspec.required or fspec.field_type not in VALID_FIELD_TYPES]
         errors += [f"relation {rkey!r} has empty {end} types" for end, named in (("src", rspec.src), ("dst", rspec.dst)) if not named]
         errors += _unknown_types(f"relation {rkey!r} src", rspec.src, pack.node_types)
         errors += _unknown_types(f"relation {rkey!r} dst", rspec.dst, pack.node_types)

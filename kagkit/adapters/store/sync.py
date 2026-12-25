@@ -22,7 +22,7 @@ from kagkit.adapters.store.rows import Writing, add, forget, note, put, take, ta
 from kagkit.domain.alignment import OWN_WORDS, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
 from kagkit.domain.derived import chunk_title, derive_chunk_node_rules, derive_term_rules, is_searchable, node_id_tokens, row_words
-from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
+from kagkit.domain.model import TABLE_ORDER, Rows, every_column, row_pk_tuple
 from kagkit.domain.names import keys_of_row
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.passages import document_of
@@ -120,7 +120,6 @@ def _made(part: Rows, pack: Pack, concepts: Collection[str]) -> _Made:
     of_concepts = Rows.empty()
     of_concepts.set_table("concept", [c for c in part.table("concept") if c["key"] in concepts])
     of_concepts.set_table("term", [t for t in part.table("term") if t["concept"] in concepts])
-    there = {n["id"] for n in part.table("node")}
     return _Made(
         {n["id"]: (tuple(map(index_text, (node_id_tokens(n["id"]), n["label"], n["summary"], own.get(n["id"], "")))),
                    index_text(said[n["id"]]) if said.get(n["id"]) else None) for n in part.table("node") if is_searchable(n, pack)},
@@ -131,7 +130,7 @@ def _made(part: Rows, pack: Pack, concepts: Collection[str]) -> _Made:
             "node_name": {(name, n["id"]) for n in part.table("node") for name in keys_of_row(n["id"], n["label"])},
             "node_attr": {(f, n["id"], v) for n in part.table("node") for f, v in json.loads(n["attrs_json"] or "{}").items() if isinstance(v, (str, int, float))},
             "node_source": {(e["source"], e["row_key"].removeprefix("node:")) for e in part.table("evidence")},
-            "node_review": {v for v in map(tuple, node_verdicts(part)) if v[0] in there},
+            "node_review": set(node_verdicts(part)),
             "concept_name": set(map(tuple, names_of_concepts(of_concepts))),
         },
     )
@@ -175,7 +174,7 @@ def _write_rows(db: Writing, change: Change, old: Mapping[str, dict[int, Row]]) 
             parent: Any = ITEM if kind == "item" else MODELS[kind]
             numbers[col] = _numbers(conn, parent.uid, getattr(parent, _NAME[kind]), {row[col] for row in coming.values() if row[col] is not None})
         put(db, MODELS[table], (
-            (uid, *(numbers[c].get(row[c], 0) if c in refers and row[c] is not None else row[c] for c in TABLE_SPECS[table][0])) for uid, row in coming.items()))
+            (uid, *(numbers[c].get(row[c], 0) if c in refers and row[c] is not None else row.get(c) for c in every_column(table))) for uid, row in coming.items()))
     add(db, row_time, times)
     take(db, row_time, change.dates)
     add(db, row_time, ((uid, *line) for uid, line in change.dates.items() if line))

@@ -10,7 +10,7 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.store.opened import Opened, among
-from kagkit.adapters.store.read_models import NODE, NODE_ATTR, NODE_REVIEW, NODE_SOURCE
+from kagkit.adapters.store.read_models import NODE, NODE_ATTR, NODE_REVIEW, NODE_SOURCE, NODE_TYPE
 from kagkit.domain.filters import TIMES, Condition, Page, Where
 
 _TESTS: dict[str, Callable[[Any, Any], Any]] = {"=": eq, "!=": ne, "<": lt, "<=": le, ">": gt, ">=": ge}
@@ -38,13 +38,15 @@ def left(where: Where) -> list[Any]:
         by_value = not where.include_unknown and any(c.field not in TIMES.values() for c in where.conditions)
         out.append((pw.NodeList((pw.SQL("+"), NODE.type)) if by_value else NODE.type).in_(list(where.types)))
     if where.confidences:
+        if not any((where.types, where.sources, where.reviewed, where.ids, where.conditions)):
+            # The index of types holds the grade behind the type: with every type of the pack named it finds the rows of a grade.
+            out.append(NODE.type.in_(NODE_TYPE.select(NODE_TYPE.key)))
         out.append(NODE.confidence.in_(list(where.confidences)))
     if where.sources:
         out.append(NODE.id.in_(NODE_SOURCE.select(NODE_SOURCE.node_id).where(NODE_SOURCE.source.in_(list(where.sources)))))
     if where.reviewed:
         asked = [*where.reviewed, *(["person"] if "pass" in where.reviewed else [])]
-        one = NODE.id.in_(NODE_REVIEW.select(NODE_REVIEW.node_id).where(NODE_REVIEW.verdict.in_(asked)))
-        out.append(one | NODE.id.not_in(NODE_REVIEW.select(NODE_REVIEW.node_id)) if "no" in where.reviewed else one)
+        out.append(NODE.id.in_(NODE_REVIEW.select(NODE_REVIEW.node_id).where(NODE_REVIEW.verdict.in_(asked))))
     out += [NODE.id.in_(among(sorted(ids))) for ids in where.ids]
     for c in where.conditions:
         one = NODE.id.in_(NODE_ATTR.select(NODE_ATTR.node_id).where(NODE_ATTR.field == c.field, _test(c)))

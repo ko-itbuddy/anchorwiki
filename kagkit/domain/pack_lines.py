@@ -29,7 +29,8 @@ def _type_lines(spec: NodeTypeSpec) -> list[str]:
 
 def _relation_lines(spec: RelSpec, types: set[str]) -> list[str]:
     ends = [f"{end} = {_text([t for t in getattr(spec, end) if t in types])}" for end in ("src", "dst")]
-    return [f"[rels.{spec.key}]", f"label_ko = {_text(spec.label_ko)}", *ends, f"writer = {_text(spec.writer)}"]
+    fields = [f"fields = {{ {', '.join(map(_field, spec.fields.values()))} }}"] if spec.fields else []
+    return [f"[rels.{spec.key}]", f"label_ko = {_text(spec.label_ko)}", *ends, *fields, f"writer = {_text(spec.writer)}"]
 
 
 def lines_to_take_over(pack: Pack, shipped: Pack) -> list[str]:

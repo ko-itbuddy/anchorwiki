@@ -52,7 +52,7 @@ class Part:
         some = self.ours or self.theirs or {}
         if self.ours is None or self.theirs is None:
             return [column for column, value in some.items() if value not in (None, "", "{}")]
-        return [column for column in some if self.ours[column] != self.theirs[column]]
+        return [column for column in {**self.ours, **self.theirs} if self.ours.get(column) != self.theirs.get(column)]
 
 
 @dataclass(frozen=True)

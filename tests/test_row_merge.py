@@ -108,6 +108,16 @@ class Case(unittest.TestCase):
 
 
 class Decided(Case):
+    def test_the_values_of_a_relation_come_with_the_side_that_wrote_them(self) -> None:
+        def says(t: Tables) -> None:
+            t["edge"] = [{**row, "attrs_json": '{"state":"open"}'} for row in t["edge"]]
+
+        ours, theirs = self.side(says, form="sqldump-5"), self.side(form="sqldump-5")
+        (row,) = self.rows(self.both_ways(ours, theirs), "edge")
+        self.assertEqual(row["attrs_json"], '{"state":"open"}')
+        two = self.join(ours, self.side(lambda t: t.update(edge=[{**row, "attrs_json": '{"state":"done"}'} for row in t["edge"]]), form="sqldump-5"))
+        self.assertEqual([part.differing() for parts in two.open.values() for part in parts], [["attrs_json"]])
+
     def test_changed_on_one_side_or_alike_on_both(self) -> None:
         found = self.both_ways(self.side(says(F, "one"), says(H, "alike")), self.side(says(G, "two"), says(H, "alike")))
         self.assertEqual(self.said(found), {"f": "one", "g": "two", "h": "alike"})

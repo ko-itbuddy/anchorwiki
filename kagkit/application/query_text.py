@@ -19,6 +19,7 @@ from kagkit.domain.not_seen import NO_TEXT
 from kagkit.domain.read_from import read_from
 from kagkit.domain.record_date import RecordDate, describe_record
 from kagkit.domain.redaction import mask_values
+from kagkit.domain.relation_values import in_words
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.same_name import SEVERAL
 from kagkit.domain.source_date import CHANGED, SourceDate, describe
@@ -180,7 +181,7 @@ class ResultText:
         for e in sorted(items, key=lambda e: self.beside.gone(drawn[id(e)])):
             said = address_note(e) + stands_beside(e, self._wiki.decisions) + self._marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "") + marks_of(e)
             said += "".join(map(self.beside.of, drawn[id(e)]))
-            lines.append(f"  - {in_text(e['src'])} {joined(in_text(e['rel']), e.get('two_way'))} {in_text(e['dst'])}{f' [{e[SEVERAL]}]' if e.get(SEVERAL) else ''} {grade_badge(e)}{inert(said)}")
+            lines.append(f"  - {in_text(e['src'])} {joined(in_text(e['rel']), e.get('two_way'))} {in_text(e['dst'])}{f' [{e[SEVERAL]}]' if e.get(SEVERAL) else ''}{f' [{in_text(values)}]' if (values := in_words(e)) else ''} {grade_badge(e)}{inert(said)}")
         return lines
 
 

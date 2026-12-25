@@ -139,7 +139,7 @@ vocab_verdict(key)                               -- pass refuted unresolved (fix
 
 source(name PK, kind → vocab_evidence_kind.adapter, location, main_branch NULL, settings_json)
 node(id PK, type → vocab_node_type, label, summary, attrs_json, origin, confidence)
-edge(src → node, rel → vocab_rel, dst → node, origin, confidence, PK(src, rel, dst), CHECK src<>dst)
+edge(src → node, rel → vocab_rel, dst → node, origin, confidence, attrs_json NULL, PK(src, rel, dst), CHECK src<>dst)   -- attrs_json: what the relation says of itself, fields declared under `[rels.X]`; `sqldump-5` alone, and only in the line of a relation that has some (`domain/relation_values.py`)
 evidence(row_key, seq, kind → vocab_evidence_kind, source → source, locator_json, anchor_json, PK(row_key, seq))
 chunk(chunk_id PK, source → source, locator_json, anchor_json, parent_id NULL, text)   -- doc block, article clause, paper paragraph, web section, code symbol
 chunk_node(chunk_id → chunk, node_id → node, origin, confidence, PK(chunk_id, node_id))

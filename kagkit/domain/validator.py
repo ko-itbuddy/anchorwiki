@@ -5,13 +5,14 @@ Here stand the words for the fields of a type (`validate_attrs`) and which types
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     Rows,
 )
-from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack
+from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack, RelSpec
 from kagkit.domain.row_hash import row_key_for_row
 
 
@@ -43,6 +44,17 @@ def _check_field_value(value: Any, fspec: FieldSpec) -> str | None:
 
 
 def validate_attrs(node_type: NodeTypeSpec, attrs_json: str) -> list[str]:
+    return _field_errors(f"node type {node_type.key!r}", repr(node_type.key), node_type.fields, attrs_json)
+
+
+def validate_values(rel: RelSpec, attrs_json: str) -> list[str]:
+    """The same for what a relation says beside its ends."""
+    said = _field_errors(f"relation {rel.key!r}", repr(rel.key), rel.fields, attrs_json)
+    there = ", ".join(sorted(rel.fields)) or "none, a pack declares them as `fields` of the relation"
+    return [*said, f"there are: {there}"] if any(error.startswith("unknown") for error in said) else said
+
+
+def _field_errors(whose: str, name: str, fields: Mapping[str, FieldSpec], attrs_json: str) -> list[str]:
     errors: list[str] = []
     try:
         attrs = json.loads(attrs_json or "{}")
@@ -52,17 +64,17 @@ def validate_attrs(node_type: NodeTypeSpec, attrs_json: str) -> list[str]:
         return ["attrs_json must be a JSON object"]
 
     for key in sorted(attrs):
-        if key not in node_type.fields:
-            errors.append(f"unknown field {key!r} for node type {node_type.key!r}")
+        if key not in fields:
+            errors.append(f"unknown field {key!r} for {whose}")
 
-    for fname, fspec in sorted(node_type.fields.items()):
+    for fname, fspec in sorted(fields.items()):
         if fname not in attrs:
             if fspec.required:
-                errors.append(f"missing required field {fname!r} for node type {node_type.key!r}")
+                errors.append(f"missing required field {fname!r} for {whose}")
             continue
         err = _check_field_value(attrs[fname], fspec)
         if err:
-            errors.append(f"field {fname!r} on {node_type.key!r}: {err}")
+            errors.append(f"field {fname!r} on {name}: {err}")
     return errors
 
 

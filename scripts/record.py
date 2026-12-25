@@ -38,6 +38,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("record", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
+from kagkit.domain.relation_values import VALUES_OF_RELATIONS  # noqa: E402
 from kagkit.domain.alignment import content_words  # noqa: E402
 from kagkit.domain.decision import decision_types, named_by_mail, older_notes  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
@@ -175,7 +176,7 @@ def _show(key: str, kb: str) -> int:
 
 def _joining(ctx: KBContext, ends: list[tuple[str, str]]) -> list[str]:
     """The relations that fit these two, each a type and what to write in the row."""
-    return fitting(ctx.pack, *ends) or [f"no relation joins {' and '.join(kind for kind, _ in ends)} in the packs of this KB"]
+    return fitting(ctx.pack, *ends, values=ctx.cfg.codec in VALUES_OF_RELATIONS) or [f"no relation joins {' and '.join(kind for kind, _ in ends)} in the packs of this KB"]
 
 
 def _between(ctx: KBContext, ends: list[str]) -> list[str]:

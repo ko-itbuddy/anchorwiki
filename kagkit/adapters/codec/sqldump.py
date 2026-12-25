@@ -27,6 +27,7 @@ from kagkit.domain.joined_lines import each_once
 from kagkit.domain.model import (
     TABLE_ORDER,
     DUMP_FORMATS,
+    OPTIONAL_COLUMNS,
     DumpFormatError,
     INT_COLUMNS,
     SIDE_SPECS,
@@ -39,6 +40,7 @@ from kagkit.domain.model import (
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions, not_deleted
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
+from kagkit.domain import relation_values
 from kagkit.domain.passage_time import DATES_OF_PASSAGES
 from kagkit.domain.row_time import as_text, by_key, line_problem, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_number, note_problem, noticed, notes_after
@@ -224,8 +226,14 @@ def _parse_time(line: str) -> dict[str, Any]:
 
 
 def _encoded(table: str, columns: tuple[str, ...], items: list[dict[str, Any]]) -> list[str]:
-    head = f'INSERT INTO "{table}" ({", ".join(f"{chr(34)}{c}{chr(34)}" for c in columns)}) VALUES ('
-    return [f"{head}{', '.join(_encode_value(r[c]) for c in columns)});" for r in items]
+    def head(columns: tuple[str, ...]) -> str:
+        return f'INSERT INTO "{table}" ({", ".join(f"{chr(34)}{c}{chr(34)}" for c in columns)}) VALUES ('
+
+    if more := OPTIONAL_COLUMNS.get(table):  # before the last one, the number of the row, and only where the row has it
+        each = [(*columns[:-1], *(c for c in more if r.get(c) is not None), columns[-1]) for r in items]
+        return [f"{head(own)}{', '.join(_encode_value(r[c]) for c in own)});" for own, r in zip(each, items, strict=True)]
+    plain = head(columns)
+    return [f"{plain}{', '.join(_encode_value(r[c]) for c in columns)});" for r in items]
 
 
 _MARK = f"'{RESERVED}"  # the line of such a row holds it in any case
@@ -307,6 +315,11 @@ class _Reading:
             number = None if self.apart or self.forget else _number(said)
         if table == "chunk" and not (self.apart or self.forget):
             _look_at_text(row, local_columns(self.dump_format, table))
+        if table == "edge" and relation_values.COLUMN in row and not (self.apart or self.forget):
+            if self.dump_format not in relation_values.VALUES_OF_RELATIONS:
+                raise ValueError(relation_values.NOT_HERE)
+            if row[relation_values.COLUMN] in (None, "", "{}"):
+                raise ValueError(relation_values.NO_VALUES)
         own = {"note": note_problem, deleted.TABLE: deleted.line_problem}.get(table, lambda _: "")
         if table in SIDE_SPECS and (problem := line_problem(table, row) or own(row)):
             raise ValueError(problem)
@@ -583,6 +596,8 @@ class SqlDumpCodec:
         deletions: Deletions | None = None,
     ) -> tuple[Rows, tuple[Refusal, ...], Deletions]:
         """(the rows as the rules of a write leave them, what they refuse, the deletions then)."""
+        if self.dump_format not in relation_values.VALUES_OF_RELATIONS and any(relation_values.COLUMN in edge for edge in rows.table("edge")):
+            raise ValueError(relation_values.MOVE)
         if deletions is None:
             deletions = self.settled(state)
         if self._attach is not None:  # before the deletions are looked at: what a person deleted is not attached again
