@@ -47,6 +47,7 @@ from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.companions import companions  # noqa: E402
 from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.lsp.runtimes import remedy  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
@@ -225,6 +226,11 @@ class Doctor:
                 return f"asked about a write to {path} it ended with {code} {said}".rstrip()
         return ""
 
+    @staticmethod
+    def _server(server: lsp.Pinned, installer: lsp.Installer) -> tuple[bool, str, str]:
+        ok, line = lsp._examine(server, installer)
+        return ok, line, "" if ok else remedy(server)
+
     def servers(self) -> Iterator[Finding]:
         """As `anc doctor NAME` does it. One that nobody installed is no fault."""
         catalog, installer = lsp.load_catalog(), lsp.Installer()
@@ -233,8 +239,8 @@ class Doctor:
         if absent := [name for name in catalog if name not in there]:
             yield Finding("language servers", NOTE, f"not installed: {', '.join(absent)}; only drawing a map uses them", install)
         with ThreadPoolExecutor(max_workers=3) as pool:
-            for ok, line in pool.map(lambda name: lsp._examine(catalog[name], installer), [name for name in catalog if name in there]):
-                yield Finding("language server", FITS if ok else WRONG, line.partition(" ")[2], "" if ok else install)
+            for ok, line, do in pool.map(lambda name: self._server(catalog[name], installer), [name for name in catalog if name in there]):
+                yield Finding("language server", FITS if ok else WRONG, line.partition(" ")[2], "" if ok else do or install)
 
 
 def _texts(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]:

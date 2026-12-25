@@ -48,6 +48,13 @@ def _said(program: str, flag: str) -> Version | None:
     return found[1:] if found[:1] == (1,) else found  # Java 8 calls itself 1.8
 
 
+def remedy(server: Pinned) -> str:
+    """What a person does about `unmet`; "" when nothing keeps the server from running."""
+    if lacking := missing_programs(server):
+        return f"install {', '.join(lacking)} and put {'them' if len(lacking) > 1 else 'it'} on PATH"
+    return unmet(server).partition(": ")[2]
+
+
 def _without_extensions(server: Pinned) -> str:
     """Which extensions of PHP are not loaded, and what to do; "" when all are there or PHP does not tell."""
     at = on_path("php") if server.php_extensions else None
