@@ -47,6 +47,9 @@ def draw_fields_into_kb(
         print(one_line(f"WARN fields {name}: {why}; its stored items were left as they are"), file=sys.stderr)
     for name in done.unknown:
         print(one_line(f"NOTE fields {name!r} is followed in kb.toml ([values] follow), but no body that was read has this item; the column that leads to it has to be followed too"), file=sys.stderr)
+    if done.without_file:
+        print(one_line(f"NOTE fields left out, because these ids name no file: {', '.join(done.without_file)}. Their rows stay as they are; the id of a function "
+                       "in the code looks like fn.<source>/<file>::<name>"))
     if not done.whole:
         print("WARN fields the way of the value was given up at its limit: more routes and requests may carry it", file=sys.stderr)
     print(f"ok fields{' (dry run, nothing written)' if dry_run else ''}{' unchanged' if done.unchanged else ''} routes={done.routes} requests={done.requests}"

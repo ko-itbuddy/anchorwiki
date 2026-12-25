@@ -62,6 +62,7 @@ class FieldsOutcome:
     open: int = 0
     uses: int = 0  # functions that use or set a followed item
     unknown: tuple[str, ...] = ()  # items that are followed and that no body which was read has
+    without_file: tuple[str, ...] = ()  # ids that name no file: their relations were left out, and stay as they are
     whole: bool = True  # False: more routes and requests may carry the value than were looked at
     unchanged: bool = False
     deleted: tuple[str, ...] = ()
@@ -70,7 +71,7 @@ class FieldsOutcome:
 
     @property
     def silent(self) -> bool:
-        return self.ok and self.whole and not (self.lacks or self.unknown or self.left or self.routes or self.requests or self.deleted or self.lowered or self.refused)
+        return self.ok and self.whole and not (self.lacks or self.unknown or self.without_file or self.left or self.routes or self.requests or self.deleted or self.lowered or self.refused)
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,8 @@ class _Wanted:
         handlers = {link.src: link.dst for link in sorted(links, key=lambda one: one.dst, reverse=True)
                     if link.rel == "routes" and not any(json.loads(proof["locator_json"]).get(BEFORE) for proof in self.evidence.get(link.row, ()))}
         self.routes = {one: asked for one in self.found.routes if (asked := self._route(one, handlers.get(one, "")))}
+        began = {link.src for link in self.found.requests} | {str(e["src"]) for e in self.good.table("edge") if is_edge_of_items(e)}
+        self.without_file = tuple(sorted(one for one in began if not source_of(one)))
         self.requests = [(link, asked) for link in self.found.requests if link.dst in self.routes and (asked := self._request(link))]
 
     def _place(self, key: str) -> tuple[str, str, int, int] | None:
@@ -430,7 +433,8 @@ def draw_fields(
 
 
 def _outcome(run: _Run, wanted: _Wanted, whole: bool = True, **more: Any) -> FieldsOutcome:
-    return FieldsOutcome(left=run.left, routes=len(wanted.routes), requests=len(wanted.requests), whole=whole and wanted.found.whole, unknown=run.unknown, **more)
+    return FieldsOutcome(left=run.left, routes=len(wanted.routes), requests=len(wanted.requests), whole=whole and wanted.found.whole, unknown=run.unknown,
+                         without_file=wanted.without_file, **more)
 
 
 def _counted(done: FieldsOutcome, rows: Rows) -> FieldsOutcome:

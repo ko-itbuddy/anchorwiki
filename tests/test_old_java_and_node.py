@@ -20,7 +20,7 @@ from kagkit.adapters.lsp import catalog, runtimes  # noqa: E402
 from kagkit.adapters.lsp.catalog import load_catalog  # noqa: E402
 from kagkit.adapters.lsp.installer import Installer  # noqa: E402
 from kagkit.adapters.lsp.runtimes import lowest, unmet  # noqa: E402
-from scripts import lsp  # noqa: E402
+from scripts import doctor, lsp  # noqa: E402
 
 JAVA_17 = 'openjdk version "17.0.2" 2022-01-18'
 
@@ -63,6 +63,18 @@ class OldRuntimesTest(unittest.TestCase):
                 done, shown = self.run_lsp("doctor", name)
                 self.assertEqual(done, 1)
                 self.said(shown, needed, found)
+
+    def test_the_doctor_of_all_says_what_helps(self) -> None:
+        java = load_catalog()["java"]
+        failed = mock.patch.object(lsp, "_examine", return_value=(False, "FAIL java: said"))
+        there = mock.patch.object(lsp, "_servers", return_value=[{"name": "java", "installed": "1"}])
+        for says, do in ((None, "install java and put it on PATH"), (JAVA_17, "install a newer Java, put it first on PATH and try again"),
+                         (f'openjdk version "{java.java}.0.1"', "install NAME --yes")):
+            if says:
+                self.program("java", says)
+            with self.subTest(says=says), failed, there:
+                found = [one for one in doctor.Doctor().servers() if one.state == doctor.WRONG]
+                self.assertEqual([one.do[-len(do):] for one in found], [do])
 
     def said(self, shown: str, needed: str, found: str) -> None:
         self.assertIn(f"needs {needed} or newer, but {self.home}", shown)

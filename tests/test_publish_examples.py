@@ -118,6 +118,20 @@ class TestPublishExamples(unittest.TestCase):
             publisher.publish(folder, self.source)
         self.assertEqual(git(folder, "rev-parse", "HEAD"), before)
 
+    def test_an_address_that_is_not_for_the_public_stops_it_before_anything_is_written(self) -> None:
+        folder = self.fresh()
+        before = git(folder, "rev-parse", "HEAD")
+        for role in ("AUTHOR", "COMMITTER"):
+            with self.subTest(role), mock.patch.dict(os.environ, {f"GIT_{role}_EMAIL": "ada@home.example"}):
+                with self.assertRaises(publisher.Stop) as stopped:
+                    publisher.publish(folder, self.source)
+                self.assertIn(role.lower(), str(stopped.exception))
+                self.assertNotIn("ada@home.example", str(stopped.exception))
+                self.assertEqual((git(folder, "status", "--porcelain"), git(folder, "rev-parse", "HEAD")), ("", before))
+        self.declare(folder)
+        with mock.patch.dict(os.environ, {name: "ada@home.example" for name in WHO if name.endswith("EMAIL")}), contextlib.redirect_stdout(io.StringIO()):
+            publisher.publish(folder, self.source, address="ada@home.example")
+
     def test_a_pushed_and_cloned_copy_is_the_same_until_one_file_changes(self) -> None:
         folder = self.fresh()
         self.declare(folder)
