@@ -207,8 +207,10 @@ class WorkLogTest(_Folders):
             "anc log init", "anc log init --kb x --name y", "anc log confirm k3f9", "anc log auto on", "anc self auto on", f"sh {OURS}/anc self auto on", f"uv run {OURS}/log.py confirm k3f9 t5m1", f"sh {OURS}/anc log init",
             f"cd {ROOT} && uv run scripts/log.py init", "yes | anc log init", "bash -c 'anc log confirm k3f9'", "script -q /dev/null anc log confirm k3f9",
             "script -qc 'anc log confirm k3f9' /dev/null", "expect -c 'spawn anc log init; expect y'", "expect <<EOF\nspawn anc log init\nEOF", "unbuffer anc log init",
-            "anc log repos add ~/code/shop", "anc log repos add ../shop --name shop", "yes | anc log share l2x6 --to @team", f"uv run {OURS}/log.py share l2x6 --to ../team/wiki",
         )
+
+    def test_a_clone_and_a_lesson_are_asked_about_by_the_program_itself(self) -> None:
+        self.allowed("anc log repos add ~/code/shop", "anc log repos add ../shop --name shop", "anc log share l2x6 --to @team", f"uv run {OURS}/log.py share l2x6 --to ../team/wiki")
 
     def test_writing_a_line_and_asking_stay_free(self) -> None:
         self.allowed(
@@ -234,12 +236,12 @@ class WorkLogTest(_Folders):
         day = r"~\anchorwiki\work\log"
         with mock.patch.object(plugin_guard, "_WINDOWS", True):
             for tool in ("PowerShell", "Bash"):
-                for line in ("anc log init", "'y' | anc log init", "& anc log confirm k3f9", "anc log share l2x6 --to @team", r"anc log repos add ..\shop", rf"Add-Content {day}\2026-12-14.md x", rf"'x' >> {day}\2026-12-15.md",
+                for line in ("anc log init", "'y' | anc log init", "& anc log confirm k3f9", "anc log auto on", rf"Add-Content {day}\2026-12-14.md x", rf"'x' >> {day}\2026-12-15.md",
                              rf"Remove-Item {day}\*.md", rf"Remove-Item -Recurse {day}", rf"cd {day}; 'x' >> 2026-12-14.md",
                              rf'Add-Content "{day}\$(Get-Date -Format yyyy-MM-dd).md" x', rf'$d = Get-Date -Format "yyyy-MM-dd"; Add-Content "{day}\$d.md" x'):
                     with self.subTest(tool, line=line):
                         self.assertTrue(plugin_guard.judge(tool, {"command": line}, str(self.work)))
-                for line in ("anc log add done '[shop] x'", "anc log index", rf"Get-Content {day}\2026-12-14.md", rf"'x' > {day}\readme.md", '$d = Get-Date -Format "yyyy-MM-dd"; echo x >> "$d.md"'):
+                for line in ("anc log add done '[shop] x'", "anc log index", "anc log share l2x6 --to @team", r"anc log repos add ..\shop", rf"Get-Content {day}\2026-12-14.md", rf"'x' > {day}\readme.md", '$d = Get-Date -Format "yyyy-MM-dd"; echo x >> "$d.md"'):
                     with self.subTest(tool, line=line):
                         self.assertIsNone(plugin_guard.judge(tool, {"command": line}, str(self.work)))
 

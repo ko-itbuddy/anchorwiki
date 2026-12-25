@@ -43,7 +43,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("log", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.ai_session import session_here  # noqa: E402
+from kagkit.adapters.ai_session import NAMES, session_here  # noqa: E402
 from kagkit.adapters.log_rows import LogRows, keep_seen, not_seen, states  # noqa: E402
 from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
@@ -156,7 +156,7 @@ def _init(kb: str | None, name: str | None) -> int:
     nobody = f"only a person can say yes to this. Ask the user to run it themselves in a terminal window{in_powershell(str(folder))}: {again}"
     before = read_own_log().kb
     moves = f"\n지금 일지 {before}은(는) 그대로 두고, 앞으로는 여기에 적습니다.\nYour present log {before} stays as it is; from now on lines go here." if before not in ("", name) else ""
-    yes = agrees(
+    yes = _agrees(
         f"{folder}\n"
         f"이 폴더{'에 있는 일지를 다시 쓸까요' if there else '에 나만 읽을 수 있는 작업 일지를 만들까요'}? 내가 한 일, 결정, 미룬 일, 교훈이 이 컴퓨터에만 저장됩니다.\n"
         f"{'Use the work log in this folder' if there else 'Make a work log in this folder that only you can read'}? "
@@ -164,7 +164,7 @@ def _init(kb: str | None, name: str | None) -> int:
     if not yes:
         raise AskAPerson(nobody if yes is None else "nothing was made")
     remotes = remotes_around(folder)
-    if remotes.names and not agrees(
+    if remotes.names and not _agrees(
         f"\n이 폴더는 원격 저장소가 있는 git 저장소 안에 있습니다: {spelled(', '.join(remotes.names))}\n"
         "push하면 그 저장소를 읽을 수 있는 사람은 누구나 일지를 읽습니다. 그래도 여기에 둘까요?\n"
         "This folder lies in a git repository with a remote. After a push, whoever can read that repository can read your log. Keep it here?"
@@ -235,6 +235,16 @@ def _look_at_pushes(folder: Path, asks: bool) -> None:
 
 def _clones() -> list[OwnClone]:
     return [OwnClone(r.name, r.folder, r.emails, r.tickets) for r in read_own_log().repos]
+
+
+def _a_person_there() -> bool:
+    """A terminal that no AI tool started: such a tool can open one of its own and answer in it."""
+    return somebody_there() and not session_here()
+
+
+def _agrees(question: str) -> bool | None:
+    """The answer of a person; None when nobody is there to ask."""
+    return agrees(question) if _a_person_there() else None
 
 
 def _session(ctx: KBContext) -> str:
@@ -352,8 +362,8 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) 
     if any(line.by == GIT for line in given):
         raise CannotIndex("nobody writes by: git by hand; leave it out")
     by = AGENT
-    if own := [line for line in given if line.by == PERSON or not line.by and somebody_there()]:
-        yes = agrees("\n".join([
+    if own := [line for line in given if line.by == PERSON or not line.by and _a_person_there()]:
+        yes = _agrees("\n".join([
             *(line.text for line in own), "이 줄을 직접 적으셨습니까? AI가 적은 줄이면 N을 누르고 by: agent 를 붙이세요.",
             "Did you write this yourself? If an AI did, answer N and add by: agent."]))
         if not yes:
@@ -414,7 +424,7 @@ def _stored(ctx: KBContext, node: str) -> bool:
 
 
 def _confirm(ctx: KBContext, ids: list[str]) -> int:
-    if not somebody_there():
+    if not _a_person_there():
         raise AskAPerson(f"only a person confirms a line. Ask the user to run this themselves in a terminal window: {_command('confirm', *ids)}")
     _index(ctx)  # so that the rows say what the lines say now
     kb = {"kb_dir": str(ctx.kb_dir), "dump_dir": str(ctx.dump_dir)}
@@ -696,7 +706,7 @@ def _repos(args: argparse.Namespace) -> int:
                      *(w for t in args.ticket for w in ("--ticket", t)))
     # Whose commits count as the user's own, beyond the address that the clone names, no wiki was ever told.
     known = _read_already(top) if set(emails) <= {address_in(top)} else ""
-    yes = bool(known) or agrees(
+    yes = bool(known) or _agrees(
         f"{spelled(top)}\n이 폴더를 작업 일지가 {name}(으)로 읽어도 될까요? {spelled(', '.join(emails))}의 커밋 제목과 파일 이름만 보고, 서버에는 묻지 않습니다.\n"
         "May the work log look into this folder? It reads the subjects and file names of the commits by these addresses, and asks no server.")
     if not yes:
@@ -827,7 +837,7 @@ def _share(ctx: KBContext, line_id: str, to: str) -> int:
     readers = "누구나 읽는 KB입니다. Everybody can read it." if who == PUBLIC else "그 KB를 읽는 사람은 모두 이 줄을 읽습니다. Whoever reads that knowledge base reads this line."
     patterns = (*ctx.cfg.personal.patterns, *other.cfg.personal.patterns)
     alone = not (names_a_place(text) or find_personal(text, patterns)) and _is_mine_alone(other)
-    yes = alone or agrees(
+    yes = alone or _agrees(
         f"{spelled(text)}\n\n{spelled(str(other.kb_dir))}{f' (git remote: {spelled(chr(44).join(remotes.names))})' if remotes.names else ''}\n"
         f"이 줄을 그대로 위 KB의 {line.doc[:10]} 파일에 넣을까요? {'' if who == PRIVATE and not remotes.names else readers}\n"
         f"Put exactly this line into the file of {line.doc[:10]} in that knowledge base?")
@@ -965,6 +975,8 @@ def main(argv: list[str] | None = None) -> int:
             return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(_index(ctx))
     except AskAPerson as exc:
         print(f"FAIL log {args.verb}: {exc}", file=sys.stderr)
+        if somebody_there() and (marks := [name for name in NAMES if os.environ.get(name)]):
+            print(f"this terminal was started by an AI tool ({', '.join(marks)} is set), so its answer does not count; a person opens a new terminal window", file=sys.stderr)
         return ONLY_A_PERSON
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
         print(f"FAIL log {args.verb}: {exc}", file=sys.stderr)
