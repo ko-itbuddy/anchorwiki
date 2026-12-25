@@ -215,18 +215,37 @@ class DoctorTest(_Settings):
         """What doctor says of this one wiki beside what fits."""
         return {f.about: (f.state, f.do) for f in doctor.Doctor().kb(kb, "shop", "shop") if f.state != "ok"}
 
-    def test_a_push_check_that_is_not_on_is_a_note_for_one_person_and_a_fault_for_a_team(self) -> None:
+    def not_on(self, team: bool = False, remote: bool = False) -> tuple[str, str]:
+        """What doctor says of the push check of a wiki in a repository that was made later, so it has none yet."""
         kb = self.kb("a/kb", "shop")
-        subprocess.run(("git", "init", "-q", str(kb.parent)), check=True)  # a repository made later has no check yet
-        for line, state in (("", NOTE), ("team = false\n", NOTE), ("team = true\n", WRONG)):
-            with self.subTest(line=line):
-                toml = kb / "kb.toml"
-                toml.write_text(line + re.sub(r"(?m)^team = .*\n", "", toml.read_text(encoding="utf-8")), encoding="utf-8")
-                found = self.told(kb)
-                self.assertEqual({about: said for about, (said, _) in found.items()}, {"push shop": state}, found)
-                self.assertIn("push_check.py --on --kb", found["push shop"][1])
-        self.ok(push_check, "--on", "--kb", str(kb))
-        self.assertEqual(self.told(kb), {})
+        subprocess.run(("git", "init", "-q", str(kb.parent)), check=True)
+        if remote:
+            subprocess.run(("git", "-C", str(kb.parent), "remote", "add", "origin", "https://git.example.org/team/shop.git"), check=True)
+        if team:
+            toml = kb / "kb.toml"
+            toml.write_text("team = true\n" + toml.read_text(encoding="utf-8"), encoding="utf-8")
+        found = self.told(kb)
+        self.assertEqual(list(found), ["push shop"], found)
+        self.assertIn("push_check.py --on --kb", found["push shop"][1])
+        return found["push shop"]
+
+    def test_one_person_without_a_remote_gets_a_note_and_nothing_once_the_check_is_on(self) -> None:
+        self.assertEqual(self.not_on()[0], NOTE)
+        self.ok(push_check, "--on", "--kb", str(self.top / "a" / "kb"))
+        self.assertEqual(self.told(self.top / "a" / "kb"), {})
+
+    def test_one_person_with_a_remote_gets_a_fault(self) -> None:
+        self.assertEqual(self.not_on(remote=True)[0], WRONG)
+
+    def test_a_team_without_a_remote_gets_a_fault(self) -> None:
+        self.assertEqual(self.not_on(team=True)[0], WRONG)
+
+    def test_a_team_with_a_remote_gets_a_fault(self) -> None:
+        self.assertEqual(self.not_on(team=True, remote=True)[0], WRONG)
+
+    def test_a_remote_that_cannot_be_looked_for_counts_as_one(self) -> None:
+        with mock.patch.object(push_check.GitPushHook, "has_remote", side_effect=OSError("no answer"), create=True):
+            self.assertEqual(self.not_on()[0], WRONG)
 
     def test_one_person_or_a_team_and_where_it_is_refreshed_are_written_when_asked_for(self) -> None:
         kb = self.top / "a" / "kb"
@@ -244,12 +263,19 @@ class DoctorTest(_Settings):
         toml = kb / "kb.toml"
         before = toml.read_text(encoding="utf-8")
         for line, word in (('team = "yes"\n', "team is true or false"), ("refresh = 5\n", "refresh is one line"),
-                           ('refresh = """a\nb"""\n', "refresh is one line")):
+                           ('refresh = """a\nb"""\n', "refresh is one line"), ('missed = "yes"\n', """missed is "on" or "off", not 'yes'"""),
+                           ('fallback_ok = 1\n', r'\[fallback_ok\] takes lines like <source> = "<why>"'),
+                           ('personal_data = 1\n', r"\[personal_data\] is a table")):
             with self.subTest(line=line):
                 toml.write_text(line + before, encoding="utf-8")
                 found = self.told(kb)
                 self.assertEqual(found["kb shop"][0], WRONG)
                 with self.assertRaisesRegex(ValueError, word):
+                    LocalFS(ROOT).read_kb_config(str(kb))
+        for pack in ("[]", "1", '" "', '["a", ""]'):
+            with self.subTest(pack=pack):
+                toml.write_text(re.sub(r"(?m)^pack = .*$", f"pack = {pack}", before), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "pack is one folder, or a list of folders like pack = "):
                     LocalFS(ROOT).read_kb_config(str(kb))
 
     def test_dumps_of_a_newer_version(self) -> None:

@@ -153,6 +153,14 @@ def missing_push_check(kb_dir: Path) -> str:
     return f"WARN push check: {NOT_ON}; run {_line('--on', kb_dir)}"
 
 
+def has_no_remote(kb_dir: Path) -> bool:
+    """The repository of this knowledge base has no remote at all; False also when that cannot be found out."""
+    try:
+        return not GitPushHook(kb_dir, ROOT).has_remote()
+    except (NotAccepted, *_PROBLEMS):
+        return False
+
+
 def already_public(kb_dir: Path) -> str:
     """One line for `update.py`, which has a network: the repository may have been made public after the last push."""
     try:
