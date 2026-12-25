@@ -29,7 +29,7 @@ from kagkit.adapters.codec.sqldump import parse_line  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import move_format_uc  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, Rows, canonical_json, older_format  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER, Rows, canonical_json, older_format  # noqa: E402
 from kagkit.domain.row_hash import latest_verdicts  # noqa: E402
 from scripts import add_source, build, extract, fetch, init, migrate, query, record  # noqa: E402
 from scripts import map as map_script  # noqa: E402
@@ -528,7 +528,7 @@ class RenamedFileTest(unittest.TestCase):
                 text = path.read_text(encoding="utf-8").replace(', "uid") VALUES (', ") VALUES (")
                 path.write_text(re.sub(r", '[0-9A-HJKMNP-TV-Z]{13}'\);$", ");", text, flags=re.M), encoding="utf-8")
         settings = self.kb / "kb.toml"
-        settings.write_text(settings.read_text(encoding="utf-8").replace('"sqldump-4"', '"sqldump-3"'), encoding="utf-8")
+        settings.write_text(settings.read_text(encoding="utf-8").replace(f'"{DEFAULT_FORMAT}"', '"sqldump-3"'), encoding="utf-8")
 
     def carried(self, path: str) -> list[tuple[str, str]]:
         """Row key and verdict of each review of a row of this file of the source."""

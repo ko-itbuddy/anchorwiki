@@ -416,7 +416,7 @@ class TestTrust(Case):
                     with mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(folder)):
                         self.assertEqual(self.answer("y", "y", "y")[0], 0)
                         git_env.add_to_own(folder / "contacted-hosts.txt", "h.invalid /x\n")
-                        write_list([])
+                        write_list(lambda _: [])
                         self.assertEqual(self.answer(args=("--remove", str(self.outside / "one")))[0], 0)
                         self.assertEqual(self.answer("y")[0], 0)
                 finally:

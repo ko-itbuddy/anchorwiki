@@ -46,7 +46,7 @@ match = [
 ]
 
 [add-source]
-say = ["위키 만들어 줘", "위키 하나로 묶어 줘", "이 저장소도 넣어줘", "이 부분만 나눠 줘", "공개할 것만 골라 줘", "add this repo"]
+say = ["위키 만들어 줘", "이 부분만 나눠 줘", "add this repo"]
 match = [
   "위키 만들어", "위키 만들자", "위키 만들고", "위키를 만들어", "위키를 만들고", "make wiki", "make a wiki", "create wiki", "create a wiki", "set up wiki", "set up a wiki", "start wiki", "위키 시작하", "create a knowledge base", "make a knowledge base",
   "문서도 추가",

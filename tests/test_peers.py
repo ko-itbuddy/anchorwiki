@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: E402, F401 - settings of its own
-from tests.living_codec import WikiCodec, pack_that_takes, plant_rows, read_rows, write_rows
+from tests.living_codec import WikiCodec, of_the_format_before, pack_that_takes, plant_rows, read_rows, write_rows
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.own_source import _whole
@@ -451,6 +451,7 @@ class TestTellingOfAPrivateKB(NamingCase):
             "chunk_id": "c1", "source": "api", "locator_json": "{}", "anchor_json": "{}", "parent_id": None, "text": "환불 승인은 팀장이 한다.",
         })
         home = self.new_kb("home")
+        of_the_format_before(home)  # the original is not here, so the text has to stand in the files
         self.assertEqual(self.write(home, own)[1], "")
         text = f"app/refunds.py:3@{PRIVATE_COMMIT[:9]} approve_refund_now: 환불 승인은 팀장이 한다"
         self.assertEqual(self.write(home, self.one(summary=text))[1], "")

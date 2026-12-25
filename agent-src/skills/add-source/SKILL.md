@@ -1,6 +1,6 @@
 ---
 name: add-source
-description: Make or move a wiki, add a repo or document. "위키 만들어 줘", "위키 하나로 묶어 줘", "이 저장소도 넣어줘", "이 부분만 나눠 줘", "공개할 것만 골라 줘", "add this repo".
+description: Make, split or move a wiki, add a repo or document. "위키 만들어 줘", "이 부분만 나눠 줘", "add this repo".
 ---
 
 # add-source

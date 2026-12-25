@@ -87,7 +87,7 @@ class Moving(unittest.TestCase):
 
     def test_the_copy_says_the_same_and_the_old_one_stays(self) -> None:
         self.fill()
-        write_list([ListedKB("shop", str(self.old), read_identity(self.old).id)])
+        write_list(lambda _: [ListedKB("shop", str(self.old), read_identity(self.old).id)])
         self.addCleanup(list_file().unlink)
         before, listed, new = files(self.old), list_file().read_bytes(), self.project / "docs" / "kb"
         code, out = self.move(new, "--apply")
