@@ -119,8 +119,8 @@ anc answer --kb team-api --kb team-docs &quot;이 티켓을 뭐가 막고 있어
 </code></pre></div>
 <p>用 <code>anc peers</code> 管理 Wiki 列表，用 <code>anc link</code> 关联其他 Wiki 的条目。<code>anc split</code> 可将选定条目拆分到新 Wiki，<code>anc move_wiki</code> 可在“每项目一个 Wiki”和“合并为一个 Wiki”之间切换。</p>
 <p><strong>私密工作日志与教训（<code>anc log</code>）</strong></p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add &quot;整理支付超时重试条件&quot;
-anc log learn &quot;外部支付 Webhook 先过滤重复通知&quot; --files src/pay/webhook.py
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add done &quot;[pay] 整理支付超时重试条件&quot;
+anc log learn &quot;重复通知导致重复扣款&quot; &quot;外部支付 Webhook 先过滤重复通知&quot; --project pay --when &quot;修改支付 Webhook 时&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this

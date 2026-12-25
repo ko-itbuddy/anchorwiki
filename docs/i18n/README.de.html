@@ -119,8 +119,8 @@ anc answer --kb team-api --kb team-docs &quot;이 티켓을 뭐가 막고 있어
 </code></pre></div>
 <p>Verwalten Sie Ihre Wiki-Liste mit <code>anc peers</code> und verknüpfen Sie Einträge zwischen Wikis mit <code>anc link</code>. Mit <code>anc split</code> lagern Sie ausgewählte Einträge in ein neues Wiki aus, und <code>anc move_wiki</code> wechselt zwischen projektbezogenen Wikis und einem gemeinsamen Wiki.</p>
 <p><strong>Privates Arbeitsprotokoll und Lehren (<code>anc log</code>)</strong></p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add &quot;Wiederholungsregeln für Zahlungs-Timeouts festhalten&quot;
-anc log learn &quot;Doppelte Zahlungs-Webhooks zuerst ausfiltern&quot; --files src/pay/webhook.py
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add done &quot;[pay] Wiederholungsregeln für Zahlungs-Timeouts festhalten&quot;
+anc log learn &quot;Doppelter Webhook hat zweimal abgebucht&quot; &quot;Doppelte Zahlungs-Webhooks zuerst ausfiltern&quot; --project pay --when &quot;beim Ändern von Zahlungs-Webhooks&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this

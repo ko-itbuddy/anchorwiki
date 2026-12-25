@@ -66,11 +66,12 @@
 </div><h1 id="작업-일지">작업 일지</h1>
 <p>하루에 한 일, 결정, 미룬 일, 답을 기다리는 일, 교훈을 날짜별 파일에 한 줄씩 적으면, <code>anc log index</code>가 한 줄을 KB의 행 하나로 옮깁니다. 그러면 날짜·프로젝트·마감일로 찾을 수 있고, 답에 파일과 줄 번호가 나옵니다. AI와 네트워크를 쓰지 않고, git이 없는 컴퓨터에서도 됩니다.</p>
 <h2 id="시작하기">시작하기</h2>
-<p>첫 줄을 적으면 일지가 저절로 만들어집니다. AI가 적어도 됩니다. <code>~/anchorwiki/work</code>에 <code>work</code>라는 비공개 KB가 생깁니다. macOS와 Linux에서는 폴더와 파일을 나만 읽을 수 있게 만듭니다. 그 폴더에 이미 무엇이 있거나 원격 저장소가 있는 git 저장소 안이면 만들지 않고 알려 줍니다. 다른 자리나 이름을 쓰려면 터미널에서 <code>uv run scripts/log.py init --kb &lt;폴더&gt; --name &lt;이름&gt;</code>을 실행하고 <code>y</code>로 답합니다. 이미 있는 일지 폴더를 <code>--kb</code>로 주면 내용을 바꾸지 않고 그 일지를 다시 씁니다. 질문에 답하는 기본 KB는 바뀌지 않습니다.</p>
+<p>첫 줄을 적으면 일지가 저절로 만들어집니다. AI가 적어도 됩니다. <code>~/anchorwiki/work</code>에 <code>work</code>라는 비공개 KB가 생깁니다. macOS와 Linux에서는 폴더와 파일을 나만 읽을 수 있게 만듭니다. 그 폴더에 이미 무엇이 있거나 원격 저장소가 있는 git 저장소 안이면 만들지 않고 알려 줍니다. 다른 자리나 이름을 쓰려면 터미널에서 <code>anc log init --kb &lt;폴더&gt; --name &lt;이름&gt;</code>을 실행하고 <code>y</code>로 답합니다. 이미 있는 일지 폴더를 <code>--kb</code>로 주면 내용을 바꾸지 않고 그 일지를 다시 씁니다. 질문에 답하는 기본 KB는 바뀌지 않습니다.</p>
+<p>한 줄 설치나 플러그인을 쓰면 어느 폴더에서나 <code>anc log ...</code>로 실행합니다. 저장소를 직접 clone 한 폴더에서는 <code>anc log</code> 대신 <code>uv run scripts/log.py</code>(<code>build</code>·<code>review</code>는 <code>uv run scripts/build.py</code>·<code>review.py</code>)로 바꿔 쓰면 같습니다.</p>
 <p>한 줄을 적고 KB에 넣습니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/log.py add done &quot;[shop] 환불 기한 계산을 고침 (result: 시험 12개 통과)&quot;
-uv run scripts/log.py index
-uv run scripts/build.py --kb @work
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add done &quot;[shop] 환불 기한 계산을 고침 (result: 시험 12개 통과)&quot;
+anc log index
+anc build --kb @work
 </code></pre></div>
 <ul>
 <li><code>add</code> 뒤에는 <code>done</code>(한 일), <code>decision</code>(결정), <code>todo</code>(미룬 일), <code>waiting</code>(답 대기), <code>lesson</code>(교훈) 가운데 하나를 씁니다. 한국어 제목을 그대로 써도 됩니다.</li>
@@ -178,13 +179,13 @@ uv run scripts/build.py --kb @work
 </tbody>
 </table>
 <p>AI가 적은 줄이 맞으면 터미널에서 확정합니다. 줄을 보여 주고, 번호를 그대로 입력하면 <code>confirmed</code>가 됩니다. 나중에 그 줄을 고치면 다시 <code>미확인</code>이 됩니다. 다른 줄이 그 일을 끝내거나 교훈을 바로잡은 것만으로는 <code>미확인</code>이 되지 않고 <code>tool-checked</code>로 나옵니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/log.py confirm k3f9
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log confirm k3f9
 </code></pre></div>
 <p><code>tool-checked</code>는 행이 그 줄에 적힌 대로라는 뜻이지, 적힌 내용이 사실이라는 뜻이 아닙니다. AI가 끝냈다고 적은 일은, 사람이 적은 일이었더라도 <code>미확인</code>이 됩니다.</p>
 <p>AI가 <code>replaces</code>로 사람의 결정을 바꾼다고 적어도 사람의 결정은 그대로 유효합니다. 새 줄을 <code>confirm</code>으로 확정해야 옛 결정이 바뀐 것으로 나옵니다.</p>
 <h3 id="다른-ai가-확인하기">다른 AI가 확인하기</h3>
 <p>AI가 적은 줄은 그 줄을 적지 않은 다른 AI 세션이 확인할 수 있습니다. 위키의 행을 검토할 때와 같은 명령을 씁니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/review.py next --row-key &quot;node:log.2026-12-14.k3f9&quot; --kb @work
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc review next --row-key &quot;node:log.2026-12-14.k3f9&quot; --kb @work
 </code></pre></div>
 <ul>
 <li>줄이 가리키는 커밋, 파일, 티켓을 열어 보고 맞으면 확정합니다. 열어 볼 것이 없으면 <code>미확인</code>으로 둡니다.</li>
@@ -198,8 +199,8 @@ uv run scripts/build.py --kb @work
 <p>그래서 보호 장치가 AI의 <code>init</code>, <code>confirm</code>과 날짜 파일을 직접 고치는 일을 막습니다. 저장소를 clone 한 폴더에서도, 플러그인으로 설치했을 때도 같습니다. <code>add</code>와 <code>index</code>, 읽기와 질문은 막지 않습니다. <code>share</code>와 <code>repos add</code>는 AI도 실행할 수 있고, 사람의 답이 필요하면 프로그램이 종료코드 4로 멈춥니다. 실수를 막는 장치라서 모두 막지는 못합니다. <code>python -c</code>로 파일을 고치는 것은 알아채지 못합니다.</p>
 <h2 id="내-커밋-모으기">내 커밋 모으기</h2>
 <p>등록한 저장소에서 내가 만든 커밋을 「한 일」 줄로 바꿉니다. 서버에는 묻지 않습니다. 저장소를 등록하는 법은 「아직 맞는지 확인하기」에 있습니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/log.py collect
-uv run scripts/log.py collect --since 2026-12-14 --write
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log collect
+anc log collect --since 2026-12-14 --write
 </code></pre></div>
 <p><code>--write</code>가 없으면 보여 주기만 하고, 붙이면 일지에 적고 <code>index</code>까지 합니다. 같은 명령을 다시 실행해도 줄이 늘지 않습니다. 커밋을 고치거나(amend) 옮겨도(rebase, cherry-pick) 두 번 적지 않습니다.</p>
 <ul>
@@ -212,8 +213,9 @@ uv run scripts/log.py collect --since 2026-12-14 --write
 </ul>
 <p>줄에 적힌 말이 커밋 제목과 글자까지 같고 날짜, 주소, 파일도 맞으면 <code>tool-checked</code>가 되고 <code>[commit found 2026-12-16]</code>처럼 확인한 날이 나옵니다. 제목에 적힌 말이 사실이라는 뜻은 아닙니다. 맞지 않으면 <code>미확인</code>이고 <code>[commit not proven: ...]</code>에 이유가 나옵니다. 한 번 확인한 줄은 저장소가 없는 다른 컴퓨터에서도 그대로입니다.</p>
 <p>매일 자동으로 모으려면 cron에 한 줄을 넣습니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">50 23 * * * cd &lt;AnchorWiki 폴더&gt; &amp;&amp; uv run scripts/log.py collect --write
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">50 23 * * * $HOME/.local/bin/anc log collect --write
 </code></pre></div>
+<p>저장소를 직접 clone 해서 쓴다면 <code>50 23 * * * cd &lt;AnchorWiki 폴더&gt; &amp;&amp; uv run scripts/log.py collect --write</code>로 넣습니다.</p>
 <h2 id="묻기">묻기</h2>
 <p><code>ask</code>는 조건에 맞는 줄을 찾아 근거와 함께 보여 주고, 아무것도 쓰지 않습니다. 아직 <code>index</code>로 넣지 않은 줄이 있으면 파일과 줄 번호를 알려 줍니다.</p>
 <p>낱말로 물으면 그 낱말이 든 줄만 최대 10개까지 나옵니다. 더 보려면 <code>--limit 20</code>처럼 붙입니다.</p>
@@ -229,31 +231,31 @@ uv run scripts/log.py collect --since 2026-12-14 --write
 <tbody>
 <tr>
 <td>지난주에 shop에서 한 일</td>
-<td><code>uv run scripts/log.py ask --type done --project shop --when last-week</code></td>
+<td><code>anc log ask --type done --project shop --when last-week</code></td>
 </tr>
 <tr>
 <td>답을 기다리는 일</td>
-<td><code>uv run scripts/log.py ask --type waiting --open</code></td>
+<td><code>anc log ask --type waiting --open</code></td>
 </tr>
 <tr>
 <td>사흘 안에 마감인 일과 마감이 지난 일</td>
-<td><code>uv run scripts/log.py ask --due-within 3</code></td>
+<td><code>anc log ask --due-within 3</code></td>
 </tr>
 <tr>
 <td>왜 7일로 했는지</td>
-<td><code>uv run scripts/log.py ask &quot;7일&quot; --type decision</code></td>
+<td><code>anc log ask &quot;7일&quot; --type decision</code></td>
 </tr>
 <tr>
 <td>shop에서 얻은 교훈</td>
-<td><code>uv run scripts/log.py ask --type lesson --project shop</code></td>
+<td><code>anc log ask --type lesson --project shop</code></td>
 </tr>
 </tbody>
 </table>
 <p><code>--when</code>에는 <code>2026-12-14</code>, <code>2026-12</code>, <code>yesterday</code>, <code>this-week</code>, <code>last-month</code> 같은 말을 씁니다. <code>--since 7d</code>는 이레 전부터라는 뜻입니다.</p>
 <h2 id="교훈-다시-쓰기">교훈 다시 쓰기</h2>
 <p>일을 시작하기 전에 고칠 파일이나 낱말을 주면, 거기에 맞는 교훈을 최대 3개까지 짧게 보여 줍니다. 맞는 것이 없으면 <code>no lesson fits</code>라고만 나옵니다. 아무것도 쓰지 않습니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/log.py lessons --files src/refund.py
-uv run scripts/log.py lessons &quot;날짜 계산&quot; --project shop
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log lessons --files src/refund.py
+anc log lessons &quot;날짜 계산&quot; --project shop
 </code></pre></div>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">- 공휴일이 든 주로 먼저 시험한다 `[tool-checked]` `log.2026-12-14.l2x6` (2026-12-14.md:17)
   [shop] 일어난 일: 공휴일을 빼지 않아 하루 짧았다; 언제: 날짜 계산을 고칠 때
@@ -266,7 +268,7 @@ uv run scripts/log.py lessons &quot;날짜 계산&quot; --project shop
 </ul>
 <h3 id="ai가-바로-적는-교훈">AI가 바로 적는 교훈</h3>
 <p>일지를 만들어 두었으면 「적어 둬」라고 하지 않아도 AI가 교훈을 적습니다. AI의 잘못을 바로잡았을 때, 같은 실패가 두 번 나서 원인을 찾았을 때, 방법을 바꾸자 풀렸을 때입니다. 적은 뒤에는 무엇을 적었는지 한 문장으로 알려 줍니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/log.py learn &quot;환불 기한이 하루 짧았다&quot; &quot;공휴일이 든 주로 먼저 시험한다&quot; --project shop --when &quot;날짜 계산을 고칠 때&quot; --files src/refund.py
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log learn &quot;환불 기한이 하루 짧았다&quot; &quot;공휴일이 든 주로 먼저 시험한다&quot; --project shop --when &quot;날짜 계산을 고칠 때&quot; --files src/refund.py
 </code></pre></div>
 <ul>
 <li>이 명령 하나로 <code>index</code>까지 끝나서, 바로 다음 <code>lessons</code>에 나옵니다. 다른 AI 세션이 확인하거나 사람이 <code>confirm</code>으로 확정하기 전까지 <code>미확인</code>입니다.</li>
@@ -280,14 +282,14 @@ uv run scripts/log.py lessons &quot;날짜 계산&quot; --project shop
 <p>틀린 교훈은 고치지 않고 새 교훈에 <code>(corrects: ^l2x6)</code>을 적습니다. 그러면 새 교훈이 나오고, 옛 교훈은 그 아래에 「바로잡기 전」으로 나옵니다. AI가 적은 새 교훈은 사람이 <code>confirm</code>으로 확정하기 전까지 「고치자는 제안」으로만 나오고, 옛 교훈이 그대로 쓰입니다. 사람이 적거나 확정한 줄과 커밋으로 확인된 줄은 AI가 검토에서 틀렸다고 해도 그대로 남습니다. 그런 줄은 사람만 틀렸다고 정할 수 있습니다.</p>
 <h3 id="아직-맞는지-확인하기">아직 맞는지 확인하기</h3>
 <p>이 컴퓨터에 있는 저장소를 알려 주면, 교훈을 적은 뒤에 그 파일을 고친 커밋이 있는지 <code>lessons</code>가 확인합니다. 서버에는 묻지 않습니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/log.py repos add ~/code/shop --name shop
-uv run scripts/log.py repos list
-uv run scripts/log.py repos remove shop
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log repos add ~/code/shop --name shop
+anc log repos list
+anc log repos remove shop
 </code></pre></div>
 <p>내 목록(<code>peers.py list</code>)에 있는 위키가 이미 소스로 읽는 저장소는 묻지 않고 등록합니다. 처음 보는 저장소이거나 <code>--email</code>로 다른 주소를 더하면 터미널에서 <code>y</code>라고 답해야 합니다. 교훈의 <code>repo</code>와 이름이 같은 저장소를 보고, <code>repo</code>가 없으면 프로젝트 이름으로 찾습니다. 교훈에 <code>commit</code>이 있으면 그 커밋부터, 없으면 적은 날 다음부터 봅니다. 교훈마다 「파일」 줄에 결과가 나옵니다. 등록하지 않았거나 읽을 수 없는 저장소의 교훈은 「비교 안 함」이나 「비교 못 함」이라고 나옵니다. 아직 커밋하지 않은 변경은 보지 않습니다. <code>check_on</code>에 적은 날이 되어도 다시 보라고 알려 줍니다.</p>
 <h3 id="다른-kb에-나누기">다른 KB에 나누기</h3>
 <p>교훈 하나를 다른 KB에 넣을 수 있습니다. 넣을 줄을 그대로 보여 주고, 터미널에서 <code>y</code>라고 답해야 넣습니다. 다음이 모두 맞으면 묻지 않습니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/log.py share l2x6 --to @team-lessons
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log share l2x6 --to @team-lessons
 </code></pre></div>
 <p>묻지 않는 조건:</p>
 <ul>
@@ -304,11 +306,11 @@ uv run scripts/log.py repos remove shop
 </ul>
 <h2 id="보고서">보고서</h2>
 <p><code>report</code>는 하루나 한 주의 줄을 프로젝트별 표로 보여 줍니다. 문장을 지어내지 않고, 기록이 없는 날은 「기록 없음」이라고 적습니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/log.py report --day 2026-12-14
-uv run scripts/log.py report --week last
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log report --day 2026-12-14
+anc log report --week last
 </code></pre></div>
 <p>AI가 이 표를 줄여 글로 썼다면 같은 기간을 주고 검사합니다. 글의 줄마다 <code>log.2026-12-14.k3f9</code> 같은 번호가 있어야 하고, <code>미확인</code>인 줄을 인용했으면 그 말도 있어야 합니다. 하나라도 빠지면 종료코드 1로 끝나고 몇 번째 줄인지 알려 줍니다. 문장이 인용한 줄과 같은 뜻인지는 검사하지 못합니다.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/log.py report --week last --check 보고.md
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log report --week last --check 보고.md
 </code></pre></div>
 <h2 id="읽지-못한-줄">읽지 못한 줄</h2>
 <p>읽지 못한 줄은 파일과 줄 번호, 이유를 알려 주고 뺍니다. 나머지 줄은 들어갑니다. 빠진 줄의 내용은 출력하지 않습니다.</p>

@@ -47,8 +47,8 @@
 <section class="hero">
   <div>
     <div class="hero-badge">v0.8.2 · Local KAG Knowledge Base</div>
-    <h1>Every answer,<br>pinned to its source</h1>
-    <p class="lead">AnchorWiki connects code across repositories with policy docs, Jira tickets, Confluence pages and Figma screens. Every answer carries a <strong>file name, line number and commit hash</strong> so you can verify it right away. Anything unverified stays marked <code>unverified</code>.</p>
+    <h1>Every answer, <br>pinned to its source</h1>
+    <p class="lead">Stop AI agents from forgetting decisions or guessing links. AnchorWiki uses <strong>local static analysis</strong> to connect code across repositories with docs, Jira, Confluence, Figma and work logs—pinning every answer to a <strong>file:line and commit hash</strong>. Anything unverified stays marked <code>unverified</code>.</p>
     <div class="pill-row">
       <span class="pill">Zero vector DB · Zero API key</span>
       <span class="pill">File:line &amp; commit-pinned</span>
@@ -225,15 +225,15 @@ anc answer "what if orders.receiver_name is empty?"</code></pre></div><p class="
     </div>
     <div class="tab-panel" data-panel="log">
       <div class="explorer-grid">
-        <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add "Document payment retry conditions"
-anc log learn "Filter duplicate webhooks first" --files src/pay/webhook.py
+        <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add done "[pay] Document payment retry conditions"
+anc log learn "Duplicate webhook charged twice" "Filter duplicate webhooks first" --project pay --when "editing payment webhooks" --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this</code></pre></div><p class="tab-note">Track work done, decisions and lessons privately; recall lessons matching edited files. <a href="../docs/work-log.html">Work log guide (KO) →</a></p></div>
         <div><svg viewBox="0 0 460 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Work log and lesson feedback loop">
   <rect x="16" y="24" width="186" height="62" rx="12" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2"/>
   <text x="109" y="49" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">1. RECORD</text>
-  <text x="109" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">anc log add / decide</text>
+  <text x="109" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">anc log add done/decision</text>
   <line x1="202" y1="55" x2="250" y2="55" stroke="#2B7A9B" stroke-width="2.5"/><polygon points="250,49 262,55 250,61" fill="#2B7A9B"/>
   <rect x="262" y="24" width="182" height="62" rx="12" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2"/>
   <text x="353" y="49" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">2. LEARN</text>
@@ -290,6 +290,39 @@ anc answer --kb team-api --kb team-docs "what blocks this ticket?"</code></pre><
     <div class="compare-card"><span class="badge badge-warn">Vector RAG</span><h3>Fetches similar chunks</h3><ul><li>Ongoing vector DB and embedding API costs</li><li>Multi-hop call and table chains break easily</li><li>Stale chunks stay mixed in after edits</li></ul></div>
     <div class="compare-card"><span class="badge badge-warn">Full-Context CAG</span><h3>Stuffs everything into context</h3><ul><li>Token cost grows quickly as repos expand</li><li>Complex relations still trigger hallucinations</li><li>Hard to span multiple repositories at once</li></ul></div>
     <div class="compare-card highlight"><span class="badge badge-ok">AnchorWiki (KAG)</span><h3>Static analysis finds evidence first</h3><ul><li>Runs on local SQLite (FTS5) + Git SQL text only</li><li>Provides multi-hop paths and per-table CRUD</li><li>SHA-256 hashes isolate drifted originals at once</li></ul></div>
+  </div>
+  <p class="compare-scroll-hint">Scroll horizontally to compare all tools.</p>
+  <div class="compare-matrix-wrap">
+    <table class="compare-matrix">
+      <thead>
+        <tr>
+          <th>Dimension</th>
+          <th>Manual Team Wikis<small>Notion · Confluence · GitHub Wiki</small></th>
+          <th>Cloud AI Code Wikis<small>DeepWiki / CodeWiki-style</small></th>
+          <th>Vector Code Search · RAG<small>@Codebase · Embedding DB</small></th>
+          <th>Local Markdown Memory<small>CLAUDE.md · Obsidian</small></th>
+          <th class="col-aw">AnchorWiki<small>Static Analysis + Git SQL + SQLite KAG</small></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><th>Where it runs &amp; privacy</th><td>Cloud servers</td><td>Repo uploaded or linked externally</td><td>Embedding API &amp; vector DB</td><td>Local Markdown files</td><td class="col-aw">100% local (zero servers, vector DBs, or API keys; Git shares locations, hashes &amp; short summaries only)</td></tr>
+        <tr><th>UI→API→Function→DB trace</th><td>Drawn by hand</td><td>AI-generated prose summary</td><td>Similar chunks only (chains break)</td><td>No link tracing</td><td class="col-aw">LSP &amp; SQL parsers trace multi-hop blast radius, per-table C/R/U/D lines, and NULL flow deterministically</td></tr>
+        <tr><th>Citations &amp; hallucination</th><td>Manual doc links</td><td>Prose blends facts and guesses</td><td>&ldquo;Near this file&rdquo; chunks</td><td>Prompt instructions only</td><td class="col-aw">Every claim pinned to file:line + commit; [tool-checked] / [confirmed] / [unverified] split; gaps stay open</td></tr>
+        <tr><th>Day after edits (freshness)</th><td>Stale until edited by hand</td><td>Old summary until re-index</td><td>Old chunks mix with new code</td><td>Old rules until edited</td><td class="col-aw">Zero-AI SHA-256 check isolates drifted evidence and compares recorded vs. current excerpts (4b)</td></tr>
+        <tr><th>Multi-repo + specs &amp; UI</th><td>Docs live separately</td><td>Mostly single-repo summary</td><td>Mostly code chunks</td><td>Folder-local notes</td><td class="col-aw">Links Git repos, Figma, Confluence &amp; Jira in one graph (--every-kb)</td></tr>
+        <tr><th>Work log &amp; lessons</th><td>Manual separate pages</td><td>None</td><td>None</td><td>Long files inflate token cost</td><td class="col-aw">Built-in anc log stores decisions &amp; lessons privately and recalls matches by edited --files</td></tr>
+        <tr><th>Agents &amp; token cost</th><td>Loads full pages</td><td>Browser-oriented reading</td><td>Embeddings + many chunks</td><td>Long Markdown every turn</td><td class="col-aw">Claude · Codex · Antigravity · Gemini supported; static filter + --max-bytes cap</td></tr>
+        <tr><th>Best fit</th><td>Long narrative docs &amp; portals</td><td>Touring public OSS repos</td><td>Finding similar snippets</td><td>A few short static rules</td><td class="col-aw">Teams &amp; AI agents verifying code, docs and decisions every day with evidence</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tradeoff-box">
+    <strong>Honest trade-offs</strong>
+    <ul>
+      <li>For long narrative onboarding guides or freeform portals for non-engineering teams, Notion and Confluence are more comfortable. AnchorWiki shines when it pulls those docs, Jira tickets, and Figma screens in and links them to real code and tables.</li>
+      <li>It reads committed code (pushed commits for remote repo sources), and static call/table maps require installing each language server once (<code>anc install &lt;language&gt;</code>).</li>
+      <li>Unsupported languages and dynamic SQL/URLs built at runtime are never guessed—they stay explicitly reported as <code>gap</code> or <code>unknown</code>.</li>
+    </ul>
   </div>
 </section>
 

@@ -43,7 +43,7 @@
 <a class="nav-link" href="reference.html">자세한 설정·플러그인·커넥터</a>
 <a class="nav-link" href="grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../CHANGELOG.html">변경 기록 (Changelog)</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-한눈에-비교">1. 한눈에 비교</a><a class="lvl-2" href="#2-왜-cross-git-repo-환경에서-rag와-cag가-무너지는가">2. 왜 Cross-Git-Repo 환경에서 RAG와 CAG가 무너지는가?</a><a class="lvl-2" href="#3-정적-도구로-ai-토큰을-아끼는-4단계">3. 정적 도구로 AI 토큰을 아끼는 4단계</a></div></details><h1 id="rag-vs-cag-vs-kag-왜-anchorwiki인가">RAG vs CAG vs KAG — 왜 AnchorWiki인가?</h1>
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-한눈에-비교">1. 한눈에 비교</a><a class="lvl-2" href="#2-왜-cross-git-repo-환경에서-rag와-cag가-무너지는가">2. 왜 Cross-Git-Repo 환경에서 RAG와 CAG가 무너지는가?</a><a class="lvl-2" href="#3-정적-도구로-ai-토큰을-아끼는-4단계">3. 정적 도구로 AI 토큰을 아끼는 4단계</a><a class="lvl-2" href="#4-다른-위키코드-지식-도구와의-비교">4. 다른 위키·코드 지식 도구와의 비교</a><a class="lvl-3" href="#솔직한-한계와-함께-쓰는-법">솔직한 한계와 함께 쓰는 법</a></div></details><h1 id="rag-vs-cag-vs-kag-왜-anchorwiki인가">RAG vs CAG vs KAG — 왜 AnchorWiki인가?</h1>
 <p>AI 에이전트가 여러 Git 저장소(<strong>Cross-Git-Repo</strong>), Figma 화면·컴포넌트, Confluence 위키, 규정을 정확히 읽고 답하게 만드는 세 가지 대표 방식을 비교합니다.</p>
 <h2 id="1-한눈에-비교">1. 한눈에 비교</h2>
 <table>
@@ -121,10 +121,97 @@
 <li><strong>결정론적 조회 (<code>answer.py</code>)</strong>: FTS5 + 키워드 개념망(<code>term</code>→<code>concept</code>→<code>node_concept</code>) + BFS 그래프 경로로 결과 표를 생성(AI 호출 0회).</li>
 <li><strong>경량 AI 해설·검토</strong>: 읽기/요약은 <code>haiku</code> / <code>gpt-5.1-codex-mini</code> / <code>flash_lite</code> / <code>gemini-2.5-flash-lite</code> 또는 무료 로컬 <code>ollama</code>가 담당하고, <code>kb-reviewer</code>는 반박 검토에만 투입.</li>
 </ol>
+<h2 id="4-다른-위키코드-지식-도구와의-비교">4. 다른 위키·코드 지식 도구와의 비교</h2>
+<table>
+<thead>
+<tr>
+<th>비교 항목</th>
+<th>수동 팀 위키<br>(Notion · Confluence · GitHub Wiki)</th>
+<th>클라우드 AI 코드 위키<br>(DeepWiki · CodeWiki류)</th>
+<th>벡터 코드 검색 · RAG<br>(<code>@Codebase</code> · 임베딩 DB)</th>
+<th>로컬 마크다운 기억<br>(<code>CLAUDE.md</code> · Obsidian)</th>
+<th><strong>AnchorWiki</strong><br>(정적 분석 + Git SQL + SQLite KAG)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>실행 위치·코드 보안</strong></td>
+<td>클라우드 서버 저장</td>
+<td>외부 서버에 저장소 업로드·연동 필요</td>
+<td>임베딩 API·벡터 DB 필요</td>
+<td>내 컴퓨터 마크다운 파일</td>
+<td><strong>100% 내 컴퓨터</strong> (서버·벡터 DB·API 키 0개, Git에는 위치·해시·짧은 요약만 공유)</td>
+</tr>
+<tr>
+<td><strong>화면 → API → 함수 → DB 추적</strong></td>
+<td>사람이 직접 그려야 함</td>
+<td>AI가 읽고 설명 문장 생성</td>
+<td>비슷한 코드 조각만 검색(다단계 연결 끊김)</td>
+<td>연결 추적 없음</td>
+<td><strong>언어 서버·SQL 파서가 멀티홉 <code>깨지는 곳</code> + 테이블별 <code>C/R/U/D</code> 줄 번호 + <code>NULL</code> 전파까지 정적 확정</strong></td>
+</tr>
+<tr>
+<td><strong>답변 근거와 환각 통제</strong></td>
+<td>문서 링크 수동 관리</td>
+<td>요약문 중심이라 추측이 섞여도 가려내기 어려움</td>
+<td>&quot;이 파일 근처&quot; 청크 제시</td>
+<td>프롬프트 지시에만 의존</td>
+<td><strong>모든 근거에 <code>파일:줄·커밋</code> 고정 + <code>[tool-checked]</code> / <code>[confirmed]</code> / <code>[미확인]</code> 강제 분리, 못 이은 곳은 <code>gap</code> 표시</strong></td>
+</tr>
+<tr>
+<td><strong>코드가 바뀐 다음 날 (신선도)</strong></td>
+<td>사람이 안 고치면 즉시 낡음</td>
+<td>재색인 전까지 옛 설명 유지</td>
+<td>옛 청크와 새 코드가 섞여 나옴</td>
+<td>직접 고치기 전까지 옛 규칙 유지</td>
+<td><strong>질문·동기화 때마다 AI 호출 0회로 SHA-256 비교 → 바뀐 근거 즉시 격리 + 기록 당시·현재 원문 나란히 대조(<code>4b</code>)</strong></td>
+</tr>
+<tr>
+<td><strong>다중 저장소 + 기획·티켓·화면</strong></td>
+<td>문서만 따로 존재</td>
+<td>주로 코드 저장소 단위 요약</td>
+<td>코드 청크 위주</td>
+<td>폴더 안 메모 위주</td>
+<td><strong>프론트·백엔드 다중 Git 저장소 + Figma 화면 + Confluence 문서 + Jira 티켓을 한 그래프로 연결 (<code>--every-kb</code>)</strong></td>
+</tr>
+<tr>
+<td><strong>작업 일지·실수 교훈 기억</strong></td>
+<td>별도 페이지 수동 정리</td>
+<td>없음</td>
+<td>없음</td>
+<td>파일이 길어질수록 매번 읽는 토큰 급증</td>
+<td><strong><code>anc log</code> 내장 — 한 일·결정·교훈을 비공개로 쌓고, 수정할 파일(<code>--files</code>)에 맞는 교훈만 바로 호출</strong></td>
+</tr>
+<tr>
+<td><strong>AI 에이전트 호환·토큰 비용</strong></td>
+<td>본문 전체를 읽어 토큰 소모 큼</td>
+<td>주로 웹 브라우저 열람용</td>
+<td>매 질문 임베딩 + 다수 청크 투입</td>
+<td>매 턴 긴 마크다운 반복 주입</td>
+<td><strong>Claude Code · Codex · Antigravity · Gemini CLI 동시 지원 + 정적 도구가 먼저 추려 필요한 줄(<code>--max-bytes</code>)만 전달</strong></td>
+</tr>
+<tr>
+<td><strong>가장 잘 맞는 곳</strong></td>
+<td>사람이 읽는 긴 서사형 문서·전사 포털</td>
+<td>공개 오픈소스 구조를 빠르게 둘러볼 때</td>
+<td>처음 보는 저장소에서 비슷한 코드 조각 찾기</td>
+<td>짧은 고정 규칙 몇 줄 적어 두기</td>
+<td><strong>여러 저장소·문서·결정을 근거와 함께 팀·AI 에이전트가 매일 정확히 조회하고 검증할 때</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="솔직한-한계와-함께-쓰는-법">솔직한 한계와 함께 쓰는 법</h3>
+<ul>
+<li>긴 줄글 형태의 온보딩 문서나 비개발 직군용 자유 편집 포털은 Notion·Confluence가 더 편합니다. AnchorWiki는 그 문서와 Jira·Figma를 소스로 가져와 실제 코드·테이블과 이어 줄 때 진가를 발휘합니다.</li>
+<li>커밋된(원격 저장소 소스는 push된) 내용을 기준으로 읽으며, 정적 호출·테이블 지도를 그릴 때는 해당 언어의 언어 서버(<code>anc install &lt;언어&gt;</code>)가 필요합니다.</li>
+<li>아직 지원하지 않는 언어나 실행 중에 문자열로 조립되는 동적 SQL·주소는 억지로 추측하지 않고 <code>gap</code>(빈 곳) 또는 <code>모름</code>으로 솔직하게 남깁니다.</li>
+</ul>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
 <a class="lvl-2" href="#1-한눈에-비교">1. 한눈에 비교</a>
 <a class="lvl-2" href="#2-왜-cross-git-repo-환경에서-rag와-cag가-무너지는가">2. 왜 Cross-Git-Repo 환경에서 RAG와 CAG가 무너지는가?</a>
-<a class="lvl-2" href="#3-정적-도구로-ai-토큰을-아끼는-4단계">3. 정적 도구로 AI 토큰을 아끼는 4단계</a></aside></div>
+<a class="lvl-2" href="#3-정적-도구로-ai-토큰을-아끼는-4단계">3. 정적 도구로 AI 토큰을 아끼는 4단계</a>
+<a class="lvl-2" href="#4-다른-위키코드-지식-도구와의-비교">4. 다른 위키·코드 지식 도구와의 비교</a>
+<a class="lvl-3" href="#솔직한-한계와-함께-쓰는-법">솔직한 한계와 함께 쓰는 법</a></aside></div>
   <footer class="site-footer">
     AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
   </footer>

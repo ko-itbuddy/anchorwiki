@@ -43,13 +43,13 @@
 <a class="nav-link" href="../docs/reference.html">Reference &amp; connectors (KO)</a>
 <a class="nav-link" href="../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../docs/i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#try-it-in-5-minutes">Try It in 5 Minutes</a><a class="lvl-3" href="#the-tool-looks-first-and-shows-what-it-found">The tool looks first and shows what it found</a><a class="lvl-3" href="#the-ai-reads-this-and-answers-in-a-set-form">The AI reads this and answers in a set form</a><a class="lvl-2" href="#everyday-questions-and-features">Everyday Questions and Features</a><a class="lvl-2" href="#guides-by-task">Guides by Task</a><a class="lvl-2" href="#what-you-need">What You Need</a><a class="lvl-2" href="#how-far-it-has-been-checked">How Far It Has Been Checked</a><a class="lvl-2" href="#when-you-are-stuck">When You Are Stuck</a><a class="lvl-2" href="#how-it-is-stored">How It Is Stored</a><a class="lvl-2" href="#what-it-reads-out-of-the-box-and-connecting-other-tools">What It Reads Out of the Box, and Connecting Other Tools</a><a class="lvl-2" href="#a-tool-that-goes-well-with-it">A Tool That Goes Well with It</a><a class="lvl-2" href="#further-reading">Further Reading</a><a class="lvl-2" href="#what-it-is-like-in-real-use">What It Is Like in Real Use</a><a class="lvl-2" href="#why-i-built-anchorwiki">Why I Built AnchorWiki</a><a class="lvl-2" href="#disclaimer">Disclaimer</a><a class="lvl-2" href="#license">License</a></div></details><img src="../docs/assets/banner.svg" alt="AnchorWiki: every answer, pinned to its source" width="100%">
+</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#how-anchorwiki-compares-to-other-wiki-and-codebase-tools">How AnchorWiki Compares to Other Wiki and Codebase Tools</a><a class="lvl-2" href="#try-it-in-5-minutes">Try It in 5 Minutes</a><a class="lvl-3" href="#the-tool-looks-first-and-shows-what-it-found">The tool looks first and shows what it found</a><a class="lvl-3" href="#the-ai-reads-this-and-answers-in-a-set-form">The AI reads this and answers in a set form</a><a class="lvl-2" href="#everyday-questions-and-features">Everyday Questions and Features</a><a class="lvl-2" href="#guides-by-task">Guides by Task</a><a class="lvl-2" href="#what-you-need">What You Need</a><a class="lvl-2" href="#how-far-it-has-been-checked">How Far It Has Been Checked</a><a class="lvl-2" href="#when-you-are-stuck">When You Are Stuck</a><a class="lvl-2" href="#how-it-is-stored">How It Is Stored</a><a class="lvl-2" href="#what-it-reads-out-of-the-box-and-connecting-other-tools">What It Reads Out of the Box, and Connecting Other Tools</a><a class="lvl-2" href="#a-tool-that-goes-well-with-it">A Tool That Goes Well with It</a><a class="lvl-2" href="#further-reading">Further Reading</a><a class="lvl-2" href="#what-it-is-like-in-real-use">What It Is Like in Real Use</a><a class="lvl-2" href="#why-i-built-anchorwiki">Why I Built AnchorWiki</a><a class="lvl-2" href="#disclaimer">Disclaimer</a><a class="lvl-2" href="#license">License</a></div></details><img src="../docs/assets/banner.svg" alt="AnchorWiki: every answer, pinned to its source" width="100%">
 <h1 id="anchorwiki">AnchorWiki</h1>
 <blockquote>
 <p><a href="../overview.html">한국어</a> | <strong>English</strong> | <a href="../docs/i18n/README.ja.html">日本語</a> | <a href="../docs/i18n/README.zh-CN.html">简体中文</a> | <a href="../docs/i18n/README.es.html">Español</a> | <a href="../docs/i18n/README.de.html">Deutsch</a> · <a href="https://ko-itbuddy.github.io/anchorwiki/en/">Documentation site</a></p>
 </blockquote>
-<p>&quot;Which table changes when I press this button?&quot; &quot;Where is the refund period checked?&quot;</p>
-<p>AnchorWiki gathers code from several repositories and your team's documents in one place and answers questions like these. Every answer carries a file name, a line number and a commit, so you can open it and check right away. Anything that has not been verified is marked <code>미확인</code> (unverified).</p>
+<p>AI agents forget yesterday's decisions whenever a conversation resets or compacts, burn tokens re-scanning repositories on every edit, and guess connections from similar names. Hand-maintained wikis go stale the day after code changes, and cloud AI code wikis require uploading private repositories to an external server.</p>
+<p>AnchorWiki is a <strong>local KAG knowledge base that uses static analysis (language servers and parsers) to connect code across repositories with policy docs, tickets, screens, and work logs—pinning every answer to a <code>file:line</code> and commit hash</strong>. Zero servers, zero vector DBs, and zero extra API keys. Anything unverified stays marked <code>미확인</code> (unverified).</p>
 <ul>
 <li><strong>It connects the screen to the table.</strong> It shows which function on which server a request from the screen code reaches, and which tables that function reads and writes, with evidence attached at each step.</li>
 <li><strong>It shows what breaks or needs attention before a change.</strong> Ask what breaks if you remove a function or what to check before changing a table to trace affected screens, APIs, schedules and queues across steps, view per-table create/read/update/delete (<code>CRUD</code>) rows, or follow what happens when a <code>table.column</code> value is empty.</li>
@@ -61,6 +61,91 @@
 <li><strong>What goes outside:</strong> the AnchorWiki program does not send your code anywhere. However, if you ask through an AI agent or have it fill gaps, what the agent reads (the question, the evidence, the code it opens) is sent to that AI company, under that product's terms. The network is used for <code>git fetch</code> on source repositories, for downloads by uv and <code>anc install</code>, and for the Figma, Confluence and Jira connections. <code>answer.py</code>, <code>query.py</code>, <code>map.py</code> and <code>check.py</code> do not use AI.</li>
 </ul>
 <p>You can ask in everyday language in Claude Code, Codex CLI, Antigravity or Gemini CLI, or ask directly with a command. If your team already has a knowledge base and you only want to ask, start with <a href="../docs/guide/en/start-a-team-kb.html#join-an-existing-team-knowledge-base">Join an existing team knowledge base</a>.</p>
+<h2 id="how-anchorwiki-compares-to-other-wiki-and-codebase-tools">How AnchorWiki Compares to Other Wiki and Codebase Tools</h2>
+<table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th>Manual Team Wikis<br>(Notion · Confluence · GitHub Wiki)</th>
+<th>Cloud AI Code Wikis<br>(DeepWiki / CodeWiki-style)</th>
+<th>Vector Code Search · RAG<br>(<code>@Codebase</code> · Embedding DB)</th>
+<th>Local Markdown Memory<br>(<code>CLAUDE.md</code> · Obsidian)</th>
+<th><strong>AnchorWiki</strong><br>(Static Analysis + Git SQL + SQLite KAG)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Where it runs &amp; code privacy</strong></td>
+<td>Stored on cloud servers</td>
+<td>Repository uploaded or connected externally</td>
+<td>Requires embedding API &amp; vector DB</td>
+<td>Local Markdown files</td>
+<td><strong>100% on your computer</strong> (zero servers, vector DBs, or API keys; Git shares locations, hashes &amp; short summaries only)</td>
+</tr>
+<tr>
+<td><strong>Screen → API → Function → DB tracing</strong></td>
+<td>Drawn and kept by hand</td>
+<td>Prose summaries generated by AI</td>
+<td>Similar-chunk lookup (multi-hop chains break)</td>
+<td>No link tracing</td>
+<td><strong>LSP &amp; SQL parsers deterministically trace multi-hop blast radius, per-table <code>C/R/U/D</code> lines, and <code>NULL</code> propagation</strong></td>
+</tr>
+<tr>
+<td><strong>Citations &amp; hallucination control</strong></td>
+<td>Manual document links</td>
+<td>Prose blends facts and guesses</td>
+<td>&quot;Somewhere near this file&quot; chunks</td>
+<td>Relies on prompt instructions</td>
+<td><strong>Every claim pinned to <code>file:line</code> + commit; <code>[tool-checked]</code> / <code>[confirmed]</code> / <code>[미확인]</code> strictly split; unlinked hops stay listed as <code>gap</code></strong></td>
+</tr>
+<tr>
+<td><strong>Day after code changes (freshness)</strong></td>
+<td>Stale unless updated by hand</td>
+<td>Old summary until re-indexed</td>
+<td>Old chunks mix with new code</td>
+<td>Old rules stay until edited</td>
+<td><strong>Zero-AI SHA-256 check on every query/sync isolates drifted evidence and shows recorded vs. current text side by side (<code>4b</code>)</strong></td>
+</tr>
+<tr>
+<td><strong>Multi-repo + specs, tickets &amp; UI</strong></td>
+<td>Docs live separately</td>
+<td>Usually single-repo summaries</td>
+<td>Mostly code chunks</td>
+<td>Local notes</td>
+<td><strong>Links frontend/backend Git repos, Figma screens, Confluence docs &amp; Jira tickets in one graph (<code>--every-kb</code>)</strong></td>
+</tr>
+<tr>
+<td><strong>Work log &amp; mistake lessons</strong></td>
+<td>Manual pages</td>
+<td>None</td>
+<td>None</td>
+<td>Growing files inflate token cost every turn</td>
+<td><strong>Built-in <code>anc log</code> stores work done, decisions &amp; lessons privately and recalls only lessons matching edited <code>--files</code></strong></td>
+</tr>
+<tr>
+<td><strong>Agent support &amp; token cost</strong></td>
+<td>Whole pages loaded into context</td>
+<td>Built mainly for browser reading</td>
+<td>Embeddings + many chunks per query</td>
+<td>Long Markdown injected every turn</td>
+<td><strong>Works with Claude Code, Codex, Antigravity &amp; Gemini CLI; static tools filter first and cap output with <code>--max-bytes</code></strong></td>
+</tr>
+<tr>
+<td><strong>Best fit</strong></td>
+<td>Long narrative docs &amp; company portals</td>
+<td>Quick tour of public open-source repos</td>
+<td>Finding similar code snippets in unfamiliar repos</td>
+<td>A handful of short static rules</td>
+<td><strong>Teams &amp; AI agents verifying code, docs and decisions every day with hard evidence</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Honest trade-offs</strong></p>
+<ul>
+<li>For long narrative onboarding guides or freeform portals for non-engineering teams, Notion and Confluence are more comfortable. AnchorWiki shines when it pulls those docs, Jira tickets, and Figma screens in and links them to real code and tables.</li>
+<li>It reads committed code (pushed commits for remote repo sources), and static call/table maps require installing each language server once (<code>anc install &lt;language&gt;</code>).</li>
+<li>Unsupported languages and dynamic SQL/URLs built at runtime are never guessed—they stay explicitly reported as <code>gap</code> or <code>unknown</code>.</li>
+</ul>
 <h2 id="try-it-in-5-minutes">Try It in 5 Minutes</h2>
 <p>All you need is <a href="https://git-scm.com/">Git</a> and <a href="https://docs.astral.sh/uv/">uv</a>. If you do not have Python 3.11, uv downloads it.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git clone https://github.com/ko-itbuddy/anchorwiki.git
@@ -176,8 +261,8 @@ anc answer --kb team-api --kb team-docs &quot;이 티켓을 뭐가 막고 있어
 </code></pre></div>
 <p>Manage your wiki list with <code>anc peers</code> and link items across wikis with <code>anc link</code>. Use <code>anc split</code> to extract selected items into a new wiki, and <code>anc move_wiki</code> to switch between per-project wikis and a single combined wiki.</p>
 <p><strong>Private work log and lessons (<code>anc log</code>)</strong></p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add &quot;Document payment timeout retry rules&quot;
-anc log learn &quot;Filter duplicate payment webhooks first&quot; --files src/pay/webhook.py
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add done &quot;[pay] Document payment timeout retry rules&quot;
+anc log learn &quot;Duplicate webhook charged twice&quot; &quot;Filter duplicate payment webhooks first&quot; --project pay --when &quot;editing payment webhooks&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this
@@ -226,7 +311,7 @@ anc doctor
 </tr>
 </tbody>
 </table>
-<p>Language servers are needed only to draw the map. <code>uv run scripts/anc.py install &lt;install name&gt;</code> first shows the source and size, and downloads only when you add <code>--yes</code>.</p>
+<p>Language servers are needed only to draw the map. <code>anc install &lt;install name&gt;</code> (or <code>uv run scripts/anc.py install &lt;install name&gt;</code> in a direct clone) first shows the source and size, and downloads only when you add <code>--yes</code>.</p>
 <table>
 <thead>
 <tr>
@@ -312,7 +397,7 @@ anc doctor
 <li><strong><code>check.py</code> fails with <code>empty input</code>:</strong> this is normal for a new knowledge base. It is telling you which items are still empty.</li>
 <li><strong><code>UnknownIssuer</code> error:</strong> your environment has company security software that inspects traffic. Put <code>UV_SYSTEM_CERTS=1</code> in front of the command. In Windows PowerShell, run <code>$env:UV_SYSTEM_CERTS = &quot;1&quot;</code> first. This setting is for <code>uv</code> only. When <code>anc install</code> cannot get a language server because of a certificate, set the environment variable that the message names to the path of your company's certificate file (in PEM format): <code>SSL_CERT_FILE</code> for a server that is downloaded directly, <code>NODE_EXTRA_CA_CERTS</code> for one that comes through <code>npm</code>. In PowerShell: <code>$env:SSL_CERT_FILE = &quot;C:\certs\company.crt&quot;</code>.</li>
 <li><strong>Korean text in captured output is garbled in Windows PowerShell:</strong> this happens when you store the output of a command in a variable or pass it on, and the console does not use UTF-8. Run <code>[Console]::OutputEncoding = [Text.Encoding]::UTF8</code> first. It holds for that window only, so run it in each new PowerShell window, or put it into your profile yourself. <code>anc doctor</code> tells you when the console does not use UTF-8.</li>
-<li><strong><code>map.py</code> stops saying there is no language server:</strong> run the <code>anc install ...</code> in the message as <code>uv run scripts/anc.py install ...</code> instead. <a href="../docs/guide/en/connect-repositories.html">Draw the map</a> shows how.</li>
+<li><strong><code>map.py</code> stops saying there is no language server:</strong> install it with <code>anc install &lt;name&gt; --yes</code> (or <code>uv run scripts/anc.py install &lt;name&gt; --yes</code> in a direct clone). <a href="../docs/guide/en/connect-repositories.html">Draw the map</a> shows how.</li>
 <li><strong><code>build.py</code> stops:</strong> someone edited <code>kb.db</code> directly. Check the copy named in the message. If its content can be thrown away, run <code>build.py --discard-db-changes</code>.</li>
 </ul>
 <h2 id="how-it-is-stored">How It Is Stored</h2>
@@ -422,6 +507,7 @@ anc doctor
 </ul>
 <p><a href="https://star-history.com/#ko-itbuddy/anchorwiki&amp;Date"><img src="https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&amp;type=Date" alt="Star History Chart" /></a></p>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#how-anchorwiki-compares-to-other-wiki-and-codebase-tools">How AnchorWiki Compares to Other Wiki and Codebase Tools</a>
 <a class="lvl-2" href="#try-it-in-5-minutes">Try It in 5 Minutes</a>
 <a class="lvl-3" href="#the-tool-looks-first-and-shows-what-it-found">The tool looks first and shows what it found</a>
 <a class="lvl-3" href="#the-ai-reads-this-and-answers-in-a-set-form">The AI reads this and answers in a set form</a>

@@ -119,8 +119,8 @@ anc answer --kb team-api --kb team-docs &quot;이 티켓을 뭐가 막고 있어
 </code></pre></div>
 <p>Gestione la lista de wikis con <code>anc peers</code> y enlace elementos entre wikis con <code>anc link</code>. Use <code>anc split</code> para separar elementos elegidos en una nueva wiki, y <code>anc move_wiki</code> para pasar de wikis por proyecto a una sola wiki combinada.</p>
 <p><strong>Diario de trabajo privado y lecciones (<code>anc log</code>)</strong></p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add &quot;Revisar condiciones de reintento ante timeout de pago&quot;
-anc log learn &quot;Filtrar webhooks de pago duplicados primero&quot; --files src/pay/webhook.py
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add done &quot;[pay] Revisar condiciones de reintento ante timeout de pago&quot;
+anc log learn &quot;Webhook duplicado cobró dos veces&quot; &quot;Filtrar webhooks de pago duplicados primero&quot; --project pay --when &quot;al editar webhooks de pago&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this

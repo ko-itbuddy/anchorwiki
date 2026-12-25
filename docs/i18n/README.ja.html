@@ -119,8 +119,8 @@ anc answer --kb team-api --kb team-docs &quot;이 티켓을 뭐가 막고 있어
 </code></pre></div>
 <p>一覧の Wiki は <code>anc peers</code> で管理し、別 Wiki の項目とは <code>anc link</code> でつなぎます。選んだ項目だけを新しい Wiki に切り出すには <code>anc split</code>、プロジェクト別 Wiki と統合 Wiki の間で構成を変えるには <code>anc move_wiki</code> を使います。</p>
 <p><strong>非公開の作業日誌と教訓（<code>anc log</code>）</strong></p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add &quot;決済タイムアウトの再試行条件を整理&quot;
-anc log learn &quot;外部決済の Webhook は重複受信を先に弾く&quot; --files src/pay/webhook.py
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add done &quot;[pay] 決済タイムアウトの再試行条件を整理&quot;
+anc log learn &quot;重複受信で決済が二重計上された&quot; &quot;外部決済の Webhook は重複受信を先に弾く&quot; --project pay --when &quot;決済 Webhook を変更するとき&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this

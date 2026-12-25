@@ -79,7 +79,20 @@
 <p>AI 없이도 근거를 찾을 수 있습니다. 이때는 문장으로 된 설명 대신 근거 표와 원문이 나옵니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --kb ../team-wiki/kb &quot;주문하면 어느 테이블에 저장돼?&quot;
 </code></pre></div>
-<p>저장소를 직접 받았다면 <code>anc answer</code> 대신 <code>uv run scripts/answer.py</code>로 실행합니다(<code>map</code>·<code>ddl</code>은 <code>uv run --extra map --extra ddl scripts/...</code>).</p>
+<p>현재 폴더에 지식 베이스가 있거나 <code>anc default</code>로 기본 위키를 정해 두었다면 <code>--kb</code> 없이 <code>anc ask &quot;주문하면 어느 테이블에 저장돼?&quot;</code>처럼 묻습니다. 저장소를 직접 받았다면 <code>anc answer</code> 대신 <code>uv run scripts/answer.py</code>로 실행합니다(<code>map</code>·<code>ddl</code>은 <code>uv run --extra map --extra ddl scripts/...</code>).</p>
+<p>출력은 아래 다섯 구역으로 구성됩니다(조건에 따라 <code>1a</code>·<code>1b</code>·<code>1c</code>·<code>2a</code>·<code>4b</code>·<code>4d</code>가 함께 나옵니다).</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">## 1. 핵심 결과 (DB Query Summary)
+- 조회 건수: 근거 사실 4건, 관계 경로 3건
+### 1a. 물은 이름의 관계
+- order_daily_info ← OrderStore.save [creates] api:OrderStore.java:14
+### 1b. 지우거나 바꾸면 깨질 수 있는 곳
+- 여기까지만 확인했습니다: … (2단계 → web:OrderPage.tsx:22)
+## 2. 근거 명세표 (Provenance Table)
+| [tool-checked] | `fn.api/OrderStore.java::save` | `api` | `OrderStore.java:14` | `git:…` | … |
+## 4. 원문 발췌 (Verified Excerpts)
+### 4b. 바뀐 원본 (기록 당시 vs 현재 원문 나란히 표시)
+## 5. 미확인 · 주의사항 (Unverified / Drift Notes)
+</code></pre></div>
 <p>결과는 이렇게 읽습니다.</p>
 <table>
 <thead>
@@ -184,11 +197,10 @@ anc answer --kb ../team-wiki/kb &quot;score.receiver_name 이 비어 있을 수 
 <h2 id="짧게-받거나-빠르게넓게-찾기">짧게 받거나 빠르게·넓게 찾기</h2>
 <p>기본 답은 가장 잘 맞는 5행 발췌를 먼저 보여 주고 최대 20행까지 냅니다. 모든 행을 보려면 <code>--all-rows</code>를 붙이세요. AI 에이전트에 넘기는 글자 수(토큰)를 줄이려면 <code>--max-bytes 4000</code>처럼 상한을 줍니다. 최소 값은 <code>3000</code>바이트이며, <code>--format json</code>과는 함께 쓸 수 없습니다(JSON은 중간을 자르지 않기 때문입니다).</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc query --kb ../team-wiki/kb --quick &quot;환불&quot;
-anc query --kb ../team-wiki/kb --global &quot;환불&quot;
 </code></pre></div>
 <ul>
 <li><code>--quick</code>: 질문의 낱말과 위키 단어 사전을 써서 관련 위치만 빠르게 뽑습니다.</li>
-<li><code>--global</code>: <code>kb.toml</code>에 <code>grouper</code>가 설정되어 있으면 계산된 묶음까지 함께 찾아 넓은 주제를 훑습니다. 자세한 옵션은 <a href="../reference.html#%EB%84%93%EC%9D%80-%EC%A3%BC%EC%A0%9C%EB%A1%9C-%EC%B0%BE%EA%B8%B0">자세한 설정과 규격</a>에 있습니다.</li>
+<li><code>--global</code>: <code>kb.toml</code>에 <code>grouper</code>를 설정하고 묶음을 계산해 둔 위키에서는 <code>anc query --kb &lt;폴더&gt; --global &quot;환불&quot;</code>로 묶음까지 함께 찾아 넓은 주제를 훑습니다. 자세한 옵션은 <a href="../reference.html#%EB%84%93%EC%9D%80-%EC%A3%BC%EC%A0%9C%EB%A1%9C-%EC%B0%BE%EA%B8%B0">자세한 설정과 규격</a>에 있습니다.</li>
 </ul>
 <h2 id="알아-둘-점">알아 둘 점</h2>
 <ul>

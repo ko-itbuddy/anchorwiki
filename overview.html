@@ -43,13 +43,13 @@
 <a class="nav-link" href="docs/reference.html">자세한 설정·플러그인·커넥터</a>
 <a class="nav-link" href="docs/grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="CHANGELOG.html">변경 기록 (Changelog)</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#5분-안에-해-보기">5분 안에 해 보기</a><a class="lvl-3" href="#도구가-먼저-찾아-보여-줍니다">도구가 먼저 찾아 보여 줍니다</a><a class="lvl-3" href="#ai는-이것을-읽고-정해진-형식으로-답합니다">AI는 이것을 읽고 정해진 형식으로 답합니다</a><a class="lvl-2" href="#자주-쓰는-질문과-기능">자주 쓰는 질문과 기능</a><a class="lvl-2" href="#하고-싶은-일별-안내">하고 싶은 일별 안내</a><a class="lvl-2" href="#필요한-것">필요한 것</a><a class="lvl-2" href="#어디까지-확인했나">어디까지 확인했나</a><a class="lvl-2" href="#막혔을-때">막혔을 때</a><a class="lvl-2" href="#어떻게-저장되나">어떻게 저장되나</a><a class="lvl-2" href="#기본으로-읽는-것과-다른-도구-연결하기">기본으로 읽는 것과 다른 도구 연결하기</a><a class="lvl-2" href="#함께-쓰면-좋은-도구">함께 쓰면 좋은 도구</a><a class="lvl-2" href="#더-읽을-것">더 읽을 것</a><a class="lvl-2" href="#실제로-써-보니">실제로 써 보니</a><a class="lvl-2" href="#anchorwiki를-만든-이유">AnchorWiki를 만든 이유</a><a class="lvl-2" href="#면책">면책</a><a class="lvl-2" href="#라이선스">라이선스</a></div></details><img src="docs/assets/banner.svg" alt="AnchorWiki: 모든 답에 근거를 걸어 둡니다" width="100%">
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#다른-위키코드-지식-도구와-무엇이-다른가요">다른 위키·코드 지식 도구와 무엇이 다른가요?</a><a class="lvl-2" href="#5분-안에-해-보기">5분 안에 해 보기</a><a class="lvl-3" href="#도구가-먼저-찾아-보여-줍니다">도구가 먼저 찾아 보여 줍니다</a><a class="lvl-3" href="#ai는-이것을-읽고-정해진-형식으로-답합니다">AI는 이것을 읽고 정해진 형식으로 답합니다</a><a class="lvl-2" href="#자주-쓰는-질문과-기능">자주 쓰는 질문과 기능</a><a class="lvl-2" href="#하고-싶은-일별-안내">하고 싶은 일별 안내</a><a class="lvl-2" href="#필요한-것">필요한 것</a><a class="lvl-2" href="#어디까지-확인했나">어디까지 확인했나</a><a class="lvl-2" href="#막혔을-때">막혔을 때</a><a class="lvl-2" href="#어떻게-저장되나">어떻게 저장되나</a><a class="lvl-2" href="#기본으로-읽는-것과-다른-도구-연결하기">기본으로 읽는 것과 다른 도구 연결하기</a><a class="lvl-2" href="#함께-쓰면-좋은-도구">함께 쓰면 좋은 도구</a><a class="lvl-2" href="#더-읽을-것">더 읽을 것</a><a class="lvl-2" href="#실제로-써-보니">실제로 써 보니</a><a class="lvl-2" href="#anchorwiki를-만든-이유">AnchorWiki를 만든 이유</a><a class="lvl-2" href="#면책">면책</a><a class="lvl-2" href="#라이선스">라이선스</a></div></details><img src="docs/assets/banner.svg" alt="AnchorWiki: 모든 답에 근거를 걸어 둡니다" width="100%">
 <h1 id="anchorwiki">AnchorWiki</h1>
 <blockquote>
 <p><strong>한국어</strong> | <a href="en/overview.html">English</a> | <a href="docs/i18n/README.ja.html">日本語</a> | <a href="docs/i18n/README.zh-CN.html">简体中文</a> | <a href="docs/i18n/README.es.html">Español</a> | <a href="docs/i18n/README.de.html">Deutsch</a> · <a href="https://ko-itbuddy.github.io/anchorwiki/">문서 사이트</a></p>
 </blockquote>
-<p>&quot;이 버튼을 누르면 어느 테이블이 바뀌지?&quot;, &quot;환불 기간은 어디서 검사하지?&quot;</p>
-<p>AnchorWiki는 여러 저장소의 코드와 팀 문서를 한곳에 모아 이런 질문에 답합니다. 답마다 파일 이름, 줄 번호, 커밋이 붙어서 바로 열어 확인할 수 있습니다. 확인되지 않은 내용에는 <code>미확인</code>이라고 적습니다.</p>
+<p>AI 에이전트는 대화가 새로 열리거나 요약되면 어제 정한 규칙을 잊고, 코드를 고칠 때마다 저장소를 처음부터 다시 뒤지며 토큰을 쓰고, 비슷한 이름을 추측으로 이어 틀린 답을 냅니다. 사람이 관리하는 위키는 코드가 바뀐 다음 날부터 낡고, 클라우드 AI 코드 위키에는 사내 비공개 저장소를 올리기 어렵습니다.</p>
+<p>AnchorWiki는 <strong>내 컴퓨터 안에서 정적 분석(언어 서버·파서)으로 여러 저장소의 코드·정책 문서·티켓·화면·작업 일지를 하나로 잇고, 모든 답에 <code>파일:줄 번호·커밋 해시</code>를 걸어 주는 로컬 KAG 지식 베이스</strong>입니다. 서버도, 벡터 DB도, 별도 API 키도 필요 없습니다. 확인되지 않은 내용에는 <code>미확인</code>이라고 적습니다.</p>
 <ul>
 <li><strong>화면에서 테이블까지 잇습니다.</strong> 화면 코드의 요청이 어느 서버의 어느 함수로 가고, 그 함수가 어느 테이블을 읽고 쓰는지 단계마다 근거를 붙여 보여 줍니다.</li>
 <li><strong>바꾸거나 지우기 전에 영향을 봅니다.</strong> 「이 함수 지우면 어디가 깨져?」, 「이 테이블 바꾸면 뭐 봐야 해?」에 몇 단계 떨어진 화면·API·예약 작업·큐까지 이어진 길을 보여 주고, 테이블별 생성·읽기·수정·삭제(<code>CRUD</code>) 표와 <code>테이블.열</code> 값이 비었을 때(NULL)의 흐름도 따라갑니다.</li>
@@ -61,6 +61,91 @@
 <li><strong>밖으로 나가는 것:</strong> AnchorWiki 프로그램은 코드를 밖으로 보내지 않습니다. 단, AI 에이전트로 묻거나 빈 곳을 채우면 에이전트가 읽은 내용(질문, 근거, 열어 본 코드)이 그 AI 회사로 전송되며, 그 제품의 약관을 따릅니다. 네트워크는 원본 저장소의 <code>git fetch</code>, uv와 <code>anc install</code>의 내려받기, Figma·Confluence·Jira 연결에 씁니다. <code>answer.py</code>, <code>query.py</code>, <code>map.py</code>, <code>check.py</code>는 AI를 쓰지 않습니다.</li>
 </ul>
 <p>Claude Code, Codex CLI, Antigravity, Gemini CLI에서 평소 말로 물어도 되고, 명령으로 직접 물어도 됩니다. 팀에 이미 지식 베이스가 있고 묻기만 한다면 <a href="docs/guide/start-a-team-kb.html#%EA%B8%B0%EC%A1%B4-%ED%8C%80-%EC%A7%80%EC%8B%9D-%EB%B2%A0%EC%9D%B4%EC%8A%A4%EC%97%90-%ED%95%A9%EB%A5%98%ED%95%98%EA%B8%B0">기존 팀 지식 베이스에 합류하기</a>부터 보세요.</p>
+<h2 id="다른-위키코드-지식-도구와-무엇이-다른가요">다른 위키·코드 지식 도구와 무엇이 다른가요?</h2>
+<table>
+<thead>
+<tr>
+<th>비교 항목</th>
+<th>수동 팀 위키<br>(Notion · Confluence · GitHub Wiki)</th>
+<th>클라우드 AI 코드 위키<br>(DeepWiki · CodeWiki류)</th>
+<th>벡터 코드 검색 · RAG<br>(<code>@Codebase</code> · 임베딩 DB)</th>
+<th>로컬 마크다운 기억<br>(<code>CLAUDE.md</code> · Obsidian)</th>
+<th><strong>AnchorWiki</strong><br>(정적 분석 + Git SQL + SQLite KAG)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>실행 위치·코드 보안</strong></td>
+<td>클라우드 서버 저장</td>
+<td>외부 서버에 저장소 업로드·연동 필요</td>
+<td>임베딩 API·벡터 DB 필요</td>
+<td>내 컴퓨터 마크다운 파일</td>
+<td><strong>100% 내 컴퓨터</strong> (서버·벡터 DB·API 키 0개, Git에는 위치·해시·짧은 요약만 공유)</td>
+</tr>
+<tr>
+<td><strong>화면 → API → 함수 → DB 추적</strong></td>
+<td>사람이 직접 그려야 함</td>
+<td>AI가 읽고 설명 문장 생성</td>
+<td>비슷한 코드 조각만 검색(다단계 연결 끊김)</td>
+<td>연결 추적 없음</td>
+<td><strong>언어 서버·SQL 파서가 멀티홉 <code>깨지는 곳</code> + 테이블별 <code>C/R/U/D</code> 줄 번호 + <code>NULL</code> 전파까지 정적 확정</strong></td>
+</tr>
+<tr>
+<td><strong>답변 근거와 환각 통제</strong></td>
+<td>문서 링크 수동 관리</td>
+<td>요약문 중심이라 추측이 섞여도 가려내기 어려움</td>
+<td>&quot;이 파일 근처&quot; 청크 제시</td>
+<td>프롬프트 지시에만 의존</td>
+<td><strong>모든 근거에 <code>파일:줄·커밋</code> 고정 + <code>[tool-checked]</code> / <code>[confirmed]</code> / <code>[미확인]</code> 강제 분리, 못 이은 곳은 <code>gap</code>으로 표시</strong></td>
+</tr>
+<tr>
+<td><strong>코드가 바뀐 다음 날 (신선도)</strong></td>
+<td>사람이 안 고치면 즉시 낡음</td>
+<td>재색인 전까지 옛 설명 유지</td>
+<td>옛 청크와 새 코드가 섞여 나옴</td>
+<td>직접 고치기 전까지 옛 규칙 유지</td>
+<td><strong>질문·동기화 때마다 AI 호출 0회로 SHA-256 비교 → 바뀐 근거 즉시 격리 + 기록 당시·현재 원문 나란히 대조(<code>4b</code>)</strong></td>
+</tr>
+<tr>
+<td><strong>다중 저장소 + 기획·티켓·화면</strong></td>
+<td>문서만 따로 존재</td>
+<td>주로 코드 저장소 단위 요약</td>
+<td>코드 청크 위주</td>
+<td>폴더 안 메모 위주</td>
+<td><strong>프론트·백엔드 다중 Git 저장소 + Figma 화면 + Confluence 문서 + Jira 티켓을 한 그래프로 연결 (<code>--every-kb</code>)</strong></td>
+</tr>
+<tr>
+<td><strong>작업 일지·실수 교훈 기억</strong></td>
+<td>별도 페이지 수동 정리</td>
+<td>없음</td>
+<td>없음</td>
+<td>파일이 길어질수록 매번 읽는 토큰 급증</td>
+<td><strong><code>anc log</code> 내장 — 한 일·결정·교훈을 비공개로 쌓고, 수정할 파일(<code>--files</code>)에 맞는 교훈만 바로 호출</strong></td>
+</tr>
+<tr>
+<td><strong>AI 에이전트 호환·토큰 비용</strong></td>
+<td>본문 전체를 읽어 토큰 소모 큼</td>
+<td>주로 웹 브라우저 열람용</td>
+<td>매 질문 임베딩 + 다수 청크 투입</td>
+<td>매 턴 긴 마크다운 반복 주입</td>
+<td><strong>Claude Code · Codex · Antigravity · Gemini CLI 동시 지원 + 정적 도구가 먼저 추려 필요한 줄(<code>--max-bytes</code>)만 전달</strong></td>
+</tr>
+<tr>
+<td><strong>가장 잘 맞는 곳</strong></td>
+<td>사람이 읽는 긴 서사형 문서·전사 포털</td>
+<td>공개 오픈소스 구조를 빠르게 둘러볼 때</td>
+<td>처음 보는 저장소에서 비슷한 코드 조각 찾기</td>
+<td>짧은 고정 규칙 몇 줄 적어 두기</td>
+<td><strong>여러 저장소·문서·결정을 근거와 함께 팀·AI 에이전트가 매일 정확히 조회하고 검증할 때</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>솔직한 한계와 함께 쓰는 법</strong></p>
+<ul>
+<li>긴 줄글 형태의 온보딩 문서나 비개발 직군용 자유 편집 포털은 Notion·Confluence가 더 편합니다. AnchorWiki는 그 문서와 Jira·Figma를 소스로 가져와 실제 코드·테이블과 이어 줄 때 진가를 발휘합니다.</li>
+<li>커밋된(원격 저장소 소스는 push된) 내용을 기준으로 읽으며, 정적 호출·테이블 지도를 그릴 때는 해당 언어의 언어 서버(<code>anc install &lt;언어&gt;</code>)가 필요합니다.</li>
+<li>아직 지원하지 않는 언어나 실행 중에 문자열로 조립되는 동적 SQL·주소는 억지로 추측하지 않고 <code>gap</code>(빈 곳) 또는 <code>모름</code>으로 솔직하게 남깁니다.</li>
+</ul>
 <h2 id="5분-안에-해-보기">5분 안에 해 보기</h2>
 <p><a href="https://git-scm.com/">Git</a>과 <a href="https://docs.astral.sh/uv/">uv</a>만 있으면 됩니다. Python 3.11은 없으면 uv가 내려받습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git clone https://github.com/ko-itbuddy/anchorwiki.git
@@ -177,8 +262,8 @@ anc answer --kb team-api --kb team-docs &quot;이 티켓을 뭐가 막고 있어
 </code></pre></div>
 <p>내 목록의 위키는 <code>anc peers</code>로 관리하고, 다른 위키의 항목과 이을 때는 <code>anc link</code>를 씁니다. 고른 항목만 새 위키로 떼어 내려면 <code>anc split</code>, 프로젝트별 위키와 통합 위키 사이에서 구조를 바꾸려면 <code>anc move_wiki</code>를 씁니다.</p>
 <p><strong>비공개 작업 일지와 교훈 (<code>anc log</code>)</strong></p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add &quot;결제 타임아웃 재시도 조건 정리&quot;
-anc log learn &quot;외부 결제 웹훅은 중복 수신을 먼저 거른다&quot; --files src/pay/webhook.py
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add done &quot;[pay] 결제 타임아웃 재시도 조건 정리&quot;
+anc log learn &quot;중복 수신으로 결제가 두 번 잡혔다&quot; &quot;외부 결제 웹훅은 중복 수신을 먼저 거른다&quot; --project pay --when &quot;결제 웹훅을 고칠 때&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this
@@ -227,7 +312,7 @@ anc doctor
 </tr>
 </tbody>
 </table>
-<p>언어 서버는 지도를 그릴 때만 필요합니다. <code>uv run scripts/anc.py install &lt;설치 이름&gt;</code>은 출처와 크기를 먼저 보여 주고, <code>--yes</code>를 붙여야 내려받습니다.</p>
+<p>언어 서버는 지도를 그릴 때만 필요합니다. <code>anc install &lt;설치 이름&gt;</code>(저장소를 직접 받았다면 <code>uv run scripts/anc.py install &lt;설치 이름&gt;</code>)은 출처와 크기를 먼저 보여 주고, <code>--yes</code>를 붙여야 내려받습니다.</p>
 <table>
 <thead>
 <tr>
@@ -313,7 +398,7 @@ anc doctor
 <li><strong><code>check.py</code>가 <code>empty input</code>으로 실패:</strong> 새 지식 베이스에서는 정상입니다. 아직 비어 있는 항목을 알려 주는 것입니다.</li>
 <li><strong><code>UnknownIssuer</code> 오류:</strong> 회사 보안 프로그램이 통신을 검사하는 환경입니다. 명령 앞에 <code>UV_SYSTEM_CERTS=1</code>을 붙이세요. Windows PowerShell에서는 먼저 <code>$env:UV_SYSTEM_CERTS = &quot;1&quot;</code>을 실행합니다. 이 설정은 <code>uv</code>에만 통합니다. <code>anc install parsers</code>가 인증서 때문에 실패하면 <code>anc install parsers --yes --system-certificates</code>를 한 번 실행하세요. <code>anc install</code>이 언어 서버를 받다가 인증서 때문에 실패하면, 메시지에 나온 환경 변수에 회사 인증서 파일(PEM 형식)의 경로를 지정하세요. 파일을 직접 받는 언어 서버는 <code>SSL_CERT_FILE</code>, <code>npm</code>으로 받는 언어 서버는 <code>NODE_EXTRA_CA_CERTS</code>입니다. PowerShell에서는 <code>$env:SSL_CERT_FILE = &quot;C:\certs\company.crt&quot;</code>처럼 지정합니다.</li>
 <li><strong>Windows PowerShell에서 받아 둔 출력의 한글이 깨짐:</strong> 명령의 출력을 변수에 담거나 다른 명령으로 넘길 때, 콘솔이 UTF-8이 아니면 생깁니다. 먼저 <code>[Console]::OutputEncoding = [Text.Encoding]::UTF8</code>을 실행하세요. 그 창에서만 통하므로 PowerShell 창을 새로 열 때마다 실행하거나 프로필에 직접 넣습니다. 콘솔이 UTF-8이 아니면 <code>anc doctor</code>가 알려 줍니다.</li>
-<li><strong><code>map.py</code>가 언어 서버가 없다며 멈춤:</strong> 메시지에 나온 <code>anc install ...</code>은 <code>uv run scripts/anc.py install ...</code>로 바꿔 실행하세요. 방법은 <a href="docs/guide/connect-repositories.html">지도 그리기</a>에 있습니다.</li>
+<li><strong><code>map.py</code>가 언어 서버가 없다며 멈춤:</strong> <code>anc install &lt;이름&gt; --yes</code>(저장소를 직접 받았다면 <code>uv run scripts/anc.py install &lt;이름&gt; --yes</code>)로 설치하세요. 방법은 <a href="docs/guide/connect-repositories.html">지도 그리기</a>에 있습니다.</li>
 <li><strong><code>build.py</code>가 멈춤:</strong> 누가 <code>kb.db</code>를 직접 고쳤습니다. 메시지에 나온 복사본을 확인하세요. 버려도 되는 내용이면 <code>build.py --discard-db-changes</code>를 실행합니다.</li>
 </ul>
 <h2 id="어떻게-저장되나">어떻게 저장되나</h2>
@@ -422,6 +507,7 @@ anc doctor
 </ul>
 <p><a href="https://star-history.com/#ko-itbuddy/anchorwiki&amp;Date"><img src="https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&amp;type=Date" alt="Star History Chart" /></a></p>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#다른-위키코드-지식-도구와-무엇이-다른가요">다른 위키·코드 지식 도구와 무엇이 다른가요?</a>
 <a class="lvl-2" href="#5분-안에-해-보기">5분 안에 해 보기</a>
 <a class="lvl-3" href="#도구가-먼저-찾아-보여-줍니다">도구가 먼저 찾아 보여 줍니다</a>
 <a class="lvl-3" href="#ai는-이것을-읽고-정해진-형식으로-답합니다">AI는 이것을 읽고 정해진 형식으로 답합니다</a>

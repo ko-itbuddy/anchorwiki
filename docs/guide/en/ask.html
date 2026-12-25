@@ -79,8 +79,21 @@ Only what the planning team decided, please.
 <p>You can find evidence without AI too. In this case you get an evidence table and the original text instead of an explanation in sentences.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --kb ../team-wiki/kb &quot;주문하면 어느 테이블에 저장돼?&quot;
 </code></pre></div>
-<p>From a repository clone without <code>anc</code>, run <code>uv run scripts/answer.py</code> instead (for <code>map</code>/<code>ddl</code>, use <code>uv run --extra map --extra ddl scripts/...</code>).</p>
+<p>If a knowledge base lives in the current folder or you set one with <code>anc default</code>, you can omit <code>--kb</code> and run <code>anc ask &quot;question&quot;</code>. From a repository clone without <code>anc</code>, run <code>uv run scripts/answer.py</code> instead (for <code>map</code>/<code>ddl</code>, use <code>uv run --extra map --extra ddl scripts/...</code>).</p>
 <p>The question means &quot;Which table is an order saved to?&quot;</p>
+<p>Here is a compact preview of how the output sections appear (<code>1a</code>, <code>1b</code>, <code>1c</code>, <code>2a</code>, <code>4b</code> and <code>4d</code> show up only when relevant):</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">## 1. 핵심 결과 (DB Query Summary)
+- 조회 건수: 근거 사실 4건, 관계 경로 3건
+### 1a. 물은 이름의 관계
+- order_daily_info ← OrderStore.save [creates] api:OrderStore.java:14
+### 1b. 지우거나 바꾸면 깨질 수 있는 곳
+- 여기까지만 확인했습니다: … (2-hop → web:OrderPage.tsx:22)
+## 2. 근거 명세표 (Provenance Table)
+| [tool-checked] | `fn.api/OrderStore.java::save` | `api` | `OrderStore.java:14` | `git:…` | … |
+## 4. 원문 발췌 (Verified Excerpts)
+### 4b. 바뀐 원본 (recorded vs. current excerpt side by side)
+## 5. 미확인 · 주의사항 (Unverified / Drift Notes)
+</code></pre></div>
 <p>Read the result like this. The section names are printed in Korean.</p>
 <table>
 <thead>
@@ -185,11 +198,10 @@ anc answer --kb ../team-wiki/kb &quot;can score.receiver_name be null?&quot;
 <h2 id="short-answers-fast-search-and-wide-topics">Short answers, fast search and wide topics</h2>
 <p>By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Add <code>--all-rows</code> to see every row. To cap the size sent to an AI agent and save tokens, pass <code>--max-bytes 4000</code>. The minimum is <code>3000</code> bytes, and it cannot be combined with <code>--format json</code> because JSON output is never truncated.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc query --kb ../team-wiki/kb --quick &quot;환불&quot;
-anc query --kb ../team-wiki/kb --global &quot;환불&quot;
 </code></pre></div>
 <ul>
 <li><code>--quick</code>: uses the words in the question and the wiki's word tables to return matching places quickly.</li>
-<li><code>--global</code>: when <code>grouper</code> is configured in <code>kb.toml</code>, also searches calculated clusters for wide topics. Details are in <a href="../../reference.html#%EB%84%93%EC%9D%80-%EC%A3%BC%EC%A0%9C%EB%A1%9C-%EC%B0%BE%EA%B8%B0">Detailed settings and specifications</a> (Korean).</li>
+<li><code>--global</code>: on a wiki where <code>grouper</code> is configured in <code>kb.toml</code> and groups are calculated, <code>anc query --kb &lt;dir&gt; --global &quot;환불&quot;</code> also searches calculated clusters for wide topics. Details are in <a href="../../reference.html#%EB%84%93%EC%9D%80-%EC%A3%BC%EC%A0%9C%EB%A1%9C-%EC%B0%BE%EA%B8%B0">Detailed settings and specifications</a> (Korean).</li>
 </ul>
 <h2 id="things-to-know">Things to know</h2>
 <ul>
