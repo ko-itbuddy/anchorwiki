@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,8 +14,14 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
+from kagkit.adapters.call_graph.sites import HANDED_OVER, parse_code  # noqa: E402
 from kagkit.adapters.route_map.native_screens import NativeScreenReader  # noqa: E402
+from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
+from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from kagkit.application.map_kb_uc import MapPlan, Translated, translate  # noqa: E402
+from kagkit.application.map_uc import RouteMap, build_route_map  # noqa: E402
 from kagkit.domain.route_map import MapConfig, join, show_path  # noqa: E402
+from scripts.map import make_callers, make_readers  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
 STACK = "import { createNativeStackNavigator } from '@react-navigation/native-stack';\n" \
@@ -115,6 +122,116 @@ class TestNavigators(ScreenCase):
         links, gaps, _ = join([Call("app", "a.tsx", 2, "GET", ("orders",)), Call("app", "a.tsx", 3, SCREEN, ("orders",))], routes, config)
         self.assertEqual([x.call.line for x in links], [3])
         self.assertEqual([(g.line, g.reason, g.candidates) for g in gaps], [(2, "no_route", ())])
+
+
+HOOK = "import { useNavigation } from '@react-navigation/native';\n"
+
+
+class TestMoves(ScreenCase):
+    def opened(self, body: str, head: str = HOOK, screen: str = "function Orders({ navigation, route }) {") -> tuple[list[str], list[str]]:
+        """("function -> /Screen", ...) and the names of what is not written out."""
+        read = self.read({"src/A.tsx": f"{head}export {screen}\n{body}\n}}\n",
+                          "src/ref.ts": "import { createNavigationContainerRef } from '@react-navigation/native';\n"
+                                        "export const ref = createNavigationContainerRef();\nexport const Names = { ORDER: 'Order' };\n"})
+        self.assertEqual({c.verb for c in read.calls} | {g.verb for g in read.gaps}, {"SCREEN"} if read.calls or read.gaps else set())
+        return [f"{c.function} -> {show_path(c.path)}" for c in read.calls], [f"{g.function}: {g.reason} {g.detail}" for g in read.gaps]
+
+    def test_a_move_with_a_written_name_leads_to_the_screen(self) -> None:
+        for move in (
+            "return <List onPress={() => navigation.navigate('Order', { id: 1 })} />;",
+            "navigation.push('Order');", "navigation.replace(`Order`);", "navigation?.navigate({ name: 'Order', params: {} });",
+            "navigation.getParent()?.navigate('Order');", "const nav = useNavigation<Nav>(); nav.navigate('Order');",
+            "const { navigate } = useNavigation(); navigate('Order');", "const { navigate: go } = navigation; go('Order');",
+            "navigation.dispatch(StackActions.push('Order'));",
+        ):
+            with self.subTest(move):
+                head = HOOK + "import { StackActions } from '@react-navigation/native';\n"
+                self.assertEqual(self.opened(move, head), (["Orders -> /Order"], []))
+
+    def test_it_is_found_through_props_and_a_ref_of_another_file(self) -> None:
+        head = HOOK + "import { ref, Names } from './ref';\n"
+        self.assertEqual(self.opened("props.navigation.navigate(Names.ORDER); ref.navigate('Order'); ref.current?.navigate('Order');",
+                                     head, "function A(props) {"), (["A -> /Order"] * 3, []))
+        self.assertEqual(self.opened("open = () => { this.props.navigation.navigate('Order'); }", HOOK, "class A extends Component {"),
+                         (["A.open -> /Order"], []))
+
+    def test_a_screen_inside_another_navigator_is_opened_too(self) -> None:
+        self.assertEqual(self.opened("navigation.navigate('Shop', { screen: 'Order', params: { screen: 'Lines' } });"),
+                         (["Orders -> /Shop", "Orders -> /Order", "Orders -> /Lines"], []))
+        self.assertEqual(self.opened("navigation.navigate('Shop', { screen: route.params.next });"),
+                         (["Orders -> /Shop"], ["Orders: dynamic_screen route.params.next"]))
+
+    def test_what_is_not_written_out_is_a_gap(self) -> None:
+        self.assertEqual(self.opened("navigation.navigate(route.params.next); navigation.push(ok ? 'A' : 'B'); navigation.navigate(find());"),
+                         ([], ["Orders: dynamic_screen route.params.next", "Orders: dynamic_screen ", "Orders: dynamic_screen "]))
+
+    def test_others_have_a_push_too(self) -> None:
+        self.assertEqual(self.opened("const all = []; all.push('Order'); history.push('Order'); route.navigate('Order'); text.replace('a', 'b');"),
+                         ([], []))
+        self.assertEqual(self.opened("{ const navigation = own(); navigation.navigate('Order'); }"), ([], []))
+
+
+@NEEDS_PARSERS
+class TestPresses(unittest.TestCase):
+    def test_a_press_leads_to_the_function_that_runs(self) -> None:
+        source = "import { Pressable, TextInput as Field } from 'react-native';\nimport { Card } from './card';\nfunction save() {}\n" \
+                 "export function A() {\n  return <View>\n    <Pressable onPress={save} />\n    <Pressable onLongPress={save} />\n" \
+                 "    <Field onSubmitEditing={save} />\n    <Card onPress={save} />\n    <Pressable style={save} />\n  </View>;\n}\n"
+        found = [(s.line, s.unsure) for s in parse_code("A.tsx", source, "tsx").sites if s.name == "save"]
+        self.assertEqual(found, [(6, ""), (7, ""), (8, ""), (9, HANDED_OVER)])
+
+    def test_the_text_of_a_button_stands_at_the_request_it_starts(self) -> None:
+        for button in ("<Pressable onPress={save}><Text>Order now</Text></Pressable>", '<Button title="Order now" onPress={save} />',
+                       '<TouchableOpacity accessibilityLabel="Order now" onLongPress={save}><Icon /></TouchableOpacity>'):
+            source = "export function A() {\n  const save = () => { fetch('/orders', { method: 'POST' }); };\n  return " + button + ";\n}\n"
+            with self.subTest(button):
+                self.assertEqual([c.said for c in TsCallReader().read("app", {"A.tsx": source}, MapConfig()).calls], [(("A.tsx", "Order now"),)])
+
+
+@NEEDS_PARSERS
+class TestFromButtonToServer(unittest.TestCase):
+    def drawn(self, files: dict[str, str]) -> tuple[RouteMap, Translated]:
+        """What the readers found, and the rows' input made of it."""
+        with tempfile.TemporaryDirectory() as folder:
+            for name, source in files.items():
+                (Path(folder) / name).parent.mkdir(exist_ok=True)
+                (Path(folder) / name).write_text(source, encoding="utf-8")
+            readers, callers = make_readers(), make_callers()
+            found = build_route_map([("app", folder)], LocalSourceTree(), readers, MapConfig(), callers=callers, call_sources=("app",))
+        plan = MapPlan({"app": (None, "c0")}, MapConfig(), frozenset(), {})  # type: ignore[dict-item]
+        return found, translate(found, plan, readers, {"app": "no server here"}, callers=callers)
+
+    def test_what_is_open_is_told_as_a_gap_of_a_screen(self) -> None:
+        files = app('<Stack.Screen name="Orders" component={Orders} />')
+        files["src/orders.tsx"] = "export function Orders({ navigation, route }) {\n  navigation.navigate('Gone');\n" \
+                                  "  navigation.navigate(route.params.next);\n  navigation.navigate('Orders');\n}\n"
+        _, done = self.drawn(files)
+        self.assertTrue(done.balanced)
+        self.assertEqual([(g.reason, g.key.path, g.raw) for g in done.map.gaps if g.kind == "screen"],
+                         [("no-route", "/Gone", "app"), ("url-dynamic", "", "route.params.next")])
+        self.assertEqual([(x.template, x.exact, x.caller.qualname) for x in done.map.links], [("/Orders", True, "Orders")])
+        self.assertEqual([(r.method, r.template, r.handler.qualname) for r in done.map.routes], [("SCREEN", "/Orders", "Orders")])
+        self.assertEqual(done.map.indexes[0].coverage["routes"], "partial")  # screens say nothing of a server beside them
+
+    def test_the_order_button_leads_over_the_screen_to_the_address(self) -> None:
+        files = app('<Stack.Screen name="Orders" component={Orders} /><Stack.Screen name="Order" component={One} />')
+        files["src/orders.tsx"] = """import { Pressable } from 'react-native';
+import { send } from './api';
+export function Orders({ navigation }) {
+  const open = () => navigation.navigate('Order');
+  return <Pressable onPress={open} />;
+}
+export function Order() {
+  const pay = () => send();
+  return <Pressable onPress={pay} />;
+}
+"""
+        files["src/api.ts"] = "export function send() { return fetch('/orders', { method: 'POST' }); }\n"
+        found, _ = self.drawn(files)
+        calls = {(ref.from_qualname, ref.target[1]) for facts in found.facts["app"].values() for f in facts for ref in f.refs if ref.target}
+        self.assertLessEqual({("Orders", "Orders.open"), ("Order", "Order.pay"), ("Order.pay", "send")}, calls)
+        self.assertEqual([(x.call.function, show_path(x.route.path), x.route.handler) for x in found.links], [("Orders.open", "/Order", "Order")])
+        self.assertEqual([(c.function, c.verb) for c in found.requests if c.verb != "SCREEN"], [("send", "POST")])
 
 
 if __name__ == "__main__":

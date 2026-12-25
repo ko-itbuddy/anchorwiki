@@ -427,7 +427,7 @@ class _Translator:
             at=self._place(gap.repo, gap.file, gap.function, gap.function_lines),
             line=gap.line,
             line_end=max(gap.line, gap.line_end),
-            kind="message" if gap.rel else "http",
+            kind="message" if gap.rel else "screen" if gap.verb == SCREEN else "http",
             reason=reason,
             rel=gap.rel or "requests",
             key=CallKey(gap.verb, gap.path, gap.base),
@@ -635,7 +635,7 @@ class _Translator:
             MapScreen(s.repo, s.file, s.line, s.line_end, s.titles) for s in self.found.screens if s.repo not in self.failed
         )
         calls = sum(self.found.calls.get(name, 0) for name in read)
-        accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message"))
+        accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message", "screen"))
         inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
         return Translated(
             CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, self.defined, tuple(sorted(self.unplaced)), self.declared),

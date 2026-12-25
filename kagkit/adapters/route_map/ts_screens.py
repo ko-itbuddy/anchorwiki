@@ -18,9 +18,11 @@ from kagkit.domain.route_map import Screen
 
 Ident = tuple[str, int, int]
 
-_WORTH_READING = (b"<h1", b"<h2", b"onClick", b"onSubmit")
+_PRESSES = ("onClick", "onPress", "onLongPress")
+_WORTH_READING = (b"<h1", b"<h2", b"onSubmit", *(name.encode() for name in _PRESSES))
 _TITLES = ("h1", "h2")
-_BUTTONS, _BUTTON_ENDS = ("button", "a", "input"), ("Button", "Btn", "Link")
+_BUTTONS = ("button", "a", "input", "Pressable", "TouchableOpacity", "TouchableHighlight", "TouchableWithoutFeedback")
+_BUTTON_ENDS = ("Button", "Btn", "Link")
 _NO_WORDS = ("svg", "style", "script")
 _ELEMENTS = ("jsx_element", "jsx_self_closing_element", "jsx_fragment")
 _LONGEST = 80  # a longer text is not what a button or a title says
@@ -95,9 +97,9 @@ def _label(element: Node, attributes: Mapping[str, Node | None]) -> str:
     words = _written(element)
     if words is None or words.strip():
         return _short(words)
-    for name in ("value", "aria-label", "title"):
+    for name in ("value", "aria-label", "accessibilityLabel", "title"):
         if (given := _given(attributes.get(name))) is not None and name in (
-            ("value",) if _tag(element) == "input" else ("aria-label", "title")
+            ("value",) if _tag(element) == "input" else ("aria-label", "accessibilityLabel", "title")
         ):
             return _short(_literal(given))
     return ""
@@ -184,13 +186,13 @@ class ScreenWords:
         return (button.at(handler) if handler is not None else None), not unknown
 
     def _handlers(self, button: Ref) -> list[Ref]:
-        """The functions a click calls; empty when one of them is not known."""
+        """The functions a click or a press calls; empty when one of them is not known."""
         attributes, unknown = _attributes(button.node)
         submits, certain = self._submits(button, attributes)
         if unknown or not certain:
             return []
-        click = _given(attributes.get("onClick"))
-        names = [*([button.at(click)] if click is not None else []), *([submits] if submits is not None else [])]
+        presses = [given for name in _PRESSES if (given := _given(attributes.get(name))) is not None]
+        names = [*map(button.at, presses), *([submits] if submits is not None else [])]
         found = [self._function(name) for name in names]
         return [] if None in found else [f for f in found if f is not None]
 
