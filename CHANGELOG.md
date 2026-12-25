@@ -66,6 +66,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 - **더 엄격한 검사:** 저장, 검토, 도우미 AI의 권한에 대한 검사를 더 엄격하게 했습니다. 도구가 읽을 수 있는 함수는 AI가 직접 적지 못하고 먼저 돌릴 명령을 안내받습니다([#22](https://github.com/ko-itbuddy/anchorwiki/issues/22), [#70](https://github.com/ko-itbuddy/anchorwiki/issues/70), [#291](https://github.com/ko-itbuddy/anchorwiki/issues/291)).
 - **느린 까닭 찾기:** 명령에 `--debug`를 붙이고 `show_times.py`로 어느 단계가 느렸는지 봅니다. 질문과 원문은 적지 않습니다([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
 - **라이브러리 없이 보내는 브라우저 요청:** `XMLHttpRequest`, `sendBeacon`, `EventSource`와 JSX의 `<form action>`도 요청으로 읽습니다.
+- **두 보호 장치의 판단이 같습니다:** 저장소의 보호 장치와 플러그인의 보호 장치가 명령을 같은 규칙으로 읽습니다. 어느 폴더에서든 같은 명령에 같은 답을 합니다.
 
 ### 고친 점
 
@@ -159,6 +160,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 - **Stricter checks:** the checks on storing, on reviews and on what helper AIs may do are stricter. An AI can no longer write down a function that a tool can read, and is told which command to run first ([#22](https://github.com/ko-itbuddy/anchorwiki/issues/22), [#70](https://github.com/ko-itbuddy/anchorwiki/issues/70), [#291](https://github.com/ko-itbuddy/anchorwiki/issues/291)).
 - **Finding out why it is slow:** add `--debug` to a command, and `show_times.py` shows which step took long. Neither the question nor any text is written down ([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
 - **Browser requests without a library:** `XMLHttpRequest`, `sendBeacon`, `EventSource` and `<form action>` in JSX are read as requests.
+- **The two guards agree:** the guard of a clone and the guard of the plugin read a command by the same rules, so the same command gets the same answer in every folder.
 
 #### Fixed
 
