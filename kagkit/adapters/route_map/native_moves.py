@@ -27,9 +27,9 @@ class Moves:
     def run(self) -> None:
         for at in nodes_of(self.project):
             if at.node.type == "call_expression" and self._moves(at) and (given := _arguments(at.node)):
-                self._opens(at, at.at(given[0]))
+                said = self._opens(at, at.at(given[0]))
                 if len(given) > 1:
-                    self._inside(at, at.at(given[1]))
+                    self._inside(at, at.at(given[1]), said)
 
     def _moves(self, call: Ref) -> bool:
         function = _function(call.node)
@@ -65,7 +65,7 @@ class Moves:
             return self.navigates(symbol.ref, depth + 1)
         return symbol.kind == "param" and text(node) == _PROP or symbol.kind == "import" and _gives(*taken_from(self.project, at), _ACTIONS)
 
-    def _opens(self, call: Ref, name: Ref) -> None:
+    def _opens(self, call: Ref, name: Ref) -> str | None:
         node, params = _unwrap(name.node), None
         if node.type == "object":
             entries = self.project.entries(name.at(node))[0]
@@ -75,6 +75,7 @@ class Moves:
         opens(self.repo, self.result, call, split_path(said) if said else "dynamic_screen", "" if said else name_of(name.node))
         if params is not None:
             self._inside(call, params, said)
+        return said
 
     def _inside(self, call: Ref, params: Ref, outer: str | None) -> None:
         """`navigate("Shop", { screen: "Order" })` opens a screen of the navigator that `Shop` shows. Where `Shop` is a screen of this
