@@ -12,10 +12,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from kagkit.domain.db_schema import Column, TableName
+    from kagkit.domain.db_schema import Column, TableKey, TableName
     from kagkit.domain.table_access import Spot
 
-RULES = "2"  # another number when a statement would get another word: then the sources are read again
+RULES = "3"  # another number when a statement would get another word: then the sources are read again
 USES_VALUE, SETS_VALUE = "uses_value", "sets_value"
 SAME_VALUE = "same_value"  # what one program sends as src the other reads as dst
 VALUE_RELS = frozenset({USES_VALUE, SETS_VALUE})
@@ -80,6 +80,12 @@ class ValueLink:
     sources: tuple[str, ...]
     if_empty: str
     exact: bool
+
+
+# A statement on the table of a followed column -> the ids of those followed columns that it was proved not to set. Its place cites
+# them under NOT_NAMED_AT, so that a statement of which nothing is known stays apart from one that leaves the column alone.
+NotNamed = dict[tuple["Spot", "TableKey"], frozenset[str]]
+NOT_NAMED_AT = "not_named"
 
 
 def value_links(found: SqlValues, id_of: Callable[[ColumnOf], str], followed: Collection[str], spot: Spot, exact: bool) -> list[ValueLink]:

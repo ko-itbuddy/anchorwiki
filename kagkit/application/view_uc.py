@@ -18,6 +18,7 @@ from kagkit.application.migrate_uc import migrate_rows
 from kagkit.application.proven_uc import Group, Key, Proven, group, key_of, note, read_note, still_same
 from kagkit.application.query_uc import QueryOutcome, execute_query
 from kagkit.application.open_ends_uc import add_open_ends, code_not_read
+from kagkit.application.ask_value_uc import AskedValues, values_asked
 from kagkit.application.breaks_uc import breaks_of
 from kagkit.application.look_uc import places_to_look
 from kagkit.application.relations_uc import Dates, direct_relations
@@ -38,6 +39,7 @@ from kagkit.domain.links import Link, without_links
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.addresses import Address, addresses
+from kagkit.domain.can_it_be_text import lines_of_asked
 from kagkit.domain.reach_text import breaks_as_dict, lines_of_breaks, with_ended_ends
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.refuted import refuted_rows, with_doubts, without
@@ -124,6 +126,7 @@ class ViewQuery:
     unchecked: list[dict[str, str]] = field(default_factory=list)  # the original may be as it was: nobody could look
     relations: list[dict[str, Any]] = field(default_factory=list)  # of what the question calls by name: all of them, in no other count
     breaks: list[dict[str, Any]] = field(default_factory=list)  # for a question about a change: what may break with each of those, however many steps away
+    values: list[dict[str, Any]] = field(default_factory=list)  # for a question about an empty value: its steps, and whether it can be; see domain/can_it_be_text.py
 
 
 def _stored(codec: DumpCodec, dump_dir: str, table: str) -> list[dict[str, Any]]:
@@ -738,6 +741,17 @@ def _noticed(entries: list[dict[str, str]], found: list[dict[str, str]], view: C
     return [{**entry, "outdated_noticed_at": at(entry, subject)} for entry, subject in zip(entries, subjects, strict=True)]
 
 
+def _tell_above(outcome: QueryOutcome, relations: list[dict[str, Any]], breaks: list[dict[str, Any]], empty: list[dict[str, Any]]) -> None:
+    """What is known of the names in the question, for a terminal, above what the search found."""
+    out = ["[values] what becomes of the empty value, as far as the wiki knows", *lines_of_asked(empty, grade_badge, korean=False)] if empty else []
+    out += ["[relations] all of what the question calls by name", *lines_of_relations(relations, grade_badge, korean=False)]
+    if breaks:
+        out += ["[breaks] what may break if it is removed, however many steps away", *lines_of_breaks(breaks, grade_badge, korean=False)]
+    lines = outcome.rendered_text.split("\n")
+    lines[outcome.body_at:outcome.body_at] = out
+    outcome.rendered_text = "\n".join(lines)
+
+
 def query_view(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -758,6 +772,7 @@ def query_view(
     page: Page | None = None,
     grouper: str = NO_GROUPER,  # the name in kb.toml
     files_on: FilesOnBranch | None = None,  # for the text that is shown: running branches and ended services
+    values: AskedValues | None = None,  # None: a question about an empty value gets no part of its own
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
@@ -811,6 +826,7 @@ def query_view(
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]
     relations: list[dict[str, Any]] = []
     breaks: list[dict[str, Any]] = []
+    empty: list[dict[str, Any]] = []
     dates: Dates = lambda keys: dates_of(view, codec, dump_dir, keys, clock.now())  # noqa: E731
     if plan is None and not (page and page.after):  # a named row whose own original has changed is found in the full view only
         relations = direct_relations(view, store, pack, question or "", {**outcome.called, **full.called}, outcome, dates)
@@ -822,13 +838,12 @@ def query_view(
         for one in [one for one in relations if "look" in one][:OPENED]:
             if found_all := breaks_of(view, pack, one, registered, code, fs, kb_dir):
                 breaks.append(breaks_as_dict(found_all))
+        if values is not None:
+            empty = values_asked(view, pack, relations, question or "", values, registered, code, fs, kb_dir)
         relations += places_to_look(view, store, pack, relations, outcome, dates, lambda some: add_open_ends(some, view.full, pack, not_read))
         if files_on:  # a listing for a terminal; an answer marks its own
             relations, breaks = [*with_ended(relations, ended_of(registered))], [*with_ended_ends(breaks, ended_of(registered))]
-        lines = outcome.rendered_text.split("\n")
-        lines[outcome.body_at:outcome.body_at] = ["[relations] all of what the question calls by name", *lines_of_relations(relations, grade_badge, korean=False),
-                                                 *(["[breaks] what may break if it is removed, however many steps away", *lines_of_breaks(breaks, grade_badge, korean=False)] if breaks else [])]
-        outcome.rendered_text = "\n".join(lines)
+        _tell_above(outcome, relations, breaks, empty)
     if matched:
         outcome.rendered_text = with_notices(outcome.rendered_text, changed, gone, unchecked)
     answer = [str(n["id"]) for v in outcome.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
@@ -836,4 +851,4 @@ def query_view(
     groups = beside(view.groups, grouper, answer, outdated, include_stale) if outcome.ok else Beside()
     if lines := lines_beside(groups, korean=False):
         outcome.rendered_text += "".join(f"\n{' '.join(line.splitlines())}" for line in ["[groups] calculated groups, not evidence", *(f"  - {x}" for x in lines)])
-    return ViewQuery(outcome, store, changed, gone, groups, unchecked, relations, breaks)
+    return ViewQuery(outcome, store, changed, gone, groups, unchecked, relations, breaks, empty)

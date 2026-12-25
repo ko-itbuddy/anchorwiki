@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from kagkit.application.ask_value_uc import AskedValues
 from kagkit.application.findings import KeepsFindings
 from kagkit.application.index_uc import never_read
 from kagkit.application.parts_uc import waiting
@@ -258,6 +259,7 @@ def produce_answer(
     folders: PeerKB | None = None,
     originals: OpenOriginals | None = None,
     all_warnings: bool = False,
+    values: AskedValues | None = None,
 ) -> AnswerOutcome:
     """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
     with step("check"):
@@ -280,7 +282,7 @@ def produce_answer(
         result = query_view(
             fs, codec, clock, pack, evidence_adapters, view,
             kb_dir=kb_dir, dump_dir=dump_dir, include_stale=include_stale,
-            question=question, plan=plan, use_alignment=use_alignment, cache=cache, where=where, page=page, grouper=grouper,
+            question=question, plan=plan, use_alignment=use_alignment, cache=cache, where=where, page=page, grouper=grouper, values=values,
         )
     qres = result.outcome
     if not qres.ok:
@@ -302,7 +304,7 @@ def produce_answer(
     warnings[at:at] = _of_rows(view, result, packet, said, all_warnings)
     packet = replace(
         packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered),
-        relations=tuple(result.relations), breaks=tuple(result.breaks), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near),
+        relations=tuple(result.relations), breaks=tuple(result.breaks), values=tuple(result.values), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near),
         left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out,
         about=(*about_the_search(qres, passages), *about()), warnings=tuple(dict.fromkeys(warnings)),
         missing_text=missing_texts(codec, dump_dir, where.sources),

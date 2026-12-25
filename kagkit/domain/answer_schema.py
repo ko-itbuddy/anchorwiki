@@ -27,6 +27,7 @@ from kagkit.domain.source_state import ENDED_MARK, of_ended_only, said_of_rows
 from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.relation_values import in_words
 from kagkit.domain.signatures import signature_of
+from kagkit.domain.can_it_be_text import lines_of_asked, steps_in
 from kagkit.domain.reach_text import lines_of_breaks, with_ended_ends
 from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations, with_ended
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
@@ -178,6 +179,7 @@ class AnswerPacket:
     edges_left_out: int = 0  # relations beyond the limit of the pack
     relations: tuple[Mapping[str, Any], ...] = ()  # of what the question calls by name: all of them, in no other count
     breaks: tuple[Mapping[str, Any], ...] = ()  # of a question about a change: see domain/reach_text.py
+    values: tuple[Mapping[str, Any], ...] = ()  # of a question about an empty value: see domain/can_it_be_text.py
     found: frozenset[str] = frozenset()  # the facts that the question itself found; the others stand beside one of them
     filter: tuple[Mapping[str, Any], ...] = ()  # the conditions of a filtered search, what matched them, and where the next page starts
     beside: Beside = Beside()  # calculated groups that rows of the answer are in: no evidence, and nothing to cite
@@ -230,6 +232,7 @@ class AnswerPacket:
             "edges_left_out": self.edges_left_out,
             "relations": [dict(r) for r in self.relations],
             **({"breaks": [dict(one) for one in self.breaks]} if self.breaks else {}),
+            **({"values": [dict(one) for one in self.values]} if self.values else {}),
             **({"filter": [dict(f) for f in self.filter]} if self.filter else {}),
             **self.beside.to_dict(),
             "links": [{**x, "url": web_address(str(x.get("url") or ""))} for x in self.links],
@@ -906,6 +909,8 @@ class _Page:
             out += ["", "## 1a. 물은 이름의 관계 (Direct relations of the name asked for: all of them)", *lines_of_relations(packet.relations, self.badge, korean=True)]
         if packet.breaks:
             out += ["", "## 1b. 지우거나 바꾸면 깨질 수 있는 곳, 몇 단계 떨어져 있든 (What may break, however many steps away)", *lines_of_breaks(packet.breaks, self.badge, korean=True)]
+        if packet.values:
+            out += ["", "## 1c. 값이 비면 (What becomes of the empty value, and whether it can be)", *lines_of_asked(packet.values, self.badge, korean=True)]
         return out
 
     def table(self) -> list[str]:
@@ -1023,7 +1028,7 @@ class _Page:
             if not packet.warnings:
                 out.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
             return out
-        relations = [*packet.edges, *items_in(packet.relations), *(end for one in packet.breaks for end in one["ends"])]
+        relations = [*packet.edges, *items_in(packet.relations), *(end for one in packet.breaks for end in one["ends"]), *steps_in(packet.values)]
         grades = {f.confidence for f in packet.facts} | {e.get("confidence", "heuristic") for e in relations}
         if TOOL_CHECKED in grades:
             out.append(f"- `[{TOOL_CHECKED}]` 행은 분석 도구가 코드에서 찾은 것입니다. 같은 커밋에서 다시 돌리면 같은 결과가 나오지만, 독립 검토를 거친 것은 아닙니다.")
@@ -1165,6 +1170,7 @@ def validate_ai_response_against_packet(
             errors.append(f"{nid!r} is a calculated group and no evidence; cite its members")
     ends = [end for one in packet_data.get("breaks") or [] for end in one["ends"]]
     related = {(str(i["id"]), str(i["confidence"])) for i in (*items_in(packet_data.get("relations") or []), *ends)}
+    related |= {(str(step["by"]), str(step["confidence"])) for step in steps_in(packet_data.get("values") or [])}
     listed = {str(e.get(end)) for e in packet_data.get("edges") or [] for end in ("src", "dst")} | set(facts_by_id) | {nid for nid, _ in related}
     grouped = {str(m) for g in packet_data.get("groups") or [] for m in g.get("members") or []} - listed
     for nid in re.findall(r"`\[[^\]`]+\]`\s*\|\s*`([^`]+)`", md_text):

@@ -25,7 +25,7 @@ from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.table_access import MONGO_BASE, DELETE, READ, VALUE_UNREAD, AccessGap, CodeTable, Spot, SqlAt, TableLink, Target, join, own_tables
-from kagkit.domain.value_use import RULES, SETS_VALUE, USES_VALUE, ColumnOf, ValueLink, value_links
+from kagkit.domain.value_use import RULES, SETS_VALUE, USES_VALUE, ColumnOf, NotNamed, ValueLink, value_links
 from kagkit.domain.writer_rules import GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
@@ -161,6 +161,7 @@ class _Use:
     gaps: list[AccessGap] = field(default_factory=list)
     code_tables: list[CodeTable] = field(default_factory=list)
     values: list[ValueLink] = field(default_factory=list)
+    not_named: NotNamed = field(default_factory=dict)
     analyzers: dict[str, str] = field(default_factory=dict)
     unread: set[str] = field(default_factory=set)  # files not read
     partly: list[bool] = field(default_factory=list)  # for each reader that had files: something was missed
@@ -175,29 +176,36 @@ class _Values:
         self.tables, self.followed = {t.key: t for t in tables}, frozenset(followed)
         self.watched = {t.key for t in tables if self.followed & {t.column_id(c.name) for c in t.columns}}
 
-    def of(self, statements: Sequence[SqlAt], links: Sequence[TableLink], shown: Sequence[CodeTable]) -> tuple[list[ValueLink], list[AccessGap]]:
-        """What was read, and an open place for each use of such a table that shows no SQL text, or one that is not settled."""
+    def of(self, statements: Sequence[SqlAt], links: Sequence[TableLink], shown: Sequence[CodeTable]) -> tuple[list[ValueLink], list[AccessGap], NotNamed]:
+        """What was read, an open place for each use of such a table that shows no SQL text or one that is not settled, and for each
+        statement on such a table the followed columns that it proved not to set."""
         in_code = {t.ref: t for t in shown}
         watched = self.watched | {ref for ref, t in in_code.items() if any(_column_id(ref, name) in self.followed for name in t.columns)}
         if not watched:
-            return [], []
+            return [], [], {}
         at: dict[tuple[Spot, str], dict[TableName, TableLink]] = {}
         for link in links:
             if link.access.named is None:
                 at.setdefault((link.access.spot, link.access.base), {})[link.access.table] = link
         found: list[ValueLink] = []
         read: set[tuple[Spot, str]] = set()
+        unsettled: set[tuple[Spot, str]] = set()
+        silent: dict[tuple[Spot, TableKey], frozenset[str]] = {}
         for one in statements:
             named = at.get((one.spot, one.base), {})
             if any(link.table in watched for link in named.values()):
                 steps, settled = self._asked(one, named, in_code)
                 found += steps
-                if settled:
-                    read.add((one.spot, one.base))
+                (read if settled else unsettled).add((one.spot, one.base))
+                sets = {step.column for step in steps if step.rel == SETS_VALUE}
+                for table in {link.table for link in named.values()} & watched:
+                    left = {_column_id(table, name) for name in self._followed_of(table, in_code)} - sets if settled else set()
+                    silent[one.spot, table] = silent.get((one.spot, table), frozenset()) | left
+        read -= unsettled  # two statements on one line
         gaps = [self._unread(link, column) for link in links
                 if link.table in watched and (link.access.named is not None or (link.access.spot, link.access.base) not in read)
                 for column in self._followed_of(link.table, in_code)]
-        return found, list(dict.fromkeys(gaps))
+        return found, list(dict.fromkeys(gaps)), silent
 
     def _followed_of(self, table: TableKey, in_code: Mapping[TableKey, CodeTable]) -> list[str]:
         defined = self.tables.get(table)
@@ -223,7 +231,9 @@ class _Values:
             return _column_id(named[column.table].table, column.column) if column.table in named else ""
 
         said = one.values(columns, dialects.pop() if len(dialects) == 1 else "")
-        return value_links(said, id_of, self.followed, one.spot, all(link.exact for link in named.values())), not said.unsure
+        names = {name: {c.name for c in those} for name, those in columns.items()}
+        strange = any(step.target is not None and step.target.column not in names.get(step.target.table, ()) for step in said.steps)  # it may be a followed one in other letters
+        return value_links(said, id_of, self.followed, one.spot, all(link.exact for link in named.values())), not said.unsure and not strange
 
 
 def _column_id(table: TableKey, column: str) -> str:
@@ -247,8 +257,9 @@ def _read_use(
         used.code_tables += own.shown.values()
         made, missed = join(use, targets, tables, own)
         used.links += made
-        said, unread = values.of(use.statements, made, list(own.shown.values()))
+        said, unread, silent = values.of(use.statements, made, list(own.shown.values()))
         used.values += said
+        used.not_named |= silent
         used.gaps += [*missed, *unread]
         used.analyzers[reader.name] = reader.version if use.files else ""
         used.other_code |= any(language_without_reader(u.file) for u in loaded.unread)
@@ -353,7 +364,7 @@ def draw_tables(
             code_tables += used.code_tables
             analyzers |= used.analyzers
             unread |= used.unread
-            links[name], gaps[name], said[name] = used.links, used.gaps, used.values
+            links[name], gaps[name], said[name], facts.not_named[name] = used.links, used.gaps, used.values, used.not_named
             if used.sites:
                 low[name] = used.sites
             coverage[USE_KIND], given[USE_KIND] = _use_coverage(used), inputs[name][USE_KIND]

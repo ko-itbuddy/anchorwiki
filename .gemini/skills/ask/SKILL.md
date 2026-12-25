@@ -1,6 +1,6 @@
 ---
 name: ask
-description: Questions on code, rules, decisions. "어디서 처리해?", "근거가 뭐야?", "지난주 결정", "where is this handled?".
+description: Questions on code, rules, decisions. "어디서 처리해?", "근거가 뭐야?", "지난주 결정", "비면?", "where is this handled?".
 ---
 
 # ask
@@ -31,6 +31,15 @@ In a command, put every id and every name in single quotes. One that itself hold
    - Section `1b` (`breaks` in JSON) follows the links to the last step. Say its first line first, every reason and name in it. `여기까지만 확인했습니다` / `checked only up to here`: never say that this is all, and name what would close the gap (the `map` skill for sources that were not read, `refresh` for those that changed since).
    - Then the numbers and every end, by repository: badge as printed, distance, chain, file and line. A chain that is `미확인` is that as a whole. Say "깨질 수 있음", never "깨짐". A short answer that leaves ends out names the lines of `1b`: read them.
    - Give every line of `1a` and its numbers too, as places to look at, never as "affected": rules, tickets and decisions stand only there.
+   **An empty value** ("이 값이 비면 어디서 문제가 돼?", "이 상태가 실제로 생길 수 있어?", "why is this null?"): the same command with the reader of table definitions. Write the column as `table.column` into the question, and `비면` for what becomes of it or `비어 있을 수 있어?` for whether it can be; you do not know the column: 2 first.
+   ```bash
+   uv run --extra ddl scripts/answer.py --kb <dir> --max-bytes 3800 '<table.column> 이 비어 있을 수 있어?'
+   ```
+   - Section `1c` (`values` in JSON). Give its verdict in its own word, `생길 수 있음`, `생길 수 없음` or `모름`, with every line below it, the commits and what is not covered. The script judges, you only explain. `모름`, `미확인` and a step that is not there never mean "safe".
+   - `모름`: the first thing that is missing and what to do next, as printed. A column that is not followed: show the printed command, say that it adds the column to `kb.toml` and stores its rows, run it once the user agrees, then ask again.
+   - Then the steps by number. Where they treat the value differently, say so; which one is right is for a person.
+   - The query and what a person does: pass them on as printed. Never run them against a database.
+   - Asked to write it down: skill `log`, a `done` line with the change and the way back. The conclusion turns out wrong later: a new `decision` line that replaces it and says `쓸 수 없음`.
    **Several wikis** ("다른 위키에도 물어봐", "어느 위키에 있어?", "ask all my wikis"): `--kb` once for each, or `--every-kb` for all on the user's list, in place of `--kb <dir>`:
    ```bash
    uv run scripts/answer.py --every-kb --max-bytes 3800 '<question>'

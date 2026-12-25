@@ -50,12 +50,13 @@ from kagkit.domain.table_access import (
     is_code_row,
     says_the_same,
 )
-from kagkit.domain.value_use import VALUE_RELS, ValueLink, together
+from kagkit.domain.value_use import NOT_NAMED_AT, VALUE_RELS, NotNamed, ValueLink, together
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 DB_TYPES = frozenset({"database", "schema", "table", "column"})
 USE_RELS = frozenset({READ, *WRITES})
+SETTING = WRITES - {DELETE}  # a deleted row holds no value
 WHICH_CHANGE = (CREATE, UPDATE, DELETE)
 DB_RELS = frozenset({"has", "references", *USE_RELS, *VALUE_RELS})
 DDL, TABLE, DB = "ddl", "table", "db"
@@ -100,6 +101,7 @@ class DbFacts:
     sources: Mapping[str, ReadSource] = field(default_factory=dict)
     code_tables: Sequence[CodeTable] = ()
     values: Mapping[str, Sequence[ValueLink]] = field(default_factory=dict)  # source -> what its statements do with followed columns
+    not_named: dict[str, NotNamed] = field(default_factory=dict)  # source -> its statements on the tables of followed columns
 
 
 @dataclass(frozen=True)
@@ -145,6 +147,7 @@ class _Drawer:
         self.sources, self.facts, self.adapter, self.pack = sources, facts, adapter, pack
         self.unnamed: set[str] = set()  # what the pack has no relation for: stored as `writes`
         self.statements: dict[str, dict[str, list[dict[str, Any]]]] = {}  # relation -> each statement that shows it
+        self.cited: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}  # relation -> each statement on the table of a followed column
         self.rows: dict[str, Drawn] = {}
         self.functions: dict[str, Drawn] = {}
         self.joined: dict[tuple[str, str, str], set[str]] = {}  # (function, relation, statement) -> tables
@@ -253,6 +256,7 @@ class _Drawer:
 
     def uses(self) -> None:
         for source, links in self.facts.links.items():
+            followed = self.facts.not_named.get(source, {})
             for link in links:
                 src, dst = self._function(source, link.access.spot), table_id(link.table)
                 rel, kind = link.access.rel, apart(link.access.said)
@@ -263,6 +267,10 @@ class _Drawer:
                 if said := {k: v for k, v in (("said", link.access.said), ("why", link.access.why)) if v}:
                     proof["locator_json"] = canonical_json({**json.loads(proof["locator_json"]), **said})
                 at = link.access.named
+                # Of a table with a followed column every statement that writes it is cited, with those of these columns that it does not set.
+                each = rel in SETTING and at is None and (link.access.spot, link.table) in followed
+                if each and (left := followed[link.access.spot, link.table]):
+                    proof["locator_json"] = canonical_json({**json.loads(proof["locator_json"]), NOT_NAMED_AT: canonical_json(sorted(left))})
                 # A cited class name says that the table has the framework's default name for it.
                 why = [self._evidence(source, at.file, at.line, at.line_end, at.by_default)] if at else []
                 key = self._put("edge", {"src": src, "rel": rel, "dst": dst}, [proof, *why], link.exact)
@@ -271,6 +279,10 @@ class _Drawer:
                 if seen and not any(apart(json.loads(p[0]["locator_json"]).get("said", "")) == kind for p in seen.values()):
                     self.rows[key][2].append(proof)
                 seen.setdefault(_hash(proof), [proof, *why])
+                if each:
+                    cited = self.cited.setdefault(key, {})
+                    cited.setdefault((_hash(proof), json.loads(proof["locator_json"]).get(NOT_NAMED_AT, "")), proof)
+                    self.rows[key][2].extend(p for p in cited.values() if p not in self.rows[key][2])
                 self.joined.setdefault((src, rel, _hash(proof)), set()).add(dst)
 
     def values(self) -> None:

@@ -125,7 +125,7 @@ def _why_not_whole(state: SourceStatus) -> str:
 # --- the rows of the table
 
 
-def _why(view: CheckedView, *rows: str) -> str:
+def why_not(view: CheckedView, *rows: str) -> str:
     """Why one of these rows does not hold as a tool read it; "" when all do."""
     if any(row in view.refuted for row in rows):
         return REFUTED
@@ -133,7 +133,7 @@ def _why(view: CheckedView, *rows: str) -> str:
     return found[0] if found else "downgraded" if any(row in view.downgraded for row in rows) else ""
 
 
-def _by_tool(row: Mapping[str, Any]) -> bool:
+def by_tool(row: Mapping[str, Any]) -> bool:
     return row.get("origin") == "extract" and row.get("confidence") in (TOOL_CHECKED, "confirmed")
 
 
@@ -152,8 +152,8 @@ def _writers(
     places = _places(view, pack, keys)
     stored = {}
     for edge, key in zip(writing, keys):
-        why = _why(view, key, f"node:{edge['src']}", f"node:{table}")
-        stored[str(edge["src"]), str(edge["rel"])] = Writer(id=str(edge["src"]), rel=str(edge["rel"]), where=places.get(key, ""), why=why, tool=_by_tool(edge))
+        why = why_not(view, key, f"node:{edge['src']}", f"node:{table}")
+        stored[str(edge["src"]), str(edge["rel"])] = Writer(id=str(edge["src"]), rel=str(edge["rel"]), where=places.get(key, ""), why=why, tool=by_tool(edge))
     for key in view.refuted_at.get(table, ()):  # that somebody refuted it is no proof of a tool that it does not write
         src, _, rest = str(key).removeprefix("edge:").partition("|")
         rel, _, dst = rest.partition("|")
@@ -178,11 +178,11 @@ def _definition(
     seen = of_table.get("database", _NOT_SEEN) != _NOT_SEEN
     nullable = attrs.get("nullable") if seen else None
     return Definition(
-        where=places.get(rows[0], ""), why=_why(view, *rows), tool=_by_tool(column) and _by_tool(table),
+        where=places.get(rows[0], ""), why=why_not(view, *rows), tool=by_tool(column) and by_tool(table),
         nullable=nullable, has_default=bool(attrs.get("has_default") or attrs.get("auto_increment")) if seen else None, generated=bool(attrs.get("generated")),
         complete=seen and not of_table.get("incomplete"),
         # What the key does when its other end goes is not stored. A column that refuses NULL is never set to it.
-        foreign_keys=tuple(ForeignKey(where=places.get(edge_key(e), ""), why=_why(view, edge_key(e)), tool=_by_tool(e), sets_empty=False if nullable is False else None)
+        foreign_keys=tuple(ForeignKey(where=places.get(edge_key(e), ""), why=why_not(view, edge_key(e)), tool=by_tool(e), sets_empty=False if nullable is False else None)
                            for e in keys),
         others=others,
     )
@@ -296,4 +296,4 @@ def _names(table: str, text: str) -> bool:
     return table in "".join(letter if letter.isalnum() or letter in "_$" else " " for letter in text).split()
 
 
-__all__ = ["DecidedWriters", "SqlReading", "can_column_be", "facts_of", "nobody_decided"]
+__all__ = ["DecidedWriters", "SqlReading", "by_tool", "can_column_be", "facts_of", "nobody_decided", "why_not"]

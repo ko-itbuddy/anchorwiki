@@ -110,6 +110,9 @@ class CanTest(unittest.TestCase):
                        *(Chain(FIELD, (step("take", word), step("save"))) for word in IF_EMPTY if word != PASSED_ON),
                        Chain(FIELD, (step("take", tool=False), step("save"))), Chain(FIELD, ()), Chain(FIELD, (step("take"),))):
             self.assertEqual(can_it_be(replace(facts, chains=(broken,))).said, UNKNOWN)
+        leaves_it = replace(writer("save", NOT_NAMED), rel="updates")
+        self.assertEqual(can_it_be(replace(facts, writers=(*(facts.writers or ()), leaves_it))).said, CAN)
+        self.assertEqual(can_it_be(replace(facts, writers=(*(facts.writers or ()), replace(leaves_it, tool=False)))).said, UNKNOWN)
         for word in (REFUSED, UNCONFIRMED):  # another statement of the same function
             self.assertEqual(can_it_be(replace(facts, writers=(*(facts.writers or ()), writer("save", word)))).said, UNKNOWN)
 

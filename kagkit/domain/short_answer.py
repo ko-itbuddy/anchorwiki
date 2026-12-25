@@ -16,6 +16,7 @@ _EXCERPT = re.compile(r"- \*\*`(.+?)`\*\*")
 _WEAK = re.compile(r" \*\*\[weak: [^\[\]]*\]\*\*")
 _HELD = re.compile(r" \[맞는 낱말: [^\[\]]*\]")
 BRIEF_SHARE = 0.8  # of the room, for the rows that get one line only: a row that is not seen costs more than an excerpt
+VALUES_SHARE = 0.8  # of the room, for what becomes of an empty value: the rows beside it only hold the same words
 PLACE_LINES = 60  # the most lines of one place that --place prints
 _LINES = re.compile(r"[^#`]+:(\d+)(?:-(\d+))?")
 _NOTHING = ("- 연결된 관계 경로 없음", "- 발췌 본문 없음")
@@ -133,6 +134,17 @@ def _of_breaks(lines: list[str], room: int) -> list[str]:
     return [*kept, *ends[:fitting], note.format(len(ends), fitting)]
 
 
+def _of_values(lines: list[str], room: int) -> list[str]:
+    """What becomes of an empty value, from its first line on: the verdict, how far it was looked, then as many steps as fit."""
+    kept: list[str] = []
+    note = "이 절의 {}줄 가운데 {}줄만 여기 있습니다. 나머지는 1c 를 읽으세요 (the rest stands in 1c)."
+    for line in lines:
+        if _size([*kept, line, note, ""]) > room:
+            return [*kept, note.format(len(lines), len(kept))]
+        kept.append(line)
+    return kept
+
+
 def fit(whole: str, path: str, most: int) -> str:
     """`whole` when it is short enough, otherwise its best rows and where the rest stands in the file at `path`."""
     if len(whole.encode("utf-8", "surrogateescape")) <= most:
@@ -147,6 +159,10 @@ def fit(whole: str, path: str, most: int) -> str:
     rest = [f"전체 답은 {len(lines)}줄입니다 (the whole answer): `{path}`", f"더 필요한 절만 그 줄로 읽으세요 (read only these lines): {places}"]
     out = [*_head(head, most * HEAD_SHARE), ""]
     room = most - _size(out) - _size(["", "", "", *_told_briefly(999, 999), _more(999), *rest])
+    if values := part.get("1c"):
+        kept = _of_values(values, int(room * VALUES_SHARE))
+        out += [*kept, ""]
+        room -= _size([*kept, ""])
     if breaks := part.get("1b"):
         kept = _of_breaks(breaks, room)
         out += [*kept, ""]

@@ -47,6 +47,7 @@ from kagkit.domain.told import one_line, quotation, told  # noqa: E402
 from scripts._filters import add_filter_options, as_of_today, deleted_of, deleted_table, groups_of, plan_of, search_of, wants_deleted  # noqa: E402
 from scripts._several import Kept, answer_several, names_of  # noqa: E402
 from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
+from scripts._values import asked_values  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, cache_or_none, closes_snapshots, kb_or_exit, load_kb_context, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of, with_fetch_line  # noqa: E402
 
 def _folders(ctx: KBContext) -> dict[str, Path]:
@@ -328,6 +329,7 @@ def _produced(
         where=where,
         page=page,
         grouper=ctx.cfg.grouper,
+        values=asked_values(ctx),
         include_refuted=args.include_refuted or "refuted" in where.reviewed,  # otherwise no refuted row is in the view
         all_warnings=args.all_warnings,
         peers=ctx.peers,

@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -30,6 +31,7 @@ from kagkit.adapters.store.built_tables import FINDING  # noqa: E402
 from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
+from kagkit.application.ask_value_uc import AskedValues, values_asked, writers_in  # noqa: E402
 from kagkit.application.breaks_uc import breaks_of  # noqa: E402
 from kagkit.application.query_uc import path_between  # noqa: E402
 from kagkit.domain.found_rows import shortest_path  # noqa: E402
@@ -201,7 +203,10 @@ class StepsOfAValueTest(unittest.TestCase):
         """The rows of tests/test_steps_of_a_value.py in a real store, with an open place and many rows that have nothing to do with it."""
         told = {**value_steps.STORY, **{(f"function.shop/z.py::other{n}", "reads", "table.shop/main/orders"): [(n, "", ())] for n in range(1, 60)}}
         gap = {"source": "shop", "rel": "uses_value", "reason": "value-unread", "from": value_steps.LIST, "raw": "orders.name", "candidates": json.dumps([value_steps.ORDER])}
-        view = value_steps.view_of(told, gaps=[gap])
+        fills = (value_steps.FILL, "creates", "table.shop/main/score")
+        told[fills] = [(5, "", ())]
+        unread = {"source": "shop", "rel": "sets_value", "reason": "value-unread", "from": value_steps.FILL, "raw": "score.name", "candidates": json.dumps([value_steps.SCORE])}
+        view = value_steps.view_of(told, gaps=[gap, unread])
         nodes, edges = view.full.neighbours([one for one, node in view.full.nodes.items() if node["type"] != "ticket"])
         pack = value_steps.PACK
         pack = replace(pack, rels={**pack.rels, "same_value": pack.rels.get("same_value") or replace(pack.rels["sets_value"], src=("field",), dst=("field",), pairs=None)})
@@ -221,10 +226,20 @@ class StepsOfAValueTest(unittest.TestCase):
         with watch.on():
             view.full = view.current = SqliteStore(path)
             found = value_steps.look(view=view)
-        self.assertGreater(watch.statements, 5)
+            before = watch.statements
+            view.refuted_at = view.downgraded = value_steps.Known({})
+            asked = AskedValues(value_steps.ALL, None, str, "", "", str)
+            writers = writers_in(pack, view, value_steps.SCORE, [value_steps.FILL])
+            named = [{"id": value_steps.SCORE, "type": "column", "label": "score.name"}]
+            sources = [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in value_steps.NAMES]
+            fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}")
+            verdict, = values_asked(view, pack, named, "can score.name be empty?", asked, sources, value_steps.Git(), fs, "kb")
+        self.assertGreater(watch.statements, before + 5)
+        self.assertEqual(verdict["can_be"]["said"], "unknown")
+        self.assertEqual({(w.rel, w.if_empty) for w in writers}, {("creates", "row-left-out"), ("creates", "unconfirmed")})
         self.assertEqual(watch.found, {})
         self.assertEqual([(s.by, s.gives, s.if_empty, s.where) for s in found.steps], [(s.by, s.gives, s.if_empty, s.where) for s in value_steps.look().steps])
-        self.assertEqual(value_steps.reasons(found)["open-place"], ("gap.shop/0",))
+        self.assertEqual(value_steps.reasons(found)["open-place"], ("gap.shop/0", "gap.shop/1"))
 
 
 class LookupsTest(OfAnExample):
