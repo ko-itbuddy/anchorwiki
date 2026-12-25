@@ -21,7 +21,7 @@ from kagkit.application.readings_uc import Shelf
 from kagkit.application.map_write_uc import MapOutcome, holds_components, holds_schedules, stored_counts, write_map
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import NOT_READ, language_without_reader
-from kagkit.domain.code_facts import USES_COMPONENT, FileFacts
+from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
 from kagkit.domain.code_map import (
     CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
     is_test_file,
@@ -35,7 +35,7 @@ from kagkit.domain.signatures import one_per_name, stores
 from kagkit.domain.table_access import EITHER
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.route_map import SCREEN, Binding, Gap, MapConfig, Route, SourceConfig, show_path
-from kagkit.domain.writer_rules import MAX_CANDIDATES, attrs_of
+from kagkit.domain.writer_rules import CALLER_UNKNOWN, MAX_CANDIDATES, attrs_of
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
@@ -47,6 +47,7 @@ _KIND_OF_SIDE = {"call": "requests", "route": "routes"}
 # What a library does -> the relation or node type that its open place stands for.
 _REL_OF_LIBRARY = {"routes": "route", "http": "requests", "db": EITHER, "queue": "publishes", "schedule": "schedule"}
 _CALLS = "calls"
+_CALLER = "caller"  # the kind of the gap of a call of which nobody knows what starts it
 SUBMODULE = "submodule"  # the kind of the gap of a submodule that is used and not read
 _COMPONENTS = "components"  # the kind of the gap of the open uses of components
 _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a library's call, not a missing one
@@ -215,6 +216,7 @@ class _Translator:
         self.unplaced: set[str] = set()
         self.declared: dict[tuple[str, str], tuple[CodePlace, ...]] = {}
         self.called: dict[str, tuple[list[MapCall], list[MapGap]]] = {}
+        self.of_route: dict[tuple[str, str, str], list[MapCall]] = {}  # (source, verb, path) -> calls in functions without a name given to it
         self.open_calls: dict[str, list[OpenCall]] = {}
         self.failed = dict(plan.failed)
         self.coverage: dict[str, dict[str, str]] = {}
@@ -335,6 +337,43 @@ class _Translator:
             found[at] = replace(place, source=source, path=path)
         return found
 
+    def _routes_of(self, name: str = "") -> dict[tuple[str, str, str], list[Route]]:
+        """(source, verb, path) -> its declarations, of one source or of all."""
+        same: dict[tuple[str, str, str], list[Route]] = {}
+        for route in self.found.routes:
+            if not route.left and name in ("", route.repo):
+                same.setdefault((route.repo, route.verb, show_path(route.path)), []).append(route)
+        return same
+
+    def _given(self, name: str) -> dict[tuple[str, int, int], tuple[list[tuple[str, str, str]], list[CodePlace]]]:
+        """Where a function without a name begins -> the routes that it is given to, and the handlers that it is."""
+        given: dict[tuple[str, int, int], tuple[list[tuple[str, str, str]], list[CodePlace]]] = {}
+        for key, declared in self._routes_of(name).items():
+            for route in declared:
+                for at in route.nameless if len(declared) == 1 else ():
+                    given.setdefault(at, ([], []))[0].append(key)
+                for at in route.handler_nameless:
+                    place = self._definition(name, route.handler_file, route.handler, route.handler_lines)
+                    if place is not None and place not in given.setdefault(at, ([], []))[1]:
+                        given[at][1].append(place)
+        return given
+
+    def _belongs(self, given: Mapping[tuple[str, int, int], tuple[list[tuple[str, str, str]], list[CodePlace]]], path: str, ref: RefFact, call: MapCall,
+                 tool: str) -> tuple[list[MapCall], list[MapGap]]:
+        """A certain call as relations of what starts it. In a function without a name that is what the function is given to; when that is
+        not known, the call stays with its file and an open place says so."""
+        routes, handlers = next((given[at] for row, column in reversed(ref.nameless) if (at := (path, row, column)) in given), ([], []))
+        routes = routes if call.dst.kind == "function" else []  # `routes` leads to nothing else
+        for key in routes:
+            self.of_route.setdefault(key, []).append(call)
+        if call.src.qualname:
+            return [call], []
+        if routes or handlers:
+            return [replace(call, src=place) for place in handlers if place != call.dst], []
+        if not ref.nameless or is_test_file(path):  # a test is started by whoever runs the tests
+            return [call], []
+        return [call], [MapGap(call.src, call.line, call.line_end, _CALLER, CALLER_UNKNOWN, _CALLS, raw=call.name, candidates=(call.dst.node_id,), tool=tool)]
+
     def _inside(self, name: str) -> tuple[list[MapCall], list[MapGap]]:
         """The certain calls and implementations of one source, and one gap for the uncertain ones."""
         count = self.inside[name] = CallCount()
@@ -352,6 +391,8 @@ class _Translator:
             return places[(path, qualname)] if qualname else self._place(name, path)
 
         calls: list[MapCall] = []
+        gaps: list[MapGap] = []
+        given = self._given(name)
         unsure: list[tuple[str, int, int]] = []
         choices: dict[tuple[CodePlace, int, int, str], list[OpenCall]] = {}
         lost: list[tuple[str, int, int]] = []  # open uses of components
@@ -398,11 +439,13 @@ class _Translator:
                 if source == target:  # a component that shows itself is repeated in the same way
                     count.repeated += not component
                     continue
-                calls.append(MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end, ref.name))
+                call = MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end, ref.name)
+                drawn, unknown = self._belongs(given, item.path, ref, call, f"{reader.name}@{reader.version}") if ref.rel == _CALLS else ([call], [])
+                calls += drawn
+                gaps += unknown
         # Two calls of one name in one statement cannot be told apart later: nobody is asked about them.
         self.open_calls[name] = [c[0] for c in choices.values() if len(c) == 1 and c[0].candidates]
         count.choice = len(self.open_calls[name])
-        gaps = []
         readers = " ".join(sorted(f"{r.name}@{r.version}" for r in self.callers if self.found.read_by[name].get(r.name)))
         for open_places, kind, reason, rel in (
             (unsure, _CALLS, "call-unresolved", _CALLS), (lost, _COMPONENTS, "component-unresolved", USES_COMPONENT)
@@ -546,11 +589,9 @@ class _Translator:
     def _routes(self) -> tuple[list[MapRoute], list[MapGap]]:
         routes: list[MapRoute] = []
         gaps: list[MapGap] = []
-        same: dict[tuple[str, str, str], list[Route]] = {}
-        for route in self.found.routes:
-            if route.repo not in self.failed and not route.left:
-                same.setdefault((route.repo, route.verb, show_path(route.path)), []).append(route)
-        for (repo, verb, template), declared in same.items():
+        for (repo, verb, template), declared in self._routes_of().items():
+            if repo in self.failed:
+                continue
             first, key = declared[0], CallKey(verb, template)
             start, end = first.lines if first.lines[0] else (first.line, first.line)
             if len(declared) > 1:
@@ -561,7 +602,8 @@ class _Translator:
             if first.handler_file:
                 handler = self._definition(repo, first.handler_file, first.handler, first.handler_lines)
             routes.append(MapRoute(repo, verb, template, first.file, start, end, handler,
-                                   exact=not first.read_by, environment=first.environment, settings=first.settings, read_by=first.read_by))
+                                   exact=not first.read_by, environment=first.environment, settings=first.settings, read_by=first.read_by,
+                                   calls=tuple(c for c in self.of_route.get((repo, verb, template), ()) if c.dst.source not in self.failed)))
             if handler is None and first.handler != "closure":
                 gaps.append(self._route_gap(
                     repo, first.file, start, "handler-unresolved", line_end=end, key=key, raw=first.handler,

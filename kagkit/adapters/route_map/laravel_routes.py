@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.backend import with_server
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, outermost, parse, parse_loosely, point, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Prefix, Route, Unread, split_path
@@ -309,9 +309,9 @@ class _Walker:
         self.mounts, self.bootstrap = mounts, bootstrap
         self.controllers = controllers or _Controllers({})
 
-    def gap(self, reason: str, number: int, detail: str = "") -> None:
+    def gap(self, reason: str, number: int, detail: str = "", nameless: bool = False) -> None:
         if self.result is not None:
-            self.result.gaps.append(Gap("route", reason, self.repo, self.file, number, "", "", detail))
+            self.result.gaps.append(Gap("route", reason, self.repo, self.file, number, "", "", detail, nameless=nameless))
 
     def walk(self, node: Node, context: _Context) -> None:
         kind = node.type
@@ -387,7 +387,7 @@ class _Walker:
         try:
             self.register(chain, terminal, context)
         except _Unreadable as reason:
-            self.gap(str(reason), terminal[2], f"Route::{terminal[0]}")
+            self.gap(str(reason), terminal[2], f"Route::{terminal[0]}", any(arg.type in _BODIES for arg in terminal[1]))
 
     def attributes(self, chain: list[_Link], context: _Context) -> _Context:
         """Prefix and controller set by the chain (or by a group's attribute array)."""
@@ -440,9 +440,10 @@ class _Walker:
             handler = _handler(args[offset + 1], context) if len(args) > offset + 1 else "?"
             written = _handler_class(args[offset + 1], context) if len(args) > offset + 1 else ""
             named_by = _class_node(args[offset + 1], context) if len(args) > offset + 1 else None
+            nameless = tuple((self.file, *point(found)) for arg in args[offset + 1:] for found in outermost(arg, _BODIES))
             for segments in _variants(path):
                 for verb in verbs:
-                    self.add((number, lines(args[-1])[1]), verb, segments, handler, written, named_by)
+                    self.add((number, lines(args[-1])[1]), verb, segments, handler, written, named_by, nameless)
         elif name in ("resource", "apiResource"):
             self.resource(chain, name, args, number, context)
         else:
@@ -477,20 +478,20 @@ class _Walker:
                          _class_node(args[1], context) if _string(args[1]) is None else None)
 
     def add(self, at: Lines, verb: str, path: tuple[str, ...], handler: str, written: str,
-            named_by: Node | None = None) -> None:
+            named_by: Node | None = None, nameless: tuple[tuple[str, int, int], ...] = ()) -> None:
         path = self.root + path
         method = handler.rpartition(".")[2]
         asked = self.controllers.asked(self.file, named_by, method) if named_by is not None else None
         file, where = asked or self.controllers.locate(self.file, written, method)
         route = Route(self.repo, self.file, at[0], verb, path, handler, ordered=True, lines=at,
-                      handler_file=file, handler_lines=where)
+                      handler_file=file, handler_lines=where, nameless=nameless)
         if self.result is not None and route not in self.result.routes:
             self.result.routes.append(route)
 
 
 class LaravelRouteReader:
     name = "laravel-routes"
-    version = f"2+{grammar_version('tree-sitter-php')}"
+    version = f"3+{grammar_version('tree-sitter-php')}"
     side = "route"
     servers: tuple[str, ...] = ("php",)
 

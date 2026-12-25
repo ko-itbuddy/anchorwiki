@@ -102,6 +102,9 @@ class Route:
     settings: tuple[tuple[str, int], ...] = ()  # file and line of the settings in the path
     read_by: str = ""  # the program that is not ours and read it; empty: a reader of this program
     left: bool = False  # found by it in an earlier run and not looked at again: its rows stay as they are
+    # Functions without a name, as (file, row, column) of where they begin, from 0 and in UTF-8 bytes: those that are given to this route ..
+    nameless: tuple[tuple[str, int, int], ...] = ()
+    handler_nameless: tuple[tuple[str, int, int], ...] = ()  # .. and the one that `handler` is the name for: `exports.list = () => ..`
 
 
 @dataclass(frozen=True)
@@ -121,6 +124,7 @@ class Gap:
     function_lines: Lines = (0, 0)
     rel: str = ""  # publishes | consumes, when it is a message and not a request that has no target
     read_by: str = ""  # as in Route
+    nameless: bool = False  # of a route: a function without a name is given to it
 
 
 @dataclass(frozen=True)

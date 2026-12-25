@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from kagkit.domain.reach import (
-    BEHIND, LIMIT_HIT, NEVER_READ, NO_READER, NOT_ASKED, OPEN_PLACE, READ_FAILED, UNRESOLVED, UNTIED, Reach,
+    BEHIND, CALLER, LIMIT_HIT, NEVER_READ, NO_READER, NOT_ASKED, OPEN_PLACE, READ_FAILED, UNRESOLVED, UNTIED, Reach,
 )
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import LEFT_OUT
@@ -21,6 +21,8 @@ _SHORT = {
     READ_FAILED: ("읽지 못한 저장소 {}개", "{} source(s) could not be read"),
     BEHIND: ("읽은 뒤에 바뀐 저장소 {}개", "{} source(s) changed after they were read"),
     OPEN_PLACE: ("이 가운데 하나를 쓸 수도 있는데 정하지 못한 곳 {}곳", "{} undecided place(s) that may use one of these"),
+    CALLER: ("이 가운데 하나를 이름 없는 함수 안에서 부르는데 무엇이 그 함수를 실행하는지 모르는 곳 {}곳",
+             "{} call(s) of one of these in a function without a name, of which it is not known what runs it"),
     UNTIED: ("어디로 가는지 묶지 않은 연결 {}개", "{} connection(s) that are not tied"),
     UNRESOLVED: ("무엇을 부르는지 알아내지 못한 호출 {}개", "{} call(s) of which no tool could tell what they mean"),
     NO_READER: ("읽는 도구가 없는 언어의 파일 {}개", "{} file(s) in a language that is not read"),

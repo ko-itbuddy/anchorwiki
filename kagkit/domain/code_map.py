@@ -95,6 +95,7 @@ class MapRoute:
     environment: str = ""  # where the path holds, when settings files give several
     settings: tuple[tuple[str, int], ...] = ()  # file and line of the settings in the path
     read_by: str = ""  # the program that is not ours and read it; such a route is never exact
+    calls: tuple[MapCall, ...] = ()  # those inside functions without a name that are given to it
 
 
 @dataclass(frozen=True)

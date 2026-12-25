@@ -22,7 +22,7 @@ from kagkit.domain.reach import COUNTED, Thing
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import IN, OPENED, OUT
 from kagkit.domain.table_access import EITHER, READ, UNBOUND, WRITE, WRITES, asks_for
-from kagkit.domain.writer_rules import GAP, MAX_CANDIDATES, OPEN
+from kagkit.domain.writer_rules import CALLER_UNKNOWN, GAP, MAX_CANDIDATES, OPEN
 from kagkit.ports.protocols import KnowledgeStore, VersionControl, WorkspaceFS
 
 FROM_CODE = frozenset({READ, *WRITES, "requests", "calls", USES_COMPONENT})  # what the map draws from code to another thing
@@ -189,6 +189,7 @@ class LeftOpen:
     places: list[str]  # open places that may mean one of them
     untied: list[str]  # connections and addresses that nobody has tied and that may lead to one
     unresolved: dict[str, int]  # source -> its calls and uses of components of which no tool could tell what they mean
+    callers: list[str]  # calls of one of them in a function without a name, of which it is not known what starts it
 
 
 def left_open(store: KnowledgeStore, pack: Pack, things: Mapping[str, Thing]) -> LeftOpen:
@@ -224,19 +225,22 @@ def left_open(store: KnowledgeStore, pack: Pack, things: Mapping[str, Thing]) ->
         return "door" in of_role and (_rules_nothing_out(candidates) or _may_mean({}, candidates, things) or any(one in declared for one in candidates))
 
     found = store.matching(Where(types=(GAP,), conditions=(Condition("state", "=", (OPEN,), (GAP,)),)))
-    places, untied, unresolved = set[str](), set[str](), dict[str, int]()
+    places, untied, unresolved, callers = set[str](), set[str](), dict[str, int](), set[str]()
     for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
         one, attrs = str(gap["id"]), json.loads(gap.get("attrs_json") or "{}")
         candidates = json.loads(attrs.get("candidates") or "[]")
         if attrs.get("reason") in _PER_SOURCE:
             if (source := source_of(one)) in read_in:
                 unresolved[source] = unresolved.get(source, 0) + int(attrs.get("waits", 1))
+        elif attrs.get("reason") == CALLER_UNKNOWN:
+            if not things.keys().isdisjoint(candidates):
+                callers.add(one)
         elif attrs.get("rel") == "binding":
             if ties_here(str(attrs.get("base") or ""), candidates):
                 untied.add(one)
         elif leads_here(attrs, candidates):
             places.add(one)
-    return LeftOpen(sorted(_place(store, one) for one in places), sorted(_place(store, one) for one in untied), unresolved)
+    return LeftOpen(sorted(_place(store, one) for one in places), sorted(_place(store, one) for one in untied), unresolved, sorted(_place(store, one) for one in callers))
 
 
 def _open_in(store: KnowledgeStore, table: str, functions: Collection[str]) -> dict[str, str]:

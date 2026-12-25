@@ -15,7 +15,7 @@ from kagkit.domain.addresses import address_note, rests_on
 from kagkit.domain.model import MODEL, PERSON, REFUTED
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.reach import (
-    BEHIND, LIMIT, NEVER_READ, NO_READER, NOT_ASKED, OPEN_PLACE, READ_FAILED, UNRESOLVED, UNTIED, Link, Reach, Short, Thing, can_break, what_breaks,
+    BEHIND, CALLER, LIMIT, NEVER_READ, NO_READER, NOT_ASKED, OPEN_PLACE, READ_FAILED, UNRESOLVED, UNTIED, Link, Reach, Short, Thing, can_break, what_breaks,
 )
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
 
@@ -100,7 +100,7 @@ def of_sources(
 
 def of_open_ends(view: CheckedView, pack: Pack, things: Mapping[str, Thing]) -> list[Short]:
     more = left_open(view.full, pack, things)
-    return [*_said(OPEN_PLACE, more.places), *_said(UNTIED, more.untied), *_said(UNRESOLVED, sorted(more.unresolved), sum(more.unresolved.values()))]
+    return [*_said(OPEN_PLACE, more.places), *_said(CALLER, more.callers), *_said(UNTIED, more.untied), *_said(UNRESOLVED, sorted(more.unresolved), sum(more.unresolved.values()))]
 
 
 def _places(view: CheckedView, pack: Pack, found: Reach) -> dict[str, str]:

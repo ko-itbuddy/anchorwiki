@@ -79,7 +79,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 
 ### 0.8.0의 알려진 한계
 
-- **깨질 곳을 놓칠 수 있습니다:** Express에서 `app.post(주소, async (req, res) => ...)`처럼 이름 없는 함수로 처리하면, 그 안에서 부른 함수를 물었을 때 API와 화면이 나오지 않고 빠졌다는 말도 없습니다. 문서끼리의 연결도 따라가지 않습니다([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
+- **깨질 곳을 놓칠 수 있습니다:** Express나 Laravel에서 이름 없는 함수로 요청을 처리하면서 그 안에서 테이블을 직접 읽고 쓰거나 다른 API를 부르면, 그 테이블이나 API를 물었을 때 이 요청의 주소와 화면 대신 파일만 나옵니다. 그 안에서 부른 함수는 주소와 화면까지 이어집니다. 문서끼리의 연결은 따라가지 않습니다([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
 - **값이 비는지에는 「모름」이 자주 나옵니다:** 코드에 그대로 적힌 SQL만 판정하고, 함수 안에서 값이 어떻게 흐르는지와 JPA는 따라가지 못합니다([#17](https://github.com/ko-itbuddy/anchorwiki/issues/17), [#18](https://github.com/ko-itbuddy/anchorwiki/issues/18)).
 - **느려진 것이 있습니다:** 문단 25,000개를 처음 읽어 넣는 데 0.5.0은 12.7초, 0.8.0은 20.6초였습니다. 문서 하나가 바뀐 뒤 맞추기는 6.2초에서 3.6초로 줄었지만, 문단 300개쯤의 작은 위키에서는 0.4초에서 0.7초로 늘었습니다. Linux에서 잰 값입니다([#233](https://github.com/ko-itbuddy/anchorwiki/issues/233)).
 - **Confluence, Jira, Figma:** 모든 종류의 실제 계정으로 시험하지는 못했습니다. 문서를 가져오려면 아직 토큰이 필요합니다([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149), [#183](https://github.com/ko-itbuddy/anchorwiki/issues/183), [#184](https://github.com/ko-itbuddy/anchorwiki/issues/184)).
@@ -163,7 +163,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 
 #### Known limits of 0.8.0
 
-- **It can miss what breaks:** when Express handles a request with a function without a name, as in `app.post(address, async (req, res) => ...)`, asking about a function called inside shows neither the API nor the screen, and does not say that they are missing. Links between documents are not followed either ([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
+- **It can miss what breaks:** when Express or Laravel handles a request with a function without a name, and that function itself reads or writes a table or calls another API, asking about that table or API shows only the file, not the address of the request or its screen. Functions called inside are followed to the address and the screen. Links between documents are not followed ([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
 - **"Unknown" is a common answer about empty values:** only SQL written out in the code is judged. How a value moves inside a function, and JPA, cannot be followed ([#17](https://github.com/ko-itbuddy/anchorwiki/issues/17), [#18](https://github.com/ko-itbuddy/anchorwiki/issues/18)).
 - **Some things are slower:** storing 25,000 passages for the first time took 12.7 seconds with 0.5.0 and takes 20.6 seconds with 0.8.0. Updating after one changed document went from 6.2 to 3.6 seconds, but in a small wiki of about 300 passages it went from 0.4 to 0.7 seconds. This was measured on Linux ([#233](https://github.com/ko-itbuddy/anchorwiki/issues/233)).
 - **Confluence, Jira and Figma:** not every kind of real account has been tried. Fetching documents still needs a token ([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149), [#183](https://github.com/ko-itbuddy/anchorwiki/issues/183), [#184](https://github.com/ko-itbuddy/anchorwiki/issues/184)).

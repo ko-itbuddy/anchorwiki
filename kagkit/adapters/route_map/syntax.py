@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import functools
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from importlib import metadata
 from typing import Any
 
@@ -82,6 +82,15 @@ def text(node: Node) -> str:
 
 def line(node: Node) -> int:
     return node.start_point.row + 1
+
+
+def outermost(node: Node, kinds: Collection[str]) -> Iterator[Node]:
+    """The nodes of these kinds in `node`, itself among them, without those inside another one."""
+    if node.type in kinds:
+        yield node
+        return
+    for part in named(node):
+        yield from outermost(part, kinds)
 
 
 def lines(node: Node) -> tuple[int, int]:

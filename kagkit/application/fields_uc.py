@@ -37,7 +37,7 @@ from kagkit.domain.same_value import RULES, SAME_VALUE, is_edge_of_items, one_va
 from kagkit.domain.screen_titles import titles_of
 from kagkit.domain.signatures import signed, stores
 from kagkit.domain.value_use import SETS_VALUE, UNCONFIRMED, USES_VALUE, together
-from kagkit.domain.writer_rules import GAP, MAX_CANDIDATES, OPEN, attrs_of
+from kagkit.domain.writer_rules import GAP, MAX_CANDIDATES, NAMELESS, OPEN, attrs_of
 from kagkit.ports.bodies import BodyReader
 from kagkit.ports.lsp import Servers
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
@@ -92,7 +92,8 @@ class _Wanted:
         links = [Link(str(e["src"]), str(e["rel"]), str(e["dst"]), str(e["confidence"])) for e in self.good.table("edge")
                  if found is None or not is_edge_of_items(e)] + [*(found or ())]
         self.found = touched(links, follow)
-        handlers = {link.src: link.dst for link in sorted(links, key=lambda one: one.dst, reverse=True) if link.rel == "routes"}
+        handlers = {link.src: link.dst for link in sorted(links, key=lambda one: one.dst, reverse=True)
+                    if link.rel == "routes" and not any(json.loads(proof["locator_json"]).get(NAMELESS) for proof in self.evidence.get(link.row, ()))}
         self.routes = {one: asked for one in self.found.routes if (asked := self._route(one, handlers.get(one, "")))}
         self.requests = [(link, asked) for link in self.found.requests if link.dst in self.routes and (asked := self._request(link))]
 
