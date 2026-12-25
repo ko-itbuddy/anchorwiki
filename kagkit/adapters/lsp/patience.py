@@ -9,8 +9,8 @@ from __future__ import annotations
 import os
 import subprocess
 import time
-from collections.abc import Sequence
-from contextlib import suppress
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -49,6 +49,16 @@ class Watch:
         """Seconds until the next look; longer the longer it takes, so that asking is not the work we see."""
         waited = time.monotonic() - self._begun
         return min(max(0.05, waited / 20), 2.0, self._patience.quiet / 5)
+
+    @contextmanager
+    def asking(self) -> Iterator[None]:
+        """For a question inside of the wait. What it costs the server and what comes for it is no sign that the server gets on by
+        itself, and the time it takes is not silence."""
+        begun, heard, used = time.monotonic(), self._count(), self._used()
+        yield
+        self._heard += self._count() - heard
+        self._cpu += max(0.0, self._used() - used)
+        self._moved += time.monotonic() - begun
 
     def look(self, seen: int = 0) -> None:
         """`seen` is the length of what it has listed so far."""

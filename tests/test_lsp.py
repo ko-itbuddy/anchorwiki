@@ -268,6 +268,33 @@ class TestPatience(unittest.TestCase):
             with self.assertRaisesRegex(ServerFailed, "nothing moved for 60 s"):
                 watch.look()
 
+    def test_what_comes_for_our_own_question_does_not_count(self) -> None:
+        server, now = mock.Mock(dead="", heard=0), [0.0]
+        server.cpu_seconds.return_value = 0.0
+
+        def ask(watch: Watch, seconds: float) -> None:
+            with watch.asking():
+                now[0] += seconds
+                server.heard += 2
+                server.cpu_seconds.return_value += seconds
+
+        with mock.patch("kagkit.adapters.lsp.patience.time.monotonic", lambda: now[0]):
+            watch = Watch([server], Patience(60, 900), "x")
+            ask(watch, 100)  # a long answer is not silence
+            watch.look()
+            with self.assertRaisesRegex(ServerFailed, "nothing moved for 60 s"):
+                for _ in range(31):
+                    now[0] += 2
+                    watch.look()
+                    ask(watch, 1)
+            self.assertLessEqual(now[0], 200)
+            watch = Watch([server], Patience(60, 900), "x")
+            for _ in range(100):  # what comes between the questions does
+                now[0] += 2
+                server.heard += 1
+                watch.look()
+                ask(watch, 1)
+
     def test_without_psutil_the_time_is_not_known(self) -> None:
         with mock.patch.dict(sys.modules, {"psutil": None}), subprocess.Popen([sys.executable, "-c", ""]) as process:
             self.assertIsNone(cpu_seconds(process))

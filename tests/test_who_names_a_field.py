@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -204,9 +206,33 @@ class TestSilence(unittest.TestCase):
         answers = [[use], [use], [use, unopened]]
         with mock.patch.object(ServerSession, "definition", return_value=[Place("anchorwiki-canary/anchorwiki_canary_a.py", 0, 4, 10)]), \
                 mock.patch.object(ServerSession, "references", side_effect=answers) as asked:
-            session.client.watch.return_value.pause.return_value = 0
+            session.client.watch.return_value = mock.MagicMock(**{"pause.return_value": 0})
             _ask_the_known(session)
         self.assertEqual(asked.call_count, 3)
+
+    def test_a_server_that_failed_at_values_is_still_asked_for_the_rest(self) -> None:
+        servers = LocalServers()
+        self.addCleanup(servers.close)
+        found = [mock.Mock(), {}]
+        with mock.patch.multiple("kagkit.adapters.lsp.pool", find=mock.DEFAULT, _ask_the_known=mock.DEFAULT) as tools, \
+                mock.patch.object(servers, "_start", return_value=found) as begun, \
+                mock.patch.object(servers, "_remember", return_value=False), mock.patch.object(servers, "_leave_out", return_value=False):
+            tools["find"].return_value.version = "1"
+            tools["_ask_the_known"].side_effect = [ServerFailed("it names nothing"), None]
+            self.assertIsNone(servers.open("s", "python", {"a.py": "x = 1\n"}, values=True))
+            self.assertIsNone(servers.open("s", "python", {"a.py": "x = 1\n"}, values=True))
+            self.assertEqual(begun.call_count, 1)
+            self.assertIsNotNone(servers.open("s", "python", {"a.py": "x = 1\n"}))
+
+    def test_a_user_who_stops_the_wait_leaves_no_copy_of_the_source(self) -> None:
+        servers, client = LocalServers(), mock.Mock()
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with mock.patch.multiple("kagkit.adapters.lsp.pool", find=mock.DEFAULT, _ask_the_known=mock.Mock(side_effect=KeyboardInterrupt)), \
+                mock.patch.object(servers, "_start", return_value=[client, {}]), mock.patch.object(servers, "_remember", return_value=False), \
+                mock.patch.object(tempfile, "tempdir", str(folder)), self.assertRaises(KeyboardInterrupt):
+            servers.open("s", "python", {"a.py": "x = 1\n"}, values=True)
+        self.assertEqual(list(folder.iterdir()), [])
+        client.close.assert_called_once()
 
     def test_no_answer_is_unread_and_not_nothing_found(self) -> None:
         self.assertEqual(self.session().if_empty("a.ts", 0, 37), FieldUse(unread=("the server did not answer: no answer in 1 s",)))

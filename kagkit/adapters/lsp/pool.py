@@ -406,9 +406,13 @@ def _ask_the_known(session: ServerSession) -> None:
 
 def _wait_for_the_folder(session: ServerSession, asks: str, row: int, column: int, never_opened: str) -> None:
     watch = session.client.watch("it did not name a use in a file that is not open")
-    while not any(p.file == never_opened for p in session.references(asks, row, column)):
-        watch.look()
+    while True:
+        with watch.asking():
+            places = session.references(asks, row, column)
+        if any(p.file == never_opened for p in places):
+            return
         time.sleep(watch.pause())
+        watch.look()
         session.forget()
 
 
@@ -434,7 +438,7 @@ class LocalServers:
         self._refused: dict[tuple[str, str], dict[str, str]] = {}  # (source, language) -> file -> why
         self._alone: dict[tuple[str, str], dict[str, str]] = {}  # (source, language) -> content -> why
         self._blamed: dict[tuple[str, str], int] = {}  # files left out because the server failed at a question about them
-        self._lost: set[tuple[str, str]] = set()  # (source, language) whose server is missing or failed
+        self._lost: set[tuple[str, str, bool]] = set()  # (source, language, asked for values) whose server is missing or failed
         self._plugin_failed = ""
 
     def _vue_plugin(self) -> tuple[str, str]:
@@ -470,7 +474,7 @@ class LocalServers:
             return None
         if language in ("typescript", "angular"):
             wanted |= {n: t for n, t in files.items() if n.endswith(".json")}  # tsconfig and what it extends
-        if (source, language) in self._lost:
+        if (source, language, values) in self._lost:
             return None  # it would only fail again; its account is written down already
         for item in list(self._idle):
             if item[:3] == (source, language, wanted) and item[3].values == values:
@@ -506,12 +510,17 @@ class LocalServers:
                 return self.open(source, language, files, routes=routes, values=values)  # once more, the scripts alone
             if client is not None and self._leave_out(source, language, wanted):
                 return None  # the reader is asked again without them
-            self._lost.add((source, language))
+            self._lost.add((source, language, values))
             self._uses.append(replace(use, reason=str(error), seconds=time.monotonic() - begun))
             if framework is not None:
                 self._uses.append(ServerUse(
                     source, "spring", "spring", framework.version, "failed", "needs the Java server"))
             return None
+        except BaseException:  # stopped by the user, too: no copy of the source stays behind
+            if client is not None:
+                client.close()
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
         session.asked = session.answered = 0
         self._running.append((len(self._uses), session, folder, begun))
         self._uses.append(replace(use, state="used"))
@@ -649,7 +658,7 @@ class LocalServers:
                 if self._blame(source, session, kept):
                     session.failure = ""  # it was the file
                 else:
-                    self._lost.add((source, session.language))
+                    self._lost.add((source, session.language, session.values))
                 self._account(index, session, begun)
                 return
 
