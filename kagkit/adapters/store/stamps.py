@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 from kagkit.adapters.change_time import changed_ns
 from kagkit.adapters.codec.on_disk import files_in
-from kagkit.domain.table_files import path_of
+from kagkit.domain.table_files import path_of, staged_as
 
 _SECOND = 1_000_000_000
 _STEP = 20_000_000  # no file system in use that has fractions of a second counts in larger steps
@@ -124,10 +124,10 @@ def untouched(folder: Path, known: Mapping[str, Stamp], beside: Iterable[Path]) 
     return there.keys() == known.keys() and all(unchanged(path, known[name]) for name, path in there.items())
 
 
-def staged(folder: Path, blobs: Mapping[str, str], now: Callable[[], int]) -> dict[str, Stamp]:
+def staged(journal: Path, blobs: Mapping[str, str], now: Callable[[], int]) -> dict[str, Stamp]:
     """The stamps of files that we have just written there. Waits until a change after this must show in their times, where the times
     are fine enough for that to be soon."""
-    seen_ns, found = now(), {name: here for name in blobs if (here := _look_at(folder / path_of(name), 0)) is not None}
+    seen_ns, found = now(), {name: here for name in blobs if (here := _look_at(journal / staged_as(path_of(name)), 0)) is not None}
     newest = max((here.mtime_ns for here in found.values()), default=0)
     if newest % _SECOND and 0 < (left := newest + _STEP - seen_ns) <= _STEP and seen_ns:
         time.sleep(left / _SECOND)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from kagkit.domain.table_files import name_of
+from kagkit.domain.table_files import name_of, name_staged
 
 
 def files_in(base: Path) -> dict[str, Path]:
@@ -17,6 +17,11 @@ def files_in(base: Path) -> dict[str, Path]:
     for folder in {path.parent for path in found.values()} - {base}:
         refuse_linked(folder)
     return dict(sorted(found.items()))
+
+
+def staged_in(journal: Path) -> dict[str, Path]:
+    """The same for the files that wait in the journal of a write."""
+    return {name: path for path in sorted(journal.glob("*.sql")) if (name := name_staged(path.name)) is not None}
 
 
 def refuse_linked(folder: Path) -> None:

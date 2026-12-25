@@ -45,6 +45,16 @@ def names_of(table: str, digits: int) -> tuple[str, ...]:
     return tuple(f"{table}/{''.join(some)}" for some in product(_HEX, repeat=digits)) if digits else (table,)
 
 
+def staged_as(path: str) -> str:
+    """The name of this file in the journal of a write, which has no folders."""
+    return path.replace("/", ".")
+
+
+def name_staged(file: str) -> str | None:
+    """The other way round: the name of the file that waits there. None: it is no file with rows."""
+    return name_of(path_of(file.removesuffix(ENDING).replace(".", "/"))) if file.endswith(ENDING) else None
+
+
 def by_table(names: Iterable[str]) -> dict[str, list[str]]:
     """Table -> the names of its files among these, in their order."""
     found: dict[str, list[str]] = {}

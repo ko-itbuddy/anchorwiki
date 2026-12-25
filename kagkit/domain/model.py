@@ -550,10 +550,11 @@ class DumpLine:
     problem: str = ""  # never a word of what stands in the line
     repair: str = ""  # what was put right by itself; with no row, the line holds none that would be missed
     text: str = ""  # what stands in the line; it may be private and is masked wherever it is shown
+    name: str = ""  # of the file (`domain/table_files.py`), where it is a part of the table
 
     @property
     def file(self) -> str:
-        return f"dumps/{path_of(self.table)}"
+        return f"dumps/{path_of(self.name or self.table)}"
 
 
 @dataclass(frozen=True)

@@ -15,7 +15,7 @@ from typing import Any
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover
-from kagkit.adapters.codec.on_disk import files_in
+from kagkit.adapters.codec.on_disk import files_in, staged_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
@@ -226,11 +226,6 @@ def _encoded(table: str, columns: tuple[str, ...], items: list[dict[str, Any]]) 
     return [f"{head}{', '.join(_encode_value(r[c]) for c in columns)});" for r in items]
 
 
-def _lines_file(table: str, items: list[dict[str, Any]], *more: str) -> bytes:
-    """`more`: columns after those of the table."""
-    return "".join(f"{line}\n" for line in _encoded(table, (*SIDE_SPECS[table][0], *more), items)).encode("utf-8")
-
-
 _MARK = f"'{RESERVED}"  # the line of such a row holds it in any case
 
 
@@ -409,7 +404,9 @@ def _waiting(journal: Path) -> dict[str, bytes]:
     """The files of a committed write that are not in place yet. Without the lock they can go while they are read."""
     for _ in range(_LOOKS):
         try:
-            return _files(journal) if _is_plain(journal / "COMMIT") and not journal.is_symlink() else {}
+            if not _is_plain(journal / "COMMIT") or journal.is_symlink():
+                return {}
+            return {name: _read_dump(path) for name, path in staged_in(journal).items() if path.is_file()}
         except FileNotFoundError:
             time.sleep(0.05)
     raise ValueError(f"another session is writing into {journal.parent.parent}; run this again")
@@ -425,14 +422,14 @@ class Beside:
     times: dict[str, dict[str, Any]]
 
 
-def side_files(beside: Beside, state: DumpState) -> dict[str, bytes]:
-    """The files of deletions and notes, where this write changes them."""
-    files = {}
+def side_rows(beside: Beside, state: DumpState) -> dict[str, list[tuple[dict[str, Any], str]]]:
+    """The rows of deletions and notes with their lines, where this write changes them."""
+    rows = {}
     if beside.gone is not None:
-        files[path_of(deleted.TABLE)] = _lines_file(deleted.TABLE, beside.gone, UID)
+        rows[deleted.TABLE] = beside.gone
     if beside.notes != state.notes:
-        files[path_of("note")] = _lines_file("note", [{**n, UID: tsid.to_text(note_number(n))} for n in note_lines(beside.notes)], UID)
-    return files
+        rows["note"] = [{**n, UID: tsid.to_text(note_number(n))} for n in note_lines(beside.notes)]
+    return {table: list(zip(items, _encoded(table, (*SIDE_SPECS[table][0], UID), items), strict=True)) for table, items in rows.items()}
 
 
 @dataclass(frozen=True)

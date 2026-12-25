@@ -1,4 +1,4 @@
-"""The files of a large table lie in parts: read, joined by git, looked up in the history."""
+"""The files of a large table lie in parts: read, written, stopped half way, joined by git, looked up in the history."""
 
 from __future__ import annotations
 
@@ -8,9 +8,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,19 +20,26 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
+from kagkit.adapters.codec import journal  # noqa: E402
 from kagkit.adapters.codec.on_disk import files_in  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, files_apart, parse_line  # noqa: E402
 from kagkit.adapters.peer_folder import read_folder  # noqa: E402
+from kagkit.adapters.store.sqlite_store import content_hash, faults_of  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
+from kagkit.adapters.vcs.state_folder import journal_question  # noqa: E402
+from kagkit.application import move_format_uc  # noqa: E402
+from kagkit.application.removal_uc import delete_rows, purge_rows, restore_rows  # noqa: E402
 from kagkit.domain.model import DumpFormatError, Rows  # noqa: E402
 from kagkit.domain.peers import ListedKB  # noqa: E402
 from kagkit.domain.redaction import stored_values  # noqa: E402
 from kagkit.domain.table_files import digits_of, name_of, names_of, path_of, table_of  # noqa: E402
-from kagkit.domain.table_parts import divided  # noqa: E402
+from kagkit.domain.table_parts import divided, laid_out  # noqa: E402
 from tests.living_codec import said_by_files  # noqa: E402
 from tests.old_form import git  # noqa: E402
-from tests.test_living_database import invented  # noqa: E402
+from tests.rows_contract import CLOCK  # noqa: E402
+from tests.test_living_database import PACK, invented  # noqa: E402
 from tests.test_local_text import NODES, PASSAGES, without_texts  # noqa: E402
+from tests.test_move_format import _Wiki  # noqa: E402
 from tests.test_no_text_in_files import Computer  # noqa: E402
 
 FORM = "sqldump-5"
@@ -93,6 +102,7 @@ class PartsCase(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.files = self.home / "kb" / "dumps"
         self.files.mkdir(parents=True)
+        self.enterContext(mock.patch.object(journal.os, "fsync"))  # no test here cuts the power
         self.here = Computer(self.home / "a", self.files)
         self.here.become(wiki())
 
@@ -226,6 +236,200 @@ class ReadingTest(PartsCase):
         self.assertEqual((now.peer.problem, dict(now.items)), ("", dict(before.items)))
         (self.files / "node" / "3.sql").unlink()
         self.assertIn("node/3.sql is not there", read_folder(entry).peer.problem)
+
+
+def limit(size: int) -> Any:
+    return mock.patch("kagkit.domain.table_parts.LIMIT", size)
+
+
+SMALL = 1500  # bytes: nodes and times pass it, sources and passages do not
+
+
+class SizesTest(unittest.TestCase):
+    ROWS = [({"id": f"n{n}"}, "x" * 99) for n in range(64)]  # 100 bytes for each
+
+    def digits(self, now: int, size: int, form: str = FORM) -> int:
+        with limit(size):
+            return digits_of(next(iter(laid_out("node", self.ROWS, now, form))))
+
+    def test_when_a_table_is_divided_and_when_it_comes_together_again(self) -> None:
+        self.assertEqual([self.digits(0, size) for size in (6400, 6399, 1000, 300)], [0, 1, 1, 2])
+        self.assertEqual([self.digits(1, size) for size in (6400, 25600, 25604, 300)], [1, 1, 0, 2])
+        self.assertEqual([self.digits(2, size) for size in (6400, 25600, 25604, 10)], [2, 2, 0, 2])
+        self.assertEqual(self.digits(0, 10, "sqldump-4"), 0)
+
+
+class WritingTest(PartsCase):
+    def contents(self) -> dict[str, bytes]:
+        return {name: path.read_bytes() for name, path in files_in(self.files).items()}
+
+    def hash(self) -> str:
+        with self.here.database.reading() as conn:
+            return content_hash(conn)
+
+    def change(self, name: str = "a", summary: str = "another") -> None:
+        with self.here.codec.change(str(self.files)) as unit:
+            unit.put("node", [{**unit.get("node", (f"fn.{name}",)), "summary": summary}])
+            self.assertEqual(unit.keep(), ())
+
+    def test_one_file_becomes_many_and_the_other_way_round(self) -> None:
+        self.change()
+        rows, texts, content, before = self.here.rows(), self.here.texts(), self.hash(), self.contents()
+        with limit(SMALL):
+            self.change("b", "one more")
+            self.change("b", "two")
+            self.assertEqual(self.errors(), [])
+            self.assertEqual({name for name in self.contents() if "/" not in name} & {"node", "row_time"}, set())
+            self.assertEqual(len([name for name in self.contents() if table_of(name) == "node"]), 16)
+            self.assertEqual((self.here.rows().to_dict(), self.here.texts(), self.hash()), (rows.to_dict(), texts, content))
+            self.assertEqual((said(self.there().rows()), self.here.bring_up()), (said(rows), "same"))
+        self.change("b", "one more")
+        self.change("b", "two")
+        after = self.contents()
+        self.assertEqual({name: data for name, data in after.items() if name != "row_time"}, {name: data for name, data in before.items() if name != "row_time"})
+        self.assertFalse((self.files / "node").exists())
+
+    def test_one_changed_row_opens_and_writes_one_part_of_a_table(self) -> None:
+        with limit(SMALL):
+            self.change()
+            long_ago(self.files)
+            self.here.bring_up()
+            before = self.contents()
+            with opened() as names:
+                self.change("n1")
+            after = self.contents()
+            self.assertEqual(after.keys(), before.keys())
+            changed = [name for name in after if after[name] != before[name]]
+            self.assertEqual(sorted(map(table_of, changed)), ["node", "row_time"])
+            self.assertEqual({name for name in names if not name.startswith("dumps-journal")}, set(), "the database knows the others")
+            long_ago(self.files)
+            there = self.there()
+            there.bring_up()
+            for name in changed:  # as a pull does it
+                (self.files / path_of(name)).write_bytes(before[name])
+            with opened() as names:
+                self.assertEqual(there.bring_up(), "changed")
+            self.assertEqual(sorted(names), sorted(map(path_of, changed)))
+
+    def test_a_new_row_moves_no_other(self) -> None:
+        with limit(SMALL):
+            self.change()
+            before = self.contents()
+            with self.here.codec.change(str(self.files)) as unit:
+                unit.put("node", [{**unit.get("node", ("fn.a",)), "id": "fn.a0", "summary": ""}])
+                self.assertEqual(unit.keep(), ())
+            changed = {name for name, data in self.contents().items() if data != before[name]}
+            self.assertEqual(Counter(map(table_of, changed)), {"node": 1, "row_time": 1})
+
+    def test_deleted_restored_and_purged(self) -> None:
+        key, word = "node:fn.a", b"apply_coupon"
+        with limit(700):
+            self.change()
+            rows = self.here.rows()
+            args = (self.here.codec, str(self.files), PACK, CLOCK, [key])
+            self.assertTrue(delete_rows(*args, reason="nothing calls it", apply=True).ok)
+            self.assertEqual({table_of(name) for name, data in self.contents().items() if word in data}, {"deleted_row"})
+            self.assertGreater(len([name for name in self.contents() if table_of(name) == "deleted_row"]), 1)
+            self.assertIsNone(self.there().rows().get("node", ("fn.a",)))
+            self.assertTrue(restore_rows(*args, faults_of, apply=True).ok)
+            self.assertEqual((said(self.here.rows()), said(self.there().rows()), self.errors()), (said(rows), said(rows), []))
+            self.assertTrue(delete_rows(*args, reason="nothing calls it", apply=True).ok)
+            self.assertTrue(purge_rows(self.here.codec, str(self.files), CLOCK, [key], apply=True).ok)
+            self.assertEqual([name for name, data in self.contents().items() if word in data], [])
+            self.assertEqual((self.errors(), self.here.bring_up()), ([], "same"))
+
+    def stopped_at(self, step: int) -> bool:
+        """A write that is ended before the file of this number has come to its place, or has gone. False: it has not so many."""
+        left, act = step, journal._insist
+
+        def insist(target: Path, does: Any) -> None:
+            nonlocal left
+            if not left:
+                raise KeyboardInterrupt
+            left -= 1
+            act(target, does)
+
+        with mock.patch.object(journal, "_insist", insist), limit(self.size):
+            try:
+                self.change("b", "stopped")
+            except KeyboardInterrupt:
+                return True
+        return False
+
+    def test_stopped_before_the_first_file_came(self) -> None:
+        self.stopped_half_way(SMALL, 0)
+
+    def test_stopped_after_some_files_came(self) -> None:
+        self.stopped_half_way(SMALL, 5)
+
+    def test_stopped_before_the_first_old_file_went(self) -> None:
+        self.stopped_half_way(SMALL, 32)
+
+    def test_stopped_before_the_last_old_file_went(self) -> None:
+        self.stopped_half_way(SMALL, 33)
+
+    def test_stopped_on_the_way_back(self) -> None:
+        self.stopped_half_way(100_000, 3)
+
+    def stopped_half_way(self, size: int, step: int) -> None:
+        self.enterContext(mock.patch.object(journal, "refuse_unknown_journal"))  # as when the user has accepted what waits
+        self.size = size
+        with limit(100_000 if size == SMALL else SMALL):
+            self.change("b", "before")
+        self.assertTrue(self.stopped_at(step))
+        waits, aside = self.files.parent / ".state" / "dumps-journal", self.home / "aside"
+        waits.rename(aside)
+        try:  # nobody takes a mixture for a whole table
+            seen = said_by_files(str(self.files), FORM).rows.get("node", ("fn.b",))
+            self.assertEqual((step, seen["summary"]), (0, "before"))
+        except ValueError as exc:
+            self.assertRegex(str(exc), "is there twice|is not there")
+        aside.rename(waits)
+        with limit(size):
+            self.assertEqual(self.here.rows().get("node", ("fn.b",))["summary"], "stopped")
+        self.assertEqual((self.errors(), waits.exists()), ([], False))
+
+    def test_a_file_that_changed_while_a_write_waited(self) -> None:
+        self.enterContext(mock.patch.object(journal, "refuse_unknown_journal"))
+        self.size = SMALL
+        self.assertTrue(self.stopped_at(17))
+        whole = next(path for path in (self.files / "node.sql", self.files / "row_time.sql") if path.exists())
+        kept = whole.read_bytes()
+        whole.write_bytes(kept + b"\n")
+        with self.assertRaisesRegex(ValueError, f"{whole.name} changed after a write was stopped"):
+            self.here.rows()
+        self.assertIn(whole.stem, journal_question(self.files.parent).why)
+        whole.write_bytes(kept)
+        self.assertEqual((len(self.here.rows().table("node")), whole.exists()), (len(NODES | MORE), False))
+
+    def test_a_folder_that_is_a_link_is_not_written_through(self) -> None:
+        elsewhere = self.home / "elsewhere"
+        elsewhere.mkdir()
+        try:
+            (self.files / "node").symlink_to(elsewhere, target_is_directory=True)
+        except OSError:  # Windows lets not everybody make one
+            self.skipTest("no links here")
+        before = {name: data for name, data in self.contents().items()}
+        with limit(SMALL), self.assertRaisesRegex(ValueError, "node is a link"):
+            self.change()
+        self.assertEqual((list(elsewhere.iterdir()), self.contents()), ([], before))
+        self.assertFalse((self.files.parent / ".state" / "dumps-journal").exists())
+
+
+class MoveTest(_Wiki):
+    def test_an_older_wiki_moves_straight_into_parts(self) -> None:
+        old = {path.stem: path.read_text(encoding="utf-8").splitlines() for path in (self.kb / "dumps").glob("*.sql")}
+        with limit(600), mock.patch.object(move_format_uc, "set_codec", side_effect=OSError("broken off")):
+            self.assertEqual(self.move()[0], 1)  # the files are exchanged, kb.toml is not written
+        with limit(600):
+            code, out, err = self.move()
+        self.assertEqual((code, err), (0, ""), out)
+        names = files_in(self.kb / "dumps")
+        self.assertEqual({table_of(name) for name in names if "/" in name} & {"node", "evidence", "row_time"}, {"node", "evidence", "row_time"})
+        state = said_by_files(str(self.kb / "dumps"))
+        self.assertEqual({table: len(old[table]) for table in ("node", "edge")}, {table: len(state.rows.table(table)) for table in ("node", "edge")})
+        self.assertEqual(sum(len(path.read_bytes().splitlines()) for name, path in names.items() if table_of(name) == "row_time"), len(old["row_time"]))
+        self.assertEqual(SqlDumpCodec(FORM).check_format(str(self.kb / "dumps")), [])
 
 
 class HistoryTest(PartsCase):

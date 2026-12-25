@@ -19,6 +19,7 @@ from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import Question, how_to_accept, how_to_trust, is_trusted, shown, spelled
 from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.table_files import name_of, name_staged, staged_as
 
 STATE = ".state"
 
@@ -103,18 +104,24 @@ def _question(kb_dir: Path) -> Question | None:
     told = hashlib.sha256()
     for path in files:
         told.update(f"{path.name}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\0".encode("utf-8", "surrogatepass"))
-    names = ", ".join(shown(path.stem, 40) for path in files if path.suffix == ".sql") or "no table"
+    named = {name_of(name) for name, _ in _entries(journal)} | {name_staged(path.name) for path in files}
+    names = ", ".join(shown(name, 40) for name in sorted(name for name in named if name)) or "no table"
     return Question(kb_dir.resolve(), (f"finish the write {told.hexdigest()}",), (
         f"an unfinished write waits in {spelled(journal)} and would replace dumps of this knowledge base ({names}). A command that was cut "
         "off leaves one, but whoever gave you this folder may have put it there, and git cannot tell. " + _if_not_known(journal)
     ))
 
 
+def _entries(journal: Path) -> list[tuple[str, bool]]:
+    """The files that the waiting write is about, and whether it takes them away."""
+    lines = (journal / "COMMIT").read_text(encoding="utf-8", errors="replace").splitlines()
+    return [(said[0], said[2:] == ["-"]) for line in lines if (said := line.split())]
+
+
 def _if_not_known(journal: Path) -> str:
     """What deleting the folder does: nothing to the dumps, unless a part of the write is in them already."""
-    lines = (journal / "COMMIT").read_text(encoding="utf-8", errors="replace").splitlines()
-    names = [line.split()[0] for line in lines if line.strip()]
-    waiting = [name for name in names if (journal / name).is_file()]
+    names = [name for name, goes in _entries(journal) if not goes]  # the files that go do so after the last of these has come
+    waiting = [name for name in names if (journal / staged_as(name)).is_file()]
     if not waiting or len(waiting) == len(names):
         return "If you do not know it, do not accept it and delete that folder: the dumps stay as they are."
     there, rest = (", ".join(shown(name, 40) for name in some) for some in ([name for name in names if name not in waiting], waiting))

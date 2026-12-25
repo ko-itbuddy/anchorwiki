@@ -371,10 +371,10 @@ def _rows_with_evidence(conn: sqlite3.Connection, keys: Iterable[str]) -> tuple[
 
 def files_in_database(conn: sqlite3.Connection, table: str, digits: int, dump_format: str = dump_lines.PRESENT) -> dict[str, list[str]]:
     """Name -> the lines of that file, for all files of a table that is divided so."""
-    return divided(table, _rows_with_lines(conn, table, dump_format), digits)
+    return divided(table, rows_with_lines(conn, table, dump_format), digits)
 
 
-def _rows_with_lines(conn: sqlite3.Connection, table: str, dump_format: str) -> list[tuple[Row, str]]:
+def rows_with_lines(conn: sqlite3.Connection, table: str, dump_format: str) -> list[tuple[Row, str]]:
     """In the order of the table, each with the line that SQLite writes for it. A row that is refused stands at its place among them."""
     columns = dump_lines.columns_of(table, dump_format)
     found = conn.execute(f"SELECT {', '.join(columns)} FROM {STORED_AS.get(table, table)} ORDER BY {', '.join(ORDER[table])}")

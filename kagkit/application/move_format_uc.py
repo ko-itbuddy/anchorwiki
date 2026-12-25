@@ -29,7 +29,7 @@ from kagkit.domain.row_time import MERGE_ATTRIBUTES, with_merge_attributes
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.row_uids import Maker, first_key, key_of
 from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.table_files import path_of
+from kagkit.domain.table_files import digits_of, path_of
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Clock, WorkspaceFS
 
@@ -48,7 +48,7 @@ class MovableWiki(Rest, Protocol):
     def lines(self, form: str, files: Mapping[str, bytes], repair: bool = True) -> list[DumpLine]: ...
     def rows(self, form: str, files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]: ...
     def encode(self, form: str, table: str, rows: list[dict[str, Any]]) -> bytes: ...
-    def exchange(self, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None: ...
+    def exchange(self, form: str, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None: ...
     def back_up(self, old: str, now: datetime) -> object: ...
     def last_backup(self, old: str) -> tuple[object, dict[str, bytes]] | None: ...
 
@@ -161,10 +161,10 @@ def _are_numbered(lines: list[DumpLine]) -> bool:
     return bool(numbered) and all(line.uid is not None and not line.problem for line in numbered)
 
 
-def _are_new(stored_as: str, stand: list[DumpLine]) -> bool:
+def _are_new(stored_as: str, stand: list[DumpLine], files: Collection[str]) -> bool:
     """Whether the files are those of the new format already, as after a run that was stopped before kb.toml. `stand`: their lines, read as
-    such. Only the lines of passages tell the new format from the one with numbers."""
-    return _are_numbered(stand) and (stored_as != NUMBERED or any(line.table == _PASSAGES for line in stand))
+    such. Only the lines of passages, and tables in parts, tell the new format from the one with numbers."""
+    return _are_numbered(stand) and (stored_as != NUMBERED or any(map(digits_of, files)) or any(line.table == _PASSAGES for line in stand))
 
 
 def _refuse_broken(wiki: MovableWiki, files: dict[str, bytes], lines: list[DumpLine]) -> None:
@@ -276,7 +276,7 @@ def move_format(
             )
         files = wiki.files()
         stand = wiki.lines(NEW_FORMAT, files, repair=False)
-        if _are_new(stored_as, stand):
+        if _are_new(stored_as, stand, files):
             found = wiki.last_backup(stored_as)  # an earlier run was stopped after the exchange
             was = wiki.lines(stored_as, found[1], repair=stored_as != NUMBERED) if found else []
             try:
@@ -378,5 +378,5 @@ def _exchange(
                 f"Run the command again. If it says the same, stay with your version of AnchorWiki and report it; a copy is in {backup}.",
             ]))
 
-    wiki.exchange(changed, check)
+    wiki.exchange(NEW_FORMAT, changed, check)
     return new

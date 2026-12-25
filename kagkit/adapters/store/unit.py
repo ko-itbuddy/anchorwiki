@@ -16,13 +16,13 @@ from typing import Any
 
 
 from kagkit.adapters.codec.journal import _replace, with_ids
-from kagkit.adapters.codec.sqldump import Beside, refuse_newer, side_files
+from kagkit.adapters.codec.sqldump import Beside, refuse_newer, side_rows
 from kagkit.adapters.codec.units import Ending, changing, checked, refuse_other
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
 from kagkit.adapters.store.dump_lines import file_of
 from kagkit.adapters.store.file_tables import TIME_LINE
 from kagkit.adapters.store.import_files import (
-    FileImport, deletions_in, keep_gone, files_in_database, lines_of_times, numbers_there, says_same, settle, settle_times,
+    FileImport, deletions_in, keep_gone, lines_of_times, numbers_there, rows_with_lines, says_same, settle, settle_times,
 )
 from kagkit.adapters.store.living import SAME, WRITTEN, NotLiving, end_rows, put_sum
 from kagkit.adapters.store.look import ALL, LivingUnit, Where, rows_about
@@ -40,7 +40,8 @@ from kagkit.domain.removal import Deletions
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row
 from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key
 from kagkit.domain.row_uids import NUMBERED, key_of
-from kagkit.domain.table_files import name_of, path_of
+from kagkit.domain.table_files import by_table, digits_of, name_of, path_of
+from kagkit.domain.table_parts import laid_out
 from kagkit.ports.protocols import Clock
 from kagkit.ports.rows import Change, Key, Row, Why
 
@@ -126,7 +127,7 @@ class LivingChange(Ending, LivingUnit):
         self._codec.look_at_new(around.rows, new)
         if not self._moves_are(self._known):  # a table of moved ids has come: the deletions follow it
             return self._anew([self._way, *self._others], why)
-        alone, files = self._is_enough(around, why), dict[str, bytes]()
+        alone, files = self._is_enough(around, why), dict[str, bytes | None]()
         while True:
             state, rows = (around, new) if alone else (self._state(super().everything(), super().uids(), self.times()), self.everything())
             state = self._with_deletions(state, why)
@@ -230,8 +231,8 @@ class LivingChange(Ending, LivingUnit):
 
     # SQLite, then the files
 
-    def _into_sqlite(self, state: DumpState, rows: Rows, beside: Beside, alone: bool) -> dict[str, bytes]:
-        """Puts the rows into the open transaction and gives the files that say something else then, by their names."""
+    def _into_sqlite(self, state: DumpState, rows: Rows, beside: Beside, alone: bool) -> dict[str, bytes | None]:
+        """Puts the rows into the open transaction and gives the files that say something else then, by their places; None: this one goes."""
         same = says_same(self._conn)
         gone = state.deletions if beside.gone is None else Deletions(beside.gone, state.deletions.moves)
         after = DumpState(rows, "", [], by_key(beside.times.values()), beside.notes, gone, uids=beside.uids)
@@ -241,10 +242,12 @@ class LivingChange(Ending, LivingUnit):
             self._take_back()
             self._unit = self._way.become(after, self._begun, self._refused)
         tables = {t for t in TABLE_ORDER if state.rows.table(t) != rows.table(t)} | {key[0] for key, _ in state.uids.items() ^ beside.uids.items()}
-        files: dict[str, bytes] = {}
-        for table in (t for t in TABLE_ORDER if not same or t in tables or t not in self._known):
+        files: dict[str, bytes | None] = {}
+        there = by_table(self._known)
+        for table in (t for t in TABLE_ORDER if not same or t in tables or t not in there):
             files |= self._if_other(table)
-        files |= side_files(beside, state)
+        for table, lines in side_rows(beside, state).items():
+            files |= self._changed_files(table, lines)
         return files | self._if_other("row_time") if files else {}
 
     def _begun(self, db: Writing) -> None:
@@ -261,19 +264,28 @@ class LivingChange(Ending, LivingUnit):
         end_rows(db, keep_gone(db, after.deletions) or change.takes_out)
         self._unit = self._way.database.ready(self._unit, db)
 
-    def _if_other(self, table: str) -> dict[str, bytes]:
-        """The file of this table as SQLite writes it, unless it stands there already. No file of former names until there is one."""
-        data, known = file_of(files_in_database(self._db.connection(), table, 0, self._way.dump_format)[table]), self._known.get(table)
-        other = known.blob != blob_of(data) if known else bool(data) or table != former_names.TABLE
-        return {path_of(table): data} if other else {}
+    def _if_other(self, table: str) -> dict[str, bytes | None]:
+        return self._changed_files(table, rows_with_lines(self._db.connection(), table, self._way.dump_format))
 
-    def _write(self, files: dict[str, bytes], restores: bool) -> None:
+    def _changed_files(self, table: str, rows: list[tuple[Row, str]]) -> dict[str, bytes | None]:
+        """The files of this table that do not stand there already as these lines make them, and those that go because it is divided
+        otherwise now. No file of former names until there is one."""
+        there = by_table(self._known).get(table, [])
+        found: dict[str, bytes | None] = {}
+        files = laid_out(table, rows, digits_of(there[0]) if there else 0, self._way.dump_format)
+        for name, data in ((name, file_of(lines)) for name, lines in files.items()):
+            known = self._known.get(name)
+            if known.blob != blob_of(data) if known else bool(data) or name != former_names.TABLE:
+                found[path_of(name)] = data
+        return found | {path_of(name): None for name in there if name not in files}
+
+    def _write(self, files: dict[str, bytes | None], restores: bool) -> None:
         """From the mark in the journal on the write holds. What fails after it is no error of the write: the next command reads the files."""
         db, way, folder, known = self._db, self._way, self._files, self._known
         stamps: dict[str, Stamp] = {}
 
         def look_again(journal: Path) -> None:
-            stamps.update(staged(journal, {str(name_of(path)): blob_of(data) for path, data in files.items()}, way.clock))
+            stamps.update(staged(journal, {str(name_of(path)): blob_of(data) for path, data in files.items() if data is not None}, way.clock))
             refuse_while_git_writes(folder)
             if not untouched(folder, known, migrations(folder)):
                 raise ChangedMeanwhile(f"the files in {folder} changed while this was written; nothing was written, run this again")
@@ -287,7 +299,8 @@ class LivingChange(Ending, LivingUnit):
                 _replace(folder, self._codec.tables, files, look_again, {path_of(name): stamp.blob for name, stamp in known.items()}, restores=restores)
                 written = True
                 now, others = placed(folder, stamps)
-                way.say(db, {**known, **now}, WRITTEN)
+                stay = {name: stamp for name, stamp in known.items() if files.get(path_of(name), b"") is not None}
+                way.say(db, {**stay, **now}, WRITTEN)
                 put_sum(db.connection())
         except sqlite3.Error:
             if not written:

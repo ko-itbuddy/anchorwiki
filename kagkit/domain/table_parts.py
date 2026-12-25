@@ -1,6 +1,7 @@
 """A table whose one file would be too large for git services lies in parts, and the key of a row says in which one.
 
-So one changed row changes one part, and a row that is added moves no other."""
+So one changed row changes one part, and a row that is added moves no other. The way back is slow on purpose: a table whose size
+goes up and down around the limit is not divided and joined each time."""
 
 from __future__ import annotations
 
@@ -9,8 +10,9 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS
-from kagkit.domain.table_files import names_of
+from kagkit.domain.table_files import DEEPEST, IN_PARTS, names_of
 
+LIMIT = 8 * 1024 * 1024  # bytes of one file; GitHub warns at 50 MB and refuses 100
 _KEYS = {table: ("row_key",) if "row_key" in columns else key for table, (columns, key) in {**TABLE_SPECS, **SIDE_SPECS}.items()}
 
 
@@ -29,6 +31,23 @@ def divided(table: str, rows: Iterable[tuple[Mapping[str, Any], str]], digits: i
     for row, line in rows:
         found[file_of_row(table, row, digits)].append(line)
     return found
+
+
+def laid_out(table: str, rows: Iterable[tuple[Mapping[str, Any], str]], now: int, dump_format: str) -> dict[str, list[str]]:
+    """As `divided`, for the files that a write leaves. `now`: how finely the files that are there are divided."""
+    rows = list(rows)
+    size = sum(map(_size, (line for _, line in rows)))
+    if dump_format not in IN_PARTS or (size < LIMIT // 4 if now else size <= LIMIT):
+        return divided(table, rows, 0)
+    for digits in range(max(now, 1), DEEPEST):
+        files = divided(table, rows, digits)
+        if max(sum(map(_size, lines)) for lines in files.values()) <= LIMIT:
+            return files
+    return divided(table, rows, DEEPEST)
+
+
+def _size(line: str) -> int:
+    return len(line.encode("utf-8", "surrogatepass")) + 1
 
 
 def in_order(table: str, row: Mapping[str, Any]) -> tuple[Any, ...]:
