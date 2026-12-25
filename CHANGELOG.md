@@ -1,5 +1,49 @@
 # 변경 기록 (Changelog)
 
+## 0.8.3
+
+[English](#083-in-english)
+
+0.8.2를 쓰면서 찾은 플러그인·설치 점검·작업 일지·`git-annex` 연동 고장을 고치고, 문서와 소개 페이지를 새로 정리했습니다. 위키의 형식은 그대로라서 옮기지 않아도 됩니다. macOS에서만 전체 검사(`tests/verify.py` 및 Apple Git)를 실행했습니다 (Linux·Windows 전체 검사는 이번 패치 버전에서 생략).
+
+### 고친 것
+
+- **플러그인 설치 점검과 업데이트 안내:** `examples/`가 없는 플러그인/배포판에서도 `anc doctor` 가드 점검이 정상 동작하고, 다른 AI 도구에 설치된 플러그인의 버전 불일치를 알립니다. `anc self`는 설치 폴더 경로와 플러그인 업데이트 방법을 출력하며, 비-클론 shim은 `UV_PROJECT_ENVIRONMENT`를 캐시 폴더로 격리합니다([#358](https://github.com/ko-itbuddy/anchorwiki/issues/358)).
+- **상대 팩 경로 및 `anc doctor --kb`:** `anc doctor`가 KB 폴더 기준 상대 팩 경로를 찾고, `--kb <dir>` 옵션으로 특정 KB만 점검할 수 있습니다([#359](https://github.com/ko-itbuddy/anchorwiki/issues/359)).
+- **파서 목록, 옵션 오류, 미초기화 일지 안내:** `anc list`가 캐시된 파서(`parsers-<hash>`)를 인식하고 플러그인 모드에서 `anc install parsers --yes`를 안내합니다. `anc answer --max-bytes`의 오류 문구를 하한(3,000바이트)과 `--format json` 조합으로 분리했고, 미초기화 `anc log` 읽기 명령이 불필요한 AI 터미널 차단 문구를 띄우지 않게 고쳤습니다([#360](https://github.com/ko-itbuddy/anchorwiki/issues/360)).
+- **플러그인 명령 안내 통일:** 플러그인/복사본 모드에서 `uv run scripts/...`·`answer.py --place` 대신 `anc ...` 명령을 안내합니다([#339](https://github.com/ko-itbuddy/anchorwiki/issues/339)).
+- **비로그인 셸 `uv` 탐색:** `scripts/anc`, shim, `install.sh`에서 `$HOME/.local/bin`과 `$HOME/.cargo/bin`의 `uv`를 찾도록 폴백을 추가했습니다([#340](https://github.com/ko-itbuddy/anchorwiki/issues/340)).
+- **작업 일지 `repos`·`lessons` 개선:** `anc log repos`를 인자 없이 실행하면 목록을 보여 주고, 미등록 저장소 안내에 등록 명령을 함께 표시합니다. `--files`로 일치하는 교훈이 없으면 파일명 기준 폴백을 시도하고, 교훈 요약에서 중복되는 `when` 문구를 빼도록 고쳤습니다([#341](https://github.com/ko-itbuddy/anchorwiki/issues/341)).
+- **작업 일지 `ask` 출력 정리:** 질문 없는 `anc log ask` 제목의 끝 `: `와 하단 버전 줄을 없앴습니다. 결과가 0건일 때 없는 `--project`를 물었으면 기록된 프로젝트 목록을, `--type`을 생략했으면 일치하는 `--type lesson` 건수를 알립니다([#348](https://github.com/ko-itbuddy/anchorwiki/issues/348)).
+- **작업 일지 저장소 자동 동기화:** `anc log index`·`learn`·`confirm`·`collect --write` 직후 `kb.db`를 자동으로 맞춰 `anc check`의 `C4_store_fresh`가 바로 통과합니다([#365](https://github.com/ko-itbuddy/anchorwiki/issues/365)).
+- **`git-annex` 임시 worktree 신뢰 해시 변동:** 임시 worktree 생성 시 `filter.annex.*`를 비활성화해 `.git` 포인터가 심볼릭 링크로 바뀌거나 `trusted-folders.txt` SHA-256이 매 실행마다 달라지던 문제를 고쳤습니다([#367](https://github.com/ko-itbuddy/anchorwiki/issues/367)).
+
+### 문서
+
+- 6개 언어 README와 GitHub Pages 소개 페이지를 플러그인 우선 설치와 `anc log` 자가 발전 루프 중심으로 개편하고, 모바일 화면을 정리했습니다.
+- [회사 보안 가이드](docs/guide/company-security.md), [대용량 파일 가이드](docs/guide/large-files.md), [영문 작업 일지 가이드](docs/guide/en/work-log.md)를 추가했습니다.
+
+### 0.8.3 in English
+
+This version repairs plugin, doctor, work log, and `git-annex` issues found while 0.8.2 was used, and refreshes the READMEs and docs site. The format of a wiki is unchanged, so nothing has to be moved. Full verification (`tests/verify.py` and Apple Git) was run on macOS only (Linux and Windows full runs were skipped for this patch release).
+
+#### Repaired
+
+- **Plugin doctor and update guidance:** `anc doctor`'s guard probe works without `examples/` and reports installed AI plugin version drift. `anc self` prints its installation folder and plugin update guidance, and non-clone shims isolate `UV_PROJECT_ENVIRONMENT` in the cache folder ([#358](https://github.com/ko-itbuddy/anchorwiki/issues/358)).
+- **Relative pack paths and `anc doctor --kb`:** `anc doctor` resolves relative pack paths against the KB folder and supports checking a single KB with `--kb <dir>` ([#359](https://github.com/ko-itbuddy/anchorwiki/issues/359)).
+- **Parser list, option errors, and uninitialized log reads:** `anc list` detects cached parser packages (`parsers-<hash>`) and points plugin users to `anc install parsers --yes`. `anc answer --max-bytes` now separates the 3,000-byte minimum error from the `--format json` error, and reading an uninitialized `anc log` no longer prints the AI-terminal blocking notice ([#360](https://github.com/ko-itbuddy/anchorwiki/issues/360)).
+- **Plugin command hints:** plugin and copy installs rewrite `uv run scripts/...` and `answer.py --place` hints to `anc ...` ([#339](https://github.com/ko-itbuddy/anchorwiki/issues/339)).
+- **Non-login shell `uv` lookup:** `scripts/anc`, the `anc` shim, and `install.sh` now fall back to `$HOME/.local/bin` and `$HOME/.cargo/bin` ([#340](https://github.com/ko-itbuddy/anchorwiki/issues/340)).
+- **Work log `repos` and `lessons`:** `anc log repos` defaults to `list`, unregistered-repo hints include the registration command, `--files` falls back to filename stems when no exact path matches, and lesson summaries omit redundant `when` text already inside the summary ([#341](https://github.com/ko-itbuddy/anchorwiki/issues/341)).
+- **Work log `ask` output:** omits the trailing `: ` when no question text is given and drops the trailing version line. Empty results list recorded projects for an unknown `--project` and report matching `--type lesson` counts when `--type` is omitted ([#348](https://github.com/ko-itbuddy/anchorwiki/issues/348)).
+- **Work log store sync:** `anc log index`, `learn`, `confirm`, and `collect --write` keep `kb.db` synced so `C4_store_fresh` passes immediately ([#365](https://github.com/ko-itbuddy/anchorwiki/issues/365)).
+- **`git-annex` snapshot worktree trust hash:** disables `filter.annex.*` in git commands so snapshot worktrees do not turn `.git` into a symlink and change the `trusted-folders.txt` SHA-256 on every run ([#367](https://github.com/ko-itbuddy/anchorwiki/issues/367)).
+
+#### Docs
+
+- Redesigned all six READMEs and the GitHub Pages showcase around plugin-first setup and the self-improving `anc log` loop, with mobile layout fixes.
+- Added [company security guide](docs/guide/en/company-security.md), [large files guide](docs/guide/en/large-files.md), and [English work log guide](docs/guide/en/work-log.md).
+
 ## 0.8.2
 
 [English](#082-in-english)
