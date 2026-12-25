@@ -9,8 +9,8 @@ It refuses
 
 Most sessions have nothing to do with a knowledge base. So a call is refused for the file or the program that it
 really names, found from the folder it runs in, and never for a word in a text. What cannot be told is allowed:
-a path in a variable that nobody set, what a program text does (`python -c`), names that come through a pipe of
-sh, `powershell -EncodedCommand`. On Windows it is not told which shell runs a text, so it is read as sh and as
+a path in a variable that nobody set, what a program text does (`python -c`), names that a program finds while it
+runs. On Windows it is not told which shell runs a text, so it is read as sh and as
 PowerShell, and either reading can refuse it; the tool named PowerShell is read as PowerShell alone.
 Whatever fails in here allows the call too, but a call that names something of ours or a file of keys and is not judged in 5 seconds is refused. The exit code is always 0; the decision stands in the JSON, which all
 four programs read. Runs with any Python from 3.8 on, so that no uv is needed.
@@ -18,6 +18,7 @@ four programs read. Runs with any Python from 3.8 on, so that no uv is needed.
 
 from __future__ import annotations
 
+import base64
 import fnmatch
 import json
 import os
@@ -25,7 +26,7 @@ import re
 import sys
 import time
 from collections.abc import Iterator, Sequence
-from itertools import islice, product, takewhile
+from itertools import dropwhile, islice, product, takewhile
 from pathlib import Path
 from typing import Any
 
@@ -228,6 +229,7 @@ class _Command:
         self.reads: list[str] = []
         self.given = ""  # a here-document, or the word behind `<<<`
         self.begins = True  # takes nothing from a pipe, and stands in no block
+        self.piped = False  # in sh: takes what the command before it prints
 
 
 def _end_of(text: str, start: int, escape: str = "\\") -> int:
@@ -248,6 +250,21 @@ def _end_of(text: str, start: int, escape: str = "\\") -> int:
                 return i
         i += 1
     return len(text)
+
+
+def _end_of_escaped(text: str, i: int) -> int:
+    """The place of the quote that ends what began before `i` with `$'`."""
+    while i < len(text) and text[i] != "'":
+        i += 2 if text[i] == "\\" else 1
+    return min(i, len(text))
+
+
+def _unescaped(text: str) -> str:
+    """What stands in `$'...'`."""
+    try:
+        return text.encode("latin-1", "backslashreplace").decode("unicode_escape")
+    except UnicodeDecodeError:
+        return text
 
 
 def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
@@ -273,6 +290,9 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
             if text[i + 1] != "\n":
                 word = (word or "") + (text[i + 1] if text[i + 1] != "$" else _LITERAL)
             i += 2
+        elif text.startswith("$'", i):
+            end = _end_of_escaped(text, i + 2)
+            word, i = (word or "") + _unescaped(text[i + 2 : end]).replace("$", _LITERAL), end + 1
         elif c == "'":
             end = text.find("'", i + 1)
             end = size if end < 0 else end
@@ -308,7 +328,7 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
             if word is not None and word.isdigit():
                 word = None  # `2>`
             close()
-            sign = re.compile(r"&?>>?\|?|<<<|<>?").match(text, i)[0]  # type: ignore[index]
+            sign = re.compile(r"&?>>?[|!]?|<<<|<>?").match(text, i)[0]  # type: ignore[index]
             i += len(sign)
             if same := re.compile(r"&[\d-]").match(text, i):
                 i = same.end()  # `2>&1`
@@ -323,6 +343,7 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
             if now.words or now.writes or now.reads:
                 done.append(now)
                 now = _Command()
+            now.piped = c == "|" and text[i - 1 : i] != "|" and text[i + 1 : i + 2] != "|"
             i += 1
             if c == "\n":
                 for owner, name in waiting:
@@ -451,17 +472,26 @@ def _commands_of_windows(text: str, depth: int = 0) -> Iterator[_Command]:
 
 
 _VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)(?::?-([^{}$]*))?\}|\((pwd|git rev-parse --show-toplevel|date [\"']?\+[\"']?(?:%F|%Y-%m-%d)[\"']?|(?i:Get-Date -(?:Format|f|UFormat) [\"']?(?:yyyy-MM-dd|%F|%Y-%m-%d)[\"']?))\))")
-_KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time", "command", "exec", "builtin", "nohup", "spawn", "unbuffer", "sudo", "env", "nice", "timeout", "stdbuf"})
+_KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time", "command", "exec", "builtin", "nohup", "spawn", "unbuffer", "sudo", "env", "nice", "timeout", "stdbuf", "coproc", "setsid"})
 _WITH_VALUE = {"sudo": {"-u", "-g", "-C", "-D"}, "env": {"-u", "-C", "-S"}, "nice": {"-n"}, "timeout": {"-k", "-s"}, "stdbuf": set()}
 _UV_VALUES = frozenset({
     "--project", "--directory", "--python", "-p", "--extra", "--group", "--with", "--with-editable", "--with-requirements", "--env-file", "--index", "--index-url",
     "--default-index", "--cache-dir", "--config-file", "--package", "--color", "--no-group", "--only-group", "--no-extra", "--find-links", "-f"})
-_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
+_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "tcsh", "csh"})
 _GONE = frozenset({"rm", "unlink", "shred", "rmdir", "trash"})
-_CHANGED = frozenset({"truncate", "touch", "tee"})
+_RUNS_OTHERS = _SHELLS | {"script", "expect", "eval", "trap", "watch", "su", "flock", "xargs"}
+_CHANGED = frozenset({"truncate", "touch", "tee", "patch"})
+# program -> the options behind which the file stands that it writes
+_WRITES_INTO = {"sort": ("-o", "--output"), "curl": ("-o", "--output"), "wget": ("-O", "--output-document"), "iconv": ("-o", "--output"), "openssl": ("-out",)}
+# Options of programs that send files, whose value is no file that is sent: a key to sign in with, a pattern.
+_NOT_SENT = frozenset({"--cert", "-E", "--key", "--cacert", "--capath", "--netrc-file", "-o", "--output", "-i", "-F", "-e", "--rsh", "-J", "-l", "-P", "-c",
+                       "--exclude", "--include", "--filter", "-f", "--exclude-from", "--include-from"})
+_NOT_SENT_BY = {"curl": _NOT_SENT - {"-F", "-f", "-i", "-e"}, "scp": _NOT_SENT, "sftp": _NOT_SENT, "rsync": _NOT_SENT - {"-i", "-F", "-l", "-P", "-c", "-E", "-J"}}
+_NOT_SENT_IN_ONE = tuple(f"--{name}=" for name in ("certificate", "private-key", "ca-certificate", "cert", "key", "cacert", "exclude", "include", "exclude-from", "include-from", "filter"))
+_NAMES_ONLY = frozenset({"--stat", "--name-only", "--name-status", "--shortstat", "--numstat", "--quiet"})
 _COPIED = frozenset({"cp", "mv", "install", "ln", "rsync", "ditto"})
 # program -> how many words before the files (a pattern, a script)
-_READERS = {**dict.fromkeys(("cat", "head", "tail", "less", "more", "bat", "nl", "tac", "strings", "xxd", "hexdump", "od", "base64", "source", ".", "diff", "cut", "sort", "uniq"), 0),
+_READERS = {**dict.fromkeys(("cat", "head", "tail", "less", "more", "bat", "nl", "tac", "strings", "xxd", "hexdump", "od", "base64", "source", ".", "diff", "cut", "sort", "uniq", "rev", "paste", "fold", "tar", "zip", "gzip"), 0),
             **dict.fromkeys(("grep", "egrep", "fgrep", "rg", "sed", "awk", "gawk", "jq", "yq"), 1)}
 # options that take the next word; for a reader that is not named here those of grep
 _VALUES = {
@@ -477,7 +507,7 @@ _CALLED = {
                      "export-csv", "epcsv", "export-clixml", "start-transcript"), "tee"),
     **dict.fromkeys(("invoke-webrequest", "iwr", "invoke-restmethod", "irm"), "fetch"),
     **dict.fromkeys(("copy-item", "copy", "cpi", "xcopy", "robocopy"), "cp"), **dict.fromkeys(("move-item", "move", "mi"), "mv"), **dict.fromkeys(("rename-item", "ren", "rni"), "rename"),
-    **dict.fromkeys(("set-location", "sl", "chdir", "cd", "push-location", "pushd"), "cd"), **dict.fromkeys(("get-content", "gc", "type"), "cat"),
+    **dict.fromkeys(("set-location", "sl", "chdir", "cd", "push-location", "pushd"), "cd"), **dict.fromkeys(("get-content", "gc", "type", "import-csv", "ipcsv"), "cat"),
     **dict.fromkeys(("select-string", "sls"), "search"), **dict.fromkeys(("invoke-expression", "iex"), "eval"), **dict.fromkeys(("start-process", "saps", "start"), "start"),
     **dict.fromkeys(("get-childitem", "gci", "ls", "dir", "get-item", "gi", "resolve-path"), "list"), **dict.fromkeys(("where-object", "where", "?"), "where"),
 }
@@ -591,13 +621,22 @@ class _Shell:
 
     def judge(self, text: str, depth: int = 0) -> str | None:
         try:
-            commands = (_commands_of_windows if self.windows else _commands)(text, depth)
-            return next((why for command in commands if (why := self._judge(command, text, depth))), None)
+            before = None
+            for command in (_commands_of_windows if self.windows else _commands)(text, depth):
+                if command.piped and before is not None and not command.given:
+                    command.given = _printed(before)
+                if why := self._judge(command, text, depth):
+                    return why
+                before = command
+            return None
         except _Unclear:
             return None
 
     def _judge(self, command: _Command, text: str, depth: int) -> str | None:
-        words = self._program(self._as_sh(command) if self.windows else command.words)
+        words = self._as_sh(command) if self.windows else command.words
+        if why := self._started(words, text, depth):
+            return why
+        words = self._program(words)
         name = _name(words[0]) if words else ""
         rest = words[1:]
         plain = [word for word in rest if not word.startswith("-")]
@@ -618,29 +657,26 @@ class _Shell:
         elif name in ("sed", "perl", "gsed", "ruby") and any(re.match(r"-[a-zA-Z]*i|--in-place", word) for word in rest):
             changed += plain
         elif name == "find" and ("-delete" in rest or any(_name(after) in _GONE for word, after in zip(rest, rest[1:]) if word in ("-exec", "-execdir"))):
-            return self._found(rest) or self._executed(rest, text, depth)
+            if why := self._found(rest) or self._executed(rest, text, depth):
+                return why
         elif name == "find" and (why := self._executed(rest, text, depth)):
             return why
         elif name == "sqlite3" and any(re.search(r"(?:^|;)\s*(?:insert|update|delete|drop|create|alter|replace|vacuum)\b", word, re.IGNORECASE) for word in [*plain[1:], command.given]):
             changed += plain[:1]
         elif name == "apply_patch":
             return _patched("\n".join([command.given, *rest]), self.cwd)
-        elif name in _SHELLS:
-            return self._shell(rest, command.given, depth)
-        elif name.lower() in ("powershell", "pwsh", "cmd"):
-            return self._shell_of_windows(rest, command.given, depth)
-        elif name == "script":
-            return self._in_a_terminal(rest, text, depth)
-        elif name == "expect":
-            told = next((after for word, after in zip(rest, rest[1:]) if word == "-c"), command.given)
-            return _Shell(self.cwd).judge(told.replace(_LITERAL, "$"), depth + 1)
-        elif name == "eval":
-            return self.judge(" ".join(rest).replace(_LITERAL, "$"), depth + 1)
+        elif name in _RUNS_OTHERS or name.lower() in ("powershell", "pwsh", "cmd"):
+            if why := self._runs_inside(name, rest, command.given, text, depth):
+                return why
         elif name == "git":
-            return self._git(rest)
+            if why := self._git(rest) or self._git_shows(rest):
+                return why
+            changed += self._git_changes(rest)
         elif said := self._ours(words):
             if why := _answers(*said):
                 return why
+        changed += _written_into(name, rest)
+        changed += plain[1:2] if name == "uniq" else []
         gone = self._opened(self.files(gone))
         for path in gone:
             if not name == "mv" or not _is_ours(_both_ways(path, self.cwd)[0]):  # a KB that is moved is whole
@@ -658,7 +694,7 @@ class _Shell:
                         return _PUBLIC
                 except bounds.TooMuch:
                     return _TOO_MUCH
-        opened = [*command.reads, *(self._read(name, rest) if name in _READERS else plain[:-1] if name in ("cp", "mv") else [])]
+        opened = [*command.reads, *(self._read(name, rest) if name in _READERS else plain[:-1] if name in ("cp", "mv") else self._handed_on(name, rest))]
         return next((why for path in self.files(opened) if (why := _keys(path, self.cwd))), None)
 
     def _as_sh(self, command: _Command) -> list[str]:
@@ -713,6 +749,7 @@ class _Shell:
             first = places or [part for word in plain[:1] for part in word.split(_LIST)] or ([""] if of("name") else [])
             return ["tee", *(f"{place or '.'}/{end}" if end else place for place in first for end in (of("name") or [""]))]
         elif called == "fetch":
+            command.reads += of("infile")
             return ["tee", *of("outfile")]
         elif called in ("cp", "mv", "rename"):
             plain = [word for word in plain if not re.fullmatch(r"/[A-Za-z]+(?::\S*)?", word)] if name in ("copy", "move", "xcopy", "robocopy") else plain
@@ -751,10 +788,88 @@ class _Shell:
         """`powershell -Command ...` and `cmd /c ...`, from any shell."""
         while rest and (rest[0].startswith("-") or re.fullmatch(r"//?[A-Za-z](?::\w+)?", rest[0])):
             option = rest[0].lower().lstrip("-")
+            if is_encoded(rest[0]):
+                told = _decoded(rest[1]) if len(rest) > 1 else ""
+                return _Shell(self.cwd, True).judge(told, depth + 1) if told else None
             takes = rest[0].startswith("-") and any(one.startswith(option) for one in ("executionpolicy", "ep", "version", "windowstyle", "inputformat", "outputformat", "workingdirectory", "configurationname"))
             rest = rest[2 if takes and not "command".startswith(option) else 1 :]
         text = " ".join(rest) if rest and rest != ["-"] else given
         return _Shell(self.cwd, True).judge(text.replace(_LITERAL, "$"), depth + 1) if text else None
+
+    def _started(self, words: list[str], text: str, depth: int) -> str | None:
+        """`env -C FOLDER program ...` and `env -S 'program ...'`."""
+        if words[:1] != ["env"] or depth > _DEEPEST:
+            return None
+        for flag, told in zip(words[1:], words[2:]):
+            if not flag.startswith("-"):
+                return None
+            behind = words[words.index(told, 2) + 1 :]
+            if flag in ("-C", "--chdir"):
+                there = _Shell(os.path.join(self.cwd, next(iter(self.spelled(told)), ".")), self.windows)
+                there.known = dict(self.known)
+                return there._judge(_made(behind), text, depth + 1)
+            if flag in ("-S", "--split-string"):
+                return self.judge(" ".join([told, *behind]).replace(_LITERAL, "$"), depth + 1)
+        return None
+
+    def _runs_inside(self, name: str, rest: list[str], given: str, text: str, depth: int) -> str | None:
+        """What a program that runs others is given to run."""
+        if name in _SHELLS:
+            return self._shell(rest, given, depth)
+        if name.lower() in ("powershell", "pwsh", "cmd"):
+            return self._shell_of_windows(rest, given, depth)
+        if name == "script":
+            return self._in_a_terminal(rest, text, depth)
+        if name in ("flock", "xargs"):
+            behind = _behind_options(rest, ("-w", "-E", "-n", "-I", "-L", "-P", "-s", "-d", "-a"))
+            started = _made(behind[1:] if name == "flock" else [*behind, *given.split()])
+            return self._judge(started, text, depth + 1) if started.words and depth <= _DEEPEST else None
+        if name in ("expect", "su"):
+            told = next((after for word, after in zip(rest, rest[1:]) if word in ("-c", "--command")), given if name == "expect" else "")
+            return _Shell(self.cwd).judge(told.replace(_LITERAL, "$"), depth + 1)
+        behind = _behind_options(rest, ("-n", "--interval")) if name != "eval" else rest
+        return self.judge(" ".join(behind[:1] if name == "trap" else behind).replace(_LITERAL, "$"), depth + 1)
+
+    def _handed_on(self, name: str, rest: list[str]) -> list[str]:
+        """The files whose text a program prints or sends elsewhere, and that is no plain reader."""
+        plain = [word for word in rest if not word.startswith("-")]
+        if name == "dd":
+            return [word[3:] for word in rest if word.startswith("if=")]
+        if name in ("perl", "ruby"):
+            return plain
+        if name.startswith("python"):
+            return rest[2:3] if rest[:2] == ["-m", "json.tool"] else []
+        if name == "gh" and plain[:1] not in (["api"], ["gist"], ["release"], ["issue"], ["pr"]) or name not in ("gh", "wget", *_NOT_SENT_BY):
+            return []
+        skipped, before, found = _NOT_SENT_BY.get(name, frozenset()), "", []
+        for word in rest:
+            if before not in skipped and not word.startswith(_NOT_SENT_IN_ONE):
+                found += [word, word.replace("<", "@").replace("=", "@").rpartition("@")[2].partition(";")[0]]  # `f=@FILE;type=x`
+            before = word
+        return [word for word in found if word and not word.startswith("-")]
+
+    def _git_shows(self, rest: list[str]) -> str | None:
+        """A file of keys that git prints, from a commit or as it is."""
+        _, (verb, *given) = _of_git(rest)
+        if not REFUSE_KEY_FILES or verb not in ("show", "diff", "log", "blame", "cat-file") or _NAMES_ONLY & set(given):
+            return None
+        if verb == "log" and not {"-p", "-u", "--patch"} & set(given):
+            return None
+        for word in given:
+            _, colon, path = word.rpartition(":")
+            if colon and path[:1] not in ("!", "(", "^") and _holds_keys(path.rsplit("/", 1)[-1]):
+                return _KEYS.format(path)
+            if not colon and (why := next((why for one in self.files([word]) if (why := _keys(one, self.cwd))), None)):
+                return why
+        return None
+
+    def _git_changes(self, rest: list[str]) -> list[str]:
+        """The files that `git rm` and `git mv` take away, and the one that git writes its answer into."""
+        folder, (verb, *given) = _of_git(rest)
+        found = [word.partition("=")[2] for word in given if word.startswith("--output=")]
+        if verb in ("rm", "mv") and "--cached" not in given:
+            found += [word for word in given if not word.startswith("-")]
+        return [os.path.join(folder, word) for word in found]
 
     def _program(self, words: list[str]) -> list[str]:
         """The words from the program on: without what is set for it and what only starts it."""
@@ -850,6 +965,8 @@ class _Shell:
     def _read(self, name: str, rest: list[str]) -> list[str]:
         """The files that a reader opens; its pattern or script is no file."""
         plain, before = [], ""
+        if name == "zip" and "-x" in rest:
+            rest = rest[: rest.index("-x")]  # what it leaves out
         script = any(re.match(r"-[a-zA-Z]*[ef]$|--(?:regexp|file|expression)", word) for word in rest)
         valued = _VALUES.get(name, "-[ABCefgmt]")
         for word in rest:
@@ -899,6 +1016,60 @@ class _Shell:
                 if (file := Path(folder) / name).is_file():
                     return (given[0], given[1:]) if given and _SHIM in _text(file)[:300] else None
         return None
+
+
+def is_encoded(option: str) -> bool:
+    """`-EncodedCommand`, which PowerShell also takes shortened."""
+    said = option.lower()
+    return said[:1] == "-" and len(said) > 1 and ("-encodedcommand".startswith(said) or said == "-ec")
+
+
+def _decoded(word: str) -> str:
+    try:
+        return base64.b64decode(word).decode("utf-16-le")
+    except ValueError:
+        return ""
+
+
+def _printed(command: _Command) -> str:
+    """What a command hands to the next one through a pipe, as far as its words tell it."""
+    name, plain = _name(command.words[0]) if command.words else "", [word for word in command.words[1:] if not word.startswith("-")]
+    if name == "cat" and not plain:
+        return command.given
+    if name in ("echo", "printf"):
+        said = list(dropwhile(lambda word: word in ("-n", "-e", "-E", "-ne", "-en", "--"), command.words[1:]))
+        return _unescaped(" ".join(said)).replace(_LITERAL, "$")
+    if name == "find":
+        plain = list(takewhile(lambda word: not word.startswith("-"), command.words[1:]))
+    return "\n".join(plain) if name in ("ls", "find") else ""
+
+
+def _behind_options(words: list[str], valued: Sequence[str]) -> list[str]:
+    while words and words[0].startswith("-"):
+        words = words[2 if words[0] in valued else 1 :]
+    return words
+
+
+def _written_into(name: str, rest: list[str]) -> list[str]:
+    """The file that an option of this program names as its output; `-sSLo x`, `-ox` and `--output=x` are `-o x`."""
+    found = []
+    for option in _WRITES_INTO.get(name, ()):
+        for word, after in zip(rest, [*rest[1:], ""]):
+            if word == option or len(option) == 2 and word[:1] == "-" != word[1:2] and word.endswith(option[1]):
+                found.append(after)
+            elif word.startswith(option if len(option) == 2 else f"{option}="):
+                found.append(word[2:] if len(option) == 2 else word.partition("=")[2])
+    return found
+
+
+def _of_git(rest: list[str]) -> tuple[str, list[str]]:
+    """The folder that `git -C` names, and the words from the subcommand on."""
+    folder = ""
+    while rest and rest[0].startswith("-"):
+        two = rest[0] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
+        folder = os.path.join(folder, *rest[1:2]) if rest[0] == "-C" else folder
+        rest = rest[2 if two else 1 :]
+    return folder, rest or [""]
 
 
 def _made(words: list[str]) -> _Command:
@@ -1109,13 +1280,13 @@ def _late(raw: str, folder: str) -> str | None:
     return _TOO_LATE if _names_ours(raw, folder) else None
 
 
-def work_log(tool: str, given: dict[str, Any], cwd: str) -> str | None:
-    """The same for the work log alone; `guard.py` asks this in a clone, where it has its own rules for the rest."""
+def in_a_clone(tool: str, given: dict[str, Any], cwd: str) -> str | None:
+    """The same for what a shell runs and for the work log; `guard.py` asks this beside its own rules."""
     try:
         why = judge(tool, given, cwd)
     except Exception:  # noqa: BLE001 - a call that cannot be read is left to the other rules
         return None
-    return why if why and (why == _LOG_PERSON or why.startswith(_LOG_BY_HAND.partition("{}")[0]) and _LOG_BY_HAND.partition("{}")[2] in why) else None
+    return why if why and (tool in _SHELL_TOOLS or why == _LOG_PERSON or why.startswith(_LOG_BY_HAND.partition("{}")[0]) and _LOG_BY_HAND.partition("{}")[2] in why) else None
 
 
 def decide(raw: str, folder: str, args: Sequence[str] = ()) -> str | None:

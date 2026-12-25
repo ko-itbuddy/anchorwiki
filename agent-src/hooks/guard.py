@@ -42,6 +42,7 @@ if __name__ == "__main__" and "--plugin" in sys.argv:
 
 try:
     import fnmatch
+    import itertools
     import json
     import os
     import re
@@ -217,6 +218,8 @@ def _run(tool_name: str, cmd: str, depth: int = 0) -> str | None:
         if depth > _DEEPEST:
             raise _TooDeep
         for words in _shell_commands(cmd):
+            if _is_encoded(words):
+                return _WRITE_IT_PLAIN
             plain = " ".join({_REDIRECT: ">", _GIVEN: "<<"}.get(word) or shlex.quote(word) for word in words)
             if why := _judged(tool_name, plain):
                 return why
@@ -226,6 +229,16 @@ def _run(tool_name: str, cmd: str, depth: int = 0) -> str | None:
     except _TooDeep:
         return _TOO_DEEP
     return None
+
+
+_WRITE_IT_PLAIN = "an encoded command cannot be read by the user who is asked about it; write it as plain text behind -Command"
+
+
+def _is_encoded(words: list[str]) -> bool:
+    """`pwsh -EncodedCommand ...`, which PowerShell also takes shortened."""
+    start = next((i for i, word in enumerate(words) if re.fullmatch(r"(?:pwsh|powershell)(?:\.exe)?", _basename(word), re.IGNORECASE)), len(words))
+    options = itertools.takewhile(lambda word: word.lower() not in ("-file", "-f", "-command", "-c"), words[start + 1:])
+    return words[0] not in _TALKERS and any(len(word) > 1 and "-encodedcommand".startswith(word.lower()) or word.lower() == "-ec" for word in options)
 
 
 def _inner_texts(words: list[str]) -> list[str]:
@@ -578,14 +591,14 @@ def _answered(command: str, depth: int) -> str | None:
     return None
 
 
-def _of_the_work_log(tool_name: str, tool_input: dict[str, Any], cwd: str) -> str | None:
+def _as_the_plugin(tool_name: str, tool_input: dict[str, Any], cwd: str) -> str | None:
     """The guard of the plugin finds by file and program what a call does; words in a text do not count. One rule for both."""
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.insert(0, here)  # python -I leaves it out
-    from plugin_guard import work_log
+    from plugin_guard import in_a_clone
 
-    return work_log(tool_name, tool_input, cwd)
+    return in_a_clone(tool_name, tool_input, cwd)
 
 
 def _strings(value: Any) -> Iterator[str]:
@@ -895,7 +908,7 @@ def main(argv: list[str] | None = None) -> int:
         data = json.loads(raw)
         tool_name, tool_input = _normalize_input(agent, data)
         folder = str(data.get("cwd") or os.getcwd())
-        deny_reason = bounds.in_time(lambda: _evaluate(tool_name, tool_input) or _of_the_work_log(tool_name, tool_input, folder), args)
+        deny_reason = bounds.in_time(lambda: _evaluate(tool_name, tool_input) or _as_the_plugin(tool_name, tool_input, folder), args)
         if deny_reason:
             return _emit(agent, "deny", deny_reason)
         _report(agent, tool_name, tool_input)

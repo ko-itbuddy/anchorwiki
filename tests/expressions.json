@@ -1,6 +1,6 @@
 {
  "agent-src/hooks/bounds.py": 6,
- "agent-src/hooks/guard.py": 48,
+ "agent-src/hooks/guard.py": 36,
  "agent-src/hooks/plugin_guard.py": 65,
  "agent-src/hooks/skill_hint.py": 2,
  "kagkit/adapters/analyzer/regex_rules.py": 3,
@@ -51,6 +51,7 @@
  "kagkit/domain/disclosure.py": 1,
  "kagkit/domain/filters.py": 1,
  "kagkit/domain/jira_md.py": 1,
+ "kagkit/domain/key_files.py": 13,
  "kagkit/domain/keyword_choice.py": 4,
  "kagkit/domain/links.py": 5,
  "kagkit/domain/log_commits.py": 1,
