@@ -24,8 +24,8 @@ from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.table_access import MONGO_BASE, READ, AccessGap, CodeTable, Spot, SqlAt, TableLink, Target, join, own_tables
-from kagkit.domain.value_use import RULES, ColumnOf, ValueLink, value_links
+from kagkit.domain.table_access import MONGO_BASE, DELETE, READ, VALUE_UNREAD, AccessGap, CodeTable, Spot, SqlAt, TableLink, Target, join, own_tables
+from kagkit.domain.value_use import RULES, SETS_VALUE, USES_VALUE, ColumnOf, ValueLink, value_links
 from kagkit.domain.writer_rules import GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
@@ -175,23 +175,41 @@ class _Values:
         self.tables, self.followed = {t.key: t for t in tables}, frozenset(followed)
         self.watched = {t.key for t in tables if self.followed & {t.column_id(c.name) for c in t.columns}}
 
-    def of(self, statements: Sequence[SqlAt], links: Sequence[TableLink], shown: Sequence[CodeTable]) -> list[ValueLink]:
+    def of(self, statements: Sequence[SqlAt], links: Sequence[TableLink], shown: Sequence[CodeTable]) -> tuple[list[ValueLink], list[AccessGap]]:
+        """What was read, and an open place for each use of such a table that shows no SQL text, or one that is not settled."""
         in_code = {t.ref: t for t in shown}
         watched = self.watched | {ref for ref, t in in_code.items() if any(_column_id(ref, name) in self.followed for name in t.columns)}
         if not watched:
-            return []
+            return [], []
         at: dict[tuple[Spot, str], dict[TableName, TableLink]] = {}
         for link in links:
             if link.access.named is None:
                 at.setdefault((link.access.spot, link.access.base), {})[link.access.table] = link
         found: list[ValueLink] = []
+        read: set[tuple[Spot, str]] = set()
         for one in statements:
             named = at.get((one.spot, one.base), {})
             if any(link.table in watched for link in named.values()):
-                found += self._asked(one, named, in_code)
-        return found
+                steps, settled = self._asked(one, named, in_code)
+                found += steps
+                if settled:
+                    read.add((one.spot, one.base))
+        gaps = [self._unread(link, column) for link in links
+                if link.table in watched and (link.access.named is not None or (link.access.spot, link.access.base) not in read)
+                for column in self._followed_of(link.table, in_code)]
+        return found, list(dict.fromkeys(gaps))
 
-    def _asked(self, one: SqlAt, named: Mapping[TableName, TableLink], in_code: Mapping[TableKey, CodeTable]) -> list[ValueLink]:
+    def _followed_of(self, table: TableKey, in_code: Mapping[TableKey, CodeTable]) -> list[str]:
+        defined = self.tables.get(table)
+        names = [c.name for c in defined.columns] if defined is not None else list(in_code[table].columns) if table in in_code else []
+        return [name for name in names if _column_id(table, name) in self.followed]
+
+    @staticmethod
+    def _unread(link: TableLink, column: str) -> AccessGap:
+        rel = USES_VALUE if link.access.rel in (READ, DELETE) else SETS_VALUE
+        return AccessGap(link.access.spot, VALUE_UNREAD, rel, f"{link.table[2]}.{column}", candidates=((*link.table, column),))
+
+    def _asked(self, one: SqlAt, named: Mapping[TableName, TableLink], in_code: Mapping[TableKey, CodeTable]) -> tuple[list[ValueLink], bool]:
         columns: dict[TableName, Sequence[Column]] = {}
         dialects = set()
         for name, link in named.items():
@@ -205,7 +223,7 @@ class _Values:
             return _column_id(named[column.table].table, column.column) if column.table in named else ""
 
         said = one.values(columns, dialects.pop() if len(dialects) == 1 else "")
-        return value_links(said, id_of, self.followed, one.spot, all(link.exact for link in named.values()))
+        return value_links(said, id_of, self.followed, one.spot, all(link.exact for link in named.values())), not said.unsure
 
 
 def _column_id(table: TableKey, column: str) -> str:
@@ -229,8 +247,9 @@ def _read_use(
         used.code_tables += own.shown.values()
         made, missed = join(use, targets, tables, own)
         used.links += made
-        used.values += values.of(use.statements, made, list(own.shown.values()))
-        used.gaps += missed
+        said, unread = values.of(use.statements, made, list(own.shown.values()))
+        used.values += said
+        used.gaps += [*missed, *unread]
         used.analyzers[reader.name] = reader.version if use.files else ""
         used.other_code |= any(language_without_reader(u.file) for u in loaded.unread)
         lost_files = {u.file for u in loaded.unread if u.reason in _NOT_READ} | set(use.unread)

@@ -10,7 +10,8 @@ from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
 from kagkit.application.can_it_be_uc import SqlReading, can_column_be, facts_of
-from kagkit.domain.can_it_be import CANNOT, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, ROW_LEFT_OUT, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Facts, Verdict, Writer
+from kagkit.domain.can_it_be import CANNOT, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Facts, Verdict, Writer
+from kagkit.domain.value_use import ROW_LEFT_OUT
 from kagkit.domain.db_schema import Inherit, Place, Statement, TableName
 from kagkit.domain.model import SourceUnreachableError
 from kagkit.domain.reach import BEHIND, NEVER_READ, NO_READER, NOT_ASKED, READ_FAILED

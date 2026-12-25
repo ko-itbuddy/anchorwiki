@@ -122,7 +122,7 @@ uv run --extra map --extra ddl scripts/map.py --kb <dir> --follow orders.receive
 | `unconfirmed` | 도구가 확인하지 못했습니다. 안전하다는 뜻이 아닙니다 |
 | `differs` | SQL마다 다릅니다. 근거에 하나씩 적혀 있습니다 |
 
-SQL이 보이지 않는 접근(JPA 등)에는 이 관계가 생기지 않습니다. 관계가 없다고 그 값을 쓰지 않는다고 볼 수는 없습니다. 그만 따라가려면 `kb.toml`의 `[values]` 아래 `follow` 목록에서 열을 빼고 지도를 다시 그리세요.
+SQL이 보이지 않는 접근(JPA 등)에는 이 관계 대신 확인하지 못한 곳(`value-unread`)이 남습니다. `map.py --kb <dir> --gaps --reason value-unread`로 볼 수 있습니다. 관계가 없다고 그 값을 쓰지 않는다고 볼 수는 없습니다. 그만 따라가려면 `kb.toml`의 `[values]` 아래 `follow` 목록에서 열을 빼고 지도를 다시 그리세요.
 
 ## 4. 못 이은 곳 보기
 

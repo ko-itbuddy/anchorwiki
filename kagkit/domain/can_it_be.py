@@ -11,13 +11,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from kagkit.domain.table_access import CREATE, UPDATE
+from kagkit.domain.value_use import DIFFERS, IF_EMPTY, PASSED_ON, REFUSED, REPLACED, ROW_LEFT_OUT, UNCONFIRMED
 
 EMPTY = "empty"  # the only state that is judged: the column holds NULL. An empty text is another value.
 CANNOT, CAN, UNKNOWN = VERDICTS = ("cannot come to be", "can come to be", "unknown")
 
-# What a function does with the empty value (`if_empty` of `sets_value`).
-REFUSED, FIELD_LEFT_OUT, PASSED_ON, REPLACED, ROW_LEFT_OUT, NOT_COUNTED, FAILS, UNCONFIRMED, DIFFERS = IF_EMPTY = (
-    "refused", "field-left-out", "passed-on", "replaced", "row-left-out", "not-counted", "fails", "unconfirmed", "differs")
 NOT_NAMED = "not-named"  # no stored word: a tool proved that the statement does not name the column
 KEEPS_OUT = frozenset({REFUSED, REPLACED, ROW_LEFT_OUT})
 
@@ -238,6 +236,6 @@ def can_it_be(facts: Facts, wished: str = EMPTY) -> Verdict:
 
 
 __all__ = [
-    "CAN", "CANNOT", "CONDITIONS", "Calculated", "Chain", "Definition", "EMPTY", "Entrance", "Facts", "Fact", "ForeignKey", "IF_EMPTY", "KEEPS_OUT", "Line",
+    "CAN", "CANNOT", "CONDITIONS", "Calculated", "Chain", "Definition", "EMPTY", "Entrance", "Facts", "Fact", "ForeignKey", "KEEPS_OUT", "Line",
     "Missing", "NOT_NAMED", "SourceRead", "Step", "UNKNOWN", "VERDICTS", "Verdict", "Writer", "can_it_be",
 ]

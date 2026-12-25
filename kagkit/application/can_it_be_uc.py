@@ -17,7 +17,7 @@ from kagkit.application.index_uc import STALE, USE_KIND, SourceStatus, states_no
 from kagkit.application.relations_uc import edge_key, where_of
 from kagkit.application.sources import resolve_source
 from kagkit.domain.can_it_be import (
-    EMPTY, UNCONFIRMED, Calculated, Chain, Definition, Facts, ForeignKey, SourceRead, Verdict, Writer, can_it_be,
+    EMPTY, Calculated, Chain, Definition, Facts, ForeignKey, SourceRead, Verdict, Writer, can_it_be,
 )
 from kagkit.domain.db_schema import Inherit, Statement, is_undo_file
 from kagkit.domain.filters import Condition, Where
@@ -27,6 +27,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.reach import BEHIND, NEVER_READ, NO_READER, NOT_ASKED, READ_FAILED
 from kagkit.domain.relations import IN
 from kagkit.domain.table_access import DELETE, EITHER, WRITES
+from kagkit.domain.value_use import UNCONFIRMED
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, MAX_CANDIDATES, NONE, OPEN
 from kagkit.ports.ddl import DdlReader
 from kagkit.ports.protocols import VersionControl, WorkspaceFS

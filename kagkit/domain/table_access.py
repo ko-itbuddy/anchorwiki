@@ -31,6 +31,7 @@ MONGO_BASE = "mongo:default"
 
 # Reason codes of the pack that the join and the readers use.
 DYNAMIC = "table-dynamic"
+VALUE_UNREAD = "value-unread"  # the statement uses the table of a followed column, and nobody could read what it does with that
 NO_TABLE = "no-table"
 UNBOUND = "base-unbound"
 NOT_INDEXED = "target-not-indexed"
@@ -139,7 +140,7 @@ class AccessGap:
     rel: str  # reads | writes | reads or writes | binding
     raw: str = ""
     base: str = ""
-    candidates: tuple[tuple[str, ...], ...] = ()  # (group, schema) or (group, schema, table)
+    candidates: tuple[tuple[str, ...], ...] = ()  # (group, schema), (group, schema, table) or (group, schema, table, column)
     waits: int = 1
 
 

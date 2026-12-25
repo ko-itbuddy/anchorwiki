@@ -10,10 +10,11 @@ from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
 from kagkit.domain.can_it_be import (
-    CAN, CANNOT, CONDITIONS, DEFINITION_READ, DIFFERS, FAILS, FIELD_LEFT_OUT, IF_EMPTY, KEEPS_OUT, LINE_SHOWN, NO_OPEN_PLACE, NOT_COUNTED, NOT_NAMED, PASSED_ON,
-    REFUSED, REPLACED, ROW_LEFT_OUT, SOURCES_READ, UNCONFIRMED, UNKNOWN, WRITERS_KEEP_OUT, WRITERS_KNOWN, Calculated, Chain, Definition, Entrance, Facts, ForeignKey,
+    CAN, CANNOT, CONDITIONS, DEFINITION_READ, KEEPS_OUT, LINE_SHOWN, NO_OPEN_PLACE, NOT_NAMED,
+    SOURCES_READ, UNKNOWN, WRITERS_KEEP_OUT, WRITERS_KNOWN, Calculated, Chain, Definition, Entrance, Facts, ForeignKey,
     SourceRead, Step, Verdict, Writer, can_it_be,
 )
+from kagkit.domain.value_use import DIFFERS, FAILS, FIELD_LEFT_OUT, IF_EMPTY, NOT_COUNTED, PASSED_ON, REFUSED, REPLACED, ROW_LEFT_OUT, UNCONFIRMED
 
 SCORE = "column.main/score.receiver_name"
 

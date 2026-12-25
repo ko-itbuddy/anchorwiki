@@ -13,8 +13,9 @@ from kagkit.adapters.cache.passing_folder import passing_folder
 from kagkit.application.can_it_be_uc import SqlReading, can_column_be
 from kagkit.application.view_uc import CheckedView, open_view
 from kagkit.domain.can_it_be import (
-    CAN, CANNOT, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, ROW_LEFT_OUT, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Verdict, Writer,
+    CAN, CANNOT, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Verdict, Writer,
 )
+from kagkit.domain.value_use import ROW_LEFT_OUT
 from scripts import _wiring, add_source, ddl, init
 from test_map_kb import run
 from test_map_write import commit, git
