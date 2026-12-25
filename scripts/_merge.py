@@ -78,6 +78,7 @@ def merge(ctx: _wiring.KBContext, take: Sequence[str], apply: bool) -> int:
         for line in refused:
             print(mask_values(one_line(line)), file=sys.stderr)
         return 1
+    stopped.refuse_written(files)
     for table, count, new, changed, gone in differences(ours, joined):
         print(f"{table}: {count} rows, {new} new, {changed} changed, {gone} gone against {OURS}")
     if stopped.stands(files):

@@ -16,13 +16,14 @@ from kagkit.domain.removal import Deletions, take_out
 from kagkit.domain.passage_time import passage_lines
 from kagkit.domain.row_hash import content_key, key_as_said
 from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key, settle, times_of
-from kagkit.domain.row_uids import NUMBERED, key_of, older, settle_lines
+from kagkit.domain.row_uids import NUMBERED, key_of, older, settle_lines, told_as
 from kagkit.domain.stale_note import note_lines
 from kagkit.domain.stored_tables import NAMED, REFERENCES
 
 OURS, THEIRS = "ours", "theirs"
 SIDES = (OURS, THEIRS)
 GONE, NOTE, TIME = "deleted_row", "note", "row_time"
+_BESIDE = {GONE: "the deletion of", NOTE: "the note about", TIME: "the time of"}
 
 Row = dict[str, Any]
 Ident = tuple[Any, ...]
@@ -81,7 +82,9 @@ def side_of(state: DumpState, dump_format: str) -> Side:
 
 
 def _owner(table: str, row: Row) -> str:
-    """The key that a question about this row goes by."""
+    """The key that a question about this row goes by, or that this line beside the rows tells of."""
+    if table in _BESIDE:
+        return str(row["subject"] if table == NOTE else row["row_key"])
     return str(row["row_key"]) if table in NUMBERED else key_as_said(table, row)
 
 
@@ -301,6 +304,33 @@ def differences(ours: Side, joined: Joined) -> Iterator[tuple[str, int, int, int
         counts = len(now.keys() - had.keys()), sum(had[key] != now[key] for key in had.keys() & now.keys()), len(had.keys() - now.keys())
         if any(counts):
             yield table, len(now), *counts
+
+
+def name_in(table: str, row: Row) -> str:
+    """How a person is told of a row, or of a line beside the rows."""
+    return f"{_BESIDE[table]} {_owner(table, row)}" if table in _BESIDE else told_as(key_of(table, row))
+
+
+def written(before: Side, now: Side, tables: Collection[str]) -> list[str]:
+    """What `now` has otherwise than `before` in these tables, and in which way. The time of a row that is named goes without saying."""
+    def said(side: Side, table: str) -> dict[str, tuple[str, set[str]]]:
+        rows = _rows_in(side.rows[table]) if table in side.rows else side.lines[table]
+        if table == TIME:
+            rows = _times(list(rows), {of: list(held.values()) for of, held in side.rows.items()})
+        found: dict[str, tuple[str, set[str]]] = {}
+        for row in rows:
+            found.setdefault(name_in(table, row), (_owner(table, row), set()))[1].add(canonical_json(row))
+        return found
+
+    told, owners = [], set()
+    for table in sorted(tables, key=lambda table: table == TIME):
+        had, has = said(before, table), said(now, table)
+        for name in sorted({**had, **has}):
+            owner = (has.get(name) or had[name])[0]
+            if had.get(name) != has.get(name) and not (table == TIME and owner in owners):
+                owners.add(owner)
+                told.append(f"{name} ({'new' if name not in had else 'gone' if name not in has else 'changed'})")
+    return told
 
 
 def unknown_answers(joined: Joined, chosen: Collection[str]) -> list[str]:

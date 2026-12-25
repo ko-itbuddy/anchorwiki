@@ -133,6 +133,8 @@ git -C ../team-wiki commit --no-edit
 git -C ../team-wiki push
 ```
 
+If something was written into the wiki while the merge was open, the command writes nothing and names those rows. It also says how to keep them.
+
 **Do not pick one side in the web editor.** The record of what the other person deleted would be gone without a trace: `restore.py` could no longer bring it back, and nobody could see who deleted it and why. The dates would be lost too.
 
 ## Move a knowledge base of an older format
