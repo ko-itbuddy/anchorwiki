@@ -11,7 +11,7 @@ from typing import Any
 
 from kagkit.domain.addresses import Address, address_of, base_kind, fitting
 from kagkit.domain.alignment import OWN_WORDS, squeeze
-from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Rows
+from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_SPECS, TOOL_CHECKED, Rows, row_pk_tuple
 from kagkit.domain.node_id import NODE_REFERENCES, source_of
 from kagkit.domain.row_hash import format_row_key, latest_verdicts, parse_row_key, row_key_for_row
 
@@ -25,9 +25,12 @@ def refuted_directly(rows: Rows) -> frozenset[str]:
     if not keys:
         return frozenset()
     some: dict[str, list[dict[str, Any]]] = {table: rows.find(table, row_key=keys) for table in ("review", "evidence")}
+    wanted: dict[str, set[tuple[Any, ...]]] = {}
     for table, pk in map(parse_row_key, keys):
-        if (row := rows.get(table, pk)) is not None:
-            some.setdefault(table, []).append(row)
+        wanted.setdefault(table, set()).add(pk)
+    for table, pks in wanted.items():  # by the first column of the key, which `find` keeps an index of
+        near = rows.find(table, **{TABLE_SPECS[table][1][0]: {pk[0] for pk in pks}})
+        some[table] = [row for row in near if row_pk_tuple(table, row) in pks]
     return frozenset(key for key, review in latest_verdicts(Rows(some)).items() if review["verdict"] == "refuted")
 
 

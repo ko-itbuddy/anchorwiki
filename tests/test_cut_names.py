@@ -3,10 +3,10 @@
 import ast
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 import tests
 from kagkit.domain.code_map import CodePlace
+from kagkit.domain.model import Rows
 from kagkit.domain.names import is_called, keys_of_name, keys_of_row
 from kagkit.domain.node_id import new_id, search_text
 from kagkit.domain.proof import Lines, called_as, calls_constructor, missing_receiver
@@ -41,10 +41,10 @@ class TypedNames(unittest.TestCase):
         self.assertTrue(is_called(row, "shop", "app/(shop)"))
 
     def test_a_gap_is_answered_by_the_name_that_is_called(self) -> None:
-        gap = {"id": "gap.1", "type": "gap", "attrs_json": '{"from": "fn.s/a.java::A.run", "rel": "calls", "raw": "of", "state": "open"}'}
-        evidence = {"source": "s", "locator_json": '{"path": "a.java", "line": 3}', "anchor_json": '{"sha256": "x"}'}
-        tables = {"node": [gap], "evidence": [{**evidence, "row_key": "node:gap.1", "seq": 1}]}
-        rows = SimpleNamespace(table=lambda name: tables[name])
+        gap = {"id": "gap.1", "type": "gap", "label": "of", "summary": "", "origin": "extract", "confidence": "heuristic",
+               "attrs_json": '{"from": "fn.s/a.java::A.run", "rel": "calls", "raw": "of", "state": "open"}'}
+        evidence = {"kind": "code", "source": "s", "locator_json": '{"path": "a.java", "line": 3}', "anchor_json": '{"sha256": "x"}'}
+        rows = Rows({"node": [gap], "evidence": [{**evidence, "row_key": "node:gap.1", "seq": 1}]})
         relation = {"src": "fn.s/a.java::A.run", "rel": "calls", "dst": ID}
         self.assertEqual(gap_of_call(rows, relation, [evidence]), "gap.1")
 
