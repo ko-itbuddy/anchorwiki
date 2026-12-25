@@ -10,6 +10,7 @@ from typing import Any
 from kagkit.application.gateway import record_row
 from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.grouping import hand_problem
+from kagkit.domain.log_review import why_no_ai
 from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, ApplyResult, Rows, says_person, row_pk_tuple
 from kagkit.domain.pack_merge import pack_of
 from kagkit.domain.pack_schema import CHECKLIST_OF_A_PERSON, Pack
@@ -185,8 +186,9 @@ def add_review_verdict(
     reason: str,
     expected_sha256: str | None = None,
     by_person: bool = False,
+    session: str = "",
 ) -> ApplyResult:
-    """Add a verdict. The limit of rounds is for models: a person can always decide.
+    """Add a verdict. The limit of rounds is for models: a person can always decide. `session`: the AI session that gives it, as it is stored.
 
     `expected_sha256`: the hash of what was read; a row that has another one now takes no verdict. A model's pass needs it."""
     if verdict not in VERDICT_VALUES:
@@ -226,7 +228,7 @@ def add_review_verdict(
 
             if verdict == "refuted" and not by_person and pack.person_refutes(target.get("type")) and target.get("confidence") != "heuristic":
                 return ApplyResult(ok=False, error=(
-                    f"{row_key} says what a person wrote or confirmed, or what a commit proves; in this pack only a person refutes that. "
+                    f"{row_key} says what a person wrote, what was confirmed, or what a commit proves; in this pack only a person refutes that. "
                     "Tell the user what is wrong with it, so that they decide"))
 
             # Stored, such a pass would confirm nothing and only take the row off the list of what waits for a review.
@@ -234,6 +236,9 @@ def add_review_verdict(
                 return ApplyResult(ok=False, error=problem)
 
             if verdict == "pass" and (problem := hand_problem(rows, pack, table, target) or _unproven(table, row_key, evs, by_person)):
+                return ApplyResult(ok=False, error=problem)
+
+            if verdict == "pass" and not by_person and (problem := why_no_ai(rows, table, target, evs, session)):
                 return ApplyResult(ok=False, error=problem)
 
             if verdict == "pass" and not by_person and not expected_sha256:
@@ -291,10 +296,10 @@ def promote_row(
             if problem := hand_problem(rows, pack, table, target):
                 return ApplyResult(ok=False, error=problem)
 
-            if row_key not in checked_by_person(rows) and (problem := import_problem(rows, pack, row_key)):
+            evs = kb.find("evidence", row_key=row_key)
+            if row_key not in checked_by_person(rows) and (problem := import_problem(rows, pack, row_key) or why_no_ai(rows, table, target, evs)):
                 return ApplyResult(ok=False, error=problem)
 
-            evs = kb.find("evidence", row_key=row_key)
             revs = sorted(kb.find("review", row_key=row_key), key=lambda x: int(x["round"]))
             if not revs:
                 return ApplyResult(ok=False, error=f"{row_key}: no review verdict found")

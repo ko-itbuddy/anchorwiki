@@ -16,6 +16,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("review", packages=True)  # before an import that such a Python cannot do
 
+from kagkit.adapters.ai_session import session_here  # noqa: E402
 from kagkit.adapters.call_graph.plain_code import without_comments  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
@@ -23,6 +24,7 @@ from kagkit.domain.redaction import is_code_path, mask_tree, mask_values  # noqa
 from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from kagkit.domain.who_wrote import sealed  # noqa: E402
 from kagkit.domain.writer_rules import unchecked_imports  # noqa: E402
 from kagkit.application.changed_evidence_uc import ChangedFacts, ChangedRow, Piece, changed_rows  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
@@ -309,6 +311,7 @@ def main(argv: list[str] | None = None) -> int:
             reason=args.reason,
             expected_sha256=args.sha256,
             by_person=args.by_person,
+            session=sealed(ctx.cfg.identity.id, session_here()),
         )
         if not res.ok:
             print(f"FAIL review add {res.error}", file=sys.stderr)

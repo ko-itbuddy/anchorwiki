@@ -7,7 +7,7 @@ description: Work log, lessons. "오늘 한 일 적어 둬", "지난주에 뭐 �
 
 In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
-The work log is the user's private knowledge base of what they did, decided, put off, wait for and learned, one line each. You add lines and ask; the first line you add makes the log, private and on this computer only. Choosing another folder for it (`log.py init`), confirming a line (`log.py confirm`) and changing the file of a day are for the user: show the command and let them run it in their own terminal window.
+The work log is the user's private knowledge base of what they did, decided, put off, wait for and learned, one line each. You add lines and ask; the first line you add makes the log, private and on this computer only. Choosing another folder for it (`log.py init`), the user's own yes to a line (`log.py confirm`) and changing the file of a day are for the user: show the command and let them run it in their own terminal window.
 
 `@work` below is the name that the log has unless the user chose another one; `uv run scripts/peers.py list` shows it.
 
@@ -28,11 +28,15 @@ The work log is the user's private knowledge base of what they did, decided, put
 
    Another day than today: `--day YYYY-MM-DD`. The program marks your lines `by: agent`; never write `by: person`.
 3. `uv run scripts/log.py index`, then `uv run scripts/build.py --kb @work`. Exit 5: some lines were left out; tell the user each one with its reason.
-4. Say that the lines stay `미확인` until the user confirms them, and give the command with the ids that `add` printed: `uv run scripts/log.py confirm <id> <id>`.
+4. Say that the lines stay `미확인` until an AI of another session has checked them (see below) or the user confirms them: `uv run scripts/log.py confirm <id> <id>` with the ids that `add` printed.
    - `ends` closes the other line at once. When the user wrote that one, put its id into the command too.
-   - `replaces` changes a decision of the user only after that command. Until then the old decision holds: say so.
+   - `replaces` changes a decision of the user only after that command, not after the check of an AI. Until then the old decision holds: say so.
 
 Exit 4 means that a person has to do something first, such as `init`: pass on the message with its command.
+
+## Check lines of another session
+
+Lines that an AI wrote in an earlier session can be confirmed by you, with the `review` skill: `uv run scripts/review.py next --row-key 'node:log.<date>.<id>' --kb @work`, then the commands it prints. Open what the line points to, a commit, a file or a ticket; when there is nothing to open, the verdict is `unresolved`. Lines of this session, also through a helper, are refused: leave them. An answer shows `[confirmed:model]`, never call that confirmed by the user.
 
 ## Learn at once
 

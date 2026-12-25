@@ -43,6 +43,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("log", packages=True)  # before an import that such a Python cannot do
 
+from kagkit.adapters.ai_session import session_here  # noqa: E402
 from kagkit.adapters.log_rows import LogRows, keep_seen, not_seen, states  # noqa: E402
 from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
@@ -61,6 +62,7 @@ from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
 from kagkit.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
 from kagkit.domain.personal_data import find_personal, looks_like  # noqa: E402
 from kagkit.domain.row_hash import passed_by_person  # noqa: E402
+from kagkit.domain.who_wrote import sealed  # noqa: E402
 from scripts import answer as answer_script  # noqa: E402
 from scripts import init as init_script  # noqa: E402
 from scripts import peers as peers_script  # noqa: E402
@@ -229,6 +231,11 @@ def _clones() -> list[OwnClone]:
     return [OwnClone(r.name, r.folder, r.emails, r.tickets) for r in read_own_log().repos]
 
 
+def _session(ctx: KBContext) -> str:
+    """The AI session that writes now, as this knowledge base keeps it; "" where no tool says it."""
+    return sealed(ctx.cfg.identity.id, session_here())
+
+
 def _folder(ctx: KBContext) -> Path:
     return Path(log_folder(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir)))
 
@@ -348,7 +355,7 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) 
         by = PERSON
     rows = add_lines(
         ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), doc=f"{day}.md", kind=kind, given=given, by=by,
-        new_id=new_line_id)
+        new_id=new_line_id, session=_session(ctx))
     for row in rows:
         print(row)
     print(f"ok log add: {len(rows)} line(s) in {day}.md below {HEADINGS[kind]}; next: {_command('index')}")
@@ -375,7 +382,7 @@ def _learn(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     try:
         row = add_lines(
             ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), doc=doc, kind=LESSON, given=[line], by=AGENT,
-            new_id=new_line_id, once=True)[0]
+            new_id=new_line_id, once=True, session=_session(ctx))[0]
     except SaidAlready as exc:
         _index(ctx)  # it may have been written by hand and be in no row yet
         out = "" if _stored(ctx, exc.line.node) else ", and it was taken out or cannot be read"
@@ -411,6 +418,8 @@ def _confirm(ctx: KBContext, ids: list[str]) -> int:
         if one.needs_nobody:
             print(f"^{one.line_id}: nothing to confirm, it is {one.grade}")
             continue
+        if one.by_an_ai:
+            print(f"^{one.line_id}: 지금은 다른 AI가 확인한 줄입니다. So far another AI confirmed this line, no person.")
         for line in one.lines:
             print(f"{line.doc}:{line.number}: " + "\n  ".join(map(spelled, line.text.splitlines())))
         print(f"이 줄이 맞으면 {one.line_id} 를 그대로 입력하세요. Type {one.line_id} if this is right: ", end="", flush=True)
@@ -680,6 +689,10 @@ def _repos(args: argparse.Namespace) -> int:
 # ---- lessons ------------------------------------------------------------------------------------
 
 
+def _by_no_person(fact: Mapping[str, Any]) -> bool:
+    return fact.get("confidence") == "heuristic" or fact.get("confidence") == "confirmed" and fact.get("confirmed_by") != PERSON
+
+
 def _lessons_of(ctx: KBContext, kb: str, files: list[str], project: str, found: list[str] | None) -> tuple[Lessons, list[str]]:
     """The lessons that may fit and all that correct them, as their lines stand now, and those whose line says something else, or is gone."""
     with _rows(ctx) as rows:
@@ -698,7 +711,7 @@ def _lessons_of(ctx: KBContext, kb: str, files: list[str], project: str, found: 
     facts = {str(f["id"]): f for f in packet["facts"] if f["id"] in attrs}
     proposed = {
         new: old for new, old in ties
-        if new in facts and attrs.get(old, {}).get("corrected_by") != new and facts[new].get("confidence") == "heuristic"}
+        if new in facts and attrs.get(old, {}).get("corrected_by") != new and _by_no_person(facts[new])}
     changed = dict.fromkeys(i for s in packet["stale"] if (i := str(s["id"]).removeprefix("node:")) in attrs)
     return Lessons(facts, attrs, proposed, packet["unverified_badge"]), list(changed)
 

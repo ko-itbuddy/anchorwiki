@@ -19,7 +19,7 @@ class Lessons:
 
     facts: Mapping[str, Fact]
     attrs: Mapping[str, Mapping[str, Any]]
-    proposed: Mapping[str, str]  # a lesson that nobody confirmed yet -> the one that it wants to correct
+    proposed: Mapping[str, str]  # a lesson that no person confirmed yet -> the one that it wants to correct
     badge: str = "미확인"
 
     def holds_for(self, one: str) -> str:
@@ -97,6 +97,8 @@ def render(lessons: Lessons, chosen: Collection[str], notes: Mapping[str, Sequen
         lines += [f"  {_words(note)}" for note in notes.get(one, ())]
         for other in lessons.facts:
             if other != one and lessons.holds_for(other) == one:
-                said = f"고치자는 제안, {lessons.badge}" if other in lessons.proposed else "바로잡기 전"
+                by_an_ai = lessons.facts[other].get("confidence") == "confirmed"
+                grade = grade_badge(lessons.facts[other], lessons.badge) if by_an_ai else lessons.badge
+                said = f"고치자는 제안, {grade}" if other in lessons.proposed else "바로잡기 전"
                 lines.append(f"  {said}: {_words(lessons.attrs[other].get('next_time'))} `{other}`")
     return lines
