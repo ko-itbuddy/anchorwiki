@@ -24,7 +24,7 @@ from kagkit.domain.code_map import CodeMap, MapScreen  # noqa: E402
 from kagkit.domain.model import Change  # noqa: E402
 from kagkit.domain.route_map import MapConfig, Screen, show_path  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
-from kagkit.domain.screen_titles import with_titles  # noqa: E402
+from kagkit.domain.screen_titles import buttons_of, titles_of, with_titles  # noqa: E402
 from scripts._wiring import make_evidence_adapters  # noqa: E402
 from test_map_write import LINK, ONE, ONE_ID, PACK, WEB_FN, MapCase  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
@@ -133,6 +133,75 @@ class TestReadFromScreens(unittest.TestCase):
         self.assertEqual(titles("<template lang='pug'>\nh1 Orders\n</template>"), [])
         self.assertEqual(titles("<template><h1>Orders</h1></template>", "tests/Orders.vue"), [])
 
+    def test_a_button_of_a_vue_template_names_the_one_request_it_starts(self) -> None:
+        script = """<script setup>
+import { removeMember, loadMembers } from "./api";
+const props = defineProps(["id"]);
+const save = () => { fetch("/api/save", { method: "POST" }); };
+function leave(id) { removeMember(id); }
+const both = () => { fetch("/api/one"); loadMembers(); };
+const submit = () => fetch("/api/form", { method: "PUT" });
+</script>
+"""
+
+        def said(markup: str, code: str = script) -> dict[str, list[str]]:
+            files = {"src/Member.vue": f"<template>\n{markup}\n</template>\n{code}", "src/api.js": API}
+            calls = TsCallReader().read("web", files, MapConfig()).calls
+            return {f"{c.verb} {show_path(c.path)}": [words for _, words in c.said] for c in calls if c.said}
+
+        saved, left, sent = {"POST /api/save": ["Save"]}, {"DELETE /api/members/{}": ["Leave"]}, {"PUT /api/form": ["Send"]}
+        form = '<form @submit.prevent="submit"><button%s>Send</button></form>'
+        for markup, expected in (
+            ('<button @click="save">Save</button>', saved),
+            ('<button v-on:click.prevent="save()">\n  <i class="x"></i> <span>Save</span> <!-- note -->\n</button>', saved),
+            ('<button @click="() => save()" aria-label="Save"><Icon /></button>', saved),
+            ('<input type="button" value="Save" @click="save">', saved),
+            ('<SaveButton @click="save(); open = false">Save</SaveButton>', saved),
+            ('<el-button v-if="open" @click="leave(props.id)"><el-icon><Delete /></el-icon> Leave</el-button>', left),
+            (form % "", sent),
+            (form % ' type="submit"', sent),
+            (form % ' type="button"', {}),
+            (form % ' @click="save"', {}),
+            (form % ' @click="gone"', {}),
+            (form % ' :type="kind"', {}),
+            ('<button @click="both">Both</button>', {}),
+            ('<button @click="save(); leave(1)">Two</button>', {}),
+            ('<button @click="gone">Gone</button>', {}),
+            ('<button @click="$emit(\'done\')">Done</button>', {}),
+            ('<button @click="store.drop(); save()">Drop</button>', {}),
+            ('<button @click="save" v-bind="$attrs">Save</button>', {}),
+            ('<button @click="save">Save {{ props.id }}</button>', {}),
+            ('<button @click="save">{{ $t("save") }}</button>', {}),
+            ('<button @click="save" v-text="name">Save</button>', {}),
+            ('<button @click="save"><slot/></button>', {}),
+            ('<button @keyup="save">Save</button>', {}),
+            ('<div @click="save">A whole panel</div>', {}),
+        ):
+            with self.subTest(markup):
+                self.assertEqual(said(markup), expected)
+        options = """<script>
+import { removeMember, loadMembers } from "./api";
+export default defineComponent({ methods: {
+  leave() { removeMember(3); },
+  reload() { removeMember(4); this.load(); },
+  load() { loadMembers(); },
+} });
+</script>
+"""
+        self.assertEqual(said('<button @click="leave">Leave</button><button @click="reload">Again</button>', options), left)
+        self.assertEqual(said('<button @click="removeMember(1)">Leave</button>', options), {},
+                         "a template of this kind sees the methods, not what the script imports")
+
+    def test_the_words_of_every_button_find_its_file(self) -> None:
+        """Also of one that starts no request, or one that nobody can tell: the words are on that screen."""
+        def shown(files: dict[str, str]) -> list[tuple[str, tuple[str, ...], tuple[str, ...]]]:
+            return [(s.file, s.titles, s.buttons) for s in TsCallReader().read("web", files, MapConfig()).screens]
+
+        jsx = "<h1>Orders</h1><button onClick={onDone}>Done</button><a href='/x'>Back</a><button onClick={x}>{id}</button>"
+        self.assertEqual(shown({FILE: SCREEN % jsx}), [(FILE, ("Orders",), ("Done", "Back"))])
+        vue = '<template><button @click="gone">Done</button><el-button>Back</el-button><button>{{ name }}</button></template>'
+        self.assertEqual(shown({"src/A.vue": vue}), [("src/A.vue", (), ("Done", "Back"))])
+
     def test_a_test_file_is_no_screen(self) -> None:
         source = SCREEN % "<h1>My page</h1><button onClick={save}>Save</button>"
         found = TsCallReader().read("web", {"src/Member.test.jsx": source}, MapConfig())
@@ -143,12 +212,12 @@ class TestStored(MapCase):
     KEY = f"{WEB_FN}|requests|{ONE_ID}"
     MODULE = "mod.web/src/orders.ts"
 
-    def found(self, *links, titles: tuple[str, ...] = ()) -> CodeMap:
-        screens = (MapScreen("web", "src/orders.ts", 1, 1, titles),) if titles else ()
+    def found(self, *links, titles: tuple[str, ...] = (), buttons: tuple[str, ...] = ()) -> CodeMap:
+        screens = (MapScreen("web", "src/orders.ts", 1, 1, titles, buttons),) if titles or buttons else ()
         return CodeMap(self.index("web", "api"), (ONE,), links, screens=screens)
 
-    def write(self, *links, titles: tuple[str, ...] = ()):
-        done = self.write_found(self.found(*links, titles=titles))
+    def write(self, *links, titles: tuple[str, ...] = (), buttons: tuple[str, ...] = ()):
+        done = self.write_found(self.found(*links, titles=titles, buttons=buttons))
         self.assertTrue(done.ok, done.errors)
         return done
 
@@ -191,6 +260,14 @@ class TestStored(MapCase):
         self.assertEqual(self.module()["summary"], "Module src/orders.ts: Orders, New order")
         self.write(LINK, titles=("Orders",))
         self.assertEqual(self.module()["summary"], "Module src/orders.ts: Orders")
+
+    def test_button_words_stand_in_the_row_of_the_screen_beside_the_titles(self) -> None:
+        self.write(LINK, titles=("Orders",), buttons=("Send", "Orders"))
+        row = self.module()
+        self.assertEqual(row["summary"], "Module src/orders.ts: Orders, Send")
+        self.assertEqual((titles_of(row), buttons_of(row)), (("Orders",), ("Send", "Orders")))
+        self.write(LINK, buttons=("Send",))
+        self.assertEqual((self.module()["summary"], titles_of(self.module())), ("Module src/orders.ts: Send", ()))
 
     def test_a_row_that_extraction_wrote_gets_the_titles_and_loses_them(self) -> None:
         row = {"id": self.MODULE, "type": "module", "label": "orders.ts", "summary": "Module src/orders.ts",
