@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from kagkit.adapters.ddl.check_query import check_query
@@ -10,6 +11,7 @@ from scripts._wiring import KBContext, make_vcs_by_kind
 
 if TYPE_CHECKING:
     from kagkit.application.ask_value_uc import AskedValues
+    from kagkit.domain.table_named import CodeText
     from kagkit.ports.ddl import DdlReader
 
 
@@ -18,6 +20,12 @@ def _definition_reader() -> DdlReader:
     from kagkit.adapters.ddl.by_file import DefinitionReader
 
     return DefinitionReader()
+
+
+def _texts_in(path: str, content: str) -> Sequence[CodeText] | None:
+    from kagkit.adapters.table_access.texts_in_code import texts_in
+
+    return texts_in(path, content)
 
 
 def asked_values(ctx: KBContext) -> AskedValues:
@@ -29,10 +37,10 @@ def asked_values(ctx: KBContext) -> AskedValues:
     kb, code = str(ctx.kb_dir), make_vcs_by_kind()["code"]
     return AskedValues(
         follow=ctx.cfg.follow,
-        sql=SqlReading(lambda pinned: CommitSourceTree(code, pinned), _definition_reader),
+        sql=SqlReading(lambda pinned: CommitSourceTree(code, pinned), _definition_reader, _texts_in),
         to_follow=lambda column: f"uv run --extra map --extra ddl scripts/map.py --kb {quoted(kb)} --follow {quoted(column)}",
         to_read=f"uv run --extra map --extra ddl scripts/map.py --kb {quoted(kb)}",
         to_close=f"uv run scripts/map.py --kb {quoted(kb)} --gaps --fillable",
-        to_judge=lambda question: f"uv run --extra ddl scripts/answer.py --kb {quoted(kb)} {quoted(question)}",
+        to_judge=lambda question: f"uv run --extra map --extra ddl scripts/answer.py --kb {quoted(kb)} {quoted(question)}",
         to_check=check_query,
     )

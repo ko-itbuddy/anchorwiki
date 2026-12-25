@@ -62,6 +62,7 @@ class InAWikiTest(unittest.TestCase):
     def ask(self, word: str = ROW_LEFT_OUT) -> tuple[Verdict, dict[tuple[str, str], str]]:
         """As a command would: a checked view, the readers of ddl.py, and one word for every INSERT."""
         from kagkit.adapters.route_map.commit_tree import CommitSourceTree
+        from kagkit.adapters.table_access.texts_in_code import texts_in
 
         ctx = _wiring.load_kb_context(str(self.kb))
         vcs = _wiring.make_vcs_by_kind()
@@ -82,7 +83,7 @@ class InAWikiTest(unittest.TestCase):
             watch = Watch()
             with watch.on():
                 found = can_column_be(view, ctx.pack, COLUMN, sources, code, ctx.fs, str(ctx.kb_dir), decided=said,
-                                      sql=SqlReading(lambda pinned: CommitSourceTree(code, pinned), lambda: ddl._make_readers()[0]))
+                                      sql=SqlReading(lambda pinned: CommitSourceTree(code, pinned), lambda: ddl._make_readers()[0], texts_in))
         assert found is not None
         self.assertGreater(watch.statements, 0)
         return found, watch.found

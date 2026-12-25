@@ -34,7 +34,7 @@ class Rows(Wiki):
         super().__init__(read, gaps)
         self.edges, self.grades = links, grades
         for one, kind in TYPES.items():
-            has = {"database": "main", "schema": "app"} if one == TABLE else {"nullable": True} if one == COLUMN else {}
+            has = {"database": "main", "schema": "app"} if one == TABLE else {"nullable": True, "type": "varchar(40)"} if one == COLUMN else {}
             self.nodes[one] = {"id": one, "type": kind, "label": "score" if kind == "table" else one.rpartition("/")[2], "origin": "extract",
                                "confidence": "tool-checked", "attrs_json": json.dumps(has | attrs.get(one, {}))}
 
@@ -52,6 +52,9 @@ class Tree:
 
     def load(self, repo: str, root: str, readers: Any) -> SourceFiles:
         return SourceFiles({"schema.sql": self.text} if repo == "shop" else {})
+
+    def naming(self, repo: str, words: Sequence[str]) -> dict[str, str]:
+        return {}
 
     def dialects(self, file: str, text: str) -> frozenset[str]:
         return frozenset()
@@ -74,7 +77,7 @@ def gather(*, said: Sequence[Writer] = (fill(),), read: dict[str, dict[str, str]
     sources = [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in ("shop", "web")]
     fs, tree = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}"), Tree(statements, text)
     given = (view, PACK, column, sources, None if away else git or Git(), fs, "kb")
-    how: dict[str, Any] = {"sql": SqlReading(lambda pinned: tree, lambda: tree) if sql else None, "decided": lambda view, column, functions: said}
+    how: dict[str, Any] = {"sql": SqlReading(lambda pinned: tree, lambda: tree, lambda path, text: None) if sql else None, "decided": lambda view, column, functions: said}
     return facts_of(*given, **how) if facts else can_column_be(*given, **how)
 
 

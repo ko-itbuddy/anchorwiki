@@ -60,8 +60,9 @@ class TheText(unittest.TestCase):
     def test_the_verdict_stands_first_and_its_lines_after_it(self) -> None:
         for said, korean, english in ((CANNOT, "생길 수 없음", CANNOT), (CAN, "생길 수 있음", CAN)):
             one = self.one(Verdict(rows.COLUMN, "empty", said, (Line("shop:a.py:5", ROW_LEFT_OUT, rows.FILL),), commits={"shop": "c0ffee1"}))
-            first, line, commits, *_ = self.lines(one)
+            first, line, *condition, commits = self.lines(one)[:4 if said == CAN else 3]
             self.assertTrue(first.startswith(f"- **{korean}**"), first)
+            self.assertEqual([one.strip().startswith("- 조건: ") for one in condition], [True] if said == CAN else [])
             self.assertIn("`shop:a.py:5`", line)
             self.assertIn("`shop` `c0ffee1`", commits)
             self.assertIn("등록하지 않은 저장소는 들어 있지 않습니다", commits)

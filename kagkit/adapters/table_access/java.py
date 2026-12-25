@@ -92,6 +92,7 @@ _JDBC = _names("org.springframework.jdbc.core", "JdbcTemplate JdbcOperations") |
     "org.springframework.jdbc.core.simple", "JdbcClient") | _names("java.sql", "Connection Statement")
 _JDBC_CALLS = frozenset("""query queryForObject queryForList queryForMap queryForStream queryForRowSet update batchUpdate
     execute executeQuery executeUpdate executeLargeUpdate addBatch prepareStatement prepareCall sql""".split())
+_ONLY_SQL = frozenset("prepareStatement prepareCall executeQuery executeUpdate executeLargeUpdate".split())  # no other library calls something so
 _INHERITED = {
     **dict.fromkeys("""findById findAll findAllById findOne existsById exists count getById getOne getReferenceById
     findBy""".split(), READ),
@@ -857,6 +858,9 @@ class _Source:
         elif kind in _INSERT:
             if method.startswith("execute"):
                 self._insert(holder, spot, around)
+        elif not settled and method in _ONLY_SQL and given:  # `source.getConnection().prepareStatement(x)`
+            if self._text(given[0], around) is None:
+                self.use.unsure.append(Unsure(spot, EITHER, "SQL from a variable"))
         elif holder.type == "identifier" and text(holder)[:1].isupper() and not settled:
             return  # a static method of a class
         elif not settled and self.repositories and method in _INHERITED and method not in ("count", "exists", "delete") \
