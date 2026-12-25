@@ -1,6 +1,6 @@
 """Which Python AnchorWiki needs. Every command asks here before it loads anything of kagkit.
 
-This file runs on older ones too, so it imports nothing of ours and uses nothing newer than Python 3.9.
+This file runs on older ones too, so it imports nothing of ours at the start and uses nothing newer than Python 3.9.
 """
 
 from __future__ import annotations
@@ -21,6 +21,11 @@ def packages_missing() -> str:
     """What to say to a Python that lacks the packages of `uv.lock`, "" for one that has them."""
     if find_spec("peewee") and find_spec("pydantic"):
         return ""
+    from kagkit.adapters.parser_packages import missing  # not at the top, where an older Python would load it
+
+    # In a plugin the skills turn `uv run scripts/NAME.py` into `anc NAME`, so it is told the one command that fetches them.
+    if fetch := missing(Path(__file__).resolve().parents[1], Path(sys.argv[0]).stem):
+        return f"{fetch} (this downloads them once: ask the user first)"
     return ("the packages of AnchorWiki are missing in this Python. Start the command with uv, which brings them: "
             f"uv run scripts/{Path(sys.argv[0]).name}; or fetch them once with: anc install parsers --yes")
 
