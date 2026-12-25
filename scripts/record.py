@@ -598,7 +598,7 @@ def _keywords(rows: Rows, row: dict[str, Any], keywords: str, new_keyword: str) 
 
 def _read_first(ctx: KBContext, rows: Rows, row_data: dict[str, Any], cited: list[dict]) -> str:
     """Why a function or class of a model waits for a tool, and how to go on; "" when no tool is to run first."""
-    from kagkit.application.read_first_uc import tool_to_run_first
+    from kagkit.application.read_first_uc import tool_draws, tool_to_run_first
     from kagkit.application.sources import resolve_source
 
     try:
@@ -609,17 +609,19 @@ def _read_first(ctx: KBContext, rows: Rows, row_data: dict[str, Any], cited: lis
     if not source:
         return ""
     src = resolve_source(next(s for s in rows.table("source") if s["name"] == source), str(ctx.kb_dir), ctx.fs)
-    tool = tool_to_run_first(rows, ctx.pack, src, path, make_vcs_by_kind()["code"], make_code_analyzers(ctx.pack))
-    if not tool:
+    vcs, analyzers = make_vcs_by_kind()["code"], make_code_analyzers(ctx.pack)
+    if not (tool := tool_to_run_first(rows, ctx.pack, src, path, vcs, analyzers)):
         return ""
     command = f"uv run {'--extra map ' if tool == 'map' else ''}scripts/{tool}.py --source {quoted(source)} --kb {quoted(str(ctx.kb_dir))}"
+    why = f"{path!r} of source {source!r} is read by {tool}.py, so that tool adds its functions and classes, not a model"
     after = (f"then send the same row with the id {new_id(row['type'], source, path, name)}, under which the tool draws it; "
-             "if it draws none, the last commit has no such definition there, so commit the file and run it again"
-             if tool == "extract" else
-             "then send the same row again: what the map draws takes your words, and what it leaves out is yours to add")
-    return mask_values(one_line(
-        f"{path!r} of source {source!r} is read by {tool}.py, so that tool adds its functions and classes, not a model. "
-        f"Nothing was written; keep your row, run {command}{in_powershell(source)}, {after}"))
+             "if it draws none, the last commit has no such definition there, so commit the file and run it again")
+    if tool == "map":
+        after = "then send the same row again: what the map draws takes your words, and what it leaves out is yours to add"
+    elif not tool_draws(ctx.pack, src, path, vcs, analyzers):
+        why = f"no program has read source {source!r} yet, so a model adds no function or class of it"
+        after = f"then send the same row again: no tool draws {path!r}, so it is yours to add"
+    return mask_values(one_line(f"{why}. Nothing was written; keep your row, run {command}{in_powershell(source)}, {after}"))
 
 
 def _ready(

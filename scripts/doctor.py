@@ -174,9 +174,12 @@ class Doctor:
                 f"kb {label}", WRONG, f"{label} cannot be read: {shown(exc, 300)}", f"{self.anc} check --kb {name} says more")
         yield fits
         if fits.state != WRONG:
+            cfg = LocalFS(ROOT).read_kb_config(str(folder))
+            if cfg.unread:
+                yield Finding(f"settings {label}", NOTE, shown("; ".join(cfg.unread), 600), f"correct those lines in {quoted(str(folder / 'kb.toml'))}")
             yield from _content(folder, label, name, self.anc)
             yield from _texts(folder, label, name, self.anc)
-            yield from _push_check(folder, label)
+            yield from _push_check(folder, label, cfg.team)
 
     def _fit(self, folder: Path, label: str, name: str) -> Finding:
         if linked_folders(folder):
@@ -272,14 +275,22 @@ def _content(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]
                       f'{anc} sync schedule --kb {name} --every-minutes 60 prints one; then add the line refresh = "<computer>" at the top of kb.toml')
 
 
-def _push_check(folder: Path, label: str) -> Iterator[Finding]:
+def _push_check(folder: Path, label: str, team: bool = False) -> Iterator[Finding]:
+    """A check that is not on is a fault. For one person it is a note where they switched it off themselves, or where the repository has
+    no remote at all."""
     if find_spec("scripts.push_check") is None:  # not a part of every version
         return
-    from scripts.push_check import missing_push_check
+    from scripts.push_check import NOT_ON, has_no_remote, missing_push_check
 
     if said := missing_push_check(folder):
         what, _, command = said.partition(": ")[2].partition("; ")
-        yield Finding(f"push {label}", WRONG if said.startswith("WARN") else NOTE, what, command.removeprefix("run "))
+        chosen, off = said.startswith("note"), NOT_ON in said
+        nowhere = off and not chosen and not team and has_no_remote(folder)
+        if (chosen or off) and team:
+            what += " (kb.toml says team = true)"
+        elif nowhere:
+            what += " (the repository has no remote yet)"
+        yield Finding(f"push {label}", NOTE if nowhere or chosen and not team else WRONG, what, command.removeprefix("run "))
     else:
         yield Finding(f"push {label}", FITS, "the push check is in place, or there is no repository")
 

@@ -8,6 +8,7 @@ source, and groups older than the rows they were made from, are a warning, and a
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Collection, Mapping
 from functools import partial
@@ -111,6 +112,8 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
         print(f"REFUSED {one_line(mask_values(f'{file} {key}: {reason}'))}")
     if missing:
         print(f"WARN {missing.sentence(str(ctx.kb_dir))}")
+    for said in ctx.cfg.unread:
+        print(f"WARN {one_line(mask_values(f'{ctx.kb_dir}{os.sep}kb.toml: {said}'))}")
     for path, names in idle.items():
         print(f"WARN {one_line(path)} holds settings that change nothing: {one_line(', '.join(names))}. Take them out; the models of the agents "
               "stand in agent-src/models.toml")
