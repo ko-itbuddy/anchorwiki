@@ -317,13 +317,16 @@ class WayTest(SplitCase):
         old = self.simple(
             row_of("route.a/GET x", "route", "GET x", "", {"method": "GET", "path": "/x"}, origin="extract", confidence="tool-checked"),
             row_of("fn.a", "function", "charge", "", {"path": "a.py", "symbol": "charge"}),
-            row_of("rule.m", "policy_rule", "Ask kim@bakery.kr", "", {"doc_id": "x.md"}))
+            row_of("rule.m", "policy_rule", "Ask kim@bakery.kr", "", {"doc_id": "x.md"}),
+            row_of("rule.s", "policy_rule", "Rolls are sold warm", "", {"doc_id": "x.md", "section": "X"}))
         asked = [x for one in ("route.a/GET x", "fn.a", "rule.m", "rule.a") for x in ("--row", one)]
         file = self.file(old, *asked)
         self.assertEqual([item.label for item in read(file.read_text(encoding="utf-8")).items], ["Bread comes back"])
         for words in ("route is written by tools alone", "function is known by the place of its original (path, symbol)", "personal data"):
             self.assertIn(words, self.said)
         self.assertNotIn("kim@", self.said + file.read_text(encoding="utf-8"))
+        self.file(old, "--row", "rule.s", name="warm.md")
+        self.assertIn("the attribute section of 1 policy_rule item(s) stays; it says where the original lies", self.said)
         for name in ("path", "doc_id", "section"):
             code, said = run(split, "--row", "rule.a", "--attribute", name, "--out", str(self.tmp / "b.md"), "--kb", str(old))
             self.assertEqual((code, "that can go over" in said), (2, True), said)

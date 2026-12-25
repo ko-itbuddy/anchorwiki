@@ -142,12 +142,14 @@ uv run scripts/answer.py --kb ../team-wiki/kb "주문은 언제까지 취소할 
 
 The question means "Until when can an order be cancelled?"
 
-It worked if the two lines below appear in the answer.
+It worked if the answer shows the place in the document and its sentence, as below.
 
-```text
+````text
 - **`orders.md#주문 규칙 > 취소:1`** (`sha:0d411c17c3c1`):
+  > ```
   > 주문은 출고 전까지만 취소할 수 있다.
-```
+  > ```
+````
 
 The table marks it `[heuristic:미확인]` ("미확인" means unverified). This means it was taken straight from the document, but nobody has reviewed it yet. If you want to keep it as a confirmed fact, tell the agent "Record this rule as a fact and get it reviewed too."
 

@@ -207,7 +207,7 @@ def _preview(args: argparse.Namespace) -> int:
     if not ids:
         raise ValueError("nothing was chosen: give --row or a filter such as --type that leaves an item (query.py shows what one leaves)")
     picked = chosen_from(rows, ctx.pack, ids, packs, also=args.attribute, own=ctx.cfg.personal.patterns)
-    _say_what_stays(picked)
+    _say_what_stays(ctx.pack, picked)
     _say_what_to_look_at(picked, wrong, refuted)
     if not picked.chosen.items:
         print("FAIL split none of the chosen items can go; no file was written", file=sys.stderr)
@@ -229,7 +229,7 @@ def _unknown(pack: Pack, names: Collection[str]) -> str:
     return f"no type of this wiki has an attribute {wrong[0]!r} that can go over; there are: {', '.join(sorted(there))}" if wrong else ""
 
 
-def _say_what_stays(picked: Picked) -> None:
+def _say_what_stays(pack: Pack, picked: Picked) -> None:
     for why, count in sorted(picked.stays.items()):
         _said(f"note split {count} item(s) stay: {why}")
     for why, count in sorted(picked.relations_stay.items()):
@@ -237,7 +237,8 @@ def _say_what_stays(picked: Picked) -> None:
     if picked.changed_in_part:
         _said(f"note split {picked.changed_in_part} item(s) were changed in part by an item that you left out")
     for (kind, name), count in sorted(picked.without.items()):
-        _said(f"note split the attribute {name} of {count} {kind} item(s) stays; --attribute {quoted(name)} takes it over")
+        why = "it says where the original lies" if name in of_the_place(pack, pack.node_types[kind]) else f"--attribute {quoted(name)} takes it over"
+        _said(f"note split the attribute {name} of {count} {kind} item(s) stays; {why}")
 
 
 def _say_what_to_look_at(picked: Picked, wrong: Mapping[str, str], refuted: Collection[str]) -> None:
