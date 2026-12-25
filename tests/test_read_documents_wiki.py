@@ -87,7 +87,7 @@ class Reading(Wiki):
     def test_only_a_changed_document_comes_again_with_what_was_written_from_it(self) -> None:
         passages, ends = self.codes(self.ask("--next", "--show"))
         self.answer(self.item(passages["식품은 받지 않는다."]), {"read": list(ends.values())})
-        self.write("other.txt", "no document of the wiki\n")
+        self.write("prices.csv", "no document of the wiki\n")
         self.commit()
         self.read_in()
         self.assertIn("no document waits", self.ask())
