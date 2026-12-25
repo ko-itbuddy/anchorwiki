@@ -796,6 +796,31 @@ def _tell_above(outcome: QueryOutcome, relations: list[dict[str, Any]], breaks: 
     outcome.rendered_text = "\n".join(lines)
 
 
+def _read_on(
+    view: CheckedView, store: KnowledgeStore, pack: Pack, relations: list[dict[str, Any]], question: str, outcome: QueryOutcome, dates: Dates,
+    values: Callable[[], AskedValues] | None, registered: list[dict[str, Any]], code: Any, fs: WorkspaceFS, kb_dir: str, for_terminal: bool,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """The relations of the names in the question with their open ends, what breaks with them, and which value may be empty."""
+    breaks: list[dict[str, Any]] = []
+    empty: list[dict[str, Any]] = []
+    not_read = lru_cache(maxsize=1)(lambda: code_not_read(Rows({"source": registered}), pack, code, fs, kb_dir) if code else {})
+    add_open_ends(relations, view.full, pack, not_read)
+    for one in [one for one in relations if "look" in one][:OPENED]:
+        if found_all := breaks_of(view, pack, one, registered, code, fs, kb_dir):
+            breaks.append(breaks_as_dict(found_all))
+    if values is not None and asks_if_empty(question):
+        from kagkit.application.ask_value_uc import (
+            values_asked,  # it brings the readers of definitions with it
+        )
+
+        empty = values_asked(view, pack, relations, question, values(), registered, code, fs, kb_dir)
+    relations += places_to_look(view, store, pack, relations, outcome, dates, lambda some: add_open_ends(some, view.full, pack, not_read))
+    if for_terminal:  # a listing for a terminal; an answer marks its own
+        relations, breaks = [*with_ended(relations, ended_of(registered))], [*with_ended_ends(breaks, ended_of(registered))]
+    _tell_above(outcome, relations, breaks, empty)
+    return relations, breaks, empty
+
+
 def query_view(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -877,21 +902,7 @@ def query_view(
     if relations:
         code = getattr(evidence_adapters.get("code"), "vcs", None)
         registered = own_sources(_stored(codec, dump_dir, "source"))
-        not_read = lru_cache(maxsize=1)(lambda: code_not_read(Rows({"source": registered}), pack, code, fs, kb_dir) if code else {})
-        add_open_ends(relations, view.full, pack, not_read)
-        for one in [one for one in relations if "look" in one][:OPENED]:
-            if found_all := breaks_of(view, pack, one, registered, code, fs, kb_dir):
-                breaks.append(breaks_as_dict(found_all))
-        if values is not None and asks_if_empty(question or ""):
-            from kagkit.application.ask_value_uc import (
-                values_asked,  # it brings the readers of definitions with it
-            )
-
-            empty = values_asked(view, pack, relations, question or "", values(), registered, code, fs, kb_dir)
-        relations += places_to_look(view, store, pack, relations, outcome, dates, lambda some: add_open_ends(some, view.full, pack, not_read))
-        if files_on:  # a listing for a terminal; an answer marks its own
-            relations, breaks = [*with_ended(relations, ended_of(registered))], [*with_ended_ends(breaks, ended_of(registered))]
-        _tell_above(outcome, relations, breaks, empty)
+        relations, breaks, empty = _read_on(view, store, pack, relations, question or "", outcome, dates, values, registered, code, fs, kb_dir, bool(files_on))
     if matched:
         outcome.rendered_text = with_notices(outcome.rendered_text, changed, gone, unchecked)
     answer = [str(n["id"]) for v in outcome.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
