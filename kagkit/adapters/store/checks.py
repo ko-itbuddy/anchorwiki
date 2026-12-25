@@ -76,6 +76,7 @@ class _Rules:
 
     @staticmethod
     def _question(condition: str, columns: Sequence[str]) -> str:
+        """By hand: it reads no table, and the condition is the text of a CHECK whose columns are values with a name. Peewee knows places only."""
         return f"SELECT {condition} FROM (SELECT {', '.join(f':{c} AS {c}' for c in columns) or 1})"
 
     def _stands(self, condition: str, columns: Sequence[str]) -> bool:

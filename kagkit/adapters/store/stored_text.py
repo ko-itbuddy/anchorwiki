@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import Any
 
 _SAID = "Could not decode to UTF-8"  # how the module `sqlite3` begins that error
 
@@ -41,15 +42,22 @@ def _holder(path: Path) -> str:
 
 def _in_table(conn: sqlite3.Connection, table: str) -> str:
     """The key of the first row of this table that holds such a text, or nothing."""
+    import peewee as pw  # with what follows: only after that error
+
+    from kagkit.adapters.store.opened import ask
+
     columns = conn.execute(f"PRAGMA table_info({_quoted(table)})").fetchall()
     names = [str(c[1]) for c in columns]
     keys = [str(c[1]) for c in sorted(columns, key=lambda c: int(c[5])) if c[5]] or ["rowid"]
     if "id" in names and "id" not in keys:
         keys.append("id")
     # A text comes as its bytes, so that reading it cannot fail here.
-    asked = [f"CASE typeof({c}) WHEN 'text' THEN CAST({c} AS BLOB) ELSE {c} END" for c in map(_quoted, keys)]
-    asked += [f"CASE typeof({c}) WHEN 'text' THEN CAST({c} AS BLOB) END" for c in map(_quoted, names)]
-    for row in conn.execute(f"SELECT {', '.join(asked)} FROM {_quoted(table)}"):
+    def as_bytes(column: Any, *other: Any) -> Any:
+        return pw.Case(pw.fn.typeof(column), [("text", column.cast("BLOB"))], *other)
+
+    held = pw.Table(table)
+    of_keys, of_all = ([pw.Column(held, name) for name in some] for some in (keys, names))
+    for row in ask(conn, held.select(*(as_bytes(c, c) for c in of_keys), *map(as_bytes, of_all))):
         if any(value is not None and _read(value) is None for value in row[len(keys):]):
             return ", ".join(f"{key}={_shown(value)}" for key, value in zip(keys, row))
     return ""
