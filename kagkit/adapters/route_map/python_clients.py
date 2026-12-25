@@ -91,6 +91,8 @@ class _Module:
                             self._visit(one.annotation, scope)
                 for part in [*node.args.defaults, *[d for d in node.args.kw_defaults if d is not None]]:
                     self._visit(part, scope)
+                if (result := getattr(node, "returns", None)) is not None:
+                    self._visit(result, scope)
             body = node.body if isinstance(node.body, list) else [node.body]
             for part in [*getattr(node, "decorator_list", []), *getattr(node, "bases", []),
                          *[k.value for k in getattr(node, "keywords", [])]]:
