@@ -20,7 +20,7 @@ from kagkit.domain.faults import RowsRefused  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, row_pk_tuple  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
 from kagkit.domain.row_uids import key_of  # noqa: E402
-from tests.living_codec import LivingCodec, WikiCodec, said_by_files, without_texts  # noqa: E402
+from tests.living_codec import LivingCodec, said_by_files, without_texts  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, PACK, SEED, node  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
 
@@ -113,6 +113,14 @@ class RefusedRowsTest(unittest.TestCase):
         self.assertEqual(self.refused(), [])
         self.assertEqual({table: self.lines(table) for table in before}, before)
 
+    def test_no_broken_line_is_lost(self) -> None:
+        whole = {table: self.lines(table) for table in SEED}
+        for seed in (1, 2, 3, 4):
+            for table, lines in whole.items():
+                self.put(table, lines)
+            with self.subTest(seed=seed):
+                self.broken_at_random(seed)
+
     def broken_at_random(self, seed: int) -> None:
         r, kept = random.Random(seed), {}
         for table in r.sample(sorted(BROKEN), 3):
@@ -124,18 +132,6 @@ class RefusedRowsTest(unittest.TestCase):
             for table, line in kept.items():
                 self.assertIn(line, self.lines(table), (seed, n, table))
         self.as_the_files_say()
-
-    def test_no_broken_line_is_lost_1(self) -> None:
-        self.broken_at_random(1)
-
-    def test_no_broken_line_is_lost_2(self) -> None:
-        self.broken_at_random(2)
-
-    def test_no_broken_line_is_lost_3(self) -> None:
-        self.broken_at_random(3)
-
-    def test_no_broken_line_is_lost_4(self) -> None:
-        self.broken_at_random(4)
 
     def test_a_refused_row_is_found_corrected_and_deleted_by_its_key(self) -> None:
         self.spoil("concept", "'heuristic'", "'sure'")
@@ -196,11 +192,6 @@ class RefusedRowsTest(unittest.TestCase):
         self.codec.write(self.dir, rows)
         self.assertEqual(self.refused(), [])
         self.as_the_files_say()
-
-    def test_in_memory_it_is_the_same(self) -> None:
-        self.spoil("node", "'function'", "'no-such-type'")
-        with WikiCodec(clock=CLOCK).look(self.dir) as unit:
-            self.assertEqual(without_texts(unit.everything()).to_dict(), said_by_files(self.dir).rows.to_dict())
 
 
 if __name__ == "__main__":

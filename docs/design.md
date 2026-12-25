@@ -82,7 +82,7 @@ codec = "sqldump-5"     # `sqldump-4`, whose files hold the texts of passages, w
 cache = "sqlite-cache"  # or "null"
 ```
 
-`tests/test_store_contract.py`, `test_codec_contract.py`, `test_rows_contract.py` and `test_evidence_contract.py` hold what an adapter of these ports has to keep.
+`tests/test_same_reads.py`, `test_codec_contract.py`, `test_rows_contract.py` and `test_evidence_contract.py` hold what an adapter of these ports has to keep.
 
 **Where the rules live.** In SQLite alone: the DDL is generated from the pack (§3), and `faults_of(rows, pack)` puts rows into a database in memory and tells each fault in a sentence of `domain/faults.py`. Use cases get it as the argument `check_rows`. Python keeps what SQLite cannot know: names with `|` or a line break, and small letters outside A to Z.
 
