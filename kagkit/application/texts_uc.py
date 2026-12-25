@@ -49,7 +49,7 @@ VERSIONS, AT_ONCE = 100, 10  # how many versions of a document are looked throug
 class TextsOutcome:
     kept: int = 0
     tried: tuple[Tried, ...] = ()  # one for each source that misses a text now
-    why: Mapping[str, str] = field(default_factory=dict)  # id of a passage that misses its text -> why
+    why: Mapping[str, str] = field(default_factory=dict)  # id of a passage -> why it misses its text, of those that were looked for now
 
 
 @dataclass
@@ -221,7 +221,6 @@ def bring_texts(
                 why.update({str(row["chunk_id"]): opened for row in rows})
             elif not again and (last := before.get(name)) and (last.state, last.count) == (_state(opened, rows), len(rows)):
                 tried.append(last)
-                why.update({str(row["chunk_id"]): last.reason for row in rows})
             else:
                 readings.append(opened)
         _read_code([one for one in readings if one.at.kind == "code"], git)
