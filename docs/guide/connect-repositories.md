@@ -90,6 +90,18 @@ ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 wr
 
 화면의 요청 2개, 서버가 받는 API 2개, 테이블 2개를 찾았습니다. 그런데 이어진 것(`links`)은 0개입니다. 화면 코드에는 `/api`라고만 적혀 있어서, 그 요청이 어느 서버로 가는지 도구가 확신할 수 없기 때문입니다. `reads`는 함수가 테이블을 읽는 연결의 수이고, `creates`·`updates`·`deletes`는 행을 넣고 고치고 지우는 연결의 수입니다. `writes`는 `save`처럼 넣는지 고치는지 코드에 적혀 있지 않은 연결입니다. 어느 DB인지 아직 정해지지 않아 0입니다.
 
+### 읽지 못하는 프레임워크의 API
+
+AnchorWiki가 직접 읽는 서버 API는 Spring, Laravel, FastAPI, NestJS, Express의 것입니다. Gin, Rails, Flask, Fastify 같은 다른 프레임워크의 API는 [OWASP Noir](https://owasp.org/www-project-noir/)가 설치돼 있으면 그 결과로 채웁니다. 1.6.0으로 시험했습니다. Noir는 직접 설치해야 하고, 없으면 이 API 없이 지도를 그립니다.
+
+Noir에는 커밋된 파일만 줍니다. AI를 쓰거나 서버에 요청을 보내는 기능은 켜지 않으며, 내 Noir 설정 파일도 읽지 않습니다. Noir가 읽은 API에는 `read by OWASP Noir 1.6.0`이라고 표시하고 `미확인`으로 둡니다. 다음과 같은 한계가 있기 때문입니다.
+
+- 서버가 실제로 등록하지 않은 API도 나올 수 있습니다.
+- 앞 주소를 환경 변수에서 가져오면 그 부분이 빠질 수 있습니다. Noir가 빠졌다고 알려 준 주소는 API로 적지 않고 빈 곳으로 남깁니다.
+- 하나도 찾지 못했다고 해서 API가 없다는 뜻은 아닙니다. 읽다가 오류가 나면 `could not read all of it`이라고 나오고 빈 곳이 하나 남습니다.
+
+위키를 함께 쓰는 사람은 모두 Noir를 설치하는 편이 좋습니다. Noir가 없는 컴퓨터에서 지도를 다시 그리면 Noir만 찾은 API가 지도에서 빠지고, 빠졌다는 안내가 나옵니다. Noir를 쓰지 않으려면 환경 변수 `KAG_NOIR=off`를 줍니다.
+
 ## 4. 못 이은 곳 보기
 
 ```bash

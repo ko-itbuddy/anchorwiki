@@ -146,7 +146,7 @@ AI는 답할 때 이렇게 하라는 지침을 받습니다.
 | | 읽는 것 |
 |---|---|
 | **공개된 실제 코드로 확인** | 화면(TypeScript, Angular)의 요청과 Spring·Laravel 서버의 연결 · FastAPI, NestJS, Express 서버의 API 주소 · 저장소 안의 함수 호출(Vue 템플릿과 React 이벤트 포함) · Java(JDBC, JPA, Spring Data, MyBatis)와 Laravel(Eloquent)이 읽고 쓰는 테이블 · Python 코드 속 SQL · MySQL과 PostgreSQL 테이블 정의 |
-| **지어낸 예제로만 시험** | Django, Flask-SQLAlchemy, SQLAlchemy, Prisma, TypeORM의 테이블 · TypeScript 코드 속 SQL · Spring과 Laravel 서버가 다른 서버를 부르는 HTTP 요청 · RabbitMQ, Kafka, Amazon SQS, Laravel 작업 큐 · React Native 앱의 화면과 화면 이동(React Navigation, Expo Router) |
+| **지어낸 예제로만 시험** | Django, Flask-SQLAlchemy, SQLAlchemy, Prisma, TypeORM의 테이블 · TypeScript 코드 속 SQL · Spring과 Laravel 서버가 다른 서버를 부르는 HTTP 요청 · RabbitMQ, Kafka, Amazon SQS, Laravel 작업 큐 · React Native 앱의 화면과 화면 이동(React Navigation, Expo Router) · [OWASP Noir](docs/guide/connect-repositories.md#읽지-못하는-프레임워크의-api)를 설치했을 때 Gin, Flask, Rails, Fastify 서버의 API 주소 |
 
 **함수와 테이블의 연결:** 공개 예제에서 251개를 찾았습니다. AnchorWiki를 개발하는 AI 에이전트가 코드와 대조했고, 틀린 연결은 없었습니다. 빠뜨린 연결은 세지 않았습니다.
 

@@ -99,6 +99,7 @@ class Route:
     handler_lines: Lines = (0, 0)
     environment: str = ""  # where the path holds, when settings files give several
     settings: tuple[tuple[str, int], ...] = ()  # file and line of the settings in the path
+    read_by: str = ""  # the program that is not ours and read it; empty: a reader of this program
 
 
 @dataclass(frozen=True)
@@ -117,6 +118,7 @@ class Gap:
     function: str = ""  # enclosing function of a call, dotted
     function_lines: Lines = (0, 0)
     rel: str = ""  # publishes | consumes, when it is a message and not a request that has no target
+    read_by: str = ""  # as in Route
 
 
 @dataclass(frozen=True)

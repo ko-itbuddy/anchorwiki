@@ -8,11 +8,12 @@ from typing import TypeVar
 
 from kagkit.application.readings_uc import Shelf
 from kagkit.domain.code_facts import FileFacts
+from kagkit.domain.code_files import NOT_READ, first_code
 from kagkit.domain.libraries import Libraries
 from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Prefix, Route, Screen, Unread, Use, join
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
-from kagkit.ports.route_map import LibraryScan, RouteMapReader, SourceTree
+from kagkit.ports.route_map import LibraryScan, ProgramRead, RouteMapReader, RouteProgram, SourceTree
 
 
 @dataclass
@@ -63,6 +64,7 @@ class RouteMap:
     not_started: set[tuple[str, str]] = field(default_factory=set)  # (repo, language): only earlier answers were used
     reused: dict[str, list[str]] = field(default_factory=dict)  # repo -> readers whose last reading still holds
     libraries: dict[str, Libraries] = field(default_factory=dict)  # repo -> what it uses that no reader reads
+    programs: dict[str, ProgramRead] = field(default_factory=dict)  # repo -> what a program that is not ours read of it
 
 
 def server_problem(use: ServerUse, pinned: Mapping[str, str]) -> str:
@@ -176,6 +178,27 @@ def _account_servers(result: RouteMap, servers: Servers | None, earlier: Sequenc
                 result.servers.append(ServerUse(repo, language, language, "", "off", "it was not asked"))
 
 
+def _read_by_program(
+    result: RouteMap, tree: SourceTree, program: RouteProgram, repo: str, root: str, ours: Sequence[Route],
+) -> list[Route]:
+    """The routes that no reader of ours has. A file in which one of them met a route is left to it, and so is the same address elsewhere."""
+    loaded = tree.load(repo, root, (program,))
+    if not first_code(loaded.files):
+        return []
+    read = result.programs[repo] = program.read(repo, loaded.files)
+    lost = [u.file for u in loaded.unread if u.reason in NOT_READ and first_code([u.file])]
+    if lost:
+        read.problem = "; ".join(filter(None, (read.problem, f"{len(lost)} code file{'s' * (len(lost) != 1)} could not be handed to it")))
+    files = {r.file for r in ours if r.repo == repo} | {g.file for g in result.gaps if g.repo == repo and g.side == "route"}
+    known = {(r.verb, r.path) for r in ours if r.repo == repo}
+    found = [r for r in read.routes if r.file not in files and (r.verb, r.path) not in known]
+    gaps = [g for g in read.gaps if g.file not in files]
+    read.known = len(read.routes) - len(found) + len(read.gaps) - len(gaps)
+    read.routes, read.gaps = found, gaps
+    result.gaps += gaps
+    return found
+
+
 def build_route_map(
     sources: Sequence[tuple[str, str]],
     tree: SourceTree,
@@ -187,11 +210,12 @@ def build_route_map(
     shelf: Shelf | None = None,
     scan: LibraryScan | None = None,
     submodules: Mapping[str, Submodules] | None = None,
+    program: RouteProgram | None = None,
 ) -> RouteMap:
     """`servers` is what the readers ask; it is given here only for its account of the run.
 
     The calls of a source, inside it and into its `submodules`, are read by `callers`, for the sources named in `call_sources`.
-    A reader whose files, settings and tools did not change is not asked again (`shelf`).
+    A reader whose files, settings and tools did not change is not asked again (`shelf`). `program` adds the routes that no reader finds.
     """
     result = RouteMap()
     calls, routes = [], []
@@ -248,6 +272,8 @@ def build_route_map(
                 g.repo == repo and g.reason == "unknown_client" and (g.file, g.line, g.verb, g.detail) in registered)]
             result.calls[repo] -= len(result.gaps) - len(requests)
             result.gaps = requests
+        if program:
+            routes += _read_by_program(result, tree, program, repo, root, routes)
         if repo not in call_sources:  # what a reading names there is called as its file says
             named = _named_files(repo, calls, routes, result.gaps, result.uses)
             for caller in callers:

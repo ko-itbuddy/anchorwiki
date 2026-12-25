@@ -18,7 +18,7 @@ from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.code_map import (
     CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
 )
-from kagkit.domain.definition_text import MOST_ALIKE, comment_behind, plain_summary, with_comment
+from kagkit.domain.definition_text import MOST_ALIKE, comment_behind, plain_summary, route_summary, with_comment
 from kagkit.domain.grouping import holds_nothing, stored_rows
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, source_of
@@ -220,7 +220,7 @@ class _Drawer:
         if f"node:{node_id}" in self.drawn.rows:
             raise _MapError(f"route {name!r} of {route.source!r} is drawn twice; report it as a gap instead")
         attrs = {"method": route.method, "path": route.template}
-        summary = f"{name} in {route.path}" + (f" ({route.environment})" if route.environment else "")
+        summary = route_summary(name, route.path, route.environment, route.read_by)
         settings = [self._evidence(route.source, file, line, line, "") for file, line in route.settings]
         self._node(node_id, "route", name, summary, attrs, evidence, route.exact, settings)
         if route.handler is not None:

@@ -19,6 +19,8 @@ _NO_READER = {
     "erl": "Erlang", "pl": "Perl", "pm": "Perl", "lua": "Lua", "jl": "Julia", "r": "R", "jsp": "JSP", "svelte": "Svelte",
 }
 
+# Files a reader wanted and could not have; other skipped files are left out on purpose.
+NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name", "generated_file"})
 _READ = frozenset("py java php vue ts tsx mts cts js jsx mjs cjs".split())
 
 
