@@ -133,6 +133,65 @@ class TestReadFromScreens(unittest.TestCase):
         self.assertEqual(titles("<template lang='pug'>\nh1 Orders\n</template>"), [])
         self.assertEqual(titles("<template><h1>Orders</h1></template>", "tests/Orders.vue"), [])
 
+    def test_a_button_of_a_vue_template_names_the_one_request_it_starts(self) -> None:
+        script = """<script setup>
+import { removeMember, loadMembers } from "./api";
+const props = defineProps(["id"]);
+const save = () => { fetch("/api/save", { method: "POST" }); };
+function leave(id) { removeMember(id); }
+const both = () => { fetch("/api/one"); loadMembers(); };
+const submit = () => fetch("/api/form", { method: "PUT" });
+</script>
+"""
+
+        def said(markup: str, code: str = script) -> dict[str, list[str]]:
+            files = {"src/Member.vue": f"<template>\n{markup}\n</template>\n{code}", "src/api.js": API}
+            calls = TsCallReader().read("web", files, MapConfig()).calls
+            return {f"{c.verb} {show_path(c.path)}": [words for _, words in c.said] for c in calls if c.said}
+
+        saved, left, sent = {"POST /api/save": ["Save"]}, {"DELETE /api/members/{}": ["Leave"]}, {"PUT /api/form": ["Send"]}
+        form = '<form @submit.prevent="submit"><button%s>Send</button></form>'
+        for markup, expected in (
+            ('<button @click="save">Save</button>', saved),
+            ('<button v-on:click.prevent="save()">\n  <i class="x"></i> <span>Save</span> <!-- note -->\n</button>', saved),
+            ('<button @click="() => save()" aria-label="Save"><Icon /></button>', saved),
+            ('<input type="button" value="Save" @click="save">', saved),
+            ('<SaveButton @click="save(); open = false">Save</SaveButton>', saved),
+            ('<el-button v-if="open" @click="leave(props.id)"><el-icon><Delete /></el-icon> Leave</el-button>', left),
+            (form % "", sent),
+            (form % ' type="submit"', sent),
+            (form % ' type="button"', {}),
+            (form % ' @click="save"', {}),
+            (form % ' @click="gone"', {}),
+            (form % ' :type="kind"', {}),
+            ('<button @click="both">Both</button>', {}),
+            ('<button @click="save(); leave(1)">Two</button>', {}),
+            ('<button @click="gone">Gone</button>', {}),
+            ('<button @click="$emit(\'done\')">Done</button>', {}),
+            ('<button @click="store.drop(); save()">Drop</button>', {}),
+            ('<button @click="save" v-bind="$attrs">Save</button>', {}),
+            ('<button @click="save">Save {{ props.id }}</button>', {}),
+            ('<button @click="save">{{ $t("save") }}</button>', {}),
+            ('<button @click="save" v-text="name">Save</button>', {}),
+            ('<button @click="save"><slot/></button>', {}),
+            ('<button @keyup="save">Save</button>', {}),
+            ('<div @click="save">A whole panel</div>', {}),
+        ):
+            with self.subTest(markup):
+                self.assertEqual(said(markup), expected)
+        options = """<script>
+import { removeMember, loadMembers } from "./api";
+export default defineComponent({ methods: {
+  leave() { removeMember(3); },
+  reload() { removeMember(4); this.load(); },
+  load() { loadMembers(); },
+} });
+</script>
+"""
+        self.assertEqual(said('<button @click="leave">Leave</button><button @click="reload">Again</button>', options), left)
+        self.assertEqual(said('<button @click="removeMember(1)">Leave</button>', options), {},
+                         "a template of this kind sees the methods, not what the script imports")
+
     def test_a_test_file_is_no_screen(self) -> None:
         source = SCREEN % "<h1>My page</h1><button onClick={save}>Save</button>"
         found = TsCallReader().read("web", {"src/Member.test.jsx": source}, MapConfig())
