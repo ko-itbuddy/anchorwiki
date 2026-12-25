@@ -11,7 +11,7 @@ from kagkit.application.fetch_uc import fetch_sources
 from kagkit.application.ingest_uc import IngestOutcome, ingest_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.answer_schema import extract_version_and_locator
-from kagkit.domain.model import Anchor, Locator, Rows
+from kagkit.domain.model import Anchor, Locator, Rows, canonical_json
 from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.proof import plain_path
@@ -120,28 +120,34 @@ def _whole(found: dict[tuple[str, str, str], tuple[str, str]]) -> dict[tuple[str
 
 def _printed(value: str, rows: Rows, pack: Pack, adapters: Mapping[str, EvidenceAdapter]) -> dict[str, Any] | None:
     """The stored piece whose place an answer prints like this, with the hash of what the answer showed."""
-    kinds = {str(s["name"]): str(s["kind"]) for s in own_sources(rows.table("source"))}
-    names = repository_names(own_sources(rows.table("source")))
+    sources = own_sources(rows.table("source"))
+    kinds, names = {str(s["name"]): str(s["kind"]) for s in sources}, repository_names(sources)
+
+    def told(row: dict[str, Any]) -> tuple[str, tuple[str, ...]]:
+        """The kind of the row, and all that an answer can print for its place: the first two begin with the source."""
+        source, kind = str(row["source"]), str(row.get("kind") or kinds.get(str(row["source"]), ""))
+        if source not in kinds or (name := pack.adapter_of(kind)) not in adapters:
+            return kind, ()
+        where, anchor = json.loads(row["locator_json"]), json.loads(row["anchor_json"])
+        short, full = extract_version_and_locator(name, where, anchor)[0], adapters[name].format(Locator(name, where), Anchor(name, anchor))
+        origin = read_from(source, anchor, names) if name == "code" else ""
+        return kind, (f"{source}:{short}", f"{source}:{full}", short, full, *((f"{origin} {short}", f"{origin} {full}") if origin else ()))
+
+    # The answers are kept for as long as the same sources are read in the same way.
+    way = ("printed", id(pack), *sorted(adapters), canonical_json(sources))
     for table in ("chunk", "evidence"):  # a chunk is the whole passage, and comes first
         found: dict[tuple[str, str, str], tuple[str, str]] = {}
         kind_at: dict[tuple[str, str, str], str] = {}
-        for row in rows.table(table):
-            source, kind = str(row["source"]), str(row.get("kind") or kinds.get(str(row["source"]), ""))
-            if source not in kinds or (name := pack.adapter_of(kind)) not in adapters:
-                continue
-            where, anchor = json.loads(row["locator_json"]), json.loads(row["anchor_json"])
-            short, full = extract_version_and_locator(name, where, anchor)[0], adapters[name].format(Locator(name, where), Anchor(name, anchor))
-            forms = (f"{source}:{short}", f"{source}:{full}")
-            origin = read_from(source, anchor, names) if name == "code" else ""
-            if value in (short, full, *forms) or origin and value in (f"{origin} {short}", f"{origin} {full}"):
-                at = (source, str(row["locator_json"]), str(row["anchor_json"]))
-                found.setdefault(at, forms)
-                kind_at.setdefault(at, kind)
+        for row in rows.having(table, way, lambda row: told(row)[1], value):
+            kind, forms = told(row)
+            at = (str(row["source"]), str(row["locator_json"]), str(row["anchor_json"]))
+            found.setdefault(at, (forms[0], forms[1]))
+            kind_at.setdefault(at, kind)
         if len(found) > 1:
             found = _whole(found)
         if len(found) > 1:
-            told = next((choices for i in (0, 1) if len(choices := sorted({f[i] for f in found.values()})) > 1), [])
-            raise ValueError(f"{value!r} fits more than one place" + (f"; write one of: {'; '.join(told[:5])}" if told else ""))
+            several = next((choices for i in (0, 1) if len(choices := sorted({f[i] for f in found.values()})) > 1), [])
+            raise ValueError(f"{value!r} fits more than one place" + (f"; write one of: {'; '.join(several[:5])}" if several else ""))
         for at in found:
             source, where_json, anchor_json = at
             return {"kind": kind_at[at], "source": source, "locator_json": where_json, "anchor_json": anchor_json}
@@ -166,9 +172,14 @@ def _place(value: str, rows: Rows, pack: Pack) -> dict[str, Any]:
 
 def _unit(source: str, name: str, rows: Rows) -> dict[str, Any]:
     """The ticket, page or screen that has this number or name. It is cited as a whole, as when it was read."""
-    units = {
-        str(where.get("unit_id")): where for c in rows.table("chunk")
-        if c["source"] == source and (where := json.loads(c["locator_json"])).get("unit_id")}
+    def read() -> dict[str, dict[str, dict[str, Any]]]:
+        found: dict[str, dict[str, dict[str, Any]]] = {}
+        for c in rows.table("chunk"):
+            if (where := json.loads(c["locator_json"])).get("unit_id"):
+                found.setdefault(str(c["source"]), {})[str(where["unit_id"])] = where
+        return found
+
+    units = rows.once("units of sources", ("chunk",), read).get(source, {})
 
     def called(text: str) -> list[str]:
         return [u for u, where in units.items() if text.casefold() in {str(where.get(k) or "").casefold() for k in _UNIT_NAMES}]
@@ -187,9 +198,15 @@ def _unit(source: str, name: str, rows: Rows) -> dict[str, Any]:
 
 def _paragraph(source: str, doc: str, heading: str, rows: Rows) -> dict[str, Any]:
     """A heading may be given without those above it, when the document has only one of that name."""
-    known = {
-        str(where["section"]) for c in rows.table("chunk")
-        if c["source"] == source and (where := json.loads(c["locator_json"])).get("doc_id") == doc and "section" in where}
+    def read() -> dict[tuple[str, Any], set[str]]:
+        found: dict[tuple[str, Any], set[str]] = {}
+        for c in rows.table("chunk"):
+            where = json.loads(c["locator_json"])
+            if "section" in where and isinstance(where.get("doc_id"), str):
+                found.setdefault((str(c["source"]), where["doc_id"]), set()).add(str(where["section"]))
+        return found
+
+    known = rows.once("sections of documents", ("chunk",), read).get((source, doc), set())
     heading, number = heading.strip(), re.search(r"\s*#(\d+)\s*$", heading)
     if number and not any(s == heading or s.endswith(f" > {heading}") for s in known):  # else the heading itself ends like that
         heading = heading[: number.start()].strip()

@@ -147,28 +147,27 @@ def why_closed(name: str, claimed: Mapping[str, tuple[str, str]], known: KnownPe
     return ""
 
 
-def closed_rows(rows: Rows, me: Identity, known: KnownPeers, only: Collection[RowKey] | None = None) -> dict[RowKey, tuple[str, str]]:
-    """Rows that name a KB which this one may not name -> (its name, why)."""
+def closed_rows(rows: Rows, me: Identity, known: KnownPeers, only: Mapping[RowKey, dict[str, Any]] | None = None) -> dict[RowKey, tuple[str, str]]:
+    """Rows that name a KB which this one may not name -> (its name, why). `only`: these of them are looked at."""
     if me.visibility == PRIVATE:
         return {}
     claimed = claims(rows.table("source"))
     others = peer_sources(rows.table("source"))
     reasons: dict[str, str] = {}
     found = {}
-    for table in TABLE_ORDER:
-        for row in rows.table(table):
-            for name in sorted(peers_named(table, row, others)):
-                if name not in reasons:
-                    reasons[name] = why_closed(name, claimed, known)
-                if reasons[name] and (only is None or (table, row_pk_tuple(table, row)) in only):
-                    found[(table, row_pk_tuple(table, row))] = (name, reasons[name])
-                    break
+    looked = ((key[0], row) for key, row in only.items()) if only is not None else ((table, row) for table in TABLE_ORDER for row in rows.table(table))
+    for table, row in looked:
+        for name in sorted(peers_named(table, row, others)):
+            if name not in reasons:
+                reasons[name] = why_closed(name, claimed, known)
+            if reasons[name]:
+                found[(table, row_pk_tuple(table, row))] = (name, reasons[name])
+                break
     return found
 
 
 def changed_rows(rows: Rows, stored: Rows) -> dict[RowKey, dict[str, Any]]:
-    before = {(t, row_pk_tuple(t, r)): r for t in TABLE_ORDER for r in stored.table(t)}
-    return {k: r for t in TABLE_ORDER for r in rows.table(t) if before.get(k := (t, row_pk_tuple(t, r))) != r}
+    return {key: row for key, (_, row) in rows.unlike(stored).items() if row is not None}
 
 
 def refuse_closed(rows: Rows, changed: Mapping[RowKey, dict[str, Any]], me: Identity, known: KnownPeers) -> dict[RowKey, Refusal]:
@@ -177,7 +176,7 @@ def refuse_closed(rows: Rows, changed: Mapping[RowKey, dict[str, Any]], me: Iden
             rows, key[0], changed[key], 1,
             f"names the knowledge base {name}, and {why}. This one does not state that it is private",
         )
-        for key, (name, why) in closed_rows(rows, me, known, changed.keys()).items()
+        for key, (name, why) in closed_rows(rows, me, known, changed).items()
     }
 
 

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from collections.abc import Callable, Mapping
+from bisect import bisect_left
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
+from functools import cache
 from typing import Any
 
 from kagkit.domain.peers import Identity
@@ -450,11 +452,22 @@ def normalize_row(table: str, row: dict[str, Any]) -> dict[str, Any]:
     return {col: canonical_json(row[col]) if col in JSON_COLUMNS and row[col] is not None else row[col] for col in cols}
 
 
+ValuesOf = Callable[[dict[str, Any]], Iterable[Any]]
+Differences = dict[tuple[str, tuple[Any, ...]], tuple[dict[str, Any] | None, dict[str, Any] | None]]  # (table, primary key) -> the row before and after
+
+
+@cache
+def _values_in(column: str) -> ValuesOf:
+    return lambda row: (row[column],)
+
+
 class Rows:
     """Canonical in-memory representation of all KB tables."""
 
     def __init__(self, tables: dict[str, list[dict[str, Any]]] | None = None) -> None:
         self._tables: dict[str, list[dict[str, Any]]] = {t: [] for t in TABLE_ORDER}
+        self._found: dict[tuple[str, Any], tuple[ValuesOf, dict[Any, list[dict[str, Any]]]]] = {}  # (table, name) -> what tells the values, value -> rows
+        self._kept: dict[Any, tuple[Collection[str], Any]] = {}  # name -> the tables that it was made of, what `once` made
         if tables:
             for t, items in tables.items():
                 if t not in TABLE_SPECS:
@@ -477,53 +490,106 @@ class Rows:
         normalized = [normalize_row(name, r) for r in items]
         normalized.sort(key=lambda r: row_pk_tuple(name, r))
         self._tables[name] = normalized
+        self._forget(name)
 
     def leave(self, name: str, wanted: Callable[[dict[str, Any]], bool]) -> None:
         """Only these rows of the table stay. What stays is in canonical form and order as before."""
         self._tables[name] = [r for r in self._tables[name] if wanted(r)]
+        self._forget(name)
 
     def renew(self, name: str, items: list[dict[str, Any]]) -> None:
         """The rows that `table` gave, some of them exchanged for one with the same key."""
         self._tables[name] = [new if new is old else normalize_row(name, new) for old, new in zip(self._tables[name], items, strict=True)]
+        self._forget(name)
 
     def upsert(self, table: str, row: dict[str, Any]) -> None:
         if table not in TABLE_SPECS:
             raise ValueError(f"unknown table: {table}")
         norm = normalize_row(table, row)
-        pk = row_pk_tuple(table, norm)
-        existing = self._tables[table]
-        for idx, cur in enumerate(existing):
-            if row_pk_tuple(table, cur) == pk:
-                existing[idx] = norm
-                break
-        else:
-            existing.append(norm)
-            existing.sort(key=lambda r: row_pk_tuple(table, r))
+        self.exchange(table, row_pk_tuple(table, norm), norm)
 
     def get(self, table: str, pk: tuple[Any, ...]) -> dict[str, Any] | None:
-        for cur in self._tables[table]:
-            if row_pk_tuple(table, cur) == pk:
-                return dict(cur)
-        return None
+        first = TABLE_SPECS[table][1][0]
+        try:
+            some = self._with(table, first, _values_in(first), pk[0]) if pk else []
+        except TypeError:  # a value that is no key of anything, such as a list
+            some = self._tables[table]
+        return next((dict(cur) for cur in some if row_pk_tuple(table, cur) == pk), None)
+
+    def find(self, table: str, **where: Any) -> list[dict[str, Any]]:
+        """Copies of the rows with these values, in the order of the key. A value may be a collection: a row has one of them.
+        `table` and a loop walk the whole table for each question; this walks it once."""
+        (first, values), *rest = ((c, {v} if isinstance(v, (str, int)) or v is None else set(v)) for c, v in where.items())
+        found = [row for value in values for row in self.having(table, first, _values_in(first), value) if all(row[c] in among for c, among in rest)]
+        return found if len(values) == 1 else sorted(found, key=lambda r: row_pk_tuple(table, r))
+
+    def having(self, table: str, name: Any, values_of: ValuesOf, value: Any) -> list[dict[str, Any]]:
+        """`find` for a value that is worked out: `values_of` gives those of a row. `name` stands for it, for its answers are kept."""
+        return [dict(row) for row in sorted(self._with(table, name, values_of, value), key=lambda r: row_pk_tuple(table, r))]
+
+    def once(self, name: Any, tables: Collection[str], make: Callable[[], Any]) -> Any:
+        """What `make` works out of these tables, made again only after one of them has changed. `name` says what it is."""
+        if name not in self._kept:
+            self._kept[name] = tables, make()
+        return self._kept[name][1]
+
+    def _with(self, table: str, name: Any, values_of: ValuesOf, value: Any) -> list[dict[str, Any]]:
+        """The rows themselves."""
+        if (table, name) not in self._found:
+            by_value: dict[Any, list[dict[str, Any]]] = {}
+            for row in self.table(table):
+                for one in dict.fromkeys(values_of(row)):
+                    by_value.setdefault(one, []).append(row)
+            self._found[(table, name)] = values_of, by_value
+        return self._found[(table, name)][1].get(value, [])
+
+    def _forget(self, table: str) -> None:
+        self._found = {key: held for key, held in self._found.items() if key[0] != table}
+        self._forget_made(table)
+
+    def _forget_made(self, table: str) -> None:
+        self._kept = {name: held for name, held in self._kept.items() if table not in held[0]}
+
+    def exchange(self, table: str, pk: tuple[Any, ...], new: dict[str, Any] | None) -> None:
+        """This row, in canonical form, in place of the one with the key; None: that one goes. The table is not walked."""
+        rows = self._tables[table]
+        at = bisect_left(rows, pk, key=lambda r: row_pk_tuple(table, r))
+        gone = [row for row in rows[at:at + 1] if row_pk_tuple(table, row) == pk]  # of two rows with one key the first, as `get`
+        rows[at:at + len(gone)] = [] if new is None else [new]
+        for (of, _), (values_of, by_value) in self._found.items():
+            if of == table:
+                for old in gone:
+                    for one in dict.fromkeys(values_of(old)):
+                        by_value[one] = [row for row in by_value[one] if row is not old]
+                if new is not None:
+                    for one in dict.fromkeys(values_of(new)):
+                        by_value.setdefault(one, []).append(new)
+        self._forget_made(table)
+
+    def unlike(self, stored: "Rows") -> "Differences":
+        """What stands here otherwise than in `stored`, in the order of the tables and their keys, and last what is gone."""
+        before, after = ({(t, row_pk_tuple(t, r)): r for t in TABLE_ORDER for r in rows.table(t)} for rows in (stored, self))
+        return {
+            **{key: (before.get(key), row) for key, row in after.items() if before.get(key) != row},
+            **{key: (row, None) for key, row in before.items() if key not in after}}
 
     def by_key(self, table: str) -> dict[tuple[Any, ...], dict[str, Any]]:
-        """Every row by its key, for many lookups: `get` walks the table each time. Of two rows with one key the first, as `get`."""
+        """Every row by its key, for who needs them all. Of two rows with one key the first, as `get`."""
         found: dict[tuple[Any, ...], dict[str, Any]] = {}
         for row in self.table(table):
             found.setdefault(row_pk_tuple(table, row), row)
         return found
 
     def delete(self, table: str, pk: tuple[Any, ...]) -> bool:
-        existing = self._tables[table]
-        for idx, cur in enumerate(existing):
-            if row_pk_tuple(table, cur) == pk:
-                del existing[idx]
-                return True
-        return False
+        there = self.get(table, pk) is not None
+        if there:
+            self.exchange(table, pk, None)
+        return there
 
     def sort_all(self) -> None:
         for t in TABLE_ORDER:
             self._tables[t].sort(key=lambda r: row_pk_tuple(t, r))
+        self._found, self._kept = {}, {}
 
     def to_dict(self) -> dict[str, list[dict[str, Any]]]:
         return {t: [dict(r) for r in self._tables[t]] for t in TABLE_ORDER}

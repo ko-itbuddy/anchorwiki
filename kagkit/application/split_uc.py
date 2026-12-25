@@ -18,7 +18,6 @@ from kagkit.domain.personal_data import find_personal
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, WorkspaceFS
-from kagkit.ports.rows import Change as Unit
 
 SOURCE, FOLDER = "chosen-items", "documents"  # the approved file is the one source of the new wiki
 _DOCUMENT = "doc_id"  # required by a type, it is the document that the row is cited from: the approved file
@@ -203,7 +202,7 @@ def rows_into(
         batch = Batch(codec, unit)
 
         def put(where: str, table: str, row: dict[str, Any], heading: str = "") -> None:
-            cited = _cited(unit, section_of(chosen, heading), pack, fs, kb_dir, adapters) if heading else None
+            cited = _cited(batch.rows, section_of(chosen, heading), pack, fs, kb_dir, adapters) if heading else None
             if not (done := batch.add(pack, check_rows, table, row, cited)).ok:
                 raise ValueError(f"{where}: {done.error}")
 
@@ -223,10 +222,10 @@ def rows_into(
 
 
 def _cited(
-    unit: Unit, section: str, pack: Pack, fs: WorkspaceFS, kb_dir: str, adapters: Mapping[str, EvidenceAdapter]
+    rows: Rows, section: str, pack: Pack, fs: WorkspaceFS, kb_dir: str, adapters: Mapping[str, EvidenceAdapter]
 ) -> list[dict[str, Any]]:
     place = {"source": SOURCE, "locator_json": {"doc_id": FILE, "section": section, "paragraph": 1}}
-    return evidence_at([canonical_json(place)], unit.everything(), pack, fs, kb_dir, adapters)
+    return evidence_at([canonical_json(place)], rows, pack, fs, kb_dir, adapters)
 
 
 def picked_ids(search: Callable[[str], tuple[Collection[str], str]]) -> list[str]:

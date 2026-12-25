@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
+from kagkit.domain.changed_rows import ChangedRows, with_differences
 from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.grouping import drop_memberships, hand_problem
 from kagkit.domain.imported import unmarked
 from kagkit.domain.model import (
     DEFAULT_FORMAT,
     REVIEWABLE_TABLES,
+    TABLE_ORDER,
     TABLE_SPECS,
     TOOL_CHECKED,
     ApplyResult,
@@ -28,8 +30,8 @@ from kagkit.domain.pack_schema import TWO_WAY, Pack
 from kagkit.domain.pack_steps import add_seed_words, numbered
 from kagkit.domain.peers import Identity
 from kagkit.domain.redaction import Refusal
-from kagkit.domain.removal import not_deleted, take_out
-from kagkit.domain.row_hash import compute_row_sha256, deciding, row_key_for_row
+from kagkit.domain.removal import Deletions, not_deleted, take_out
+from kagkit.domain.row_hash import compute_row_sha256, deciding, format_row_key, row_key_for_row
 from kagkit.domain.signatures import carried, hand_problem as signature_problem
 from kagkit.domain.row_time import with_merge_attributes
 from kagkit.domain.faults import in_words
@@ -38,6 +40,8 @@ from kagkit.domain.stored_tables import with_parents
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, SOURCE_FIRST, STATEMENTS, attrs_of, hand_write_problem, import_problem, said_without_source
 from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, RowChecker, WorkspaceFS
 from kagkit.ports.rows import Change as Unit, Why
+
+RowKey = tuple[str, tuple[Any, ...]]
 
 
 def apply_gateway_changes(
@@ -49,21 +53,15 @@ def apply_gateway_changes(
     by_tool: bool = False,
     by_person: bool = False,
 ) -> tuple[Rows, ApplyResult]:
-    """Validate and apply changes to a copy of `rows` using pack rules.
+    """`rows` with the changes, checked by the rules of the pack; `rows` themselves stay as they are.
 
     Rows are validated once all changes are in, so the order of changes does not matter.
     `by_tool` is for the use cases that write what an analyzer found, never for `record`.
     `by_person` is for `review.py add --by-person` alone, after somebody typed the answer in a terminal.
     """
-    working = rows.copy()
-    tables: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
+    working = ChangedRows(rows)
     touched: list[tuple[str, tuple[Any, ...]]] = []
     applied = 0
-
-    def table_of(name: str) -> dict[tuple[Any, ...], dict[str, Any]]:
-        if name not in tables:
-            tables[name] = {row_pk_tuple(name, r): r for r in working.table(name)}
-        return tables[name]
 
     for ch in changes:
         if ch.table not in TABLE_SPECS:
@@ -80,7 +78,7 @@ def apply_gateway_changes(
                     return rows, ApplyResult(
                         ok=False, error="a person's verdict is written only by review.py add --by-person, which asks them in a terminal")
                 pk = row_pk_tuple("review", norm)
-                if pk in table_of("review"):
+                if working.get("review", pk) is not None:
                     return rows, ApplyResult(
                         ok=False,
                         error=f"review table is append-only; round already exists for {pk}",
@@ -105,54 +103,55 @@ def apply_gateway_changes(
                     if unsafe_relpath(str(locator.get(key) or "")):
                         return rows, ApplyResult(ok=False, error=f"locator {key} leaves the source folder")
             pk = row_pk_tuple(ch.table, norm)
-            table_of(ch.table)[pk] = norm
+            working.exchange(ch.table, pk, norm)
             touched.append((ch.table, pk))
             applied += 1
         elif ch.op == "delete":
             if ch.table == "review":
                 return rows, ApplyResult(ok=False, error="review table is append-only")
-            table_of(ch.table).pop(row_pk_tuple(ch.table, ch.row), None)
+            working.delete(ch.table, row_pk_tuple(ch.table, ch.row))
             applied += 1
         else:
             return rows, ApplyResult(ok=False, error=f"unknown op {ch.op!r}")
 
-    for name, items in tables.items():
-        working.set_table(name, list(items.values()))
     left = {str(ch.row["id"]) for ch in changes if ch.table == "node" and ch.op == "delete"}
-    drop_memberships(working, pack, {i for i in left if (i,) not in tables["node"]})
+    drop_memberships(working, pack, {i for i in left if working.get("node", (i,)) is None})
     if errs := _faults_of_touched(rows, working, pack, check_rows, touched):
         return rows, ApplyResult(ok=False, error="; ".join(errs[:20]))
     return working, ApplyResult(ok=True, applied=applied)
 
 
-def _source_problem(unit: Unit, before: Rows, after: Rows, written: Sequence[tuple[str, tuple[Any, ...]]]) -> str:
+def _source_problem(before: Rows, after: Rows, deletions: Callable[[], Deletions], written: Sequence[RowKey]) -> str:
     """Why rows written by hand are refused for citing nothing; "" when they may be written."""
     if not said_without_source(before, after, written):
         return ""
     # What hangs on a deleted row is left to the write, which says that it is deleted and how to bring it back.
-    shown = take_out(after, unit.deletions().keys())[0]
+    shown = take_out(with_parents(after, written), deletions().keys())[0]
     bare = said_without_source(before, shown, written)
     return f"{', '.join(bare[:5])}: no row without a source; {SOURCE_FIRST}" if bare else ""
 
 
-def _refused(error: str) -> tuple[ApplyResult, Why]:
-    return ApplyResult(ok=False, error=error), Why()
+def _without_deleted(before: Rows, after: Rows, deletions: Deletions, by_hand: Collection[RowKey]) -> Rows:
+    """`not_deleted` for rows of which only the difference to `before` can hang on a deleted key."""
+    if not deletions.keys():
+        return after
+    touched = [key for key, (_, row) in after.unlike(before).items() if row is not None]
+    near = with_parents(after, touched)
+    names = {format_row_key(table, pk) for table, pk in touched if table in STATEMENTS}
+    near.set_table("node", [*near.by_key("node").values(), *(
+        gap for name in names for gap in after.having("node", "filled_by", _filled_by, name) if near.get("node", (gap["id"],)) is None)])
+    return with_differences(after, not_deleted(near, deletions, by_hand).unlike(near))
 
 
-def _put(
-    unit: Unit, before: Rows, after: Rows, changes: list[Change], allow_confirmed: bool, result: ApplyResult,
-) -> tuple[ApplyResult, Why]:
-    """Puts what `put_row` has found good into the unit, unless it cites nothing."""
-    by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
-    # Cited just now: the text holds again, also when an earlier change of it was noted.
-    cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
-    if problem := _source_problem(unit, before, after, by_hand):
-        return _refused(problem)
-    unit.become(after, of=unit.mark())
-    return result, Why(by_hand=by_hand, seen=Seen(holds=cited), whole=True)
+def _filled_by(node: Mapping[str, Any]) -> tuple[str, ...]:
+    return (str(attrs_of(node).get("filled_by")),) if node["type"] == GAP else ()
 
 
-def _faults_of_touched(before: Rows, after: Rows, pack: Pack, check_rows: RowChecker, touched: Sequence[tuple[str, tuple[Any, ...]]]) -> list[str]:
+def _refused(rows: Rows, error: str) -> tuple[Rows, ApplyResult, Why]:
+    return rows, ApplyResult(ok=False, error=error), Why()
+
+
+def _faults_of_touched(before: Rows, after: Rows, pack: Pack, check_rows: RowChecker, touched: Sequence[RowKey]) -> list[str]:
     """What is wrong with the rows that a change writes, and what is wrong with others because of it. An old fault of another row stops nothing."""
     looked_at = with_parents(after, touched)
     if not (found := check_rows(looked_at, pack)):
@@ -245,12 +244,12 @@ def same_place(item: Mapping[str, Any]) -> tuple[str, str]:
 
 
 def _with_gap_evidence(
-    unit: Unit, row_key: str, row: dict[str, Any], gap_id: str, given: list[dict[str, Any]]
+    rows: Rows, row_key: str, row: dict[str, Any], gap_id: str, given: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """The gap's statement and the definition of the target, before what the writer gave."""
     first: dict[str, dict[str, Any]] = {}
     known = set()
-    for item in unit.find("evidence", row_key={row_key, f"node:{gap_id}", f"node:{row['dst']}"}):
+    for item in rows.find("evidence", row_key={row_key, f"node:{gap_id}", f"node:{row['dst']}"}):
         if int(item["seq"]) == 1 and item["row_key"] in (f"node:{gap_id}", f"node:{row['dst']}"):
             first[item["row_key"]] = {k: item[k] for k in ("kind", "source", "locator_json", "anchor_json")}
         if item["row_key"] == row_key:
@@ -262,13 +261,13 @@ def _with_gap_evidence(
     return own + [{k: v for k, v in e.items() if k != "seq"} for e in given] if own else given
 
 
-def _refuted_as_is(unit: Unit, table: str, row: dict[str, Any], written: list[dict[str, Any]]) -> bool:
+def _refuted_as_is(rows: Unit | Rows, table: str, row: dict[str, Any], written: list[dict[str, Any]]) -> bool:
     """The review that counts refuted exactly this row with this evidence."""
     key = row_key_for_row(table, row)
-    reviews = unit.find("review", row_key=key)
+    reviews = rows.find("review", row_key=key)
     if not any(r["verdict"] == "refuted" for r in reviews):
         return False
-    evidence = {int(e["seq"]): e for e in unit.find("evidence", row_key=key)}
+    evidence = {int(e["seq"]): e for e in rows.find("evidence", row_key=key)}
     evidence.update({int(e["seq"]): e for e in written})
     now = compute_row_sha256(table, row, list(evidence.values()))
     last = deciding(reviews, now)
@@ -328,7 +327,8 @@ def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
     stored = rows.get("node", (row["id"],))
     if stored is None or stored["type"] == row["type"]:
         return ""
-    for edge in rows.table("edge"):
+    drawn = {row_pk_tuple("edge", edge): edge for end in ("src", "dst") for edge in rows.find("edge", **{end: row["id"]})}
+    for _, edge in sorted(drawn.items()):
         rel = pack.rels.get(edge["rel"])
         for end, allowed in (("src", rel.src), ("dst", rel.dst)) if rel else ():
             if edge[end] == row["id"] and row["type"] not in allowed:
@@ -337,34 +337,34 @@ def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
             first, second = (row if edge[end] == row["id"] else rows.get("node", (edge[end],)) for end in ("src", "dst"))
             if first is not None and second is not None and not rel.allows(first["type"], second["type"]):
                 return f"{row['id']!r} cannot become {row['type']!r}: no pack joins the ends of {row_key_for_row('edge', edge)} then"
-    for item in rows.table("evidence"):
+    for item in rows.find("evidence", row_key=row_key_for_row("node", row)):
         kind = pack.evidence_kinds.get(item["kind"])
-        if kind and item["row_key"] == row_key_for_row("node", row) and kind.node_types and not {"*", row["type"]} & set(kind.node_types):
+        if kind and kind.node_types and not {"*", row["type"]} & set(kind.node_types):
             return f"{row['id']!r} cannot become {row['type']!r}: its evidence of the kind {item['kind']!r} does not go with that"
     return ""
 
 
-def one_way_round(unit: Unit | Rows, pack: Pack, edge: dict[str, Any]) -> dict[str, Any]:
+def one_way_round(rows: Unit | Rows, pack: Pack, edge: dict[str, Any]) -> dict[str, Any]:
     """A two-way relation is one row whichever end is said first: the way that is stored, else the smaller id first."""
     src, rel, dst = edge["src"], edge["rel"], edge["dst"]
-    first, second = unit.get("node", (src,)), unit.get("node", (dst,))
-    if first is None or second is None or unit.get("edge", (src, rel, dst)) or not (meant := pack.meaning(rel, first["type"], second["type"])):
+    first, second = rows.get("node", (src,)), rows.get("node", (dst,))
+    if first is None or second is None or rows.get("edge", (src, rel, dst)) or not (meant := pack.meaning(rel, first["type"], second["type"])):
         return edge
-    turned = unit.get("edge", (dst, rel, src)) or (src > dst and pack.rels[rel].allows(second["type"], first["type"]))
+    turned = rows.get("edge", (dst, rel, src)) or (src > dst and pack.rels[rel].allows(second["type"], first["type"]))
     return {**edge, "src": dst, "dst": src} if meant.way == TWO_WAY and turned else edge
 
 
 def _own_changes(
-    unit: Unit, pack: Pack, table: str, row_data: dict[str, Any], evidence_list: list[dict[str, Any]] | None, gap_id: str
+    rows: Rows, pack: Pack, table: str, row_data: dict[str, Any], evidence_list: list[dict[str, Any]] | None, gap_id: str
 ) -> list[Change]:
     """The row as it is stored, and after it its evidence. An error says what is wrong with what was given."""
     norm_row = normalize_row(table, row_data)
     if table == "term":
         norm_row["term"] = norm_row["term"].lower()
     if table == "edge":
-        norm_row = one_way_round(unit, pack, norm_row)
+        norm_row = one_way_round(rows, pack, norm_row)
     if table == "node":
-        current = unit.get("node", (norm_row["id"],))
+        current = rows.get("node", (norm_row["id"],))
         if problem := signature_problem(norm_row, current):
             raise ValueError(problem)
         norm_row = carried(norm_row, current)
@@ -372,12 +372,12 @@ def _own_changes(
         norm_row["anchor_json"] = canonical_json(unmarked(json.loads(norm_row["anchor_json"])))
     changes: list[Change] = [Change(op="upsert", table=table, row=norm_row)]
     if table == "edge" and gap_id:
-        evidence_list = _with_gap_evidence(unit, row_key_for_row(table, norm_row), norm_row, gap_id, evidence_list or [])
+        evidence_list = _with_gap_evidence(rows, row_key_for_row(table, norm_row), norm_row, gap_id, evidence_list or [])
     if not evidence_list:
         return changes
     rk = row_key_for_row(table, norm_row)
     # The same lines cited again keep their number: they are no new evidence.
-    stored = {(e["kind"], *same_place(e)): e for e in unit.find("evidence", row_key=rk)}
+    stored = {(e["kind"], *same_place(e)): e for e in rows.find("evidence", row_key=rk)}
     next_seq = max((int(e["seq"]) for e in stored.values()), default=0) + 1
     for ev in evidence_list:
         ev_row = normalize_row(
@@ -419,47 +419,62 @@ def record_row(
 ) -> ApplyResult:
     """Write one row, in a unit of work of its own. The arguments are those of `put_row`."""
     with codec.change(dump_dir) as unit:
-        result, why = put_row(
-            unit, pack, check_rows, table, row_data, evidence_list,
+        after, result, why = put_row(
+            unit.everything(), unit.deletions, pack, check_rows, table, row_data, evidence_list,
             allow_confirmed=allow_confirmed, by_person=by_person, gap_id=gap_id, found=found, also=also)
-        refused = unit.keep(why) if result.ok else ()
+        if not result.ok:
+            return result
+        unit.become(after, of=unit.mark())
+        refused = unit.keep(why)
         return ApplyResult(ok=False, error="; ".join(r.format() for r in refused)) if refused else result
 
 
 class Batch:
-    """Many rows in one unit of work: each is checked as if it were written alone and sees those before it. `keep` writes all, or none."""
+    """Many rows in one unit of work: each is checked as if it were written alone and sees those before it. `keep` writes all, or none.
+
+    `rows`: all of now. What a row costs is what it changes and what stands around that, however many there are."""
 
     def __init__(self, codec: DumpCodec, unit: Unit) -> None:
         self._codec, self._unit = codec, unit
-        self._by_hand: set[tuple[str, tuple[Any, ...]]] = set()
+        stored = unit.everything()
+        self.rows = Rows.in_order({table: stored.table(table) for table in TABLE_ORDER})
+        self._deletions: Deletions | None = None
+        self._by_hand: set[RowKey] = set()
         self._holds: set[str] = set()
+
+    def find(self, table: str, **where: Any) -> list[dict[str, Any]]:
+        return self.rows.find(table, **where)
+
+    def deletions(self) -> Deletions:
+        if self._deletions is None:
+            self._deletions = self._unit.deletions()
+        return self._deletions
 
     def add(
         self, pack: Pack, check_rows: RowChecker, table: str, row_data: dict[str, Any], evidence_list: list[dict[str, Any]] | None = None,
         *, gap_id: str = "", found: Sequence[Change] = (), also: Sequence[Change] = (),
     ) -> ApplyResult:
-        """The arguments of `put_row`. What is refused, also by a ValueError, leaves the unit as it was."""
-        unit, before, good = self._unit, self._unit.everything(), None
-        try:
-            result, why = put_row(unit, pack, check_rows, table, row_data, evidence_list, gap_id=gap_id, found=found, also=also)
-            if result.ok:
-                there = not_deleted(unit.everything(), unit.deletions(), why.by_hand)
-                rows, refused = self._codec.screen(there, before, why.by_hand)
-                if refused:
-                    return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
-                good = rows
-                self._by_hand.update(why.by_hand)
-                self._holds.update(why.seen.holds)
+        """The arguments of `put_row`. What is refused, also by a ValueError, leaves the rows as they were."""
+        after, result, why = put_row(
+            self.rows, self.deletions, pack, check_rows, table, row_data, evidence_list, gap_id=gap_id, found=found, also=also)
+        if not result.ok:
             return result
-        finally:
-            unit.become(before if good is None else good, of=unit.mark())
+        after, refused = self._codec.screen(_without_deleted(self.rows, after, self.deletions(), why.by_hand), self.rows, why.by_hand)
+        if refused:
+            return ApplyResult(ok=False, error="; ".join(r.format() for r in refused))
+        for (of, pk), (_, new) in after.unlike(self.rows).items():
+            self.rows.exchange(of, pk, new)
+        self._by_hand.update(why.by_hand)
+        self._holds.update(why.seen.holds)
+        return result
 
     def keep(self) -> tuple[Refusal, ...]:
+        self._unit.become(self.rows, of=self._unit.mark())
         return self._unit.keep(Why(by_hand=self._by_hand, seen=Seen(holds=frozenset(self._holds)), whole=True))
 
 
 def put_row(
-    unit: Unit,
+    rows: Rows, deletions: Callable[[], Deletions],
     pack: Pack, check_rows: RowChecker,
     table: str,
     row_data: dict[str, Any],
@@ -470,55 +485,54 @@ def put_row(
     gap_id: str = "",
     found: Sequence[Change] = (),
     also: Sequence[Change] = (),
-) -> tuple[ApplyResult, Why]:
-    """One row, checked and put into the unit, and what `keep` has to be told of it. `gap_id` names the open gap that a hand-written
-    code relation fills. A refused row can leave a part of it in the unit.
+) -> tuple[Rows, ApplyResult, Why]:
+    """`rows` with one more, checked, and what `keep` has to be told of it. `gap_id` names the open gap that a hand-written
+    code relation fills. `rows` themselves stay as they are.
 
     `found` are tool rows that go in with it: a gap that was no row yet, and the definitions it
     names. A relation that fills a gap cites the gap's statement and its target by itself.
     """
-    rows = unit.everything()
+    before = rows
     if table in (*STATEMENTS, "evidence") and not (allow_confirmed or gap_id):  # before `found` takes the evidence that says it
         try:
             about = str(row_data["row_key"]) if table == "evidence" else row_key_for_row(table, row_data)
         except KeyError:
             about = ""  # the row itself is refused below
         if problem := import_problem(rows, pack, about):
-            return _refused(problem)
+            return _refused(before, problem)
     if found:
         rows, added = apply_gateway_changes(rows, list(found), pack, check_rows, by_tool=True)
         if not added.ok:
-            return added, Why()
-        unit.become(rows, of=unit.mark())
+            return before, added, Why()
     try:
-        changes = _own_changes(unit, pack, table, row_data, evidence_list, gap_id)
+        changes = _own_changes(rows, pack, table, row_data, evidence_list, gap_id)
     except (ValueError, KeyError, TypeError) as exc:
-        return _refused(str(exc))
+        return _refused(before, str(exc))
     norm_row = changes[0].row
 
     if problem := hand_problem(rows, pack, table, norm_row):
-        return _refused(problem)
+        return _refused(before, problem)
     # A promotion changes only the grade of a row that already passed this rule.
     if table in ("node", "edge") and not allow_confirmed:
         written = [c.row for c in changes if c.table == "evidence"]
         if problem := hand_write_problem(rows, pack, table, norm_row, written, gap_id):
-            return _refused(problem)
+            return _refused(before, problem)
         if table == "node" and (problem := _type_problem(rows, pack, norm_row)):
-            return _refused(problem)
-        quoted = bool(written) or bool(unit.find("evidence", row_key=row_key_for_row(table, norm_row)))
+            return _refused(before, problem)
+        quoted = bool(written) or bool(rows.find("evidence", row_key=row_key_for_row(table, norm_row)))
         if problem := decision_problem(rows, pack, table, norm_row, quoted):
-            return _refused(problem)
-        if gap_id and _refuted_as_is(unit, table, norm_row, written):
-            return _refused(f"{row_key_for_row(table, norm_row)} was refuted by review; give another target or new evidence")
+            return _refused(before, problem)
+        if gap_id and _refuted_as_is(rows, table, norm_row, written):
+            return _refused(before, f"{row_key_for_row(table, norm_row)} was refuted by review; give another target or new evidence")
     elif gap_id:
-        return _refused("--gap is only for relations and node types that tools write")
+        return _refused(before, "--gap is only for relations and node types that tools write")
 
     changes = [*changes, *also]  # written with the row, under the same rules
     updated, result = apply_gateway_changes(
         rows, changes, pack, check_rows, allow_confirmed=allow_confirmed, by_person=by_person
     )
     if result.ok and table == "review" and norm_row["verdict"] == "refuted":
-        gaps = unit.find("node", type=GAP)
+        gaps = rows.find("node", type=GAP)
         reopened = [
             Change(op="upsert", table="node", row={**n, "attrs_json": canonical_json({**attrs, "state": OPEN})})
             for n in gaps
@@ -529,20 +543,25 @@ def put_row(
             reopened.append(Change(op="upsert", table="node", row=open_again(answered, refuted=True)))
             # The lines that were to show it are no part of the open gap.
             reopened += [
-                Change(op="delete", table="evidence", row=e) for e in unit.find("evidence", row_key=norm_row["row_key"])
+                Change(op="delete", table="evidence", row=e) for e in rows.find("evidence", row_key=norm_row["row_key"])
                 if int(e["seq"]) > 1]
         updated, done = apply_gateway_changes(updated, reopened, pack, check_rows, by_tool=True)
         if not done.ok:
-            return done, Why()
+            return before, done, Why()
     if result.ok and gap_id:
-        gap = unit.get("node", (gap_id,)) or {}
+        gap = rows.get("node", (gap_id,)) or {}
         attrs = {**attrs_of(gap), "state": FILLED, "filled_by": row_key_for_row(table, norm_row)}
         if attrs["reason"] == "call-ambiguous":
             attrs.pop("candidates", None)  # of an answer "none of these" that was refuted
         fill = Change(op="upsert", table="node", row={**gap, "attrs_json": canonical_json(attrs)})
         updated, filled = apply_gateway_changes(updated, [fill], pack, check_rows, by_tool=True)
         if not filled.ok:
-            return filled, Why()
+            return before, filled, Why()
     if not result.ok:
-        return result, Why()
-    return _put(unit, rows, updated, changes, allow_confirmed, result)
+        return before, result, Why()
+    by_hand = [] if allow_confirmed else [(c.table, row_pk_tuple(c.table, c.row)) for c in changes]
+    if problem := _source_problem(rows, updated, deletions, by_hand):
+        return _refused(before, problem)
+    # Cited just now: the text holds again, also when an earlier change of it was noted.
+    cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
+    return updated, result, Why(by_hand=by_hand, seen=Seen(holds=cited), whole=True)

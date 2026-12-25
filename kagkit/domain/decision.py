@@ -15,8 +15,8 @@ from typing import Any
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import AMENDS, DECISION, REPLACES, SAME_SUBJECT, Pack
 from kagkit.domain.redaction import mask_values
-from kagkit.domain.refuted import without
-from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
+from kagkit.domain.refuted import refuted_directly as refuted_directly, without
+from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.told import span, told
 from kagkit.domain.writer_rules import attrs_of
 
@@ -62,8 +62,8 @@ def _state_problem(attrs: Mapping[str, Any], quoted: bool) -> str:
 def _links(rows: Rows, pack: Pack, refuted: Collection[str]) -> dict[str, set[str]]:
     """New decision -> the ones it replaces, without the relations that review refuted themselves."""
     rels, links = _rels(pack, REPLACES), defaultdict(set)
-    for edge in rows.table("edge"):
-        if edge["rel"] in rels and row_key_for_row("edge", edge) not in refuted:
+    for edge in rows.find("edge", rel=rels):
+        if row_key_for_row("edge", edge) not in refuted:
             links[str(edge["src"])].add(str(edge["dst"]))
     return links
 
@@ -87,8 +87,8 @@ def _parts(rows: Rows, pack: Pack, decisions: Collection[str], refuted: Collecti
     """
     rels = _rels(pack, AMENDS)
     return [
-        (str(e["src"]), str(e["dst"]), key) for e in rows.table("edge")
-        if e["rel"] in rels and str(e["src"]) in decisions and str(e["dst"]) in decisions
+        (str(e["src"]), str(e["dst"]), key) for e in rows.find("edge", rel=rels)
+        if str(e["src"]) in decisions and str(e["dst"]) in decisions
         and (key := row_key_for_row("edge", e)) not in refuted
     ]
 
@@ -105,15 +105,11 @@ def _part_problem(rows: Rows, pack: Pack, new: str, old: str) -> str:
     links = _links(rows, pack, refuted_directly(rows))
     if old in links.get(new, ()):
         return f"{new!r} replaces {old!r}: a decision changes the whole or a part of another one, not both"
-    for one, other, _ in _parts(rows, pack, {str(n["id"]) for n in rows.table("node") if n["type"] in decision_types(pack)}, refuted_directly(rows)):
+    for one, other, _ in _parts(rows, pack, {str(n["id"]) for n in rows.find("node", type=decision_types(pack))}, refuted_directly(rows)):
         links[one].add(other)
     if _reaches(links, old, new):
         return f"{old!r} already changes {new!r}, directly or by way of others: decisions cannot change each other in a circle"
     return ""
-
-
-def refuted_directly(rows: Rows) -> frozenset[str]:
-    return frozenset(key for key, review in latest_verdicts(rows).items() if review["verdict"] == "refuted")
 
 
 def write_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any], quoted: bool) -> str:
@@ -126,7 +122,7 @@ def write_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any], qu
         if _text(attrs, "state") == OPEN and replaces:
             return f"decision {row['id']!r} replaces {sorted(replaces)[0]!r}; an open decision replaces nothing"
         types = decision_types(pack)
-        parts = _parts(rows, pack, {str(n["id"]) for n in rows.table("node") if n["type"] in types} | {str(row["id"])}, refuted_directly(rows))
+        parts = _parts(rows, pack, {str(n["id"]) for n in rows.find("node", type=types)} | {str(row["id"])}, refuted_directly(rows))
         for old in sorted(old for new, old, _ in parts if new == str(row["id"])):
             if _text(attrs, "state") != VALID:
                 return f"decision {row['id']!r} changes a part of {old!r}; only a valid decision does that"
@@ -219,7 +215,7 @@ def older_notes(rows: Rows, pack: Pack, new: str, found: Iterable[str]) -> list[
     """
     known = standing(rows, pack, refuted=refuted_directly(rows))
     replaces, amends = sorted(_rels(pack, REPLACES)), sorted(_rels(pack, AMENDS))
-    linked = {str(e["dst"]) for e in rows.table("edge") if str(e["src"]) == new and e["rel"] in (*replaces, *amends)}
+    linked = {str(e["dst"]) for e in rows.find("edge", src=new) if e["rel"] in (*replaces, *amends)}
     older = [
         one for one in found
         if one != new and one not in linked and one in known and known[one]["state"] != REPLACED and known[one]["problem"] != REFUTED
@@ -304,7 +300,7 @@ def standing(
     """
     changed = changed or {}
     types = decision_types(pack)
-    nodes = {str(n["id"]): n for n in rows.table("node") if n["type"] in types}
+    nodes = {str(n["id"]): n for n in rows.find("node", type=types)}
     if not nodes:
         return {}
     attrs = {i: attrs_of(n) for i, n in nodes.items()}
@@ -312,8 +308,8 @@ def standing(
     own = {i: REFUTED if f"node:{i}" in refuted else changed.get(f"node:{i}", "") for i in nodes}
     rels = _rels(pack, REPLACES)
     unsure = {
-        (str(e["src"]), str(e["dst"])): changed[key] for e in rows.table("edge")
-        if e["rel"] in rels and (key := row_key_for_row("edge", e)) in changed
+        (str(e["src"]), str(e["dst"])): changed[key] for e in rows.find("edge", rel=rels)
+        if (key := row_key_for_row("edge", e)) in changed
     }
 
     def age(one: str) -> tuple[str, str]:
@@ -330,7 +326,7 @@ def standing(
 
     ranks = {key: spec.authority for key, spec in pack.evidence_kinds.items()}
     authority: dict[str, int] = defaultdict(int)
-    for item in rows.table("evidence"):
+    for item in rows.find("evidence", row_key={f"node:{one}" for one in nodes}):
         name = str(item["row_key"]).removeprefix("node:")
         authority[name] = max(authority[name], ranks.get(str(item["kind"]), 0))
 

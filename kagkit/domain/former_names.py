@@ -45,11 +45,13 @@ class Found:
 
 
 def find(rows: Rows, given: str) -> Found:
-    ids = [str(n["id"]) for n in rows.table("node")]
+    if rows.get("node", (given,)) is not None:
+        return Found((given,))
+    ids = rows.once("ids of nodes", ("node",), lambda: [str(n["id"]) for n in rows.table("node")])
     today = meant(given, ids)
     if today == [given]:
         return Found((given,))
-    before = tuple(sorted({str(r["node"]) for r in rows.table(TABLE) if r["name"] == given}))
+    before = tuple(sorted({str(r["node"]) for r in rows.find(TABLE, name=given)}))
     if not before:
         return Found(tuple(today))
     return Found(before, True, tuple(i for i in today if i not in before))

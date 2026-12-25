@@ -33,14 +33,9 @@ Row = dict[str, Any]
 def with_parents(rows: Rows, keys: Iterable[tuple[str, Pk]]) -> Rows:
     """The rows with these keys (table, primary key), their evidence and reviews, and every row that one of them refers to, up to
     those that refer to nothing. A row that is not there is simply missing."""
-    there: dict[str, dict[Pk, Row]] = {}
-
-    def by_key(table: str, wanted: Collection[Pk]) -> list[Row]:
-        if table not in there:
-            there[table] = rows.by_key(table)
-        return [there[table][pk] for pk in wanted if pk in there[table]]
-
-    return walk(keys, by_key, lambda table, named: [row for row in rows.table(table) if row["row_key"] in named])
+    return walk(
+        keys, lambda table, wanted: [row for pk in wanted if (row := rows.get(table, pk)) is not None],
+        lambda table, named: rows.find(table, row_key=named))
 
 
 def walk(keys: Iterable[tuple[str, Pk]], by_key: Callable[[str, Collection[Pk]], Iterable[Row]], of_rows: Callable[[str, Collection[str]], Iterable[Row]]) -> Rows:

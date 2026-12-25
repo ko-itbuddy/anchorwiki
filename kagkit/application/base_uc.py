@@ -71,7 +71,7 @@ def load_requests(fs: WorkspaceFS, kb_dir: str) -> dict[str, Requests]:
 
 def _usable(rows: Rows, known: Mapping[str, Requests]) -> dict[str, Requests]:
     """Those that belong to the stored map: bindings may have changed since, the files and routes not."""
-    index = {attrs["source"]: attrs for n in rows.table("node") if n["type"] == INDEX and (attrs := attrs_of(n))}
+    index = {attrs["source"]: attrs for n in rows.find("node", type=INDEX) if (attrs := attrs_of(n))}
     return {name: item for name, item in known.items() if name in index and index[name]["tree"] == item.tree}
 
 
@@ -100,7 +100,7 @@ def binding_problem(
     unknown_host = f"{host}, or it {_FOR_A_PERSON}" if host and not by_person else ""
     if base.startswith(_OTHER_BASES):
         return unknown_host
-    if not any(n["type"] == INDEX and attrs_of(n)["source"] == server for n in rows.table("node")):
+    if not any(attrs_of(n)["source"] == server for n in rows.find("node", type=INDEX)):
         return f"server {server!r} is not indexed, so nothing shows that {base!r} leads to it; run map.py first"
     listed = _usable(rows, load_requests(fs, kb_dir)).get(client)
     if listed is None:
