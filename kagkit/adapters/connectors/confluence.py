@@ -45,7 +45,7 @@ def _space_of(page: dict[str, Any], origin_url: str) -> str:
 class ConfluenceConnector(AtlassianConnector):
     kind = "confluence"
     holds = "Confluence pages"
-    reader = "3"  # raise it when the same answer is stored as another text
+    reader = "4"  # raise it when the same answer is stored as another text
 
     def _resolve_base_url(self) -> str:
         base = super()._resolve_base_url()
@@ -60,6 +60,13 @@ class ConfluenceConnector(AtlassianConnector):
             base = (self._base_url or os.environ.get("CONFLUENCE_BASE_URL", "")).rstrip("/")
             info["origin_url"] = f"{base}/pages/viewpage.action?pageId={info['page_id']}" if base else ""
         return info
+
+    def _list(self, url: str, headers: dict[str, str]) -> dict[str, Any]:
+        """One part of a list. An answer of another shape is a fault, not the end of the list."""
+        answer = self._door.json(url, headers)
+        if not isinstance(answer.get("results"), list):
+            raise ValueError("the service gave no list where one was asked for, so the list is not complete")
+        return answer
 
     def _all_results(self, answer: dict[str, Any], base: str, headers: dict[str, str]) -> Iterator[dict[str, Any]]:
         """The results of an answer and of every further part it names. The token goes to the own service only."""
@@ -76,7 +83,7 @@ class ConfluenceConnector(AtlassianConnector):
             if not same_origin(further, base) or further in seen:
                 raise ValueError("the service names a next part of the list that cannot be followed, so the list is not complete")
             seen.add(further)
-            answer = self._door.json(further, headers)
+            answer = self._list(further, headers)
 
     def _page(self, page_id: str, base: str, headers: dict[str, str], expand: str) -> dict[str, Any]:
         """A page in the shape of /rest/api. Cloud is read with /api/v2, which Data Center does not have."""
@@ -94,9 +101,11 @@ class ConfluenceConnector(AtlassianConnector):
             page = self._door.json(place + asked, headers)
         version = page.get("version") or {}
         page = {**page, "version": {**version, "when": version.get("createdAt")}, "metadata": {"labels": page.get("labels") or {}}}
+        if ((page.get("labels") or {}).get("meta") or {}).get("hasMore"):  # a page brings 50 of them along and names no next part
+            page["metadata"] = {"labels": self._list(f"{place}/labels?limit=250", headers)}
         if "children" in expand:
             attached, below, beside = (
-                self._door.json(f"{place}/{kind}?limit=250", headers) for kind in ("attachments", "footer-comments", "inline-comments")
+                self._list(f"{place}/{kind}?limit=250", headers) for kind in ("attachments", "footer-comments", "inline-comments")
             )
             further = next(filter(None, ((part.get("_links") or {}).get("next") for part in (below, beside))), None)
             comments = [*(below.get("results") or []), *(beside.get("results") or [])]
@@ -110,14 +119,14 @@ class ConfluenceConnector(AtlassianConnector):
     def _pages_of(self, space_key: str, base: str, headers: dict[str, str]) -> Iterator[dict[str, Any]]:
         if is_cloud(base):
             key = urllib.parse.quote(space_key)
-            spaces = self._door.json(f"{base}/api/v2/spaces?keys={key}", headers).get("results") or []
+            spaces = self._list(f"{base}/api/v2/spaces?keys={key}", headers)["results"]
             if not spaces:
                 raise ValueError("there is no space with this key, or this account may not see it")
             first = f"{base}/api/v2/spaces/{spaces[0]['id']}/pages?limit=250&status=current"
         else:
             asked = urllib.parse.urlencode({"spaceKey": space_key, "type": "page", "limit": 200, "expand": "version"})
             first = f"{base}/rest/api/content?{asked}"
-        return self._all_results(self._door.json(first, headers), base, headers)
+        return self._all_results(self._list(first, headers), base, headers)
 
     def current_revision(self, target: dict[str, Any] | Source, doc_id: str = "") -> str | None:
         if isinstance(target, Source):

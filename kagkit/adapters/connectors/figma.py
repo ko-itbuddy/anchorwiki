@@ -19,6 +19,7 @@ from kagkit.domain.design_unit import (
     resolve_and_validate_origin_url,
     sanitize_unit_slug,
 )
+from kagkit.domain.kinds import named, some
 from kagkit.domain.source_date import moment_of
 from kagkit.domain.struck import strike
 from kagkit.domain.unit_links import screen_at
@@ -29,7 +30,6 @@ _NOT_READABLE = frozenset({"EMBED", "LINK_UNFURL", "WIDGET"})
 _UNITS = frozenset({"FRAME", "COMPONENT", "COMPONENT_SET", "SECTION"})
 _LEADS_ON = frozenset({"NAVIGATE", "OVERLAY", "SWAP"})  # the others scroll or change a part of the same screen
 _IDS_AT_ONCE = 50
-_NAMES_AT_MOST = 20
 _CLICKED_AT_MOST = 40
 
 
@@ -61,10 +61,51 @@ def _words(node: dict[str, Any]) -> str:
     return "".join(out).strip()
 
 
+def _addresses(node: dict[str, Any]) -> list[str]:
+    """Where the text or a click on the layer leads to outside of the file."""
+    def of_actions(actions: list[Any]) -> list[Any]:
+        found = []
+        for action in (one for one in actions or [] if isinstance(one, dict)):
+            found.append(action.get("url") if action.get("type") == "URL" else None)
+            for block in action.get("conditionalBlocks") or []:
+                found += of_actions(block.get("actions") or [])
+        return found
+
+    styles = [node.get("style") or {}, *(node.get("styleOverrideTable") or {}).values()]
+    found = [(style.get("hyperlink") or {}).get("url") for style in styles]
+    for one in (one for one in node.get("interactions") or [] if isinstance(one, dict)):
+        found += of_actions(one.get("actions") or [])
+    return list(dict.fromkeys(str(address) for address in found if address))
+
+
+def _aliases(value: Any) -> set[str]:
+    """The variables that a value takes its value from. The answer has their numbers, not their names."""
+    if isinstance(value, list):
+        return set().union(*map(_aliases, value))
+    if not isinstance(value, dict):
+        return set()
+    if value.get("type") == "VARIABLE_ALIAS":
+        return {str(value.get("id") or "")}
+    return set().union(*map(_aliases, value.values()))
+
+
+def _collect_settings(node: dict[str, Any], variables: set[str], properties: set[str]) -> None:
+    """The variables and the properties of components that the shown layers use."""
+    if _is_hidden(node):
+        return
+    variables |= _aliases({name: value for name, value in node.items() if name != "children"})
+    for of_component in ("componentPropertyDefinitions", "componentProperties"):
+        properties |= {name.split("#")[0] for name in node.get(of_component) or {}}  # `Label#1:0`
+    for child in _children(node):
+        _collect_settings(child, variables, properties)
+
+
 def _collect_texts(node: dict[str, Any], shown: list[str], away: Counter[str], hidden: bool = False) -> None:
     """Every text below a layer in its order. `away` counts what is hidden and what the answer does not hold."""
     hidden = hidden or _is_hidden(node)
-    texts = [_words(node)]
+    texts = [_words(node), *(f"(링크) {address}" for address in _addresses(node))]
+    if about := str((node.get("devStatus") or {}).get("description") or "").strip():
+        texts.append(f"(개발 상태) {about}")
     texts += [f"(주석) {str(note.get('label') or note.get('labelMarkdown') or '').strip()}" for note in node.get("annotations") or []
               if isinstance(note, dict) and (note.get("label") or note.get("labelMarkdown"))]
     for text in filter(None, texts):
@@ -118,12 +159,6 @@ def _collect_moves(node: dict[str, Any], found: dict[str, str], inside: bool = F
     return own
 
 
-def _some(names: list[str]) -> str:
-    """Each name once; of many the first ones and how many more there are."""
-    each = list(dict.fromkeys(" ".join(name.split()) for name in names))
-    return ", ".join(each[:_NAMES_AT_MOST]) + (f" 외 {len(each) - _NAMES_AT_MOST}개" if len(each) > _NAMES_AT_MOST else "")
-
-
 def _kind_from_figma_type(ftype: str) -> str:
     up = ftype.upper()
     if up in ("COMPONENT", "COMPONENT_SET", "INSTANCE"):
@@ -153,7 +188,7 @@ def _used_parts(node_entry: dict[str, Any], shown: Iterable[str]) -> tuple[list[
 
 class FigmaConnector:
     kind = "figma"
-    reader = "4"  # raise it when the same answer is stored as another text
+    reader = "5"  # raise it when the same answer is stored as another text
 
     def __init__(
         self,
@@ -330,12 +365,16 @@ class FigmaConnector:
         uid = unit_id.strip() or sanitize_unit_slug(f"{title}-{node_id}")
         about = {**(node_entry.get("components") or {}), **(node_entry.get("componentSets") or {})}.get(node_id) or {}
         snippets = list(filter(None, [str(doc.get("description") or about.get("description") or "").strip()]))
+        snippets += [f"(문서) {link['uri']}" for link in about.get("documentationLinks") or [] if link.get("uri")]
         away: Counter[str] = Counter()
         _collect_texts(doc, snippets, away)
         shown: dict[str, None] = {}
         _collect_parts(doc, shown)
         parts, names, elsewhere, unknown = _used_parts(node_entry, shown)
         raw_body = "\n".join(f"- {s}" for s in snippets) if snippets else f"Figma node {node_id}"
+        variables: set[str] = set()
+        properties: set[str] = set()
+        _collect_settings(doc, variables, properties)
         moves: dict[str, str] = {}
         own = _collect_moves(doc, moves)
         of_a_section = len(moves) if raw_type == "SECTION" else 0  # they belong to the screens in it, which are units of their own
@@ -349,8 +388,10 @@ class FigmaConnector:
             f"숨긴 글자 {away['hidden']}개" if away["hidden"] else "",
             f"글자를 알 수 없는 끼워 넣은 층 {away['unreadable']}개" if away["unreadable"] else "",
             "" if img_url else "화면 그림",
-            f"다른 파일의 부품 {len(elsewhere)}개 ({_some(elsewhere)})" if elsewhere else "",
+            named(f"다른 파일의 부품 {len(elsewhere)}개", elsewhere) if elsewhere else "",
             f"무엇인지 답에 없는 부품 {unknown}개" if unknown else "",
+            f"부품 속성 {len(properties)}개" if properties else "",
+            f"변수 {len(variables)}개의 이름" if variables else "",
             f"섹션 안 화면 이동 {of_a_section}개 (그 화면을 가져오면 저장됨)" if of_a_section else "",
         ))
         pictures = [(0, self._get_bytes(str(img_url), {}), ".png")] if img_url else []
@@ -358,7 +399,7 @@ class FigmaConnector:
         self.answer = node_entry
         return written(
             self, source_dir, uid=uid, origin_url=origin_url, raw_body=raw_body, left_out=left_out,
-            facts={"node_id": f"{file_key}/{node_id}", "쓰인 부품": _some(names)},
+            facts={"node_id": f"{file_key}/{node_id}", "쓰인 부품": some(names)},
             title=title,
             unit_kind=unit_kind,
             version=ver,

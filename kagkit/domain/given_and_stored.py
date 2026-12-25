@@ -17,8 +17,10 @@ from kagkit.domain.whole_html import WholeXml
 
 _SHOWN_PARAMETERS = frozenset({"title", "key"})
 _FORM_ONLY = frozenset({"ac:task-id", "ac:task-uuid", "ac:task-status", "ac:adf-attribute", "ac:adf-fallback"})
-_IN_ATTRIBUTES = frozenset({"ri:content-title", "ri:filename", "datetime", "ac:emoji-fallback"})
-_ADF_TEXTS = ("text", "title", "url", "alt")
+_IN_ATTRIBUTES = frozenset({
+    "ri:content-title", "ri:filename", "ri:parameter", "ri:content-id", "ri:posting-day", "ri:value", "ri:key", "ri:space-key", "datetime", "ac:emoji-fallback", "ac:alt", "ac:title",
+})
+_ADF_TEXTS = ("text", "title", "url", "alt", "language")
 _AMPERSAND = "\x01"  # stands for `&` while the parser reads: it would read entities as HTML does, not as XML. XML has no such character
 Given = tuple[str, str, bool]  # the text, what kind of place it stood in, and whether the page hides it
 
@@ -43,11 +45,27 @@ def bare(text: str) -> str:
     return "".join(text.replace("~~", "").replace("\\", "").split())
 
 
+def _opened(value: Any) -> Iterator[str]:
+    """The addresses that the actions of a click open, also those under a condition."""
+    if isinstance(value, dict):
+        if value.get("type") == "URL":
+            yield str(value.get("url") or "")
+        value = list(value.values())
+    for one in value if isinstance(value, list) else ():
+        yield from _opened(one)
+
+
 def figma_texts(node: dict[str, Any], hidden: bool = False) -> Iterator[Given]:
     """Every text of a layer and of those below it, and whether it is hidden on the screen."""
     hidden = hidden or node.get("visible") is False
     if node.get("characters"):
         yield str(node["characters"]), str(node.get("type") or "?"), hidden
+    for style in (node.get("style") or {}, *(node.get("styleOverrideTable") or {}).values()):
+        yield str((style.get("hyperlink") or {}).get("url") or ""), "link", hidden
+    yield from ((address, "link", hidden) for address in _opened(node.get("interactions")))
+    for note in node.get("annotations") or []:
+        yield str(note.get("label") or note.get("labelMarkdown") or ""), "annotation", hidden
+    yield str((node.get("devStatus") or {}).get("description") or ""), "description", hidden
     for child in node.get("children") or []:
         yield from figma_texts(child, hidden)
 
@@ -62,8 +80,11 @@ def adf_texts(node: Any) -> Iterator[Given]:
         yield str(node.get("text") or ""), "text", False
     for mark in node.get("marks") or []:
         if mark.get("type") == "link":
-            yield str((mark.get("attrs") or {}).get("href") or ""), "link", False
+            for name in ("href", "title"):
+                yield str((mark.get("attrs") or {}).get(name) or ""), "link", False
     attrs = node.get("attrs") or {}
+    if node.get("type") in ("inlineCard", "blockCard", "embedCard"):
+        yield from ((str((attrs.get("data") or {}).get(name) or ""), str(node["type"]), False) for name in ("url", "name"))
     if node.get("type") == "date" and str(attrs.get("timestamp") or "").lstrip("-").isdigit():
         yield str((datetime(1970, 1, 1) + timedelta(milliseconds=int(attrs["timestamp"]))).date()), "date", False
     names = [name for name in _ADF_TEXTS if attrs.get(name)] or (["shortName"] if attrs.get("shortName") else [])
@@ -198,7 +219,10 @@ def storage_texts(xhtml: str) -> Iterator[Given]:
                 at = end + 1
                 continue
         if not attached:
-            attributes += [(key, value) for key, value in attrs.items()
+            file = events[at + 1][2].get("ri:filename") if image and at + 1 < len(events) else None  # an image is often named like its file
+            if name == "ac:emoticon" and not attrs.get("ac:emoji-fallback"):
+                attributes.append(("ac:emoji-fallback", attrs.get("ac:name", "")))
+            attributes += [(key, value) for key, value in attrs.items() if value != file
                            if (key in _IN_ATTRIBUTES or key == "href" or key.endswith((":href", "-href"))) and not value.startswith("#")]
         at += 1
     yield from ((prompt, "placeholder", True) for prompt in hidden)
