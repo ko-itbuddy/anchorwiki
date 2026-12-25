@@ -101,6 +101,7 @@ class Route:
     environment: str = ""  # where the path holds, when settings files give several
     settings: tuple[tuple[str, int], ...] = ()  # file and line of the settings in the path
     read_by: str = ""  # the program that is not ours and read it; empty: a reader of this program
+    left: bool = False  # found by it in an earlier run and not looked at again: its rows stay as they are
 
 
 @dataclass(frozen=True)

@@ -100,7 +100,7 @@ Noir gets only committed files. Its features that use AI or send requests to a s
 - When the front of an address comes from an environment variable, that part may be missing. Where Noir says so, the address is left as a gap and not stored as an API.
 - Finding none does not mean that there is no API. After an error, the map says `could not read all of it` and keeps one gap.
 
-Everyone who shares the wiki should have Noir. When the map is drawn again on a computer without it, the APIs that only Noir found leave the map, and a note says so. To leave Noir out, set the environment variable `KAG_NOIR=off`.
+When the map is drawn again on a computer without Noir, the APIs that Noir found before stay as they are, and a note says that they were not looked at again. The same holds when Noir stops with an error. Such an API leaves the map when Noir read everything and no longer finds it, or when its file is gone. To leave Noir out, set the environment variable `KAG_NOIR=off`.
 
 ## 4. See what was not linked
 

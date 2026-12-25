@@ -17,7 +17,7 @@ version is not stored. Parsing in its place needs a reason in kb.toml:
   web = "<reason>"
 `--servers off` asks no server at all.
 When OWASP Noir is installed, it adds the APIs of frameworks that AnchorWiki does not read. They are
-marked and never certain. KAG_NOIR=off leaves it out.
+marked and never certain. KAG_NOIR=off leaves it out; what it found before stays until it runs again.
 `--gaps --fillable` prints JSON: the open gaps a model may fill, uncertain calls among them, a
 batch at a time; `next` goes into --after. Each has the row to complete for scripts/record.py.
 Also stored: which function calls which inside each source, and which method stands for an
@@ -504,8 +504,11 @@ def program_lines(found: RouteMap) -> list[str]:
             said += f", {read.left_out} left out that are no HTTP API or have no place in the code"
         lines.append(said + (". None is certain: it also lists what the server never registers, and a prefix from the environment may be missing"
                              if read.routes or read.gaps else ". That does not show that there is none"))
-        if read.problem:
-            lines.append(f"WARN map {name}: {read.program} could not read all of it: {read.problem}. APIs may be missing from the map; try again with --full")
+        if read.not_read:
+            lines.append(f"WARN map {name}: {read.program} could not read all of it: {read.not_read}. APIs may be missing from the map")
+    left = Counter(route.repo for route in found.routes if route.left)
+    lines += [f"NOTE map {name}: OWASP Noir did not {'read all of it' if name in found.programs else 'run'} this time: {count} APIs that it found before "
+              "were not looked at again; their stored rows were left as they are" for name, count in left.items()]
     return [told(one_line(mask_values(line))) for line in lines]
 
 
@@ -517,9 +520,6 @@ def _tell_run(done: DrawOutcome) -> None:
         print(one_line(f"language server {server_line(use)}"))
     for line in program_lines(done.found):
         print(line, file=sys.stderr if line.startswith("WARN") else sys.stdout)
-    for name in done.without_program:
-        print(one_line(f"NOTE map {name}: OWASP Noir read it last time and was not used now, so the APIs that only Noir found are not in the map; "
-                       "install Noir and run map.py again to have them back"))
     for name, why in done.failed.items():
         print(one_line(f"FAIL map {name}: {why}; its stored rows were left as they are"), file=sys.stderr)
     for h in done.found.health:

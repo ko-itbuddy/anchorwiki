@@ -26,7 +26,7 @@ from kagkit.application.map_uc import build_route_map
 from kagkit.domain.definition_text import route_summary
 from kagkit.domain.found_rows import marks_of
 from kagkit.domain.model import Source
-from kagkit.domain.route_map import Binding, MapConfig, SourceConfig, show_path
+from kagkit.domain.route_map import Binding, MapConfig, Route, SourceConfig, show_path
 from kagkit.ports.route_map import ProgramRead
 from scripts import add_source, build, fetch, init, map as draw, query
 from scripts._wiring import load_kb_context
@@ -176,7 +176,7 @@ class CallTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder, "in")
             root.mkdir()
-            self.assertEqual(noir._lay_out({"../out.go": "", "a/b.go": "x"}, root), 1)
+            self.assertEqual(noir._lay_out({"../out.go": "", "a/b.go": "x"}, root), ["../out.go"])
             self.assertEqual(sorted(p.name for p in Path(folder).rglob("*.go")), ["b.go"])
 
     def test_it_is_off_without_the_program_and_by_the_setting(self) -> None:
@@ -193,14 +193,15 @@ class CallTest(unittest.TestCase):
 class MapTest(unittest.TestCase):
     CONFIG = MapConfig(sources={"web": SourceConfig(bindings={"/": Binding("api", "")})})
 
-    def drawn(self, program: Noir | None, api: dict[str, str] | None = None):
+    def drawn(self, program: Noir | None, api: dict[str, str] | None = None, before: dict[str, list[Route]] | None = None):
         top = Path(self.enterContext(tempfile.TemporaryDirectory()))
         for name, files in {"web": {"a.ts": "export function load() { return fetch('/api/orders'); }\n"}, "api": api or FILES}.items():
             for path, text in files.items():
                 (top / name / path).parent.mkdir(parents=True, exist_ok=True)
                 (top / name / path).write_text(text, encoding="utf-8")
         self.readers = (TsCallReader(), ExpressRouteReader())
-        return build_route_map([(n, str(top / n)) for n in ("web", "api")], LocalSourceTree(), self.readers, self.CONFIG, program=program)
+        return build_route_map([(n, str(top / n)) for n in ("web", "api")], LocalSourceTree(), self.readers, self.CONFIG,
+                               program=program, before=before)
 
     def rows(self, found):
         sources = {n: (Source(name=n, kind="code", location=f"/{n}"), "c" * 40) for n in ("web", "api")}
@@ -230,6 +231,21 @@ class MapTest(unittest.TestCase):
         said = "\n".join(draw.program_lines(found))
         self.assertIn("could not read all of it: skipped 1 file", said)
         self.assertIn("does not show that there is none", said)
+
+    def test_what_it_found_before_stays_until_it_runs_whole(self) -> None:
+        old = Route("api", "cmd/main.go", 8, "GET", ("api", "orders"), "", read_by="OWASP Noir 1.6.0", left=True)
+        gone = Route("api", "cmd/main.go", 9, "GET", ("old",), "", read_by="OWASP Noir 1.6.0", left=True)
+        for program, paths, links in ((None, ["/api/orders", "/old"], 1), (Recorded(BROKEN, 2), ["/api/orders", "/old"], 1),
+                                      (Recorded(report(endpoint("GET", "/new", 8))), ["/new"], 0)):
+            with self.subTest(paths):
+                found = self.drawn(program, before={"api": [old, gone]})
+                self.assertEqual([show_path(r.path) for r in found.routes], paths)
+                self.assertEqual(len(found.links), links)
+                rows = self.rows(found)
+                self.assertEqual(dict(rows.left), {"api": None} if links else {})
+                self.assertEqual((len(rows.routes), len(rows.links)), (0, 1) if links else (1, 0))
+                said = "\n".join(draw.program_lines(found))
+                self.assertEqual(said.count("2 APIs that it found before were not looked at again"), 1 if links else 0)
 
     def test_the_same_api_never_stands_twice(self) -> None:
         server = "import express from 'express';\nconst app = express();\napp.get('/api/orders', (q, r) => r.end());\n"
@@ -286,12 +302,37 @@ class StoredTest(unittest.TestCase):
         self.run_it(build)
         self.assertRegex(self.run_it(query, "--type", "route"), r"\[heuristic.*GET /api/orders.*read by OWASP Noir 1\.6\.0: the server may never register it")
 
-    def test_what_only_noir_found_goes_with_a_word(self) -> None:
+    def rows(self) -> dict[str, list[dict[str, object]]]:
+        ctx = load_kb_context(str(self.kb))
+        with ctx.codec.look(str(ctx.dump_dir)) as look:
+            rows = look.everything()
+        return {name: [r for r in rows.table(name) if r.get("type") != "source_index"] for name in ("node", "edge", "evidence")}
+
+    def names(self) -> list[str]:
+        return sorted(str(n["label"]) for n in self.rows()["node"] if n["type"] == "route")
+
+    def test_without_noir_what_it_found_stays_as_it_is(self) -> None:
         self.drawn(Recorded())
-        self.assertIn("unchanged since the last run, nothing was read", self.drawn(Recorded()))
+        before = self.rows()
         out = self.drawn(None)
-        self.assertIn("NOTE map api: OWASP Noir read it last time", out)
-        self.assertNotIn("OWASP Noir", self.drawn(None))
+        self.assertEqual(out.count("NOTE map api: OWASP Noir did not run this time: 3 APIs that it found before were not looked at again; "
+                                   "their stored rows were left as they are"), 1)
+        self.assertEqual(self.rows(), before)
+
+    def test_what_noir_no_longer_lists_leaves_only_after_a_whole_run(self) -> None:
+        self.drawn(Recorded())
+        self.assertIn("did not read all of it this time", self.drawn(Recorded(BROKEN, 2)))
+        self.assertEqual(self.names(), ["ANY /any", "GET /api/orders", "POST /api/orders/{}/lines"])
+        self.drawn(Recorded(report(endpoint("GET", "/api/orders", 8))))
+        self.assertEqual(self.names(), ["GET /api/orders"])
+
+    def test_an_api_goes_with_its_file(self) -> None:
+        self.drawn(Recorded())
+        (self.top / "api/cmd/main.go").unlink()
+        commit(self.top / "api", {"other.go": "package main\n"})
+        self.run_it(fetch)
+        self.drawn(None)
+        self.assertEqual(self.names(), [])
 
 
 @unittest.skipUnless(on_path("noir"), "OWASP Noir is not installed")

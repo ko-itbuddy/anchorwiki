@@ -14,7 +14,8 @@ from dataclasses import dataclass, field, replace
 
 from kagkit.application.base_uc import Requests, save_requests
 from kagkit.application.gap_uc import OpenCalls, save_open_calls
-from kagkit.application.index_uc import SERVER, indexed_tree, indexed_with, up_to_date
+from kagkit.application.index_uc import SERVER, indexed_tree, up_to_date
+from kagkit.application.left_rows import routes_before, rows_of_program
 from kagkit.application.map_uc import RouteMap, Submodules, build_route_map, server_problem
 from kagkit.application.readings_uc import Shelf
 from kagkit.application.map_write_uc import MapOutcome, holds_components, holds_schedules, stored_counts, write_map
@@ -27,7 +28,6 @@ from kagkit.domain.code_map import (
 )
 from kagkit.domain.libraries import Libraries
 from kagkit.domain.model import Rows, Source, canonical_json
-from kagkit.domain.node_id import source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import around as above, last, without_types
 from kagkit.domain.row_hash import row_key_for_row
@@ -113,7 +113,6 @@ class DrawOutcome:
     calls: int = 0
     inside: dict[str, CallCount] = field(default_factory=dict)
     unchanged: tuple[str, ...] = ()  # sources whose calls (all of it, when nothing was read) were kept
-    without_program: tuple[str, ...] = ()  # sources that Noir read last time, and that lost routes without it now
 
 
 def _source_config(src: Source, bindings: dict[str, Binding]) -> SourceConfig:
@@ -270,7 +269,7 @@ class _Translator:
         missed = {m.does for m in self.found.libraries.get(name, Libraries()).missing}
         incomplete["call"] |= {"call"} if "http" in missed else set()
         incomplete["route"] |= {"route"} if "routes" in missed else set()
-        incomplete["route"] |= {"route"} if name in self.found.programs else set()
+        incomplete["route"] |= {"route"} if name in self.found.programs or name in self.found.left else set()
         # The screens of an app say nothing of a server in the same source.
         incomplete["route"] |= set() if any(r.repo == name and r.verb != SCREEN for r in self.found.routes) else {"route"}
         self.coverage[name], self.methods[name] = {}, {}
@@ -549,7 +548,7 @@ class _Translator:
         gaps: list[MapGap] = []
         same: dict[tuple[str, str, str], list[Route]] = {}
         for route in self.found.routes:
-            if route.repo not in self.failed:
+            if route.repo not in self.failed and not route.left:
                 same.setdefault((route.repo, route.verb, show_path(route.path)), []).append(route)
         for (repo, verb, template), declared in same.items():
             first, key = declared[0], CallKey(verb, template)
@@ -646,13 +645,14 @@ class _Translator:
     def _programs(self) -> Iterable[MapGap]:
         """One gap per source that a program which is not ours could not read to the end."""
         for name, read in self.found.programs.items():
-            if read.problem and name not in self.failed:
+            if read.not_read and name not in self.failed:
                 yield MapGap(self._place(name, read.file), 1, 1, "program", "parse-error", "route", raw=read.program, tool=read.program, per_source=True)
 
     def _analyzers(self, name: str) -> dict[str, str]:
         read = self.found.read_by.get(name, {})
         found = {r.name: r.version if read.get(r.name) else "" for r in self.readers}
-        found[NOIR] = self.found.programs[name].version if name in self.found.programs else ""
+        by = {r.read_by.rpartition(" ")[2] for r in self.found.routes if r.repo == name and r.left}  # its version then
+        found[NOIR] = self.found.programs[name].version if name in self.found.programs else max(by, default="")
         if name in self.found.facts:  # else what read the calls earlier stays listed, its servers too
             found |= {r.name: r.version if read.get(r.name) else "" for r in self.callers}
             found |= {f"{SERVER}{server}": "" for r in self.readers for server in r.servers}
@@ -703,7 +703,8 @@ class _Translator:
         # The rows of a source that failed stay as they are, so nothing read of it is handed on.
         defined, declared = ({at: found for at, found in places.items() if at[0] not in self.failed} for places in (self.defined, self.declared))
         return Translated(
-            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, defined, tuple(sorted(self.unplaced)), declared),
+            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, defined, tuple(sorted(self.unplaced)), declared,
+                    {name: files for name, files in self.found.left.items() if name not in self.failed}),
             self.failed, calls, accounted,
             self.inside,
         )
@@ -814,8 +815,11 @@ def draw_map(
         [(name, "") for name in plan.sources], tree_at(plan.sources), readers, plan.config, servers,
         callers, set(trees) - kept,
         Shelf(readings, pinned or {}, full) if readings is not None and servers is not None else None,
-        scan, plan.submodules, program,
+        scan, plan.submodules, program, routes_before(rows_of_program(rows, {n: vcs.list_files(*plan.sources[n]) for n in trees})),
     )
+    if program and any(read.problem for read in found.programs.values()):  # the next run is to ask it again
+        without = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan)
+        inputs = {n: without[n] if n in found.programs and found.programs[n].problem else given for n, given in inputs.items()}
     drawn = translate(found, plan, readers, fallback_ok or {}, pinned, callers, inputs, stored_targets(rows))
     if not drawn.balanced:
         error = f"{drawn.calls} calls were read, but {drawn.accounted} are linked or listed as gaps; nothing was written"
@@ -835,6 +839,4 @@ def draw_map(
         save_requests(fs, kb_dir, {n: Requests(
             trees[n], tuple(c for c in found.requests if c.repo == n), tuple(p for p in found.prefixes if p.repo == n),
         ) for n in plan.sources if n not in drawn.failed}, registered)
-    gone = {source_of(key.partition(":")[2]) for key in written.deleted if key.startswith("node:route.")}
-    without = () if program else tuple(sorted(n for n in gone if NOIR in indexed_with(rows, n)))
-    return DrawOutcome(written, drawn.failed, found, drawn.calls, drawn.inside, tuple(sorted(kept)), without)
+    return DrawOutcome(written, drawn.failed, found, drawn.calls, drawn.inside, tuple(sorted(kept)))

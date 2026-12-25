@@ -22,15 +22,15 @@ from kagkit.domain.code_files import first_code
 from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Route, split_path
 from kagkit.domain.route_map import Path as Address
 from kagkit.domain.signs import is_number, is_word
-from kagkit.ports.route_map import NOIR, ProgramRead
+from kagkit.ports.route_map import NOIR, NOIR_TITLE, ProgramRead
 
 # Library of adapters/libraries/known.toml that a reader of ours reads -> its names at Noir.
 READ_BY_US = {
     "Express": ("js_express",), "NestJS": ("js_nestjs", "ts_nestjs"), "FastAPI": ("python_fastapi",),
-    "Spring MVC annotations": ("java_spring",), "Laravel routes": ("php_laravel",),
+    "Spring MVC annotations": ("java_spring",), "Laravel routes": ("php_laravel",), "React Navigation": (), "Expo Router": ("js_expo_router",),
 }
-# The addresses of screens in an app or a browser, and every PHP file as an address of its own.
-_NO_API = ("js_expo_router", "js_react_router", "ts_tanstack_router", "php_pure")
+# The addresses of screens in a browser, and every PHP file as an address of its own.
+_NO_API = ("js_react_router", "ts_tanstack_router", "php_pure")
 LEFT_TO_US = tuple(sorted({*(name for names in READ_BY_US.values() for name in names), *_NO_API}))
 
 _ENDINGS = frozenset("json toml yaml yml xml gradle kts mod sum properties conf sbt csproj fsproj vbproj gemspec cr gleam hs zig cabal".split())
@@ -89,19 +89,17 @@ class Noir:
                 found = _nothing(self.version, problem=f"it was stopped after {_SECONDS} seconds")
             except OSError as error:
                 found = _nothing(self.version, problem=f"it did not start: {error.strerror}")
-        if lost:
-            found.problem = "; ".join(filter(None, (found.problem, f"{lost} files could not be handed to it")))
-        found.file = first_code(files)
+        found.file, found.not_given = first_code(files), tuple(name for name in lost if first_code([name]))
         return found
 
 
 def _nothing(version: str, problem: str = "") -> ProgramRead:
-    return ProgramRead(f"OWASP Noir {version}", version, problem=problem)
+    return ProgramRead(f"{NOIR_TITLE} {version}", version, problem=problem)
 
 
-def _lay_out(files: Mapping[str, str], root: Path) -> int:
-    """Write the files below `root`; return how many this machine cannot hold under their name."""
-    lost = 0
+def _lay_out(files: Mapping[str, str], root: Path) -> list[str]:
+    """Write the files below `root`; return those that this machine cannot hold under their name."""
+    lost = []
     for name, text in files.items():
         path = root / name
         try:
@@ -111,7 +109,7 @@ def _lay_out(files: Mapping[str, str], root: Path) -> int:
             with path.open("x", encoding="utf-8", newline="") as out:  # two names may differ only in case
                 out.write(text)
         except OSError:
-            lost += 1
+            lost.append(name)
     return lost
 
 

@@ -65,6 +65,7 @@ class RouteMap:
     reused: dict[str, list[str]] = field(default_factory=dict)  # repo -> readers whose last reading still holds
     libraries: dict[str, Libraries] = field(default_factory=dict)  # repo -> what it uses that no reader reads
     programs: dict[str, ProgramRead] = field(default_factory=dict)  # repo -> what a program that is not ours read of it
+    left: dict[str, frozenset[str] | None] = field(default_factory=dict)  # repo with rows of it -> files it did not look at; None: all
 
 
 def server_problem(use: ServerUse, pinned: Mapping[str, str]) -> str:
@@ -186,9 +187,7 @@ def _read_by_program(
     if not first_code(loaded.files):
         return []
     read = result.programs[repo] = program.read(repo, loaded.files)
-    lost = [u.file for u in loaded.unread if u.reason in NOT_READ and first_code([u.file])]
-    if lost:
-        read.problem = "; ".join(filter(None, (read.problem, f"{len(lost)} code file{'s' * (len(lost) != 1)} could not be handed to it")))
+    read.not_given += tuple(u.file for u in loaded.unread if u.reason in NOT_READ and first_code([u.file]))
     files = {r.file for r in ours if r.repo == repo} | {g.file for g in result.gaps if g.repo == repo and g.side == "route"}
     known = {(r.verb, r.path) for r in ours if r.repo == repo}
     found = [r for r in read.routes if r.file not in files and (r.verb, r.path) not in known]
@@ -197,6 +196,16 @@ def _read_by_program(
     read.routes, read.gaps = found, gaps
     result.gaps += gaps
     return found
+
+
+def _left_from_before(result: RouteMap, repo: str, before: Mapping[str, Sequence[Route]], now: Sequence[Route]) -> list[Route]:
+    """The routes that the program found in an earlier run, in the files that it did not look at this time."""
+    read = result.programs.get(repo)
+    if repo not in before or (read and not read.not_read):
+        return []
+    files = result.left[repo] = frozenset(read.not_given) if read and not read.problem else None
+    known = {(r.verb, r.path) for r in now if r.repo == repo}
+    return [r for r in before[repo] if (r.verb, r.path) not in known and (files is None or r.file in files)]
 
 
 def build_route_map(
@@ -211,11 +220,13 @@ def build_route_map(
     scan: LibraryScan | None = None,
     submodules: Mapping[str, Submodules] | None = None,
     program: RouteProgram | None = None,
+    before: Mapping[str, Sequence[Route]] | None = None,
 ) -> RouteMap:
     """`servers` is what the readers ask; it is given here only for its account of the run.
 
     The calls of a source, inside it and into its `submodules`, are read by `callers`, for the sources named in `call_sources`.
-    A reader whose files, settings and tools did not change is not asked again (`shelf`). `program` adds the routes that no reader finds.
+    A reader whose files, settings and tools did not change is not asked again (`shelf`). `program` adds the routes that no reader finds;
+    those it found `before` stay when it does not run whole.
     """
     result = RouteMap()
     calls, routes = [], []
@@ -274,6 +285,7 @@ def build_route_map(
             result.gaps = requests
         if program:
             routes += _read_by_program(result, tree, program, repo, root, routes)
+        routes += _left_from_before(result, repo, before or {}, routes)
         if repo not in call_sources:  # what a reading names there is called as its file says
             named = _named_files(repo, calls, routes, result.gaps, result.uses)
             for caller in callers:
