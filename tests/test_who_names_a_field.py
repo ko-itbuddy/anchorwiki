@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from typing import Any
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.lsp.pool import LocalServers, ServerSession
-from kagkit.ports.lsp import FieldUse, ServerFailed
+from kagkit.adapters.lsp.pool import LocalServers, ServerSession, _ask_the_known
+from kagkit.ports.lsp import FieldUse, Place, ServerFailed
 from tests.test_lsp import NEEDS_JAVA, NEEDS_TS, _ready
 
 ORDER = "export interface Order { id: number; receiverName: string; weight: number }\n"
@@ -195,6 +196,17 @@ class TestSilence(unittest.TestCase):
         space.to_server.return_value = {"line": 0, "character": 0}
         client.request.side_effect = ServerFailed("no answer in 1 s")
         return ServerSession(client, space, language, values=values)
+
+    def test_it_waits_until_the_server_names_a_use_in_a_file_that_is_not_open(self) -> None:
+        """Before that the Python server leaves out uses and does not say so."""
+        session, use = self.session("python"), Place("anchorwiki-canary/b.py", 1, 0, 6)
+        unopened = replace(use, file="anchorwiki-canary/c.py")
+        answers = [[use], [use], [use, unopened]]
+        with mock.patch.object(ServerSession, "definition", return_value=[Place("anchorwiki-canary/anchorwiki_canary_a.py", 0, 4, 10)]), \
+                mock.patch.object(ServerSession, "references", side_effect=answers) as asked:
+            session.client.watch.return_value.pause.return_value = 0
+            _ask_the_known(session)
+        self.assertEqual(asked.call_count, 3)
 
     def test_no_answer_is_unread_and_not_nothing_found(self) -> None:
         self.assertEqual(self.session().if_empty("a.ts", 0, 37), FieldUse(unread=("the server did not answer: no answer in 1 s",)))

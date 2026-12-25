@@ -79,9 +79,14 @@ _CANARY = {
         "anchorwiki-canary/B.php", ((2, 3, "anchorwiki-canary/A.php"),)),
     "python": (
         {"anchorwiki-canary/anchorwiki_canary_a.py": "def target():\n    pass\n",
-         "anchorwiki-canary/b.py": "from anchorwiki_canary_a import target\ntarget()\n"},
+         "anchorwiki-canary/b.py": "from anchorwiki_canary_a import target\ntarget()\n",
+         "anchorwiki-canary/c.py": "from anchorwiki_canary_a import target\ntarget()\n"},
         "anchorwiki-canary/b.py", ((1, 0, "anchorwiki-canary/anchorwiki_canary_a.py"),)),
 }
+
+# A use in a file that is never opened. Until this server has listed the folder it names only uses in open files, and does
+# not say that there are more.
+_NEVER_OPENED = {"python": "anchorwiki-canary/c.py"}
 
 # Asked too when .vue files are given whole: without the plugin nothing answers in a template.
 _VUE_CANARY = {"anchorwiki-canary/c.vue": "<script setup lang=\"ts\">\nimport { target } from './a';\n</script>\n"
@@ -242,6 +247,10 @@ class ServerSession:
         self.answered += bool(said)
         return said
 
+    def forget(self) -> None:
+        """What was answered so far is asked again."""
+        self._known.clear()
+
     def tell(self, what: str) -> None:
         self.note = f"{self.note}; {what}" if self.note else what
 
@@ -391,6 +400,16 @@ def _ask_the_known(session: ServerSession) -> None:
         places = session.definition(asks, row, column)
         if not any(p.file == target or (target == STUB_DIR and p.library) for p in places):
             raise ServerFailed("gave no answer to a question with a known answer")
+    if session.values and session.language in _NEVER_OPENED:
+        _wait_for_the_folder(session, *questions[0][:3], _NEVER_OPENED[session.language])
+
+
+def _wait_for_the_folder(session: ServerSession, asks: str, row: int, column: int, never_opened: str) -> None:
+    watch = session.client.watch("it did not name a use in a file that is not open")
+    while not any(p.file == never_opened for p in session.references(asks, row, column)):
+        watch.look()
+        time.sleep(watch.pause())
+        session.forget()
 
 
 class LocalServers:

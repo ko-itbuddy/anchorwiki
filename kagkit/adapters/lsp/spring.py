@@ -98,4 +98,4 @@ class SpringServer:
                 found += [
                     FrameworkRoute(verb, route[0], name, span["start"]["line"], span["end"]["line"]) for verb in route[1]
                 ]
-        return sorted(set(found), key=lambda r: (r.file, r.row, r.verb, r.path))
+        return sorted(set(found), key=lambda r: (r.file, r.row, r.verb, r.path, r.end_row))

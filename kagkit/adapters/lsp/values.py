@@ -97,7 +97,7 @@ class Asking:
             self.unread[f"the server did not answer: {error}"] = None
         if self.session.note:
             self.unread[self.session.note] = None
-        return FieldUse(tuple(places), tuple(sorted(set(found), key=lambda o: (o.file, o.row, o.column))), tuple(self.unread))
+        return FieldUse(tuple(places), tuple(sorted(set(found), key=lambda o: (o.file, o.row, o.column, o.why))), tuple(self.unread))
 
     # ---- files ---------------------------------------------------------------
 

@@ -36,7 +36,7 @@ _ALONE = Asked(ko=("영향",), en=("impact", "impacts", "impacted", "affected", 
 def asks_what_to_look_at(question: str, names: Iterable[str] = ()) -> bool:
     """`names`: what the question calls by name; `change_log` says nothing about a change."""
     bare = question.lower()
-    for name in sorted({n.lower() for n in names if n}, key=len, reverse=True):
+    for name in sorted({n.lower() for n in names if n}, key=lambda n: (-len(n), n)):
         bare = bare.replace(name, "_")
     return bool(find(_ALONE, bare) or find(_TO_COME, bare) and find(_LOOK, bare))
 

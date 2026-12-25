@@ -29,7 +29,7 @@ def asks_can_be_empty(question: str, names: Iterable[str] = ()) -> bool:
 
 def _bare(question: str, names: Iterable[str]) -> str:
     bare = question.lower()
-    for name in sorted({n.lower() for n in names if n}, key=len, reverse=True):
+    for name in sorted({n.lower() for n in names if n}, key=lambda n: (-len(n), n)):
         bare = bare.replace(name, "_ ")
     return bare
 
