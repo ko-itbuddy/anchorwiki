@@ -24,7 +24,7 @@ from kagkit import __version__  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.program import shim_target, starter, version_in  # noqa: E402
 from kagkit.domain.versions_fit import NOTE, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
-from scripts import add_source, anc, default, doctor, extract, fetch, init, lsp, push_check  # noqa: E402
+from scripts import add_source, anc, check, default, doctor, extract, fetch, init, lsp, push_check  # noqa: E402
 from scripts._python import python_too_old  # noqa: E402
 from test_which_kb import _Settings, run  # noqa: E402
 
@@ -277,6 +277,33 @@ class DoctorTest(_Settings):
                 toml.write_text(re.sub(r"(?m)^pack = .*$", f"pack = {pack}", before), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "pack is one folder, or a list of folders like pack = "):
                     LocalFS(ROOT).read_kb_config(str(kb))
+
+    def test_a_key_that_nobody_reads_is_named_with_its_place_and_is_no_error(self) -> None:
+        kb = self.kb("a/kb", "shop")
+        toml = kb / "kb.toml"  # as init writes it, it ends below [kb]
+        toml.write_text('timezone = "Asia/Seoul"\nteem = true\n' + toml.read_text(encoding="utf-8") + 'team = true\n'
+                        '[personal_data]\nrefresh = "x"\n[fallback_ok]\nrefresh = "cron"\n[newer]\nmissed = "on"\n', encoding="utf-8")
+        said = (
+            "timezone stands above the first table; it is read below [kb]",
+            "teem stands above the first table, and this version reads no such setting",
+            "team stands below [kb]; it is read above the first table",
+            "refresh stands below [personal_data]; it is read above the first table",
+            "refresh stands below [fallback_ok]; it is read above the first table",
+            "[newer] is a table that this version does not read",
+            "missed stands below [newer]; it is read above the first table")
+        cfg = LocalFS(ROOT).read_kb_config(str(kb))
+        self.assertEqual((sorted(cfg.unread), cfg.team), (sorted(said), False))
+        found = [f for f in doctor.Doctor().kb(kb, "shop", "shop") if f.state != "ok"]
+        self.assertEqual([(f.about, f.state, f.said) for f in found], [("settings shop", NOTE, "; ".join(cfg.unread))])
+
+    def test_check_names_a_key_that_nobody_reads_and_does_not_fail_for_it(self) -> None:
+        kb = self.kb("a/kb", "shop")
+        toml = kb / "kb.toml"
+        code, out, err = run(check, "--kb", str(kb))
+        toml.write_text(toml.read_text(encoding="utf-8") + "team = true\n", encoding="utf-8")
+        again = run(check, "--kb", str(kb))
+        self.assertEqual(again[0], code, out + err)
+        self.assertIn(f"WARN {toml}: team stands below [kb]; it is read above the first table\n", again[1], again[2])
 
     def test_dumps_of_a_newer_version(self) -> None:
         shop = self.kb("a/kb", "shop")

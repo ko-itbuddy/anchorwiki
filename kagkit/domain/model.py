@@ -263,6 +263,7 @@ class KBConfig:
     refresh: str = ""  # where the automatic refresh runs, in the words of a person; nothing looks for the schedule
     team: bool = False  # several people use this wiki; `doctor.py` asks more of it
     personal: PersonalData = PersonalData()  # own patterns, and the documents that may hold personal data
+    unread: tuple[str, ...] = ()  # one sentence for each key of kb.toml that is not read where it stands
 
     def __post_init__(self) -> None:
         if isinstance(self.pack, str):

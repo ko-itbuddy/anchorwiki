@@ -21,8 +21,6 @@ from kagkit.adapters.vcs.trust import in_powershell, quoted, shown
 from kagkit.adapters.yaml_text import read_kag_yaml
 from kagkit.domain.layer_rules import REQUIRED_LAYERS
 from kagkit.domain.model import KBConfig
-from kagkit.domain.peers import identity_of, identity_problems
-from kagkit.domain.personal_data import read_settings as personal_data_settings
 
 
 
@@ -62,13 +60,6 @@ def is_empty(place: Path) -> bool:
             return next(entries, None) is None
     except (OSError, ValueError):
         return False
-
-
-def _packs(cfg_path: Path, said: Any) -> tuple[str, ...]:
-    packs = (said,) if isinstance(said, str) else tuple(said) if isinstance(said, list) else ()
-    if not packs or not all(isinstance(p, str) and p.strip() for p in packs):
-        raise ValueError(f'{cfg_path}: pack is one folder, or a list of folders like pack = ["packs/code-repo", "packs/jira-tickets"]')
-    return packs
 
 
 def pack_line(packs: Sequence[str]) -> str:
@@ -151,37 +142,9 @@ class LocalFS:
                 f"there is no knowledge base in {shown(kb_dir, 300)}: it holds no kb.toml. To make one there: "
                 f"uv run scripts/init.py --pack <pack> --kb {quoted(kb_dir)}{in_powershell(kb_dir)}"
             ) from None
-        data = tomllib.loads(text)
-        fallback = data.get("fallback_ok", {})
-        if not isinstance(fallback, dict) or not all(isinstance(v, str) for v in fallback.values()):
-            raise ValueError(f'{cfg_path}: [fallback_ok] takes lines like <source> = "<why>"')
-        missed = data.get("missed", "off")
-        if missed not in ("on", "off"):
-            raise ValueError(f'{cfg_path}: missed is "on" or "off", not {missed!r}')
-        refresh, team = data.get("refresh", ""), data.get("team", False)
-        if not isinstance(refresh, str) or not refresh.isprintable():
-            raise ValueError(f'{cfg_path}: refresh is one line that says where the automatic refresh runs, like refresh = "office server, cron"')
-        if not isinstance(team, bool):
-            raise ValueError(f"{cfg_path}: team is true or false, not {team!r}")
-        try:
-            personal = personal_data_settings(data.get("personal_data", {}))
-        except ValueError as exc:
-            raise ValueError(f"{cfg_path}: {exc}") from None
-        return KBConfig(
-            pack=_packs(cfg_path, data["pack"]),
-            store=str(data.get("store", "sqlite")),
-            codec=str(data.get("codec", "sqldump")),
-            cache=str(data.get("cache", "sqlite-cache")),
-            grouper=str(data.get("grouper", "none")),
-            fallback_ok=fallback,
-            identity=identity_of(data.get("kb")),
-            identity_problems=tuple(identity_problems(data.get("kb"))),
-            missed=missed == "on",
-            refresh=refresh.strip(),
-            team=team,
-            personal=personal,
-            timezone=str(kb.get("timezone", "")) if isinstance(kb := data.get("kb"), dict) else "",
-        )
+        from kagkit.adapters.store.kb_toml import kb_config  # a command without the packages still starts, and says so
+
+        return kb_config(tomllib.loads(text), cfg_path)
 
     def write_kb_config(self, kb_dir: str, cfg: KBConfig) -> None:
         content = (

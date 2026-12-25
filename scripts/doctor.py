@@ -174,9 +174,12 @@ class Doctor:
                 f"kb {label}", WRONG, f"{label} cannot be read: {shown(exc, 300)}", f"{self.anc} check --kb {name} says more")
         yield fits
         if fits.state != WRONG:
+            cfg = LocalFS(ROOT).read_kb_config(str(folder))
+            if cfg.unread:
+                yield Finding(f"settings {label}", NOTE, shown("; ".join(cfg.unread), 600), f"correct those lines in {quoted(str(folder / 'kb.toml'))}")
             yield from _content(folder, label, name, self.anc)
             yield from _texts(folder, label, name, self.anc)
-            yield from _push_check(folder, label, LocalFS(ROOT).read_kb_config(str(folder)).team)
+            yield from _push_check(folder, label, cfg.team)
 
     def _fit(self, folder: Path, label: str, name: str) -> Finding:
         if linked_folders(folder):
