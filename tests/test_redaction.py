@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WikiCodec, plant_rows  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
@@ -302,8 +302,7 @@ class TestWritePaths(unittest.TestCase):
 
         # A value that is already stored stays on disk, is reported by place, never printed.
         rows.upsert("node", dict(node, summary=ASSIGN))
-        with codec.locked(str(dump)):
-            codec._write_locked(dump, rows)
+        plant_rows(str(dump), rows)
         (self.kb / "kb.toml").write_text(
             'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "sqlite-cache"\n',
             encoding="utf-8",

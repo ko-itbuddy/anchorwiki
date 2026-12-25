@@ -411,7 +411,7 @@ class TestTellingOfAPrivateKB(NamingCase):
                 with self.subTest(mine=mine, text=text):
                     for rows in (
                         self.one(summary=text),
-                        self.one(attrs_json=json.dumps({"note": [text]})),
+                        self.one(attrs_json=json.dumps({"note": text})),
                         self.one("review", row_key="node:rule.b", round=1, verdict="pass", row_sha256="", reason=text,
                                  reviewer_checklist_version="1", reviewed_at=""),
                     ):

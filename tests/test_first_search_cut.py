@@ -59,7 +59,8 @@ class CutCase(FirstSearchCase):
             view, errors = opened(fs, codec, clock, *args, **kwargs)
             if view is not None:
                 folder, now = kwargs["dump_dir"], clock.now()
-                rows = codec.read(folder)
+                with codec.look(folder) as look:
+                    rows = look.everything()
                 keys = [row_key_for_row(table, r) for table in ("node", "edge") for r in rows.table(table)] + ["node:none"]
                 self.assertEqual(view_uc.dates_of(view, codec, folder, keys[-1:], now), codec.record_dates(folder, keys[-1:], now), what)
                 nodes = [k for k in keys[:-1] if k.startswith("node:")]  # rows only: for another key the dumps may be asked
