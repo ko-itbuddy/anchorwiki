@@ -25,7 +25,7 @@ from tests.living_codec import WikiCodec, read_rows, whole_state  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
-from scripts._wiring import load_kb_context, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
+from scripts._wiring import bring_missing_texts, load_kb_context, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
 from test_fresh_read import commit_push  # noqa: E402
 from test_living_database import one_file, with_a_changed_letter  # noqa: E402
 from test_sync_of_rows import told  # noqa: E402
@@ -55,13 +55,20 @@ class ViewAfterChanges(_KeptCase):
             self.addCleanup(patch.stop)
 
     def view(self, kept: bool) -> dict:
-        """Every table of both stores and every finding; `kept`: with what earlier commands left on the machine, else from the files alone."""
+        """Every table of both stores and every finding; `kept`: with what earlier commands left on the machine, else from the files and
+        the texts alone."""
         with command_scope(), tempfile.TemporaryDirectory() as work:
             ctx = load_kb_context(str(self.kb), sources="skip")
             cfg = ctx.cfg if kept else replace(ctx.cfg, cache="null")
+            bring_missing_texts(ctx)  # as each question does: the files hold no text
+            codec = ctx.codec
+            if not kept:  # with the same texts: an older one of a document outside git is on this computer alone
+                here = {c["chunk_id"]: c["text"] for c in read_rows(codec, str(ctx.dump_dir)).table("chunk") if c["text"]}
+                codec = WikiCodec()
+                codec.keep_texts(str(ctx.dump_dir), here)
             stores, cache, notes = make_view(cfg, ctx.kb_dir, Path(work))
             view, errors = view_uc.open_view(
-                ctx.fs, ctx.codec if kept else WikiCodec(), ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
+                ctx.fs, codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
                 kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache, history=make_history(), peers=ctx.peers)
             self.assertEqual(errors, [])
             with closing(sqlite3.connect(notes.path)) as conn:

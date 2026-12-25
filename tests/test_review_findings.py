@@ -22,7 +22,7 @@ for _path in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from tests.folders import keep_dumps_in_git  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WikiCodec, rows_here  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
@@ -101,8 +101,10 @@ class RemoteFindingsTest(GitKBCase):
         commit_push(self.author, {"docs/guide.md": "# Refund rule\n\nNew text.\n\n" + twice + twice}, "v2")
         self.ok("ingest")
         self.ok("build")
-        chunks = codec.read(str(self.kb / "dumps")).table("chunk")
+        rows = rows_here(self.kb, sources="read")
+        chunks = rows.table("chunk")
         self.assertIn(chunk["chunk_id"], [c["chunk_id"] for c in chunks])
+        self.assertIn((chunk["chunk_id"], "fn.rule", "confirmed"), [(r["chunk_id"], r["node_id"], r["confidence"]) for r in rows.table("chunk_node")])
         self.assertEqual([c["text"] for c in chunks].count("Same words."), 2)
 
     def test_06_another_repository_cloned_inside_the_kb_directory_is_snapshotted(self) -> None:

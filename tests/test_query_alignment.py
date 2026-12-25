@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests.asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WikiCodec, example_rows  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -38,9 +38,9 @@ execute_query = command_scope()(execute_query)  # as every command runs: git is 
 def _shop_kb_copy(case: unittest.TestCase) -> tuple[Path, SqliteStore, dict]:
     """Temporary copy of the shop KB with its own build and fetch record."""
     fs = LocalFS(ROOT)
-    codec = WikiCodec()
     clock = FixedClock(datetime.now(timezone.utc))
     pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+    codec = WikiCodec(pack=pack)  # one for all steps, so it still has the texts when the store is built
     # The example lives in this repository: read the local checkout, no network.
     git = GitVersionControl(is_kb_repo=lambda root: Path(root).resolve() == ROOT)
     original = ROOT / "examples" / "shop" / "kb"
@@ -49,7 +49,7 @@ def _shop_kb_copy(case: unittest.TestCase) -> tuple[Path, SqliteStore, dict]:
     kb_dir = Path(tmp.name) / "kb"
     shutil.copytree(original, kb_dir, ignore=shutil.ignore_patterns("kb.db*", ".state"))
     dump_dir = str(kb_dir / "dumps")
-    rows = codec.read(dump_dir)
+    rows = example_rows("shop")  # with its texts, as this computer has them after a question
     sources = [dict(s, location=str((original / s["location"]).resolve())) for s in rows.table("source")]
     rows.set_table("source", sources)
     codec.write(dump_dir, rows)

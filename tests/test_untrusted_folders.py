@@ -764,19 +764,34 @@ class TestOtherPlaces(Case):
             git(self.user, "config", "core.symlinks", "true")
         self.assertIn("leads out of the repository", self.use())
 
+    def places_with(self, words: str, *folders: Path) -> list[Path]:
+        """The files below these folders that hold the words: SQL files, databases and all else."""
+        return [p for folder in folders for p in sorted(folder.rglob("*")) if p.is_file() and words.encode() in p.read_bytes()]
+
     def test_a_source_or_a_pack_somewhere_else_on_the_machine(self) -> None:
         """A KB from someone else must not read the user's folders, and their text must not get into it."""
         own = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "own"
         own.mkdir()
         (own / "diary.md").write_text("# Mine\n\nmy own words\n", encoding="utf-8")
+        settings = self.kb / "kb.toml"  # as init makes it: with a database of this machine
+        settings.write_text(settings.read_text(encoding="utf-8").replace('cache = "null"\n', ""), encoding="utf-8")
+        there = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(there / "mine")))
         self.ok("add_source", "notes", str(own), "--kind", "doc")  # a command of the user names it: accepted
+        self.ok("fetch")
         self.ok("ingest")
-        self.assertIn("my own words", self.dumps())
+        self.assertIn("my own words", self.ok("query", "words"))
+        self.assertTrue(self.places_with("my own words", there))
+        self.assertEqual(self.places_with("my own words", self.kb), [])
         self.list.unlink()  # the same KB on another machine
+        there /= "other"
+        os.environ["KAG_CACHE_DIR"] = str(there)
         for command, args in (("query", ("words",)), ("check", ()), ("fetch", ()), ("ingest", ())):
             done = self.cli(command, *args)
             self.assertEqual(done.returncode, 4, command + done.stderr)
             self.assertIn(str(own), done.stderr)
+            self.assertNotIn("my own words", done.stdout + done.stderr)
+            self.assertEqual(self.places_with("my own words", self.kb, there), [], command)
         self.accept(done.stderr)
         self.ok("ingest")
         self.list.unlink()

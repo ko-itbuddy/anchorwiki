@@ -108,7 +108,8 @@ class TestWritePaths(unittest.TestCase):
 
     def _dumps(self) -> str:
         """What the SQL files say, and the passages with the texts that this computer has beside them."""
-        return "".join(p.read_text(encoding="utf-8") for p in (self.kb / "dumps").glob("*.sql")) + passages_here(self.kb)
+        said = "".join(p.read_text(encoding="utf-8") for p in (self.kb / "dumps").glob("*.sql"))
+        return said + (passages_here(self.kb) if (self.kb / "kb.toml").is_file() else "")
 
     def _init(self, kind: str) -> None:
         _git(self.src, "init", "-q")

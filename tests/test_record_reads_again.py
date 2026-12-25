@@ -77,8 +77,8 @@ class ALocalFolder(Folder):
 
 class ASourceWithAnOrigin(GitKBCase):
     def sections(self) -> set[str]:
-        """The places of the passages that the files name."""
-        return {json.loads(c["locator_json"])["section"] for c in said_by_files(str(self.kb / "dumps")).rows.table("chunk")}
+        """The headings of the passages that the files name; one of code has none."""
+        return {json.loads(c["locator_json"]).get("section") for c in said_by_files(str(self.kb / "dumps")).rows.table("chunk")}
 
     def record(self):
         row = {**ROW, "attrs_json": json.dumps({"doc_id": "guide.md"})}
@@ -89,7 +89,7 @@ class ASourceWithAnOrigin(GitKBCase):
         commit_push(self.author, {"docs/guide.md": DOC_V1 + "\n## Returns\n\nReturns take a week.\n"}, "v2")
         cp = self.record()
         self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
-        self.assertIn("Returns", self.sections())
+        self.assertIn("Refund rule > Returns", self.sections())
 
     def test_what_is_not_pushed_is_refused_with_what_to_do(self) -> None:
         self.register()
@@ -98,7 +98,7 @@ class ASourceWithAnOrigin(GitKBCase):
         cp = self.record()
         self.assertEqual(cp.returncode, 2, cp.stdout + cp.stderr)
         self.assertIn("commit it, push it", cp.stderr)
-        self.assertNotIn("Returns", self.sections())
+        self.assertNotIn("Refund rule > Returns", self.sections())
 
 
 if __name__ == "__main__":

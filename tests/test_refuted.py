@@ -122,6 +122,7 @@ class TestRefutedRows(unittest.TestCase):
                 self.assertNotEqual(self.ok(query, words), before)
 
     def test_a_link_does_not_come_back_because_the_text_names_the_node(self) -> None:
+        self.ok(query, "cancel_order")  # the texts of the passages are here from now on: the links are made of them
         derived = {(r["chunk_id"], r["node_id"]) for r in self._rules()}
         link = next(r for r in stored(self.kb).table("chunk_node") if (r["chunk_id"], r["node_id"]) in derived)
         text = next(c["text"] for c in stored(self.kb).table("chunk") if c["chunk_id"] == link["chunk_id"])
@@ -162,7 +163,9 @@ class TestRefutedRows(unittest.TestCase):
         self.ok(query, "cancel_order")
         kept = sorted(self.root.glob("cache/views/*/*/view.json"))
         self.ok(query, "cancel_order", "--include-refuted")
-        self.assertEqual(sorted(self.root.glob("cache/views/*/*/view.json")), kept)
+        both = sorted(self.root.glob("cache/views/*/*/view.json"))  # the one with refuted rows stands beside the other
+        self.assertEqual((len(kept), len(both)), (1, 2))
+        self.assertLessEqual(set(kept), set(both))
         self.assertNotIn(CANCEL, self.ok(query, "cancel_order"))
 
 

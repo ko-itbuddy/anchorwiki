@@ -18,7 +18,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
-from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
+from tests.living_codec import WikiCodec, of_the_format_before, said_by_files  # noqa: E402
 from tests.rows_contract import CLOCK, D, PACK, RowsContract  # noqa: E402
 
 
@@ -31,9 +31,11 @@ class TestRowsInMemory(RowsContract, unittest.TestCase):
         return WikiCodec(clock=CLOCK)
 
     def new_kb(self) -> str:
+        """Its files hold the texts, so that a database made from them alone has the same rows."""
         kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
         pack = "packs/code-repo"
         init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec(), CLOCK, kb_dir=str(kb), pack_rel=pack, pack_abs=str(ROOT / pack))
+        of_the_format_before(kb)
         for path in (kb / "dumps").glob("*.sql"):  # what a pack brings along: the contract begins with nothing
             path.unlink()
         return str(kb / "dumps")
