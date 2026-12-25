@@ -24,12 +24,13 @@ from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.names import is_written_in
 from kagkit.domain.read_from import read_from
 from kagkit.domain.source_state import ENDED_MARK, of_ended_only, said_of_rows
-from kagkit.domain.redaction import mask_values
+from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.relation_values import in_words
 from kagkit.domain.signatures import signature_of
 from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations, with_ended
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
+from kagkit.domain.writer_rules import attrs_of
 from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_note, in_text, inert, joined, one_line, plain, quotation, starts_line, to_copy, told_in_json, web_address
 
 
@@ -112,6 +113,7 @@ class CitedFact:
     in_answer: bool = False  # of a lead: it also stands among the facts, beside another row
     several_definitions: str = ""  # its name has several in the file, and their callers are listed together
     signature: str = ""  # of a function whose signature was read: `Price.of(int cents): Price`
+    fields: Mapping[str, Any] | None = None  # of a row of a list: what its declared fields hold
 
     @property
     def is_open(self) -> bool:
@@ -125,6 +127,7 @@ class CitedFact:
             "label": self.label,
             "summary": self.summary,
             **({"signature": self.signature} if self.signature else {}),
+            **({"fields": dict(self.fields)} if self.fields is not None else {}),
             "confidence": self.confidence,
             **({"confirmed_by": self.confirmed_by} if self.confirmed_by else {}),
             **({"no_source": True} if self.no_source else {}),
@@ -732,6 +735,17 @@ def facts_in_tables(packet: AnswerPacket) -> list[CitedFact]:
 def _holds_little(rows: Sequence[CitedFact]) -> bool:
     """Whether every row was found by its words and none holds more than a third of the words of the question."""
     return bool(rows) and all((f.holds or f.lacks) and 3 * len(f.holds) <= len(f.holds) + len(f.lacks) for f in rows)
+
+
+def with_fields(facts: Sequence[CitedFact], bundle: Mapping[str, Any]) -> tuple[CitedFact, ...]:
+    """The rows of a list with what their fields hold, so that another program need not ask for them one by one.
+    Masked and marked like the other words of a row. A passage has no fields."""
+    rows = {str(one.get("id")): one for step in bundle.values() for one in step.get("items", []) if "attrs_json" in one}
+
+    def values(row: Mapping[str, Any]) -> dict[str, Any]:
+        return {name: told_in_json(value, True) for name, value in mask_tree(attrs_of(row)).items()}
+
+    return tuple(replace(fact, fields=values(rows[fact.id])) if fact.id in rows else fact for fact in facts)
 
 
 def with_ended_callers(packet: AnswerPacket) -> AnswerPacket:
