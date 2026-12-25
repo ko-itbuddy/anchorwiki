@@ -159,6 +159,8 @@ git -C ../team-wiki push -u origin <새 브랜치>
 
 이전 형식의 지식 베이스는 한 번 옮겨야 합니다. 옮기기 전에는 모든 명령이 그 사실만 알리고 아무것도 바꾸지 않습니다. 옮긴 지식 베이스는 이전 버전에서 열리지 않으니 팀원 모두 AnchorWiki를 먼저 올리세요. 그다음 한 사람이 터미널에서 실행합니다.
 
+형식이 `sqldump-4`인 지식 베이스는 옮기지 않아도 읽고 쓸 수 있습니다. 다만 파일에 원본에서 옮긴 글이 들어 있어, `update.py`와 `check.py`가 옮기는 명령을 한 줄로 알려 줍니다. 아래의 `migrate.py`부터 실행하세요.
+
 ```bash
 printf '.state/\nkb.db\nkb.db-*\n' >> ../team-wiki/kb/.gitignore
 git -C ../team-wiki/kb rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'

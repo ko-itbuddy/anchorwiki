@@ -83,7 +83,7 @@ def example_rows(name: str) -> Rows:
 
 
 def example_with_texts(name: str, into: Path) -> Path:
-    """A copy of an example whose files hold the texts of its passages, as before the move. Returns the folder of its wiki."""
+    """A copy of an example whose files hold the texts of its passages (`WITH_TEXT`). Returns the folder of its wiki."""
     shutil.copytree(ROOT / "examples" / name, into, ignore=shutil.ignore_patterns(".state", "kb.db*", "dumps"))
     of_the_format_before(into / "kb")
     with tempfile.TemporaryDirectory() as apart:  # what a write leaves beside the files is no part of the copy

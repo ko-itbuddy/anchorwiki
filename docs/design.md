@@ -80,7 +80,7 @@ The application layer never names an adapter. `kb.toml` chooses them:
 ```toml
 pack = "packs/code-repo"  # or a list of packs
 store = "sqlite"        # or "jsonfile"
-codec = "sqldump-4"     # the only format that is read and written; `migrate.py --format` moves a KB of an older one
+codec = "sqldump-5"     # `sqldump-4`, whose files hold the texts of passages, is read and written too; `migrate.py --format` moves both it and older ones
 cache = "sqlite-cache"  # or "null"
 ```
 
@@ -153,14 +153,14 @@ build_info(key PK, value)
 ```
 
 **Where the text of a passage lives.** The files hold where a passage stands (source, place, commit, hash, number); the one-sentence
-summary is that of its item. In `sqldump-5` they have no `text` column and a file with one is refused (`domain/model.LOCAL_COLUMNS`):
+summary is that of its item. They have no `text` column and a file with one is refused (`domain/model.LOCAL_COLUMNS`):
 the text stands in the local database only. A command that reads sources reads a missing text from its original and keeps it only when
 the hash or the id proves it (`application/texts_uc.py`), so a clone has the texts after its first such command. What does not come back
 (source not here or not accepted, original gone or another one now, personal data) stays missing; answers and checks name the sources
 and the reason. `sqldump-4` holds the text in `chunk.sql` as well. Text that was committed once stays in the git history, which nothing
 here rewrites. `check.py` and the push check name rows and pages that repeat an original (`domain/copied_text.py`).
 
-**A large table lies in parts.** Git services warn about files above 50 MB and refuse them above 100 MB. In `sqldump-5` a table of more
+**A large table lies in parts.** Git services warn about files above 50 MB and refuse them above 100 MB. A table of more
 than 8 MiB (`domain/table_parts.LIMIT`) is therefore written as 16 files `dumps/<table>/<x>.sql`, and as 256 (`<xx>.sql`) when one of the 16
 would pass the limit. `x` is the beginning of the SHA-256 of the key of the row; evidence, reviews, times and deletions go by the key of the
 row they belong to. So one changed row changes one part of each table it is written to, and a new row moves no other. The table comes
@@ -357,7 +357,7 @@ All `uv run scripts/<name>.py [--kb FOLDER|NAME] ...`. Exit 0 ok, 1 failed check
 
 | Script | Does | Refuses / fails |
 |---|---|---|
-| `init.py --pack packs/<name> [--name N] [--visibility private\|public]` | Creates `kb/` with `kb.toml` and empty dumps, in the format `sqldump-3` (`--codec` names an older one). `[kb] id` is random and stays with `--force`; name and visibility are written only when given. A pack in the repository of the KB is written as seen from the KB or the folder around it, so that it is found on every computer; `resolve_pack_path` looks from the program's folder first, then from those two, then from the current folder. Any other pack is written with its whole path | Unknown pack; an unreadable `[kb]` with `--force` |
+| `init.py --pack packs/<name> [--name N] [--visibility private\|public]` | Creates `kb/` with `kb.toml` and empty dumps, in the format `sqldump-5` (`domain/model.DEFAULT_FORMAT`). `[kb] id` is random and stays with `--force`, and so does the format; name and visibility are written only when given. A pack in the repository of the KB is written as seen from the KB or the folder around it, so that it is found on every computer; `resolve_pack_path` looks from the program's folder first, then from those two, then from the current folder. Any other pack is written with its whole path | Unknown pack; an unreadable `[kb]` with `--force` |
 | `peers.py name\|add\|list\|remove` | `name` gives an existing KB its id and states its name and visibility; the others keep the user's own list `~/.config/anchorwiki/knowledge-bases.toml` (name → path, id, `trust`) | A value that is not allowed; a KB without id or name; a name taken by another id; a list that others can write or that cannot be read (never taken for an empty one) |
 | `add_source.py NAME LOCATION --kind <evidence kind> [--branch main]` | Registers a source through the gateway | Kind not allowed by the pack; location missing; a name that begins with `kb.`; a registered name with another location, without `--move` |
 | `fetch.py` | `VersionControl.fetch` for each source; writes `kb/.state/fetch-stamp.json` | Any failure → 1; zero sources → 1 |

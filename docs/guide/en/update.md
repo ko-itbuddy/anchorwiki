@@ -159,6 +159,8 @@ After the push, merge the new branch instead of the old one.
 
 A knowledge base of an older format has to move once. Every command says so and changes nothing until it has moved. Older versions of AnchorWiki do not open the moved one, so everyone in the team updates first. Then one person runs these in a terminal.
 
+A knowledge base of the format `sqldump-4` can be read and written without a move. Its files hold text copied from your originals, though, so `update.py` and `check.py` say in one line how to move it. Begin below at `migrate.py`.
+
 ```bash
 printf '.state/\nkb.db\nkb.db-*\n' >> ../team-wiki/kb/.gitignore
 git -C ../team-wiki/kb rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'
