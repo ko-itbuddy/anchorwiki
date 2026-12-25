@@ -167,6 +167,10 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 
 Every wiki made with 0.5.0 has an older format. When everybody who shares the wiki has updated AnchorWiki, one person runs this once for each wiki. The first line is for a `git clone`; a plugin gets the new version in your AI tool.
 
+If the first line fails, your clone may be on a branch such as `release/0.8.0`, which was used to make one version. That branch is deleted when the version is published. In the folder of AnchorWiki run `git fetch`, `git checkout main` and `git pull`. From then on `git pull` is enough.
+
+Where a security program of your company inspects internet traffic, the first command may end with `invalid peer certificate`: the packages it needs could not be fetched. In the folder of AnchorWiki run `sh scripts/anc install parsers --yes --system-certificates` once. On Windows it is `scripts\anc.cmd install parsers --yes --system-certificates`. For this one download it uses the certificates that your computer trusts.
+
 ```bash
 git pull
 git -C ../team-wiki pull
@@ -186,6 +190,45 @@ git -C ../team-wiki push
 - **Do not keep two versions on one computer.** 0.5.0 cannot open a wiki that was moved (`unknown codec adapter: 'sqldump-5'`), and with such a wiki on your list it cannot register a source in any other wiki either. Update a clone and a plugin together.
 - **If you installed the language server for PHP,** take it out before `update.py` with `uv run scripts/anc.py uninstall php` and get the new one with `uv run scripts/anc.py install php --yes`.
 - **Everybody else** only needs `git -C ../team-wiki pull`. Each computer reads the text of the passages from the registered originals, so these repositories have to be in their places too.
+
+#### Scripts of your own
+
+A script that imports the Python code of AnchorWiki has to be changed for 0.8.0. Everything is now stored through SQLite, so `codec.read` and `codec.write` are gone. Without the change you see `'SqlDumpCodec' object has no attribute 'read'`.
+
+| 0.5.0 | From 0.8.0 |
+|---|---|
+| `rows = codec.read(dump_dir)` | `rows = look.everything()` inside `with codec.look(dump_dir) as look:` |
+| `codec.write(dump_dir, rows)` | `unit.become(rows, of=unit.mark())` and then `unit.keep(Why(whole=True))`, inside `with codec.change(dump_dir) as unit:` |
+
+Reading and changing only the rows you need is faster than reading and writing all of them. This script counts the rules and changes one row.
+
+```python
+import sys
+
+sys.path.insert(0, "/work/anchorwiki")  # the folder of AnchorWiki
+from kagkit.ports.rows import Why
+from scripts._wiring import load_kb_context
+
+ctx = load_kb_context("../team-wiki/kb")
+dump_dir = str(ctx.dump_dir)
+
+with ctx.codec.look(dump_dir) as look:  # read
+    print(len(look.find("node", type="policy_rule")))
+
+with ctx.codec.change(dump_dir) as unit:  # change
+    row = unit.get("node", ("rule.free_shipping",))
+    unit.put("node", [{**row, "summary": "Orders over 50,000 won ship free."}])
+    refused = unit.keep(Why(whole=True))
+
+for one in refused:  # when a row was refused, nothing was stored
+    print(one)
+sys.exit(1 if refused else 0)
+```
+
+- **To run it**, use the packages of AnchorWiki too: `uv run --project /work/anchorwiki python my_script.py`.
+- **Always look at what `keep` returns.** If it is not empty, some rows were refused. With `Why(whole=True)` one refused row means that nothing is stored.
+- **After it has stored something**, run `build.py` and `check.py`.
+- **A script may use** `load_kb_context`, `codec.look` and `codec.change`, inside them `get`, `find`, `everything`, `mark`, `put`, `take`, `become` and `keep`, and `Why`. When a version changes one of these, this guide says how to change your script. Anything else may change without notice.
 
 ## Common messages
 

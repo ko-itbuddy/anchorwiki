@@ -100,6 +100,20 @@ class JudgmentTest(unittest.TestCase):
             self.assertEqual((found.state, "install it again" in found.do), (WRONG, True))
 
 
+class BranchTest(unittest.TestCase):
+    def test_the_branch_of_a_version_is_deleted_when_it_is_published(self) -> None:
+        for tag, state in (("", "note"), ("v0.8.0", "wrong")):
+            with mock.patch.object(doctor, "kind_of", return_value="clone"), mock.patch.object(doctor, "_started", side_effect=[(0, "release/0.8.0"), (0, tag)]):
+                found = list(doctor.Doctor().branch())
+            self.assertEqual([one.state for one in found], [state])
+            self.assertIn("git checkout main", found[0].do)
+
+    def test_nothing_is_said_of_other_branches(self) -> None:
+        for kind, branch in (("clone", "main"), ("clone", ""), ("plugin", "release/0.8.0")):
+            with mock.patch.object(doctor, "kind_of", return_value=kind), mock.patch.object(doctor, "_started", return_value=(0, branch)):
+                self.assertEqual(list(doctor.Doctor().branch()), [])
+
+
 class ReadingTest(_Settings):
     def test_what_setup_writes_is_read_back(self) -> None:
         odd = self.top / "it's a folder"

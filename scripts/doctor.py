@@ -66,6 +66,7 @@ from kagkit.domain.versions_fit import (  # noqa: E402
     Finding,
     Shim,
     how_to_update,
+    judge_branch,
     judge_guard,
     judge_kb,
     judge_manifests,
@@ -134,6 +135,16 @@ class Doctor:
         except (ValueError, LookupError, TypeError):
             found["pyproject.toml"] = ""
         return judge_manifests(found, __version__, self.kind, str(ROOT))
+
+    def branch(self) -> Iterator[Finding]:
+        if self.kind != "clone" or not (git := on_path("git")):
+            return
+        code, branch = _started([git, "-C", str(ROOT), "branch", "--show-current"])
+        if code or not branch.startswith("release/"):
+            return
+        _, tag = _started([git, "-C", str(ROOT), "tag", "--list", f"v{branch.removeprefix('release/')}"])
+        if found := judge_branch(branch, bool(tag), str(ROOT)):
+            yield found
 
     def tools(self) -> Iterator[Finding]:
         yield Finding("python", FITS, f"Python {platform.python_version()} ({sys.executable})")
@@ -335,6 +346,7 @@ def examine() -> Iterator[Finding]:
     yield Finding("program", FITS, f"{program_line(ROOT)}{'' if doctor.kind == 'copy' else f' in {ROOT}'}")
     yield judge_shim(doctor.shim, __version__, str(ROOT), doctor.anc, doctor.update)
     yield doctor.manifests()
+    yield from doctor.branch()
     yield from doctor.tools()
     yield from _console()
     yield from doctor.kbs()

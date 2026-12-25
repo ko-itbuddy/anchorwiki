@@ -113,7 +113,7 @@ def _setup(argv: list[str]) -> int:
     return 0
 
 
-def _install_parsers(yes: bool) -> int:
+def _install_parsers(yes: bool, system_certificates: bool = False) -> int:
     uv = on_path("uv")
     if not uv:
         print("FAIL parsers: uv fetches them; install it first: https://docs.astral.sh/uv/", file=sys.stderr)
@@ -123,13 +123,20 @@ def _install_parsers(yes: bool) -> int:
     if not yes:
         print("nothing was downloaded; add --yes to install", file=sys.stderr)
         return 3
-    command, env = parser_packages.fetch(ROOT, uv)
+    command, env = parser_packages.fetch(ROOT, uv, system_certificates)
     if code := subprocess.run(command, env=env, check=False).returncode:
         print(f"FAIL parsers: uv ended with {code}", file=sys.stderr)
+        if not system_certificates:
+            _tell_of_certificates(uv)
         return 1
     parser_packages.fetched(ROOT)
     print("ok installed the parsers")
     return 0
+
+
+def _tell_of_certificates(uv: str | None, for_code: bool = True) -> None:
+    if advice := parser_packages.certificate_advice(ROOT, uv or "", for_code):
+        print(advice, file=sys.stderr)
 
 
 def _python() -> list[str]:
@@ -164,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
 
         return doctor(rest)
     if verb == "install" and [word for word in rest if not word.startswith("-")] == ["parsers"]:
-        return _install_parsers("--yes" in rest)
+        return _install_parsers("--yes" in rest, "--system-certificates" in rest)
     if verb in _LSP_VERBS:
         from scripts.lsp import main as lsp
 
@@ -173,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"anc: unknown command {verb!r}; try `anc --help`", file=sys.stderr)
         return 2
     script = str(ROOT / "scripts" / f"{verb}.py")
-    command, env = [*_python(), script], None
+    command, env, uv = [*_python(), script], None, None
     if verb in _WITH_PARSERS and not {"-h", "--help"} & set(rest):
         if why := parser_packages.missing(ROOT, verb):
             print(why, file=sys.stderr)
@@ -181,8 +188,10 @@ def main(argv: list[str] | None = None) -> int:
         if (uv := on_path("uv")) or parser_packages.environment(ROOT):
             command, env = parser_packages.start(ROOT, uv or "", script)
     elif found := parser_packages.start_plain(ROOT, on_path("uv") or "", script):
-        command, env = found
-    return subprocess.run([*command, *rest], env=env, check=False).returncode
+        (command, env), uv = found, on_path("uv")
+    if (code := subprocess.run([*command, *rest], env=env, check=False).returncode) and command[0] == uv:
+        _tell_of_certificates(uv, verb in _WITH_PARSERS)
+    return code
 
 
 def _start(argv: list[str]) -> int:

@@ -49,6 +49,16 @@ def how_to_update(kind: str, root: str) -> str:
     return f"git pull in {root}" if kind == "clone" else f"take the newest release and put it in the place of {root}"
 
 
+def judge_branch(branch: str, published: bool, root: str) -> Finding | None:
+    """A clone on the branch of one version. That branch is deleted when the version is published; `main` holds every published one."""
+    if not branch.startswith("release/"):
+        return None
+    said = f"{root} follows the branch {branch}, " + (
+        "whose version is published by now: the branch is deleted, and git pull fails" if published
+        else "which is deleted when its version is published; git pull fails from then on")
+    return Finding("branch", WRONG if published else NOTE, said, "to get the published versions, run in that folder: git fetch, git checkout main, git pull")
+
+
 @dataclass(frozen=True)
 class Shim:
     """The command `anc` that a terminal finds. `root` is "" when another program has this name."""

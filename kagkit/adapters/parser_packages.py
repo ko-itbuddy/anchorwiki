@@ -10,7 +10,9 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from kagkit.adapters.cache._paths import default_cache_dir
@@ -18,6 +20,8 @@ from kagkit.adapters.program import kind_of, starter
 
 EXTRAS = ("map", "ddl")
 PLAIN = ("markdown_it", "peewee", "pydantic", "imagesize", "yaml")  # what reads Markdown and YAML, writes rows into SQLite, checks them and sizes pictures
+_FOR_CODE = ("tree_sitter", "sqlglot")
+_SYSTEM_TRUST = (("--tls-ca-store", "system"), ("--system-certs",), ("--native-tls",))  # what uv calls it, the newest name first
 SIZE = "5.0 MB from pypi.org, pinned in uv.lock"
 
 
@@ -68,8 +72,38 @@ def start_plain(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, 
     return ([uv, "run", "--project", str(root), script], {**os.environ}) if uv else None
 
 
-def fetch(root: Path, uv: str) -> tuple[list[str], dict[str, str]]:
-    return _uv(root, uv, "sync")
+def fetch(root: Path, uv: str, system_certificates: bool = False) -> tuple[list[str], dict[str, str]]:
+    """`system_certificates`: uv trusts what this computer trusts, and not only the list that it brings."""
+    command, env = _uv(root, uv, "sync")
+    if system_certificates:
+        known = _said([uv, "help", "sync"]).stdout
+        command += next((words for words in _SYSTEM_TRUST if words[0] in known), _SYSTEM_TRUST[-1])
+    return command, env
+
+
+def _said(command: list[str], folder: str | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+
+
+def _are_there(root: Path, names: tuple[str, ...]) -> bool:
+    if place := environment(root):
+        return (place / "complete").is_file()
+    home = root / os.environ.get("UV_PROJECT_ENVIRONMENT", ".venv")
+    return any(all((site / name).is_dir() or (site / f"{name}.py").is_file() for name in names)
+               for site in (*home.glob("lib/python*/site-packages"), home / "Lib" / "site-packages"))
+
+
+def certificate_advice(root: Path, uv: str, for_code: bool = True) -> str:
+    """What to run where a security program of the network reads HTTPS and answers with a certificate that uv does not know. "" when
+    the packages are there, or do not come for another reason: uv has said that one itself."""
+    if not uv or _are_there(root, PLAIN + (_FOR_CODE if for_code else ())):
+        return ""
+    with tempfile.TemporaryDirectory() as folder:  # nothing is installed: uv only asks for one small package
+        asked = _said([uv, "pip", "install", "--dry-run", "--no-cache", "--no-config", "--python", sys.executable, "--target", folder, "imagesize"], folder)
+    if asked.returncode == 0 or "certificate" not in asked.stderr:
+        return ""
+    return ("uv does not know the certificate of this network, as where a company reads HTTPS. Run this once, and uv trusts what this computer "
+            f"trusts: {starter(root)} install parsers --yes --system-certificates")
 
 
 def fetched(root: Path) -> None:
