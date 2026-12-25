@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,6 +12,7 @@ from kagkit.application.sources import own_sources
 from kagkit.domain.left_out import LeftOut
 from kagkit.domain.model import SourceUnreachableError
 from kagkit.domain.redaction import mask_values
+from kagkit.domain.source_state import ENDED, RUNNING
 from kagkit.domain.told import one_line
 from kagkit.ports.protocols import DumpCodec, SourceSnapshotter, WorkspaceFS
 
@@ -92,6 +94,16 @@ def age_of_unread(unread: Collection[str], stamp: Mapping[str, str] | None, now:
     return one_line(mask_values("; ".join(parts)))
 
 
+def _in_use(fs: WorkspaceFS, kb_dir: str, rows: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    """(folder, the branch that runs) of the sources that have it written; an ended service is not compared any more."""
+    found = []
+    for raw in rows:
+        settings = json.loads(str(raw.get("settings_json") or "{}"))
+        if (branch := settings.get(RUNNING)) and not settings.get(ENDED):
+            found.append((fs.resolve_path(kb_dir, str(raw["location"])), str(branch)))
+    return found
+
+
 def snapshot_sources(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -116,7 +128,7 @@ def snapshot_sources(
         for raw in rows
         if str(raw["kind"]) != "web" and not str(raw["location"]).startswith(("http://", "https://"))
     ]
-    snapshotter.prepare(kb_dir, [(resolved, branch) for _, _, resolved, branch in places])
+    snapshotter.prepare(kb_dir, [(resolved, branch) for _, _, resolved, branch in places], _in_use(fs, kb_dir, rows))
     note = snapshotter.check_kb_repo(kb_dir)
     for name, location, resolved, branch in places:
         try:
