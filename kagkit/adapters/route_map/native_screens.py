@@ -1,4 +1,4 @@
-"""Screens of a React Native app, as React Navigation is told them: in markup or in an object.
+"""Screens of a React Native app: here those that React Navigation is told, in markup or in an object.
 
 A screen is a route with the verb `SCREEN` and its name as the path; its handler is the component that
 draws it. A name that is not written out is a gap, never a screen with a guessed name.
@@ -9,33 +9,31 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from kagkit.adapters.route_map.backend import with_server
+from kagkit.adapters.route_map.expo_routes import EXPO, ExpoFiles, ExpoMoves
 from kagkit.adapters.route_map.native_moves import Moves
-from kagkit.adapters.route_map.native_names import destructured, name_of, nodes_of, of_navigation, taken_from, written
-from kagkit.adapters.route_map.react import names_around, within
+from kagkit.adapters.route_map.native_names import (
+    Components, destructured, maker, makes_navigator, name_of, nodes_of, of_navigation, packages, taken_from, written,
+)
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import (
-    _CLASSES, _FUNCTIONS, Project, Ref, TsCallReader, _arguments, _function, _string, _unwrap, enclosing_function, grammar_of,
+    Project, Ref, TsCallReader, _arguments, _function, _unwrap, grammar_of,
 )
 from kagkit.adapters.route_map.ts_screens import _ELEMENTS, _attributes, _given, _opening, _tag
 from kagkit.domain.code_map import is_test_file
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.route_map import SCREEN, Gap, Lines, MapConfig, Route, Unread, split_path
+from kagkit.domain.route_map import SCREEN, Gap, MapConfig, Route, Unread, split_path
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
-_WORDS = ("react-navigation",)  # cheap: without one of them a file takes nothing from these libraries
+_WORDS = ("react-navigation", EXPO)  # cheap: without one of them a file takes nothing from these libraries
 _DEPTH = 12
-Shown = tuple[str, str, Lines]  # name, file and lines of the function that draws a screen
-_NESTED: Shown = ("closure", "", (0, 0))  # a navigator inside another one: no function to look for
 
 
 def _takes(name: str, source: str) -> bool:
     if name.endswith(".json") or is_test_file(name) or not any(word in source for word in _WORDS):
         return False
-    return any(
-        of_navigation(_string(where)) for node in walk(parse_loosely(grammar_of(name), source.encode("utf-8")))
-        if node.type == "import_statement" and (where := child(node, "source")) is not None)
+    return any(of_navigation(p) or p == EXPO for p in packages(parse_loosely(grammar_of(name), source.encode("utf-8"))))
 
 
 def _is_site(node: Node) -> bool:
@@ -78,81 +76,9 @@ class NativeScreenReader:
                 project.load(name, parse(grammar_of(name), source))
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
-        _Navigators(repo, project, result).run()
-        Moves(repo, project, result).run()
+        for reading in (_Navigators, ExpoFiles, Moves, ExpoMoves):
+            reading(repo, project, result).run()
         return result
-
-
-class Components:
-    """The function that draws what an expression names."""
-
-    def __init__(self, project: Project) -> None:
-        self.project = project
-
-    def shown(self, at: Ref, depth: int = 0) -> Shown | None:
-        node = _unwrap(at.node)
-        if depth > _DEPTH:
-            return None
-        if makes_navigator(self.project, at.at(node)):
-            return _NESTED
-        if node.type in _FUNCTIONS:
-            return self._drawn(at.at(node), depth)
-        if node.type in _CLASSES:
-            return self._class(at.at(node))
-        if (inside := within(node, names_around(node))) is not None:
-            return self._named(at.at(inside)) if inside.type in _FUNCTIONS else self.shown(at.at(inside), depth + 1)
-        if node.type == "member_expression":
-            found = self.project.function_of(at.at(node))
-            return self._named(found) if found is not None else None
-        symbol = self.project.resolve(text(node), at.at(node)) if node.type in ("identifier", "shorthand_property_identifier") else None
-        if symbol is None or symbol.ref is None:
-            return None
-        if symbol.kind == "func":
-            return self._named(symbol.ref)
-        if symbol.kind == "class":
-            return self._class(symbol.ref)
-        return self.shown(symbol.ref, depth + 1) if symbol.kind == "var" else None
-
-    @staticmethod
-    def _named(function: Ref) -> Shown:
-        name, where = enclosing_function(function.at(child(function.node, "body") or function.node))
-        return (name, function.file, where) if name else _NESTED
-
-    def _class(self, cls: Ref) -> Shown | None:
-        method = self.project.member_of_class(cls, "render")
-        return self._named(method[1]) if method is not None and method[0] == "method" else None
-
-    def _drawn(self, function: Ref, depth: int) -> Shown | None:
-        """`(props) => <Orders {...props} />`: the one component that a function without a name shows."""
-        body = _unwrap(required(function.node, "body"))
-        if body.type == "statement_block":
-            given = [n for n in named(body) if n.type == "return_statement"]
-            if len(named(body)) != 1 or len(given) != 1 or not named(given[0]):
-                return None
-            body = _unwrap(named(given[0])[0])
-        inside = [n for n in walk(body) if n.type in _ELEMENTS and not _tag(n)[:1].islower()]
-        name = child(_opening(body), "name") if body.type in _ELEMENTS else None
-        if name is None or len(inside) != 1 or inside[0] != body:
-            return None
-        return self.shown(function.at(name), depth + 1)
-
-
-def makes_navigator(project: Project, at: Ref, depth: int = 0) -> bool:
-    """Whether an expression stands for what `createStackNavigator()` of React Navigation gives."""
-    node = _unwrap(at.node)
-    if depth > _DEPTH:
-        return False
-    if node.type == "identifier":
-        found = project.resolve(text(node), at.at(node))
-        return found is not None and found.kind == "var" and found.ref is not None and makes_navigator(project, found.ref, depth + 1)
-    return node.type == "call_expression" and _maker(project, at.at(node)) != ""
-
-
-def _maker(project: Project, call: Ref) -> str:
-    """The package whose `create...Navigator` is called, else ""."""
-    function = _function(call.node)
-    package, name = taken_from(project, call.at(function)) if function is not None else ("", "")
-    return package if of_navigation(package) and name.startswith("create") and name.endswith("Navigator") else ""
 
 
 class _Navigators:
@@ -164,7 +90,7 @@ class _Navigators:
         for at in nodes_of(self.project):
             if at.node.type in _ELEMENTS:
                 self._element(at)
-            elif at.node.type == "call_expression" and (package := _maker(self.project, at)):
+            elif at.node.type == "call_expression" and (package := maker(self.project, at)):
                 self._object(at, package)
 
     # ---- markup ------------------------------------------------------------
@@ -176,7 +102,7 @@ class _Navigators:
         attributes, unknown = _attributes(at.node)
         if not self._is_screen(at.at(tag)):
             holder = child(tag, "object") if _is_site(at.node) else None
-            if holder is not None and not taken_from(self.project, at.at(holder))[0].startswith("expo-router"):
+            if holder is not None and not taken_from(self.project, at.at(holder))[0].startswith(EXPO):
                 self._gap(at, "unknown_navigator", text(holder))
             return
         name = _given(attributes.get("name"))
@@ -248,7 +174,7 @@ class _Navigators:
         """`Order` of `Order`, of `{ screen: Order }` and of `createNativeStackScreen({ screen: Order })`."""
         node = _unwrap(given.node)
         if node.type == "call_expression" and len(inside := _arguments(node)) == 1 and inside[0].type == "object":
-            if of_navigation(taken_from(self.project, given.at(_function(node) or node))[0]) and not _maker(self.project, given.at(node)):
+            if of_navigation(taken_from(self.project, given.at(_function(node) or node))[0]) and not maker(self.project, given.at(node)):
                 node = inside[0]
         if node.type != "object":
             return given

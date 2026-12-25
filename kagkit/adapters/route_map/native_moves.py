@@ -5,11 +5,11 @@ Only what React Navigation gives counts as `navigation`. A name that is not writ
 
 from __future__ import annotations
 
-from kagkit.adapters.route_map.native_names import destructured, name_of, nodes_of, of_navigation, taken_from, written
-from kagkit.adapters.route_map.syntax import Node, lines, required, text
+from kagkit.adapters.route_map.native_names import destructured, name_of, nodes_of, of_navigation, opens, taken_from, written
+from kagkit.adapters.route_map.syntax import Node, required, text
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.adapters.route_map.ts_calls import Project, Ref, _arguments, _function, _site_line, _unwrap, enclosing_function
-from kagkit.domain.route_map import SCREEN, Call, Gap, split_path
+from kagkit.adapters.route_map.ts_calls import Project, Ref, _arguments, _function, _unwrap
+from kagkit.domain.route_map import split_path
 from kagkit.ports.route_map import ReadResult
 
 _MOVES = ("navigate", "push", "replace", "popTo", "jumpTo")
@@ -72,13 +72,7 @@ class Moves:
             name = next((entries[key] for key in _NAMES if key in entries), name)
             params = entries.get("params")
         said = written(self.project, name)
-        function, where = enclosing_function(call)
-        at, end = _site_line(call), lines(call.node)[1]
-        if said:
-            self.result.calls.append(Call(self.repo, call.file, at, SCREEN, split_path(said), function=function, line_end=end, function_lines=where))
-        else:
-            self.result.gaps.append(Gap("call", "dynamic_screen", self.repo, call.file, at, SCREEN, "", name_of(name.node),
-                                        line_end=end, function=function, function_lines=where))
+        opens(self.repo, self.result, call, split_path(said) if said else "dynamic_screen", "" if said else name_of(name.node))
         if params is not None:
             self._inside(call, params)
 

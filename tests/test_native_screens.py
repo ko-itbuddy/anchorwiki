@@ -171,6 +171,56 @@ class TestMoves(ScreenCase):
         self.assertEqual(self.opened("{ const navigation = own(); navigation.navigate('Order'); }"), ([], []))
 
 
+class TestExpo(ScreenCase):
+    FILES = {
+        "app/_layout.tsx": "import { Stack } from 'expo-router';\nexport default function Layout() { return <Stack><Stack.Screen name='x' /></Stack>; }\n",
+        "app/index.tsx": "export default function Home() { return null; }\n",
+        "app/(tabs)/orders/index.tsx": "const Orders = () => null;\nexport default Orders;\n",
+        "app/(tabs)/orders/[id].tsx": "export { Order as default } from '../../../src/order';\n",
+        "app/orders/[id].ios.tsx": "export default function Apple() { return null; }\n",
+        "app/docs/[...rest].tsx": "export default function Docs() { return null; }\n",
+        "app/help.tsx": "export default memo(() => null);\nimport { memo } from 'react';\n",
+        "app/sizes.ts": "export const SMALL = 1;\n",
+        "app/+not-found.tsx": "export default function Lost() { return null; }\n",
+        "app/pay+api.ts": "export async function POST(request) { return save(); }\nfunction save() {}\n",
+        "src/order.tsx": "export function Order() { return null; }\n",
+    }
+
+    def test_a_file_is_a_screen_under_its_address(self) -> None:
+        self.assertEqual(self.shown(self.FILES), (
+            {"SCREEN / Home", "SCREEN /orders Orders", "SCREEN /orders/{} Order", "SCREEN /help closure", "POST /pay POST"},
+            ["path_parameter_not_one_part [...rest]"]))
+        self.assertEqual({r.handler_file for r in self.read(self.FILES).routes if r.handler == "Order"}, {"src/order.tsx"})
+        inside = {f"mobile/src/{name}": source for name, source in self.FILES.items() if name.startswith("app/")}
+        self.assertIn("SCREEN /orders Orders", self.shown(inside)[0])
+
+    def test_a_folder_of_that_name_without_the_router_has_no_screens(self) -> None:
+        self.assertEqual(self.shown({"web/app/index.tsx": self.FILES["app/index.tsx"], "a.ts": "import 'expo-router';\n"}), (set(), []))
+
+    def test_an_address_leads_to_the_file(self) -> None:
+        source = """import { Link, Redirect, router, useRouter } from 'expo-router';
+export default function Home({ id, next }) {
+  const nav = useRouter();
+  const { replace } = useRouter();
+  router.push('/orders');
+  nav.push(`/orders/${id}?from=home`);
+  replace({ pathname: '/(tabs)/orders/[id]', params: { id } });
+  router.push(next);
+  router.push('../orders');
+  history.push('/orders');
+  return <><Link href="/orders/7">x</Link><Redirect href="/gone" /><Link href="https://example.com/a">y</Link></>;
+}
+"""
+        read = self.read({**self.FILES, "app/index.tsx": source})
+        self.assertEqual([(c.line, c.function, show_path(c.path)) for c in read.calls],
+                         [(5, "Home", "/orders"), (6, "Home", "/orders/{}"), (7, "Home", "/orders/{}"), (11, "Home", "/orders/7"), (11, "Home", "/gone")])
+        self.assertEqual([(g.line, g.reason, g.detail) for g in read.gaps if g.side == "call"],
+                         [(8, "non_literal_path", "next"), (9, "relative_path", "")])
+        links, gaps, _ = join(read.calls, read.routes, MapConfig())
+        self.assertEqual([(x.call.line, x.route.handler) for x in links], [(5, "Orders"), (6, "Order"), (7, "Order"), (11, "Order")])
+        self.assertEqual([(g.reason, g.path) for g in gaps], [("no_route", "/gone")])
+
+
 @NEEDS_PARSERS
 class TestPresses(unittest.TestCase):
     def test_a_press_leads_to_the_function_that_runs(self) -> None:

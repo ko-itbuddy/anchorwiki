@@ -4,15 +4,30 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from kagkit.adapters.route_map.syntax import Node, named, required, text, walk
+from kagkit.adapters.route_map.react import names_around, within
+from kagkit.adapters.route_map.syntax import Node, lines, named, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.adapters.route_map.ts_calls import _FUNCTIONS, _SCOPES, Project, Ref, _label, _unwrap
+from kagkit.adapters.route_map.ts_calls import (
+    _CLASSES, _FUNCTIONS, _SCOPES, Project, Ref, Symbol, _function, _label, _site_line, _string, _unwrap, enclosing_function,
+)
+from kagkit.adapters.route_map.ts_screens import _ELEMENTS, _opening, _tag
 from kagkit.adapters.route_map.ts_values import Unreadable, settle
 from kagkit.domain.code_map import is_test_file
+from kagkit.domain.route_map import SCREEN, Call, Gap, Lines, Path
+from kagkit.ports.route_map import ReadResult
+
+_DEPTH = 12
+Shown = tuple[str, str, Lines]  # name, file and lines of the function that draws a screen
+_NESTED: Shown = ("closure", "", (0, 0))  # a navigator inside another one, or a function without a name
 
 
 def of_navigation(package: str) -> bool:
     return package.startswith(("@react-navigation/", "react-navigation"))
+
+
+def packages(root: Node) -> set[str]:
+    """What the import statements of a file name."""
+    return {_string(where) for node in walk(root) if node.type == "import_statement" and (where := child(node, "source")) is not None}
 
 
 def nodes_of(project: Project) -> Iterator[Ref]:
@@ -85,3 +100,92 @@ def _key_in(pattern: Node, name: str) -> str | None:
         if part.type == "pair_pattern" and text(child(part, "value")) == name:
             return _label(required(part, "key"))
     return None
+
+
+def opens(repo: str, result: ReadResult, at: Ref, screen: Path | str, detail: str = "") -> None:
+    """Note that the statement at `at` opens a screen; a text instead of a path is why it is not known which."""
+    function, where = enclosing_function(at)
+    line, end = _site_line(at), lines(at.node)[1]
+    if isinstance(screen, str):
+        result.gaps.append(Gap("call", screen, repo, at.file, line, SCREEN, "", detail, line_end=end, function=function, function_lines=where))
+    else:
+        result.calls.append(Call(repo, at.file, line, SCREEN, screen, function=function, line_end=end, function_lines=where))
+
+
+class Components:
+    """The function that draws what an expression names."""
+
+    def __init__(self, project: Project) -> None:
+        self.project = project
+
+    def shown(self, at: Ref, depth: int = 0) -> Shown | None:
+        node = _unwrap(at.node)
+        if depth > _DEPTH:
+            return None
+        if makes_navigator(self.project, at.at(node)):
+            return _NESTED
+        if node.type in _FUNCTIONS:
+            return self._drawn(at.at(node), depth)
+        if node.type in _CLASSES:
+            return self._class(at.at(node))
+        if (inside := within(node, names_around(node))) is not None:
+            return self._named(at.at(inside)) if inside.type in _FUNCTIONS else self.shown(at.at(inside), depth + 1)
+        if node.type == "member_expression":
+            found = self.project.function_of(at.at(node))
+            return self._named(found) if found is not None else None
+        symbol = self.project.resolve(text(node), at.at(node)) if node.type in ("identifier", "shorthand_property_identifier") else None
+        return self.of(symbol, depth)
+
+    def given(self, at: Ref) -> Shown | None:
+        """The same for what a file exports: a function there is the screen itself."""
+        return self._named(at) if at.node.type in _FUNCTIONS else self.shown(at)
+
+    def of(self, symbol: Symbol | None, depth: int = 0) -> Shown | None:
+        if symbol is None or symbol.ref is None:
+            return None
+        if symbol.kind == "func":
+            return self._named(symbol.ref)
+        if symbol.kind == "class":
+            return self._class(symbol.ref)
+        return self.shown(symbol.ref, depth + 1) if symbol.kind == "var" else None
+
+    @staticmethod
+    def _named(function: Ref) -> Shown:
+        name, where = enclosing_function(function.at(child(function.node, "body") or function.node))
+        return (name, function.file, where) if name else _NESTED
+
+    def _class(self, cls: Ref) -> Shown | None:
+        method = self.project.member_of_class(cls, "render")
+        return self._named(method[1]) if method is not None and method[0] == "method" else None
+
+    def _drawn(self, function: Ref, depth: int) -> Shown | None:
+        """`(props) => <Orders {...props} />`: the one component that a function without a name shows."""
+        body = _unwrap(required(function.node, "body"))
+        if body.type == "statement_block":
+            given = [n for n in named(body) if n.type == "return_statement"]
+            if len(named(body)) != 1 or len(given) != 1 or not named(given[0]):
+                return None
+            body = _unwrap(named(given[0])[0])
+        inside = [n for n in walk(body) if n.type in _ELEMENTS and not _tag(n)[:1].islower()]
+        name = child(_opening(body), "name") if body.type in _ELEMENTS else None
+        if name is None or len(inside) != 1 or inside[0] != body:
+            return None
+        return self.shown(function.at(name), depth + 1)
+
+
+def makes_navigator(project: Project, at: Ref, depth: int = 0) -> bool:
+    """Whether an expression stands for what `createStackNavigator()` of React Navigation gives."""
+    node = _unwrap(at.node)
+    if depth > _DEPTH:
+        return False
+    if node.type == "identifier":
+        found = project.resolve(text(node), at.at(node))
+        return found is not None and found.kind == "var" and found.ref is not None and makes_navigator(project, found.ref, depth + 1)
+    return node.type == "call_expression" and maker(project, at.at(node)) != ""
+
+
+def maker(project: Project, call: Ref) -> str:
+    """The package whose `create...Navigator` is called, else ""."""
+    function = _function(call.node)
+    package, name = taken_from(project, call.at(function)) if function is not None else ("", "")
+    return package if of_navigation(package) and name.startswith("create") and name.endswith("Navigator") else ""
