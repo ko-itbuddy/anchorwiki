@@ -139,7 +139,7 @@ class SlowFilesTest(unittest.TestCase):
 
         files = {
             "a.py": "from fastapi import FastAPI\napp = FastAPI()\nimport requests\nrequests.get('/x')\n",
-            "a.ts": "import { Controller } from '@nestjs/common';\nimport express from 'express';\nconst app = express();\nfetch('/x');\n",
+            "a.ts": "import { Controller } from '@nestjs/common';\nimport { useNavigation } from '@react-navigation/native';\nimport express from 'express';\nconst app = express();\nfetch('/x');\n",
             "a.java": "@RestController class A { RestTemplate t; }\n", "routes/a.php": "<?php Route::get('x', 'X@y'); Http::get('/x');\n",
         }
         for reader in map_command.make_readers():
