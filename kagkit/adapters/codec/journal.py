@@ -7,13 +7,16 @@ import os
 import shutil
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from functools import partial
 from pathlib import Path
 
 from kagkit.adapters.state_lock import refuse_lost_lock
+from kagkit.adapters.codec.on_disk import refuse_linked
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
 from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
 from kagkit.domain.faults import ChangedMeanwhile
+from kagkit.domain.table_files import name_of, name_staged, staged_as, table_of
 
 
 def _fsync_write(path: Path, data: bytes) -> None:
@@ -27,11 +30,12 @@ def _journal_dir(base: Path) -> Path:
     return base.parent / ".state" / "dumps-journal"
 
 
-def split(journal: Path, names: Iterable[str]) -> tuple[list[str], list[str]]:
-    """The files of a committed write that are in their place already, and those that still wait: every one was staged before COMMIT."""
+def split(base: Path, journal: Path, entries: Iterable[list[str]]) -> tuple[list[str], list[str]]:
+    """The files of a committed write that are as it wants them already, and those that still wait: every new one was staged before COMMIT."""
     arrived, waiting = list[str](), list[str]()
-    for name in names:
-        (waiting if (journal / name).is_file() else arrived).append(name)
+    for name, *ids in entries:
+        waits = (base / name).is_file() if _goes(ids) else (journal / staged_as(name)).is_file()
+        (waiting if waits else arrived).append(name)
     return arrived, waiting
 
 
@@ -88,9 +92,14 @@ def _is_plain(path: Path) -> bool:
 
 
 _TRIES = 40
-_DELETED = "deleted_row.sql"
+_DELETED = "deleted_row"
 _IDS = "IDS"  # beside COMMIT: the table of moved ids that belongs to this write
-_NONE = "-"  # in COMMIT: there was no file
+_NONE = "-"  # in COMMIT: there was no file, or there is none after the write
+
+
+def _goes(ids: list[str]) -> bool:
+    """Whether the write takes this file away, as the one file of a table that lies in parts now."""
+    return ids[1:] == [_NONE]
 
 
 def _blob(data: bytes) -> str:
@@ -103,9 +112,9 @@ def _content_id(path: Path) -> str:
     return _blob(path.read_bytes()) if path.is_file() else _NONE
 
 
-def _ways_out(base: Path, journal: Path, names: list[str]) -> str:
+def _ways_out(base: Path, journal: Path, entries: list[list[str]]) -> str:
     """What a person can do where the waiting write cannot be finished as it is."""
-    arrived, waiting = split(journal, names)
+    arrived, waiting = split(base, journal, entries)
     if not arrived or not waiting:
         return f"to keep the files as they are now, delete the folder {journal}, where the write waits, and make the change again"
     return (f"part of the write has arrived in {base} ({', '.join(arrived)}), the rest is only in {journal} ({', '.join(waiting)}). "
@@ -117,25 +126,24 @@ def _refuse_changed(base: Path, journal: Path, entries: list[list[str]]) -> None
     """ValueError where finishing would write over what came since, or would leave a file of the write out.
 
     Each entry of COMMIT is a name with the content ids before and after; a name alone is of a program before these ids."""
-    left = _ways_out(base, journal, [name for name, *_ in entries])
+    left = _ways_out(base, journal, entries)
     for name, *ids in entries:
         if not ids:
             continue
         before, after = ids
         now = _content_id(base / name)
-        if (journal / name).is_file():
+        if _goes(ids) or (journal / staged_as(name)).is_file():
             if now not in (before, after):
                 raise ValueError(f"{base / name} changed after a write was stopped, so nothing was moved: {left}")
         elif now != after:
             raise ValueError(f"{base / name} is not what the stopped write made and its staged copy is gone, so nothing was moved: {left}")
 
 
-def _move(staged: Path, target: Path) -> None:
-    """Windows replaces no file that another program holds open: most hold it for a moment only."""
+def _insist(target: Path, act: Callable[[], None]) -> None:
+    """Windows replaces and deletes no file that another program holds open: most hold it for a moment only."""
     for left in reversed(range(_TRIES)):
         try:
-            os.replace(staged, target)
-            return
+            return act()
         except PermissionError as exc:
             if not left:
                 raise ValueError(f"{target} cannot be replaced, most often because another program holds it open ({exc.strerror}); "
@@ -143,11 +151,22 @@ def _move(staged: Path, target: Path) -> None:
             time.sleep(0.05)
 
 
+def _refuse_places(base: Path, names: Iterable[str]) -> None:
+    """ValueError where the folder of a part is a link, or something else than a folder: nothing is written behind it."""
+    for folder in {(base / name).parent for name in names} - {base}:
+        if os.path.lexists(folder):
+            refuse_linked(folder)
+            if not folder.is_dir():
+                raise ValueError(f"{folder} is in the way: the parts of a table have to lie there")
+
+
 def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
     """Finish a committed write, or throw away one that never committed. Caller holds the lock.
 
     `own` is for the write that this process has just staged; any other has to be from this machine."""
-    dump_files = {f"{table}.sql" for table in tables}
+    def ours(name: str | None) -> bool:
+        return name is not None and table_of(name) in tables
+
     journal = _journal_dir(base)
     if not journal.is_dir():
         if own:
@@ -160,8 +179,8 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
     found = list(journal.iterdir())
     if not (
         all(_is_plain(path) for path in found)
-        and all(path.name in dump_files | {"COMMIT", "COMMIT.tmp", _IDS} or _is_ids(path.name.removesuffix(".tmp")) for path in found)
-        and dump_files.issuperset(names)
+        and all(path.name in {"COMMIT", "COMMIT.tmp", _IDS} or ours(name_staged(path.name)) or _is_ids(path.name.removesuffix(".tmp")) for path in found)
+        and all(ours(name_of(name)) for name in names)
         and all(len(entry) in (1, 3) for entry in entries)
     ):
         raise ValueError(
@@ -172,11 +191,19 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
         refuse_unknown_journal(base.parent)
         refuse_while_git_writes(base)
         _refuse_changed(base, journal, entries)
-    for name in names:  # in the order of COMMIT
-        if (journal / name).is_file():
-            _move(journal / name, base / name)
+    _refuse_places(base, names)
+    for name, *ids in entries:  # in the order of COMMIT
+        staged, target = journal / staged_as(name), base / name
+        if _goes(ids):
+            _insist(target, partial(target.unlink, missing_ok=True))
+        elif staged.is_file():
+            target.parent.mkdir(exist_ok=True)
+            _insist(target, partial(os.replace, staged, target))
         elif own:
-            raise FileNotFoundError(journal / name)
+            raise FileNotFoundError(staged)
+    for folder in {(base / name).parent for name, *ids in entries if _goes(ids)} - {base}:
+        with suppress(OSError):  # it holds files that are not ours
+            folder.rmdir()
     if names:
         (journal / _IDS).unlink(missing_ok=True)  # the table has arrived with the rows
         shutil.rmtree(journal)
@@ -185,10 +212,12 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
 
 
 def _replace(
-    base: Path, tables: tuple[str, ...], changed: Mapping[str, bytes], check: Callable[[Path], None] | None = None,
+    base: Path, tables: tuple[str, ...], changed: Mapping[str, bytes | None], check: Callable[[Path], None] | None = None,
     known: Mapping[str, str] | None = None, *, restores: bool = False,
 ) -> None:
-    """`known`: the content ids of the files as they are, for who has them already; one that is not named is not there.
+    """`changed`: the way of a file from `base` on -> its new content, None where it goes: files go last, so that until the end a table that
+    is divided otherwise now is there twice, which nobody reads. `known`: the content ids of the files as they are, for who has them already;
+    one that is not named is not there.
 
     What was deleted is written before the rows leave their own files, and says that they live again only after they are back there
     (`restores`): so each row is in one of the two after every single file."""
@@ -196,12 +225,15 @@ def _replace(
     # A crash before COMMIT keeps the old set; after it, the next lock finishes the new set.
     refuse_while_git_writes(base)
     refuse_lost_lock(base.resolve().parent)
-    changed = {name: changed[name] for name in sorted(changed, key=lambda name: (name == _DELETED) == restores)}
+    _refuse_places(base.resolve(), changed)
+    changed = {name: changed[name] for name in sorted(changed, key=lambda name: (changed[name] is None, (table_of(str(name_of(name))) == _DELETED) == restores))}
+    after = {name: _NONE if data is None else _blob(data) for name, data in changed.items()}
     journal = _journal_dir(base.resolve())
     journal.mkdir(parents=True, exist_ok=(journal / _IDS).is_file())
     try:
         for name, data in changed.items():
-            _fsync_write(journal / name, data)
+            if data is not None:
+                _fsync_write(journal / staged_as(name), data)
         if check:  # sees the staged files; when it raises, none of them is taken
             try:
                 check(journal)
@@ -209,13 +241,13 @@ def _replace(
                 if journal.is_dir():
                     _throw_away(base, journal)
                 raise
-        held = [f"{name} {_content_id(base / name) if known is None else known.get(name, _NONE)} {_blob(data)}" for name, data in changed.items()]
+        held = [f"{name} {_content_id(base / name) if known is None else known.get(name, _NONE)} {blob}" for name, blob in after.items()]
         _fsync_write(journal / "COMMIT.tmp", "\n".join(held).encode("utf-8"))
         refuse_lost_lock(base.resolve().parent)
         os.replace(journal / "COMMIT.tmp", journal / "COMMIT")
         _recover(base.resolve(), tables, own=True)
     except FileNotFoundError:
-        _refuse_unwritten(base, {name: _blob(data) for name, data in changed.items()})
+        _refuse_unwritten(base, after)
 
 
 def _refuse_unwritten(base: Path, wanted: Mapping[str, str]) -> None:

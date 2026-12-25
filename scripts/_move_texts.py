@@ -26,6 +26,7 @@ from kagkit.application.snapshot_uc import snapshot_sources
 from kagkit.application.sources import own_sources
 from kagkit.application.texts_uc import bring_texts
 from kagkit.domain.model import UntrustedRepositoryError
+from kagkit.domain.table_files import path_of
 from scripts import _wiring
 
 NOT_ACCEPTED = "you have not accepted its folder on this computer"
@@ -56,8 +57,9 @@ class OriginalsHere:
     def _laid_out(self, folder: Path, files: Mapping[str, bytes]) -> Path:
         dumps = folder / "dumps"
         dumps.mkdir(parents=True)
-        for table, data in files.items():
-            (dumps / f"{table}.sql").write_bytes(data)
+        for name, data in files.items():
+            (dumps / path_of(name)).parent.mkdir(exist_ok=True)
+            (dumps / path_of(name)).write_bytes(data)
         for table_of_ids in migrations(self._ctx.dump_dir):  # they say what the keys in the deletions mean
             shutil.copyfile(table_of_ids, folder / table_of_ids.name)
         return dumps
@@ -106,7 +108,7 @@ class OriginalsHere:
 
     def _snapshots(self, dumps: Path, wanted: Collection[str]) -> tuple[dict[str, Any], dict[str, str]]:
         """What a command that reads originals reads them by, and the sources whose origin did not answer, with the reason."""
-        lines = (dumps / "source.sql").read_bytes().splitlines(keepends=True) if wanted else []
+        lines = (dumps / path_of("source")).read_bytes().splitlines(keepends=True) if wanted else []
         codec, unreached = self._codec(), dict[str, str]()
         asked = self._laid_out(dumps.parent / "asked", {
             "source": b"".join(line for line in lines if codec.parse_table("source", line.decode("utf-8"))[0]["name"] in wanted)})

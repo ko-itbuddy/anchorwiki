@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from kagkit.adapters.route_map.syntax import Node, named, text
+from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 
 _WRAPPERS = frozenset(("memo", "forwardRef"))
 _CONTEXT = "createContext"
+_NATIVE = ("react-native", "react-native-gesture-handler")  # what they export is drawn by the system, as `<button>` is
 _AROUND = ("parenthesized_expression", "non_null_expression", "as_expression", "satisfies_expression")
 FUNCTIONS = ("arrow_function", "function_expression", "generator_function")
 _HOLDERS = ("variable_declarator", "public_field_definition", "field_definition", "pair")
@@ -22,6 +23,7 @@ class ReactNames:
     wrappers: Collection[str] = ()
     whole: Collection[str] = ()
     contexts: Collection[str] = ()  # names of `createContext`
+    native: Collection[str] = ()  # names of what React Native itself gives: `Pressable`
 
     def __bool__(self) -> bool:
         return bool(self.wrappers or self.whole)
@@ -36,10 +38,13 @@ class Wrapped:
 
 
 def react_names(root: Node) -> ReactNames:
-    wrappers, whole, contexts = set(), set(), set()
+    wrappers, whole, contexts, native = set(), set(), set(), set()
     for node in named(root):
         source = child(node, "source") if node.type == "import_statement" else None
-        if source is None or text(source).strip("'\"") != "react":
+        package = text(source).strip("'\"") if source is not None else ""
+        if package in _NATIVE:
+            native |= {text(child(n, "alias") or child(n, "name")) for n in walk(node) if n.type == "import_specifier"}
+        if package != "react":
             continue
         for clause in (c for c in named(node) if c.type == "import_clause"):
             for part in named(clause):
@@ -52,7 +57,7 @@ def react_names(root: Node) -> ReactNames:
                         wrappers.add(text(child(item, "alias") or child(item, "name")))
                     elif text(child(item, "name")) == _CONTEXT:
                         contexts.add(text(child(item, "alias") or child(item, "name")))
-    return ReactNames(frozenset(wrappers), frozenset(whole), frozenset(contexts))
+    return ReactNames(frozenset(wrappers), frozenset(whole), frozenset(contexts), frozenset(native))
 
 
 def names_around(node: Node) -> ReactNames:

@@ -15,6 +15,7 @@ from typing import Any
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover
+from kagkit.adapters.codec.on_disk import files_in, staged_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
@@ -40,6 +41,8 @@ from kagkit.domain.removal import Content, Deletions, not_deleted
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
 from kagkit.domain.row_time import as_text, by_key, line_problem, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_number, note_problem, noticed, notes_after
+from kagkit.domain.table_files import by_table, digits_of, fault, path_of, refuse_faults, table_of
+from kagkit.domain.table_parts import file_of_row, in_order
 from kagkit.ports.protocols import Attach, Clock, RowsFirst
 
 _INSERT_RE = re.compile(
@@ -202,12 +205,12 @@ def _new_or_changed(stored: Rows, rows: Rows) -> frozenset[RowKey]:
 
 
 def _files(base: Path) -> dict[str, bytes]:
-    return {path.stem: _read_dump(path) for path in sorted(base.glob("*.sql")) if path.is_file()}
+    return {name: _read_dump(path) for name, path in files_in(base).items() if path.is_file()}
 
 
 def _fingerprint(files: dict[str, bytes], tables: tuple[str, ...]) -> str:
     """What the living database says of the same files (`stamps.state_of`)."""
-    return state_of_blobs({table: blob_of(files[table]) for table in tables if table in files})
+    return state_of_blobs({name: blob_of(data) for name, data in files.items() if table_of(name) in tables})
 
 
 def _parse_time(line: str) -> dict[str, Any]:
@@ -223,27 +226,22 @@ def _encoded(table: str, columns: tuple[str, ...], items: list[dict[str, Any]]) 
     return [f"{head}{', '.join(_encode_value(r[c]) for c in columns)});" for r in items]
 
 
-def _lines_file(table: str, items: list[dict[str, Any]], *more: str) -> bytes:
-    """`more`: columns after those of the table."""
-    return "".join(f"{line}\n" for line in _encoded(table, (*SIDE_SPECS[table][0], *more), items)).encode("utf-8")
-
-
 _MARK = f"'{RESERVED}"  # the line of such a row holds it in any case
 
 
 def refuse_newer(table: str, row: dict[str, Any]) -> None:
     if needs_newer(table, row):
         raise ValueError(
-            f"{table}.sql holds a link to another knowledge base, which needs a newer version of AnchorWiki. "
+            f"{path_of(table)} holds a link to another knowledge base, which needs a newer version of AnchorWiki. "
             "Nothing was changed; update AnchorWiki, then run this again"
         )
 
 
 def _refuse_newer_rows(files: dict[str, bytes]) -> None:
-    for table in (t for t in KIND_COLUMNS if _MARK.encode("ascii") in files.get(t, b"")):
-        for line in _lines(files[table].decode("utf-8", errors="replace")):
+    for name in (n for n, data in files.items() if table_of(n) in KIND_COLUMNS and _MARK.encode("ascii") in data):
+        for line in _lines(files[name].decode("utf-8", errors="replace")):
             if _MARK in line and _INSERT_RE.match(line):
-                refuse_newer(table, parse_line(line, table))
+                refuse_newer(table_of(name), parse_line(line, table_of(name)))
 
 
 def _number(said: Any) -> int:
@@ -256,11 +254,11 @@ def _number(said: Any) -> int:
     raise ValueError(f"{UID} is no number of 13 letters")
 
 
-def _each_once_numbered(table: str, rows: list[dict[str, Any]], numbers: dict[int, int]) -> list[dict[str, Any]]:
+def _each_once_numbered(name: str, rows: list[dict[str, Any]], numbers: dict[int, int]) -> list[dict[str, Any]]:
     """The lines of a file whose rows have numbers, after git has joined two branches: every row once.
 
     `numbers`: id() of a row -> its number; the numbers of the rows that are returned are added to it."""
-    once, uids = settle_lines(table, rows, [numbers[id(row)] for row in rows])
+    once, uids = settle_lines(table_of(name), rows, [numbers[id(row)] for row in rows], name)
     numbers.update((id(row), uid) for row, uid in zip(once, uids, strict=True))
     return once
 
@@ -279,21 +277,94 @@ def _look_at_text(row: dict[str, Any], local: tuple[str, ...]) -> None:
     row.update(dict.fromkeys(local))
 
 
+@dataclass(frozen=True)
+class _Reading:
+    """How the lines are read. `apart` and `forget` are for the files of another KB: a number is taken out where there is one, and dropped."""
+
+    strict: bool
+    apart: bool
+    forget: bool
+    numbered: bool
+    dump_format: str
+    errors: list[str]
+
+    def refuse(self, said: str, cause: ValueError | None = None) -> None:
+        if self.strict:
+            raise DumpFormatError(said) from cause
+        self.errors.append(said)
+
+    def row(self, name: str, line: str) -> tuple[dict[str, Any], int | None]:
+        """The row of one line and its number, or ValueError."""
+        table = table_of(name)
+        if not line:
+            raise ValueError("blank line not allowed in dump")
+        row = _parse_time(line) if table == "row_time" else parse_line(line, table)
+        said, number = None, None
+        if table != "row_time" and (self.apart or self.forget or self.numbered):
+            said = row.pop(UID, None)
+            number = None if self.apart or self.forget else _number(said)
+        if table == "chunk" and not (self.apart or self.forget):
+            _look_at_text(row, local_columns(self.dump_format, table))
+        own = {"note": note_problem, deleted.TABLE: deleted.line_problem}.get(table, lambda _: "")
+        if table in SIDE_SPECS and (problem := line_problem(table, row) or own(row)):
+            raise ValueError(problem)
+        if not self.apart and (place := file_of_row(table, row, digits_of(name))) != name:
+            raise ValueError(f"the row belongs in {path_of(place)}: a merge or a hand put it here")
+        if number is not None and table == deleted.TABLE:
+            row[UID] = said
+        return row, number
+
+    def file(self, name: str, data: bytes) -> tuple[list[dict[str, Any]], dict[int, int]]:
+        """The rows of one file, and id() of a row -> its number: a row keeps it when the lines are put in order."""
+        table = table_of(name)
+        text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        if text and not text.endswith("\n"):
+            self.errors.append(f"{path_of(name)}: missing trailing newline")
+        rows: list[dict[str, Any]] = []
+        numbers: dict[int, int] = {}
+        previous: tuple[Any, ...] | None = None
+        unsorted = False
+        for lineno, line in enumerate(_lines(text), start=1):
+            try:
+                row, number = self.row(name, line)
+            except ValueError as exc:
+                self.refuse(f"{path_of(name)}:{lineno}: {exc}", exc)
+                continue
+            if number is not None and table in TABLE_SPECS:
+                numbers[id(row)] = number
+            if not self.apart:
+                refuse_newer(table, row)
+            rows.append(row)
+            if table in SIDE_SPECS:
+                continue  # git may have joined the lines of two sides
+            key = row_pk_tuple(table, row)
+            if previous is not None and key <= previous:
+                self.errors.append(f"{path_of(name)}:{lineno}: rows not strictly sorted by PK; the next command that writes puts them in order")
+                unsorted = True
+            previous = key
+        if self.strict and unsorted and not self.apart:  # sorted lines cannot hold a row twice
+            try:
+                rows = _each_once_numbered(name, rows, numbers) if self.numbered else each_once(table, rows, name)
+            except ValueError as exc:
+                raise DumpFormatError(str(exc)) from exc
+        return rows, numbers
+
+
 def _parse_files(
     files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False,
     uids: dict[str, list[int]] | None = None, forget: bool = False, dump_format: str = "sqldump-4",
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
-    """Rows per table and the format errors. `strict` raises on a line that is not a row.
+    """Rows per table and the format errors. `strict` raises on a line that is not a row, and on a table that is not whole.
 
     `uids`: the format gives each line a number, which is taken out of the row and put here: for each table of TABLE_SPECS a list
-    beside its rows. A line of `deleted_row` keeps its own, for it is carried on as it is. `apart` and `forget` are for the files
-    of another KB: a number is taken out where there is one, and dropped.
+    beside its rows. A line of `deleted_row` keeps its own, for it is carried on as it is. `apart` and `forget`: see `_Reading`; what is
+    apart can be in the middle of a write, so its files need not fit together.
     """
     tables: dict[str, list[dict[str, Any]]] = {}
-    errors: list[str] = []
-    for table, data in files.items():
+    reading = _Reading(strict, apart, forget, uids is not None, dump_format, errors := [])
+    for table, names in by_table(files).items():
         if table not in known:
-            errors.append(f"unknown dump table file: {table}.sql")
+            errors.append(f"unknown dump table file: {path_of(names[0])}")
             if strict:
                 if table in SIDE_SPECS:
                     raise ValueError(
@@ -302,54 +373,18 @@ def _parse_files(
                     )
                 raise ValueError(f"{errors[-1]} (written by a newer version? update AnchorWiki; the file stays as it is)")
             continue
-        text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-        if text and not text.endswith("\n"):
-            errors.append(f"{table}.sql: missing trailing newline")
+        if not apart and (problem := fault(table, names, dump_format)):
+            reading.refuse(problem)
+        numbers: dict[int, int] = {}
         rows = tables[table] = []
-        local = local_columns(dump_format, table)
-        numbers: dict[int, int] = {}  # id() of a row -> its number: a row keeps it when the lines are put in order
-        previous: tuple[Any, ...] | None = None
-        unsorted = False
-        for lineno, line in enumerate(_lines(text), start=1):
-            try:
-                if not line:
-                    raise ValueError("blank line not allowed in dump")
-                row = _parse_time(line) if table == "row_time" else parse_line(line, table)
-                said, number = None, None
-                if table != "row_time" and (apart or forget or uids is not None):
-                    said = row.pop(UID, None)
-                    number = None if apart or forget else _number(said)
-                if table == "chunk" and not (apart or forget):
-                    _look_at_text(row, local)
-                own = {"note": note_problem, deleted.TABLE: deleted.line_problem}.get(table, lambda _: "")
-                if table in SIDE_SPECS and (problem := line_problem(table, row) or own(row)):
-                    raise ValueError(problem)
-                if number is not None and table == deleted.TABLE:
-                    row[UID] = said
-                elif number is not None and table in TABLE_SPECS:
-                    numbers[id(row)] = number
-            except ValueError as exc:
-                if strict:
-                    raise DumpFormatError(f"{table}.sql:{lineno}: {exc}") from exc
-                errors.append(f"{table}.sql:{lineno}: {exc}")
-                continue
-            if not apart:
-                refuse_newer(table, row)
-            rows.append(row)
-            if table in SIDE_SPECS:
-                continue  # git may have joined the lines of two sides
-            key = row_pk_tuple(table, row)
-            if previous is not None and key <= previous:
-                errors.append(f"{table}.sql:{lineno}: rows not strictly sorted by PK; the next command that writes puts them in order")
-                unsorted = True
-            previous = key
-        if strict and unsorted and not apart:  # sorted lines cannot hold a row twice
-            try:
-                tables[table] = each_once(table, rows) if uids is None else _each_once_numbered(table, rows, numbers)
-            except ValueError as exc:
-                raise DumpFormatError(str(exc)) from exc
+        for name in names:
+            some, own = reading.file(name, files[name])
+            rows += some
+            numbers |= own
+        if len(names) > 1 and not apart:
+            rows.sort(key=lambda row: in_order(table, row))
         if uids is not None and table in TABLE_SPECS:
-            uids[table] = [numbers[id(row)] for row in tables[table]]
+            uids[table] = [numbers[id(row)] for row in rows]
     if strict and uids is not None and not apart:  # two rows can have one number also where every line is in its place
         errors += drop_old_places(tables, uids) + one_row_each(tables, uids)  # this order: one that goes takes no number
     return tables, errors if any(rows for table, rows in tables.items() if table not in SIDE_SPECS) else ["empty input"]
@@ -369,7 +404,9 @@ def _waiting(journal: Path) -> dict[str, bytes]:
     """The files of a committed write that are not in place yet. Without the lock they can go while they are read."""
     for _ in range(_LOOKS):
         try:
-            return _files(journal) if _is_plain(journal / "COMMIT") and not journal.is_symlink() else {}
+            if not _is_plain(journal / "COMMIT") or journal.is_symlink():
+                return {}
+            return {name: _read_dump(path) for name, path in staged_in(journal).items() if path.is_file()}
         except FileNotFoundError:
             time.sleep(0.05)
     raise ValueError(f"another session is writing into {journal.parent.parent}; run this again")
@@ -385,14 +422,14 @@ class Beside:
     times: dict[str, dict[str, Any]]
 
 
-def side_files(beside: Beside, state: DumpState) -> dict[str, bytes]:
-    """The files of deletions and notes, where this write changes them."""
-    files = {}
+def side_rows(beside: Beside, state: DumpState) -> dict[str, list[tuple[dict[str, Any], str]]]:
+    """The rows of deletions and notes with their lines, where this write changes them."""
+    rows = {}
     if beside.gone is not None:
-        files[f"{deleted.TABLE}.sql"] = _lines_file(deleted.TABLE, beside.gone, UID)
+        rows[deleted.TABLE] = beside.gone
     if beside.notes != state.notes:
-        files["note.sql"] = _lines_file("note", [{**n, UID: tsid.to_text(note_number(n))} for n in note_lines(beside.notes)], UID)
-    return files
+        rows["note"] = [{**n, UID: tsid.to_text(note_number(n))} for n in note_lines(beside.notes)]
+    return {table: list(zip(items, _encoded(table, (*SIDE_SPECS[table][0], UID), items), strict=True)) for table, items in rows.items()}
 
 
 @dataclass(frozen=True)
@@ -413,7 +450,7 @@ class Apart:
     def rows(self, *only: str) -> dict[str, list[dict[str, Any]]]:
         """The rows of all tables, or of these: what was deleted from them is among them."""
         def wanted(files: dict[str, bytes]) -> dict[str, bytes]:
-            return {t: data for t, data in files.items() if t in (*only, deleted.TABLE)} if only else files
+            return {name: data for name, data in files.items() if table_of(name) in (*only, deleted.TABLE)} if only else files
 
         tables = _parse_apart(wanted(self.base))
         for table, rows in _parse_apart(wanted(self.waiting)).items():
@@ -430,13 +467,16 @@ def files_apart(kb_dir: Path) -> Apart:
         raise ValueError(f"{base} is not there")
     # What waits comes first: a file that moves into place in between is then read there.
     waiting = _waiting(_journal_dir(base))
-    return Apart(_files(base), waiting)
+    files = _files(base)
+    if not waiting:  # else the files are those of before and of after the write
+        refuse_faults(files)
+    return Apart(files, waiting)
 
 
-def rows_in(files: dict[str, bytes], known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
+def rows_in(files: dict[str, bytes], known: tuple[str, ...], dump_format: str = "sqldump-4") -> dict[str, list[dict[str, Any]]]:
     """The rows of another KB that these files hold, without their numbers, or ValueError for anything a write of this program
     would not have left."""
-    tables, errors = _parse_files(files, known, strict=True, forget=True)  # the formats that `known` can be of differ in numbers
+    tables, errors = _parse_files(files, known, strict=True, forget=True, dump_format=dump_format)  # the formats that `known` can be of differ in numbers
     if errors:
         raise ValueError(errors[0])
     return tables
@@ -514,11 +554,12 @@ class SqlDumpCodec:
         For who looks at a KB and must leave nothing behind: it takes no lock, because that makes a file.
         """
         files = _files(Path(dump_dir))
-        if unknown := sorted(set(files) - set(self.tables)):
+        if unknown := sorted(set(map(table_of, files)) - set(self.tables)):
             raise ValueError(f"unknown dump table file: {', '.join(unknown)}")
         _refuse_newer_rows(files)
+        refuse_faults(files, self.dump_format)
         table = "schema_migration"
-        rows = [parse_line(line, table) for line in _lines(files.get(table, b"").decode("utf-8")) if line]
+        rows = [parse_line(line, table) for name, data in files.items() if table_of(name) == table for line in _lines(data.decode("utf-8")) if line]
         return {str(r["version"]): str(r["sha256"]) for r in rows}
 
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:

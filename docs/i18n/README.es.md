@@ -90,7 +90,7 @@ Una versión nueva se publica solo cuando las pruebas automáticas pasan en Wind
 | | Qué lee |
 |---|---|
 | **Comprobado con código público real** | Enlaces de las peticiones de pantalla (TypeScript, Angular) a servidores Spring y Laravel · rutas de API de servidores FastAPI, NestJS y Express · llamadas a funciones dentro de un repositorio (incluidas las plantillas Vue y los eventos de React) · tablas que leen y escriben Java (JDBC, JPA, Spring Data, MyBatis) y Laravel (Eloquent) · SQL dentro de código Python · definiciones de tablas de MySQL y PostgreSQL |
-| **Probado solo con ejemplos inventados** | Tablas de Django, Flask-SQLAlchemy, SQLAlchemy, Prisma y TypeORM · SQL dentro de código TypeScript · peticiones HTTP de servidores Spring y Laravel a otros servidores · RabbitMQ, Kafka, Amazon SQS, colas de trabajos de Laravel |
+| **Probado solo con ejemplos inventados** | Tablas de Django, Flask-SQLAlchemy, SQLAlchemy, Prisma y TypeORM · SQL dentro de código TypeScript · peticiones HTTP de servidores Spring y Laravel a otros servidores · RabbitMQ, Kafka, Amazon SQS, colas de trabajos de Laravel · pantallas de aplicaciones React Native y lo que las abre (React Navigation, Expo Router) |
 
 **Enlaces entre funciones y tablas:** se encontraron 251 en los ejemplos públicos. El agente de IA que desarrolla AnchorWiki los comparó con el código, y ninguno era erróneo. Los enlaces omitidos no se contaron.
 

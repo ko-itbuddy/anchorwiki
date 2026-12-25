@@ -66,12 +66,15 @@ class TestGuard(unittest.TestCase):
                 wtool = "write_file" if agent == "agy" else "Write"
                 pkey = "Path" if agent == "agy" else "file_path"
                 self._assert_blocked(agent, _payload(agent, wtool, {pkey: "examples/shop/kb/dumps/node.sql"}))
+                self._assert_blocked(agent, _payload(agent, wtool, {pkey: "examples/shop/kb/dumps/node/0a.sql"}))
                 self._assert_blocked(agent, _payload(agent, wtool, {pkey: "kb/kb.db"}))
                 self._assert_blocked(agent, _payload(agent, wtool, {pkey: "packs/code-repo/migrations/0001_init.toml"}))
 
                 stool = "run_command" if agent == "agy" else "Bash"
                 ckey = "CommandLine" if agent == "agy" else "command"
                 self._assert_blocked(agent, _payload(agent, stool, {ckey: "echo bad >> kb/dumps/node.sql"}))
+                self._assert_blocked(agent, _payload(agent, stool, {ckey: "sed -i s/a/b/ kb/dumps/node/0a.sql"}))
+                self._assert_blocked(agent, _payload(agent, stool, {ckey: "rm -r kb/dumps/node"}))
                 self._assert_blocked(agent, _payload(agent, stool, {ckey: "rm kb/kb.db"}))
 
     def test_a_refused_write_names_what_met_and_a_read_alone_passes(self) -> None:

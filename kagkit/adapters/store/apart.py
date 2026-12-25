@@ -18,6 +18,7 @@ from kagkit.adapters.codec.sqldump import Apart, files_apart
 from kagkit.adapters.store.living import NAME, fits, made_here, rows_in, says_same
 from kagkit.adapters.store.stamps import blob_of, kept, migrations, state_of, still
 from kagkit.adapters.vcs.inside import refuse_kb_link
+from kagkit.domain.table_files import path_of, table_of
 from kagkit.ports.protocols import Clock
 from kagkit.ports.rows import Look
 
@@ -47,7 +48,7 @@ class StoredApart:
     def rows(self, *only: str) -> dict[str, list[dict[str, Any]]]:
         with _of_these_files(self.folder, self.dumps) as conn:
             known = {} if conn is None else kept(conn)
-            files = {DELETED: (self.dumps / f"{DELETED}.sql").read_bytes()} if DELETED in known else {}  # their text is in no database
+            files = {name: (self.dumps / path_of(name)).read_bytes() for name in known if table_of(name) == DELETED}  # their text is in no database
             if conn is None or state_of(known) != self.state or any(blob_of(data) != known[name].blob for name, data in files.items()):
                 raise ValueError("it changed while it was read; run this again")
             held = Apart(files, {}).rows()

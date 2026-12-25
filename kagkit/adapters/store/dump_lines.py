@@ -21,6 +21,7 @@ from kagkit.domain.model import DUMP_FORMATS, INT_COLUMNS, SIDE_SPECS, TABLE_SPE
 from kagkit.domain.row_time import line_problem
 from kagkit.domain.row_uids import COLUMN as UID, settle_lines
 from kagkit.domain.stale_note import note_problem
+from kagkit.domain.table_files import path_of
 
 Row = dict[str, Any]
 PRESENT = "sqldump-4"
@@ -59,7 +60,7 @@ class File:
 
 def columns_of(table: str, dump_format: str = PRESENT) -> tuple[str, ...]:
     if table not in COLUMNS:
-        raise ValueError(f"unknown dump table file: {table}.sql (written by a newer version? update AnchorWiki; the file stays as it is)")
+        raise ValueError(f"unknown dump table file: {path_of(table)} (written by a newer version? update AnchorWiki; the file stays as it is)")
     left_out = local_columns(dump_format, table)
     return tuple(c for c in COLUMNS[table] if c not in left_out)
 
@@ -226,14 +227,14 @@ def take(table: str, lines: Iterable[tuple[int, str]], refused: list[str] | None
             try:
                 taken = _taken(table, number, line, writer)
             except ValueError as exc:
-                reason = f"{table}.sql:{number}: {exc}"
+                reason = f"{path_of(table)}:{number}: {exc}"
                 if refused is None:
                     raise DumpFormatError(reason) from None
                 refused.append(reason)
                 continue
             if needs_newer(table, taken.row):
                 raise ValueError(
-                    f"{table}.sql holds a link to another knowledge base, which needs a newer version of AnchorWiki. "
+                    f"{path_of(table)} holds a link to another knowledge base, which needs a newer version of AnchorWiki. "
                     "Nothing was changed; update AnchorWiki, then run this again")
             yield taken
 
@@ -244,7 +245,7 @@ def lines_in(table: str, data: bytes) -> list[str]:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         number = data.count(b"\n", 0, exc.start) + 1
-        raise DumpFormatError(f"{table}.sql:{number}: line is not UTF-8") from None
+        raise DumpFormatError(f"{path_of(table)}:{number}: line is not UTF-8") from None
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     return lines if lines[-1] else lines[:-1]
 
@@ -256,7 +257,7 @@ def read(table: str, data: bytes, strict: bool = True, dump_format: str = PRESEN
     is taken once, and who writes the file puts them in order. Two lines that say different things of one row stop the reading."""
     errors: list[str] = []
     if data and not data.endswith((b"\n", b"\r")):
-        errors.append(f"{table}.sql: missing trailing newline")
+        errors.append(f"{path_of(table)}: missing trailing newline")
     rows: list[Row] = []
     uids: list[int] = []
     previous: tuple[Any, ...] | None = None
@@ -268,7 +269,7 @@ def read(table: str, data: bytes, strict: bool = True, dump_format: str = PRESEN
         uids.append(uid)
         key = row_pk_tuple(table, row)
         if previous is not None and key <= previous:
-            errors.append(f"{table}.sql:{number}: rows not strictly sorted by PK; the next command that writes puts them in order")
+            errors.append(f"{path_of(table)}:{number}: rows not strictly sorted by PK; the next command that writes puts them in order")
             unsorted = True
         previous = key
     if strict and unsorted:

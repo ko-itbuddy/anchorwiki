@@ -27,7 +27,7 @@ from kagkit.domain.node_id import evidence_by_key, new_id, place_of
 from kagkit.domain.pack_schema import FOLLOW, Pack
 from kagkit.domain.removal import DELETED, LIVE
 from kagkit.domain.renamed import Renames, take_along
-from kagkit.domain.row_hash import format_row_key, row_key_for_row
+from kagkit.domain.row_hash import ITEMS_READ, format_row_key, row_key_for_row
 from kagkit.domain.stand_in import in_the_cloud
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.path_history import PathHistory
@@ -382,8 +382,8 @@ def draw_documents(fs: WorkspaceFS, pack: Pack, vcs: VersionControl, rows: Rows,
     return result, drawn, said
 
 
-def _item(key: str, kind: str, chunk: Row, digest: str = "") -> Row:
-    anchor = json.loads(str(chunk["anchor_json"]))
+def _item(key: str, kind: str, chunk: Row, digest: str = "", read: str = "") -> Row:
+    anchor = json.loads(str(chunk["anchor_json"])) | ({ITEMS_READ: read} if read else {})
     return {"row_key": key, "seq": 1, "kind": kind, "source": chunk["source"], "locator_json": chunk["locator_json"],
             "anchor_json": canonical_json({**anchor, **({FILE_HASH: digest} if digest else {})})}
 
@@ -396,7 +396,8 @@ def _draw_document(
         return False
     line = next((ln.strip() for ln in text.splitlines() if ln.strip()), label)
     row = {"id": nid, "type": DOCUMENT, "label": label, "summary": line[:SUMMARY], "attrs_json": "{}", "origin": "extract"}
-    item, others = _item(key, kind, chunk, digest), [e for e in evidence.get(key, []) if int(e["seq"]) != 1]
+    read = next((json.loads(str(e["anchor_json"])).get(ITEMS_READ) for e in evidence.get(key, []) if int(e["seq"]) == 1), "")
+    item, others = _item(key, kind, chunk, digest, str(read or "")), [e for e in evidence.get(key, []) if int(e["seq"]) != 1]
     same = stored is not None and all(stored[k] == v for k, v in row.items())
     if stored is not None and stored["confidence"] == "confirmed" and not same:
         return True  # what somebody confirmed is not rewritten: its evidence tells that the text changed

@@ -14,9 +14,11 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.change_time import changed_ns
+from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.model import Rows
+from kagkit.domain.table_files import path_of, table_of
 
 AT_ONCE = 500  # keys in one statement
 SEEN = ".state/log-read.json"
@@ -85,8 +87,8 @@ def _state_of(file: Path) -> list[int]:
 
 
 def states(folder: Path) -> dict[str, list[int]]:
-    """File -> what the disk says of it, without opening it where that is enough: the days of a log, or the files that hold the rows."""
-    return {p.name: _state_of(p) for p in sorted(folder.glob("*")) if p.suffix in (".md", ".sql") and p.is_file()}
+    """Day of a log -> what the disk says of its file, without opening it where that is enough."""
+    return {p.name: _state_of(p) for p in sorted(folder.glob("*.md")) if p.is_file()}
 
 
 def keep_seen(kb_dir: Path, folder: Path, before: Mapping[str, list[int]], rows: Path, left_out: Mapping[str, list[int]]) -> None:
@@ -100,7 +102,7 @@ def keep_seen(kb_dir: Path, folder: Path, before: Mapping[str, list[int]], rows:
 
 
 def _nodes(rows: Path) -> dict[str, list[int]]:
-    return {name: state for name, state in states(rows).items() if name.startswith("node")}
+    return {path_of(name): _state_of(path) for name, path in files_in(rows).items() if table_of(name).startswith("node") and path.is_file()}
 
 
 def not_seen(kb_dir: Path, folder: Path, rows: Path) -> tuple[list[str], list[str]]:

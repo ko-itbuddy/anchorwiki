@@ -72,7 +72,7 @@ _PROTOCOLS = "file:git:http:https:ssh"
 # is refused, so no value can turn into one.
 _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     # The last option empties the user's list of commits to skip.
-    "blame": (("--porcelain", "--no-textconv", "--ignore-revs-file="), frozenset()),
+    "blame": (("--porcelain", "--no-textconv", "--ignore-revs-file="), frozenset({"-C"})),
     "cat-file": ((), frozenset({"-e", "blob", "--batch", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"})),
     "check-ignore": ((), frozenset({"-q"})),
     "config": ((), frozenset({"--get", "--get-all", "--type=path"})),

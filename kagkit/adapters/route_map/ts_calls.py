@@ -1250,7 +1250,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
 
 class TsCallReader:
     name = "ts-calls"
-    version = f"4+{grammar_version('tree-sitter-typescript')}"
+    version = f"5+{grammar_version('tree-sitter-typescript')}"
     side = "call"
     servers: tuple[str, ...] = ("typescript",)
 

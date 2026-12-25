@@ -208,11 +208,12 @@ class Doctor:
         return judge_guard(True, str(ROOT), missing, self._tried(plugin), plugin)
 
     def _tried(self, plugin: bool) -> str:
-        """Asks the guard about two writes that are never made."""
+        """Asks the guard about writes that are never made."""
         if not self.uv and not plugin:
             return "uv is not on PATH, and uv starts it"
         kb = ROOT / "examples" / "shop" / "kb"
-        for path, stops in ((str(kb / "dumps" / "node.sql"), True), (str(ROOT / "notes.md"), False)):
+        rows = (kb / "dumps" / "node.sql", kb / "dumps" / "node" / "0a.sql")
+        for path, stops in (*((str(file), True) for file in rows), (str(ROOT / "notes.md"), False)):
             asked = json.dumps({"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}})
             code, said = _started([sys.executable, "-I", str(ROOT / _GUARD), "--agent", "claude", *(["--plugin"] if plugin else [])], asked)
             if (code, '"deny"' in said) != (0, stops) if plugin else code != (2 if stops else 0):
