@@ -27,7 +27,7 @@ READING = (
     ("answer", "--max-bytes", "3000", FOUND), ("answer", "--in-parts", FOUND), ("answer", "--in-parts", "--every-passage", "--source", "shop-docs"),
     ("query", FOUND), ("query", "--quick", FOUND))
 LOOKING = (
-    ("words", "--missing"), ("words", "--ask"), ("map", "--status"), ("map", "--gaps"), ("group", "--status"), ("eval",), ("link", "list"),
+    ("words", "--missing"), ("words", "--ask"), ("read_documents",), ("read_documents", "--next", "--show"), ("map", "--status"), ("map", "--gaps"), ("group", "--status"), ("eval",), ("link", "list"),
     ("review", "next"), ("review", "changed"), ("migrate",), ("migrate", "--ids"), ("delete", "--list"), ("sync", "plan"))
 WRITING = (
     ("build",), ("refresh",), ("extract",), ("delete", "--reason", "x", "--apply", NODE), ("restore", "--apply", NODE), ("sync", "once"),

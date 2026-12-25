@@ -51,6 +51,7 @@ WALK: dict[str, list[tuple[tuple[str, ...], bool]]] = {
     "restore": [((f"node:decision.gone_{INVENTED}",), True)],
     "record": [(("node", "--json", json.dumps({"id": DECISION, "type": f"none {INVENTED}", "label": "x", "summary": "x", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"})), True)],
     "words": [(("--row", NODE, "--add", "bulb"), True), (("--row", f"{NODE}x", "--add", "bulb"), True), (("--missing",), False)],
+    "read_documents": [((), False), (("--next", "--show"), False), (("--document", f"{SOURCE}:x.md"), True)],
     "link": [(("list",), True), (("find", OTHER, "lamp"), True), (("scan", OTHER), False)],
     "peers": [(("list",), True), (("name",), True), (("find", "lamp"), False)],
     "default": [((), True)],
