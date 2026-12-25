@@ -49,6 +49,7 @@ class _Also(TypedDict, total=False):
     open: dict[str, object]
     untied: dict[str, object]
     not_read: dict[str, object]
+    not_counted: str
 
 
 def _place(store: KnowledgeStore, gap: str) -> str:
