@@ -14,7 +14,6 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.call_graph.comments import MORE, MOST_LETTERS, described, joined  # noqa: E402
 from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
 from kagkit.domain.definition_text import comment_behind, plain_summary, with_comment  # noqa: E402
-from tests.effort import must_end  # noqa: E402
 
 JAVA = '''/*
  * Copyright 2020 Somebody
@@ -147,8 +146,7 @@ class TestWords(unittest.TestCase):
                       "Args ", "Args:\n", " ", "\n", "* @description ", "a=", "key: ", "copyrigh"):
             for raw in (piece * 30, "/** " + piece * 30 + " */"):
                 with self.subTest(piece=piece, letters=len(raw)):
-                    with must_end(f"a comment of {len(raw)} signs, {piece!r}"):
-                        joined([described(raw)])
+                    joined([described(raw)])
 
     def test_a_value_like_a_key_leaves_the_comment_out(self) -> None:
         self.assertEqual(joined([described('/** Calls it with password = "' + "hJ7kPq2" + 'Lw9ZxT4" */')]), "")

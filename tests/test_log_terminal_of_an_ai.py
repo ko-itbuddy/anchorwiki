@@ -49,7 +49,7 @@ class TestTheTerminalOfAnAI(RepoCase):
             os.write(ours, b"y\n")
             done = subprocess.run(
                 [sys.executable, str(ROOT / "scripts" / "log.py"), "repos", "add", str(self.shop)],
-                stdin=theirs, capture_output=True, text=True, encoding="utf-8", check=False, timeout=120, env={**os.environ, **marks})
+                stdin=theirs, capture_output=True, text=True, encoding="utf-8", check=False, env={**os.environ, **marks})
             os.close(ours)
             os.close(theirs)
             self.assertEqual((done.returncode, len(read_own_log().repos)), (code, repos), done.stdout + done.stderr)

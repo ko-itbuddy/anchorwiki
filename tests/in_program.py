@@ -55,17 +55,13 @@ def needs_own_process(script: str) -> bool:
 
 def start(
     script: str, args: list[str], env: dict[str, str] | None = None, *, cwd: Path | None = None, own_process: bool = False,
-    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """What `python scripts/<script>.py <args>` gives, with `env` added to the environment and started in `cwd`.
-
-    `timeout` ends a process of its own only.
-    """
+    """What `python scripts/<script>.py <args>` gives, with `env` added to the environment and started in `cwd`."""
     script = script.removesuffix(".py")
     command = [str(ROOT / "scripts" / f"{script}.py"), *args]
     if own_process or needs_own_process(script):
         return subprocess.run(
-            [sys.executable, *command], env={**os.environ, **(env or {})}, cwd=cwd, timeout=timeout,
+            [sys.executable, *command], env={**os.environ, **(env or {})}, cwd=cwd,
             capture_output=True, text=True, encoding="utf-8",
         )
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:

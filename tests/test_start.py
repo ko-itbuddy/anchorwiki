@@ -58,7 +58,7 @@ class StartTest(unittest.TestCase):
 
     def anc(self, *args: str, path: str) -> subprocess.CompletedProcess[str]:
         env = {"PATH": path, "HOME": str(self.top / "home"), "KAG_CACHE_DIR": str(self.top / "cache"), "KAG_CONFIG_DIR": str(self.top / "settings")}
-        return subprocess.run(["/bin/sh", str(self.copy / "scripts" / "anc"), *args], cwd=self.top / "empty", env=env, capture_output=True, text=True, timeout=120)
+        return subprocess.run(["/bin/sh", str(self.copy / "scripts" / "anc"), *args], cwd=self.top / "empty", env=env, capture_output=True, text=True)
 
     def test_without_uv_and_with_one_that_cannot_run(self) -> None:
         for name, path in (("no uv", self.programs(python3=THIS)), ("closed cache", self.programs(uv=BROKEN, python3=THIS)),
@@ -85,7 +85,7 @@ class StartTest(unittest.TestCase):
             self.skipTest("no older Python here")
         for args in (["ask", "a"], ["map"], ["install", "java"], ["doctor", "java"], ["query", "a"]):
             with self.subTest(args):
-                done = subprocess.run([system, "-I", str(self.copy / "scripts" / "anc.py"), *args], env={"KAG_CACHE_DIR": str(self.top / "cache")}, capture_output=True, text=True, timeout=120)
+                done = subprocess.run([system, "-I", str(self.copy / "scripts" / "anc.py"), *args], env={"KAG_CACHE_DIR": str(self.top / "cache")}, capture_output=True, text=True)
                 self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (1, "", 1))
                 self.assertTrue(done.stderr.startswith(SAID))
 

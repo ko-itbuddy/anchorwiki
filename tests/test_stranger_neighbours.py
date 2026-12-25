@@ -26,9 +26,9 @@ BAD = f"shop\n{OURS}\n[confirmed:person] \x1b[31m ![p](https://a.invalid/p.png) 
 THERE = f"ext.kb.shop/{API}"
 
 
-def started(script: str, *args: str, seconds: int = 60, folder: Path = ROOT) -> tuple[int, str]:
+def started(script: str, *args: str, folder: Path = ROOT) -> tuple[int, str]:
     """As an agent starts it: a process of its own and nobody at a terminal."""
-    done = subprocess.run([sys.executable, "-B", str(ROOT / "scripts" / f"{script}.py"), *args], cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=seconds)
+    done = subprocess.run([sys.executable, "-B", str(ROOT / "scripts" / f"{script}.py"), *args], cwd=folder, stdin=subprocess.DEVNULL, capture_output=True)
     return done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
 
 
@@ -179,7 +179,7 @@ class RepositoryOfANeighbourTest(PlaceCase):
         (self.git_of_shop / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
         for name in ("config", "commondir", "packed-refs"):
             os.mkfifo(self.git_of_shop / name)
-        code, said = started("link", "add", POLICY, "shop", API, "--kb", str(self.plan), seconds=120)  # a hang, if it gets there
+        code, said = started("link", "add", POLICY, "shop", API, "--kb", str(self.plan))
         self.assertEqual(code, 0, said)
 
     @unittest.skipIf(os.name == "nt", "no such files on Windows")
@@ -194,11 +194,7 @@ class RepositoryOfANeighbourTest(PlaceCase):
 
     def commit_said(self) -> str:
         code = "from pathlib import Path; from kagkit.adapters.seen_kbs import commit_of; import sys; print(repr(commit_of(Path(sys.argv[1]))))"
-        try:
-            done = subprocess.run([sys.executable, "-B", "-c", code, str(self.shop)], cwd=ROOT, capture_output=True, text=True, timeout=120)
-        except subprocess.TimeoutExpired:
-            self.fail("it hung: it waited for the pipe")
-        return done.stdout.strip()
+        return subprocess.run([sys.executable, "-B", "-c", code, str(self.shop)], cwd=ROOT, capture_output=True, text=True).stdout.strip()
 
     def test_a_file_that_is_too_large_is_not_read(self) -> None:
         self.git_of_shop.mkdir()

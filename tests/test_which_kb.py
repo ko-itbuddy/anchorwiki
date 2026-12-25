@@ -373,7 +373,7 @@ class TestFromAnotherFolder(_Settings):
     def test_the_command_anc(self) -> None:
         self.kb("a/kb", "shop")
         self.ok(default, "shop")
-        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "anc.py"), "default"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "anc.py"), "default"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("* shop ", done.stdout)
 

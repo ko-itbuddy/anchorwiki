@@ -24,7 +24,6 @@ from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 
-SOON = 120  # seconds: only what hangs waits so long
 
 
 def rows(*labels: str) -> Rows:
@@ -74,8 +73,8 @@ class TestTheTurnOfAWrite(Case):
             later.start()
             later.join(0.3)
             self.assertEqual(order, [], "readers that keep coming would hold the writer off for ever")
-        writer.join(SOON)
-        later.join(SOON)
+        writer.join()
+        later.join()
         self.assertEqual(order, ["writer", "reader"])
 
     def test_a_link_in_its_place_is_refused(self) -> None:
@@ -98,18 +97,18 @@ class TestWhileAnotherSessionWrites(Case):
             with self.codec.locked(str(self.dumps)):
                 self.stage()
                 inside.set()
-                looking.wait(SOON)
+                looking.wait()
                 looks.join(0.3)
                 self.finish()
 
         writer = threading.Thread(target=writes)
         looks = threading.Thread(target=lambda: asked.append(journal_question(self.kb)))
         writer.start()
-        self.assertTrue(inside.wait(SOON))
+        self.assertTrue(inside.wait())
         looks.start()
         looking.set()
         for thread in (looks, writer):
-            thread.join(SOON)
+            thread.join()
         self.assertEqual(asked, [None])
 
     def test_an_abandoned_one_is_still_asked_about(self) -> None:
@@ -146,7 +145,7 @@ class TestWhileAnotherSessionWrites(Case):
 
 class TestTheLock(Case):
     def test_readers_are_inside_together(self) -> None:
-        together = threading.Barrier(2, timeout=SOON)
+        together = threading.Barrier(2)
         real = sqldump._files
 
         def files(base: Path) -> dict[str, bytes]:
@@ -170,7 +169,7 @@ class TestTheLock(Case):
                 thread.start()
                 thread.join(0.3)
                 order.append("first")
-            thread.join(SOON)
+            thread.join()
             self.assertEqual(order, ["first", "second"])
 
     def test_a_folder_that_is_just_being_deleted_stops_nobody(self) -> None:
@@ -216,7 +215,7 @@ class TestTheLock(Case):
 
         other = threading.Thread(target=add, args=(2,))
         add(1, other)
-        other.join(SOON)
+        other.join()
         self.assertEqual(len(self.codec.read(str(self.dumps)).table("node")), 3)
 
 

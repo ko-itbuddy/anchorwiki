@@ -26,7 +26,6 @@ from kagkit.adapters.which_kb import WhichKBError, choose  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts import build, peers, query  # noqa: E402
 from tests.test_which_kb import _Settings, run  # noqa: E402
-from tests.effort import must_end  # noqa: E402
 
 A, B, C = "a" * 32, "b" * 32, "c" * 32
 
@@ -128,8 +127,7 @@ class TestNotes(_Seen):
                            ("bytes", lambda f: f.write_bytes(b"\xff\xfe\0"))):
             (self.top / "work" / name).mkdir()
             made(self.top / "work" / name / "kb.toml")
-        with must_end("a note beside a pipe that nobody writes into"):
-            note(note_me)
+        note(note_me)
         self.assertEqual(self.seen(), {"work/mine": "ran"})
 
     def test_a_fresh_note_is_not_written_again(self) -> None:
@@ -160,7 +158,7 @@ class TestNotes(_Seen):
         def held(*what) -> None:
             if threading.current_thread() is not other:
                 other.start()
-                other.join(120)  # it writes now, between what this one read and what it writes: each note has a file of its own
+                other.join()  # it writes now, between what this one read and what it writes: each note has a file of its own
             write(*what)
 
         with mock.patch.object(seen_kbs, "_beside", lambda top: ()), mock.patch.object(seen_kbs, "_write", held):

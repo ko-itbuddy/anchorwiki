@@ -264,7 +264,7 @@ class WorkLogTest(_Folders):
         ):
             with self.subTest(given=given):
                 asked = json.dumps({"tool_name": tool, "tool_input": given, "cwd": str(self.work)})
-                done = subprocess.run([sys.executable, "-I", str(GUARD), "--agent", "claude"], input=asked, capture_output=True, text=True, encoding="utf-8", timeout=120)
+                done = subprocess.run([sys.executable, "-I", str(GUARD), "--agent", "claude"], input=asked, capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual(done.returncode, code, done.stdout + done.stderr)
 
 
@@ -362,7 +362,7 @@ class HintTest(_Folders):
             python.mkdir()
             (python / "python3").symlink_to(sys.executable)
         env = {"HOME": os.environ["HOME"], "CLAUDE_PLUGIN_ROOT": str(ROOT), "PATH": f"{python}:/usr/bin:/bin"}
-        done = subprocess.run(["sh", "-c", command], input=json.dumps({"cwd": str(folder), "prompt": prompt}), env=env, cwd=self.work, capture_output=True, text=True, timeout=120)
+        done = subprocess.run(["sh", "-c", command], input=json.dumps({"cwd": str(folder), "prompt": prompt}), env=env, cwd=self.work, capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         return done.stdout
 
@@ -383,7 +383,7 @@ class HookTest(_Folders):
         """As the program does it: Codex starts what Claude Code starts, Gemini CLI writes the folder into the command, Antigravity goes into it."""
         command = plugin_command_agy() if agent == "agy" else plugin_command(PLUGIN_GUARD, "gemini" if agent == "gemini" else "claude").replace("${extensionPath}", str(root))
         env = {"HOME": os.environ["HOME"], "KAG_CONFIG_DIR": os.environ["KAG_CONFIG_DIR"], "CLAUDE_PLUGIN_ROOT": str(root), "PATH": path or self.with_python()}
-        return subprocess.run([shell, "-c", command], input=json.dumps({"cwd": str(self.work), **given}), env=env, cwd=root if agent == "agy" else self.work, capture_output=True, text=True, timeout=120)
+        return subprocess.run([shell, "-c", command], input=json.dumps({"cwd": str(self.work), **given}), env=env, cwd=root if agent == "agy" else self.work, capture_output=True, text=True)
 
     def with_python(self) -> str:
         """A PATH without uv, so that nothing is asked of its cache."""
@@ -450,7 +450,7 @@ class HookTest(_Folders):
         old = Path("/usr/bin/python3")
         if not old.exists():
             self.skipTest("no python3 of the system")
-        done = subprocess.run([str(old), "-I", str(GUARD), "--plugin", "--agent", "claude"], input=json.dumps(self.deny()), capture_output=True, text=True, timeout=120)
+        done = subprocess.run([str(old), "-I", str(GUARD), "--plugin", "--agent", "claude"], input=json.dumps(self.deny()), capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertIn('"deny"', done.stdout)
 

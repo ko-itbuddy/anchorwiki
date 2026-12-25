@@ -1,4 +1,4 @@
-"""No test passes or fails by how long something takes: a busy machine turns a sound one red.
+"""No test passes or fails by how long something takes, and none is ended for it: a busy machine turns a sound one red.
 
 What to check instead is the cause: the steps (`tests/effort.py`), the calls, the statements, the waiting time that is
 set, or the form of a pattern (`test_patterns_end.py`). How fast the program is, a test does not say.
@@ -19,6 +19,8 @@ import tests  # noqa: E402, F401 - settings of its own
 
 TESTS = Path(__file__).resolve().parent
 CLOCKS = {name + unit for name in ("monotonic", "perf_counter", "process_time", "thread_time", "time") for unit in ("", "_ns")}
+STARTS_OR_WAITS = {"run", "Popen", "communicate", "check_output", "check_call", "call", "wait", "join", "urlopen", "Barrier", "result"}
+TOOLS = {"bench.py", "check_release.py"}  # a person starts them; they are no tests
 EXCEPT: dict[str, str] = {}  # file -> why it may; empty, and it should stay so
 
 
@@ -111,7 +113,38 @@ def by_the_clock(source: str) -> list[int]:
     return Spans(ast.parse(source)).judged()
 
 
+def limits(source: str) -> list[int]:
+    """Lines that end a program or stop waiting after some seconds. Under five seconds a test looks whether something waits at all."""
+    def long(value: ast.expr) -> bool:
+        return not isinstance(value, ast.Constant) or isinstance(value.value, (int, float)) and value.value >= 5
+
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call):
+            name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+            given = {k.arg: k.value for k in node.keywords}
+            if name in STARTS_OR_WAITS and "timeout" in given and long(given["timeout"]):
+                found.add(node.lineno)
+            if name in {"wait", "join"} and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and long(node.args[0]) \
+                    and isinstance(node.args[0].value, (int, float)):
+                found.add(node.lineno)
+            if name == "alarm" or name == "dump_traceback_later" and "exit" in given:
+                found.add(node.lineno)
+    return sorted(found)
+
+
 class NoClockTest(unittest.TestCase):
+    def test_no_test_is_ended_after_some_time(self) -> None:
+        found = {file.name: lines for file in sorted(TESTS.glob("*.py")) if file.name not in TOOLS and (lines := limits(file.read_text(encoding="utf-8")))}
+        self.assertEqual(found, {}, "take the limit out: a test that runs long tells where it stands (tests/__init__.py)")
+
+    def test_the_usual_limits_are_found(self) -> None:
+        for line in ("subprocess.run(a, timeout=120)", "child.communicate(timeout=LONG)", "thread.join(30)", "event.wait(60)", "Barrier(2, timeout=9)",
+                     "signal.alarm(5)", "faulthandler.dump_traceback_later(9, exit=True)"):
+            self.assertEqual(limits(line), [1], line)
+        for line in ("thread.join(0.3)", "', '.join(names)", "client.request('x', timeout=0.5)", "child.wait()", "faulthandler.dump_traceback_later(9, repeat=True)"):
+            self.assertEqual(limits(line), [], line)
+
     def test_no_test_is_judged_by_a_clock(self) -> None:
         files = sorted(TESTS.rglob("test_*.py"))
         self.assertGreater(len(files), 200)

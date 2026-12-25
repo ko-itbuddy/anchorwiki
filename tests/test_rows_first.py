@@ -107,7 +107,7 @@ class RowsFirstTest(unittest.TestCase):
             "for rows in ([], [node('fn.new::first')], [node('fn.new::a')]):\n"
             "    with codec.change(str(home / 'kb' / 'dumps')) as unit:\n        unit.put('node', rows)\n        unit.keep()\n"
             "    print('pydantic' in sys.modules)")
-        done = subprocess.run([sys.executable, "-B", "-c", code, str(self.home)], cwd=ROOT, capture_output=True, text=True, check=False, timeout=60)
+        done = subprocess.run([sys.executable, "-B", "-c", code, str(self.home)], cwd=ROOT, capture_output=True, text=True, check=False)
         self.assertEqual((done.returncode, done.stdout.split()), (0, ["False", "False", "True"]), done.stderr)
 
     def test_a_fault_of_before_stops_no_repair_but_a_new_one_is_told_alone(self) -> None:

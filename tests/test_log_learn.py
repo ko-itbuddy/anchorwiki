@@ -17,7 +17,6 @@ import tests  # noqa: F401 - settings of its own
 from kagkit.domain.log_lessons import nearly_the_same
 from scripts import delete, log
 from tests.test_log_index import ROOT, LogCase
-from tests.effort import must_end  # noqa: E402
 
 HOOK = ROOT / "agent-src" / "hooks" / "skill_hint.py"
 SENTENCES = ROOT / "tests" / "fixtures" / "correction_sentences.tsv"
@@ -166,8 +165,7 @@ class TestTheHook(unittest.TestCase):
         self.assertFalse(skill_hint.looks_like_a_correction("그게 아니라 " + "가" * 2000))
         self.assertFalse(skill_hint.looks_like_a_correction("가 " * 200 + "그게 아니라"))
         for sign in ("아니", "왜 ", "a", "no ", "이거 ", " ", "you ", "\n", "또 같은 ", "("):
-            with must_end(f"a message of {sign!r}"):
-                skill_hint.looks_like_a_correction(sign * 60)
+            skill_hint.looks_like_a_correction(sign * 60)
 
     def test_a_settings_folder_that_cannot_be_read_gives_nothing(self) -> None:
         with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(ROOT / "no-such-folder")}):

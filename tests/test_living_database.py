@@ -226,7 +226,7 @@ class LivingDatabaseTest(unittest.TestCase):
         self.add("fn.new::a")
         for how in ("changed", "whole"):
             with self.subTest(how):
-                ended = subprocess.run([sys.executable, "-c", ENDED, str(ROOT), str(self.home / "cache"), str(self.files), how], check=False, timeout=120)
+                ended = subprocess.run([sys.executable, "-c", ENDED, str(ROOT), str(self.home / "cache"), str(self.files), how], check=False)
                 self.assertEqual(ended.returncode, 9)
                 self.assertEqual(told(self.database.path), before)
         self.assertEqual(self.bring_up(), "changed")
@@ -450,7 +450,7 @@ class LivingDatabaseTest(unittest.TestCase):
         start = len(self.codec.load(str(self.files)).rows.table("node"))
         jobs = [("read", str(n)) for n in range(READERS)] + [("write", str(n)) for n in range(WRITERS)]
         running = [subprocess.Popen([sys.executable, "-B", __file__, *job, str(self.home)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for job in jobs]
-        ended = [p.communicate(timeout=120) for p in running]
+        ended = [p.communicate() for p in running]
         self.assertEqual([(p.returncode, err) for p, (_, err) in zip(running, ended)], [(0, "")] * len(jobs), "nobody is refused")
         told = [json.loads(out) for out, _ in ended]
         written = sum(t["done"] for t in told if t["kind"] == "write")

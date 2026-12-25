@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from tests.effort import must_end, steps  # noqa: E402
+from tests.effort import steps  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / "agent-src" / "hooks" / "guard.py"
@@ -281,8 +281,7 @@ class TestGuard(unittest.TestCase):
         repeated = (("", "bash -c ", "x", 1500), ("bash -c '", "bash -c ", "x'", 1500), ("", "eval ", "x", 2400), ("", '"$(', "", 4000), ("", "$(", "", 6000), ("", "x<<E ", "", 2400))
         for short, long in (*((a + b * n + c, a + b * 2 * n + c) for a, b, c, n in repeated), (nested[-2], nested[-1])):
             with self.subTest(cmd=short[:40]):
-                with must_end(short[:40]):
-                    first, second = took(short), took(long)
+                first, second = took(short), took(long)
                 self.assertLess(second, 3 * len(long) / len(short) * first + 1000, f"{first} steps, then {second}")
         self.assertIn("too deep", guard._evaluate("Bash", {"command": '"$(' * 40 + "x"}))
 
