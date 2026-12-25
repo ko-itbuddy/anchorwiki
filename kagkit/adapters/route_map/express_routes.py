@@ -20,7 +20,7 @@ from kagkit.adapters.route_map.ts_calls import (
 from kagkit.adapters.route_map.ts_values import literal_text
 from kagkit.domain.nameless import name_of, numbered
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.route_map import ANY_VERB, Gap, Lines, MapConfig, Nameless, Registration, Route, Unread
+from kagkit.domain.route_map import Before, ANY_VERB, Gap, Lines, MapConfig, Nameless, Registration, Route, Unread
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -59,9 +59,15 @@ class _Handler:
     lines: Lines = (0, 0)
 
 
+def _each(node: Node) -> list[Node]:
+    """The parts of a list, and of the lists in it: Express takes the functions of a route in both ways."""
+    node = _unwrap(node)
+    return [part for one in named(node) for part in _each(one)] if node.type == "array" else [node]
+
+
 class ExpressRouteReader:
     name = "express-routes"
-    version = f"3+{grammar_version('tree-sitter-typescript')}"
+    version = f"4+{grammar_version('tree-sitter-typescript')}"
     side = "route"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -456,9 +462,10 @@ class _Reading:
             self._gap("handler_unresolved", call, verb, paths[0])
             return
         name = handler.name
-        if handler.made not in nameless:  # it is written elsewhere
-            named = handler.name if handler.file else name_of(registration(call.node, None, _FUNCTIONS))
-            self.result.nameless.append(Nameless(self.repo, *handler.made, named, handler.lines if handler.file else handler.itself, bool(handler.file)))
+        before, elsewhere = self._before(call, given[1:])
+        nameless = (*(made for made in elsewhere if made not in nameless), *nameless)
+        if handler.made not in nameless:
+            self._written_elsewhere(call, handler)
             nameless = nameless if handler.file else (*nameless, handler.made)
         at = self._lines(call, chain)
         for front in sorted(self._fronts(made), key=str):
@@ -468,9 +475,34 @@ class _Reading:
                     self._gap("unmapped_route_prefix" if front is None else "path_parameter_not_one_part", call, verb, written, name)
                     continue
                 route = Route(self.repo, call.file, at[0], verb, path, name, ordered=True, lines=at, handler_file=handler.file,
-                              handler_lines=handler.lines, nameless=nameless)
+                              handler_lines=handler.lines, nameless=nameless, before=before)
                 if route not in self.result.routes:
                     self.result.routes.append(route)
+
+    def _before(self, call: Ref, given: list[Ref]) -> tuple[tuple[Before, ...], list[tuple[str, int, int]]]:
+        """The functions that a route names before its handler, and where those of them begin that have no name of their own."""
+        flat = [one.at(node) for one in given for node in _each(one.node)]
+        found: list[Before] = []
+        elsewhere = []
+        for one in flat[:-1]:
+            if _unwrap(one.node).type not in ("identifier", "member_expression"):
+                continue  # written here, or made by a call
+            function = self._handler(one)
+            if function is None:
+                found.append(Before(text(_unwrap(one.node))))
+                continue
+            self._written_elsewhere(call, function)
+            if function.file:
+                found.append(Before(function.name, function.file, function.lines))
+            else:
+                elsewhere.append(function.made)
+        return tuple(dict.fromkeys(found)), elsewhere
+
+    def _written_elsewhere(self, call: Ref, function: _Handler) -> None:
+        """Keep the name of a function that the route takes and that is not written in it."""
+        name = function.name if function.file else name_of(registration(call.node, None, _FUNCTIONS))
+        self.result.nameless.append(
+            Nameless(self.repo, *function.made, name, function.lines if function.file else function.itself, bool(function.file)))
 
     def _name(self, call: Ref, functions: list[Node]) -> None:
         self.result.nameless += [Nameless(self.repo, call.file, *point(one), name_of(registration(call.node, one, _FUNCTIONS)), lines(one)) for one in functions]

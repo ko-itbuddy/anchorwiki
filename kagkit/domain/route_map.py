@@ -104,6 +104,16 @@ class Route:
     left: bool = False  # found by it in an earlier run and not looked at again: its rows stay as they are
     # The functions without a name that are given to it, as `Nameless.at`, in their order; the last one is the handler when that is "closure".
     nameless: tuple[tuple[str, int, int], ...] = ()
+    before: tuple[Before, ...] = ()  # the functions with a name that take the request before the handler
+
+
+@dataclass(frozen=True)
+class Before:
+    """`check` of `app.post('/orders', check, save)`."""
+
+    name: str  # as its definition says it, or as it is written at the route when that was not found
+    file: str = ""  # empty: not found in the source
+    lines: Lines = (0, 0)
 
 
 @dataclass(frozen=True)

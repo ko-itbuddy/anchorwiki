@@ -83,7 +83,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 
 ### 0.8.0의 알려진 한계
 
-- **깨질 곳을 놓칠 수 있습니다:** Express에서 처리 함수 앞에 둔 이름 있는 함수(`app.post(주소, check, save)`의 `check`)를 물어도 주소가 나오지 않습니다. 문서끼리의 연결은 따라가지 않습니다([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
+- **깨질 곳을 놓칠 수 있습니다:** Express에서 `app.use(check)`로 여러 주소에 한꺼번에 건 이름 있는 함수를 물으면 주소가 나오지 않습니다. 문서끼리의 연결은 따라가지 않습니다([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
 - **값이 비는지에는 「모름」이 자주 나옵니다:** 코드에 그대로 적힌 SQL만 판정하고, 함수 안에서 값이 어떻게 흐르는지와 JPA는 따라가지 못합니다([#17](https://github.com/ko-itbuddy/anchorwiki/issues/17), [#18](https://github.com/ko-itbuddy/anchorwiki/issues/18)).
 - **느려진 것이 있습니다:** 문단 25,000개를 처음 읽어 넣는 데 0.5.0은 12.7초, 0.8.0은 20.6초였습니다. 문서 하나가 바뀐 뒤 맞추기는 6.2초에서 3.6초로 줄었지만, 문단 300개쯤의 작은 위키에서는 0.4초에서 0.7초로 늘었습니다. Linux에서 잰 값입니다([#233](https://github.com/ko-itbuddy/anchorwiki/issues/233)).
 - **PHP와 Windows:** Windows용 PHP에는 `posix`가 없어 언어 서버를 쓰지 못하고, 파서만으로 읽어 확인하지 못한 호출이 더 남습니다. 다른 곳에서도 PHP 읽기는 느려졌습니다. 파일 153개에 2.5초 걸리던 것이 36초 걸립니다([#302](https://github.com/ko-itbuddy/anchorwiki/issues/302)).
@@ -172,7 +172,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 
 #### Known limits of 0.8.0
 
-- **It can miss what breaks:** asking about a named function that stands before the handler in Express (`check` in `app.post(address, check, save)`) does not show the address either. Links between documents are not followed ([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
+- **It can miss what breaks:** asking about a named function that Express runs for many addresses at once (`app.use(check)`) does not show the addresses. Links between documents are not followed ([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
 - **"Unknown" is a common answer about empty values:** only SQL written out in the code is judged. How a value moves inside a function, and JPA, cannot be followed ([#17](https://github.com/ko-itbuddy/anchorwiki/issues/17), [#18](https://github.com/ko-itbuddy/anchorwiki/issues/18)).
 - **Some things are slower:** storing 25,000 passages for the first time took 12.7 seconds with 0.5.0 and takes 20.6 seconds with 0.8.0. Updating after one changed document went from 6.2 to 3.6 seconds, but in a small wiki of about 300 passages it went from 0.4 to 0.7 seconds. This was measured on Linux ([#233](https://github.com/ko-itbuddy/anchorwiki/issues/233)).
 - **PHP and Windows:** PHP for Windows has no `posix`, so the language server does not run there. The parser alone reads PHP, and more calls stay unconfirmed. Elsewhere reading PHP is slower too: 153 files took 2.5 seconds before and take 36 seconds now ([#302](https://github.com/ko-itbuddy/anchorwiki/issues/302)).

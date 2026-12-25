@@ -139,6 +139,21 @@ class InAnAnswer(KbCase):
         asks = [json.loads(n["attrs_json"]) for n in self.rows().table("node") if n["type"] == "gap" and n["id"].startswith("gap.api/")]
         self.assertEqual([one.get("from") for one in asks if one["kind"] == "http"], [second])  # a request belongs to it as well
 
+    def test_a_function_with_a_name_before_the_handler(self) -> None:
+        said = self.breaks("const { check } = require('./more');\nconst strange = make();\nconst every = [strange, check];\nfunction last(req, res) {}\n"
+                           "function own(req, res, next) { saveOrder(req.body); next(); }\n"
+                           "app.get('/orders', own, check, last);\napp.get('/orders/:id', [strange, check], (req, res) => {});\n",
+                           more="function check(req, res, next) { next(); }\nexports.check = check;\n")
+        self.assertIn("APIs 1", said)
+        self.assertIn("orders.ts::list", said)
+        own, last, check_ = f"{GIVEN}own", f"{GIVEN}last", "fn.api/src/more.js::check"
+        self.assertEqual({one for one in self.edges("routes") if one[0] in (LIST, ONE)}, {
+            (LIST, own), (LIST, check_), (LIST, last), (ONE, check_), (ONE, f"{GIVEN}app.get('/orders/%3Aid', [strange, check], (req, res)")})
+        asks = [json.loads(n["attrs_json"]) for n in self.rows().table("node") if n["type"] == "gap" and n["id"].startswith("gap.api/")]
+        self.assertEqual([(one["from"], one["raw"]) for one in asks if one["reason"] == "handler-unresolved"], [(ONE, "strange")])
+        before = {str(e["row_key"]) for e in self.rows().table("evidence") if json.loads(e["locator_json"]).get("before")}
+        self.assertEqual(len(before), 3)
+
     def test_a_function_that_nothing_is_known_to_run_is_told_with_its_line(self) -> None:
         said = self.breaks("app.get('/orders', (req, res) => {});\nqueue.process('save', async (job) => saveOrder(job.data));\n")
         self.assertIn("1 place(s) that use one of these in a function without a name, of which it is not known what runs it: api:src/app.js:5", said)

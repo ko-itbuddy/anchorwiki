@@ -583,6 +583,13 @@ class _Translator:
             before = [self._place_of(self.nameless[repo, *at]) for at in first.nameless]
             if first.handler == "closure" and before:
                 handler = before.pop()
+            for one in first.before:
+                place = self._definition(repo, one.file, one.name, one.lines) if one.file else None
+                before.append(place)
+                if place is None:
+                    gaps.append(self._route_gap(
+                        repo, first.file, start, "handler-unresolved", line_end=end, key=key, raw=one.name,
+                        rel="routes", route=f"{verb} {template}", read_by=first.read_by))
             routes.append(MapRoute(repo, verb, template, first.file, start, end, handler,
                                    exact=not first.read_by, environment=first.environment, settings=first.settings, read_by=first.read_by,
                                    before=tuple(place for place in before if place is not None and place != handler)))
