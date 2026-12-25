@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en" data-base="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Large files and cloud storage · AnchorWiki</title>
+  <meta name="description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Large files and cloud storage · AnchorWiki">
+  <meta property="og:description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
+  <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><svg class="brand-icon" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true"><path d="M10 6H4V30H10M26 6H32V30H26" fill="none" stroke="#2B7A9B" stroke-width="3.2" stroke-linecap="square"/><circle cx="18" cy="10" r="3" fill="none" stroke="#D95D2E" stroke-width="2.6"/><line x1="18" y1="13" x2="18" y2="27" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round"/><line x1="12.5" y1="17" x2="23.5" y2="17" stroke="#D95D2E" stroke-width="2.5" stroke-linecap="round"/><path d="M11 23L18 28.5L25 23" fill="none" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>AnchorWiki</span></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log (KO)</a><a class="" href="../../reference.html">Reference (KO)</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button" aria-label="Search docs..."><span class="search-icon" aria-hidden="true">⌕</span><span class="search-label">Search docs...</span><kbd>/</kbd></button><a class="lang-quick" href="../large-files.html" aria-label="Switch language">KO</a><select class="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme"><span class="theme-label-desktop">Dark</span><span class="theme-icon-mobile" aria-hidden="true">☾</span></button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="sidebar-mobile-head"><select class="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+<div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="company-security.html">Company security by Git host</a>
+<a class="nav-link active" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
+<a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#1-which-tool-fits-best">1. Which Tool Fits Best?</a><a class="lvl-2" href="#2-rules-when-using-together-with-anchorwiki">2. Rules When Using Together with AnchorWiki</a><a class="lvl-2" href="#3-git-annex-examples-aws-s3-ncp-object-storage-google-drive">3. `git-annex` Examples (AWS S3 · NCP Object Storage · Google Drive)</a><a class="lvl-3" href="#aws-s3-types3">AWS S3 (`type=S3`)</a><a class="lvl-3" href="#ncp-object-storage-types3-compatible-endpoint">NCP Object Storage (`type=S3` + compatible endpoint)</a><a class="lvl-3" href="#google-drive-native-typerclone">Google Drive (native `type=rclone`)</a><a class="lvl-3" href="#everyday-commands">Everyday Commands</a><a class="lvl-2" href="#4-using-git-lfs-alongside-anchorwikis-push_check-hook">4. Using `Git LFS` Alongside AnchorWiki&#x27;s `push_check` Hook</a></div></details><h1 id="large-files-and-cloud-storage-git-annex-s3-ncp-google-drive">Large Files and Cloud Storage (git-annex · S3 · NCP · Google Drive)</h1>
+<p>Committing large binaries, videos, design masters, or datasets directly into Git slows down clones and pushes and hits repository size limits. AnchorWiki's own <code>dumps/</code> directory is automatically sharded per table to stay below Git's 100 MB file limit.</p>
+<p>Keep large assets in <strong>external cloud storage</strong> and commit only lightweight pointers and metadata documents to Git.</p>
+<h2 id="1-which-tool-fits-best">1. Which Tool Fits Best?</h2>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Stored in Git</th>
+<th>Google Drive</th>
+<th>AWS S3 / NCP Object Storage</th>
+<th>Best for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>git-annex</strong></td>
+<td>Small symlink / pointer</td>
+<td><strong>Native</strong> via <code>type=rclone</code></td>
+<td><strong>Native</strong> via <code>type=S3</code></td>
+<td>Mixing multiple clouds/disks, selective download (<code>get</code>/<code>drop</code>), avoiding LFS billing</td>
+</tr>
+<tr>
+<td><strong>Git LFS</strong></td>
+<td>130B text pointer</td>
+<td>Not built-in</td>
+<td>Custom transfer required</td>
+<td>GitHub/GitLab team repos including Windows (watch free LFS storage/bandwidth caps)</td>
+</tr>
+<tr>
+<td><strong>DVC</strong></td>
+<td><code>.dvc</code> pointer file</td>
+<td>Native (<code>gdrive://</code>)</td>
+<td><code>s3://</code> + NCP endpoint</td>
+<td>ML datasets and model versioning</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Windows note:</strong> Native <code>git-annex</code> support on Windows is limited. When Windows teammates collaborate on large files, run <code>git-annex</code> inside <code>WSL</code> or prefer <code>DVC</code> / <code>Git LFS</code>.</p>
+</blockquote>
+<h2 id="2-rules-when-using-together-with-anchorwiki">2. Rules When Using Together with AnchorWiki</h2>
+<ul>
+<li><strong>Never track <code>kb/dumps/*.sql</code> or <code>kb.db*</code> with <code>git-annex</code> or <code>Git LFS</code>.</strong> AnchorWiki rejects symlinks inside <code>dumps/</code> for integrity.</li>
+<li><strong>Keep DDL and code sources as regular Git files.</strong> Symlinks are skipped during DDL scanning; apply <code>git-annex</code> only to separate heavy asset directories such as <code>assets/</code>.</li>
+<li>Index lightweight summaries, purposes, paths, and links in AnchorWiki instead of raw binaries. (See issue <code>#127</code> for external Drive/video URL citations and issue <code>#364</code> for <code>git-annex</code> pointer detection.)</li>
+<li><strong>Never commit credentials.</strong> Keep access keys, secret keys, and <code>rclone.conf</code> in environment variables or local config only.</li>
+</ul>
+<h2 id="3-git-annex-examples-aws-s3-ncp-object-storage-google-drive">3. <code>git-annex</code> Examples (AWS S3 · NCP Object Storage · Google Drive)</h2>
+<p>Basic setup:</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">git annex init &quot;&lt;machine-name&gt;&quot;
+git annex add assets/demo-video.mp4
+git commit -m &quot;chore: track demo-video.mp4 with git-annex&quot;
+</code></pre></div>
+<h3 id="aws-s3-types3">AWS S3 (<code>type=S3</code>)</h3>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">export AWS_ACCESS_KEY_ID=&quot;&lt;access-key&gt;&quot;
+export AWS_SECRET_ACCESS_KEY=&quot;&lt;secret-key&gt;&quot;
+
+git annex initremote s3-assets type=S3 \
+  bucket=&lt;bucket-name&gt; \
+  region=ap-northeast-2 \
+  fileprefix=annex/ \
+  chunk=50MiB \
+  encryption=none
+</code></pre></div>
+<h3 id="ncp-object-storage-types3-compatible-endpoint">NCP Object Storage (<code>type=S3</code> + compatible endpoint)</h3>
+<p>Naver Cloud Platform Object Storage uses an S3-compatible API, so pass <code>host</code> and <code>requeststyle=path</code>.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">export AWS_ACCESS_KEY_ID=&quot;&lt;ncp-access-key&gt;&quot;
+export AWS_SECRET_ACCESS_KEY=&quot;&lt;ncp-secret-key&gt;&quot;
+
+git annex initremote ncp-assets type=S3 \
+  host=kr.object.ncloudstorage.com \
+  protocol=https \
+  requeststyle=path \
+  bucket=&lt;bucket-name&gt; \
+  region=kr-standard \
+  fileprefix=annex/ \
+  chunk=50MiB \
+  encryption=none
+</code></pre></div>
+<h3 id="google-drive-native-typerclone">Google Drive (native <code>type=rclone</code>)</h3>
+<p>Configure a <code>gdrive</code> remote with <code>rclone config</code> first (<code>git-annex 10+</code>, <code>rclone &gt;= 1.67</code>).</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">git annex initremote gdrive-assets type=rclone \
+  rcloneremotename=gdrive \
+  rcloneprefix=git-annex/&lt;project-name&gt; \
+  rclonelayout=lower \
+  chunk=50MiB \
+  encryption=none
+</code></pre></div>
+<p><em>(The legacy <code>git-annex-remote-rclone</code> wrapper uses <code>type=external externaltype=rclone target=gdrive prefix=... rclone_layout=lower</code>. For sensitive data, use <code>encryption=hybrid</code> with GPG or an <code>rclone</code> crypt remote.)</em></p>
+<h3 id="everyday-commands">Everyday Commands</h3>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">git annex copy --to &lt;remote&gt; assets/demo-video.mp4   # upload to cloud
+git annex get assets/demo-video.mp4                  # fetch only what you need
+git annex whereis assets/demo-video.mp4              # verify remote copies
+git annex drop assets/demo-video.mp4                 # free local disk after verifying
+</code></pre></div>
+<p>Always check <code>git annex whereis</code> before running <code>git annex drop</code> so you never delete the last copy.</p>
+<h2 id="4-using-git-lfs-alongside-anchorwikis-push_check-hook">4. Using <code>Git LFS</code> Alongside AnchorWiki's <code>push_check</code> Hook</h2>
+<p>If you turn on <code>git-lfs</code> inside an AnchorWiki KB repo later, both tools touch <code>.git/hooks/pre-push</code>:</p>
+<ol>
+<li><code>anc push_check --off --kb &lt;kb-dir&gt;</code></li>
+<li><code>git lfs install</code></li>
+<li><code>anc push_check --on --kb &lt;kb-dir&gt;</code> — prints the single line to add to the <code>git-lfs</code> <code>pre-push</code> hook.</li>
+<li>Paste that line near the top of <code>.git/hooks/pre-push</code>.</li>
+</ol>
+<p>See <a href="company-security.html">Company security settings by Git host</a> for Git host visibility and certificate setup.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#1-which-tool-fits-best">1. Which Tool Fits Best?</a>
+<a class="lvl-2" href="#2-rules-when-using-together-with-anchorwiki">2. Rules When Using Together with AnchorWiki</a>
+<a class="lvl-2" href="#3-git-annex-examples-aws-s3-ncp-object-storage-google-drive">3. `git-annex` Examples (AWS S3 · NCP Object Storage · Google Drive)</a>
+<a class="lvl-3" href="#aws-s3-types3">AWS S3 (`type=S3`)</a>
+<a class="lvl-3" href="#ncp-object-storage-types3-compatible-endpoint">NCP Object Storage (`type=S3` + compatible endpoint)</a>
+<a class="lvl-3" href="#google-drive-native-typerclone">Google Drive (native `type=rclone`)</a>
+<a class="lvl-3" href="#everyday-commands">Everyday Commands</a>
+<a class="lvl-2" href="#4-using-git-lfs-alongside-anchorwikis-push_check-hook">4. Using `Git LFS` Alongside AnchorWiki&#x27;s `push_check` Hook</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>
