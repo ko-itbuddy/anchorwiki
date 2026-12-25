@@ -113,6 +113,32 @@ class GitKBCase(unittest.TestCase):
         self.assertEqual(len(git(self.user, "worktree", "list").splitlines()), 1)
 
 
+class NothingKeptTest(GitKBCase):
+    """`cache = "null"`: each command reads the texts of passages for itself, also the one that builds the store."""
+
+    def assert_store_is_whole(self) -> None:
+        line = next(line for line in self.ok("check").splitlines() if "C4_" in line)
+        self.assertTrue(line.startswith("ok"), line)
+        self.assertNotIn("no text on this computer", self.cli("check").stderr)
+
+    def test_the_store_that_is_built_has_the_texts(self) -> None:
+        self.register()
+        self.assertNotIn("no text on this computer", self.cli("build").stderr)
+        self.assert_store_is_whole()
+
+    def test_the_one_after_a_deletion_has_them_too(self) -> None:
+        self.register()
+        self.ok("delete", "node:fn.app/app.py::apply_refund", "--reason", "not ours", "--apply")
+        self.assert_store_is_whole()
+
+    def test_without_the_originals_it_is_built_and_says_what_is_missing(self) -> None:
+        self.register()
+        shutil.rmtree(self.user)
+        built = self.cli("build")
+        self.assertEqual(built.returncode, 0, built.stderr)
+        self.assertIn("no text on this computer", built.stderr)
+
+
 class FreshReadTest(GitKBCase):
     def test_remote_commit_is_detected_for_code_and_documents(self) -> None:
         self.register()

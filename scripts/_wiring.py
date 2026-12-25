@@ -923,3 +923,18 @@ def load_kb_context(
     if sources == "read":
         bring_missing_texts(ctx)
     return ctx
+
+
+def with_texts_to_build(ctx: KBContext) -> KBContext:
+    """`ctx`, for a command that opened no source and builds the store. A KB that keeps nothing on the machine has its texts nowhere then, so
+    the originals are read for it. Where they cannot be, it is built without them, and the build says which are missing."""
+    if ctx.cfg.cache != "null":
+        return ctx
+    with ctx.codec.look(str(ctx.dump_dir), "chunk") as look:
+        if not look.missing_texts():
+            return ctx
+    try:
+        return load_kb_context(str(ctx.kb_dir), unreached={})
+    except (SourceUnreachableError, RuntimeError, OSError, ValueError, NotLiving, sqlite3.Error) as exc:
+        _warn(f"texts that are missing on this computer were not read again: {one_line(mask_values(str(exc)))}")
+        return ctx

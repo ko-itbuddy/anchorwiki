@@ -25,7 +25,16 @@ from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.row_time import shown  # noqa: E402
 from kagkit.domain.told import one_line, told  # noqa: E402
 from scripts._copies import clear_copies  # noqa: E402
-from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_records, named_row, named_rows  # noqa: E402
+from scripts._wiring import (  # noqa: E402
+    KBContext,
+    add_kb_option,
+    closes_snapshots,
+    load_kb_context,
+    make_records,
+    named_row,
+    named_rows,
+    with_texts_to_build,
+)
 
 OUT_OF_REACH = (
     "Not reached: the history of git and every clone (only rewriting the history of every copy removes it there, and AnchorWiki "
@@ -68,6 +77,7 @@ def tell(ctx: KBContext, done: Removal, name: str, words: tuple[str, str, str]) 
     if not done.applied:
         print(f"ok {name} preview: nothing was written; the same command with --apply does it")
         return 0
+    ctx = with_texts_to_build(ctx)
     built = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack)
     if not built.ok:
         print(f"FAIL {name} the rows are written, but the store was not built: {'; '.join(built.errors or [])}", file=sys.stderr)

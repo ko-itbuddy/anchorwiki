@@ -79,7 +79,7 @@ class NewKbTest(NestedCase):
         summaries = {n["id"]: n["summary"] for n in self.rows().table("node") if n["type"] == "module"}
         self.assertEqual(summaries, {"mod.app/app.py": "Outer module.", "mod.app/code/app.py": "Inner module."})
         chunks: dict[str, str] = {}
-        for c in self.rows().table("chunk"):
+        for c in rows_here(self.kb, sources="read").table("chunk"):
             if c["source"] == "app":
                 path = json.loads(c["locator_json"])["path"]
                 chunks[path] = chunks.get(path, "") + c["text"]

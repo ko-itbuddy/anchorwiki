@@ -17,7 +17,7 @@ stop_if_too_old("build", packages=True)  # before an import that such a Python c
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
+from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, with_texts_to_build  # noqa: E402
 
 
 @closes_snapshots("build")
@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        ctx = load_kb_context(args.kb, sources="skip")
+        ctx = with_texts_to_build(load_kb_context(args.kb, sources="skip"))
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL build {exc}", file=sys.stderr)
         return 1
