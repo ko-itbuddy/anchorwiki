@@ -50,7 +50,7 @@ class TestSeveralWikis(unittest.TestCase):
         shutil.copytree(ROOT / "examples" / example, folder, ignore=shutil.ignore_patterns(".state", "*.db*"))
         file = folder / "kb" / "kb.toml"
         said = f'[kb]\nid = "{name.encode().hex():0<32}"\nname = "{name}"\nvisibility = "{visibility}"\n'
-        file.write_text(f'{file.read_text(encoding="utf-8")}\n{said}', encoding="utf-8")
+        file.write_text(f'{file.read_text(encoding="utf-8").partition("[kb]")[0]}{said}', encoding="utf-8")
         for command in (("init", "-q", "-b", "main"), ("add", "."), ("-c", "user.name=Kim", "-c", "user.email=kim@example.com", "commit", "-q", "-m", "shop")):
             subprocess.run(["git", "-C", str(folder), *command], check=True, capture_output=True)
         code, out, err = run(peers, "add", str(folder / "kb"))

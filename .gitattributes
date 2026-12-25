@@ -11,3 +11,5 @@
 /.github export-ignore
 /docs/maintainers export-ignore
 /docs/releasing.md export-ignore
+# The large drawing is for reading on GitHub.
+/docs/diagrams/kag-architecture.html export-ignore

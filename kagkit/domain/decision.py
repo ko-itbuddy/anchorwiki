@@ -93,19 +93,18 @@ def _parts(rows: Rows, pack: Pack, decisions: Collection[str], refuted: Collecti
     ]
 
 
-def _part_problem(rows: Rows, pack: Pack, new: str, old: str) -> str:
-    """Why `new` may not change a part of `old`; "" when it may."""
-    node = rows.get("node", (new,))
+def _part_problem(rows: Rows, pack: Pack, new: str, old: str, node: Mapping[str, Any] | None, refuted: Collection[str]) -> str:
+    """Why `new`, whose row is `node`, may not change a part of `old`; "" when it may."""
     if node is not None:
-        attrs = attrs_of(node)
+        attrs = attrs_of(dict(node))
         if _text(attrs, "state") != VALID:
             return f"only a valid decision changes a part of another; {new!r} is {_text(attrs, 'state') or NOT_RECORDED}"
         if not _text(attrs, "changed"):
             return f'{new!r} needs "changed" in its attrs_json: one sentence that says which part of {old!r} it changes'
-    links = _links(rows, pack, refuted_directly(rows))
+    links = _links(rows, pack, refuted)
     if old in links.get(new, ()):
         return f"{new!r} replaces {old!r}: a decision changes the whole or a part of another one, not both"
-    for one, other, _ in _parts(rows, pack, {str(n["id"]) for n in rows.find("node", type=decision_types(pack))}, refuted_directly(rows)):
+    for one, other, _ in _parts(rows, pack, {str(n["id"]) for n in rows.find("node", type=decision_types(pack))}, refuted):
         links[one].add(other)
     if _reaches(links, old, new):
         return f"{old!r} already changes {new!r}, directly or by way of others: decisions cannot change each other in a circle"
@@ -141,7 +140,7 @@ def write_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any], qu
         new, old = str(row["src"]), str(row["dst"])
         node = rows.get("node", (new,))
         if node is None or node["type"] in decision_types(pack):
-            return _part_problem(rows, pack, new, old)
+            return _part_problem(rows, pack, new, old, node, refuted_directly(rows))
     return ""
 
 
@@ -156,7 +155,8 @@ def stored_problems(rows: Rows, pack: Pack) -> tuple[list[str], list[str], int]:
     quoted = {str(e["row_key"]) for e in rows.table("evidence")}
     states: dict[str, str] = {}
     problems, warnings = [], []
-    for node in rows.table("node"):
+    nodes, refuted = rows.by_key("node"), refuted_directly(rows)
+    for node in nodes.values():
         if node["type"] not in types:
             continue
         key, attrs = row_key_for_row("node", node), attrs_of(node)
@@ -166,7 +166,7 @@ def stored_problems(rows: Rows, pack: Pack) -> tuple[list[str], list[str], int]:
         elif problem := _state_problem(attrs, key in quoted):
             problems.append(f"{key}: {problem}")
         warnings += [f"{key}: {name} looks like an e-mail address; a role is enough" for name in named_by_mail(attrs)]
-    links = _links(rows, pack, refuted_directly(rows))
+    links = _links(rows, pack, refuted)
     for edge in rows.table("edge"):
         new, old = str(edge["src"]), str(edge["dst"])
         if edge["rel"] not in rels or old not in links.get(new, ()):
@@ -175,8 +175,8 @@ def stored_problems(rows: Rows, pack: Pack) -> tuple[list[str], list[str], int]:
             problems.append(f"{row_key_for_row('edge', edge)}: {new} is {states.get(new) or NOT_RECORDED}, only a valid decision replaces another")
         if _reaches(links, old, new):
             problems.append(f"{row_key_for_row('edge', edge)}: replaces in a circle")
-    for new, old, key in _parts(rows, pack, states, refuted_directly(rows)):
-        if problem := _part_problem(rows, pack, new, old):
+    for new, old, key in _parts(rows, pack, states, refuted):
+        if problem := _part_problem(rows, pack, new, old, nodes.get((new,)), refuted):
             problems.append(f"{key}: {problem}")
     return problems, warnings, len(states)
 

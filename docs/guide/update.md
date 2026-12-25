@@ -183,6 +183,8 @@ git -C ../team-wiki push
 - **`update.py`는** 모든 소스를 한 번 다시 읽습니다. 지도가 있으면 다시 그리므로 처음처럼 오래 걸립니다.
 - **`holds personal data and was not stored`가 나오면** 휴대전화 번호나 주민등록번호처럼 보이는 값이 든 문서입니다. 저장해도 되면 메시지에 나온 네 줄을 `kb.toml`에 적고 다시 실행합니다.
 - **Confluence, Jira, Figma에서 가져온 것은** `connect.py ... sync`로 한 번 더 가져옵니다.
+- **한 컴퓨터에 두 버전을 두지 마세요.** 0.5.0은 옮긴 위키를 열지 못하고(`unknown codec adapter: 'sqldump-5'`), 내 목록에 그런 위키가 있으면 다른 위키에도 소스를 등록하지 못합니다. clone과 플러그인을 함께 올립니다.
+- **PHP 언어 서버를 받아 두었다면** `update.py` 전에 `uv run scripts/anc.py uninstall php`로 지우고 `uv run scripts/anc.py install php --yes`로 새로 받습니다.
 - **나머지 사람은** `git -C ../team-wiki pull`만 하면 됩니다. 문단의 글은 각자의 컴퓨터가 등록된 원본에서 읽으니, 원본 저장소도 제자리에 있어야 합니다.
 
 ## 자주 보는 메시지

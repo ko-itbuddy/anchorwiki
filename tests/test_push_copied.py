@@ -55,7 +55,7 @@ class StatusTest(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = push_check.main(["--status", "--kb", str(home / "shop" / "kb")])
         self.assertEqual(code, 0, out.getvalue())
-        for part in ("still hold the text of", "'shop-code' 10", "'shop-docs' 6", "migrate.py --format --kb"):
+        for part in ("still hold the text of", "'shop-code' 10", "'shop-docs' 6", f"{push_check._start('migrate.py')} --format --kb"):
             self.assertIn(part, out.getvalue())
 
 
@@ -64,7 +64,7 @@ class HookTest(PushCase):
         example_with_texts("shop", self.repo / "shop")
         code, out = self.push(f"{self.url}/login", self.commit())
         self.assertEqual(code, 0, out)
-        for part in ("shop/kb/", "'shop-code' 10", "migrate.py --format --kb"):
+        for part in ("shop/kb/", "'shop-code' 10", f"{push_check._start('migrate.py')} --format --kb"):
             self.assertIn(part, out)
 
 

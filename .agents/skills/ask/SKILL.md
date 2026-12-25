@@ -1,6 +1,6 @@
 ---
 name: ask
-description: Questions on code, rules, decisions. "어디서 처리해?", "근거가 뭐야?", "지난주 결정", "비면?", "where is this handled?".
+description: Questions on code, rules, decisions. "어디서 처리해?", "근거가 뭐야?", "지난주 결정", "값이 비면", "where is this handled?".
 ---
 
 # ask
