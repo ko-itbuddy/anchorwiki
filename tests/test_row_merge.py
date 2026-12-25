@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import tests  # noqa: F401 - settings of its own
@@ -149,6 +150,25 @@ class Decided(Case):
         found = self.both_ways(self.side(says(F, "one"), times=((F, one), (G, first), (H, first))),
                                self.side(says(G, "two"), without(H), times=((F, first), (G, two))))
         self.assertEqual({line["row_key"]: line["updated_at"] for line in found.lines[TIME]}, {F: one, G: two})
+
+    def with_lines(self, side: Side, *lines: tuple[str, str | None, str | None, str]) -> Side:
+        """The side with these lines of times: key, two times, and what stands behind the content."""
+        said = [{"row_key": key, "created_at": first, "updated_at": last, "said": said_by("node", node(key), [proof(key)]) + who if who else None}
+                for key, first, last, who in lines]
+        return replace(side, lines={**side.lines, TIME: said})
+
+    def test_a_row_keeps_who_wrote_and_who_reviewed_it(self) -> None:
+        at, wrote, both = "2026-12-01T00:00:00Z", "." + "a" * 12, "." + "a" * 12 + "." + "b" * 12
+        found = self.both_ways(self.with_lines(self.side(), (F, at, at, both), (G, at, at, wrote)), self.with_lines(self.side(), (F, at, at, wrote), (G, at, at, wrote)))
+        self.assertEqual({line["row_key"]: line["said"][16:] for line in found.lines[TIME]}, {F: both, G: wrote})
+
+    def test_passages_keep_their_days(self) -> None:
+        first, last = "2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z"
+        here = plus("chunk", {"chunk_id": "c1", "source": "s", "locator_json": '{"doc_id":"a.md"}', "parent_id": None, "text": "one", "anchor_json": "{}"})
+        days = {"passages:s|a.md": (first, None), "gone:s|b.md": (first, last)}
+        side = self.with_lines(self.side(here), *((key, *times, "") for key, times in days.items()))
+        found = self.both_ways(side, side)
+        self.assertEqual({line["row_key"]: (line["created_at"], line["updated_at"]) for line in found.lines[TIME]}, days)
 
     def test_the_text_of_a_passage_is_no_difference_where_the_files_have_none(self) -> None:
         def passage(text: str) -> Edit:

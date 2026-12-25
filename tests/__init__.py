@@ -14,7 +14,11 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from kagkit.adapters.ai_session import NAMES
+
 _own = Path(tempfile.mkdtemp(prefix="anchorwiki-tests-")).resolve()
 atexit.register(shutil.rmtree, _own, ignore_errors=True)
 os.environ["KAG_CONFIG_DIR"] = str(_own / "settings")
 os.environ["KAG_CACHE_DIR"] = str(_own / "cache")
+for _name in NAMES:  # an AI tool that runs the tests hands its session over: what they write must not hang on that
+    os.environ.pop(_name, None)

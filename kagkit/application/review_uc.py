@@ -14,7 +14,9 @@ from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, VERDICT_VALUES, Apply
 from kagkit.domain.pack_merge import pack_of
 from kagkit.domain.pack_schema import CHECKLIST_OF_A_PERSON, Pack
 from kagkit.domain.row_hash import FACT_TABLES, checked_by_person, compute_row_sha256, parse_row_key, refuted_by_person, refused_as_is, row_key_for_row
+from kagkit.domain.row_time import times_of
 from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.who_wrote import who_of
 from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
 from kagkit.ports.protocols import Clock, DumpCodec, RowChecker
 
@@ -245,6 +247,23 @@ def add_review_verdict(
                 "reviewed_at": clock.now().isoformat(),
             }
         return record_row(codec, dump_dir, pack, check_rows, "review", rev_row, by_person=by_person)
+
+
+ONE_SESSION = "note: one AI session wrote this and recorded its review: right only if a helper, such as kb-reviewer, gave the verdict"
+NOT_KNOWN = "note: not known whether the AI session that wrote this also recorded its review"
+
+
+def told_of_sessions(codec: DumpCodec, dump_dir: str, row_key: str) -> str:
+    """What a person should know about who wrote a row and who reviewed it last, "" when it is nothing. Two tools can hide one session, and
+    a helper has the number of the session that started it: so this stops nothing."""
+    table, key = parse_row_key(row_key)
+    with codec.look(dump_dir) as kb:
+        last = max(kb.find("review", row_key=row_key), key=lambda r: int(r["round"]), default=None)
+        if last is None or says_person(last["reviewer_checklist_version"]):
+            return ""
+        line = times_of(kb.about([(table, key)]), kb.times([row_key]), [row_key]).get(row_key, {})
+    writer, reviewer = who_of(line.get("said"))
+    return "" if not writer else NOT_KNOWN if not reviewer else ONE_SESSION if writer == reviewer else ""
 
 
 def promote_row(

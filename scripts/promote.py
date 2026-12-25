@@ -17,7 +17,7 @@ stop_if_too_old("promote", packages=True)  # before an import that such a Python
 from kagkit.application.base_uc import binding_problem  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
-from kagkit.application.review_uc import promote_row  # noqa: E402
+from kagkit.application.review_uc import promote_row, told_of_sessions  # noqa: E402
 from kagkit.domain.node_id import evidence_by_key  # noqa: E402
 from kagkit.domain.row_hash import checked_by_person, row_key_for_row  # noqa: E402
 from kagkit.domain.writer_rules import fills_no_gap  # noqa: E402
@@ -75,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL promote {res.error}", file=sys.stderr)
         return 1
     print(f"ok promote {args.row_key} confidence=confirmed")
+    if said := told_of_sessions(ctx.codec, str(ctx.dump_dir), args.row_key):
+        print(said)
     return 0
 
 
