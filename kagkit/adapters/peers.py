@@ -421,7 +421,7 @@ def write_list(change: Callable[[tuple[ListedKB, ...]], Iterable[ListedKB]]) -> 
     """Writes what `change` makes of the list as it is now. One command at a time, so that none loses the entry of another."""
     make_settings_dir()
     file = list_file()
-    with file.with_name(f"{file.name}.lock").open("a+b") as lock:
+    with open(file.with_name(f"{file.name}.lock"), "a+b", opener=lambda name, how: os.open(name, how, 0o600)) as lock:
         take_lock(lock)
         replace_file(file, "# KBs of this machine, written by scripts/peers.py. Yours alone: it belongs in no KB.\n" + "".join(
             f"\n[{kb.name}]\npath = {json.dumps(kb.path, ensure_ascii=False)}\nid = \"{kb.id}\"\ntrust = {str(kb.trust).lower()}\n"

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -10,6 +9,7 @@ from kagkit.domain.reach import Link, Near, State, Thing, rings, weakest
 from kagkit.domain.relations import IN, OUT
 from kagkit.domain.table_access import READ, WRITES
 
+_ALL = 1 << 62  # things, more than any wiki has
 _FORWARD = frozenset({"requests", "routes", "calls", "uses_component"})
 Edge = tuple[str, str, str]  # src, relation, dst
 
@@ -32,7 +32,7 @@ def reach(start: Iterable[str], near: Near) -> tuple[dict[tuple[str, str], tuple
             uses[link.row] = link
         return "" if link.rel == "overrides" and way == IN or link.rel in _FORWARD and way == OUT else None
 
-    walked = rings(start, near, leads, sys.maxsize)
+    walked = rings(start, near, leads, limit=_ALL)
     ways: dict[tuple[str, str], list[tuple[Link, ...]]] = {}
     for link in uses.values():
         ways.setdefault((link.rel, link.dst), []).append((*walked.chain(link.src), link))

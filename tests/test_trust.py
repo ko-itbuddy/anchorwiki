@@ -423,7 +423,7 @@ class TestTrust(Case):
                     os.umask(before)
                 self.assertEqual({p.name: oct(p.stat().st_mode & 0o777) for p in (home, *home.rglob("*"))}, {
                     home.name: "0o700", ".config": "0o700", "anchorwiki": "0o700", "trusted-folders.txt": "0o600",
-                    "contacted-hosts.txt": "0o600", "knowledge-bases.toml": "0o600"})
+                    "contacted-hosts.txt": "0o600", "knowledge-bases.toml": "0o600", "knowledge-bases.toml.lock": "0o600"})
 
     @unittest.skipUnless(hasattr(os, "getuid"), "needs file modes")
     def test_a_line_added_by_hand_to_an_open_list(self) -> None:
