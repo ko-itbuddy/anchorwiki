@@ -21,12 +21,14 @@ from kagkit.domain import key_files
 from kagkit.domain.model import Source
 from kagkit.domain.not_seen import INSTEAD, ClosedByName
 from scripts import add_source, answer, build, check, ddl, extract, fetch, ingest, init, map as map_script, query, record, refresh, review, sync, update
+from tests.living_codec import passages_here, rows_here
 from tests.test_peers import run
 
 HIDDEN = "heron"  # no key by its look; only the name of the file says that nobody may read it
 CONF, NOTE, DATA, TABLES = "conf/shed.key", "id_rsa.md", "credentials.json", "secret_tables.sql"
 CLOSED = (CONF, NOTE, DATA, "conf/secret.yaml", TABLES)
 CODE = "CredentialService.java"  # a word in the name of program code closes nothing
+SCRIPT = "credential_service.py"  # the pack cuts and draws Python, not Java
 VALUE = "Violet7731Canary"
 JAVA = f"""class CredentialService {{
     String password = "{VALUE}";
@@ -50,6 +52,7 @@ def fill(folder: Path) -> None:
     (folder / DATA).write_text(f'{{"bird": "{HIDDEN}"}}\n', encoding="utf-8")
     (folder / "conf" / "secret.yaml").write_text(f"bird: {HIDDEN}\n", encoding="utf-8")
     (folder / CODE).write_text(JAVA, encoding="utf-8")
+    (folder / SCRIPT).write_text("def quill(day):\n    return day + 4\n", encoding="utf-8")
     (folder / TABLES).write_text(f"CREATE TABLE {HIDDEN} (id INT PRIMARY KEY);\n", encoding="utf-8")
     (folder / OPEN).write_text("BIRD=\n", encoding="utf-8")
     (folder / "lamp.py").write_text("def lamp(day):\n    return day > 3\n", encoding="utf-8")
@@ -118,7 +121,7 @@ class TestEveryReader(unittest.TestCase):
         for tree in (LocalSourceTree(), CommitSourceTree(vcs, {"code": (self.src, vcs.head(self.src))})):
             loaded = tree.load("code", str(self.folder), (Code(),))  # type: ignore[arg-type]
             self.assertEqual(list(loaded.files), ["lamp.py"])
-            self.assertIn((CODE, "sensitive_name"), [(one.path, one.reason) for one in loaded.unread])
+            self.assertIn((CODE, "sensitive_name"), [(one.file, one.reason) for one in loaded.unread])
         files, gaps = load_sql_files("code", str(self.folder))
         self.assertEqual((files, [g.reason for g in gaps]), ({}, ["sensitive-name"]))
 
@@ -139,7 +142,9 @@ class TestCommands(unittest.TestCase):
         cls.ok(add_source, "docs", "../docs", "--kind", "doc")
         cls.ok(fetch)
         cls.first = cls.ok(ingest)
+        cls.stored = passages_here(cls.kb)
         cls.ok(extract, "--source", "code")
+        cls.drawn = {str(row["id"]) for row in rows_here(cls.kb).table("node")}
         # As a program without the list wrote it: such rows come with git from somebody else.
         with mock.patch.multiple(key_files, PATTERNS=(), OF_FOLDERS=()):
             cls.ok(record, "node", "--json", cls.row("Pond"), "--evidence", f"code:{CONF}:1-2")
@@ -163,6 +168,11 @@ class TestCommands(unittest.TestCase):
         self.assertNotIn(HIDDEN, self.first)
         self.assertEqual(self.first.count("source 'docs': "), 1, self.first)
         self.assertNotIn(CODE, self.first)
+        self.assertNotIn(SCRIPT, self.first)
+
+    def test_code_with_such_a_word_in_its_name_is_ingested_and_extracted(self) -> None:
+        self.assertIn("def quill(day)", self.stored)
+        self.assertIn(f"fn.code/{SCRIPT}::quill", self.drawn)
         self.assertIn(NOTE, self.first)
 
     def test_evidence_on_it_is_refused_with_the_way_out(self) -> None:
