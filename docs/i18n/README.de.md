@@ -85,8 +85,8 @@ Verwalten Sie Ihre Wiki-Liste mit `anc peers` und verknüpfen Sie Einträge zwis
 **Privates Arbeitsprotokoll und Lehren (`anc log`)**
 
 ```bash
-anc log add "Wiederholungsregeln für Zahlungs-Timeouts festhalten"
-anc log learn "Doppelte Zahlungs-Webhooks zuerst ausfiltern" --files src/pay/webhook.py
+anc log add done "[pay] Wiederholungsregeln für Zahlungs-Timeouts festhalten"
+anc log learn "Doppelter Webhook hat zweimal abgebucht" "Doppelte Zahlungs-Webhooks zuerst ausfiltern" --project pay --when "beim Ändern von Zahlungs-Webhooks" --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this

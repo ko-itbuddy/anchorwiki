@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from pages_theme import REPO_URL, rel_href, render_shell
+import sys
+from pathlib import Path
+
+TESTS_DIR = Path(__file__).resolve().parent
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
+
+from pages_theme import REPO_URL, rel_href, render_shell  # noqa: E402
 
 
 def _code_block(code: str, lang: str = "bash") -> str:
@@ -158,7 +165,7 @@ def _worklog_svg() -> str:
     return """<svg viewBox="0 0 460 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Work log and lesson feedback loop">
   <rect x="16" y="24" width="186" height="62" rx="12" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2"/>
   <text x="109" y="49" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">1. RECORD</text>
-  <text x="109" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">anc log add / decide</text>
+  <text x="109" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">anc log add done/decision</text>
   <line x1="202" y1="55" x2="250" y2="55" stroke="#2B7A9B" stroke-width="2.5"/><polygon points="250,49 262,55 250,61" fill="#2B7A9B"/>
   <rect x="262" y="24" width="182" height="62" rx="12" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2"/>
   <text x="353" y="49" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">2. LEARN</text>
@@ -226,15 +233,15 @@ def _landing_ko() -> str:
     install_clone = _code_block('git clone https://github.com/ko-itbuddy/anchorwiki.git\ncd anchorwiki\nuv run scripts/install.py --verify\nuv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"')
     feat_impact = _code_block('anc answer "check_refund_window 지우면 어디가 깨져?"\nanc answer "orders 테이블 바꾸면 뭐 봐야 해?"')
     feat_crud = _code_block('anc answer "orders"\nanc map --follow orders.receiver_name\nanc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"')
-    feat_log = _code_block('anc log add "결제 타임아웃 재시도 조건 정리"\nanc log learn "외부 웹훅은 중복 수신 먼저 거르기" --files src/pay/webhook.py\nanc log lessons --files src/pay/webhook.py\nanc log ask --when 7d\nanc log report --week this')
+    feat_log = _code_block('anc log add done "[pay] 결제 타임아웃 재시도 조건 정리"\nanc log learn "중복 수신으로 결제가 두 번 잡혔다" "외부 웹훅은 중복 수신 먼저 거르기" --project pay --when "결제 웹훅을 고칠 때" --files src/pay/webhook.py\nanc log lessons --files src/pay/webhook.py\nanc log ask --when 7d\nanc log report --week this')
     feat_multi = _code_block('anc answer --every-kb "환불 규정이 뭐야?"\nanc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"')
 
     main = f"""
 <section class="hero">
   <div>
     <div class="hero-badge">v0.8.2 · 로컬 KAG 지식 베이스</div>
-    <h1>모든 답에 근거를<br>걸어 둡니다</h1>
-    <p class="lead">여러 저장소의 코드, 정책 문서, Jira 티켓, Confluence, Figma 화면을 하나로 잇습니다. 질문마다 <strong>파일 이름·줄 번호·커밋 해시</strong>를 붙여서 바로 열어 확인할 수 있고, 모르는 것은 <strong>미확인</strong>으로 비워 둡니다.</p>
+    <h1>모든 답에 근거를 <br>걸어 둡니다</h1>
+    <p class="lead">AI 에이전트가 대화를 잊고 코드를 추측하지 않게 막습니다. 여러 저장소의 코드·정책 문서·Jira·Confluence·Figma·작업 일지를 <strong>내 컴퓨터 안에서 정적 분석으로 잇고</strong>, 모든 답에 <strong>파일:줄 번호·커밋 해시</strong>를 겁니다. 모르는 것은 <strong>미확인</strong>으로 비워 둡니다.</p>
     <div class="pill-row">
       <span class="pill">서버·벡터DB·API 키 없음</span>
       <span class="pill">파일:줄·커밋 해시 고정</span>
@@ -343,6 +350,39 @@ def _landing_ko() -> str:
     <div class="compare-card"><span class="badge badge-warn">전체 주입 CAG</span><h3>자료를 통째로 넣습니다</h3><ul><li>문서·코드가 늘수록 토큰 비용이 급증합니다</li><li>관계가 복잡하면 누락과 환각이 생깁니다</li><li>저장소 여러 개를 한 번에 넣기 어렵습니다</li></ul></div>
     <div class="compare-card highlight"><span class="badge badge-ok">AnchorWiki (KAG)</span><h3>정적 분석으로 근거를 먼저 찾습니다</h3><ul><li>로컬 SQLite(FTS5) + Git SQL 파일만으로 동작</li><li>함수→API→테이블 멀티홉 경로와 CRUD 표 제공</li><li>SHA-256 해시로 바뀐 원본 즉시 분리·비교</li></ul></div>
   </div>
+  <p class="compare-scroll-hint">← 표를 좌우로 밀어서 다른 도구와 비교해 보세요 →</p>
+  <div class="compare-matrix-wrap">
+    <table class="compare-matrix">
+      <thead>
+        <tr>
+          <th>비교 항목</th>
+          <th>수동 팀 위키<small>Notion · Confluence · GitHub Wiki</small></th>
+          <th>클라우드 AI 코드 위키<small>DeepWiki · CodeWiki류</small></th>
+          <th>벡터 코드 검색 · RAG<small>@Codebase · 임베딩 DB</small></th>
+          <th>로컬 마크다운 기억<small>CLAUDE.md · Obsidian</small></th>
+          <th class="col-aw">AnchorWiki<small>정적 분석 + Git SQL + SQLite KAG</small></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><th>실행 위치·코드 보안</th><td>클라우드 서버 저장</td><td>외부 서버에 저장소 업로드·연동 필요</td><td>임베딩 API·벡터 DB 필요</td><td>내 컴퓨터 마크다운 파일</td><td class="col-aw">100% 내 컴퓨터 (서버·벡터 DB·API 키 0개, Git에는 위치·해시·짧은 요약만 공유)</td></tr>
+        <tr><th>화면→API→함수→DB 추적</th><td>사람이 직접 그려야 함</td><td>AI가 읽고 설명 문장 생성</td><td>비슷한 조각만 검색(다단계 끊김)</td><td>연결 추적 없음</td><td class="col-aw">언어 서버·SQL 파서가 멀티홉 깨지는 곳 + 테이블별 C/R/U/D 줄 번호 + NULL 전파까지 정적 확정</td></tr>
+        <tr><th>답변 근거·환각 통제</th><td>문서 링크 수동 관리</td><td>요약문 중심이라 추측 구분 어려움</td><td>“이 파일 근처” 청크 제시</td><td>프롬프트 지시에만 의존</td><td class="col-aw">모든 근거에 파일:줄·커밋 고정 + [tool-checked] / [confirmed] / [미확인] 강제 분리, 못 이은 곳은 gap</td></tr>
+        <tr><th>변경 다음 날 (신선도)</th><td>사람이 안 고치면 즉시 낡음</td><td>재색인 전까지 옛 설명 유지</td><td>옛 청크와 새 코드가 섞여 나옴</td><td>직접 고치기 전까지 옛 규칙 유지</td><td class="col-aw">AI 호출 0회 SHA-256 비교로 바뀐 근거 즉시 격리 + 기록 당시·현재 원문 나란히 대조(4b)</td></tr>
+        <tr><th>다중 저장소·기획·화면</th><td>문서만 따로 존재</td><td>주로 단일 저장소 요약</td><td>코드 청크 위주</td><td>폴더 안 메모 위주</td><td class="col-aw">다중 Git 저장소 + Figma + Confluence + Jira를 한 그래프로 연결 (--every-kb)</td></tr>
+        <tr><th>작업 일지·교훈 기억</th><td>별도 페이지 수동 정리</td><td>없음</td><td>없음</td><td>길어질수록 매 턴 토큰 급증</td><td class="col-aw">anc log 내장 — 한 일·결정·교훈을 비공개로 쌓고 수정 파일(--files)에 맞는 교훈만 호출</td></tr>
+        <tr><th>에이전트 호환·토큰 비용</th><td>본문 전체를 읽어 토큰 큼</td><td>주로 브라우저 열람용</td><td>매 질문 임베딩 + 다수 청크 투입</td><td>매 턴 긴 마크다운 반복 주입</td><td class="col-aw">Claude · Codex · Antigravity · Gemini 동시 지원 + 필요한 줄(--max-bytes)만 전달</td></tr>
+        <tr><th>가장 잘 맞는 곳</th><td>긴 서사형 문서·전사 포털</td><td>공개 오픈소스 빠른 둘러보기</td><td>비슷한 코드 조각 찾기</td><td>짧은 고정 규칙 몇 줄</td><td class="col-aw">여러 저장소·문서·결정을 근거와 함께 팀·AI가 매일 정확히 조회·검증할 때</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tradeoff-box">
+    <strong>솔직한 한계와 함께 쓰는 법</strong>
+    <ul>
+      <li>긴 줄글 온보딩 문서나 비개발 직군용 자유 편집 포털은 Notion·Confluence가 더 편합니다. AnchorWiki는 그 문서와 Jira·Figma를 가져와 실제 코드·테이블과 이어 줄 때 진가를 발휘합니다.</li>
+      <li>커밋된(원격 저장소 소스는 push된) 내용을 기준으로 읽으며, 정적 호출·테이블 지도를 그릴 때는 언어 서버(<code>anc install &lt;언어&gt;</code>)가 필요합니다.</li>
+      <li>아직 지원하지 않는 언어나 실행 중에 조립되는 동적 SQL·주소는 억지로 추측하지 않고 <code>gap</code>(빈 곳) 또는 <code>모름</code>으로 남깁니다.</li>
+    </ul>
+  </div>
 </section>
 
 <section class="section">
@@ -397,15 +437,15 @@ def _landing_en() -> str:
     install_clone = _code_block('git clone https://github.com/ko-itbuddy/anchorwiki.git\ncd anchorwiki\nuv run scripts/install.py --verify\nuv run scripts/answer.py --kb examples/shop/kb "refund policy"')
     feat_impact = _code_block('anc answer "what breaks if check_refund_window is removed?"\nanc answer "what should I check before changing the orders table?"')
     feat_crud = _code_block('anc answer "orders"\nanc map --follow orders.receiver_name\nanc answer "what if orders.receiver_name is empty?"')
-    feat_log = _code_block('anc log add "Document payment retry conditions"\nanc log learn "Filter duplicate webhooks first" --files src/pay/webhook.py\nanc log lessons --files src/pay/webhook.py\nanc log ask --when 7d\nanc log report --week this')
+    feat_log = _code_block('anc log add done "[pay] Document payment retry conditions"\nanc log learn "Duplicate webhook charged twice" "Filter duplicate webhooks first" --project pay --when "editing payment webhooks" --files src/pay/webhook.py\nanc log lessons --files src/pay/webhook.py\nanc log ask --when 7d\nanc log report --week this')
     feat_multi = _code_block('anc answer --every-kb "refund policy"\nanc answer --kb team-api --kb team-docs "what blocks this ticket?"')
 
     main = f"""
 <section class="hero">
   <div>
     <div class="hero-badge">v0.8.2 · Local KAG Knowledge Base</div>
-    <h1>Every answer,<br>pinned to its source</h1>
-    <p class="lead">AnchorWiki connects code across repositories with policy docs, Jira tickets, Confluence pages and Figma screens. Every answer carries a <strong>file name, line number and commit hash</strong> so you can verify it right away. Anything unverified stays marked <code>unverified</code>.</p>
+    <h1>Every answer, <br>pinned to its source</h1>
+    <p class="lead">Stop AI agents from forgetting decisions or guessing links. AnchorWiki uses <strong>local static analysis</strong> to connect code across repositories with docs, Jira, Confluence, Figma and work logs—pinning every answer to a <strong>file:line and commit hash</strong>. Anything unverified stays marked <code>unverified</code>.</p>
     <div class="pill-row">
       <span class="pill">Zero vector DB · Zero API key</span>
       <span class="pill">File:line &amp; commit-pinned</span>
@@ -513,6 +553,39 @@ def _landing_en() -> str:
     <div class="compare-card"><span class="badge badge-warn">Vector RAG</span><h3>Fetches similar chunks</h3><ul><li>Ongoing vector DB and embedding API costs</li><li>Multi-hop call and table chains break easily</li><li>Stale chunks stay mixed in after edits</li></ul></div>
     <div class="compare-card"><span class="badge badge-warn">Full-Context CAG</span><h3>Stuffs everything into context</h3><ul><li>Token cost grows quickly as repos expand</li><li>Complex relations still trigger hallucinations</li><li>Hard to span multiple repositories at once</li></ul></div>
     <div class="compare-card highlight"><span class="badge badge-ok">AnchorWiki (KAG)</span><h3>Static analysis finds evidence first</h3><ul><li>Runs on local SQLite (FTS5) + Git SQL text only</li><li>Provides multi-hop paths and per-table CRUD</li><li>SHA-256 hashes isolate drifted originals at once</li></ul></div>
+  </div>
+  <p class="compare-scroll-hint">Scroll horizontally to compare all tools.</p>
+  <div class="compare-matrix-wrap">
+    <table class="compare-matrix">
+      <thead>
+        <tr>
+          <th>Dimension</th>
+          <th>Manual Team Wikis<small>Notion · Confluence · GitHub Wiki</small></th>
+          <th>Cloud AI Code Wikis<small>DeepWiki / CodeWiki-style</small></th>
+          <th>Vector Code Search · RAG<small>@Codebase · Embedding DB</small></th>
+          <th>Local Markdown Memory<small>CLAUDE.md · Obsidian</small></th>
+          <th class="col-aw">AnchorWiki<small>Static Analysis + Git SQL + SQLite KAG</small></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><th>Where it runs &amp; privacy</th><td>Cloud servers</td><td>Repo uploaded or linked externally</td><td>Embedding API &amp; vector DB</td><td>Local Markdown files</td><td class="col-aw">100% local (zero servers, vector DBs, or API keys; Git shares locations, hashes &amp; short summaries only)</td></tr>
+        <tr><th>UI→API→Function→DB trace</th><td>Drawn by hand</td><td>AI-generated prose summary</td><td>Similar chunks only (chains break)</td><td>No link tracing</td><td class="col-aw">LSP &amp; SQL parsers trace multi-hop blast radius, per-table C/R/U/D lines, and NULL flow deterministically</td></tr>
+        <tr><th>Citations &amp; hallucination</th><td>Manual doc links</td><td>Prose blends facts and guesses</td><td>&ldquo;Near this file&rdquo; chunks</td><td>Prompt instructions only</td><td class="col-aw">Every claim pinned to file:line + commit; [tool-checked] / [confirmed] / [unverified] split; gaps stay open</td></tr>
+        <tr><th>Day after edits (freshness)</th><td>Stale until edited by hand</td><td>Old summary until re-index</td><td>Old chunks mix with new code</td><td>Old rules until edited</td><td class="col-aw">Zero-AI SHA-256 check isolates drifted evidence and compares recorded vs. current excerpts (4b)</td></tr>
+        <tr><th>Multi-repo + specs &amp; UI</th><td>Docs live separately</td><td>Mostly single-repo summary</td><td>Mostly code chunks</td><td>Folder-local notes</td><td class="col-aw">Links Git repos, Figma, Confluence &amp; Jira in one graph (--every-kb)</td></tr>
+        <tr><th>Work log &amp; lessons</th><td>Manual separate pages</td><td>None</td><td>None</td><td>Long files inflate token cost</td><td class="col-aw">Built-in anc log stores decisions &amp; lessons privately and recalls matches by edited --files</td></tr>
+        <tr><th>Agents &amp; token cost</th><td>Loads full pages</td><td>Browser-oriented reading</td><td>Embeddings + many chunks</td><td>Long Markdown every turn</td><td class="col-aw">Claude · Codex · Antigravity · Gemini supported; static filter + --max-bytes cap</td></tr>
+        <tr><th>Best fit</th><td>Long narrative docs &amp; portals</td><td>Touring public OSS repos</td><td>Finding similar snippets</td><td>A few short static rules</td><td class="col-aw">Teams &amp; AI agents verifying code, docs and decisions every day with evidence</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tradeoff-box">
+    <strong>Honest trade-offs</strong>
+    <ul>
+      <li>For long narrative onboarding guides or freeform portals for non-engineering teams, Notion and Confluence are more comfortable. AnchorWiki shines when it pulls those docs, Jira tickets, and Figma screens in and links them to real code and tables.</li>
+      <li>It reads committed code (pushed commits for remote repo sources), and static call/table maps require installing each language server once (<code>anc install &lt;language&gt;</code>).</li>
+      <li>Unsupported languages and dynamic SQL/URLs built at runtime are never guessed—they stay explicitly reported as <code>gap</code> or <code>unknown</code>.</li>
+    </ul>
   </div>
 </section>
 

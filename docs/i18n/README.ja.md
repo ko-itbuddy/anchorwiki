@@ -85,8 +85,8 @@ anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
 **非公開の作業日誌と教訓（`anc log`）**
 
 ```bash
-anc log add "決済タイムアウトの再試行条件を整理"
-anc log learn "外部決済の Webhook は重複受信を先に弾く" --files src/pay/webhook.py
+anc log add done "[pay] 決済タイムアウトの再試行条件を整理"
+anc log learn "重複受信で決済が二重計上された" "外部決済の Webhook は重複受信を先に弾く" --project pay --when "決済 Webhook を変更するとき" --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this

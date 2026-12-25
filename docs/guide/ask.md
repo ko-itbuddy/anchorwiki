@@ -36,7 +36,23 @@ AI 없이도 근거를 찾을 수 있습니다. 이때는 문장으로 된 설�
 anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
 ```
 
-저장소를 직접 받았다면 `anc answer` 대신 `uv run scripts/answer.py`로 실행합니다(`map`·`ddl`은 `uv run --extra map --extra ddl scripts/...`).
+현재 폴더에 지식 베이스가 있거나 `anc default`로 기본 위키를 정해 두었다면 `--kb` 없이 `anc ask "주문하면 어느 테이블에 저장돼?"`처럼 묻습니다. 저장소를 직접 받았다면 `anc answer` 대신 `uv run scripts/answer.py`로 실행합니다(`map`·`ddl`은 `uv run --extra map --extra ddl scripts/...`).
+
+출력은 아래 다섯 구역으로 구성됩니다(조건에 따라 `1a`·`1b`·`1c`·`2a`·`4b`·`4d`가 함께 나옵니다).
+
+```text
+## 1. 핵심 결과 (DB Query Summary)
+- 조회 건수: 근거 사실 4건, 관계 경로 3건
+### 1a. 물은 이름의 관계
+- order_daily_info ← OrderStore.save [creates] api:OrderStore.java:14
+### 1b. 지우거나 바꾸면 깨질 수 있는 곳
+- 여기까지만 확인했습니다: … (2단계 → web:OrderPage.tsx:22)
+## 2. 근거 명세표 (Provenance Table)
+| [tool-checked] | `fn.api/OrderStore.java::save` | `api` | `OrderStore.java:14` | `git:…` | … |
+## 4. 원문 발췌 (Verified Excerpts)
+### 4b. 바뀐 원본 (기록 당시 vs 현재 원문 나란히 표시)
+## 5. 미확인 · 주의사항 (Unverified / Drift Notes)
+```
 
 결과는 이렇게 읽습니다.
 
@@ -119,11 +135,10 @@ creates table.api/bookshop/orders
 
 ```bash
 anc query --kb ../team-wiki/kb --quick "환불"
-anc query --kb ../team-wiki/kb --global "환불"
 ```
 
 - `--quick`: 질문의 낱말과 위키 단어 사전을 써서 관련 위치만 빠르게 뽑습니다.
-- `--global`: `kb.toml`에 `grouper`가 설정되어 있으면 계산된 묶음까지 함께 찾아 넓은 주제를 훑습니다. 자세한 옵션은 [자세한 설정과 규격](../reference.md#넓은-주제로-찾기)에 있습니다.
+- `--global`: `kb.toml`에 `grouper`를 설정하고 묶음을 계산해 둔 위키에서는 `anc query --kb <폴더> --global "환불"`로 묶음까지 함께 찾아 넓은 주제를 훑습니다. 자세한 옵션은 [자세한 설정과 규격](../reference.md#넓은-주제로-찾기)에 있습니다.
 
 ## 알아 둘 점
 

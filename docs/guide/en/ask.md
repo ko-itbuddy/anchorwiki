@@ -36,9 +36,25 @@ You can find evidence without AI too. In this case you get an evidence table and
 anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
 ```
 
-From a repository clone without `anc`, run `uv run scripts/answer.py` instead (for `map`/`ddl`, use `uv run --extra map --extra ddl scripts/...`).
+If a knowledge base lives in the current folder or you set one with `anc default`, you can omit `--kb` and run `anc ask "question"`. From a repository clone without `anc`, run `uv run scripts/answer.py` instead (for `map`/`ddl`, use `uv run --extra map --extra ddl scripts/...`).
 
 The question means "Which table is an order saved to?"
+
+Here is a compact preview of how the output sections appear (`1a`, `1b`, `1c`, `2a`, `4b` and `4d` show up only when relevant):
+
+```text
+## 1. 핵심 결과 (DB Query Summary)
+- 조회 건수: 근거 사실 4건, 관계 경로 3건
+### 1a. 물은 이름의 관계
+- order_daily_info ← OrderStore.save [creates] api:OrderStore.java:14
+### 1b. 지우거나 바꾸면 깨질 수 있는 곳
+- 여기까지만 확인했습니다: … (2-hop → web:OrderPage.tsx:22)
+## 2. 근거 명세표 (Provenance Table)
+| [tool-checked] | `fn.api/OrderStore.java::save` | `api` | `OrderStore.java:14` | `git:…` | … |
+## 4. 원문 발췌 (Verified Excerpts)
+### 4b. 바뀐 원본 (recorded vs. current excerpt side by side)
+## 5. 미확인 · 주의사항 (Unverified / Drift Notes)
+```
 
 Read the result like this. The section names are printed in Korean.
 
@@ -121,11 +137,10 @@ By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Ad
 
 ```bash
 anc query --kb ../team-wiki/kb --quick "환불"
-anc query --kb ../team-wiki/kb --global "환불"
 ```
 
 - `--quick`: uses the words in the question and the wiki's word tables to return matching places quickly.
-- `--global`: when `grouper` is configured in `kb.toml`, also searches calculated clusters for wide topics. Details are in [Detailed settings and specifications](../../reference.md#넓은-주제로-찾기) (Korean).
+- `--global`: on a wiki where `grouper` is configured in `kb.toml` and groups are calculated, `anc query --kb <dir> --global "환불"` also searches calculated clusters for wide topics. Details are in [Detailed settings and specifications](../../reference.md#넓은-주제로-찾기) (Korean).
 
 ## Things to know
 

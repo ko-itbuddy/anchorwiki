@@ -14,6 +14,7 @@ import json
 import posixpath
 import re
 import shutil
+import sys
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
@@ -22,7 +23,11 @@ from urllib.parse import quote, unquote, urlsplit
 
 from markdown_it import MarkdownIt
 
-from pages_landing import render_landing
+TESTS_DIR = Path(__file__).resolve().parent
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
+
+from pages_landing import render_landing  # noqa: E402
 from pages_theme import (
     CSS,
     JS_TEMPLATE,

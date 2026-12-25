@@ -471,6 +471,42 @@ details.mobile-toc a.lvl-3 { padding-left: 12px; font-size: 12.5px; }
 .compare-card ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--muted); }
 .compare-card li { margin-bottom: 5px; }
 
+.compare-matrix-wrap {
+  margin-top: 20px; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow);
+}
+.compare-matrix { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 13.5px; line-height: 1.5; }
+.compare-matrix th, .compare-matrix td {
+  padding: 12px 13px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border);
+  text-align: left; vertical-align: top; color: var(--muted);
+}
+.compare-matrix th:last-child, .compare-matrix td:last-child { border-right: 0; }
+.compare-matrix tbody tr:last-child th, .compare-matrix tbody tr:last-child td { border-bottom: 0; }
+.compare-matrix thead th {
+  background: var(--bg-alt); color: var(--text); font-weight: 800; font-size: 13px; vertical-align: middle;
+}
+.compare-matrix thead th small { display: block; font-weight: 600; color: var(--muted); font-size: 11.4px; margin-top: 2px; }
+.compare-matrix tbody th { color: var(--text); font-weight: 700; background: var(--bg-alt); width: 155px; }
+.compare-matrix .col-aw {
+  background: color-mix(in srgb, var(--teal-soft) 68%, var(--surface)); color: var(--text); font-weight: 600;
+  border-left: 2px solid var(--teal);
+}
+.compare-matrix thead th.col-aw {
+  background: var(--teal-soft); color: var(--teal); border-top: 0;
+}
+.compare-matrix thead th.col-aw small { color: var(--text); opacity: 0.85; }
+.compare-scroll-hint { display: none; margin: 8px 4px 0; font-size: 12px; color: var(--muted); }
+.tradeoff-box {
+  margin-top: 16px; padding: 16px 20px; border-radius: 14px;
+  border: 1px solid var(--border); background: var(--bg-alt); font-size: 13.5px; line-height: 1.6;
+}
+.tradeoff-box strong { color: var(--text); }
+.tradeoff-box ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+.tradeoff-box li { margin-bottom: 4px; }
+@media (max-width: 820px) {
+  .compare-scroll-hint { display: block; }
+}
+
 .arch-preview {
   margin-top: 18px; border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
   background: var(--surface); box-shadow: var(--shadow);

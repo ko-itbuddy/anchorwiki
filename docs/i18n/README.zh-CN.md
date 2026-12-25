@@ -85,8 +85,8 @@ anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
 **私密工作日志与教训（`anc log`）**
 
 ```bash
-anc log add "整理支付超时重试条件"
-anc log learn "外部支付 Webhook 先过滤重复通知" --files src/pay/webhook.py
+anc log add done "[pay] 整理支付超时重试条件"
+anc log learn "重复通知导致重复扣款" "外部支付 Webhook 先过滤重复通知" --project pay --when "修改支付 Webhook 时" --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this

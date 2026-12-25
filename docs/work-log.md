@@ -4,14 +4,16 @@
 
 ## 시작하기
 
-첫 줄을 적으면 일지가 저절로 만들어집니다. AI가 적어도 됩니다. `~/anchorwiki/work`에 `work`라는 비공개 KB가 생깁니다. macOS와 Linux에서는 폴더와 파일을 나만 읽을 수 있게 만듭니다. 그 폴더에 이미 무엇이 있거나 원격 저장소가 있는 git 저장소 안이면 만들지 않고 알려 줍니다. 다른 자리나 이름을 쓰려면 터미널에서 `uv run scripts/log.py init --kb <폴더> --name <이름>`을 실행하고 `y`로 답합니다. 이미 있는 일지 폴더를 `--kb`로 주면 내용을 바꾸지 않고 그 일지를 다시 씁니다. 질문에 답하는 기본 KB는 바뀌지 않습니다.
+첫 줄을 적으면 일지가 저절로 만들어집니다. AI가 적어도 됩니다. `~/anchorwiki/work`에 `work`라는 비공개 KB가 생깁니다. macOS와 Linux에서는 폴더와 파일을 나만 읽을 수 있게 만듭니다. 그 폴더에 이미 무엇이 있거나 원격 저장소가 있는 git 저장소 안이면 만들지 않고 알려 줍니다. 다른 자리나 이름을 쓰려면 터미널에서 `anc log init --kb <폴더> --name <이름>`을 실행하고 `y`로 답합니다. 이미 있는 일지 폴더를 `--kb`로 주면 내용을 바꾸지 않고 그 일지를 다시 씁니다. 질문에 답하는 기본 KB는 바뀌지 않습니다.
+
+한 줄 설치나 플러그인을 쓰면 어느 폴더에서나 `anc log ...`로 실행합니다. 저장소를 직접 clone 한 폴더에서는 `anc log` 대신 `uv run scripts/log.py`(`build`·`review`는 `uv run scripts/build.py`·`review.py`)로 바꿔 쓰면 같습니다.
 
 한 줄을 적고 KB에 넣습니다.
 
 ```bash
-uv run scripts/log.py add done "[shop] 환불 기한 계산을 고침 (result: 시험 12개 통과)"
-uv run scripts/log.py index
-uv run scripts/build.py --kb @work
+anc log add done "[shop] 환불 기한 계산을 고침 (result: 시험 12개 통과)"
+anc log index
+anc build --kb @work
 ```
 
 - `add` 뒤에는 `done`(한 일), `decision`(결정), `todo`(미룬 일), `waiting`(답 대기), `lesson`(교훈) 가운데 하나를 씁니다. 한국어 제목을 그대로 써도 됩니다.
@@ -87,7 +89,7 @@ uv run scripts/build.py --kb @work
 AI가 적은 줄이 맞으면 터미널에서 확정합니다. 줄을 보여 주고, 번호를 그대로 입력하면 `confirmed`가 됩니다. 나중에 그 줄을 고치면 다시 `미확인`이 됩니다. 다른 줄이 그 일을 끝내거나 교훈을 바로잡은 것만으로는 `미확인`이 되지 않고 `tool-checked`로 나옵니다.
 
 ```bash
-uv run scripts/log.py confirm k3f9
+anc log confirm k3f9
 ```
 
 `tool-checked`는 행이 그 줄에 적힌 대로라는 뜻이지, 적힌 내용이 사실이라는 뜻이 아닙니다. AI가 끝냈다고 적은 일은, 사람이 적은 일이었더라도 `미확인`이 됩니다.
@@ -99,7 +101,7 @@ AI가 `replaces`로 사람의 결정을 바꾼다고 적어도 사람의 결정�
 AI가 적은 줄은 그 줄을 적지 않은 다른 AI 세션이 확인할 수 있습니다. 위키의 행을 검토할 때와 같은 명령을 씁니다.
 
 ```bash
-uv run scripts/review.py next --row-key "node:log.2026-12-14.k3f9" --kb @work
+anc review next --row-key "node:log.2026-12-14.k3f9" --kb @work
 ```
 
 - 줄이 가리키는 커밋, 파일, 티켓을 열어 보고 맞으면 확정합니다. 열어 볼 것이 없으면 `미확인`으로 둡니다.
@@ -119,8 +121,8 @@ uv run scripts/review.py next --row-key "node:log.2026-12-14.k3f9" --kb @work
 등록한 저장소에서 내가 만든 커밋을 「한 일」 줄로 바꿉니다. 서버에는 묻지 않습니다. 저장소를 등록하는 법은 「아직 맞는지 확인하기」에 있습니다.
 
 ```bash
-uv run scripts/log.py collect
-uv run scripts/log.py collect --since 2026-12-14 --write
+anc log collect
+anc log collect --since 2026-12-14 --write
 ```
 
 `--write`가 없으면 보여 주기만 하고, 붙이면 일지에 적고 `index`까지 합니다. 같은 명령을 다시 실행해도 줄이 늘지 않습니다. 커밋을 고치거나(amend) 옮겨도(rebase, cherry-pick) 두 번 적지 않습니다.
@@ -137,8 +139,10 @@ uv run scripts/log.py collect --since 2026-12-14 --write
 매일 자동으로 모으려면 cron에 한 줄을 넣습니다.
 
 ```text
-50 23 * * * cd <AnchorWiki 폴더> && uv run scripts/log.py collect --write
+50 23 * * * $HOME/.local/bin/anc log collect --write
 ```
+
+저장소를 직접 clone 해서 쓴다면 `50 23 * * * cd <AnchorWiki 폴더> && uv run scripts/log.py collect --write`로 넣습니다.
 
 ## 묻기
 
@@ -152,11 +156,11 @@ uv run scripts/log.py collect --since 2026-12-14 --write
 
 | 알고 싶은 것 | 명령 |
 |---|---|
-| 지난주에 shop에서 한 일 | `uv run scripts/log.py ask --type done --project shop --when last-week` |
-| 답을 기다리는 일 | `uv run scripts/log.py ask --type waiting --open` |
-| 사흘 안에 마감인 일과 마감이 지난 일 | `uv run scripts/log.py ask --due-within 3` |
-| 왜 7일로 했는지 | `uv run scripts/log.py ask "7일" --type decision` |
-| shop에서 얻은 교훈 | `uv run scripts/log.py ask --type lesson --project shop` |
+| 지난주에 shop에서 한 일 | `anc log ask --type done --project shop --when last-week` |
+| 답을 기다리는 일 | `anc log ask --type waiting --open` |
+| 사흘 안에 마감인 일과 마감이 지난 일 | `anc log ask --due-within 3` |
+| 왜 7일로 했는지 | `anc log ask "7일" --type decision` |
+| shop에서 얻은 교훈 | `anc log ask --type lesson --project shop` |
 
 `--when`에는 `2026-12-14`, `2026-12`, `yesterday`, `this-week`, `last-month` 같은 말을 씁니다. `--since 7d`는 이레 전부터라는 뜻입니다.
 
@@ -165,8 +169,8 @@ uv run scripts/log.py collect --since 2026-12-14 --write
 일을 시작하기 전에 고칠 파일이나 낱말을 주면, 거기에 맞는 교훈을 최대 3개까지 짧게 보여 줍니다. 맞는 것이 없으면 `no lesson fits`라고만 나옵니다. 아무것도 쓰지 않습니다.
 
 ```bash
-uv run scripts/log.py lessons --files src/refund.py
-uv run scripts/log.py lessons "날짜 계산" --project shop
+anc log lessons --files src/refund.py
+anc log lessons "날짜 계산" --project shop
 ```
 
 ```text
@@ -184,7 +188,7 @@ uv run scripts/log.py lessons "날짜 계산" --project shop
 일지를 만들어 두었으면 「적어 둬」라고 하지 않아도 AI가 교훈을 적습니다. AI의 잘못을 바로잡았을 때, 같은 실패가 두 번 나서 원인을 찾았을 때, 방법을 바꾸자 풀렸을 때입니다. 적은 뒤에는 무엇을 적었는지 한 문장으로 알려 줍니다.
 
 ```bash
-uv run scripts/log.py learn "환불 기한이 하루 짧았다" "공휴일이 든 주로 먼저 시험한다" --project shop --when "날짜 계산을 고칠 때" --files src/refund.py
+anc log learn "환불 기한이 하루 짧았다" "공휴일이 든 주로 먼저 시험한다" --project shop --when "날짜 계산을 고칠 때" --files src/refund.py
 ```
 
 - 이 명령 하나로 `index`까지 끝나서, 바로 다음 `lessons`에 나옵니다. 다른 AI 세션이 확인하거나 사람이 `confirm`으로 확정하기 전까지 `미확인`입니다.
@@ -203,9 +207,9 @@ uv run scripts/log.py learn "환불 기한이 하루 짧았다" "공휴일이 �
 이 컴퓨터에 있는 저장소를 알려 주면, 교훈을 적은 뒤에 그 파일을 고친 커밋이 있는지 `lessons`가 확인합니다. 서버에는 묻지 않습니다.
 
 ```bash
-uv run scripts/log.py repos add ~/code/shop --name shop
-uv run scripts/log.py repos list
-uv run scripts/log.py repos remove shop
+anc log repos add ~/code/shop --name shop
+anc log repos list
+anc log repos remove shop
 ```
 
 내 목록(`peers.py list`)에 있는 위키가 이미 소스로 읽는 저장소는 묻지 않고 등록합니다. 처음 보는 저장소이거나 `--email`로 다른 주소를 더하면 터미널에서 `y`라고 답해야 합니다. 교훈의 `repo`와 이름이 같은 저장소를 보고, `repo`가 없으면 프로젝트 이름으로 찾습니다. 교훈에 `commit`이 있으면 그 커밋부터, 없으면 적은 날 다음부터 봅니다. 교훈마다 「파일」 줄에 결과가 나옵니다. 등록하지 않았거나 읽을 수 없는 저장소의 교훈은 「비교 안 함」이나 「비교 못 함」이라고 나옵니다. 아직 커밋하지 않은 변경은 보지 않습니다. `check_on`에 적은 날이 되어도 다시 보라고 알려 줍니다.
@@ -215,7 +219,7 @@ uv run scripts/log.py repos remove shop
 교훈 하나를 다른 KB에 넣을 수 있습니다. 넣을 줄을 그대로 보여 주고, 터미널에서 `y`라고 답해야 넣습니다. 다음이 모두 맞으면 묻지 않습니다.
 
 ```bash
-uv run scripts/log.py share l2x6 --to @team-lessons
+anc log share l2x6 --to @team-lessons
 ```
 
 묻지 않는 조건:
@@ -236,14 +240,14 @@ uv run scripts/log.py share l2x6 --to @team-lessons
 `report`는 하루나 한 주의 줄을 프로젝트별 표로 보여 줍니다. 문장을 지어내지 않고, 기록이 없는 날은 「기록 없음」이라고 적습니다.
 
 ```bash
-uv run scripts/log.py report --day 2026-12-14
-uv run scripts/log.py report --week last
+anc log report --day 2026-12-14
+anc log report --week last
 ```
 
 AI가 이 표를 줄여 글로 썼다면 같은 기간을 주고 검사합니다. 글의 줄마다 `log.2026-12-14.k3f9` 같은 번호가 있어야 하고, `미확인`인 줄을 인용했으면 그 말도 있어야 합니다. 하나라도 빠지면 종료코드 1로 끝나고 몇 번째 줄인지 알려 줍니다. 문장이 인용한 줄과 같은 뜻인지는 검사하지 못합니다.
 
 ```bash
-uv run scripts/log.py report --week last --check 보고.md
+anc log report --week last --check 보고.md
 ```
 
 ## 읽지 못한 줄

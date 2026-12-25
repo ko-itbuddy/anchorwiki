@@ -4,9 +4,9 @@
 
 > **한국어** | [English](docs/i18n/README.en.md) | [日本語](docs/i18n/README.ja.md) | [简体中文](docs/i18n/README.zh-CN.md) | [Español](docs/i18n/README.es.md) | [Deutsch](docs/i18n/README.de.md) · [문서 사이트](https://ko-itbuddy.github.io/anchorwiki/)
 
-"이 버튼을 누르면 어느 테이블이 바뀌지?", "환불 기간은 어디서 검사하지?"
+AI 에이전트는 대화가 새로 열리거나 요약되면 어제 정한 규칙을 잊고, 코드를 고칠 때마다 저장소를 처음부터 다시 뒤지며 토큰을 쓰고, 비슷한 이름을 추측으로 이어 틀린 답을 냅니다. 사람이 관리하는 위키는 코드가 바뀐 다음 날부터 낡고, 클라우드 AI 코드 위키에는 사내 비공개 저장소를 올리기 어렵습니다.
 
-AnchorWiki는 여러 저장소의 코드와 팀 문서를 한곳에 모아 이런 질문에 답합니다. 답마다 파일 이름, 줄 번호, 커밋이 붙어서 바로 열어 확인할 수 있습니다. 확인되지 않은 내용에는 `미확인`이라고 적습니다.
+AnchorWiki는 **내 컴퓨터 안에서 정적 분석(언어 서버·파서)으로 여러 저장소의 코드·정책 문서·티켓·화면·작업 일지를 하나로 잇고, 모든 답에 `파일:줄 번호·커밋 해시`를 걸어 주는 로컬 KAG 지식 베이스**입니다. 서버도, 벡터 DB도, 별도 API 키도 필요 없습니다. 확인되지 않은 내용에는 `미확인`이라고 적습니다.
 
 - **화면에서 테이블까지 잇습니다.** 화면 코드의 요청이 어느 서버의 어느 함수로 가고, 그 함수가 어느 테이블을 읽고 쓰는지 단계마다 근거를 붙여 보여 줍니다.
 - **바꾸거나 지우기 전에 영향을 봅니다.** 「이 함수 지우면 어디가 깨져?」, 「이 테이블 바꾸면 뭐 봐야 해?」에 몇 단계 떨어진 화면·API·예약 작업·큐까지 이어진 길을 보여 주고, 테이블별 생성·읽기·수정·삭제(`CRUD`) 표와 `테이블.열` 값이 비었을 때(NULL)의 흐름도 따라갑니다.
@@ -18,6 +18,25 @@ AnchorWiki는 여러 저장소의 코드와 팀 문서를 한곳에 모아 이�
 - **밖으로 나가는 것:** AnchorWiki 프로그램은 코드를 밖으로 보내지 않습니다. 단, AI 에이전트로 묻거나 빈 곳을 채우면 에이전트가 읽은 내용(질문, 근거, 열어 본 코드)이 그 AI 회사로 전송되며, 그 제품의 약관을 따릅니다. 네트워크는 원본 저장소의 `git fetch`, uv와 `anc install`의 내려받기, Figma·Confluence·Jira 연결에 씁니다. `answer.py`, `query.py`, `map.py`, `check.py`는 AI를 쓰지 않습니다.
 
 Claude Code, Codex CLI, Antigravity, Gemini CLI에서 평소 말로 물어도 되고, 명령으로 직접 물어도 됩니다. 팀에 이미 지식 베이스가 있고 묻기만 한다면 [기존 팀 지식 베이스에 합류하기](docs/guide/start-a-team-kb.md#기존-팀-지식-베이스에-합류하기)부터 보세요.
+
+## 다른 위키·코드 지식 도구와 무엇이 다른가요?
+
+| 비교 항목 | 수동 팀 위키<br>(Notion · Confluence · GitHub Wiki) | 클라우드 AI 코드 위키<br>(DeepWiki · CodeWiki류) | 벡터 코드 검색 · RAG<br>(`@Codebase` · 임베딩 DB) | 로컬 마크다운 기억<br>(`CLAUDE.md` · Obsidian) | **AnchorWiki**<br>(정적 분석 + Git SQL + SQLite KAG) |
+|---|---|---|---|---|---|
+| **실행 위치·코드 보안** | 클라우드 서버 저장 | 외부 서버에 저장소 업로드·연동 필요 | 임베딩 API·벡터 DB 필요 | 내 컴퓨터 마크다운 파일 | **100% 내 컴퓨터** (서버·벡터 DB·API 키 0개, Git에는 위치·해시·짧은 요약만 공유) |
+| **화면 → API → 함수 → DB 추적** | 사람이 직접 그려야 함 | AI가 읽고 설명 문장 생성 | 비슷한 코드 조각만 검색(다단계 연결 끊김) | 연결 추적 없음 | **언어 서버·SQL 파서가 멀티홉 `깨지는 곳` + 테이블별 `C/R/U/D` 줄 번호 + `NULL` 전파까지 정적 확정** |
+| **답변 근거와 환각 통제** | 문서 링크 수동 관리 | 요약문 중심이라 추측이 섞여도 가려내기 어려움 | "이 파일 근처" 청크 제시 | 프롬프트 지시에만 의존 | **모든 근거에 `파일:줄·커밋` 고정 + `[tool-checked]` / `[confirmed]` / `[미확인]` 강제 분리, 못 이은 곳은 `gap`으로 표시** |
+| **코드가 바뀐 다음 날 (신선도)** | 사람이 안 고치면 즉시 낡음 | 재색인 전까지 옛 설명 유지 | 옛 청크와 새 코드가 섞여 나옴 | 직접 고치기 전까지 옛 규칙 유지 | **질문·동기화 때마다 AI 호출 0회로 SHA-256 비교 → 바뀐 근거 즉시 격리 + 기록 당시·현재 원문 나란히 대조(`4b`)** |
+| **다중 저장소 + 기획·티켓·화면** | 문서만 따로 존재 | 주로 코드 저장소 단위 요약 | 코드 청크 위주 | 폴더 안 메모 위주 | **프론트·백엔드 다중 Git 저장소 + Figma 화면 + Confluence 문서 + Jira 티켓을 한 그래프로 연결 (`--every-kb`)** |
+| **작업 일지·실수 교훈 기억** | 별도 페이지 수동 정리 | 없음 | 없음 | 파일이 길어질수록 매번 읽는 토큰 급증 | **`anc log` 내장 — 한 일·결정·교훈을 비공개로 쌓고, 수정할 파일(`--files`)에 맞는 교훈만 바로 호출** |
+| **AI 에이전트 호환·토큰 비용** | 본문 전체를 읽어 토큰 소모 큼 | 주로 웹 브라우저 열람용 | 매 질문 임베딩 + 다수 청크 투입 | 매 턴 긴 마크다운 반복 주입 | **Claude Code · Codex · Antigravity · Gemini CLI 동시 지원 + 정적 도구가 먼저 추려 필요한 줄(`--max-bytes`)만 전달** |
+| **가장 잘 맞는 곳** | 사람이 읽는 긴 서사형 문서·전사 포털 | 공개 오픈소스 구조를 빠르게 둘러볼 때 | 처음 보는 저장소에서 비슷한 코드 조각 찾기 | 짧은 고정 규칙 몇 줄 적어 두기 | **여러 저장소·문서·결정을 근거와 함께 팀·AI 에이전트가 매일 정확히 조회하고 검증할 때** |
+
+**솔직한 한계와 함께 쓰는 법**
+
+- 긴 줄글 형태의 온보딩 문서나 비개발 직군용 자유 편집 포털은 Notion·Confluence가 더 편합니다. AnchorWiki는 그 문서와 Jira·Figma를 소스로 가져와 실제 코드·테이블과 이어 줄 때 진가를 발휘합니다.
+- 커밋된(원격 저장소 소스는 push된) 내용을 기준으로 읽으며, 정적 호출·테이블 지도를 그릴 때는 해당 언어의 언어 서버(`anc install <언어>`)가 필요합니다.
+- 아직 지원하지 않는 언어나 실행 중에 문자열로 조립되는 동적 SQL·주소는 억지로 추측하지 않고 `gap`(빈 곳) 또는 `모름`으로 솔직하게 남깁니다.
 
 ## 5분 안에 해 보기
 
@@ -134,8 +153,8 @@ anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
 **비공개 작업 일지와 교훈 (`anc log`)**
 
 ```bash
-anc log add "결제 타임아웃 재시도 조건 정리"
-anc log learn "외부 결제 웹훅은 중복 수신을 먼저 거른다" --files src/pay/webhook.py
+anc log add done "[pay] 결제 타임아웃 재시도 조건 정리"
+anc log learn "중복 수신으로 결제가 두 번 잡혔다" "외부 결제 웹훅은 중복 수신을 먼저 거른다" --project pay --when "결제 웹훅을 고칠 때" --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this
@@ -176,7 +195,7 @@ anc doctor
 | 지도 그리기 | 위의 것과, 코드에 쓴 언어의 분석 프로그램(언어 서버) |
 | 빈 곳 채우기 | 위의 것과, Claude Code 같은 AI 에이전트 |
 
-언어 서버는 지도를 그릴 때만 필요합니다. `uv run scripts/anc.py install <설치 이름>`은 출처와 크기를 먼저 보여 주고, `--yes`를 붙여야 내려받습니다.
+언어 서버는 지도를 그릴 때만 필요합니다. `anc install <설치 이름>`(저장소를 직접 받았다면 `uv run scripts/anc.py install <설치 이름>`)은 출처와 크기를 먼저 보여 주고, `--yes`를 붙여야 내려받습니다.
 
 | 읽을 코드 | 설치 이름 | 설치된 크기 | 먼저 있어야 하는 것 |
 |---|---|---|---|
@@ -213,7 +232,7 @@ anc doctor
 - **`check.py`가 `empty input`으로 실패:** 새 지식 베이스에서는 정상입니다. 아직 비어 있는 항목을 알려 주는 것입니다.
 - **`UnknownIssuer` 오류:** 회사 보안 프로그램이 통신을 검사하는 환경입니다. 명령 앞에 `UV_SYSTEM_CERTS=1`을 붙이세요. Windows PowerShell에서는 먼저 `$env:UV_SYSTEM_CERTS = "1"`을 실행합니다. 이 설정은 `uv`에만 통합니다. `anc install parsers`가 인증서 때문에 실패하면 `anc install parsers --yes --system-certificates`를 한 번 실행하세요. `anc install`이 언어 서버를 받다가 인증서 때문에 실패하면, 메시지에 나온 환경 변수에 회사 인증서 파일(PEM 형식)의 경로를 지정하세요. 파일을 직접 받는 언어 서버는 `SSL_CERT_FILE`, `npm`으로 받는 언어 서버는 `NODE_EXTRA_CA_CERTS`입니다. PowerShell에서는 `$env:SSL_CERT_FILE = "C:\certs\company.crt"`처럼 지정합니다.
 - **Windows PowerShell에서 받아 둔 출력의 한글이 깨짐:** 명령의 출력을 변수에 담거나 다른 명령으로 넘길 때, 콘솔이 UTF-8이 아니면 생깁니다. 먼저 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`을 실행하세요. 그 창에서만 통하므로 PowerShell 창을 새로 열 때마다 실행하거나 프로필에 직접 넣습니다. 콘솔이 UTF-8이 아니면 `anc doctor`가 알려 줍니다.
-- **`map.py`가 언어 서버가 없다며 멈춤:** 메시지에 나온 `anc install ...`은 `uv run scripts/anc.py install ...`로 바꿔 실행하세요. 방법은 [지도 그리기](docs/guide/connect-repositories.md)에 있습니다.
+- **`map.py`가 언어 서버가 없다며 멈춤:** `anc install <이름> --yes`(저장소를 직접 받았다면 `uv run scripts/anc.py install <이름> --yes`)로 설치하세요. 방법은 [지도 그리기](docs/guide/connect-repositories.md)에 있습니다.
 - **`build.py`가 멈춤:** 누가 `kb.db`를 직접 고쳤습니다. 메시지에 나온 복사본을 확인하세요. 버려도 되는 내용이면 `build.py --discard-db-changes`를 실행합니다.
 
 ## 어떻게 저장되나

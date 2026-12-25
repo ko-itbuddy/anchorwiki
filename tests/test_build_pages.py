@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-import build_pages
+from tests import build_pages
 
 ROOT = Path(__file__).resolve().parents[1]
 _HANGUL_RE = re.compile(r"[가-힣]")

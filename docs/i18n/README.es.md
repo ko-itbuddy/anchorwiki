@@ -85,8 +85,8 @@ Gestione la lista de wikis con `anc peers` y enlace elementos entre wikis con `a
 **Diario de trabajo privado y lecciones (`anc log`)**
 
 ```bash
-anc log add "Revisar condiciones de reintento ante timeout de pago"
-anc log learn "Filtrar webhooks de pago duplicados primero" --files src/pay/webhook.py
+anc log add done "[pay] Revisar condiciones de reintento ante timeout de pago"
+anc log learn "Webhook duplicado cobró dos veces" "Filtrar webhooks de pago duplicados primero" --project pay --when "al editar webhooks de pago" --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log ask --when 7d
 anc log report --week this

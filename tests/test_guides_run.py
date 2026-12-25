@@ -32,7 +32,7 @@ NO_WIKI = {"install.md": "loads the program from a server and installs it", "imp
 NOT_RUN = {
     "git clone ": "needs a server", " push": "needs a server", " remote add ": "needs a server", " fetch origin": "needs a server",
     "origin/main": "needs a server", " switch ": "names a branch of the reader", "<": "holds a value of the reader",
-    "scripts/anc.py": "installs programs", "scripts/ddl.py": "needs the language servers", "scripts/map.py": "needs the language servers",
+    "scripts/anc.py": "installs programs", "anc ddl ": "needs the language servers", "scripts/map.py": "needs the language servers",
     "bookshop/": "needs the language servers", "bind.web//api": "a gap of that map", "--row-key": "a person answers", "scripts/eval.py --kb ../": "the questions of the reader", "scripts/review.py next --filled": "needs the map",
     "git remote set-branches": "tests/test_doctor.py runs these four", "git checkout main": "the same", "git pull": "needs a server",
 }
@@ -55,17 +55,25 @@ class GuidesTest(PeersCase):
         """Runs one line as if it had been typed in the folder of the program, with the folders beside it in a place of its own."""
         line = line.replace("../", f"{self.tmp.as_posix()}/").replace(f" {self.tmp.as_posix()}/docs ", " ../docs ")  # as seen from the wiki
         line = line.replace(" eval.try.json", f" {self.tmp.as_posix()}/eval.try.json")
-        if not line.startswith("uv run "):
+        if not (line.startswith("uv run ") or line.startswith("anc ")):
             done = subprocess.run([BASH, "-c", line], capture_output=True, text=True, encoding="utf-8", cwd=self.tmp)
             self.assertEqual(done.returncode, 0, f"{line}\n{done.stdout}{done.stderr}")
             return done.stdout
         words = shlex.split(line)
-        for option, kb in zip(words, words[1:]):  # a path that lost its way would make a wiki, and a hook of git, in the program itself
+        rewritten = list(words)
+        for idx, (option, kb) in enumerate(zip(words, words[1:])):  # a path that lost its way would make a wiki, and a hook of git, in the program itself
             example = kb.startswith("examples/") and (ROOT / kb / "kb.toml").exists()
-            if option == "--kb" and not example and not (Path(kb).is_absolute() and Path(kb).resolve().is_relative_to(self.tmp.resolve())):
-                raise AssertionError(f"not in the folder of this test: {line}")
-        at = next(i for i, word in enumerate(words) if word.startswith("scripts/"))
-        code, said = run(importlib.import_module(f"scripts.{Path(words[at]).stem}"), *words[at + 1:])
+            if option == "--kb":
+                if example:
+                    rewritten[idx + 1] = str(ROOT / kb)
+                elif not (Path(kb).is_absolute() and Path(kb).resolve().is_relative_to(self.tmp.resolve())):
+                    raise AssertionError(f"not in the folder of this test: {line}")
+        if line.startswith("anc "):
+            code, said = run(importlib.import_module(f"scripts.{rewritten[1]}"), *rewritten[2:])
+            self.assertEqual(code, 0, f"{line}\n{said}")
+            return said
+        at = next(i for i, word in enumerate(rewritten) if word.startswith("scripts/"))
+        code, said = run(importlib.import_module(f"scripts.{Path(rewritten[at]).stem}"), *rewritten[at + 1:])
         self.assertEqual(code, 0, f"{line}\n{said}")
         return said
 
