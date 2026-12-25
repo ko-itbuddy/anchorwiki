@@ -174,6 +174,44 @@ SELECTS = {  # the word for the empty `receiver_name` at each result that it goe
     "SELECT DISTINCT LOWER(receiver_name) AS who FROM orders LIMIT 100": {"who": PASSED_ON},
 }
 
+# Reported by random statements against SQLite as "not-counted, and it changes the result", and judged a fault of that comparison: it takes the
+# whole row away, and HAVING asks another column of the same row. So that anybody can check it, here is what SQLite answers (sorted) for
+# `y`: with the name of row `n` empty; with that row gone; and with the name still empty and only that other column changed, so that HAVING
+# lets the group through. The last two are the same: the empty name never counted, the other column took the group away.
+# The second statement has a column in HAVING that is neither grouped nor counted: MySQL (as it is set up) and PostgreSQL refuse it.
+JUDGED = [
+    ('SELECT (SELECT COUNT(*) FROM delivery_score s WHERE s.receiver = o.receiver_name) AS x, COUNT((SELECT s.score FROM delivery_score s WHERE s.receiver = o.receiver_name)) AS y '
+     'FROM orders o WHERE (o.receiver_name || 0) IS NULL GROUP BY (SELECT COUNT(*) FROM delivery_score s WHERE s.receiver = o.receiver_name) '
+     'HAVING AVG(o.weight) > 0',
+     HOLED, 3, [], [(0, 0)],
+     ('weight', 5), [(0, 0)]),
+    ("SELECT ('a' + 1) AS x, MIN(o.receiver_name) AS y "
+     "FROM orders o WHERE CASE WHEN NULL NOT BETWEEN 'a' AND o.status THEN o.status ELSE o.receiver_name END IS NULL GROUP BY ('a' + 1) "
+     "HAVING ('a' + 1) <> o.status",
+     HOLED, 10, [], [(1, None)],
+     ('status', 'x'), [(1, None)]),
+    ('SELECT o.receiver_name AS x, SUM(o.receiver_name) AS y '
+     'FROM orders o FULL JOIN delivery_score d ON o.receiver_name = d.receiver WHERE NOT ((o.weight = o.receiver_name) IS TRUE) GROUP BY o.receiver_name '
+     'HAVING TOTAL(o.weight) > 0',
+     HOLED, 3, [('a', 0.0), ('azz', 0.0), ('h', 0.0), ('x', 0.0)], [(None, None), ('a', 0.0), ('azz', 0.0), ('h', 0.0), ('x', 0.0)],
+     ('weight', 5), [(None, None), ('a', 0.0), ('azz', 0.0), ('h', 0.0), ('x', 0.0)]),
+    ('SELECT o.receiver_name AS x, COUNT(o.receiver_name) AS y '
+     "FROM orders o WHERE (CASE WHEN '' LIKE o.weight THEN o.status END <> o.status) IS NOT FALSE GROUP BY o.receiver_name "
+     'HAVING COALESCE(SUM(o.weight),0) > 0',
+     HOLED, 3, [('a', 2), ('azz', 1), ('h', 1), ('x', 1)], [(None, 0), ('a', 2), ('azz', 1), ('h', 1), ('x', 1)],
+     ('weight', 5), [(None, 0), ('a', 2), ('azz', 1), ('h', 1), ('x', 1)]),
+    ('SELECT NULLIF(o.status, o.nick) AS x, COUNT(DISTINCT o.receiver_name) AS y '
+     "FROM orders o JOIN delivery_score d ON 0 NOT IN ('', '') GROUP BY NULLIF(o.status, o.nick) "
+     'HAVING SUM(o.weight) > 0',
+     FULL, 3, [('', 1), ('HELD', 1), ('NEW', 2)], [('', 1), ('HELD', 1), ('NEW', 2), ('PAID', 1)],
+     ('weight', 5), [('', 1), ('HELD', 1), ('NEW', 2), ('PAID', 1)]),
+    ('SELECT o.receiver_name AS x, COUNT(DISTINCT (o.receiver_name + 1)) AS y '
+     'FROM orders o JOIN delivery_score d ON d.order_id = o.id GROUP BY o.receiver_name '
+     'HAVING MIN(ABS(o.weight)) > 0',
+     HOLED, 2, [('', 1), ('a', 1), ('azz', 1), ('h', 1), ('x', 1)], [(None, 0), ('', 1), ('a', 1), ('azz', 1), ('h', 1), ('x', 1)],
+     ('weight', 5), [(None, 0), ('', 1), ('a', 1), ('azz', 1), ('h', 1), ('x', 1)]),
+]
+
 
 def words(sql: str, source: str = "receiver_name", *, tables: dict = TABLES, dialect: str = "sqlite") -> dict[str, str]:
     from kagkit.adapters.table_access.sql_values import read_values
@@ -218,6 +256,20 @@ class TestSelects(unittest.TestCase):
                 names = [d[0] for d in database(FULL).execute(sql).description]
                 for name, word in found.items():
                     self.assertEqual(wrong(word, names.index(name) if name else None, sql, "orders", "receiver_name"), "")
+
+    def test_a_group_that_another_column_takes_away_is_no_fault_of_the_empty_name(self) -> None:
+        for sql, rows, n, empty, gone, (other, value), let_through in JUDGED:
+            with self.subTest(sql):
+                self.assertEqual(words(sql)["y"], NOT_COUNTED)
+                db = database(rows)
+                db.execute(f"update orders set receiver_name = null where rowid = {n}")
+                self.assertEqual(Counter(db.execute(sql).fetchall()), Counter(empty))
+                self.assertNotEqual(empty, gone)
+                db.execute(f"update orders set {other} = ? where rowid = {n}", (value,))
+                self.assertEqual(Counter(db.execute(sql).fetchall()), Counter(let_through))
+                self.assertEqual(let_through, gone)
+                db.execute(f"delete from orders where rowid = {n}")
+                self.assertEqual(Counter(db.execute(sql).fetchall()), Counter(gone))
 
     def test_the_columns_are_those_that_sqlglot_leads_to(self) -> None:
         from sqlglot import exp

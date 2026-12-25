@@ -14,6 +14,7 @@ import traceback
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -27,12 +28,15 @@ import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
 from kagkit.adapters.store.built_tables import FINDING  # noqa: E402
 from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
+from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from kagkit.application.breaks_uc import breaks_of  # noqa: E402
 from kagkit.application.query_uc import path_between  # noqa: E402
 from kagkit.domain.found_rows import shortest_path  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
 from scripts import answer, build, ddl, fetch, query  # noqa: E402
 from scripts._filters import NodesByKey  # noqa: E402
+from tests import test_steps_of_a_value as value_steps  # noqa: E402
 from tests.old_form import git  # noqa: E402
 
 LIBRARY = ROOT / "examples" / "town-library"
@@ -190,6 +194,37 @@ class WhatBreaksTest(OfAnExample):
             self.assertEqual(self.run_command(ddl, "--touched-by", "request_refund"), (0, "no table was found\n"))
             self.assertEqual(self.run_command(ddl, "--touched-by", "nobody")[0], 1)
             self.assertEqual(watch.found, {})
+
+
+class StepsOfAValueTest(unittest.TestCase):
+    def test_all_steps_of_a_value_read_no_table_whole(self) -> None:
+        """The rows of tests/test_steps_of_a_value.py in a real store, with an open place and many rows that have nothing to do with it."""
+        told = {**value_steps.STORY, **{(f"function.shop/z.py::other{n}", "reads", "table.shop/main/orders"): [(n, "", ())] for n in range(1, 60)}}
+        gap = {"source": "shop", "rel": "uses_value", "reason": "value-unread", "from": value_steps.LIST, "raw": "orders.name", "candidates": json.dumps([value_steps.ORDER])}
+        view = value_steps.view_of(told, gaps=[gap])
+        nodes, edges = view.full.neighbours([one for one, node in view.full.nodes.items() if node["type"] != "ticket"])
+        pack = value_steps.PACK
+        pack = replace(pack, rels={**pack.rels, "same_value": pack.rels.get("same_value") or replace(pack.rels["sets_value"], src=("field",), dst=("field",), pairs=None)})
+
+        def whole(node: dict[str, Any]) -> str:
+            needs = {name: "x" for name, kind in pack.node_types[node["type"]].fields.items() if kind.required}
+            return json.dumps({**needs, **json.loads(node["attrs_json"])}, sort_keys=True)
+        held, keys = {"origin": "extract", "confidence": "tool-checked"}, [f"edge:{e['src']}|{e['rel']}|{e['dst']}" for e in edges]
+        rows = Rows.empty()
+        rows.set_table("source", [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in value_steps.NAMES])
+        rows.set_table("node", [{"summary": "", **n, **held, "attrs_json": whole(n)} for n in nodes])
+        rows.set_table("edge", [{**e, **held} for e in edges])
+        rows.set_table("evidence", [{**proof, "row_key": key, "seq": n} for key in keys for n, proof in enumerate(view.full.evidence(key), 1)])
+        path = str(Path(self.enterContext(tempfile.TemporaryDirectory())) / "steps.db")
+        SqliteStore(path).rebuild(rows, pack, "x")
+        watch = Watch()
+        with watch.on():
+            view.full = view.current = SqliteStore(path)
+            found = value_steps.look(view=view)
+        self.assertGreater(watch.statements, 5)
+        self.assertEqual(watch.found, {})
+        self.assertEqual([(s.by, s.gives, s.if_empty, s.where) for s in found.steps], [(s.by, s.gives, s.if_empty, s.where) for s in value_steps.look().steps])
+        self.assertEqual(value_steps.reasons(found)["open-place"], ("gap.shop/0",))
 
 
 class LookupsTest(OfAnExample):

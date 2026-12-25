@@ -64,14 +64,15 @@ def with_ended_ends(breaks: Iterable[Mapping[str, Any]], ended: Mapping[str, str
     return tuple({**one, "ends": [marked(end) for end in one["ends"]]} for one in breaks)
 
 
-def _how_far(one: Mapping[str, Any], korean: bool) -> str:
+def how_far(one: Mapping[str, Any], korean: bool, more_words: Mapping[str, tuple[str, str]] | None = None) -> str:
+    """The first line of an answer. `more_words`: for reasons that the walk of this file does not know, Korean and English."""
     code = (lambda name: f"`{cell_code(name)}`") if korean else in_text
     said = []
     for short in one["short"]:
         names = short["names"] if short["reason"] in _ALL_NAMED else short["names"][:_NAMED]
         more = len(short["names"]) - len(names)
         rest = (f" 외 {more}곳" if korean else f" and {more} more") if more else ""
-        said.append(_SHORT[short["reason"]][0 if korean else 1].format(short["total"]) + (f": {', '.join(map(code, names))}{rest}" if names else ""))
+        said.append({**_SHORT, **(more_words or {})}[short["reason"]][0 if korean else 1].format(short["total"]) + (f": {', '.join(map(code, names))}{rest}" if names else ""))
     if not one["sources"]:
         said.append("등록된 코드 저장소가 없음" if korean else "no code source is registered")
     if korean:
@@ -137,7 +138,7 @@ def lines_of_breaks(breaks: Sequence[Mapping[str, Any]], badge: Badge, *, korean
     lines: list[str] = []
     for one in breaks:
         labels = {thing["id"]: thing["label"] for thing in one["things"]}
-        lines += [_how_far(one, korean), _numbers(one, korean)]
+        lines += [how_far(one, korean), _numbers(one, korean)]
         by_source: dict[str, list[Mapping[str, Any]]] = {}
         for end in sorted(one["ends"], key=lambda end: "ended" in end):
             by_source.setdefault(str(end["place"]).partition(":")[0], []).append(end)
@@ -148,4 +149,4 @@ def lines_of_breaks(breaks: Sequence[Mapping[str, Any]], badge: Badge, *, korean
     return [" ".join(line.splitlines()) for line in lines]  # a name with a line end forges no line
 
 
-__all__ = ["breaks_as_dict", "lines_of_breaks", "with_ended_ends"]
+__all__ = ["breaks_as_dict", "how_far", "lines_of_breaks", "with_ended_ends"]

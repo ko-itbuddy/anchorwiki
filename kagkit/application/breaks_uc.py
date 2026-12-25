@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -35,13 +35,18 @@ def breaks_of(
         starts = [str(one["id"]), *starts_of(view, view.full, pack, one)]
         found = what_breaks(pack, starts, lambda ring: _near(view, ring), limit)
         code = [raw for raw in sources if pack.adapter_of(str(raw["kind"])) == "code"]
-        short = (*found.short, *_of_sources(view, pack, found, code, vcs, fs, kb_dir), *_of_open_ends(view, pack, found))
+        tables = any(found.things[one].role in ("data", "column") for one in found.starts)
+        short = (*found.short, *of_sources(view, pack, code, vcs, fs, kb_dir, tables=tables), *of_open_ends(view, pack, found.things))
         return replace(found, short=short, sources=len(code), places=_places(view, pack, found))
 
 
 def _near(view: CheckedView, ring: Sequence[str]) -> tuple[list[Thing], list[Link]]:
-    """The full view, so that a link whose original has changed is walked and marked; the current one says which links are that."""
-    nodes, edges = view.full.neighbours(list(ring))
+    return marked(view, ring, *view.full.neighbours(list(ring)))
+
+
+def marked(view: CheckedView, ring: Sequence[str], nodes: Iterable[Mapping[str, Any]], edges: Sequence[Mapping[str, Any]]) -> tuple[list[Thing], list[Link]]:
+    """What the full view has around `ring`, so that a link whose original has changed is walked and marked; the current one says which links are that."""
+    nodes = list(nodes)
     here = {edge_key(e) for e in view.current.neighbours(list(ring))[1]}
     away = {edge_key(e): e for e in edges if edge_key(e) not in here}
     view.stale.read(row for one, e in away.items() for row in (one, f"node:{e['src']}", f"node:{e['dst']}"))
@@ -71,14 +76,15 @@ def _said(reason: str, names: Collection[str], total: int = 0) -> list[Short]:
     return [Short(reason, total or len(names), tuple(names))] if names else []
 
 
-def _of_sources(
-    view: CheckedView, pack: Pack, found: Reach, code: Sequence[Mapping[str, Any]], vcs: VersionControl | None, fs: WorkspaceFS, kb_dir: str,
+def of_sources(
+    view: CheckedView, pack: Pack, code: Sequence[Mapping[str, Any]], vcs: VersionControl | None, fs: WorkspaceFS, kb_dir: str, *, tables: bool,
 ) -> list[Short]:
+    """`tables`: whether it matters who uses a table."""
     others = _said(NOT_ASKED, sorted({link.kb for link in view.links}))
     if vcs is None:
         return [*_said(READ_FAILED, sorted(str(raw["name"]) for raw in code)), *others]
     kinds = [kind for kind in MAP_KINDS if kind in pack.rels]
-    if any(found.things[one].role in ("data", "column") for one in found.starts):
+    if tables:
         kinds.append(USE_KIND)  # who reads and writes a table is read by a command of its own
     states = states_now(view.full, pack, code, vcs, fs, kb_dir)
     failed = {s.source for s in states if s.error or s.mixed}
@@ -92,8 +98,8 @@ def _of_sources(
     ]
 
 
-def _of_open_ends(view: CheckedView, pack: Pack, found: Reach) -> list[Short]:
-    more = left_open(view.full, pack, found.things)
+def of_open_ends(view: CheckedView, pack: Pack, things: Mapping[str, Thing]) -> list[Short]:
+    more = left_open(view.full, pack, things)
     return [*_said(OPEN_PLACE, more.places), *_said(UNTIED, more.untied), *_said(UNRESOLVED, sorted(more.unresolved), sum(more.unresolved.values()))]
 
 
@@ -103,4 +109,4 @@ def _places(view: CheckedView, pack: Pack, found: Reach) -> dict[str, str]:
     return {row: where_of(pack, proofs[0]) for row, proofs in view.full.evidence_of(list(rows)).items() if proofs} if rows else {}
 
 
-__all__ = ["breaks_of"]
+__all__ = ["breaks_of", "marked", "of_open_ends", "of_sources"]

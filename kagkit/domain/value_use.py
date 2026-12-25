@@ -15,8 +15,9 @@ if TYPE_CHECKING:
     from kagkit.domain.db_schema import Column, TableName
     from kagkit.domain.table_access import Spot
 
-RULES = "1"  # another number when a statement would get another word: then the sources are read again
+RULES = "2"  # another number when a statement would get another word: then the sources are read again
 USES_VALUE, SETS_VALUE = "uses_value", "sets_value"
+SAME_VALUE = "same_value"  # what one program sends as src the other reads as dst
 VALUE_RELS = frozenset({USES_VALUE, SETS_VALUE})
 
 REFUSED = "refused"  # the statement fails, nothing is stored

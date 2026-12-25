@@ -281,11 +281,13 @@ class _Drawer:
                 rows.setdefault((self._function(source, link.spot), link.rel, link.column), []).append(link)
             for (src, rel, dst), places in rows.items():
                 proofs: dict[tuple[str, str], dict[str, Any]] = {}
+                made_from = sorted({i for one in places for i in one.sources})
+                alike = len({one.sources for one in places}) == 1  # then the relation says it for all of them
                 for one in places:
                     proof = self._statement(source, one.spot)
-                    proof["locator_json"] = canonical_json({**json.loads(proof["locator_json"]), "said": one.if_empty})
+                    apart_said = {} if alike else {"from": canonical_json(list(one.sources))}
+                    proof["locator_json"] = canonical_json({**json.loads(proof["locator_json"]), "said": one.if_empty, **apart_said})
                     proofs.setdefault((_hash(proof), one.if_empty), proof)
-                made_from = sorted({i for one in places for i in one.sources})
                 says = {"if_empty": together(one.if_empty for one in places), **({"from": canonical_json(made_from)} if made_from else {})}
                 self._put("edge", {"src": src, "rel": rel, "dst": dst, VALUES: canonical_json(says)}, list(proofs.values()), all(p.exact for p in places))
 
@@ -308,7 +310,8 @@ class _Drawer:
                     known = _NOT_FOLLOWED.sub(" on an object of unknown type", gap.raw)
                     node_id = gap_id(source, gap.spot.file, gap.spot.qualname, TABLE, {"rel": gap.rel, "raw": known})
                 if gap.candidates:
-                    ids = [schema_id(*c) if len(c) == 2 else table_id((c[0], c[1], c[2])) for c in gap.candidates]
+                    ids = [schema_id(*c) if len(c) == 2 else table_id((c[0], c[1], c[2])) if len(c) == 3 else new_id("column", c[0], f"{c[1]}/{c[2]}", c[3])
+                           for c in gap.candidates]
                     attrs["candidates"] = canonical_json(sorted(ids))
                 found.append((node_id, attrs, proof))
         statements: dict[str, set[str]] = {}

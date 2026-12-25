@@ -19,11 +19,12 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.follow_list import write_follow  # noqa: E402
 from kagkit.adapters.store.kb_toml import kb_config  # noqa: E402
-from kagkit.application import db_write_uc  # noqa: E402
-from kagkit.domain.db_schema import TableName  # noqa: E402
+from kagkit.application import db_kb_uc, db_write_uc  # noqa: E402
+from kagkit.domain.db_schema import Column, Place, Table, TableName  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.qualified_name import without_types  # noqa: E402
 from kagkit.domain.relation_values import MOVE  # noqa: E402
-from kagkit.domain.table_access import Spot  # noqa: E402
+from kagkit.domain.table_access import VALUE_UNREAD, Spot, Target, join  # noqa: E402
 from kagkit.domain.value_use import (  # noqa: E402
     DIFFERS, PASSED_ON, REFUSED, REPLACED, ROW_LEFT_OUT, SETS_VALUE, UNCONFIRMED, USES_VALUE, ColumnOf, SqlValues, ValueLink, ValueStep, value_links)
 from scripts import add_source, ddl, init, record  # noqa: E402
@@ -70,6 +71,63 @@ class TestAnOlderFormat(unittest.TestCase):
         said = db_write_uc.write_db(mock.Mock(), codec, pack, mock.Mock(), mock.Mock(), mock.Mock(), facts, mock.Mock(), kb_dir="k", dump_dir="d")
         self.assertEqual((said.ok, said.errors), (False, (MOVE,)))
         codec.change.assert_not_called()
+
+
+@needs_parsers
+class TestWhatNobodyCouldRead(unittest.TestCase):
+    """From Java code to the rows, without a wiki: a use of the table that shows no SQL text is an open place, never silence."""
+
+    ORDER = "package shop;\nimport jakarta.persistence.*;\n@Entity @Table(name = \"orders\")\npublic class Order { @Id Long id; }\n"
+    STORE = ("package shop;\nimport org.springframework.data.jpa.repository.*;\n"
+             "public interface Orders extends JpaRepository<Order, Long> { Order findByNick(String nick); void deleteByNick(String nick); }\n")
+    USES = """package shop;
+class Desk {
+  private final org.springframework.jdbc.core.JdbcTemplate jdbc; private final Orders orders;
+  void both() { jdbc.queryForList("SELECT receiver_name FROM orders WHERE receiver_name <> ''"); orders.findAll(); }
+  void store(Order o) { orders.save(o); }
+  void other() { jdbc.queryForList("SELECT nick FROM orders"); }
+  void any(String columns) { jdbc.queryForList("SELECT " + columns + " FROM orders"); }
+  void two() {
+    jdbc.update("INSERT INTO score (receiver) SELECT receiver_name FROM orders");
+    jdbc.update("INSERT INTO score (receiver) SELECT nick FROM orders");
+  }
+}
+"""
+
+    def drawn(self, *followed: str) -> dict[str, tuple[dict, list[dict]]]:
+        """Row key -> its values, and the places that it cites."""
+        from kagkit.adapters.table_access.java import JavaTableReader
+        columns = {"orders": ("id", "receiver_name", "nick"), "score": ("receiver",)}
+        tables = [Table("db", "shop", name, Place("V1.sql", 1, 1), [Column(c, "text", Place("V1.sql", 1, 1), True) for c in those]) for name, those in columns.items()]
+        use = JavaTableReader().read({"Order.java": self.ORDER, "Orders.java": self.STORE, "Desk.java": self.USES})
+        links, missed = join(use, {a.base: Target(("db",), "shop", True, True) for a in use.accesses}, [t.key for t in tables])
+        values, unread = db_kb_uc._Values(tables, followed).of(use.statements, links, [])
+        source = db_write_uc.ReadSource("c1", {}, {}, {})
+        facts = db_write_uc.DbFacts(gaps={"api": [*missed, *unread]}, values={"api": values}, sources={"api": source})
+        adapter = mock.Mock(anchor=lambda src, at: mock.Mock(to_json=lambda: json.dumps({"commit": "c1", "sha256": f"text of line {at.data['line']}"})))
+        drawer = db_write_uc._Drawer({"api": mock.Mock(kind="code")}, facts, adapter, mock.Mock())
+        drawer.values()
+        drawer.gaps()
+        return {key: (json.loads(row["attrs_json"]), [json.loads(p["locator_json"]) for p in proofs]) for key, (_, row, proofs) in drawer.rows.items()}
+
+    def open_places(self, *followed: str) -> set[tuple[str, str, str]]:
+        return {(without_types(attrs["from"]).rpartition(".")[2], attrs["rel"], attrs["raw"]) for attrs, _ in self.drawn(*followed).values() if attrs.get("reason") == VALUE_UNREAD}
+
+    def test_each_use_without_a_text_is_an_open_place(self) -> None:
+        self.assertEqual(self.open_places(), set())
+        found = self.open_places(NAME_ID)
+        self.assertLessEqual({("both", USES_VALUE, "orders.receiver_name"), ("store", SETS_VALUE, "orders.receiver_name"), ("any", USES_VALUE, "orders.receiver_name")}, found)
+        self.assertFalse({one for one, _, _ in found} & {"other", "two"})  # their statements were read to the end
+        self.assertEqual({raw for _, _, raw in found}, {"orders.receiver_name"})
+        for attrs, _ in self.drawn(NAME_ID).values():
+            if attrs.get("reason") == VALUE_UNREAD:
+                self.assertEqual(json.loads(attrs["candidates"]), [NAME_ID])
+
+    def test_statements_that_make_it_from_something_else_say_so_themselves(self) -> None:
+        rows = {key: said for key, said in self.drawn("column.db/shop/score::receiver").items() if "two" in key and SETS_VALUE in key}
+        (attrs, places), = rows.values()
+        self.assertEqual(json.loads(attrs["from"]), ["column.db/shop/orders::nick", NAME_ID])
+        self.assertEqual({p["line"]: json.loads(p["from"]) for p in places}, {9: [NAME_ID], 10: ["column.db/shop/orders::nick"]})
 
 
 class TestTheList(unittest.TestCase):

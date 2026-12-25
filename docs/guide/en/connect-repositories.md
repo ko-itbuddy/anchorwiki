@@ -121,7 +121,7 @@ For each SQL text in the code, the map stores the function that uses the value (
 | `unconfirmed` | no tool could confirm it. This does not mean that it is safe |
 | `differs` | it differs between the SQL texts. The evidence names each one |
 
-Access without a visible SQL text (JPA, for example) gets no such relation. A missing relation does not prove that the value is not used. To stop, take the column out of the `follow` list below `[values]` in `kb.toml` and draw the map again.
+Access without a visible SQL text (JPA, for example) leaves an open place (`value-unread`) instead of such a relation. `map.py --kb <dir> --gaps --reason value-unread` lists them. A missing relation does not prove that the value is not used. To stop, take the column out of the `follow` list below `[values]` in `kb.toml` and draw the map again.
 
 ## 4. See what was not linked
 
