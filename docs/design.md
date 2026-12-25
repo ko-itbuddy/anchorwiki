@@ -1,12 +1,10 @@
-kag-harness-universal design (handoff)
-
 # kag-harness-universal — design
 
 A starter repository that turns any set of sources (code repositories, document folders, regulations, papers, web pages) into a small KAG-style knowledge base (KB). The user's own AI coding agent operates it. There is no API key, no embedding model, no server and no Docker. The tools are Python run through `uv`, a swappable store (SQLite by default) and git.
 
-- **Universal (agents):** one source folder of skills, sub-agent roles and hooks, projected into the formats of Claude Code, OpenAI Codex CLI and Google Antigravity (`agy`).
+- **Universal (agents):** one source folder of skills, sub-agent roles and hooks, projected into the formats of Claude Code, OpenAI Codex CLI, Google Antigravity (`agy`) and Gemini CLI, and into a plugin.
 - **Universal (domains):** the core knows nothing about code. Types, fields, evidence kinds, term seeds and reviewer checklists come from a **domain pack**, so a person in another field can adapt it without touching the core.
-- **Audience:** individuals, including non-developers. Every user-facing text is in plain Korean. Agent-facing texts may be English or Korean, but all three projections say the same thing.
+- **Audience:** individuals, including non-developers. Every user-facing text is in plain Korean. Agent-facing texts may be English or Korean, but all projections say the same thing.
 
 ## 0. Ground rules
 
@@ -33,9 +31,9 @@ KAG (Knowledge Augmented Generation, Liang et al., arXiv 2409.13731) combines a 
 | Reflection | The agent may re-plan at most 3 rounds | — |
 | Personalized PageRank | — | Dropped; BFS depth ≤ 2 suffices at personal scale |
 
-The paper measured its gains with dense retrieval present; whether they carry over to text-only search is not known. The harness ships `eval.py` (§12) so each user can measure alignment on their own data.
+The paper measured its gains with dense retrieval present; whether they carry over to text-only search is not known. The harness ships `eval.py` (§5) so each user can measure alignment on their own data.
 
-Measured on the two examples with new questions (`eval.blind.json`) that a model wrote without seeing the search or the everyday words. The set has been run on several versions of the search since then, so it is no longer untouched. The 171 everyday words of the examples were judged by fresh reviewer agents, one for each row, told to refute them: 137 passed, 26 were refuted and 8 stayed unresolved. No person has looked at them. Of 45 questions with an answer the right row is in the answer for 37 (first for 29). Before the review it was there for 19 (first for 13), and for 19 more it was only named as a lead behind the answer; without everyday words it is there for 19 (first for 13). Of 32 questions without an answer, most of them close to a recorded row, 7 get an empty answer, 10 rows marked weak and 15 rows without a mark; before the review 11, 13 and 8. Words bring in more of the right rows and more of the wrong ones. A row that is found is not yet an answer. The `ask` skill therefore says when a weak row counts and that leads and open rows do not. With that text and without it, two models answered 80 fresh questions three times each, 14 of them both with reviewed and with unreviewed words: 7 of 324 replies without it and 2 of 324 with it stated something that is not recorded, and 210 and 205 of 240 gave the recorded answer; few questions, no proof. `eval.dev.json` holds the earlier questions; rules and weights were chosen with them, so they only show that nothing got worse.
+Measured on the two examples with questions (`eval.blind.json`) that a model wrote without seeing the search or the everyday words; the set has been run on several versions of the search, so it is no longer untouched. Of 45 questions with an answer the right row is in the answer for 37 (first for 29), without everyday words for 19 (first for 13). Of 32 questions without an answer, most of them close to a recorded row, 7 get an empty answer, 10 rows marked weak and 15 rows without a mark. The 171 everyday words were judged by fresh reviewer agents and by no person: 137 passed, 26 were refuted, 8 stayed unresolved. A row that is found is not yet an answer, so the `ask` skill says when a weak row counts and that leads and open rows do not. With that text and without it two models answered 80 questions three times each: 2 of 324 replies with it and 7 without stated something that is not recorded, 205 and 210 of 240 gave the recorded answer; few questions, no proof. Rules and weights were chosen with `eval.dev.json`, so it only shows that nothing got worse.
 
 ## 2. Architecture — hexagonal (ports and adapters)
 
@@ -46,7 +44,7 @@ Measured on the two examples with new questions (`eval.blind.json`) that a model
             │        │ calls                                                                   │
             │   domain (pure: model, pack schema, logical form, alignment, checks, row hash)   │
             │        ▲ implements                                                              │
-            │   ports (Protocols)  ◄── adapters (sqlite, jsonfile, git, fs, http-snapshot, …)  │
+            │   ports (Protocols)  ◄── adapters (sqlite, sqldump, git, language servers, …)    │
             └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -54,72 +52,56 @@ Measured on the two examples with new questions (`eval.blind.json`) that a model
 
 | Layer | May import | Must not import |
 |---|---|---|
-| `domain/` | stdlib pure modules (`dataclasses`, `json`, `re`, `hashlib`, `typing`, `enum`, `datetime`) | `os`, `pathlib` I/O, `subprocess`, `sqlite3`, `socket`, `urllib`, `http`, `shutil`, `tempfile`, any other layer |
+| `domain/` | the pure stdlib modules that `domain/layer_rules.py` lists | I/O modules (`os`, `pathlib`, `subprocess`, `sqlite3`, `http`, …), packages, any other layer |
 | `ports/` | `domain`, `typing` | adapters, application, I/O modules |
 | `application/` | `domain`, `ports` | adapters, `sqlite3`, `subprocess`, network modules |
-| `adapters/` | anything | `application`, `cli` |
+| `adapters/` | anything; Peewee and Pydantic only in the store, the cache and `log_rows.py` | `application`, `cli` |
 | `cli/` (`scripts/`) | everything; it is the composition root that picks adapters from `kb.toml` | — |
 
 `tests/test_layers.py` parses every module with `ast` and **fails on a forbidden import**. It also fails if a layer folder is empty (empty input).
 
 **Ports** (`kagkit/ports/`, each a `typing.Protocol`):
 
-| Port | Methods (sketch) | Default adapter | Second adapter (proves the swap) |
-|---|---|---|---|
-| `KnowledgeStore` — graph, chunks, terms, reviews | `rebuild(rows, pack, fingerprint)`, `load_all(without) -> Rows`, `evidence(row_key)`, `search_nodes(q)`, `search_chunks(q)`, `neighbours(ids, rel, dir, depth)`, `fingerprint()` | `sqlite` (dumps → `kb.db`, FTS5) | `jsonfile` (dumps → in-memory dicts, BM25 in pure Python) |
-| `DumpCodec` — canonical files | `read(dir) -> Rows`, `load(dir) -> DumpState` (rows, fingerprint and format errors from one read), `write(dir, rows)` | `sqldump` (one `INSERT` per line) | `jsonl` (one object per line) |
-| `EvidenceAdapter` — the source reader: locate, read, anchor, drift (§4) | `parse`, `read`, `anchor`, `is_current`, `is_servable`, `cache_policy` | `code` | `doc`, `law`, `paper`, `web` |
-| `VersionControl` | `fetch(source)`, `head(source, branch)`, `is_ancestor(sha, branch)`, `show(sha, path)`, `blob_sha(sha, path)` | `git` (subprocess) | `none` (plain folders, content hash as version) |
-| `SourceCache` | `get(key)`, `put(key, text, meta)`, `prune(is_servable)`, `stats()` | `sqlite-cache` | `null` (no caching) |
-| `Projection` — agent layer | `render(agent_src) -> files`, `diff(tree)` | `claude`, `codex`, `agy` | — |
-| `Clock` | `now()` | system | fixed (tests) |
-| `PackLoader` | `load(path) -> Pack` | `toml` files | — |
+| Port | Methods (sketch) | Adapters |
+|---|---|---|
+| `KnowledgeStore` — graph, chunks, terms, reviews | `rebuild(rows, pack, fingerprint)`, `load_all(without) -> Rows`, `evidence(row_key)`, `search_nodes(q)`, `search_chunks(q)`, `neighbours(ids, rel, dir, depth)`, `fingerprint()` | `sqlite` (`kb.db`, FTS5) |
+| `DumpCodec` — the stored rows | `look(dump_dir, *tables) -> Look` reads rows, `change(dump_dir) -> Change` writes them (`ports/rows.py`), both through SQLite; `locked`, `fingerprint` | `sqldump-5`, `sqldump-4` (one `INSERT` per line) |
+| `EvidenceAdapter` — the source reader: locate, read, anchor, drift (§4) | `parse`, `read`, `anchor`, `is_current`, `is_servable`, `cache_policy` | `code`, `doc`, `law`, `paper`, `web`, `design` |
+| `VersionControl` | `fetch(source)`, `head(source, branch)`, `is_ancestor(sha, branch)`, `show(sha, path)`, `blob_sha(sha, path)` | `git` (subprocess), `none` (plain folders, content hash as version) |
+| `SourceCache` | `get(key)`, `put(key, text, meta)`, `prune(is_servable)`, `stats()` | `sqlite-cache`, `null` (no caching) |
+| `Projection` — agent layer | `render(agent_src) -> files`, `diff(tree)` | `claude`, `codex`, `agy`, `gemini`, plugin |
+| `Clock` | `now()` | system; fixed in tests |
+| `PackLoader` | `load(path) -> Pack` | `toml` files |
 
 The application layer never names an adapter. `kb.toml` chooses them:
 
 ```toml
 pack = "packs/code-repo"  # or a list of packs
-store = "sqlite"        # or "jsonfile"
-codec = "sqldump-5"     # `sqldump-4`, whose files hold the texts of passages, is read and written too; `migrate.py --format` moves both it and older ones
+store = "sqlite"
+codec = "sqldump-5"     # `sqldump-4`, whose files hold the texts of passages, works too; an older one has to be moved by `migrate.py --format`
 cache = "sqlite-cache"  # or "null"
 ```
 
-**Swap proof.** `tests/test_store_contract.py` runs one contract suite (load, rebuild, refuse a bad row, search, neighbours, fingerprint, empty input fails) against **every** registered store adapter, and `test_e2e` runs the shop example once with `sqlite` and once with `jsonfile`; both must print the same evidence lines.
+`tests/test_store_contract.py`, `test_codec_contract.py`, `test_rows_contract.py` and `test_evidence_contract.py` hold what an adapter of these ports has to keep.
 
 **Where the rules live.** In SQLite alone: the DDL is generated from the pack (§3), and `faults_of(rows, pack)` puts rows into a database in memory and tells each fault in a sentence of `domain/faults.py`. Use cases get it as the argument `check_rows`. Python keeps what SQLite cannot know: names with `|` or a line break, and small letters outside A to Z.
 
 **Folder layout.**
 
 ```
-kag-harness-universal/
-  README.md                      # Korean, for non-developers (§13)
-  pyproject.toml  .python-version  # requires-python >=3.11, stdlib only; tree-sitter is an optional extra
-  kagkit/
-    domain/       # model, pack schema, validator, logical form, alignment, checks, row hash — no I/O
-    ports/        # Protocols listed above
-    application/  # use cases
-    adapters/     # store/{sqlite,jsonfile}, codec/{sqldump,jsonl}, evidence/{code,doc,law,paper,web},
-                  # vcs/{git,none}, cache/{sqlite_cache,null}, projection/{claude,codex,agy}, clock, pack_toml
-  scripts/        # thin CLIs = composition root (§5)
-  agent-src/      # the ONE editable copy of the agent layer (§10)
-    skills/<name>/SKILL.md  agents/<role>.md  hooks/guard.py  instructions.md
-  packs/
-    code-repo/  policy-docs/     # §3.2, §12
-  kb/                            # the user's KB (any number of KBs; --kb selects)
-    kb.toml                      # pack + adapter choice
-    dumps/*.sql | dumps/*.jsonl  # canonical rows, committed; a large table as dumps/<table>/*.sql (§3.1)
-    snapshots/                   # committed text snapshots for web sources
-    kb.db                        # derived store, gitignored
-    .state/                      # fetch stamp, gitignored
-  examples/
-    shop/          { docs/ code/ kb/ eval.json }
-    town-library/  { regulations/ kb/ eval.json }
-  tests/
-  # generated by project.py and committed (§10.4):
-  CLAUDE.md  AGENTS.md  .claude/  .codex/  .agents/
+kagkit/           # domain, ports, application, adapters (above)
+scripts/          # thin CLIs = composition root (§5)
+agent-src/        # the ONE editable copy of the agent layer (§10)
+packs/<name>/     # §3.2
+<kb>/             # any number of KBs; --kb selects
+  kb.toml         # pack + adapter choice
+  dumps/*.sql     # canonical rows, committed; a large table as dumps/<table>/*.sql (§3.1)
+  snapshots/      # committed text of saved web pages
+  kb.db           # derived store, gitignored
+  .state/         # fetch stamp, backups, gitignored
 ```
 
-`.gitignore`: `kb.db*`, `.state/`, `__pycache__/`, `.venv/`. The cache lives outside the repo (§8).
+The cache lives outside the repo (§8).
 
 ## 3. Changeable schema — domain packs as data
 
@@ -149,6 +131,7 @@ term(term PK1 lowercased, concept PK2 → concept, origin, evidence, confidence)
 node_concept(node_id → node, concept → concept, evidence, confidence, PK)
 review(row_key, round >= 1, verdict, row_sha256, reason, reviewer_checklist_version, reviewed_at, PK(row_key, round))  -- append-only (triggers)
 schema_migration(version PK, pack, applied_at, sha256)
+former_name(name PK, node → node)                -- names a node had before
 build_info(key PK, value)
 ```
 
@@ -173,7 +156,7 @@ When a branch that divided a table is merged with one that changed the table in 
 both forms. Do not delete either: each can hold rows that the other lacks. `migrate.py --merge` reads the rows of both commits and of the one that they come
 from, joins them by their names (`domain/row_merge.py`), puts the result through SQLite in a folder of its own, and exchanges the files.
 
-All SQLite tables are `STRICT`. Stored rows have their number `uid` as key and refer to each other by it; `edge`, `evidence`, `chunk`, `chunk_node`, `concept_rel`, `term`, `node_concept` and `review` are views that show names. `confirmed` rows need a review (C7). `attrs_json` is checked against the type's `fields_json` by a generated trigger (SQLite) or the validator (`jsonfile`).
+All SQLite tables are `STRICT`. Stored rows have their number `uid` as key and refer to each other by it; `edge`, `evidence`, `chunk`, `chunk_node`, `concept_rel`, `term`, `node_concept` and `review` are views that show names. `confirmed` rows need a review (C7). `attrs_json` is checked against the type's `fields_json` by a generated trigger.
 
 Derived at build only: `node_fts` (node id pieces, label, summary) and a **separate** `chunk_fts` (title and body as two columns; a title word counts three times), so long prose does not drown short names. Korean is indexed as overlapping two-syllable pieces, so a word is found inside a compound (`환불` in `자동환불처리`). Groups (§3.5) are rows of `node` and `edge` as well, and no table is derived from them. Both hold no text of their own: `node_fts_key` and `chunk_fts_key` map their row numbers to ids. `edge_by_dst` serves lookups by edge destination. When any of this changes, raise `INDEX_VERSION` (`kagkit/domain/derived.py`) so older databases read as stale. Also derived: `term_rule` (identifier pieces from the pack's term rules); `chunk_node_rule` (pack-declared literal mentions).
 
@@ -181,7 +164,7 @@ Derived at build only: `node_fts` (node id pieces, label, summary) and a **separ
 
 ### 3.1b Deletion
 
-`delete.py` takes a node or a relation out of the core files together with all that hangs on it: relations, evidence, reviews, words, links to text pieces, and the gaps that start there. It writes them into one line of `dumps/deleted_row.sql` (format `sqldump-3`). `restore.py` brings them back. The rules are in `domain/removal.py`, the only writer is `application/removal_uc.py`.
+`delete.py` takes a node or a relation out of the core files together with all that hangs on it: relations, evidence, reviews, words, links to text pieces, and the gaps that start there. It writes them into one line of `dumps/deleted_row.sql`. `restore.py` brings them back. The rules are in `domain/removal.py`, the only writer is `application/removal_uc.py`.
 
 `deleted_row(row_key, n, deleted_at, restored_at, moved_at, reason, purged_at, created_at, updated_at, moves, content)`
 
@@ -248,7 +231,7 @@ dst = ["regulation"]
 
 `domain/decision.py` holds the rules. They follow marks in the pack, not names: `role = "decision"` on a node type, `role = "replaces"`, `"amends"` or `"same-subject"` on a relation between such types, `authority = <number>` on an evidence kind. `pack.py lint` checks the marks and the six fields.
 
-- **Stored**: only `open` or `valid`. `open` needs `question`, `owner`, `default` (`none`: nothing is in use until then). `valid` needs `decided_on`, `decided_by` and evidence. `owner` and `decided_by` are roles; an e-mail address is a warning. The gateway refuses anything else; C17 finds it among stored rows. A row without a state, from before, stays readable as `[state not recorded]` and is a warning.
+- **Stored**: only `open` or `valid`. `open` needs `question`, `owner`, `default` (`none`: nothing is in use until then). `valid` needs `decided_on`, `decided_by` and evidence. `owner` and `decided_by` are roles; an e-mail address is a warning. The gateway refuses anything else; C17 finds it among stored rows. A stored row without a state stays readable as `[state not recorded]` and is a warning.
 - **Worked out**: `replaced`, from `replaces` relations that go out from a valid decision, are in no circle and are not refuted themselves. A chain gives the newest decision and the way to it. Where the ways part, the decision with the latest date is taken as the newest, and the ends of all ways are shown as a conflict, also when one of them has a problem. The members of a circle count as valid and conflicting.
 - **A changed part**: `amends` from a valid decision to an older one, which stays `valid`. The newer decision says in `changed`, one sentence, which part; the gateway refuses the relation without it, from a decision that is not valid, in a circle, and beside `replaces` between the same two. Both ends are shown with it, and the newer one is read with the older. `amends` between two regulations is no matter of these rules.
 - **A problem with the newest** or with a step on the way to it (`newest_problem`: `refuted`, `quote changed`, `not checked`; `problem_at` names it) is said beside the old decision, which stays `replaced`. It is worked out in `build_view` from all rows, because the views leave refuted and changed rows out.
@@ -316,7 +299,7 @@ A grouper (`docs/grouper.md`) puts nodes that belong together into groups. `grou
 
 ## 4. Pluggable evidence — the `EvidenceAdapter` port
 
-Today's default is `path:line@commit`. The port generalises it into a **locator** (where) and an **anchor** (which version), and every freshness and drift check goes through the same port.
+Evidence is a **locator** (where) and an **anchor** (which version), for code `path:line@commit`; every freshness and drift check goes through the same port.
 
 ```python
 class EvidenceAdapter(Protocol):
@@ -337,17 +320,17 @@ class EvidenceAdapter(Protocol):
 | `doc_lines` | `doc_id`, `section` heading path, `line` (and `line_end` when an item has more than one) | content sha256 of the block | As `doc`. One item of a list with what stands indented below it is one block, so an edit of a neighbour changes nothing. The pack asks for it with this adapter and the chunker strategy `list_lines`; `pack.py lint` refuses one without the other. No other pack is cut differently |
 | `law` | `act`, `article`, `clause`, `item` | `effective_from` date + version label (+ text sha256) | The anchored version's text still hashes the same in the supplied source → `same`; a newer version of the same article exists → `superseded(new anchor)`; the anchored version's text differs → `changed`; article gone from every version → `gone` | The anchored version exists in the supplied source. `as_of` does not make an old version unservable; it only decides which version `Filter`/`Drift` call in force on that date |
 | `paper` | `doi` (or arXiv id), `page`, `paragraph` / `figure` | version (`v3`), file sha256 of the stored PDF/text | A newer version exists → `superseded`; file hash differs → `changed` | Always, but the version is printed |
-| `web` | `url`, CSS-free text fragment (first 80 chars of the cited paragraph) | `retrieved_at` + sha256 of the stored snapshot text | Re-fetch only when the user runs `refresh`; fragment absent → `changed`; 404 → `gone` | Snapshot exists in the KB's snapshot folder |
+| `web` | `url`, CSS-free text fragment (first 80 chars of the cited paragraph) | `retrieved_at` + sha256 of the stored snapshot text | The saved page is read; fragment absent → `changed`; page not there → `gone` | Snapshot exists in the KB's snapshot folder |
 
 Rules:
 - Every `evidence` row names its `kind`; the pack decides which kinds are legal for which node types (`evidence.toml`).
-- `check` C5/C6 call `is_current` / `is_servable` per evidence row through the port. The `moved` result is fixed mechanically by `refresh` (re-anchor, same text); `changed` and `gone` turn the row back to `heuristic` and list it for review.
+- `check` C7/C8 call `is_current` / `is_servable` per evidence row through the port. The `moved` result is fixed mechanically by `refresh` (re-anchor, same text); `changed` and `gone` turn the row back to `heuristic` and list it for review.
 - `superseded` is **not** a failure. A citation to a past version that still exists is legitimate history (an old rule, an earlier paper version). `query` prints it with the newer anchor next to it, and `Drift` reports it, so the agent can say "this was the rule until 2025-03-01".
-- The web adapter never fetches during `query`. Snapshots are taken by `add_source`/`refresh` into `kb/snapshots/` (committed text, so the KB stays reproducible offline). `law` and `paper` sources are local files the user supplied; the harness does not scrape.
+- The harness does not scrape: `law` and `paper` sources are local files the user supplied, and a web page is text the user saved in `snapshots/` of the KB and committed.
 
-### 4.1 Revisioned `doc` sources (addendum, 2026-12-21)
+### 4.1 Revisioned `doc` sources
 
-- The `doc` evidence adapter also supports sources that expose a per-document revision number (such as remote document tools with page versions or design files with version IDs) through the `RevisionedDocPort` (`current_revision(src, doc_id)`, `fetch_doc(src, doc_id, revision)`).
+- The `doc` evidence adapter supports sources that expose a per-document revision number (such as remote document tools with page versions or design files with version IDs) through the `RevisionedDocPort` (`current_revision(src, doc_id)`, `fetch_doc(src, doc_id, revision)`).
 - For revisioned documents, the anchor is `{doc_id, revision, sha256}` (block SHA-256).
 - `refresh` checks `current_revision(src, doc_id)` once per document before fetching (no model call): unchanged revision skips the document; changed revision re-fetches only that document, re-splits deterministically, and diffs block hashes so only links to changed/removed blocks drop to `heuristic` while unchanged blocks stay `confirmed`.
 - Remote document content is cached only under §8 rules and is never committed to git or dumps.
@@ -356,7 +339,7 @@ Rules:
 
 All `uv run scripts/<name>.py [--kb FOLDER|NAME] ...`. Exit 0 ok, 1 failed check, 2 bad usage, 4 stale fetch.
 
-**Which KB** (`adapters/which_kb.py`, `resolve_kb` and `add_kb_option` in `scripts/_wiring.py`). An argument that cannot be a name, or a folder with `kb.toml`, is a folder; anything else, and always `@name`, is looked up on the user's own list and nowhere else, since anyone can copy a name and an id. A folder and another listed KB of one name: exit 2 with both ways to write it. A listed KB that calls itself something else now is used with a note; one whose folder is gone or holds another id is not. Without `--kb`, `./kb` as in 0.2.0. Only `ask`, `answer` and `query` go on: the KB of the repository around the current folder (outside a repository only the folder itself, never above the home folder), then `[here]` and `default` in `defaults.toml` in the settings folder. That is a file of its own because 0.2.0 refuses `knowledge-bases.toml` with anything but KBs in it. `tests/test_which_kb.py` builds the parser of every script and fails for a `--kb` that does not come from `add_kb_option`, and for a script beside these three that takes the default.
+**Which KB** (`adapters/which_kb.py`, `resolve_kb` and `add_kb_option` in `scripts/_wiring.py`). An argument that cannot be a name, or a folder with `kb.toml`, is a folder; anything else, and always `@name`, is looked up on the user's own list and nowhere else, since anyone can copy a name and an id. A folder and another listed KB of one name: exit 2 with both ways to write it. A listed KB that calls itself something else now is used with a note; one whose folder is gone or holds another id is not. Without `--kb`, `./kb`. Only `ask`, `answer` and `query` go on: the KB of the repository around the current folder (outside a repository only the folder itself, never above the home folder), then `[here]` and `default` in `defaults.toml` in the settings folder. `tests/test_which_kb.py` builds the parser of every script and fails for a `--kb` that does not come from `add_kb_option`, and for a script beside these three that takes the default.
 
 **Seen KBs** (`adapters/seen_kbs.py`): `resolve_kb` notes the KB a command runs in, one file for each folder in `<cache>/seen/`, so parallel commands lose nothing, and once a day looks at up to 300 folders beside its repository, never into the home folder or above it. Every entry is read again before it is named: a folder that is gone is dropped, another KB there is noted as that one. It is a hint: messages and `peers.py list --copies` show it, but no name is resolved from it, `PeersOfThisMachine` does not read it, and git is not started for it. Further folders are searched only below those in `search-folders.txt` in the settings folder, which a person fills by a yes in a terminal (`peers.py find`): five levels, own folders on the same disk, no links; by itself only when a named KB is missed, at most once an hour and for 3 seconds.
 
@@ -371,7 +354,7 @@ All `uv run scripts/<name>.py [--kb FOLDER|NAME] ...`. Exit 0 ok, 1 failed check
 | `record.py <table> --json '{...}' [--gap ID]` | The gateway for agent-written rows. A new or changed node or edge needs evidence at a registered source. A relation the pack leaves to tools needs the open gap it fills (§3.4). Checks the rows in SQLite and writes the SQL dumps only; the store is produced from the dumps by `build.py` | Any violation → 1 with the reason |
 | `review.py next [--filled \| --row-key KEY]` / `review.py add` | Hands the next unreviewed row (with evidence only, no writer note) to the reviewer; `--filled` only rows that fill a gap; appends a verdict. `next` prints the hash of the row and its evidence and the commands that follow; a model's `pass` needs that hash (`--sha256`), and a row that has changed since takes no verdict | — |
 | `promote.py ROW_KEY` | `confirmed` if the latest round is `pass` and the hash matches | Otherwise → 1; also a binding that no call of its client fits (§3.4), and a node or relation without evidence that no person passed |
-| `delete.py ROW_KEY... --reason TEXT [--reinstates ID\|none] [--apply]` / `delete.py --purge ROW_KEY... [--apply]` / `delete.py --list [--limit N]` | Shows what would go, `--apply` does it and builds the store (§3.1b); `--list` shows key, time, committer, reason and whether it can be restored, newest first | Row not there, no reason, a decision back in force that is not named, a gap of the map, a KB of an older format → 1, in the preview too |
+| `delete.py ROW_KEY... --reason TEXT [--reinstates ID\|none] [--apply]` / `delete.py --purge ROW_KEY... [--apply]` / `delete.py --list [--limit N]` | Shows what would go, `--apply` does it and builds the store (§3.1b); `--list` shows key, time, committer, reason and whether it can be restored, newest first | Row not there, no reason, a decision back in force that is not named, a gap of the map → 1, in the preview too |
 | `restore.py ROW_KEY... [--apply]` | Shows what would come back and what stays behind; `--apply` does it and builds the store | A named row that does not fit any more, or needs another one in the same command → 1 |
 | `migrate.py` | Applies pending pack migrations to the dumps. `--merge` finishes a merge that git has stopped, row by row: what both sides changed differently is shown until `--take <row>=ours` or `=theirs` says which holds, and `--apply` writes. Rows that were written into the files since git stopped are in neither branch: they are named and nothing is written, judged by the tree that git 2.34 or newer notes in `.git/AUTO_MERGE`. `--format` moves a KB of an older format to `sqldump-5`, whose files hold no text of passages: it copies the old files to `.state/backup/`, reads every line, numbers every row that has no number, puts the texts into the database of this computer, reads each again from its original and stops when one does not come back equal, unless `--without-text-of <source>` names its source; it lays out a large table in parts (§3.1); it reads the staged files back and compares them with the old ones line by line before it exchanges them; a line it cannot read, a file in `dumps/` it does not know or a difference leaves everything as it was. `--merge-lines` only fills in the missing lines of `dumps/.gitattributes`, which C19 asks for. `--ids [--apply]` carries rows along when code node ids change and writes `id-migration-*.json`, which names in `after` the files that were there before it; a row without exactly one target is held under the old id, and its line shows the ids to choose from (for code `extract.py` does not read, those of the map's readers, with `--extra map`). A relation follows the choices made for its functions, also those of earlier runs: the file lists under `copies` the old nodes that moved and stay only for a held relation. Where rows merge, a passed row wins over a hand edit, then the newest commit; two different passed rows are both held. The written dumps are read back and compared with the plan | Edited or missing migration → 1; recorded commits not readable → 4 |
 | `group.py [--dry-run \| --status \| --clear] [--json] [--timeout S]` | Runs the algorithm that `grouper` in `kb.toml` names and stores its groups (§3.5). `--status` runs nothing | The algorithm fails, breaks its contract or runs out of time, or the rows changed meanwhile → 1 and nothing is written; a name that is not on the list of this installation → 2 |
@@ -415,11 +398,11 @@ A `Filter`, `Sort` or `Count` on a field that no row in hand has, and that the p
 
 **Filters of a search** (`--type`, `--source`, `--confidence`, `--reviewed`, `--state`, `--in-force`, `--where`, `--group`; `domain/filters.py`): all of them must hold, values joined by a comma are alternatives. They are part of the statement that ranks, so a match that ranks low is found; a `Filter` step sees only what the search brought. They hold for every search of a question: rows, passages and unreviewed everyday words. A passage is found for the matching rows that it is linked to; by itself it is judged by what it has: its source (`--source`), when its lines last changed in the original (`--updated-*`) and when it was put into the wiki (`--created-*`). What only a row has (type, grade, review, state, a field) cannot judge it: such passages are left out, and the answer says how many match the question (`passages`). The result is then `weak`, also with no row at all: `nothing` means that nothing matches the question, or that all that matches was judged and fell out. A list without a question says how many passages fit (`texts`). There is no bound on how many are judged, because the only one that fits may rank last. Relations and neighbours follow the rows found and may be others. A row without a value for a field of `--where` does not match. `--state` and `--in-force` use the state worked out for this answer, since a store has only what is recorded. The derived tables are `node_attr`, `node_source` and `node_review`. A mistake ends with exit 2 and names what is allowed.
 
-**Dates in a search** (`domain/asked_dates.py`). `--created-since`, `--created-until`, `--updated-since` and `--updated-until` compare the stored times of a row (§3.1), `--sort created` and `--sort updated` order by them, the newest first; a list without a question starts with what changed last. A date is `2026`, `2026-12`, `2026-12-01`, a full time with its zone, `today`, `yesterday`, `7d`, `2w`, `3m`, `1y`, or `this-` and `last-` with `week` (from Monday), `month` or `year`. `since` begins with the first moment of what is named, `until` ends with its last. Fields of the kind `date` in `--where` and in the `where` of a plan take the same words and are compared as days: `= last-month` means inside it. Whose day it is: `--tz`, else `timezone` under `[kb]` in `kb.toml`, else the zone of the computer. There is one "now" for a command, and the answer shows each date as it was read and as it was asked. A KB in a format without times refuses these options with 2 and names `migrate.py --times`; a row without a stored time is counted, not hidden. The times lie in `node_attr` under `@created` and `@updated`, names that no attribute of a pack can have; they are worked out when the view is built, so a kept view needs nothing more. In the steps of a plan the same dates are `recorded_at` (last change) and `first_recorded_at`; a `Filter` compares them by `>=`, `>`, `<=` and `<` with the same words.
+**Dates in a search** (`domain/asked_dates.py`). `--created-since`, `--created-until`, `--updated-since` and `--updated-until` compare the stored times of a row (§3.1), `--sort created` and `--sort updated` order by them, the newest first; a list without a question starts with what changed last. A date is `2026`, `2026-12`, `2026-12-01`, a full time with its zone, `today`, `yesterday`, `7d`, `2w`, `3m`, `1y`, or `this-` and `last-` with `week` (from Monday), `month` or `year`. `since` begins with the first moment of what is named, `until` ends with its last. Fields of the kind `date` in `--where` and in the `where` of a plan take the same words and are compared as days: `= last-month` means inside it. Whose day it is: `--tz`, else `timezone` under `[kb]` in `kb.toml`, else the zone of the computer. There is one "now" for a command, and the answer shows each date as it was read and as it was asked. A row without a stored time is counted, not hidden. The times lie in `node_attr` under `@created` and `@updated`, names that no attribute of a pack can have; they are worked out when the view is built, so a kept view needs nothing more. In the steps of a plan the same dates are `recorded_at` (last change) and `first_recorded_at`; a `Filter` compares them by `>=`, `>`, `<=` and `<` with the same words.
 
 **Deletions by day** (`application/deleted_list_uc.py`). `--deleted`, `--deleted-since` and `--deleted-until` list deletions instead of rows, in `query.py` and in `answer.py`: row key, name, time, reason, how many rows went along, and whether it can come back. The list is that of `delete.py --list` with the dates of a search and pages. Nothing that chooses live rows goes with it, so the two never stand in one answer. Only `--deleted-*` and `--tz`, `--limit`, `--after` are taken, all else ends with 2.
 
-**Words that the KB does not have** (`names_in` in `domain/alignment.py`, `missing` in the packet). When a word of the question that can be a name is nowhere in the KB, neither in a row, a passage nor a reviewed term, one line above the answer says so. It marks and moves no row. An unreviewed everyday word does not take the line away, as it changes nothing of an answer; the lead then says which word led to it. A word counts as known when a shorter form of it is known (`환불했던` by `환불`, `refunds` by `refund`). Only what looks like a name is said: a Korean word of four syllables or more without an ending of a verb, or a word in Latin letters in a Korean question or with a capital inside an English one. Naming every missing word put the line above 145 of 204 answered questions, with words such as `처음` and `들어오면`; now it stands above 4 of them, and above 24 of 130 without an answer. The endings were chosen on these questions. A short name (`나무사`) is not named.
+**Words that the KB does not have** (`names_in` in `domain/alignment.py`, `missing` in the packet). When a word of the question that can be a name is nowhere in the KB, neither in a row, a passage nor a reviewed term, one line above the answer says so. It marks and moves no row. An unreviewed everyday word does not take the line away, as it changes nothing of an answer; the lead then says which word led to it. A word counts as known when a shorter form of it is known (`환불했던` by `환불`, `refunds` by `refund`). Only what looks like a name is said: a Korean word of four syllables or more without an ending of a verb, or a word in Latin letters in a Korean question or with a capital inside an English one. Measured on the questions that the endings were chosen on, the line stands above 4 of 204 answered ones and above 24 of 130 without an answer; naming every missing word put it above 145 of the 204. A short name (`나무사`) is not named.
 
 With a filter the question may be left out: the rows are then listed by id or by `--sort FIELD`. A page has `--limit` rows (20); `--after ID` gives what comes behind that row in the order of (no value, value, id), so equal and missing values lose no row. A search by rank has its pages within its first 200 hits of each kind; a sorted one goes on behind them. The answer says the conditions, how many rows match them, how many would match but for a value that nobody recorded, and where the next page starts (`filter` in the packet).
 
@@ -433,9 +416,9 @@ With a filter the question may be left out: the rows are then listed by id or by
 4. **Matching a question.** Terms of several words are matched whole, longest first, whatever the spacing, particles or Korean endings (`부분환불은` names `부분 환불`); a word names only the longest term it is part of. A named concept adds its terms, its synonyms and its isA children, and lifts the rows that `node_concept` links to it.
    - **Score.** Words of the question count 1.0, added words 0.7, a named row 0.4, each measured against its best hit. Letter pairs shared with the question (rare ones more, by BM25 over the pairs in the index) order the rows that were found and add none. A confirmed row wins only among rows that fit about as well. Superseded and refuted rows stay last.
    - **Minimum.** A row is an answer when it holds about one rare word of the question, two common ones, or every word it has. Of a question with three or more content words a single word is enough only when it is really rare. A row holds a word itself, or by a concept that the word names. A Korean word of one syllable that a row holds only inside another word (`비` in `배송비`) makes it a weak row at most; the order is as if the word counted. Words of asking (`어디서`, `how`) do not count.
-   - **Words that only carry a question** (`일`, forms of `하다`, `있다` and `되다`, `알려 줘`, `관련`, `대해`; `did`, `with`) say nothing of its subject. They are left out while another word of the question is known to the KB (`telling`): `나무소프트에서 무슨 일을 했어?` was answered with a paragraph that holds 무슨 and 일 and not the name. When the KB knows none of the others, the rows that hold the carrying words are shown and all are weak. When there are no others, they count (`일`).
+   - **Words that only carry a question** (`일`, forms of `하다`, `있다` and `되다`, `알려 줘`, `관련`, `대해`; `did`, `with`) say nothing of its subject. They are left out while another word of the question is known to the KB (`telling`), or `나무소프트에서 무슨 일을 했어?` would be answered with a paragraph that holds 무슨 and 일 and not the name. When the KB knows none of the others, the rows that hold the carrying words are shown and all are weak. When there are no others, they count (`일`).
    - **Longer questions.** A row is weak when it holds less than half of what the KB knows of the question, each word by its rarity, or only one word while the KB knows others. A row that a concept names is exempt, and so are leads. This holds without the list above. The weak rows stay in the list, by how much they hold, because the right one in other words is often among them. A row that does not hold the whole question says which words it holds: a weak one in its mark, a sound one as a plain statement (`[holds ...]`, `[맞는 낱말: ...]`), once for each row. So a question that names two things marks the rows of the one that it says less about.
-   - **Two words.** When no row holds both words of a question of two, every row that holds one is weak, and the few that are shown hold a row for each word. The rarer word alone was enough before, but in a KB about one subject that subject is the common word: `크롤러 성능` was answered with the library app whose heading says 성능. Each weak row says which words it holds and which not (`holds`, `lacks`). A row that a concept of the question names is exempt: somebody has said what the word means. So are leads.
+   - **Two words.** When no row holds both words of a question of two, every row that holds one is weak, and the few that are shown hold a row for each word. The rarer word alone is not enough: in a KB about one subject that subject is the common word, and `크롤러 성능` would be answered with the library app whose heading says 성능. Each weak row says which words it holds and which not (`holds`, `lacks`). A row that a concept of the question names is exempt: somebody has said what the word means. So are leads.
    - **Passages** that hold most of the question come first, then the others; in each part a hit in the text goes before a hit in the heading alone. Of the passages below one heading that only this heading brought, one is shown, the one with the most letters, with the number of the others (`same_heading`).
    - **Names in one piece** (`domain/names.py`): what a question joins with `-`, `_`, `.`, `::`, a hump or the slashes of a path, puts between quotes, or writes as letters with digits (`copper-anchor`, `src/a.py`, `Foo::bar`, `AB-12`, `v2`), of any length, is one word of the question and not several. A text holds it when its parts stand side by side, with a sign, a space or nothing between them: `real time` is `real-time`, `NodeJS` is `Node.js`, `Python 3` is `python3`; what is written as typed counts more. Here and there is not held, `AB-12` is held neither by `AB-123` nor by `XAB-12`, and beside a single letter a space is too little (`a 1 day` is no `A-1`). When the KB writes it only in another way, or knows it by another word through a term, that counts as held and the answer says so. A name that is not held makes no row strong. `A/B` of two plain words means A or B: two words, and a text that has it as typed holds them best. A Korean word of four to ten syllables that the KB does not have as typed may be several words written together: side by side in a text (`예약 서버` for `예약서버`) it is held, here and there it is not, and the line of missing words then names its parts (`조각으로만 있음`, `only in parts`).
    - **Order of documents** (`spread` in `domain/passages.py`): first the document with the passage that holds most of the question, then the one that holds most of it in all its passages, each word by its rarity among the documents found. A file has three places until the others had theirs, and among these one for each word it holds; the last one says how many more of the file fit. No source with a passage that fits is shut out by a bigger one. When some passage fits by itself, the weak ones keep the order of the search. When no passage holds a name of the question together with its other words, both sides take turns, all are weak, and one line says which words stand where (`stands` in the packet).
@@ -445,9 +428,10 @@ With a filter the question may be left out: the rows are then listed by id or by
      - *Reviewed*: `words.py --review` prints a row with its words and the rows beside it for an independent reviewer (is this what people call THIS thing, and does it not fit another row better?), `--judge` records the verdicts. A word that passes counts like a term; a refuted one leads nowhere, also when it is written with other spaces or signs.
      - `words.py` refuses a word that is a term or a word of another row, unless `--reason` says why both have it.
    - **Four results**, also as `result` in the packet: `found`; `weak` (only weak rows); `nothing`, with the known words that look alike; `undecided` when the best row in force, by rank, is an open decision (§3.2b) and not a weak row. Every open decision carries its own mark, also when it is not the first (`decision` of the fact, `undecided` of the packet), and so do its excerpts, the passages it brings in and the relations that go to it. The order of §3.2b holds among the answers and among the weak rows, never across the two; a decision that is added counts like the row that led to it (`weak`). Widened words are listed (`searched "X" as Y`).
-   - **Measured on a KB of only documents:** 4 invented documents (63 headings) and 60 questions by an agent that saw only them (`tests/fixtures/doc_search`), 44 with an answer. The rules were chosen on 30 of the questions; the other 30 were used only to check them. Right paragraph first: 25 before, 28 now (chosen on: 11 to 13 of 21, the rest: 14 to 15 of 23); in the first five 37 and 37. Rows shorter than 25 characters: 25 before, 9 now. Of 16 questions without an answer, 14 were answered without a mark, now 6. The price: 4 right rows were marked weak, all for two words that stand in different sections. On the 234 open questions about the two examples no right first row was lost, one is marked weak now, one more question without an answer is marked.
-   - **Measured for whole sentences:** 40 more questions about the same documents, typed as people do, by an agent that saw only them (`sentences.json`); the rules were chosen on 20, the other 20 were run once. Before and after, chosen on and held back: right paragraph shown 13 and 13 of 13, 12 and 12 of 13; first 8 and 8, 8 and 8; wrong rows without a mark 69 to 4, 60 to 12; such rows for the 7 and 7 questions without an answer 21 to 10, 39 to 10. On the 60 questions above 177 to 80, on the 134 open questions about the examples with an answer 189 to 153. The price: right rows that are marked weak, 0 to 4 and 0 to 2, on the 60 questions 4 to 8, on the open ones 31 to 36. Counting also the words that the KB does not know marked every row for 11 more of the 24 questions without an answer in one open set, but there also 8 more right rows, and 9 and 6 more in the other two; it was not taken.
-   - **Passages beside rows:** up to three passages of documents that hold enough of the question are shown although rows were found, unless a shown row brings their text; weak ones stay out. A passage stands before extracted code that nobody confirmed and that holds no word of the question more than it does, never before a confirmed row or a row recorded from a document. When the question asks for code (`asks_for_code`: a word such as `함수` or `file`, or a name such as `refund_window`) it stands behind the functions. **Measured** on the two examples with documents and extracted code and nothing recorded (`tests/fixtures/docs_beside_code`, 54 questions, invented code for the library): right passage shown for 6 of 18 questions before, 18 now, first for 6, then 12, now 18. Without the exception for code the right function lost the first place in 3 of 22 questions. The price: 27 unmarked passages that are not the answer, most of them about the same thing, 19 for the 22 questions that ask for code and 2 for the 14 without an answer.
+   - **Measured on a KB of only documents:** 4 invented documents (63 headings) and 60 questions by an agent that saw only them (`tests/fixtures/doc_search`), 44 with an answer; the rules were chosen on 30 of them. Right paragraph first: 28 (13 of 21 on the chosen ones, 15 of 23 on the rest), in the first five 37. Of 16 questions without an answer 6 are answered without a mark. The price: 4 right rows are marked weak, all for two words that stand in different sections.
+   - **Measured for whole sentences:** 40 questions about the same documents, typed as people do (`sentences.json`); the rules were chosen on 20, the other 20 were run once. Chosen on and held back: right paragraph shown 13 of 13 and 12 of 13, first 8 and 8; wrong rows without a mark 4 and 12, and 10 and 10 for the 7 and 7 questions without an answer. The price: 4 and 2 right rows are marked weak.
+   - **Tried and not taken:** counting also the words that the KB does not know. It marked every row for 11 more of the 24 questions without an answer in one open set, but also 8 more right rows there, and 9 and 6 more in the other two.
+   - **Passages beside rows:** up to three passages of documents that hold enough of the question are shown although rows were found, unless a shown row brings their text; weak ones stay out. A passage stands before extracted code that nobody confirmed and that holds no word of the question more than it does, never before a confirmed row or a row recorded from a document. When the question asks for code (`asks_for_code`: a word such as `함수` or `file`, or a name such as `refund_window`) it stands behind the functions. **Measured** on the two examples with documents and extracted code and nothing recorded (`tests/fixtures/docs_beside_code`, 54 questions, invented code for the library): right passage shown and first for all 18 questions. Without the exception for code the right function lost the first place in 3 of 22 questions. The price: 27 unmarked passages that are not the answer, most of them about the same thing, 19 for the 22 questions that ask for code and 2 for the 14 without an answer.
    - **Tried and not taken:** naming the words of the question that no shown row holds. On 80 new questions it named the detail that is not recorded in 11 of 15 questions without an answer, but in 19 of 30 with the right row it named a word that this row says in other words.
    - **Missed questions.** Off by default, because the list holds what people asked. With `missed = "on"` in `kb.toml` a question with the result `nothing` is kept in `kb/.state/missed/questions.json`, at most 500, and the output says where. Only this user can read the file (0600 in a 0700 folder), git ignores it, and it is sent nowhere. AWS and GitHub keys and passwords in web addresses are masked; a password typed as a plain word is not recognized.
 5. **Korean tokens.** Space-split tokens keep attached particles, so seed queries use prefix terms (`word*`) for every question word.
@@ -474,7 +458,7 @@ With a filter the question may be left out: the rows are then listed by id or by
 - `record.py` with evidence or a chunk, `review.py add --verdict pass` and `promote.py` refuse evidence that is `changed`, `gone` or could not be checked, and chunk text that is not the text at its locator.
 - The user's checkout is never changed; uncommitted or unpushed changes produce a warning and are not read. A source in a submodule is read at the commit that the outer repository pins (the state of that repository as a source in it is read, its branch included); `source.settings_json` keeps `submodule_path`. A submodule without a source is named with the command that registers it, and one that is not cloned is never fetched. Without an origin, and in the KB's own repository, the commit that is checked out (or of the branch the source names) is read the same way. A folder without git is read as it is and marked `추적 안 함`. Commands that write unit files (`connect.py sync`, `design_unit.py save` / `import-dir`) fetch, then write to the real folder.
 
-**What a recorded path names.** A path is relative to the source folder. Old KBs may hold paths from the root of the repository, so with the source folder `code` the path `code/app.py` could name `code/code/app.py` or `code/app.py`. `VersionControl.resolve(source, commit, path)` is the only place that decides: the file of the source wins, and the path from the root counts only at a commit where the source has no such file. Every read goes through it. If the path names one file at the recorded commit and another one now, the citation is changed or gone, never the same. Earlier versions took the outer file. `check.py` finds what they stored in two ways: C7 compares the recorded blob with the file the path names at the recorded commit (evidence and chunks), and C15 requires a `nested.<kind>=1` note among the inputs of the index of every source that has such files. Without that note `map.py` and `ddl.py` read the source again.
+**What a recorded path names.** A path is relative to the source folder. Old KBs may hold paths from the root of the repository, so with the source folder `code` the path `code/app.py` could name `code/code/app.py` or `code/app.py`. `VersionControl.resolve(source, commit, path)` is the only place that decides: the file of the source wins, and the path from the root counts only at a commit where the source has no such file. Every read goes through it. If the path names one file at the recorded commit and another one now, the citation is changed or gone, never the same. `check.py` finds rows that took the outer file in two ways: C7 compares the recorded blob with the file the path names at the recorded commit (evidence and chunks), and C15 requires a `nested.<kind>=1` note among the inputs of the index of every source that has such files. Without that note `map.py` and `ddl.py` read the source again.
 
 **The KB's own repository** needs no fetch for its sources: they move with the KB and are read at the commit that is checked out (from a temporary copy when the folder differs from that commit). If the current branch has an upstream, it is fetched and one warning (also an answer note) says how many commits the checkout is behind, or that the remote could not be checked. It never refuses, pulls or changes the checkout.
 
@@ -499,21 +483,21 @@ With a filter the question may be left out: the rows are then listed by id or by
 - Code: the newest date that `git blame` gives for the cited lines, asked at the tip of the branch the source reads, where the text stands now. A text that was changed and put back has the date when it was put back. Documents in git: the same for the lines of the cited block at `HEAD`.
 - A citation that no longer holds (changed, superseded, not checked) has no date, only the reason.
 - `date_precision` is `exact`, `or_earlier` or `unknown`. Lines that came with the first commit, or with the last commit a shallow clone has, are `or_earlier`. The date means "in this repository"; copied code may be older too.
-- `date_meaning` says what `source_date` is the date of: `lines_changed` (the commit that last changed the cited lines), `in_force_from` (law), `ticket_updated` (Jira), `page_updated` (Confluence) or `file_updated` (Figma). The last three are dates of the whole ticket, page or file, so `or_earlier`. Confluence and Figma dates are kept in the anchor as `changed_at`, only in KBs of the format `sqldump-3`; they do not count for the review hash.
+- `date_meaning` says what `source_date` is the date of: `lines_changed` (the commit that last changed the cited lines), `in_force_from` (law), `ticket_updated` (Jira), `page_updated` (Confluence) or `file_updated` (Figma). The last three are dates of the whole ticket, page or file, so `or_earlier`. Confluence and Figma dates are kept in the anchor as `changed_at`; they do not count for the review hash.
 - `date_unknown_reason`: not in git, the commit is not on the branch this source reads, shallow clone, not committed yet, the original has changed since or could not be checked, a date in the future, the service's date is not stored (Figma, Confluence), a saved page or a paper has no date, git's setting `blame.ignoreRevsFile` names a file that is missing or outside the repository, or git could not tell. A failure to read a date never fails the answer. A repository that was not accepted (`trusted-folders.txt`) is no such failure: the command ends with 4.
 - A web anchor has `retrieved_at` only when the source settings give one.
 
 *When it was written down*, for each node and relation, from the table `row_time` (`domain/row_time.py`, `domain/record_date.py`):
 
-- One line per row beside the rows: `row_key`, `created_at`, `updated_at`, `said`. The rows themselves keep their bytes, so a KB of an older format, its fingerprint and every review stay as they are. Timed are nodes, relations, sources, words and links; evidence, chunks, reviews and pack migrations are not.
+- One line per row beside the rows: `row_key`, `created_at`, `updated_at`, `said`. The rows themselves keep their bytes, and every review stays valid. Timed are nodes, relations, sources, words and links; evidence, chunks, reviews and pack migrations are not.
 - A write alone sets the times (`SqlDumpCodec.beside`), by the clock of the computer (UTC, whole seconds). A caller cannot hand one in, except through `moved` (a row got a new key: its times go along, of joined rows the oldest `created_at` and the newest `updated_at`) and `restored`.
 - `updated_at` moves exactly when `said` changes: a hash over what the row and its evidence say, in the sense of the review hash. Promotion, re-anchoring of evidence that has a `sha256`, and renumbered evidence do not move it. The same content again changes no byte. The hash lies in the dumps, so a test holds its value; another way to work it out needs a prefix.
-- **A date belongs to the content it was written for.** When the row says something that no line knows (a hand edit, a conflict solved by hand, a branch from before the times), `created_at` stays and `updated_at` is unknown until the next change.
+- **A date belongs to the content it was written for.** When the row says something that no line knows (a hand edit, a conflict solved by hand), `created_at` stays and `updated_at` is unknown until the next change.
 - Two people write the same row at two moments: git keeps both lines (`merge=union` in `dumps/.gitattributes`), and a reader settles them: the oldest `created_at`, the newest `updated_at` of the present content. Neither order nor repeats matter. The next write that changes something leaves one line and drops those without a row. A bare repository does not read `.gitattributes`, so a merge button may report a conflict in `row_time.sql` or `note.sql`; a local `git merge` ends it.
 - A row without a line in `row_time` has unknown times and stays so until it changes. The line `kb:times_since` holds the newest date that was taken from the git history: a time up to it is shown as `commit_date`, a later one as `exact`.
 - In `sqldump-5`, `said` of a row with the origin `agent` goes on after the hash of its content: `.<writer>`, then `.<reviewer>` (`domain/who_wrote.py`). Each is 12 digits of a hash of the id of the wiki and the session number that the AI tool gives its commands: `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`; Gemini CLI gives none. The number itself is never stored, and a session has another hash in another wiki. Unknown sessions, a wiki without an id and rows of programs add nothing. `review.py add` and `promote.py` say when both are the same; `promote.py` also says when only the reviewer is unknown. A helper agent of Claude Code has the number of the session that started it, and in the `review` skill the writer records what the helper found: so the same hash is a question for a person, no refusal, and it is no evidence of anything.
 - Passages (`domain/passage_time.py`, in `sqldump-5` only) have few lines, for a line for each would be the largest part of the file. `passages:<source>|<document>` holds the day a document was put in. A passage has a line of its own, `chunk:<id>`, only where that day is not true of it: it came later, or its text changed. A text that stands below another heading or in a renamed document is found again by its hash and keeps its times; another text at the same place keeps the day it was put in and gets a day of change. `gone:<source>|<document>` holds when a document went, with `|<id>` behind it a single passage. A document gets its line only when the times of all its passages are known, so passages that were stored before stay unknown. An answer shows this day apart from the one on which the original last changed.
-- `recorded_at` in the packet is `updated_at`, `first_recorded_at` is `created_at`; `recorded_unknown_reason` says why there is none. A KB of an older format has no such dates. A time more than five minutes in the future is not shown.
+- `recorded_at` in the packet is `updated_at`, `first_recorded_at` is `created_at`; `recorded_unknown_reason` says why there is none. A time more than five minutes in the future is not shown.
 - An answer reads only the lines of the rows it shows. Git is started for all dates by `adapters/vcs/git_env.py` only. `tests/test_date_options.py` takes away each option and setting in turn: a date has to change, or the table there says why it cannot.
 
 *Since when it is outdated*: `outdated_since` of a changed item is the date of the commit since which the cited text is nowhere in the file (method `outdated_since` of the code and document adapters). It is empty when nobody can tell, and when that commit is dated before the last one that has the text. For originals outside git, `refresh.py` notes in the table `note` when it first saw that a cited text had changed (`domain/stale_note.py`), and the answer shows it as `outdated_noticed_at`, "first noticed": the original may have changed earlier. The note goes when the text is back, is cited anew or is cited no more; one from before the row was written is not shown.
@@ -526,7 +510,7 @@ The answer packet (`schema_version` 3) has these fields and `answered_at`; `lead
 
 **Who confirmed it:** `[confirmed:model]` means another model passed the row, `[confirmed:person]` that a person did (`confirmed_by` in the JSON packet). A person's verdict is a review whose `reviewer_checklist_version` is `person`; `review.py add --by-person` writes it only after the row key is typed in a terminal, which is a barrier and not a proof of who typed. It counts while the row says the same and the latest verdict is a pass. The gateway refuses that word from every other caller, a pack that names its checklist so does not load, and `record.py` takes no row of `review` or `schema_migration`. A person's `refuted` holds while the row and its evidence say the same: no model's pass counts against it (`row_hash.deciding`), only a person's later verdict. Every other confirmed row is shown as a model's. The limit of three rounds does not bind a person.
 
-**Without evidence only a person confirms** (`review_uc.py`): a node or relation that cites nothing gives a model nothing to check, so `review.py add --verdict pass` and `promote.py` refuse it, tool rows and bindings included. A person's own pass may confirm it. The packet then has `no_source: true`, `answer.py` and `query.py` say that a person said so and that no source is given, and `answer.py --validate-file --against` wants a reply to say it too. Rows that a model confirmed so in an older version stay as they are stored: C9 warns and names them, and answers show them as unconfirmed. Words, concepts and passage links are no facts of their own: they rest on the row or passage they lead to, and this rule leaves them alone.
+**Without evidence only a person confirms** (`review_uc.py`): a node or relation that cites nothing gives a model nothing to check, so `review.py add --verdict pass` and `promote.py` refuse it, tool rows and bindings included. A person's own pass may confirm it. The packet then has `no_source: true`, `answer.py` and `query.py` say that a person said so and that no source is given, and `answer.py --validate-file --against` wants a reply to say it too. Stored rows that a model confirmed so stay as they are: C9 warns and names them, and answers show them as unconfirmed. Words, concepts and passage links are no facts of their own: they rest on the row or passage they lead to, and this rule leaves them alone.
 
 **Refuted rows:** a row of any reviewable table whose latest review refuted exactly its current content is left out before anything is searched, and so is what rests on it: relations and links of a refuted node, words of a refuted concept, links a tool drew through a refuted binding (`domain/refuted.py`). The row and its reviews stay stored. `query.py` and `answer.py` list refuted nodes and relations only with `--include-refuted`, graded `[refuted]`; that view is neither taken from the cache nor kept. No path goes through them, even then, and `ddl.py --touched-by` and the bindings of the map skip them too. New content or evidence makes the row an unreviewed one again.
 
@@ -535,7 +519,7 @@ The answer packet (`schema_version` 3) has these fields and `answered_at`; `lead
 - SQL dumps are the source of truth; SQLite is only ever produced from them by `build.py`.
 - **A stored anchor stays while its file is the same** (`application/keep_anchors.py`). `ingest`, `extract`, `map` and `ddl` make their anchors at the latest commit; before saving, an anchor takes the stored commit of the same source, path and `blob_sha`, unless that commit is known to be outside the history. So a commit rewrites only the evidence of the files it changed, plus the one index row of the source.
 - An anchor with nothing to keep takes the commit that last changed the file, along the first parents (`last_changes`), when that commit holds exactly this content. The line then depends on the file alone: two people who read the same change at different times write the same line. In a shallow clone it stays the latest commit.
-- Each dump format has its own list of tables (`DUMP_FORMATS`). A dump file of a table the program or the format does not know stops every read and write. `migrate.py` never sets `codec` back to an older format. In `sqldump-4` every line but those of `row_time` ends with the number of its row (`uid`, `domain/row_uids.py`).
+- Each dump format has its own list of tables (`DUMP_FORMATS`). A dump file of a table the program or the format does not know stops every read and write. `migrate.py` never sets `codec` back to an older format. Every line but those of `row_time` ends with the number of its row (`uid`, `domain/row_uids.py`).
 - Every write command takes an exclusive lock, checks that the rows survive a round trip and add no broken references, skips unchanged files, and replaces the changed files as one set (staged, committed by one rename, finished by the next lock holder after a crash). Commands that only read share the lock: they wait for a write, not for each other. Whether an unfinished write of someone else waits is asked under the lock too, so a write that goes on now is not taken for one. A reader without the right to write into the folder takes the lock on the files that are there. Where there are none, a write in that time is noticed at the end, and the reader is told to run again.
 - `build.py` stores a hash of the database's own core tables. If an existing database no longer matches it, something wrote to it directly: it is copied to a recovery file and not replaced (`--discard-db-changes` overrides). A database without a hash is copied aside once and rebuilt with a warning. Deletions and pulls do not trigger this.
 
@@ -547,7 +531,7 @@ The answer packet (`schema_version` 3) has these fields and `answered_at`; `lead
 - No bypass flag or variable for this stamp; the only way through is running `fetch.py`.
 - Sources with no remote (plain folders, local PDFs) are stamped too, so the rule is uniform. `web` sources are not re-fetched by `fetch.py`; their freshness is the snapshot's `retrieved_at`, shown in every citation.
 
-## 10. Agent layer — one source, three projections
+## 10. Agent layer — one source, a projection per agent
 
 `agent-src/` is the only editable copy: `skills/<name>/SKILL.md`, `agents/<role>.md`, `hooks/guard.py`, `instructions.md`. `project.py` renders the per-agent files; `project.py --check` (run by `check.py` and the tests) fails when a committed projection differs.
 
@@ -563,7 +547,7 @@ The answer packet (`schema_version` 3) has these fields and `answered_at`; `lead
 | `review` | Before trusting agent-written rows | Reviewer role per `heuristic` row with the pack's `reviewer.md` → `review.py add` → `promote.py` on passes |
 | `refresh` | "최신으로 맞춰줘" | `fetch.py` → `extract.py` / `ingest.py` → `check.py`; `moved` evidence re-anchored, `changed`/`gone` sent to `review` → `cache.py prune` |
 
-`new-pack` guides a person through writing a domain pack (§13.3). `figma-read`, `confluence-read` and `jira-read` read those services; `collab-space` hands work to a separate agent space.
+`new-pack` guides a person through writing a domain pack. `figma-read`, `confluence-read` and `jira-read` read those services; `collab-space` hands work to a separate agent space.
 
 `agent-src/triggers.toml` holds the everyday phrases for every skill, in Korean and English. The descriptions quote the same phrases (`tests/test_skill_triggers.py`). `tests/test_skill_static_first.py` fails when a skill starts an agent or has code read before `map.py` (`review`: before `review.py next`).
 
@@ -603,45 +587,25 @@ Where an agent has no blocking hook, the projection puts the same rules into tha
 
 ### 10.4 Projection per agent
 
-Read from each agent's public docs on 2026-12-21 by a research helper; the URLs were not re-opened by the author of this file. Re-read them before implementing; formats move. Every command in this design uses `uv run` rather than a bare `python3`, so the same line works on macOS, Linux and Windows. Items marked UNVERIFIED were seen only in search snippets or not found at all.
-
-| Piece | Claude Code | Codex CLI | Antigravity (`agy`) |
-|---|---|---|---|
-| Skills | `.claude/skills/<name>/SKILL.md`; frontmatter `name` (defaults to folder), `description` (recommended); unknown fields ignored. [1] | `.agents/skills/<name>/SKILL.md` (searched from cwd up to repo root); required `name`, `description`; optional `agents/openai.yaml` (`policy.allow_implicit_invocation`). [4] | `.agents/skills/<name>/SKILL.md`; required `description`, optional `name`; skills become slash commands in `agy`. [8] |
-| Sub-agents | `.claude/agents/<role>.md`, YAML frontmatter `name`, `description` (required), `tools`, `model`, …; body = system prompt. [2] | `.codex/agents/<role>.toml`, one agent per file; required `name`, `description`, `developer_instructions`; optional `model`, `model_reasoning_effort`. Sandbox and approval fields in the file do not change the parent's. [5] | `.agents/agents/<role>.md` (or `<role>/agent.md`), YAML frontmatter `name`, `description` (required), `tools`, `model`, `skills`, `rules`, `hooks`. [9] |
-| Pre-tool hook config | `.claude/settings.json` → `hooks.PreToolUse[]` with `matcher` (exact name, `a\|b` list, or regex) and `{"type":"command","command":…}`. [3] | `.codex/hooks.json` (trusted project) or `[hooks]` in `config.toml`; `PreToolUse` with a regex matcher on the tool name; non-managed hooks must be trusted via `/hooks` before they run. [6] | `.agents/hooks.json`; `PreToolUse` with a regex matcher on the tool name. [10] |
-| Hook input | JSON on stdin: `tool_name`, `tool_input`. [3] | JSON on stdin; matcher examples `Bash`, `^apply_patch$`, `Edit\|Write`. [6] Stdin field names were **not** confirmed in this research (UNVERIFIED) — read [6] before writing the codex input normaliser. | camelCase JSON: `toolCall.name`, `toolCall.args`. [10] The full tool-name list (beyond `run_command`, `read_file` in the matcher example) is UNVERIFIED. |
-| How to block | exit 2 + stderr reason, or exit 0 + `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":…}}`. Other exit codes and timeouts do **not** block by default. [3] | `permissionDecision:"deny"` JSON, or `{"decision":"block","reason":…}`, or exit 2 + stderr. [6] | **Only** exit 0 + stdout `{"decision":"deny","reason":…}`. A crash, timeout or bad JSON is logged and ignored (fail-open). [10] |
-| Instructions file | `CLAUDE.md` or `.claude/CLAUDE.md`; `.claude/rules/*.md`. `AGENTS.md` is read only when no `CLAUDE.md` exists. [7] | `AGENTS.md` (or `AGENTS.override.md`) per directory from root to cwd, merged up to 32 KiB by default. [11] | `AGENTS.md` / `GEMINI.md`, `.agents/rules/*.md` with required frontmatter `trigger` (`always_on` / `model_decision` / `glob` / `manual`); a rule without a valid `trigger` is silently dropped; 24,000 bytes per file. [12] |
-| Commands / workflows | `.claude/commands/*.md` still works; skills are preferred. [1] | `~/.codex/prompts/` is deprecated in favour of skills (UNVERIFIED). | `.agents/workflows/*.md` is deprecated in favour of skills (UNVERIFIED). |
-
 **What `project.py` writes from `agent-src/`:**
 
-| Source | Claude Code | Codex CLI | Antigravity |
-|---|---|---|---|
-| `skills/<name>/SKILL.md` | copy to `.claude/skills/<name>/SKILL.md` | copy to `.agents/skills/<name>/SKILL.md` | same `.agents/skills/` copy serves both (one file, two readers) |
-| `agents/<role>.md` (neutral frontmatter: `name`, `description`, `may_write: false\|gateway`, `model_tier: strong\|fast`, body) | `.claude/agents/<role>.md`; `may_write:false` → `tools: Read, Grep, Glob, Bash` and the guard; tier → `model` | `.codex/agents/<role>.toml`; body → `developer_instructions`; tier → `model_reasoning_effort` | `.agents/agents/<role>.md`; `tools` list; tier → `model: pro\|flash` |
-| `hooks/guard.py` | `.claude/settings.json` `PreToolUse` matcher `*` (every tool; the guard decides) → `guard.py --agent claude`, started from the repository root (`adapters/projection/_hook_command.py`) | `.codex/hooks.json` `PreToolUse`, matcher `.*` → `… --agent codex`; README tells the user to trust it once in `/hooks` | `.agents/hooks.json` `PreToolUse`, matcher `.*` → `… --agent agy` |
-| `instructions.md` | `CLAUDE.md` (short pointer + the rules) | `AGENTS.md` | `.agents/rules/kag.md` with `trigger: always_on` (the root `AGENTS.md` is shared with Codex) |
+| Source | Claude Code | Codex CLI | Antigravity | Gemini CLI |
+|---|---|---|---|---|
+| `skills/<name>/SKILL.md` | `.claude/skills/<name>/SKILL.md` | `.agents/skills/<name>/SKILL.md` | the same `.agents/skills/` | `.gemini/skills/<name>/SKILL.md` |
+| `agents/<role>.md` (neutral frontmatter: `name`, `description`, `may_write: false\|gateway`, `model_tier: strong\|fast`, body) | `.claude/agents/<role>.md`; `tools`; tier → `model` | `.codex/agents/<role>.toml`; body → `developer_instructions`; tier → `model_reasoning_effort` | `.agents/agents/<role>.md`; `tools`; tier → `model` | `.gemini/agents/<role>.md`; tier → `model` |
+| `hooks/guard.py` | `.claude/settings.json` `PreToolUse` → `guard.py --agent claude`, started from the repository root (`adapters/projection/_hook_command.py`) | `.codex/hooks.json` `PreToolUse` → `… --agent codex`; a person has to trust it once in `/hooks` | `.agents/hooks.json` `PreToolUse` → `… --agent agy` | `.gemini/settings.json` `BeforeTool` → `… --agent gemini` |
+| `instructions.md` | `CLAUDE.md` | `AGENTS.md` | `.agents/rules/kag.md` with `trigger: always_on` | `GEMINI.md` |
+
+The hook gets every tool; the guard decides.
 
 **Guard adapter per agent.** `guard.py --agent X` normalises input (`tool_name`/`tool_input` vs `toolCall.name`/`toolCall.args`) and output:
 - `claude`, `codex`: print the deny JSON **and** exit 2, so either path blocks.
-- `agy`: always exit 0 with `{"decision":"deny","reason":…}` or `{"decision":"allow"}`. The whole script body runs inside `try/except BaseException` that prints a deny, because a crash would otherwise be fail-open.
-- `test_guard` runs every fixture through all three adapters and asserts the agent-specific block signal.
+- `agy`, `gemini`: always exit 0 with `{"decision":"deny","reason":…}` or `{"decision":"allow"}`. The whole script body runs inside `try/except BaseException` that prints a deny, because a crash would otherwise be fail-open.
 
 Sources:
-[1] https://code.claude.com/docs/en/skills
-[2] https://code.claude.com/docs/en/sub-agents
 [3] https://code.claude.com/docs/en/hooks
-[4] https://learn.chatgpt.com/docs/build-skills (redirected from developers.openai.com/codex)
-[5] https://learn.chatgpt.com/docs/agent-configuration/subagents
 [6] https://learn.chatgpt.com/docs/hooks
-[7] https://code.claude.com/docs/en/memory
-[8] https://antigravity.google/docs/skills.md
-[9] https://antigravity.google/docs/subagents.md
 [10] https://antigravity.google/docs/hooks.md
-[11] https://learn.chatgpt.com/docs/agent-configuration/agents-md
-[12] https://antigravity.google/docs/rules.md
 [13] https://geminicli.com/docs/hooks/reference/
 [14] https://antigravity.google/docs/build-plugins.md
 
@@ -664,7 +628,7 @@ Sources:
 | C13 | Layers | `test_layers` rules (also run as a check so a user's pack edit cannot hide a core import) |
 | C14 | Stored values | no password, token or key value in `dumps/` or `snapshots/`; locations only are printed |
 | C15 | Sources indexed | a code source has no `source_index` row, its latest commit cannot be read, it was read by a language server in another version than the pinned one, or parsing stood in for a server and `[fallback_ok]` gives no reason. Files changed after the index or the map was made, or a map without the calls inside the source: a warning, and a failure with `check.py --gate merge`. A commit that changed none of its files does not count. No code source is not a failure |
-| C16 | Hand relations | a relation or node the pack leaves to tools was written by hand, but no gap names it in `filled_by` and no document evidence backs an `owner` row. A row refuted as it is now does not count; a model's relation from before gaps (0.1.0) stays when it cites the line of the call inside the caller and passed review (`confirmed`); `record.py` and `promote.py` refuse a `calls` relation without that line, and other relations without a line of the caller's source. Stored lines that changed since leave the row when it is recorded again. A call that a stored gap stands for has no second answer beside the gap. Also: the map read calls of a source that are in none of its counts. None is not a failure. Warning: a filled call or a confirmed base address does not cite the line it rests on (§3.4) |
+| C16 | Hand relations | a relation or node the pack leaves to tools was written by hand, but no gap names it in `filled_by` and no document evidence backs an `owner` row. A row refuted as it is now does not count; a model's stored relation without a gap stays when it cites the line of the call inside the caller and passed review (`confirmed`); `record.py` and `promote.py` refuse a `calls` relation without that line, and other relations without a line of the caller's source. Stored lines that changed since leave the row when it is recorded again. A call that a stored gap stands for has no second answer beside the gap. Also: the map read calls of a source that are in none of its counts. None is not a failure. Warning: a filled call or a confirmed base address does not cite the line it rests on (§3.4) |
 | C17 | Decisions | an open decision without question, owner or default, a valid one without date, role or evidence, a `replaces` or `amends` relation from one that is not valid, or a circle; a decision in force whose quoted original, or that of what it points to, is gone is named with the place (warning). None is not a failure. Warning: no state recorded; an e-mail address where a role belongs |
 | C18 | Other KBs | `[kb]` in `kb.toml` has a mistake; or, unless this KB states `private`: a row names a KB that is not stated to be public by the row and by the user's list, a hand-written row or the evidence given with it holds something that identifies a private KB of the list (`domain/telling.py`), a KB of the list cannot be read, or the git history of the dumps names such a KB or holds its id. Without a private KB on the list the line says that text was not compared. Warning: a shallow clone, whose history was not looked through |
 | C19 | Times and deletions | a row stands beside its deletion or a purge mark; text beside a purge mark; a branch that did not know a purge of older text deleted or restored the row; a key that its counter calls live is in no live table while a line holds it; `updated_at` before `created_at`; `dumps/.gitattributes` lacks a line. Warning with a count: lines of a merge that wait to be joined, a drawn row that looks like a deleted one whose file is gone, unknown times, a date of another content, a time in the future |
@@ -692,7 +656,7 @@ What is only nearly so is a gap: several holders, no telling which site gave the
 
 A link of the scan is an `ext.same_as` of origin `extract` and confidence `heuristic`. It counts only after a review (`Link.waits`): until then an answer shows it as not usable, and C20 warns of a change there but does not fail. `link.py add` on the same two items makes it the claim of whoever adds it. A later scan updates or removes only links that it wrote and no review names, without a record of a deletion, so that they may come back. It never touches what a person linked, removed or refuted. It writes nothing when the other KB is not on the list, cannot be read or does not fit together, and leaves links alone that were made from a newer copy. A KB that is not stated to be private learns nothing of one that is not stated to be public, not even a gap: that is asked before anything is compared.
 
-**Names that begin with `ext.` are reserved** (`needs_newer` in `domain/disclosure.py`): for the kind of a source or evidence, the type of a node and the name of a relation. Version 0.2.0 knows none of them and opens no KB that has one. This one knows the five above; any other is of a later version. `load_kb_context` looks for such rows before a command does anything, and the codec refuses to read or write them. A pack that declares a name with that beginning is refused when it is loaded. Only a KB of the user's list that is read for comparison may hold them.
+**Names that begin with `ext.` are reserved** (`needs_newer` in `domain/disclosure.py`): for the kind of a source or evidence, the type of a node and the name of a relation. This version knows the five above; any other is of a later version. `load_kb_context` looks for such rows before a command does anything, and the codec refuses to read or write them. A pack that declares a name with that beginning is refused when it is loaded. Only a KB of the user's list that is read for comparison may hold them.
 
 **What a KB may say of another one** (`domain/disclosure.py`, `domain/telling.py`, `adapters/peers.py`). An unstated visibility counts as public for the KB written to and as private for the one written about. The guard sits in `SqlDumpCodec.ruled`, which every change passes before it keeps anything, so every command passes it; `migrate` asks the same question through `screen` before it writes. Rows with origin `extract` and concepts with an extracted term are a tool's and are not compared, but a row that `record.py` writes always is, with every field of its evidence, whatever origin it gives. `extract` as origin is only what a row says of itself. In stored rows only one that is also `tool-checked` counts as a tool's, with its evidence; it and the text of chunks are what this KB knows from its own sources, and that is no news. C18 compares all others, and they make nothing known. For what no such row holds the source itself is asked: a file, a commit, the address of the repository, and a name or node id when the file that its evidence cites contains it (`adapters/own_source.py`). A unit is compared when `design_unit.py` saves it, since `ingest` would later take it for a source; what a connector fetched is not. A name or path made only of the words in `domain/common_words.py` identifies nothing. It holds words of programming only and none that a trade uses too: with a list of 2000 common words 5 of 25 private names like `net_asset_value` were missed, with this one none. The price is that a common name such as `PaymentService` is refused when the private KB has it as well. A listed KB with the id of this one is skipped as its clone only when both state the same visibility; otherwise one may be an open fork of the other. Another KB is recognized by the source kind `ext.kb`; an ordinary source that an older KB named `kb.<something>` stays ordinary. The other KB is read without a lock and left byte for byte as it was. The view leaves rows out that name a closed KB, and its cache key holds the answers of the list.
 
@@ -703,89 +667,3 @@ A link of the scan is an `ext.same_as` of origin `extract` and confidence `heuri
 A refused value never stops the accepted items: the command writes them, prints `refused <source>:<file>:<line>` on stdout and exits 1 (a stale fetch still exits 4). `migrate` alone is all or nothing: one refused row and nothing is written or recorded as applied; library callers must check `outcome.refused` (ingest, extract, refresh, migrate, sync, unit save), since `ok` alone does not say so.
 
 Each prints `ok <name> <count>` or `FAIL <name> <reason>`; any `FAIL` → exit 1. An empty input set prints `FAIL <name> empty input`.
-
-## 12. Example data — two invented packs
-
-**`packs/code-repo` + `examples/shop`** (invented online shop):
-- `docs/`: `refund-policy.md` (Korean: 환불은 결제 후 7일 이내, 쿠폰 사용 주문은 부분 환불), `shipping.md`, `faq.md`.
-- `code/` (Python): `orders.py` (`create_order`, `cancel_order`), `payments.py` (`charge`, `refund_payment`), `refunds.py` (`request_refund` → `check_refund_window` → `refund_payment`), `coupons.py`.
-- Seed terms `환불 → refund`, `결제 → payment`, `주문 → order`; one reviewed `confirmed` term so C9 has work.
-- `eval.json`: 10 Korean questions with expected citations, e.g. "환불 가능 기간은 어디서 검사해?" → `refunds.py` at `check_refund_window`.
-- The example code lives inside this repository, so its anchors are commits of the harness and a fresh clone carries them.
-
-**`packs/policy-docs` + `examples/town-library`** (invented town library rules, no code):
-- `regulations/`: `이용규칙.md` (제1조 목적, 제3조 대출 권수 5권, 제4조 대출 기간 14일, 제7조 연체 시 대출 정지), `개정-2025.md` (제4조 기간을 21일로 바꾸는 개정, effective 2025-03-01).
-- Types `regulation`, `article`, `obligation`, `penalty`; rels `contains`, `requires`, `penalises`, `amends`; evidence kind `law` (article + effective date).
-- `eval.json`: "지금 대출 기간은 며칠이야?" must cite the amended article with `effective_from 2025-03-01`, and `Drift` on the old article must print `superseded` with the new anchor (not a failure; C7 and C8 stay green).
-
-## 13. Korean README plan (for non-developers)
-
-### 13.1 README sections
-1. **이게 뭔가요** — 내 자료(코드·문서·규정·논문)에 AI 에이전트가 근거를 붙여 답하게 만드는 지식 창고. API 키·서버 필요 없음.
-2. **준비물** — git, uv, 에이전트 하나(Claude Code·Codex·Antigravity 중). macOS/Windows 설치 명령 각 한 줄.
-3. **처음 해 보기** — 복사해 붙일 명령: `git clone …`, `cd …`, `uv run scripts/fetch.py --kb examples/shop/kb`, `uv run scripts/build.py --kb examples/shop/kb`, `uv run scripts/check.py --kb examples/shop/kb`.
-4. **에이전트에게 처음 할 말 세 가지**
-   - 「예시 가게에서 환불 가능 기간을 어디서 검사하는지 근거와 함께 알려줘」
-   - 「내 문서 폴더 ~/문서/메모 를 지식 창고에 넣어줘」
-   - 「방금 넣은 자료에서 쓰는 말과 이름을 이어 주는 용어를 만들고 검토까지 해줘」
-5. **답을 믿어도 되나요** — `confirmed`(다른 검토자가 반박해 보고 통과) 와 `heuristic`(아직 추정), 근거 없는 답은 「미확인」.
-6. **막혔을 때** — 종료코드 4: 원격 저장소에 닿지 않았거나, 최신화가 30분 넘게 지남(fetch 다시). 1: 점검 실패, FAIL 줄을 에이전트에게 보여 주기.
-7. **지우고 싶을 때** — 캐시 `uv run scripts/cache.py purge`, 지식 창고는 `kb/` 폴더 하나.
-
-### 13.2 "내 분야로 바꾸기" (pack guide, written as prompts)
-- 「내 분야는 ○○이야. 자료는 ○○ 형태야. new-pack 스킬로 팩을 만들어 줘」
-- 「우리 분야에서 중요한 것(사람·문서·조항·장비 등)을 종류로 정리하고, 서로 어떤 관계인지 표로 보여 줘」
-- 「근거를 어떻게 가리킬지 정해 줘 — 파일 줄, 조항 번호, 논문 쪽수, 웹 주소 중에서」
-- 「검토자가 무엇을 보면 '틀렸다' 고 판단하는지 체크리스트를 써 줘」
-- 「예시 자료 다섯 개와 질문 열 개로 시험해 보고 결과를 알려 줘」
-- 「종류를 하나 더 넣고 싶어 — 마이그레이션으로 추가해 줘」
-
-### 13.3 `new-pack` skill steps
-Interview (field, sources, what counts as proof) → `pack.py new` → fill `types.toml`, `evidence.toml`, `extract.toml`, `terms.toml`, `reviewer.md` → put 5 invented example files and `eval.json` → `pack.py lint` → `init.py` on the example → `check.py` → `eval.py` → show the result to the user in plain Korean.
-
-## 14. Tests (`uv run python -m unittest discover -s tests`)
-
-- `test_layers`: forbidden imports per layer fail; an empty layer fails.
-- `test_store_contract`: one suite over every store adapter (`sqlite`, `jsonfile`).
-- `test_codec_contract`: `sqldump` and `jsonl` round-trip byte-identical after a second write.
-- `test_evidence_contract`: one suite over every evidence adapter — parse/format round-trip, `read` at anchor, `is_current` returns `same`, `moved`, `changed`, `gone` on prepared fixtures, `is_servable` false after a branch reset (code) or for a superseded version (law, when asked about today).
-- `test_pack_lint` and `test_migrations`: add a field, rename a type, retire a type with rows (fails), edited applied migration (fails).
-- `test_gateway`: a bad row refused with the reason; dumps stay sorted.
-- `test_ingest` / `test_extract`: shop code and library rules give the expected nodes and lines.
-- `test_fetch_freshness`: missing stamp → 4, 31-minute-old → 4, empty list → error.
-- `test_cache`: allowlist, deny list, whole-blob secret refusal counted, prune after reset, LRU under a tiny cap, modes 0700/0600.
-- `test_check_empty`: empty KB fails C3; each check's empty input → `FAIL … empty input`.
-- `test_review_promote`: refuted or hash-mismatched → promote fails; pass → `confirmed` and C9 passes.
-- `test_projection`: `project.py --check` passes on the committed tree, fails after a hand edit.
-- `test_guard`: blocks a dump write, `cat .env`, and passes a gateway call.
-- `test_e2e`: both examples in temp git repos, with each store adapter → ingest/extract/build/check rc 0 → the eval questions return their expected citations; an empty KB → check rc 1.
-
-## 15. Done when (record each command and its exit code)
-
-| # | Command | Expected rc |
-|---|---|---|
-| D1 | `uv run scripts/fetch.py --kb examples/shop/kb` | 0 |
-| D2 | `uv run scripts/build.py --kb examples/shop/kb` | 0 |
-| D3 | `uv run scripts/check.py --kb examples/shop/kb` | 0 |
-| D4 | `uv run scripts/query.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"` prints a `refunds.py:<line>@<sha>` citation | 0 |
-| D5 | D1–D4 for `examples/town-library/kb`; the query "지금 대출 기간은 며칠이야?" cites the amended article with its effective date | 0 |
-| D6 | D2–D4 with `store = "jsonfile"` in `kb.toml`; same citation lines as D4 | 0 |
-| D7 | `uv run python -m unittest discover -s tests` | 0 |
-| D8 | `uv run scripts/check.py --kb "$(mktemp -d)"` (empty KB) | 1 |
-| D9 | `uv run scripts/project.py --check` and `uv run scripts/pack.py lint packs/code-repo` and `… packs/policy-docs` | 0 each |
-| D10 | Fresh `git clone` into a new temp folder, then README §3 commands in order | all 0 |
-| D11 | One README §4 prompt in each of the three agents; the skill is found and the answer cites evidence | manual; record agent version |
-| D12 | Leak scan `grep -rinE '<publisher's own list of names and hosts>' .` | 1 (no hits) |
-
-## 16. Order of work
-
-1. Layers + `test_layers`; domain model, pack loader, row hash.
-2. `KnowledgeStore` port, `sqlite` adapter, `sqldump` codec, gateway, `build`, `check` C1–C6, C12 → contract tests.
-3. `code` evidence adapter, `git` VersionControl, fetch rule, `ingest`/`extract`, shop example → D1–D3.
-4. Query operators and term alignment → D4.
-5. Cache → `test_cache`.
-6. Review and promotion → C9.
-7. `jsonfile` store and `jsonl` codec → D6.
-8. `doc` and `law` adapters, `policy-docs` pack, library example, migrations → D5; then `paper` and `web` adapters with fixtures.
-9. `agent-src/`, `project.py`, guard → D9, D11.
-10. README and pack guide → D10.

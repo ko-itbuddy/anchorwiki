@@ -58,11 +58,10 @@ Change the names (`web`, `api`), the locations and the branch name. If you clone
 - **Only what has been pushed to the remote is read.** Code that is not committed or not pushed is not read, and you get a warning.
 - **No build is needed.** The public Spring example was also read as downloaded, without building.
 
-If a repository holds another one (a submodule), register that folder as a source of its own. `update.py` names each submodule that is not registered, with the command that registers it.
+If a repository holds another one (a submodule), register that folder as a source of its own. `update.py` names each submodule that is not registered, with the command that registers it. Once it is registered and the map is drawn, calls from the outer code lead to the functions of the submodule. When the outer repository pins another commit, the next `update.py` links them anew.
 
 - **The commit that the outer repository pins is read**, not the newest of the submodule. A `--branch` of the submodule is not used.
 - **A submodule that is not cloned is not fetched.** You get the `git submodule update --init` command. If the clone does not have the pinned commit, it is fetched with your usual git login.
-- **A call from the outer code to a function of the submodule is not linked yet.**
 
 `ddl` takes the items below. All of them can be omitted.
 

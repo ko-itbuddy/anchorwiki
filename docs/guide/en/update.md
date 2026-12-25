@@ -154,8 +154,8 @@ git -C ../team-wiki add -A
 git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 ```
 
-- **The first four lines take the files that each computer makes for itself out of Git.** 0.1.0 let the search file `kb.db` and the folder `.state` be committed. The files stay on the computer. If they are out already, the fourth line can say that there is nothing to commit: go on with the next one.
-- **Nothing is lost.** The first command copies the old files to `kb/.state/backup/`, reads every line, gives every row a number of its own and compares the new files with the old ones before it exchanges them. Its last line says `all N rows moved`.
+- **The first four lines take the files that each computer makes for itself out of Git.** These are the search file `kb.db` and the folder `.state`. The files stay on the computer. If they are out already, the fourth line can say that there is nothing to commit: go on with the next one.
+- **Nothing is lost.** `migrate.py` copies the old files to `kb/.state/backup/`, reads every line, gives every row a number of its own and compares the new files with the old ones before it exchanges them. Its last line says `all N rows moved`.
 - **The new files hold no text copied from your originals.** The command puts these texts into the database of this computer, reads each one again from its original and compares it with the old one. If one does not come back equal it stops and shows how many are missing, by source and file. Put the original back and run it again, or add `--without-text-of <source>` to move without them: they stay in the database and the backup of this computer then, and other computers do not get them. The old text is still in the Git history, which AnchorWiki does not change.
 - **When it stops, nothing is exchanged.** It says what stands in the way: a line that cannot be read, a file in `dumps/` that it does not know, or a backup that Git would take in (add the line `.state/` to `.gitignore`). Put that right and run the same command again.
 - **A run that was broken off** needs no cleaning up: run the same command again.

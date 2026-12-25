@@ -16,10 +16,10 @@ jobs:
       - name: Say where the pull request belongs
         run: |
           {
-            echo "고맙습니다. 작업은 이슈의 마일스톤과 같은 이름의 브랜치로 모읍니다. 마일스톤이 v0.4.0이면 release/0.4.0입니다."
+            echo "고맙습니다. 작업은 이슈의 마일스톤과 같은 이름의 브랜치로 모읍니다. 마일스톤이 vX.Y.Z이면 release/X.Y.Z입니다."
             echo "PR 제목 옆의 Edit를 눌러 base를 그 브랜치로 바꾼 뒤 커밋을 하나 더 푸시하면 검사가 시작됩니다. 마일스톤이 없으면 이슈에 물어봐 주세요."
             echo ""
-            echo "Thank you. Work gathers on the branch named like the milestone of its issue: v0.4.0 is release/0.4.0."
+            echo "Thank you. Work gathers on the branch named like the milestone of its issue: vX.Y.Z is release/X.Y.Z."
             echo "Press Edit beside the title of this pull request, change the base to that branch, and push one more commit: then the checks start. No milestone? Ask in the issue."
           } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "::error::Change the base of this pull request to the release branch that the milestone of its issue names, then push one more commit."

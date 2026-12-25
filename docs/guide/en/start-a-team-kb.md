@@ -96,7 +96,7 @@ These SQL files hold where each passage stands, its checksum and a summary. A su
 
 A table of more than 8 MiB is divided into several files in `dumps/<table>/`; commit the whole folder.
 
-An old wiki whose `codec` in `kb.toml` is `sqldump-4` also holds the full text of documents and the bodies of functions and classes. `uv run scripts/migrate.py --format --kb <dir>` takes them out. Text that was committed once stays in the git history.
+An old wiki of the format `sqldump-4` (`codec` in `kb.toml`) holds the text of documents and code too. [Moving it](update.md#move-a-knowledge-base-of-an-older-format) takes it out.
 
 Besides that, these files hold the following of what you register.
 
@@ -121,9 +121,11 @@ Create a `team-wiki/docs/orders.md` file and put the content below in it.
 
 The example is in Korean. It is titled "Order rules", has a section "Cancellation", and says "An order can be cancelled only until it is shipped."
 
-Register the document folder and read it. What goes in and who sees it is decided by the person who puts it in, and is their responsibility ([disclaimer](../../i18n/README.en.md#disclaimer)).
+Commit it, then register the document folder and read it. Of a git folder only what is committed is read. What goes in and who sees it is decided by the person who puts it in, and is their responsibility ([disclaimer](../../i18n/README.en.md#disclaimer)).
 
 ```bash
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Add the order rules"
 uv run scripts/add_source.py rules ../docs --kind doc --kb ../team-wiki/kb
 uv run scripts/fetch.py --kb ../team-wiki/kb
 uv run scripts/ingest.py --kb ../team-wiki/kb

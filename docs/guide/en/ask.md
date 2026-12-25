@@ -26,7 +26,7 @@ When you say "last week", the agent tells you from which day to which day it loo
 
 "Show me what we deleted last week" gives a list of its own: what was deleted, why and when.
 
-Entries without a recorded date or team are left out, and you are told how many. A knowledge base made with 0.1.0 does not know when its entries were written or changed. If the agent asks whether to add the dates, say yes only after everybody who shares the knowledge base has the new version.
+Entries without a recorded date or team are left out, and you are told how many.
 
 ## Ask with a command
 
@@ -94,7 +94,7 @@ The screen's `placeOrder` adds rows to the `orders` table (`creates`). Each line
 
 ## Things to know
 
-- **A question with no answer still returns content close to it.** If you ask the shop example about a "coupon expiry policy" (`"쿠폰 유효기간 정책"`), which it does not have, you get 15 pieces of evidence about coupons and refunds. Check whether the answer is really in the original excerpts, and if they are hard to read, ask a developer.
+- **A question with no answer still returns content close to it.** If you ask the shop example about a "coupon expiry policy" (`"쿠폰 유효기간 정책"`), which it does not have, you get several pieces of evidence about coupons and refunds. Check whether the answer is really in the original excerpts, and if they are hard to read, ask a developer.
 - **No evidence does not mean that the feature does not exist.** It may not be registered yet, or may not have been readable.
 - **Asking with short words sometimes finds more.** If what you want does not come up, ask again with words likely to be in the documents or code.
 - **All registered repositories must be on your computer.** This is because it checks whether the originals have changed before answering ([joining](start-a-team-kb.md#join-an-existing-team-knowledge-base)). If it cannot reach a remote repository, it stops without answering (exit code 4).

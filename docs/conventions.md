@@ -19,7 +19,7 @@
 | **원본 링크 필수** | `require_origin_url: true` | `http(s)://.../pages/<id>` 또는 `?pageId=<id>` 필수 |
 | **표준 본문 양식** | `## 개요`, `## 결정 및 규칙`, `## 연관 코드·화면` | 규칙과 Cross-Repo 연결 즉시 추출 |
 | **라벨 필수** | `require_labels: true` | Confluence 라벨 → KAG 키워드 스키마(`concept`·`term`·`node_concept`) |
-| **리비전 선확인** | 항상 함 (설정 없음) | `?expand=version` 1회 호출로 변경 페이지만 재수집 |
+| **리비전 확인** | 설정 없음 | `connect.py confluence status`가 버전만 물어, 다시 가져올 페이지인지 알려 줌 |
 | **첨부 이미지 한도** | `max_image_px: 4096` | 바이너리는 외부 캐시(`0700`/`0600`) 전용 보관 |
 
 ## 3. Jira 티켓 작성 규격 (`conventions.jira`)

@@ -62,7 +62,6 @@ uv run scripts/fetch.py --kb ../team-wiki/kb
 
 - **바깥 저장소가 가리키는 커밋을 읽습니다.** submodule의 최신 커밋이 아닙니다. 그 submodule의 `--branch`는 쓰지 않습니다.
 - **내려받지 않은 submodule은 가져오지 않습니다.** `git submodule update --init` 명령을 알려 줍니다. 내려받은 것에 그 커밋이 없으면 평소 쓰는 git 로그인으로 가져옵니다.
-- **바깥 코드에서 submodule 함수를 부르는 곳은 아직 이어지지 않습니다.**
 
 `ddl`에는 아래 항목을 적습니다. 모두 생략할 수 있습니다.
 

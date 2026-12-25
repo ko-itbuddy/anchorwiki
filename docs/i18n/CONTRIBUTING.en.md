@@ -28,8 +28,8 @@ The [board](https://github.com/users/ko-itbuddy/projects/7) shows who does what.
 1. **Issue:** [Open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why.
 2. **Task:** From the [issues in no task yet](https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease) take those that change the same place or are tested together, and add them as sub-issues. No more than one person can finish in one version. Write down which places it changes and which other tasks change the same ones. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.
 3. **Take it:** Before you start, assign yourself, move the card to 하는 중, and comment "I'll take this" with what you do first, which folders you change and the name of your branch. Does it touch the same files as a task in 하는 중 or 확인 중, talk to that person first. Finish one task before you take the next; take a second one only while you wait for somebody.
-4. **Branch:** The milestone names the branch: `v0.4.0` is `release/0.4.0`. Make your own branch from its newest commit, and commit with `git commit -s`. Sub-issues follow the milestone of their task. No milestone, or no branch `release/X.Y.Z` for it yet, means that the version has not begun: ask the maintainer who leads it, or the owner. Work that you already have on your computer goes onto a new branch from the newest `release/X.Y.Z` (`git cherry-pick -s`), and its numbers are measured again.
-5. **Pull request:** Open a draft into the same `release/0.4.0` early, even if it is not finished, with the numbers of the task and its issues. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
+4. **Branch:** The milestone names the branch: `vX.Y.Z` is `release/X.Y.Z`. Make your own branch from its newest commit, and commit with `git commit -s`. Sub-issues follow the milestone of their task. No milestone, or no branch `release/X.Y.Z` for it yet, means that the version has not begun: ask the maintainer who leads it, or the owner. Work that you already have on your computer goes onto a new branch from the newest `release/X.Y.Z` (`git cherry-pick -s`), and its numbers are measured again.
+5. **Pull request:** Open a draft into the same `release/X.Y.Z` early, even if it is not finished, with the numbers of the task and its issues. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
 6. **Progress:** When you stop for the day, get stuck or change the plan, comment once in the task: what is done, what comes next, what you need. What comes to mind on the way becomes a new issue, not a part of the task.
 7. **Finish:** Take the draft mark off and name a reviewer. Somebody else than the writer reviews, and the maintainer who leads the version merges. A pull request of that maintainer is merged by another one. The [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) of a version names who leads it.
 
@@ -66,7 +66,7 @@ If your work is not finished when the version comes out, a maintainer moves the 
 - The owner and the maintainers make `release/X.Y.Z`. Several versions can be open side by side, and one maintainer leads each of them. The rule for the maintainers is in [releasing.md](../releasing.md#반드시-보이는-곳에서-만들기) (Korean); a [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) shows the work of each version and who leads it.
 - Work happens on a branch named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
 - A pull request is merged when CI passes. One to `main` or `next` gets a note that the base is wrong. The CI of a pull request runs the check `ready` and every test on Linux.
-- A push starts no check on GitHub. Before 1.0.0 a release is checked on one system, macOS; from 1.0.0 on it has to pass on Windows, Linux and macOS. See [releasing.md](../releasing.md) (Korean).
+- A push starts no check on GitHub. Version 0.8.0 and all from 1.0.0 on have to pass on Windows, Linux and macOS; the others on macOS. See [releasing.md](../releasing.md) (Korean).
 - `main` moves only with a release. The exception is `.github/ISSUE_TEMPLATE/`, because GitHub reads the forms for issues only from `main`.
 - `main` and `release/X.Y.Z` are never pushed by force.
 - Commit messages follow Conventional Commits. A breaking change gets a `!`.
@@ -83,7 +83,7 @@ Every commit of a pull request needs a `Signed-off-by` line. `git commit -s` add
 
 - Adapters and packs live in this repository.
 - Open an [issue](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose) before you start an adapter.
-- An adapter implements a port of `kagkit/ports/protocols.py`. The [README](README.en.md) shows the steps up to its registration.
+- An adapter implements a port of `kagkit/ports/protocols.py`. [How to connect another tool](../reference.md#다른-도구-연결하기) (Korean) shows the steps up to its registration.
 - Tests use invented data and no network.
 - To change a port, open an issue before the pull request.
 - A maintainer decides what is accepted.
