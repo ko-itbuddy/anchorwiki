@@ -57,7 +57,7 @@ from kagkit.adapters.vcs.questions import linked_folders  # noqa: E402
 from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
 from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
 from kagkit.domain.disclosure import own_sources  # noqa: E402
-from kagkit.domain.model import DUMP_FORMATS, local_columns  # noqa: E402
+from kagkit.domain.model import DUMP_FORMATS, UntrustedRepositoryError, local_columns  # noqa: E402
 from kagkit.domain.pack_steps import numbered  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.versions_fit import (  # noqa: E402
@@ -103,7 +103,7 @@ def _git_says(*args: str) -> str:
     """"" too where git is missing, or may not start in the folder of the program."""
     try:
         done = run_git(ROOT, list(args), text=True, encoding="utf-8", errors="replace")
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, UntrustedRepositoryError):
         return ""
     return str(done.stdout).strip() if done.returncode == 0 else ""
 
