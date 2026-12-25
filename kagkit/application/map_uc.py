@@ -13,7 +13,7 @@ from kagkit.domain.libraries import Libraries
 from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Nameless, Prefix, Route, Screen, Unread, Use, join
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
-from kagkit.ports.route_map import LibraryScan, ProgramRead, RouteMapReader, RouteProgram, SourceTree
+from kagkit.ports.route_map import LibraryScan, ProgramRead, ReadResult, RouteMapReader, RouteProgram, SourceTree
 
 
 @dataclass
@@ -209,6 +209,70 @@ def _left_from_before(result: RouteMap, repo: str, before: Mapping[str, Sequence
     return [r for r in before[repo] if (r.verb, r.path) not in known and (files is None or r.file in files)]
 
 
+@dataclass
+class _Sites:
+    """Of one source: how many places of each side the plain text shows, and how many of them were read."""
+
+    text: dict[str, int] = field(default_factory=lambda: {"call": 0, "route": 0})
+    read: dict[str, int] = field(default_factory=lambda: {"call": 0, "route": 0})
+
+
+def _read_routes(
+    result: RouteMap, repo: str, files: Mapping[str, str], reader: RouteMapReader, config: MapConfig, servers: Servers | None,
+    shelf: Shelf | None, failed: set[str], seen: _Sites,
+) -> tuple[ReadResult, list[ServerUse]]:
+    """Put into `result` what one reader finds in this source, all but its calls and routes: these are in the reading that is returned,
+    with the servers that gave it when it was taken from the shelf."""
+    wanted = {f: t for f, t in files.items() if reader.language(f) is not None}
+    key = shelf.key(repo, reader.name, reader.version, reader.servers, wanted, config) if shelf else ""
+    kept = shelf.take(repo, reader.name, key) if shelf else None
+    if kept:
+        read, sites = kept.found, kept.sites
+        result.reused.setdefault(repo, []).append(reader.name)
+    else:
+        read, gone = _without_refused(servers, repo, wanted, lambda files: reader.read(repo, files, config))
+        read.unread.extend(Unread(repo, file, why) for file, why in gone.items())
+        sites = reader.count_sites({f: t for f, t in wanted.items() if f not in gone})
+    result.uses += read.uses
+    result.prefixes += read.prefixes
+    result.screens += read.screens
+    result.nameless += read.nameless
+    lost = {u.file for u in read.unread}
+    code = sorted(f for f in wanted if f not in lost and not str(reader.language(f)).endswith("-config"))
+    result.read_by.setdefault(repo, {})[reader.name] = len(code)
+    if code:
+        result.first_file.setdefault(repo, {})[reader.name] = code[0]
+    unjoined = sum(g.side == "call" for g in read.gaps)
+    result.calls[repo] = result.calls.get(repo, 0) + len(read.calls) + unjoined
+    result.gaps += read.gaps
+    result.unread += [u for u in read.unread if u not in result.unread]  # several readers may want one file
+    failed.update(lost)
+    if shelf and servers is not None and not kept:
+        shelf.keep(repo, reader.name, key, reader.servers, read, sites, servers.uses(), code)
+    facts = read.calls if reader.side == "call" else read.routes
+    seen.text[reader.side] += sites
+    seen.read[reader.side] += len({(x.file, x.line) for x in facts}) + sum(g.side == reader.side for g in read.gaps)
+    return read, list(kept.servers) if kept else []
+
+
+def _leave_out_registered(result: RouteMap, repo: str, registered: Collection[tuple[str, int, str, str]]) -> None:
+    """What one reader knows to be a route is no request whose client another one misses."""
+    if not registered:
+        return
+    requests = [g for g in result.gaps if not (
+        g.repo == repo and g.reason == "unknown_client" and (g.file, g.line, g.verb, g.detail) in registered)]
+    result.calls[repo] -= len(result.gaps) - len(requests)
+    result.gaps = requests
+
+
+def _declare_named(result: RouteMap, repo: str, files: Mapping[str, str], callers: Sequence[CallReader], named: Collection[str]) -> None:
+    """In a source whose calls are not read, what a reading names is called as its file says."""
+    for caller in callers:
+        wanted = {f: t for f, t in files.items() if f in named and caller.language(f) is not None}
+        if wanted:
+            result.declared.setdefault(repo, []).extend(caller.declared(wanted))
+
+
 def build_route_map(
     sources: Sequence[tuple[str, str]],
     tree: SourceTree,
@@ -240,66 +304,26 @@ def build_route_map(
             manifests = tree.load(repo, root, (scan,))
             result.libraries[repo] = scan.read({**loaded.files, **manifests.files})
         failed: set[str] = set()
-        sites = {"call": 0, "route": 0}
-        found = {"call": 0, "route": 0}
+        seen = _Sites()
         registered: set[tuple[str, int, str, str]] = set()
         for reader in readers:
-            wanted = {f: t for f, t in loaded.files.items() if reader.language(f) is not None}
-            key = shelf.key(repo, reader.name, reader.version, reader.servers, wanted, config) if shelf else ""
-            kept = shelf.take(repo, reader.name, key) if shelf else None
-            gone: dict[str, str] = {}
-            if kept:
-                read = kept.found
-            else:
-                read, gone = _without_refused(servers, repo, wanted, lambda files: reader.read(repo, files, config))
-                read.unread.extend(Unread(repo, file, why) for file, why in gone.items())
-            found_sites = kept.sites if kept else reader.count_sites({f: t for f, t in wanted.items() if f not in gone})
-            if kept:
-                earlier += kept.servers
-                result.reused.setdefault(repo, []).append(reader.name)
+            read, reused = _read_routes(result, repo, loaded.files, reader, config, servers, shelf, failed, seen)
             calls += read.calls
             routes += read.routes
-            result.uses += read.uses
-            result.prefixes += read.prefixes
-            result.screens += read.screens
-            result.nameless += read.nameless
+            earlier += reused
             registered |= {(r.file, r.line, r.verb, r.holder) for r in read.registered}
-            lost = {u.file for u in read.unread}
-            code = sorted(f for f in wanted if f not in lost and not str(reader.language(f)).endswith("-config"))
-            result.read_by.setdefault(repo, {})[reader.name] = len(code)
-            if code:
-                result.first_file.setdefault(repo, {})[reader.name] = code[0]
-            unjoined = sum(g.side == "call" for g in read.gaps)
-            result.calls[repo] = result.calls.get(repo, 0) + len(read.calls) + unjoined
-            result.gaps += read.gaps
-            result.unread += [u for u in read.unread if u not in result.unread]  # several readers may want one file
-            failed.update(u.file for u in read.unread)
-            sites[reader.side] += found_sites
-            if shelf and servers is not None and not kept:
-                shelf.keep(repo, reader.name, key, reader.servers, read, found_sites, servers.uses(), code)
-            facts = read.calls if reader.side == "call" else read.routes
-            found[reader.side] += len({(x.file, x.line) for x in facts})
-            found[reader.side] += sum(g.side == reader.side for g in read.gaps)
-        if registered:  # what one reader knows to be a route is no request whose client another one misses
-            requests = [g for g in result.gaps if not (
-                g.repo == repo and g.reason == "unknown_client" and (g.file, g.line, g.verb, g.detail) in registered)]
-            result.calls[repo] -= len(result.gaps) - len(requests)
-            result.gaps = requests
+        _leave_out_registered(result, repo, registered)
         if program:
             routes += _read_by_program(result, tree, program, repo, root, routes)
         routes += _left_from_before(result, repo, before or {}, routes)
-        if repo not in call_sources:  # what a reading names there is called as its file says
-            named = _named_files(repo, calls, routes, result.gaps, result.uses)
-            for caller in callers:
-                wanted = {f: t for f, t in loaded.files.items() if f in named and caller.language(f) is not None}
-                if wanted:
-                    result.declared.setdefault(repo, []).extend(caller.declared(wanted))
+        if repo not in call_sources:
+            _declare_named(result, repo, loaded.files, callers, _named_files(repo, calls, routes, result.gaps, result.uses))
         parts = (submodules or {}).get(repo, Submodules())
         of_submodules = _files_of_submodules(tree, dict(sources), parts, inside) if inside else {}
         for caller in inside:  # after the routes of the same source: both ask the same running servers
             earlier += _read_calls(result, repo, loaded.files, caller, servers, shelf, failed, of_submodules)
             _imports_of_unread(result, repo, loaded.files, caller, parts.unread)
-        result.health += [Health(repo, side, sites[side], found[side]) for side in sites if sites[side]]
+        result.health += [Health(repo, side, seen.text[side], seen.read[side]) for side in seen.text if seen.text[side]]
         counts = result.scanned.setdefault(repo, {})
         for name, language in loaded.languages.items():
             if name not in failed:

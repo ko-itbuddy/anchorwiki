@@ -17,7 +17,7 @@ from kagkit.adapters.route_map.python_clients import _Module, _Param, code_lines
 from kagkit.adapters.route_map.ts_values import Value
 from kagkit.adapters.table_access.python_models import DJANGO, LIBRARY, SQLALCHEMY, Model, Models, Names, Relation
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
-from kagkit.adapters.table_access.sql import hole, looks_like_sql, only_holes, read_sql, rel_of
+from kagkit.adapters.table_access.sql import hole, looks_like_sql, may_do_more, only_holes, read_sql, rel_of
 from kagkit.adapters.table_access.sql_values import sql_at
 
 from kagkit.domain.now_reading import one_by_one
@@ -42,8 +42,9 @@ from kagkit.domain.table_access import (
 READS = {"python": (
     "sqlalchemy", "django.db", "sqlite3", "psycopg", "asyncpg", "pymysql")}  # the libraries it reads, as adapters/libraries/known.toml names them
 
-_RUNS = frozenset("execute executemany executescript exec_driver_sql read_sql read_sql_query fetch fetchrow fetchval fetch_all fetch_one raw".split())
-_ALWAYS_SQL = frozenset("execute executemany executescript exec_driver_sql".split())
+_RUNS = frozenset("execute executemany executescript exec_driver_sql copy_expert read_sql read_sql_query fetch fetchrow fetchval fetch_all fetch_one raw".split())
+_ALWAYS_SQL = frozenset("execute executemany executescript exec_driver_sql copy_expert".split())
+_FILLS = {"copy_from": 1, "to_sql": 0, "copy_to_table": 0, "copy_records_to_table": 0}  # which argument of a call that fills a table is its name
 _DRIVERS = {
     "sqlite3": "sqlite", "aiosqlite": "sqlite", "psycopg": "postgres", "psycopg2": "postgres", "asyncpg": "postgres",
     "pymysql": "mysql", "MySQLdb": "mysql", "mysql": "mysql", "aiomysql": "mysql", "asyncmy": "mysql",
@@ -282,6 +283,11 @@ class _Reader:
 
     def _sql(self, around: _Around, node: ast.Call) -> bool:
         name = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id if isinstance(node.func, ast.Name) else ""
+        if name == "callproc":
+            self._unsure(around, node, EITHER, "a procedure")
+            return True
+        if name in _FILLS and self._fills(around, node, _FILLS[name]):
+            return True
         if name not in _RUNS:
             return False
         given = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg in ("sql", "query", "statement")), None)
@@ -290,8 +296,9 @@ class _Reader:
         seen: set[int] = set()
         text = self._text(around.file, given, seen)
         if not looks_like_sql(text):
-            if name in _ALWAYS_SQL and self.drivers[around.file] and only_holes(text) and not self._is_statement(around.file, given):
-                self._unsure(around, node, EITHER, "SQL from a variable")
+            why = may_do_more(text) if name in _ALWAYS_SQL or self.drivers[around.file] and not only_holes(text) else ""
+            if why and not self._is_statement(around.file, given) and not self._is_ours(around.file, node.func):
+                self._unsure(around, node, EITHER, why)
             return False
         self.used |= seen
         base, why = self._connection(around.file, node)
@@ -306,6 +313,19 @@ class _Reader:
         if found.unsure:
             self._unsure(around, node, found.open_rel(text), found.unsure)
         return True
+
+    def _fills(self, around: _Around, node: ast.Call, at: int) -> bool:
+        """`df.to_sql(name, engine)`: a table whose name is written there is found by it."""
+        given = node.args[at] if len(node.args) > at else next((k.value for k in node.keywords if k.arg in ("name", "table", "table_name")), None)
+        if given is None or self.names.text_of(around.file, given):
+            return False
+        self._unsure(around, node, WRITE, "table from a variable")
+        return True
+
+    def _is_ours(self, file: str, called: ast.AST) -> bool:
+        """A function of this source, which is read where it is written."""
+        found = self.names.target(file, called)
+        return found is not None and found[0] != LIBRARY and isinstance(found[1], (ast.FunctionDef, ast.AsyncFunctionDef))
 
     def _is_statement(self, file: str, node: ast.AST, depth: int = 0) -> bool:
         """The argument is a SQLAlchemy statement, which is read where it is made."""

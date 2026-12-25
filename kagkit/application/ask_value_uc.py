@@ -111,7 +111,7 @@ def _judged(
 def _open_to_all(facts: Facts) -> bool:
     known = facts.definition
     return (bool(facts.sources) and all(s.whole for s in facts.sources or ()) and facts.writers == () and facts.open_places == () and known.proved
-            and known.nullable is True and known.complete is True and not known.generated and known.others == ())
+            and known.nullable is True and known.complete is True and not known.generated and known.others == () and not known.limits and facts.unread == ())
 
 
 def _of_tool(step: Step) -> bool:

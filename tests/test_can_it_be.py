@@ -25,7 +25,7 @@ def writer(name: str, word: str, rel: str = "creates", **more: Any) -> Writer:
 
 FILL = writer("fill", ROW_LEFT_OUT)
 SOUND = Definition(where="shop:schema.sql:3", tool=True, nullable=True, has_default=False, complete=True, foreign_keys=(), others=())
-HELD = Facts(SCORE, (SourceRead("shop", "c1", ""), SourceRead("web", "c2", "")), (), (FILL,), SOUND)
+HELD = Facts(SCORE, (SourceRead("shop", "c1", ""), SourceRead("web", "c2", "")), (), (FILL,), SOUND, ())
 FIELD = Entrance(id="field.shop/POST orders.name", where="shop:body.py:2", tool=True, accepts=True)
 
 
@@ -125,8 +125,11 @@ class CanTest(unittest.TestCase):
 
     def test_what_a_trigger_or_the_definition_may_change_is_not_said(self) -> None:
         facts = replace(HELD, writers=(writer("quick", NOT_NAMED),))
-        for other in ({"others": ("shop:t.sql:1",)}, {"others": None}, {"nullable": None}, {"complete": False}, {"generated": True}, {"why": "changed"}):
+        for other in ({"others": ("shop:t.sql:1",)}, {"others": None}, {"nullable": None}, {"complete": False}, {"generated": True}, {"why": "changed"},
+                      {"limits": ("shop:v2.sql:1",)}):
             self.assertEqual(can_it_be(replace(facts, definition=replace(SOUND, **other))).said, UNKNOWN, other)
+        for unread in (None, ("shop:migrate.py:4",)):
+            self.assertEqual(can_it_be(replace(facts, unread=unread)).said, UNKNOWN, unread)
 
     def test_where_it_comes_in_and_what_is_calculated_is_told_with_every_verdict(self) -> None:
         total = Calculated(id="column.main/total.names", by="count_names", where="shop:total.sql:2", tool=True)
@@ -152,14 +155,15 @@ class RandomFactsTest(unittest.TestCase):
         draw.shuffle(writers)
         keys = tuple(ForeignKey(where=f"shop:schema.sql:{n}", tool=True, sets_empty=False) for n in range(draw.randint(0, 2)))
         return Facts(SCORE, tuple(SourceRead(f"s{n}", f"c{n}", "") for n in range(draw.randint(1, 3))), (), tuple(writers),
-                     replace(SOUND, nullable=nullable, has_default=draw.random() < 0.5, foreign_keys=keys))
+                     replace(SOUND, nullable=nullable, has_default=draw.random() < 0.5, foreign_keys=keys), ())
 
     def damages(self, facts: Facts) -> Iterator[Damage]:
         """Each single fact: undecided, stale, refuted, not proved by a tool, without a place, or missing."""
         spoilt: list[dict[str, Any]] = [{"why": "changed"}, {"why": "gone"}, {"why": "unchecked"}, {"why": "refuted"}, {"tool": False}, {"where": ""}]
-        for name in ("sources", "open_places", "writers"):
+        for name in ("sources", "open_places", "writers", "unread"):
             yield f"{name} missing", lambda f, name=name: replace(f, **{name: None})
         yield "an open place", lambda f: replace(f, open_places=("shop:x.py:1",))
+        yield "a place that nobody read", lambda f: replace(f, unread=("shop:wipe.sh:1",))
         for n, source in enumerate(facts.sources or ()):
             for more in ({"why": "behind"}, {"why": "never-read"}, {"commit": ""}):
                 yield f"source {n} {more}", lambda f, n=n, one=replace(source, **more): replace(f, sources=put(f.sources, n, one))
@@ -167,7 +171,7 @@ class RandomFactsTest(unittest.TestCase):
             for more in (*spoilt, {"if_empty": UNCONFIRMED}, {"if_empty": DIFFERS}):
                 yield f"writer {n} {more}", lambda f, n=n, one=replace(w, **more): replace(f, writers=put(f.writers, n, one))
         for more in (*spoilt, {"nullable": None}, {"has_default": None}, {"complete": None}, {"complete": False}, {"foreign_keys": None}, {"others": None},
-                     {"others": ("shop:t.sql:1",)}):
+                     {"others": ("shop:t.sql:1",)}, {"added": ("shop:v2.sql:1",)}):
             yield f"definition {more}", lambda f, more=more: replace(f, definition=replace(f.definition, **more))
         for n, key in enumerate(facts.definition.foreign_keys or ()):
             for more in (*spoilt, {"sets_empty": None}, {"sets_empty": True}):
@@ -199,7 +203,8 @@ class RandomFactsTest(unittest.TestCase):
             facts = Facts(
                 SCORE, draw.choice([None, *[(SourceRead("s", "c", draw.choice(["", "", "", "behind"])),)] * 5]), draw.choice([None, (), (), (), (), ("shop:1",)]), writers,
                 Definition(**fact(), nullable=draw.choice([True, False, False, None]), has_default=draw.choice([True, False, False]), complete=draw.random() < 0.9,
-                           foreign_keys=draw.choice([None, (), (), ()]), others=draw.choice([None, (), (), (), ("shop:2",)])))
+                           foreign_keys=draw.choice([None, (), (), ()]), others=draw.choice([None, (), (), (), ("shop:2",)])),
+                draw.choice([None, (), (), (), (), ("shop:3",)]))
             verdict = can_it_be(facts)
             said[verdict.said] = said.get(verdict.said, 0) + 1
             if verdict.said == CANNOT:
@@ -209,6 +214,7 @@ class RandomFactsTest(unittest.TestCase):
     def assert_all_proved(self, facts: Facts, verdict: Verdict) -> None:
         """Written apart from the rule."""
         d = facts.definition
+        self.assertEqual((facts.unread, d.added), ((), ()))
         self.assertTrue(verdict.lines and all(line.where for line in verdict.lines))
         self.assertTrue(facts.sources and all(s.commit and s.why == "" for s in facts.sources))
         self.assertEqual((facts.open_places, d.foreign_keys, d.others, d.complete, d.why, d.tool), ((), (), (), True, "", True))

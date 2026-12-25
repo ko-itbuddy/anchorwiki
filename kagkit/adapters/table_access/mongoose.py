@@ -10,9 +10,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from kagkit.adapters.call_graph.sites import nameless_around
+from kagkit.adapters.route_map.express_routes import ExpressRouteReader
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import Project, Ref, Symbol, _arguments, _string, _unwrap, enclosing_function, grammar_of
+from kagkit.adapters.table_access.handlers import VERSION as HANDLERS
+from kagkit.adapters.table_access.handlers import with_handlers
 from kagkit.adapters.table_access.mongoose_names import CODE, REQUIRE, collection_of, loaded_by
 from kagkit.adapters.table_access.typescript import _value
 from kagkit.domain.db_schema import TableName
@@ -126,7 +130,7 @@ def _is_site(node: Node) -> bool:
 
 class MongooseReader:
     name = "mongoose"
-    version = f"1+{grammar_version('tree-sitter-typescript')}"
+    version = f"2+{grammar_version('tree-sitter-typescript')}+{HANDLERS}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith((".d.ts", ".min.js")) or not rel_path.endswith(CODE):
@@ -150,7 +154,7 @@ class MongooseReader:
                     spot = Spot(name, "", "function", (1, 1), 1, 1)
                     use.unsure.append(Unsure(spot, EITHER, "mongoose is loaded with require: the file is not read"))
         use.accesses, use.unsure = list(dict.fromkeys(use.accesses)), list(dict.fromkeys(use.unsure))
-        return use
+        return with_handlers(use, files, ExpressRouteReader())
 
 
 class _Reader:
@@ -228,7 +232,7 @@ class _Reader:
 
     def _spot(self, at: Ref) -> Spot:
         name, where = enclosing_function(at)
-        return Spot(at.file, name, "function", where if name else (1, 1), *lines(at.node))
+        return Spot(at.file, name, "function", where if name else (1, 1), *lines(at.node), nameless=nameless_around(at.node))
 
     def _gap(self, at: Ref, rel: str, raw: str) -> None:
         self.gapped.add(raw)
