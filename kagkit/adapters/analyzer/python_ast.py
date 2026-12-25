@@ -10,7 +10,7 @@ from __future__ import annotations
 import ast
 import builtins
 import warnings
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -276,20 +276,22 @@ class _Source:
             directory = _directory(directory)
         return directory
 
-    def resolve(self, importer: str, level: int, dotted: str) -> str | None:
-        """The one file that module `dotted` can mean from `importer`, else None."""
-        names = dotted.split(".") if dotted else []
+    def _stems(self, importer: str, level: int, dotted: str) -> list[str]:
+        """The paths, without an ending, that module `dotted` can have from `importer`."""
         if level:
             base = importer.split("/")[:-1]
             if level - 1 > len(base):
-                return None
+                return []
             bases = ["/".join(base[: len(base) - (level - 1)])]
         else:
             bases = ["", self._package_root(importer), *self.import_roots]
+        return ["/".join(p for p in [base_path, *dotted.split(".")] if p) for base_path in bases]
+
+    def resolve(self, importer: str, level: int, dotted: str) -> str | None:
+        """The one file that module `dotted` can mean from `importer`, else None."""
         found: set[str] = set()
-        for base_path in bases:
-            stem = "/".join(p for p in [base_path, *names] if p)
-            candidates = [f"{stem}.py", f"{stem}/__init__.py"] if names else [f"{stem}/__init__.py".lstrip("/")]
+        for stem in self._stems(importer, level, dotted):
+            candidates = [f"{stem}.py", f"{stem}/__init__.py"] if dotted else [f"{stem}/__init__.py".lstrip("/")]
             found.update(c for c in candidates if c in self.files)
         return found.pop() if len(found) == 1 else None
 
@@ -374,6 +376,14 @@ class _Source:
             submodule = None if alias.name == "*" else self.resolve(path, node.level, dotted)
             yield submodule or self.resolve(path, node.level, module)
 
+    def imports_below(self, path: str, folders: Collection[str]) -> Iterator[tuple[int, str]]:
+        """(line, folder) of each import statement that names a module below one of `folders`."""
+        module = self.module(path)
+        for _, node in () if isinstance(module, str) else module.imports:
+            level, start = (node.level, [node.module] if node.module else []) if isinstance(node, ast.ImportFrom) else (0, [])
+            stems = [s for a in node.names for s in self._stems(path, level, ".".join([*start, a.name]))]
+            yield from ((node.lineno, f) for f in folders if any(f"{s}/".startswith(f"{f}/") for s in stems))
+
     def facts(self, path: str) -> FileFacts:
         module = self.module(path)
         if isinstance(module, str):
@@ -413,3 +423,7 @@ class PythonAstAnalyzer:
     def analyze(self, src: Source, sha: str, files: list[str]) -> list[FileFacts]:
         source = _Source(self.vcs, src, sha)
         return [source.facts(path) for path in one_by_one(files, src.name)]
+
+    def imports_below(self, src: Source, sha: str, files: list[str], folders: Collection[str]) -> Iterator[tuple[str, int, str]]:
+        source = _Source(self.vcs, src, sha)
+        return ((path, line, folder) for path in files for line, folder in source.imports_below(path, folders))

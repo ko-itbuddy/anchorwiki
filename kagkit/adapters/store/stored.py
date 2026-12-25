@@ -9,10 +9,25 @@ from typing import Any
 
 import peewee as pw
 
-from kagkit.adapters.store.opened import Opened, among
+from kagkit.adapters.store.opened import Opened, among, ask
 from kagkit.adapters.store.read_models import CHUNK, CHUNK_NODE_RULE, ITEM, NODE, ROW_TIME, TERM_RULE, VIEW, cols
 from kagkit.domain.model import TABLE_ORDER, Rows, StoreUnreadableError
+from kagkit.domain.passages import document_of
 from kagkit.domain.record_date import RowTimes
+
+
+def passages_beside(conn: sqlite3.Connection, documents: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
+    """The id, source and place of every passage of these documents (source, document). Only a `doc_id` has an index: for a page, a
+    paper or a file of code the passages of its source are looked through."""
+    document_of_row = pw.fn.json_extract(CHUNK.locator_json, pw.SQL("'$.doc_id'"))  # written as in the index: SQLite uses it only then
+    query = CHUNK.select(CHUNK.chunk_id, CHUNK.source, CHUNK.locator_json)
+    found = []
+    for source in sorted({source for source, _ in documents}):
+        names = {document for of, document in documents if of == source}
+        for condition in (document_of_row.in_(among(sorted(names))), document_of_row.is_null()):
+            rows = (dict(zip(("chunk_id", "source", "locator_json"), row)) for row in ask(conn, query.where(CHUNK.source == source, condition)))
+            found += [row for row in rows if document_of(row["locator_json"]) in names]
+    return found
 
 
 class Stored(Opened):

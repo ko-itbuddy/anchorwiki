@@ -18,6 +18,7 @@ from kagkit.adapters.call_graph.receivers_java import JavaReceivers
 from kagkit.adapters.call_graph.receivers_php import PhpReceivers
 from kagkit.adapters.call_graph.receivers_python import PythonReceivers
 from kagkit.adapters.call_graph.receivers_ts import TsReceivers
+from kagkit.adapters.call_graph.server_types import difference, typed
 from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code
 from kagkit.adapters.call_graph.templates import Component, components, template_sites
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
@@ -26,7 +27,7 @@ from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, point, required, text
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
+from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact, SymbolFact
 from kagkit.domain.model import Source
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.qualified_name import around, last, without_types
@@ -67,6 +68,7 @@ class Outside(Enum):
 class _Read:
     codes: dict[str, FileCode] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
+    beside: frozenset[str] = frozenset()  # files that only may be called: nothing written in them is asked about
 
     def __post_init__(self) -> None:
         self.places: dict[tuple[str, int, int], Definition] = {}
@@ -253,7 +255,7 @@ def _implementations(read: _Read, server: LanguageServer) -> dict[str, list[RefF
             for place in server.implementations(file, item.row, item.column):
                 origin = place.file
                 body = read.places.get((origin, place.row, place.column))
-                if body is not None and body is not item:
+                if body is not None and body is not item and origin not in read.beside:
                     found.setdefault(origin, []).append(RefFact(
                         "implements", body.symbol.qualname, (file, item.symbol.qualname),
                         body.symbol.line, body.symbol.signature_end or body.symbol.line))
@@ -262,13 +264,13 @@ def _implementations(read: _Read, server: LanguageServer) -> dict[str, list[RefF
 
 def _facts(
     read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[tuple[str, Outside]]],
-    tags: Mapping[str, int],
+    tags: Mapping[str, int], symbols: Mapping[str, tuple[SymbolFact, ...]],
 ) -> list[FileFacts]:
     result = [FileFacts(name, error=error) for name, error in read.errors.items()]
     for name, code in read.codes.items():
         shown, outside = sum(s.rel == USES_COMPONENT for s in code.sites), left[name]
         result.append(FileFacts(
-            name, tuple(d.symbol for d in code.definitions), tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
+            name, symbols[name], tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
             line_count=files[name].count("\n") + 1, calls_read=len(code.sites) - shown,
             outside_by_server=outside["calls", Outside.BY_SERVER], outside_by_receiver=outside["calls", Outside.BY_RECEIVER],
             components_read=shown + tags.get(name, 0),
@@ -281,12 +283,16 @@ class _Reader:
     version = ""
     server = ""  # the language, as `Servers.open` names it
     asks_implementations = False
+    asks_types = False  # whether the server writes the types of its language so that they can be read
 
     def __init__(self, servers: Servers | None = None) -> None:
         self._servers = servers
 
-    def read(self, source: str, files: dict[str, str]) -> list[FileFacts]:
+    def read(self, source: str, files: dict[str, str], beside: frozenset[str] = frozenset()) -> list[FileFacts]:
         read = self._parse(files)
+        read.beside = beside
+        for name in read.beside & read.codes.keys():
+            read.codes[name].sites, read.codes[name].tags = [], []
         server = self._servers.open(source, self.server, self._given(files)) if self._servers is not None else None
         if self._servers is None or server is None:
             return self._answer(read, files, None)
@@ -299,6 +305,9 @@ class _Reader:
 
     def declared(self, files: dict[str, str]) -> list[FileFacts]:
         return [FileFacts(name, tuple(d.symbol for d in code.definitions)) for name, code in self._parse(files).codes.items()]
+
+    def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:
+        return []  # an import of this language names no folder
 
     def _given(self, files: dict[str, str]) -> dict[str, str]:
         """The files as the server gets them."""
@@ -356,13 +365,21 @@ class _Reader:
                 tags[file], made = len(told), made + told
             refs.setdefault(file, []).extend(r for _, r in made if isinstance(r, RefFact))
             left[file] = Counter((rel, r) for rel, r in made if isinstance(r, Outside))
-        return _facts(read, files, refs, left, tags)
+        symbols = {file: tuple(d.symbol for d in code.definitions) for file, code in read.codes.items()}
+        if server is not None and self.asks_types:
+            differ: dict[str, list[str]] = {}
+            for file, code in ((f, c) for f, c in read.codes.items() if f not in read.beside):
+                symbols[file], differ[file] = typed(server, file, code.definitions, self._grammar(file))
+            if said := difference(differ):
+                server.tell(said)
+        return _facts(read, files, refs, left, tags, symbols)
 
 
 class JavaCallReader(_Reader):
     name = "java-calls"
-    version = f"4+{grammar_version('tree-sitter-java')}"
+    version = f"5+{grammar_version('tree-sitter-java')}"
     server = "java"
+    asks_types = True
     asks_implementations = True
 
     def language(self, rel_path: str) -> str | None:
@@ -377,8 +394,9 @@ class JavaCallReader(_Reader):
 
 class PhpCallReader(_Reader):
     name = "php-calls"
-    version = f"4+{grammar_version('tree-sitter-php')}"
+    version = f"5+{grammar_version('tree-sitter-php')}"
     server = "php"
+    asks_types = True
 
     def language(self, rel_path: str) -> str | None:
         return "php" if rel_path.endswith(".php") and not rel_path.endswith(".blade.php") else None
@@ -394,6 +412,7 @@ class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
     version = f"10+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "typescript"
+    asks_types = True
     asks_implementations = True
 
     def language(self, rel_path: str) -> str | None:
@@ -418,6 +437,9 @@ class TsFunctionCallReader(_Reader):
                 source, grammar = ts_calls.script_of(source)
             project.load(name, parse(grammar, source))
         return project
+
+    def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:
+        return list(self._project(self._parse(files), files).imports_below(folders))
 
     def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers:
         project = self._project(read, files)
@@ -494,6 +516,9 @@ class TsFunctionCallReader(_Reader):
         return judge
 
 
+_NO_SOURCE = Source(name="", kind="", location="")  # for the analyzer on `ast`, whose files are at hand
+
+
 class PythonCallReader(_Reader):
     name = "python-calls"
     version = "3"
@@ -507,7 +532,8 @@ class PythonCallReader(_Reader):
         from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 
         certain: dict[tuple[str, str, int, int], set[Target]] = {}
-        for facts in PythonAstAnalyzer(_Given(files)).analyze(Source(name="", kind="", location=""), "", list(read.codes)):
+        own = [name for name in read.codes if name not in read.beside]
+        for facts in PythonAstAnalyzer(_Given(files)).analyze(_NO_SOURCE, "", own):
             for ref in facts.refs:
                 if ref.rel == "calls" and ref.target is not None:
                     certain.setdefault((facts.path, ref.from_qualname, ref.line, ref.line_end), set()).add(ref.target)
@@ -524,6 +550,12 @@ class PythonCallReader(_Reader):
             return next(iter(found)) if len(found) == 1 and names.count(site.name) == 1 else None
 
         return answer
+
+    def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:
+        from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
+
+        own = [name for name in files if self.language(name)]
+        return list(PythonAstAnalyzer(_Given(files)).imports_below(_NO_SOURCE, "", own, folders))
 
     def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers:
         return PythonReceivers(read.codes, lambda name: ast.parse(files[name]), files)
@@ -556,10 +588,10 @@ class AngularTemplateReader(_Reader):
             return "html"
         return "typescript" if rel_path.endswith(".ts") and not rel_path.endswith((".d.ts", ".spec.ts")) else None
 
-    def read(self, source: str, files: dict[str, str]) -> list[FileFacts]:
-        if not any("@Component" in text for name, text in files.items() if name.endswith(".ts")):
+    def read(self, source: str, files: dict[str, str], beside: frozenset[str] = frozenset()) -> list[FileFacts]:
+        if not any("@Component" in text for name, text in files.items() if name.endswith(".ts") and name not in beside):
             return []
-        return super().read(source, files)
+        return super().read(source, files, beside)
 
     def _given(self, files: dict[str, str]) -> dict[str, str]:
         given = {}

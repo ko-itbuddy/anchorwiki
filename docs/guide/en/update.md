@@ -14,7 +14,7 @@ Newly added functions and links appear only after the person who maintains the k
 
 ## Update
 
-Only one person should do this at a time. If two people update at once, you can get a Git conflict in `kb/dumps`.
+Several people can do this, each on their own. If Git stops with a conflict when you merge, [one command joins the rows one by one](#when-the-merge-button-reports-a-conflict).
 
 Tell the agent "Bring the KB up to date. The KB folder is ../team-wiki/kb.", or run the commands yourself.
 
@@ -121,37 +121,17 @@ git -C ../team-wiki push
 
 After the push the merge button works again.
 
-If the third command stops with `CONFLICT`, two people changed the same line or lines next to each other. First see what the two of you did.
-
-**If both only added something new,** keep the lines of both sides and take out only the lines that begin with `<<<<<<<`, `=======` and `>>>>>>>`. Then run `update.py`, which also puts the lines in order. What both wrote alike is read as one. If you wrote the same thing differently, it names the file and the lines and stops; take out the wrong line.
+If the third command stops with `CONFLICT`, do not repair the files by hand but run `migrate.py --merge`. The first command only shows the result; the one with `--apply` writes the files and runs the checks.
+It joins by itself what one side changed, what both changed alike, and what one side deleted while the other left it alone.
+A row that both changed differently is shown with both versions. In the command that it prints, choose `ours` (your branch) or `theirs` (the branch that comes in) for each row and run it again. Until all are chosen, nothing is written.
 
 ```bash
-uv run scripts/update.py --kb ../team-wiki/kb
+uv run scripts/migrate.py --merge --kb ../team-wiki/kb
+uv run scripts/migrate.py --merge --apply --kb ../team-wiki/kb
 git -C ../team-wiki add -A
 git -C ../team-wiki commit --no-edit
 git -C ../team-wiki push
 ```
-
-**If one of you deleted or changed something,** do not repair the files by hand. Make a new branch from the other person's state and do your own work again there. Your old branch stays as it is. If you had deleted something:
-
-```bash
-git -C ../team-wiki merge --abort
-uv run scripts/delete.py --list --kb ../team-wiki/kb
-git -C ../team-wiki log --oneline origin/main..HEAD
-git -C ../team-wiki switch -c <new branch> --no-track origin/main
-uv run scripts/delete.py 'node:<id>' --reason "<the same reason>" --kb ../team-wiki/kb --apply
-git -C ../team-wiki add -A
-git -C ../team-wiki commit -m "Delete again after a conflict"
-git -C ../team-wiki push -u origin <new branch>
-```
-
-- The second command shows what was deleted, why and by whom. Delete again only what you had deleted, with the key as the list shows it (it begins with `node:` or `edge:`). The third one lists all your commits that `main` does not have yet.
-- If you worked on `main` itself, run `git -C ../team-wiki branch -m main <old work>` and then `git -C ../team-wiki switch -c main origin/main` in place of the fourth command, and push with `git -C ../team-wiki push origin main`.
-- Changes other than deletions do not come along either. Make them again on the new branch with the same commands. If you had brought something back, use `uv run scripts/restore.py 'node:<id>' --kb ../team-wiki/kb --apply` instead of `delete.py`.
-- `is deleted already` means that the other person deleted the same thing. Nothing is left to do for it.
-- If the two of you wanted opposite things for the same entry, first agree which one is right.
-
-After the push, merge the new branch instead of the old one.
 
 **Do not pick one side in the web editor.** The record of what the other person deleted would be gone without a trace: `restore.py` could no longer bring it back, and nobody could see who deleted it and why. The dates would be lost too.
 

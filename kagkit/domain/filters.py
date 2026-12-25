@@ -178,18 +178,20 @@ class Where:
     def times(self) -> bool:
         return any(c.field in TIMES.values() for c in self.conditions)
 
+    def asks(self, time: str) -> bool:
+        """`time`: a value of TIMES."""
+        return any(c.field == time for c in self.conditions)
+
     @property
     def fits_passages(self) -> bool:
         """Whether a passage has all that is asked for: a source and the date of its text. The rest only a row has."""
         rows_only = self.types, self.confidences, self.reviewed, self.states, self.in_force, self.ids, self.group
         return not any(rows_only) and all(c.field in TIMES.values() for c in self.conditions)
 
-    def by_date(self, changed: str | None) -> tuple[bool, list[str]]:
-        """(whether a passage whose text last changed then may be found, the dates asked for that nobody knows of it).
-
-        When a document was made is never known: its history tells when its lines last changed.
-        """
-        held = [(c.field, c.holds(changed if c.field == TIMES["updated"] else None)) for c in self.conditions if c.field in TIMES.values()]
+    def by_date(self, changed: str | None, put_in: str | None) -> tuple[bool, list[str]]:
+        """(whether a passage may be found whose text last changed then in its original, and that was put into the wiki then; the
+        dates asked for that nobody knows of it)."""
+        held = [(c.field, c.holds(changed if c.field == TIMES["updated"] else put_in)) for c in self.conditions if c.field in TIMES.values()]
         blank = [name for name, yes in held if yes is None]
         return all(yes or yes is None and self.include_unknown for _, yes in held), blank
 

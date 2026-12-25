@@ -1,9 +1,11 @@
-"""CLI: uv run [--extra map] scripts/migrate.py [--kb DIR] [--format [--without-text-of SOURCE] | --merge-lines | --ids [--apply] [--resolve ...]]
+"""CLI: uv run [--extra map] scripts/migrate.py [--kb DIR] [--format [--without-text-of SOURCE] | --merge-lines | --merge [--take ROW=ours|theirs] [--apply] | --ids [--apply] [--resolve ...]]
 
 `--format` writes a KB of an older format in the newest one, whose files hold no text of passages; it makes a backup first, reads every
 text again from its original and compares every row before it exchanges. A text that does not come back stops it, unless `--without-text-of`
 names its source: that text stays on this computer alone.
 `--merge-lines` only fills in the lines of `dumps/.gitattributes` without which git stops at these files in every merge.
+`--merge` finishes a merge that git has stopped: it joins the rows of both branches by their names, shows what both changed differently until
+`--take` says which side holds, and writes with `--apply`.
 `--ids` carries rows along when the ids of code nodes change, as after a file has moved.
 `--extra map` brings the parsers that find the new ids of hand-written rows about Java, PHP and
 TypeScript code; without it those rows are held and the output says so.
@@ -41,6 +43,7 @@ from kagkit.application.move_texts_uc import HISTORY, TextsLeft  # noqa: E402
 from kagkit.domain.pack_lines import lines_to_take_over  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from scripts._merge import merge, refuse_settings_in_conflict  # noqa: E402
 from scripts._move_texts import OriginalsHere  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -202,7 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--merge-lines", action="store_true",
                         help="Only fill in the missing lines of dumps/.gitattributes; the format of the KB stays")
     parser.add_argument("--ids", action="store_true", help="Move code node ids, as after a file has moved (preview by default)")
-    parser.add_argument("--apply", action="store_true", help="With --ids: write the result")
+    parser.add_argument("--merge", action="store_true", help="Finish a merge that git has stopped, row by row (preview by default)")
+    parser.add_argument("--take", action="append", default=[], metavar="ROW_KEY=ours|theirs", help="With --merge: which side holds for an open row")
+    parser.add_argument("--apply", action="store_true", help="With --ids and --merge: write the result")
     parser.add_argument("--resolve", action="append", default=[], metavar="ROW_KEY=NEW_ID", help="Choose for a held row")
     parser.add_argument("--resolve-path", action="append", default=[], metavar="SOURCE:OLD=NEW", help="A file moved")
     parser.add_argument(
@@ -217,6 +222,9 @@ def main(argv: list[str] | None = None) -> int:
         return _move_format(args.kb, args.answers, list(dict.fromkeys(args.without_text_of)))
 
     try:
+        if args.merge:
+            refuse_settings_in_conflict(args.kb)
+            return merge(load_kb_context(args.kb, sources="skip"), args.take, args.apply)
         ctx = load_kb_context(args.kb, sources="read" if args.ids else "skip")
         if args.merge_lines:
             filled = fill_in_merge_lines(ctx.fs, str(ctx.kb_dir), ctx.cfg.codec)

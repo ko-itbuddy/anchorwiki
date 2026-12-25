@@ -31,6 +31,14 @@ class Health:
         return "low" if self.found * 2 < self.sites else "ok"
 
 
+@dataclass(frozen=True)
+class Submodules:
+    """The submodules in the folder of one source."""
+
+    read: Mapping[str, str] = field(default_factory=dict)  # folder in the source -> the source that is read there
+    unread: tuple[str, ...] = ()  # folders of which no source reads the commit that is pinned
+
+
 @dataclass
 class RouteMap:
     links: list[Link] = field(default_factory=list)
@@ -48,6 +56,8 @@ class RouteMap:
     read_by: dict[str, dict[str, int]] = field(default_factory=dict)  # repo -> reader -> code files read
     first_file: dict[str, dict[str, str]] = field(default_factory=dict)  # repo -> reader -> one of them
     facts: dict[str, dict[str, list[FileFacts]]] = field(default_factory=dict)  # repo -> call reader -> files
+    beside: dict[str, list[FileFacts]] = field(default_factory=dict)  # repo -> definitions in the files of its submodules
+    into_unread: dict[str, dict[str, set[tuple[str, int]]]] = field(default_factory=dict)  # repo -> unread submodule -> (file, line) of the imports
     declared: dict[str, list[FileFacts]] = field(default_factory=dict)  # repo whose calls are not read -> named files
     servers: list[ServerUse] = field(default_factory=list)  # every language server that was needed
     not_started: set[tuple[str, str]] = field(default_factory=set)  # (repo, language): only earlier answers were used
@@ -75,7 +85,7 @@ def _one_each(uses: Sequence[ServerUse]) -> list[ServerUse]:
         if before is use or before.state != "used":
             continue
         found[(use.source, use.language)] = use if use.state != "used" else replace(
-            use, reason=before.reason or use.reason, asked=before.asked + use.asked, answered=before.answered + use.answered, seconds=before.seconds + use.seconds)
+            use, reason="; ".join(dict.fromkeys(part for u in (before, use) for part in u.reason.split("; ") if part)), asked=before.asked + use.asked, answered=before.answered + use.answered, seconds=before.seconds + use.seconds)
     return list(found.values())
 
 
@@ -110,23 +120,28 @@ def _named_files(repo: str, calls: Sequence[Call], routes: Sequence[Route], gaps
 
 def _read_calls(
     result: RouteMap, repo: str, files: Mapping[str, str], caller: CallReader, servers: Servers | None,
-    shelf: Shelf | None, failed: set[str],
+    shelf: Shelf | None, failed: set[str], of_submodules: Mapping[str, str],
 ) -> list[ServerUse]:
-    """Put into `result` the calls inside this source; return the servers that gave a reading taken from the shelf."""
-    wanted = {f: t for f, t in files.items() if caller.language(f) is not None}
-    key = shelf.key(repo, caller.name, caller.version, (caller.server,), wanted, None) if shelf else ""
+    """Put into `result` the calls of this source; return the servers that gave a reading taken from the shelf."""
+    own = {f: t for f, t in files.items() if caller.language(f) is not None}
+    beside = {f: t for f, t in of_submodules.items() if caller.language(f) is not None} if own else {}
+    wanted = {**own, **beside}
+    version = f"{caller.version} beside {sorted(beside)}" if beside else caller.version
+    key = shelf.key(repo, caller.name, version, (caller.server,), wanted, None) if shelf else ""
     kept = shelf.take(repo, caller.name, key) if shelf else None
     if kept:
         facts = kept.found
         result.reused.setdefault(repo, []).append(caller.name)
     else:
-        facts, gone = _without_refused(servers, repo, wanted, lambda files: caller.read(repo, files) if files else [])
+        facts, gone = _without_refused(servers, repo, wanted, lambda files: caller.read(repo, files, frozenset(beside)) if files else [])
         facts = [*facts, *(FileFacts(file, error=why) for file, why in gone.items())]
+    read, facts = facts, [f for f in facts if f.path not in beside]
     result.facts.setdefault(repo, {})[caller.name] = facts
+    result.beside.setdefault(repo, []).extend(f for f in read if f.path in beside)
     code = sorted(f.path for f in facts if not f.error)
     result.read_by[repo][caller.name] = len(code)
     if shelf and servers is not None and not kept:
-        shelf.keep(repo, caller.name, key, (caller.server,), facts, 0, servers.uses(), code)
+        shelf.keep(repo, caller.name, key, (caller.server,), read, 0, servers.uses(), code)
     if code:
         result.first_file.setdefault(repo, {})[caller.name] = code[0]
     for item in facts:
@@ -134,6 +149,18 @@ def _read_calls(
             result.unread.append(Unread(repo, item.path, item.error))
             failed.add(item.path)
     return list(kept.servers) if kept else []
+
+
+def _files_of_submodules(tree: SourceTree, roots: Mapping[str, str], parts: Submodules, callers: tuple[CallReader, ...]) -> dict[str, str]:
+    """The files that the source finds in its submodules, by their path in the source."""
+    return {f"{folder}/{path}": text for folder, name in parts.read.items() for path, text in tree.load(name, roots[name], callers).files.items()}
+
+
+def _imports_of_unread(result: RouteMap, repo: str, files: Mapping[str, str], caller: CallReader, folders: tuple[str, ...]) -> None:
+    """Note in `result` where the source imports from a submodule that no source reads."""
+    own = {f: t for f, t in files.items() if caller.language(f) is not None}
+    for file, line, folder in caller.imports_below(own, folders) if own and folders else ():
+        result.into_unread.setdefault(repo, {}).setdefault(folder, set()).add((file, line))
 
 
 def _account_servers(result: RouteMap, servers: Servers | None, earlier: Sequence[ServerUse], needed: Sequence[tuple[str, str]]) -> None:
@@ -159,10 +186,11 @@ def build_route_map(
     call_sources: Collection[str] = (),
     shelf: Shelf | None = None,
     scan: LibraryScan | None = None,
+    submodules: Mapping[str, Submodules] | None = None,
 ) -> RouteMap:
     """`servers` is what the readers ask; it is given here only for its account of the run.
 
-    The calls inside a source are read by `callers`, for the sources named in `call_sources`.
+    The calls of a source, inside it and into its `submodules`, are read by `callers`, for the sources named in `call_sources`.
     A reader whose files, settings and tools did not change is not asked again (`shelf`).
     """
     result = RouteMap()
@@ -226,8 +254,11 @@ def build_route_map(
                 wanted = {f: t for f, t in loaded.files.items() if f in named and caller.language(f) is not None}
                 if wanted:
                     result.declared.setdefault(repo, []).extend(caller.declared(wanted))
+        parts = (submodules or {}).get(repo, Submodules())
+        of_submodules = _files_of_submodules(tree, dict(sources), parts, inside) if inside else {}
         for caller in inside:  # after the routes of the same source: both ask the same running servers
-            earlier += _read_calls(result, repo, loaded.files, caller, servers, shelf, failed)
+            earlier += _read_calls(result, repo, loaded.files, caller, servers, shelf, failed, of_submodules)
+            _imports_of_unread(result, repo, loaded.files, caller, parts.unread)
         result.health += [Health(repo, side, sites[side], found[side]) for side in sites if sites[side]]
         counts = result.scanned.setdefault(repo, {})
         for name, language in loaded.languages.items():

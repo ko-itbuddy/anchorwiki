@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -14,7 +15,9 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import HOST, hosted_at  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from test_fresh_read import GitKBCase, _first_commit, commit_push, git  # noqa: E402
+from test_route_map import NEEDS_PARSERS  # noqa: E402
 
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
@@ -140,6 +143,86 @@ class TestSubmodules(GitKBCase):
 
         self.assertIn('"submodule_path":"code/part"', (self.kb / "dumps" / "source.sql").read_text(encoding="utf-8"))
         self.assertIn("submodule at 'code/part'", said)
+
+    def test_the_folder_of_a_submodule_counts_from_the_folder_of_the_source(self) -> None:
+        pinned, vcs = git(self.user, "rev-parse", "HEAD:code/part"), GitVersionControl()
+        for folder, found in (("", {"code/part": pinned}), ("code", {"part": pinned}), ("docs", {})):
+            self.assertEqual(vcs.submodules(Source("s", "code", str(self.user / folder)), "HEAD"), found)
+
+
+FEES = {"fees.py": "def fee(amount):\n    return amount\n", "fees.ts": "export function fee(amount: number) { return amount; }\n"}
+PAY = {"code/pay.py": "from part.fees import fee\n\n\ndef pay(amount):\n    return fee(amount)\n",
+       "code/pay.ts": "import { fee } from './part/fees';\nexport function pay(amount: number) { return fee(amount); }\n"}
+
+
+def _that_is_called(tmp: Path) -> None:
+    """The code of the outer repository calls a function of the submodule."""
+    _with_a_submodule(tmp)
+    with hosted_at(tmp):
+        for name, text in FEES.items():
+            (tmp / "part.git" / name).write_text(text, encoding="utf-8", newline="\n")
+        git(tmp / "part.git", "add", ".")
+        git(tmp / "part.git", "commit", "-qm", "fees")
+        git(tmp / "author" / "code" / "part", "pull", "-q", "origin", "main")
+        commit_push(tmp / "author", PAY, "calls the part")
+        git(tmp / "user", "pull", "-q")
+
+
+@NEEDS_PARSERS
+class TestCallsIntoASubmodule(GitKBCase):
+    """From the commands of a person to the rows; the language servers are not asked."""
+
+    start = staticmethod(_that_is_called)
+
+    def setUp(self) -> None:
+        super().setUp()
+        with (self.kb / "kb.toml").open("a", encoding="utf-8") as settings:
+            settings.write('\n[fallback_ok]\napp = "test"\npart = "test"\n')
+        self.enterContext(mock.patch("scripts.map.LocalServers", lambda **_: None))
+        self.ok("add_source", "app", str(self.user / "code"), "--kind", "code")
+
+    def calls(self) -> set[tuple[str, str]]:
+        return {(e["src"], e["dst"]) for e in WikiCodec().read(str(self.kb / "dumps")).table("edge") if e["rel"] == "calls"}
+
+    def gaps(self) -> list[dict[str, str]]:
+        return json.loads(self.ok("map", "--gaps", "--reason", "target-not-indexed", "--json"))
+
+    def called(self, name: str) -> set[tuple[str, str]]:
+        return {(f"fn.app/pay.{e}::pay", f"fn.part/fees.{e}::{name}") for e in ("py", "ts")}
+
+    def test_the_gap_names_the_command(self) -> None:
+        self.ok("map", "--servers", "off")
+        (gap,) = self.gaps()
+        self.assertEqual((gap["kind"], gap["raw"], gap["at"], self.calls()), ("submodule", "part", "app:pay.py:1", set()))
+        self.assertIn("scripts/add_source.py app-part ", gap["to_read_it"])
+
+        self.ok("add_source", "part", str(self.user / "code" / "part"), "--kind", "code")
+        self.assertIn("part is its source, but it was not read", self.gaps()[0]["to_read_it"])
+
+    def test_a_run_for_the_outer_source_alone_reads_its_submodule_too(self) -> None:
+        self.ok("add_source", "part", str(self.user / "code" / "part"), "--kind", "code")
+        self.ok("map", "--servers", "off", "--source", "app")
+        self.assertEqual((self.calls(), self.gaps()), (self.called("fee"), []))
+
+    def test_a_run_for_the_submodule_alone_keeps_the_functions_that_are_called_from_outside(self) -> None:
+        self.ok("add_source", "part", str(self.user / "code" / "part"), "--kind", "code")
+        self.ok("map", "--servers", "off")
+        self.assertIn(" lowered=0 ", self.ok("map", "--servers", "off", "--full", "--source", "part"))
+        self.assertEqual(self.calls(), self.called("fee"))
+
+    def test_the_relations_follow_a_new_pin(self) -> None:
+        self.ok("add_source", "part", str(self.user / "code" / "part"), "--kind", "code")
+        self.ok("map", "--servers", "off")
+        self.assertEqual(self.calls(), self.called("fee"))
+
+        for name, text in FEES.items():
+            (self.tmp / "part.git" / name).write_text(text.replace("fee(", "charge("), encoding="utf-8", newline="\n")
+        git(self.tmp / "part.git", "commit", "-qam", "another name")
+        git(self.author / "code" / "part", "pull", "-q", "origin", "main")
+        commit_push(self.author, {name: text.replace("fee(", "charge(").replace("import fee", "import charge").replace("{ fee }", "{ charge }")
+                                  for name, text in PAY.items()}, "newer part")
+        self.cli("update")  # its checks say that nothing was reviewed yet
+        self.assertEqual(self.calls(), self.called("charge"))
 
 
 if __name__ == "__main__":

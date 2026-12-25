@@ -268,6 +268,8 @@ def _role_errors(pack: Pack) -> list[str]:
     for key, rel in sorted(pack.rels.items()):
         if rel.role not in ("", REPLACES, AMENDS, SAME_SUBJECT):
             errors.append(f"relation {key!r} has invalid role {rel.role!r}")
+        elif rel.role == AMENDS and {*rel.src} & decisions and {*rel.dst} & decisions:
+            continue  # regulations are amended too, and a wiki may hold the packs of both
         elif rel.role and not {*rel.src, *rel.dst} <= decisions:
             errors.append(f"relation {key!r} with role {rel.role!r} may only join types with role {DECISION!r}")
     return errors

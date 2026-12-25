@@ -7,7 +7,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
-from kagkit.application.wiki_reads import CitedEvidence
+from kagkit.application.passage_dates_uc import passage_dates
+from kagkit.application.wiki_reads import CitedEvidence, first_day
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.running_uc import beside_rows
 from kagkit.application.sources import all_but, own_sources, resolve_source
@@ -17,7 +18,7 @@ from kagkit.domain.alignment import content_words, expand, strip_korean_particle
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.decision import not_in_force
 from kagkit.domain.derived import is_searchable
-from kagkit.domain.filters import FilterError, Page, Where
+from kagkit.domain.filters import TIMES, FilterError, Page, Where
 from kagkit.domain.not_seen import MissingTexts
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.read_from import repository_names
@@ -54,8 +55,8 @@ class Collected:
 
 
 def collect(
-    fs: WorkspaceFS, pack: Pack, view: CheckedView, adapters: Mapping[str, EvidenceAdapter], now: datetime,
-    *, kb_dir: str, question: str, where: Where = Where(), every: bool = False, use_alignment: bool = True,
+    fs: WorkspaceFS, codec: DumpCodec, pack: Pack, view: CheckedView, adapters: Mapping[str, EvidenceAdapter], now: datetime,
+    *, kb_dir: str, dump_dir: str, question: str, where: Where = Where(), every: bool = False, use_alignment: bool = True,
 ) -> Collected:
     """Without a limit, and only what an answer may show: nothing refuted or deleted, and nothing whose original has changed."""
     if where and not where.fits_passages:
@@ -72,11 +73,13 @@ def collect(
     undated = 0
     if where.times:
         sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
-        when = date_citations((chunk_as_cited(c, sources) for c in chunks), pack, sources, adapters, now, drift_of(view))
+        by_original, by_entry = where.asks(TIMES["updated"]), where.asks(TIMES["created"])
+        when = date_citations((chunk_as_cited(c, sources) for c in chunks), pack, sources, adapters, now, drift_of(view)) if by_original else {}
+        put_in = passage_dates(codec, dump_dir, [c["chunk_id"] for c in chunks], now) if by_entry else {}
         kept = []
         for c in chunks:
             found = when.get((c["chunk_id"], 0))
-            yes, unknown = where.by_date(as_text(datetime.fromisoformat(found.at)) if found and found.at and found.meaning != IN_FORCE else None)
+            yes, unknown = where.by_date(as_text(datetime.fromisoformat(found.at)) if found and found.at and found.meaning != IN_FORCE else None, first_day(put_in, c))
             if yes:
                 kept.append(c)
             elif unknown:
@@ -161,7 +164,7 @@ def as_answer(
     drift = drift_of(view)
     return build_answer_packet(
         question=question, kb=kb_label, bundle=bundle, ev_by_key=evidence, decisions=view.decisions,
-        record_by_key=dates_of(view, codec, dump_dir, keys, now),
+        record_by_key=dates_of(view, codec, dump_dir, keys, now) | passage_dates(codec, dump_dir, [c["chunk_id"] for c in chunks], now),
         adapter_by_kind={kind: spec.adapter for kind, spec in pack.evidence_kinds.items()},
         source_kind_by_name={name: source.kind for name, source in sources.items()},
         repositories=repository_names(source.to_row() for source in sources.values()),

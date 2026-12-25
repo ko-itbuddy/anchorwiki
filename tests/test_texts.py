@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.store import look as look_module, stamps  # noqa: E402
+from kagkit.adapters.store import look as look_module, opened, stamps  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
 from kagkit.adapters.store.opened import ask  # noqa: E402
@@ -117,7 +117,7 @@ class TextsTest(unittest.TestCase):
             asked.append(query)
             return ask(conn, query)
 
-        with mock.patch.object(look_module, "ask", looked):
+        with mock.patch.object(look_module, "ask", looked), mock.patch.object(opened, "ask", looked):
             self.missing()
         queries = [q for q in asked if "chunk" in str(q)] + [CHUNK.select(CHUNK.uid, *cols("chunk")).where(CHUNK.text.is_null()), CHUNK.select(CHUNK.source).where(CHUNK.text.is_null()).distinct()]
         self.assertEqual(len(queries), 3)

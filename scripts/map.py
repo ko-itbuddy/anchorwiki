@@ -80,7 +80,7 @@ from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # 
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
 from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
-from kagkit.application.sources import own_sources  # noqa: E402
+from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.base_uc import offered_prefixes  # noqa: E402
 from kagkit.application.db_kb_uc import code_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls, offered_places  # noqa: E402
@@ -92,7 +92,7 @@ from kagkit.domain.libraries import Libraries  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.keywords_uc import waiting_line  # noqa: E402
-from kagkit.application.map_kb_uc import NOT_READ, DrawOutcome, draw_map  # noqa: E402
+from kagkit.application.map_kb_uc import NOT_READ, SUBMODULE, DrawOutcome, draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
 from kagkit.application.map_write_uc import MapOutcome, Vanishing  # noqa: E402
 from kagkit.domain.earlier_answers import answered_before  # noqa: E402
@@ -405,6 +405,19 @@ def print_waiting(ctx: KBContext, only: list[str]) -> None:
         print(f"  to answer{in_powershell(str(ctx.kb_dir))}: uv run scripts/map.py --kb {quoted(str(ctx.kb_dir))} --gaps --reason base-unbound")
 
 
+def _to_read_submodule(ctx: KBContext, rows: Rows, source: str, inner: str) -> str:
+    """The command after which the calls of `source` into its submodule at `inner` can be linked."""
+    places = {str(s["name"]): Path(resolve_source(s, str(ctx.kb_dir), ctx.fs).location).resolve() for s in own_sources(rows.table("source"))}
+    if source not in places:
+        return ""
+    folder, name = places[source] / inner, f"{source}-{inner.replace('/', '-')}"
+    if known := next((n for n, place in places.items() if place.is_relative_to(folder)), ""):
+        return one_line(f"{known} is its source, but it was not read at the commit that {source} pins; run{in_powershell(str(ctx.kb_dir))}: "
+                        f"uv run scripts/map.py --kb {quoted(str(ctx.kb_dir))}")
+    return one_line(f"to link the calls into it, register it{in_powershell(name, str(folder), str(ctx.kb_dir))}: "
+                    f"uv run scripts/add_source.py {quoted(name)} {quoted(str(folder))} --kind code --kb {quoted(str(ctx.kb_dir))}, then run map.py again")
+
+
 def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
     rows = _rows(ctx)
     if reason and reason not in ctx.pack.gap_reasons:
@@ -419,7 +432,9 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
         where = json.loads(proof["locator_json"]) if proof else {}
         at = f"{proof['source']}:{where.get('path')}:{where.get('line')}" if proof else "?"
         closer = ctx.pack.gap_reasons.get(attrs["reason"], "tool")
-        gaps.append({"id": node["id"], "at": at, "closed_by": closer, **attrs, **({"answered_before": told_before} if (told_before := earlier(node["id"])) else {})})
+        gaps.append({"id": node["id"], "at": at, "closed_by": closer, **attrs,
+                     **({"to_read_it": _to_read_submodule(ctx, rows, str(proof["source"]), attrs["raw"])} if proof and attrs["kind"] == SUBMODULE else {}),
+                     **({"answered_before": told_before} if (told_before := earlier(node["id"])) else {})})
     if as_json:
         print(json.dumps(gaps, ensure_ascii=False, indent=2))
         return 0
@@ -434,6 +449,8 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
         if g.get("answered_before"):
             print(f"    answered before: {told(one_line(', '.join(g['answered_before'])))}, which does not fit what is asked now")
         print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
+        if g.get("to_read_it"):
+            print(f"    {g['to_read_it']}")
     return 0
 
 

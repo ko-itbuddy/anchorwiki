@@ -12,11 +12,12 @@ from typing import Any
 from kagkit.application.cache_uc import prune_unservable
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.findings import Made
-from kagkit.application.query_text import ROWS, ResultText, lines_of_dates, lines_of_filter, lines_of_what_is_missing
+from kagkit.application.query_text import PASSAGES, ROWS, ResultText, lines_of_dates, lines_of_filter, lines_of_what_is_missing
 from kagkit.application.running_uc import beside_rows
 from kagkit.application.same_name_uc import names_with_several
 from kagkit.application.seed_uc import Question, in_order, seed, sort_value
 from kagkit.application.snapshot_uc import folders_away
+from kagkit.application.passage_dates_uc import passage_dates
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited
 from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.application.stated_links_uc import documents_of, stated_links
@@ -357,7 +358,8 @@ def execute_query(
         page = replace(page, by=TIMES["updated"], desc=True)
     asked = plan or (list_plan() if listing else default_plan(question or ""))
     sources = own_sources(store.load_all(without=all_but("source")).table("source"))
-    wiki = Wiki(store, pack, {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}, evidence_adapters, clock, decisions, refuted, superseded, drift)
+    wiki = Wiki(store, pack, {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}, evidence_adapters, clock, decisions, refuted, superseded, drift,
+                lambda ids: passage_dates(codec, dump_dir, ids, clock.now()))
     stamp = load_fetch_stamp(fs, kb_dir, clock.now())
     if cache is not None and stamp:
         newest, last = max(stamp.values()), cache.last_pruned()
@@ -440,6 +442,7 @@ def _answer(
     if with_dates:
         stated, text.dates = stated_links(cited, wiki.store.passages_in(documents_of(cited)), wiki.drift), wiki.dates_of(cited)
         text.written = recorded([format_row_key("node", (n["id"],)) for data in parts if data.get("kind") in ("nodes", "graph") for n in data["items"][:ROWS]])
+        text.written = {**text.written, **wiki.passage_dates([ch["chunk_id"] for data in parts if data.get("kind") == "chunks" for ch in data["items"][:PASSAGES]])}
     out.body_at = len(lines)
     for name, data in out.bundle.items():
         lines += text.step(name, data)
