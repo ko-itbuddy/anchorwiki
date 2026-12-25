@@ -63,6 +63,13 @@ class TestGateway(unittest.TestCase):
             self.assertFalse(res.ok)
             self.assertIn("confirmed", res.error)
 
+            # A place that is no object is told, not thrown.
+            for place in ("[]", '"x"', "5"):
+                proof = {"row_key": "node:fn.x", "seq": 1, "kind": "code", "source": "app", "locator_json": place, "anchor_json": "{}"}
+                res = record_row(codec, dump_dir, pack, faults_of, "evidence", proof)
+                self.assertFalse(res.ok, place)
+                self.assertIn("locator_json", res.error)
+
             # Missing required field refused.
             res_bad = record_row(
                 codec,

@@ -101,7 +101,7 @@ def apply_gateway_changes(
             if ch.table in ("chunk", "evidence"):
                 locator = json.loads(norm["locator_json"])
                 for key in ("path", "doc_id", "file", "snapshot"):
-                    if unsafe_relpath(str(locator.get(key) or "")):
+                    if isinstance(locator, dict) and unsafe_relpath(str(locator.get(key) or "")):  # another form is told by the store
                         return rows, ApplyResult(ok=False, error=f"locator {key} leaves the source folder")
             pk = row_pk_tuple(ch.table, norm)
             working.exchange(ch.table, pk, norm)
