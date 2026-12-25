@@ -21,6 +21,7 @@ from kagkit.adapters.program import kind_of, starter
 EXTRAS = ("map", "ddl")
 PLAIN = ("markdown_it", "peewee", "pydantic", "imagesize", "yaml")  # what reads Markdown and YAML, writes rows into SQLite, checks them and sizes pictures
 _FOR_CODE = ("tree_sitter", "sqlglot")
+_LOOK_SECONDS = 10
 _SYSTEM_TRUST = (("--tls-ca-store", "system"), ("--system-certs",), ("--native-tls",))  # what uv calls it, the newest name first
 SIZE = "5.0 MB from pypi.org, pinned in uv.lock"
 
@@ -75,14 +76,16 @@ def start_plain(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, 
 def fetch(root: Path, uv: str, system_certificates: bool = False) -> tuple[list[str], dict[str, str]]:
     """`system_certificates`: uv trusts what this computer trusts, and not only the list that it brings."""
     command, env = _uv(root, uv, "sync")
+    if "--frozen" not in command:  # what uv.lock names, with its hashes, whatever index this computer is set to
+        command.append("--frozen")
     if system_certificates:
         known = _said([uv, "help", "sync"]).stdout
         command += next((words for words in _SYSTEM_TRUST if words[0] in known), _SYSTEM_TRUST[-1])
     return command, env
 
 
-def _said(command: list[str], folder: str | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(command, cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+def _said(command: list[str], folder: str | None = None, limit: float | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=limit)
 
 
 def _are_there(root: Path, names: tuple[str, ...]) -> bool:
@@ -99,7 +102,11 @@ def certificate_advice(root: Path, uv: str, for_code: bool = True) -> str:
     if not uv or _are_there(root, PLAIN + (_FOR_CODE if for_code else ())):
         return ""
     with tempfile.TemporaryDirectory() as folder:  # nothing is installed: uv only asks for one small package
-        asked = _said([uv, "pip", "install", "--dry-run", "--no-cache", "--no-config", "--python", sys.executable, "--target", folder, "imagesize"], folder)
+        question = [uv, "pip", "install", "--dry-run", "--no-cache", "--no-config", "--python", sys.executable, "--target", folder, "imagesize"]
+        try:
+            asked = _said(question, folder, _LOOK_SECONDS)
+        except subprocess.TimeoutExpired:  # a network that does not answer: nobody waits longer for an advice
+            return ""
     if asked.returncode == 0 or "certificate" not in asked.stderr:
         return ""
     return ("uv does not know the certificate of this network, as where a company reads HTTPS. Run this once, and uv trusts what this computer "

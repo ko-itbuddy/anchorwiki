@@ -14,7 +14,10 @@ from pathlib import Path
 from unittest import mock
 
 import tests
+from kagkit.domain.faults import ChangedMeanwhile
+from kagkit.ports.rows import Why
 from scripts import check, init
+from scripts._wiring import load_kb_context
 from tests.living_codec import of_the_format_before
 from tests.test_peers import PeersCase, run
 
@@ -120,6 +123,27 @@ class GuidesTest(PeersCase):
                 done = subprocess.run([sys.executable, "-B", "-c", script], capture_output=True, encoding="utf-8")
                 self.assertEqual((done.returncode, done.stdout), (0, "4\n"), done.stderr)
                 self.assertIn("Orders over 50,000 won ship free.", (kb / "dumps" / "node.sql").read_text(encoding="utf-8"))
+
+    def test_the_two_steps_of_the_guide_keep_what_somebody_else_wrote(self) -> None:
+        for guide in ("docs/guide/update.md", "docs/guide/en/update.md"):
+            text = (ROOT / guide).read_text(encoding="utf-8")
+            for step in ("`rows, mark = look.everything(), look.mark()`", "`unit.become(rows, of=mark)`", "`unit.keep(Why(whole=True))`", "`ChangedMeanwhile`"):
+                self.assertIn(step, text, guide)
+        with tempfile.TemporaryDirectory() as folder:
+            kb = Path(folder) / "shop" / "kb"
+            shutil.copytree(ROOT / "examples" / "shop", kb.parent, ignore=tests.AS_IN_GIT)
+            codec, dumps = load_kb_context(str(kb)).codec, str(kb / "dumps")
+            with codec.look(dumps) as look:
+                rows, mark = look.everything(), look.mark()
+            with codec.change(dumps) as unit:
+                row = unit.get("node", ("rule.free_shipping",))
+                unit.put("node", [{**row, "summary": "Somebody else wrote this."}])
+                self.assertEqual(unit.keep(Why(whole=True)), ())
+            with self.assertRaises(ChangedMeanwhile), codec.change(dumps) as unit:
+                unit.become(rows, of=mark)
+                unit.keep(Why(whole=True))
+            with codec.look(dumps) as look:
+                self.assertEqual(look.get("node", ("rule.free_shipping",))["summary"], "Somebody else wrote this.")
 
     def test_an_old_knowledge_base_is_moved_as_the_guide_says(self) -> None:
         for language, folder in GUIDES.items():

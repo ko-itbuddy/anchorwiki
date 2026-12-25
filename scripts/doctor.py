@@ -52,6 +52,7 @@ from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.program import kind_of, program_line, shim_is_safe, shim_target, starter, version_in  # noqa: E402
+from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
 from kagkit.adapters.vcs.questions import linked_folders  # noqa: E402
 from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
 from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
@@ -98,6 +99,15 @@ def _started(command: list[str], said: str = "") -> tuple[int, str]:
     return done.returncode, shown(done.stdout.strip() or done.stderr.strip())
 
 
+def _git_says(*args: str) -> str:
+    """"" too where git is missing, or may not start in the folder of the program."""
+    try:
+        done = run_git(ROOT, list(args), text=True, encoding="utf-8", errors="replace")
+    except (OSError, RuntimeError):
+        return ""
+    return str(done.stdout).strip() if done.returncode == 0 else ""
+
+
 def _text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8")
@@ -137,14 +147,13 @@ class Doctor:
         return judge_manifests(found, __version__, self.kind, str(ROOT))
 
     def branch(self) -> Iterator[Finding]:
-        if self.kind != "clone" or not (git := on_path("git")):
+        if self.kind != "clone":
             return
-        code, branch = _started([git, "-C", str(ROOT), "branch", "--show-current"])
-        if code or not branch.startswith("release/"):
-            return
-        _, tag = _started([git, "-C", str(ROOT), "tag", "--list", f"v{branch.removeprefix('release/')}"])
-        if found := judge_branch(branch, bool(tag), str(ROOT)):
-            yield found
+        branch = _git_says("symbolic-ref", "--quiet", "--short", "HEAD")
+        if branch.startswith("release/"):
+            tag = _git_says("rev-parse", "--quiet", f"refs/tags/v{branch.removeprefix('release/')}")
+            if found := judge_branch(branch, bool(tag), str(ROOT)):
+                yield found
 
     def tools(self) -> Iterator[Finding]:
         yield Finding("python", FITS, f"Python {platform.python_version()} ({sys.executable})")

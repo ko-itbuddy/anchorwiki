@@ -946,6 +946,7 @@ class TestValues(Case):
             "kagkit/adapters/lsp/catalog.py", "kagkit/adapters/lsp/client.py", "kagkit/adapters/lsp/installer.py",
             "kagkit/adapters/lsp/patience.py",
             "kagkit/adapters/lsp/runtimes.py",  # the `java` and `node` of a full folder of PATH, asked for their version
+            "kagkit/adapters/parser_packages.py",  # `uv`, found in a full folder of PATH; it fetches our own packages
             "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/route_map/noir.py",  # Noir of a full folder of PATH, in a temporary folder, with few names of the environment
             "kagkit/adapters/vcs/git_env.py",
             "scripts/anc.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",

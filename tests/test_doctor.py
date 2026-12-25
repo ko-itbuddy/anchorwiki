@@ -6,10 +6,12 @@ import ctypes
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -23,7 +25,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.program import shim_target, starter, version_in  # noqa: E402
-from kagkit.domain.versions_fit import NOTE, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
+from kagkit.domain.versions_fit import NOTE, TO_PUBLISHED, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
 from scripts import add_source, anc, check, default, doctor, extract, fetch, init, lsp, push_check  # noqa: E402
 from scripts._python import python_too_old  # noqa: E402
 from test_which_kb import _Settings, run  # noqa: E402
@@ -103,14 +105,38 @@ class JudgmentTest(unittest.TestCase):
 class BranchTest(unittest.TestCase):
     def test_the_branch_of_a_version_is_deleted_when_it_is_published(self) -> None:
         for tag, state in (("", "note"), ("v0.8.0", "wrong")):
-            with mock.patch.object(doctor, "kind_of", return_value="clone"), mock.patch.object(doctor, "_started", side_effect=[(0, "release/0.8.0"), (0, tag)]):
+            with mock.patch.object(doctor, "kind_of", return_value="clone"), mock.patch.object(doctor, "_git_says", side_effect=["release/0.8.0", tag]):
                 found = list(doctor.Doctor().branch())
             self.assertEqual([one.state for one in found], [state])
             self.assertIn("git checkout main", found[0].do)
 
+    def test_the_way_to_main_works_in_a_clone_of_one_branch(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            top = Path(folder)
+
+            def git(at: Path, *words: str) -> str:
+                done = subprocess.run(["git", *words], cwd=at, capture_output=True, encoding="utf-8")
+                self.assertEqual(done.returncode, 0, f"{words}: {done.stderr}")
+                return done.stdout.strip()
+
+            for one in (server := top / "server", top / "writer"):
+                one.mkdir()
+            git(server, "init", "-q", "--bare", "-b", "main")
+            git(top / "writer", "init", "-q", "-b", "main")
+            for name in ("main", "release/0.8.0"):
+                git(top / "writer", "-c", "user.name=a", "-c", "user.email=a@example.org", "commit", "-q", "--allow-empty", "-m", name)
+                git(top / "writer", "push", "-q", str(server), f"HEAD:refs/heads/{name}")
+            git(top, "clone", "-q", "--depth", "1", "--branch", "release/0.8.0", server.as_uri(), "clone")
+            git(server, "branch", "-q", "-D", "release/0.8.0")
+            for command in TO_PUBLISHED:
+                git(top / "clone", *shlex.split(command)[1:])
+            self.assertEqual(git(top / "clone", "rev-parse", "HEAD"), git(server, "rev-parse", "main"))
+        for guide in ("docs/guide/update.md", "docs/guide/en/update.md"):
+            self.assertIn("\n".join(TO_PUBLISHED), (ROOT / guide).read_text(encoding="utf-8"), guide)
+
     def test_nothing_is_said_of_other_branches(self) -> None:
         for kind, branch in (("clone", "main"), ("clone", ""), ("plugin", "release/0.8.0")):
-            with mock.patch.object(doctor, "kind_of", return_value=kind), mock.patch.object(doctor, "_started", return_value=(0, branch)):
+            with mock.patch.object(doctor, "kind_of", return_value=kind), mock.patch.object(doctor, "_git_says", return_value=branch):
                 self.assertEqual(list(doctor.Doctor().branch()), [])
 
 
