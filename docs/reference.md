@@ -25,12 +25,20 @@ claude plugin install anchorwiki@anchorwiki-marketplace
 # Codex CLI
 codex plugin marketplace add ko-itbuddy/anchorwiki
 codex plugin add anchorwiki@anchorwiki-marketplace
+
+# Antigravity: 내려받아 압축을 푼 폴더로
+agy plugin install <폴더>
+
+# Gemini CLI: 내려받아 압축을 푼 폴더로. 이 폴더를 믿는지 한 번 묻습니다
+gemini extensions install <폴더>
 ```
 
 - 설치한 뒤 에이전트를 새로 시작하세요. Codex에서는 `/hooks`에서 보호 장치를 허락해야 켜집니다.
 - 질문할 KB는 폴더나 이름으로 말합니다. 이름은 내 컴퓨터의 KB 목록에 있는 것입니다. [KB의 이름과 공개 여부](#kb의-이름과-공개-여부)를 보세요.
 - 에이전트가 `trust`를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.
-- Claude Code와 Codex CLI는 Mac에서 설치하고, 설치된 프로그램이 시작되는 것까지 확인했습니다. Antigravity는 Mac에서 내려받은 폴더로 설치하고, 스킬과 에이전트, 규칙, 가드가 목록에 나오는 것까지 확인했습니다. Gemini CLI용 파일도 있지만 설치가 끝나는지는 확인하지 못했습니다.
+- 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다. 에이전트가 먼저 물어봅니다.
+- 플러그인을 지웠다가 다시 설치해도 KB는 그대로입니다.
+- 네 도구 모두 Mac에서 내려받은 폴더로 설치해 확인했습니다. 스킬 14개가 각 도구의 목록에 나오고, 빈 폴더에서 스킬에 적힌 명령으로 KB를 만들고 물으면 파일과 줄이 적힌 답이 나옵니다. 각 도구가 보내는 형식으로 KB 파일을 직접 고치려고 하면 보호 장치가 막습니다. AI와 실제로 대화하면서 확인하지는 않았습니다.
 
 ## 다른 도구 연결하기
 
