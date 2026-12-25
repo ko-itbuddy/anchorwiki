@@ -36,7 +36,6 @@ PLACES = {
     "agy": ".gemini/config/plugins/anchorwiki",
     "gemini": ".gemini/extensions/anchorwiki",
 }
-SHIPPED = ("skills", "scripts", "kagkit", "packs", "agent-src", "kag.yaml", "pyproject.toml", "uv.lock", "lsp-servers.toml")
 # (skill, its command as written there, what stands for each name in it)
 MAKE = (
     ("add-source", "anc init --pack <pack> --name <name> --visibility private --kb <dir>"),
@@ -176,13 +175,10 @@ class InstalledTest(_Home):
 
     def install(self, tool: str) -> Path:
         plugin = self.top / PLACES[tool]
-        for name in SHIPPED:
-            source = ROOT / name
-            if source.is_dir():
-                shutil.copytree(source, plugin / name, ignore=shutil.ignore_patterns("__pycache__"))
-            else:
-                plugin.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, plugin / name)
+        shipped = subprocess.run(["git", "ls-files", "-z", "--", ".", ":(exclude,attr:export-ignore)"], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8")
+        for name in shipped.stdout.split("\0")[:-1]:
+            (plugin / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, plugin / name)
         return plugin
 
     def environment(self, tool: str, plugin: Path) -> dict[str, str]:
