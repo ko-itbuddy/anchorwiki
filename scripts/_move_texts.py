@@ -57,8 +57,9 @@ class OriginalsHere:
     def _laid_out(self, folder: Path, files: Mapping[str, bytes]) -> Path:
         dumps = folder / "dumps"
         dumps.mkdir(parents=True)
-        for table, data in files.items():
-            (dumps / path_of(table)).write_bytes(data)
+        for name, data in files.items():
+            (dumps / path_of(name)).parent.mkdir(exist_ok=True)
+            (dumps / path_of(name)).write_bytes(data)
         for table_of_ids in migrations(self._ctx.dump_dir):  # they say what the keys in the deletions mean
             shutil.copyfile(table_of_ids, folder / table_of_ids.name)
         return dumps

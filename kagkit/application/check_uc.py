@@ -40,6 +40,7 @@ from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.shell_words import quoted
+from kagkit.domain.table_files import digits_of, name_of, table_of
 from kagkit.domain.writer_rules import FILLS_NO_GAP, unpaired_hand_rows
 from kagkit.ports.protocols import (
     DumpCodec,
@@ -248,7 +249,9 @@ def _projection(fs: WorkspaceFS, projections: list[Projection] | None) -> CheckR
 
 def _stored_values(fs: WorkspaceFS, kb_dir: str, rows: Rows, in_deletions: list[tuple[str, dict[str, Any]]]) -> CheckResult:
     """C14: no sensitive value is stored in the dumps or the committed web snapshots."""
-    places = stored_values(rows, in_deletions)
+    dumps = fs.join_path(kb_dir, "dumps")
+    files = [name for path in fs.list_files(dumps, "*.sql") if (name := name_of(path[len(dumps):].replace("\\", "/").strip("/"))) is not None]
+    places = stored_values(rows, in_deletions, {table_of(name): digits_of(name) for name in files})
     snap_dir = fs.join_path(kb_dir, "snapshots")
     for path in fs.list_files(snap_dir, "*.txt") + fs.list_files(snap_dir, "*.md"):
         name = path.replace("\\", "/").rsplit("/", 1)[-1]

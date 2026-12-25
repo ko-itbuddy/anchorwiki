@@ -8,5 +8,18 @@ from kagkit.domain.table_files import name_of
 
 
 def files_in(base: Path) -> dict[str, Path]:
-    """Name (`domain/table_files.py`) -> the file, in the order of the names. None is opened, and a link is among them: who reads refuses it."""
-    return {name: path for path in sorted(base.glob("*.sql")) if (name := name_of(path.name)) is not None}
+    """Name (`domain/table_files.py`) -> the file, in the order of the names. None is opened. A link among them is for the reader to
+    refuse; a folder of parts that is one is refused here, for its files would look like ordinary ones."""
+    found = {}
+    for path in (*base.glob("*.sql"), *base.glob("*/*.sql")):
+        if (name := name_of(path.relative_to(base).as_posix())) is not None:
+            found[name] = path
+    for folder in {path.parent for path in found.values()} - {base}:
+        refuse_linked(folder)
+    return dict(sorted(found.items()))
+
+
+def refuse_linked(folder: Path) -> None:
+    """Also a junction of Windows, which is no symbolic link there."""
+    if folder.resolve() != folder.parent.resolve() / folder.name:
+        raise ValueError(f"{folder.name} is a link; the parts of a table must lie in a folder of its own")

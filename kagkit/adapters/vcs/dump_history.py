@@ -14,10 +14,10 @@ from kagkit.adapters.vcs.git_env import stream_git
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.model import Source
 from kagkit.domain.signs import is_commit
-from kagkit.domain.table_files import path_of, table_of
+from kagkit.domain.table_files import name_of, path_of, table_of
 from kagkit.ports.record_history import DumpChange, DumpLine
 
-_NAME = re.compile(rb"(?:\+\+\+ b|--- a)/([^/]+)\.[a-z]+\s*")  # not in a folder below
+_NAME = re.compile(rb"(?:\+\+\+ b|--- a)/(.+)\s*", re.DOTALL)
 _ANCHOR_COMMIT = re.compile(rb'"commit":"[0-9a-f]*"')
 _MOVED_IDS = re.compile(rb'(?:.*/)?id-migration-[^/]*\.json"?')
 _DIFF = ["diff-tree", "--stdin", "--root", "-U0", "--relative", "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H", "--", "."]
@@ -76,10 +76,18 @@ class GitDumpHistory:
 
     def authors(self, table: str) -> dict[str, str]:
         """See `RecordHistory`."""
+        try:
+            names = [name for name in files_in(self.dump_dir) if table_of(name) == table]
+        except ValueError:
+            return {}
+        return {line: who for name in names for line, who in self._authors_in(name).items()}
+
+    def _authors_in(self, name: str) -> dict[str, str]:
+        """With `-C` a line that came from another file of the same commit, as when the table was divided, keeps who wrote it."""
         found, commit = {}, ""
         names: dict[str, str] = {}
         try:
-            with stream_git(self.dump_dir, ["blame", "--", path_of(table)]) as answer:
+            with stream_git(self.dump_dir, ["blame", "-C", "--", path_of(name)]) as answer:
                 for raw in answer.out:  # what is known of a commit stands only where it is named first
                     text = raw.decode("utf-8", "replace").rstrip("\n")
                     if text.startswith("\t"):
@@ -138,7 +146,8 @@ class _Commit:
         self._moved_ids = moved_ids
         self._table = b""
         self._net: Counter[tuple[bytes, bytes]] = Counter()
-        self._new: set[bytes] = set()  # tables whose file begins here
+        self._new: set[bytes] = set()  # tables of which a file begins here
+        self._had: set[bytes] = set()  # those of which a file was there before: they are only divided otherwise
 
     def read(self, raw: bytes) -> None:
         if not self._header and raw[:1] in (b"+", b"-"):
@@ -150,10 +159,9 @@ class _Commit:
             self._header = False
         elif self._header and raw.startswith(b"new file mode"):
             self._new_file = True
-        elif self._header and (name := _NAME.fullmatch(raw)):
-            self._table = name[1]
-            if self._new_file:
-                self._new.add(name[1])
+        elif self._header and (said := _NAME.fullmatch(raw)) and (name := name_of(said[1].decode("utf-8", "replace").strip())) is not None:
+            self._table = table_of(name).encode()
+            (self._new if self._new_file else self._had).add(self._table)
 
     def change(self, last_use: Mapping[str, str]) -> DumpChange:
         added: list[DumpLine] = []
@@ -161,7 +169,7 @@ class _Commit:
         for (table, line), count in self._net.items():
             if not count:
                 continue
-            said = DumpLine(table.decode("utf-8", "replace"), line.decode("utf-8", "replace"), self._moved_ids or table in self._new)
+            said = DumpLine(table.decode("utf-8", "replace"), line.decode("utf-8", "replace"), self._moved_ids or table in self._new - self._had)
             (added if count > 0 else removed).extend([said] * abs(count))
         over = frozenset(p for p in self.parents if last_use.get(p) == self.commit)
         return DumpChange(self.commit, self.parents, self.at, added, removed, over)

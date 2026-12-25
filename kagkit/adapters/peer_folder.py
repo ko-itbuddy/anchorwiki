@@ -28,7 +28,7 @@ from kagkit.domain.peer_items import PeerReading, items_of
 from kagkit.domain.peers import Identity, ListedKB, identity_of, identity_problems
 from kagkit.domain.removal import Deletions, Move, NewId, follow, in_order, take_out
 from kagkit.domain.row_time import as_text, newest_of
-from kagkit.domain.table_files import name_of, path_of, table_of
+from kagkit.domain.table_files import by_table, fault, name_of, path_of, table_of
 
 TABLES = ("node", "evidence", "review", "source")  # what an item is made of, and where its evidence lies
 TIMES = "row_time"
@@ -84,8 +84,8 @@ def read_folder(entry: ListedKB) -> PeerReading:
         kb = Path(entry.path).resolve()
         if not isdir(kb):
             raise _NotRead("its folder is not there")
-        who, known = _settings(kb, entry)
-        tables = _tables(kb, known)
+        who, form = _settings(kb, entry)
+        tables = _tables(kb, form)
         times = tables.pop(TIMES, [])
         deletions = Deletions(tables.pop(DELETIONS, []))
         # As in that KB itself: nobody sees what a merge brought back beside its deletion.
@@ -127,8 +127,8 @@ def _moved_ids(kb: Path) -> NewId:
     return new
 
 
-def _settings(kb: Path, entry: ListedKB) -> tuple[Identity, tuple[str, ...]]:
-    """Who it is, and the tables of its format."""
+def _settings(kb: Path, entry: ListedKB) -> tuple[Identity, str]:
+    """Who it is, and its format."""
     try:
         data = tomllib.loads(_bytes_of(kb, "kb.toml", MAX_SETTINGS).decode("utf-8"))
     except (ValueError, RecursionError):
@@ -143,15 +143,16 @@ def _settings(kb: Path, entry: ListedKB) -> tuple[Identity, tuple[str, ...]]:
         raise _NotRead(_OLDER)
     if not isinstance(codec, str) or codec not in DUMP_FORMATS:
         raise _NotRead(_NEWER)
-    return who, DUMP_FORMATS[codec]
+    return who, codec
 
 
-def _tables(kb: Path, known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
+def _tables(kb: Path, form: str) -> dict[str, list[dict[str, Any]]]:
+    known = DUMP_FORMATS[form]
     files = _settled(kb, known)
-    if not any(files.get(table) for table in (*_ITEMS, DELETIONS)):
+    if not any(data for name, data in files.items() if table_of(name) in (*_ITEMS, DELETIONS)):
         raise _NotRead(EMPTY)
     try:
-        return rows_in(files, known)
+        return rows_in(files, known, form)
     except ValueError as exc:  # names a table and a line, never what stands there
         raise _NotRead(f"its dumps are not what AnchorWiki writes: {exc}") from None
 
@@ -159,23 +160,27 @@ def _tables(kb: Path, known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]
 def _settled(kb: Path, known: tuple[str, ...]) -> dict[str, bytes]:
     """The files of one moment. A write replaces them one after another."""
     dumps = _folder_of(kb, "dumps")
-    if any((name := name_of(path.name)) is not None and table_of(name) not in known for path in _listed(dumps)):
+    if any(table not in known for table in by_table(_names(dumps, known))):
         raise _NotRead(_NEWER)
-    wanted = [*TABLES, *(table for table in (TIMES, DELETIONS) if table in known)]
+    tables = [*TABLES, *(table for table in (TIMES, DELETIONS) if table in known)]
     waits = False
     for attempt in range(_TRIES):
         if attempt:
             time.sleep(_PAUSE)
+        there = by_table(_names(dumps, known))
+        wanted = [name for table in tables for name in there.get(table, [table])]
         before = _marks(dumps, wanted)
         if waits := _write_waits(kb):
             continue
         files, left = {}, MAX_DUMPS
-        for table in wanted:
-            if table == DELETIONS and not os.path.lexists(dumps / path_of(table)):
+        for name in wanted:
+            if name == DELETIONS and not os.path.lexists(dumps / path_of(name)):
                 continue  # the first deletion makes it
-            files[table] = _bytes_of(dumps, path_of(table), left)
-            left -= len(files[table])
-        if _marks(dumps, wanted) == before and not _write_waits(kb):
+            files[name] = _bytes_of(dumps, path_of(name), left)
+            left -= len(files[name])
+        if by_table(_names(dumps, known)) == there and _marks(dumps, wanted) == before and not _write_waits(kb):
+            if problem := next((said for table in tables if (said := fault(table, there.get(table, ())))), ""):
+                raise _NotRead(f"its dumps are not what AnchorWiki writes: {problem}")
             return files
     raise _NotRead(
         "a write there is not finished; the next command in that KB finishes it" if waits else "it is being written at this moment"
@@ -193,12 +198,21 @@ def _listed(folder: Path) -> list[Path]:
         raise _NotRead(f"its folder {folder.name} cannot be read ({type(exc).__name__})") from None
 
 
-def _marks(folder: Path, tables: list[str]) -> list[tuple[int, int, int] | None]:
+def _names(dumps: Path, known: tuple[str, ...]) -> list[str]:
+    """The names of all files with rows. A folder of parts that is a link is refused; another one is none of ours."""
+    paths = [path.name for path in _listed(dumps)]
+    for folder in sorted(name for name in paths if name_of(name) is None and isdir(dumps / name)):
+        if folder in known or (dumps / folder).resolve() == dumps / folder:
+            paths += [f"{folder}/{path.name}" for path in _listed(_folder_of(dumps, folder))]
+    return sorted(name for path in paths if (name := name_of(path)) is not None)
+
+
+def _marks(folder: Path, names: list[str]) -> list[tuple[int, int, int] | None]:
     """Changes when one of the files is replaced or written."""
     found: list[tuple[int, int, int] | None] = []
-    for table in tables:
+    for name in names:
         try:
-            now = os.lstat(folder / path_of(table))
+            now = os.lstat(folder / path_of(name))
             found.append((now.st_ino, now.st_size, now.st_mtime_ns))
         except OSError:
             found.append(None)

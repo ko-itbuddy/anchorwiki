@@ -338,5 +338,5 @@ def changed_at(kb: Path) -> float | None:
     """When the newest dump file was written here."""
     try:
         return max((path.stat().st_mtime for path in files_in(kb / "dumps").values()), default=None)
-    except OSError:
+    except (OSError, ValueError):
         return None

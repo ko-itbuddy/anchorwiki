@@ -237,7 +237,7 @@ def index_log(
 ) -> Indexed:
     """Every readable line of the log becomes its rows; the others are named. The same lines again change nothing."""
     if torn := [p for p in fs.list_files(dump_dir, "*.sql") if conflict_line(fs.read_bytes(p).decode("utf-8", "replace"))]:
-        name = torn[0].replace("\\", "/").rpartition("/")[2]
+        name = torn[0].replace("\\", "/").rpartition("/dumps/")[2]
         raise CannotIndex(f"a merge left a conflict in dumps/{name}; nothing was touched. Settle it in git, then run this again")
     with codec.look(dump_dir) as seen:  # git is asked for much here: the change opens after it
         updated, found = _indexed(

@@ -159,15 +159,16 @@ def _by_owner(table: str, rows: Rows) -> dict[str, list[Row]]:
 # ---- after a merge --------------------------------------------------------------------------------
 
 
-def settle_lines(table: str, rows: list[Row], uids: list[int]) -> tuple[list[Row], list[int]]:
-    """The lines of one file that a merge has joined: every row once, `uids` beside `rows`. Neither side nor order matters.
+def settle_lines(table: str, rows: list[Row], uids: list[int], file: str = "") -> tuple[list[Row], list[int]]:
+    """The lines of one file that a merge has joined: every row once, `uids` beside `rows`. Neither side nor order matters. `file`: its
+    name, where it is a part of the table.
 
     Two pieces of evidence or two reviews with one count are both right: the later one gets the next count that is free."""
     if table not in NUMBERED:
         numbers: dict[tuple[Any, ...], set[int]] = {}
         for row, uid in zip(rows, uids, strict=True):
             numbers.setdefault(row_pk_tuple(table, row), set()).add(uid)
-        once = each_once(table, rows)
+        once = each_once(table, rows, file)
         return once, [older(table, row, numbers[row_pk_tuple(table, row)]) for row in once]
     number = NUMBERED[table]
     by_uid: dict[tuple[str, int], int] = {}
@@ -176,7 +177,7 @@ def settle_lines(table: str, rows: list[Row], uids: list[int]) -> tuple[list[Row
         if rows[before] == row:
             continue
         if _said(table, rows[before]) != _said(table, row):
-            raise ValueError(say_differently(table, f"the {table} {tsid.to_text(uid)}", before, at))
+            raise ValueError(say_differently(file or table, f"the {table} {tsid.to_text(uid)}", before, at))
         by_uid[str(row["row_key"]), uid] = max(before, at, key=lambda n: (int(rows[n][number]), canonical_json(rows[n])))
     same: dict[str, list[tuple[Row, int]]] = {}
     for (_, uid), at in by_uid.items():

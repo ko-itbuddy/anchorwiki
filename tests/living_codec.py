@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.clock import SystemClock
+from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, state_in
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
@@ -44,7 +45,7 @@ def format_of(dump_dir: str) -> str:
 def said_by_files(dump_dir: str, dump_format: str | None = None) -> DumpState:
     """What the parser of the SQL files reads there, with no database in between."""
     folder, form = Path(dump_dir), dump_format or format_of(dump_dir)
-    return state_in(folder, {path.stem: path.read_bytes() for path in folder.glob("*.sql")}, DUMP_FORMATS[form], form)
+    return state_in(folder, {name: path.read_bytes() for name, path in files_in(folder).items()}, DUMP_FORMATS[form], form)
 
 
 def read_rows(codec: Any, dump_dir: str) -> Rows:

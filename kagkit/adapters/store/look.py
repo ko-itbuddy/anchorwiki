@@ -31,7 +31,8 @@ from kagkit.domain.row_time import by_key
 from kagkit.domain.row_uids import key_of
 from kagkit.domain.stale_note import noticed
 from kagkit.domain.stored_tables import walk
-from kagkit.domain.table_files import path_of, table_of
+from kagkit.domain.table_files import digits_of, path_of, table_of
+from kagkit.domain.table_parts import file_of_row
 from kagkit.ports.protocols import Clock
 from kagkit.ports.rows import Key, Row, Tried
 
@@ -114,7 +115,8 @@ class LivingUnit(Asked):
         return [] if there or not says_same(self._conn) else ["empty input"]  # not the same: all rows there are are hidden
 
     def refused(self) -> list[tuple[str, str, str]]:
-        return [(path_of(r.table), "|".join(map(str, row_pk_tuple(r.table, r.row))), r.reason) for r in refused_in(self._conn)]
+        digits = {table_of(name): digits_of(name) for name in kept(self._conn)}
+        return [(path_of(file_of_row(r.table, r.row, digits.get(r.table, 0))), "|".join(map(str, row_pk_tuple(r.table, r.row))), r.reason) for r in refused_in(self._conn)]
 
     def missing_texts(self) -> list[Row]:
         self._named("chunk")

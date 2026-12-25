@@ -22,7 +22,7 @@ from kagkit.adapters.codec.with_git import refuse_while_git_writes
 from kagkit.adapters.store.dump_lines import file_of
 from kagkit.adapters.store.file_tables import TIME_LINE
 from kagkit.adapters.store.import_files import (
-    FileImport, deletions_in, keep_gone, lines_in_database, lines_of_times, numbers_there, says_same, settle, settle_times,
+    FileImport, deletions_in, keep_gone, files_in_database, lines_of_times, numbers_there, says_same, settle, settle_times,
 )
 from kagkit.adapters.store.living import SAME, WRITTEN, NotLiving, end_rows, put_sum
 from kagkit.adapters.store.look import ALL, LivingUnit, Where, rows_about
@@ -263,7 +263,7 @@ class LivingChange(Ending, LivingUnit):
 
     def _if_other(self, table: str) -> dict[str, bytes]:
         """The file of this table as SQLite writes it, unless it stands there already. No file of former names until there is one."""
-        data, known = file_of(lines_in_database(self._db.connection(), table, self._way.dump_format)), self._known.get(table)
+        data, known = file_of(files_in_database(self._db.connection(), table, 0, self._way.dump_format)[table]), self._known.get(table)
         other = known.blob != blob_of(data) if known else bool(data) or table != former_names.TABLE
         return {path_of(table): data} if other else {}
 
