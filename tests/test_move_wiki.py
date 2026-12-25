@@ -32,7 +32,9 @@ class Places(unittest.TestCase):
         old, new = Path("/w/beside/kb").resolve(), Path("/w/shop/docs/wiki").resolve()
         for written, after in (("../../shop", "../.."), ("units", "units"), ("../kb/units", "units"),
                                ("https://example.invalid/a", "https://example.invalid/a"), (str(old.parent), str(old.parent)),
-                               (str(old / "units"), (new / "units").as_posix())):
+                               (str(old / "units"), (new / "units").as_posix()),
+                               # the repository around the new folder: the clone of a teammate lies elsewhere
+                               (str(Path("/w/shop").resolve()), "../..")):
             with self.subTest(written):
                 self.assertEqual(new_place(written, old, new), after)
 
@@ -98,6 +100,14 @@ class Moving(unittest.TestCase):
         self.assertEqual(list_file().read_bytes(), listed)
         for told in ("your list", "peers.py add", str(self.old)):
             self.assertIn(told, out)
+
+    def test_an_old_folder_that_is_a_repository_of_its_own_is_told_apart(self) -> None:
+        self.fill()
+        git(self.old, "init", "-b", "main")
+        code, out = self.move(self.project / "docs" / "kb", "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn(".git,", out.split("source ")[0])
+        self.assertIn("its history is only there", out)
 
     def test_texts_that_no_file_holds_go_along(self) -> None:
         self.fill()
