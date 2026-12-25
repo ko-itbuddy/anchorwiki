@@ -9,8 +9,10 @@ What was set before is replaced too: tests/verify.py then sees who still writes 
 from __future__ import annotations
 
 import atexit
+import faulthandler
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -23,6 +25,9 @@ os.environ["KAG_CACHE_DIR"] = str(_own / "cache")
 os.environ["KAG_NOIR"] = "off"  # what a test finds does not hang on a program of this machine
 for _name in NAMES:  # an AI tool that runs the tests hands its session over: what they write must not hang on that
     os.environ.pop(_name, None)
+
+if sys.__stderr__ is not None:  # a test that runs long is not ended: where it stands is told, and a person decides
+    faulthandler.dump_traceback_later(300, repeat=True, file=sys.__stderr__)
 
 # For `copytree` of an example: what a build of any version left beside the files in git stays behind.
 AS_IN_GIT = shutil.ignore_patterns("kb.db*", ".state")

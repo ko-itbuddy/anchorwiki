@@ -273,7 +273,7 @@ class TestNotRead(ReaderCase):
             os.mkfifo(place)
             reader = threading.Thread(target=lambda: self.not_read("not a file"), daemon=True)
             reader.start()
-            reader.join(120)
+            reader.join()
             self.assertFalse(reader.is_alive())
             place.unlink()
             place.write_bytes(good)

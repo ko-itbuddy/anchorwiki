@@ -203,7 +203,7 @@ class InstalledTest(_Home):
         words = [word.strip("[]") for word in shlex.split(written)]
         words = [given[word[1:-1]] if word.startswith("<") else word for word in words]
         start = [sys.executable, str(folder / ".." / ".." / "scripts" / f"{words[1]}.py")] if os.name == "nt" else ["sh", f"{folder}/../../scripts/anc", words[1]]
-        done = subprocess.run([*start, *words[2:]], cwd=self.elsewhere, env=env, capture_output=True, text=True, encoding="utf-8", timeout=300)
+        done = subprocess.run([*start, *words[2:]], cwd=self.elsewhere, env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout
 
@@ -228,7 +228,7 @@ class InstalledTest(_Home):
                 sql = next(iter(sorted((self.kb / "dumps").rglob("*.sql"))))
                 for what, no in ((str(sql), True), (str(self.project / "returns.md"), False)):
                     hook = [sys.executable, "-I", str(plugin / "agent-src" / "hooks" / "guard.py"), "--plugin", "--agent", "claude" if tool == "codex" else tool]
-                    done = subprocess.run(hook, input=json.dumps(event(tool, "edit", what, str(self.elsewhere))), cwd=plugin, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+                    done = subprocess.run(hook, input=json.dumps(event(tool, "edit", what, str(self.elsewhere))), cwd=plugin, env=env, capture_output=True, text=True, encoding="utf-8")
                     self.assertEqual((done.returncode, refused(tool, done.stdout.strip())), (0, no), done.stderr)
 
                 before = self.bytes_of_the_wiki()

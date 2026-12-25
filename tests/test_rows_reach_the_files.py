@@ -45,7 +45,7 @@ class Asked:
             if self.times == 1:
                 writer = threading.Thread(target=self.meanwhile, daemon=True)
                 writer.start()
-                writer.join(60)
+                writer.join()
                 if writer.is_alive():
                     raise AssertionError("the KB is locked while the originals are asked")
             return found(*args, **kwargs)

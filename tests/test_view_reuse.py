@@ -84,12 +84,14 @@ class ReuseTest(_KeptCase):
             self.assertEqual(self.kept(), before)
 
     def test_the_view_with_refuted_rows_is_kept_beside_the_other(self) -> None:
-        plain, refuted = self.ok("query", "refund"), self.ok("query", "refund", "--include-refuted")
+        def both() -> tuple[str, str]:
+            return timeless(self.ok("query", "refund")), timeless(self.ok("query", "refund", "--include-refuted"))
+        plain, refuted = both()
         kept = self.kept()
         self.assertEqual(len(kept), 2)
-        self.assertEqual((self.ok("query", "refund"), self.ok("query", "refund", "--include-refuted")), (plain, refuted))
+        self.assertEqual(both(), (plain, refuted))
         self.assertEqual(self.kept(), kept)
-        self.assertEqual(refuted, self.unkept("query", "refund", "--include-refuted"))
+        self.assertEqual(refuted, timeless(self.unkept("query", "refund", "--include-refuted")))
 
     def test_a_new_remote_commit_is_seen_at_once_and_so_is_its_revert(self) -> None:
         first = self.ok("query", "apply_refund")
@@ -99,7 +101,7 @@ class ReuseTest(_KeptCase):
             changed = self.ok("query", "apply_refund")
             self.assertIn("[Changed originals]", changed)
             self.assertIn("return amount - 1", changed)
-        self.assertEqual(changed, self.unkept("query", "apply_refund"))
+        self.assertEqual(timeless(changed), timeless(self.unkept("query", "apply_refund")))
         commit_push(self.author, {"code/app.py": CODE_V1}, "back")
         self.assertNotIn("[Changed originals]", self.ok("query", "apply_refund"))
 

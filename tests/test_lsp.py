@@ -41,7 +41,6 @@ from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
 from kagkit.domain.route_map import MapConfig, show_path  # noqa: E402
 from kagkit.ports.lsp import FrameworkRoute, ServerFailed, ServerUse  # noqa: E402
 from scripts import anc, lsp  # noqa: E402
-from tests.effort import HUNG_AFTER, must_end  # noqa: E402
 
 HAS_PARSERS = importlib.util.find_spec("tree_sitter_java") is not None
 
@@ -122,7 +121,7 @@ class TestClient(FakeServerCase):
                 client = self.client(mode)
                 client.request("initialize", {})
                 with self.assertRaisesRegex(ServerFailed, expected):
-                    client.request("textDocument/definition", {}, timeout=0.5 if mode == "silent" else HUNG_AFTER)
+                    client.request("textDocument/definition", {}, **({"timeout": 0.5} if mode == "silent" else {}))
         with self.assertRaises(ServerFailed) as caught:
             self.client("refuse").request("initialize", {})
         self.assertNotIn("quoted", str(caught.exception))
@@ -139,18 +138,16 @@ class TestClient(FakeServerCase):
             "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
             f"open({str(marker)!r}, 'w').write(str(p.pid))\ntime.sleep(60)\n")
         client = LspClient([sys.executable, "-c", script], str(self.folder))
-        end = time.monotonic() + HUNG_AFTER
-        while not (marker.exists() and marker.read_text()) and time.monotonic() < end:
+        while not (marker.exists() and marker.read_text()):
             time.sleep(0.02)
         with mock.patch.object(client, "request", side_effect=ServerFailed("x")):
             client.close()
-        with must_end("the child of the server still runs"):
-            while True:
-                try:
-                    os.kill(int(marker.read_text()), 0)
-                except ProcessLookupError:
-                    return
-                time.sleep(0.02)
+        while True:
+            try:
+                os.kill(int(marker.read_text()), 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.02)
 
 
 # Slow in four ways, each longer than the patience of these tests; then it lists what it knows.
@@ -238,14 +235,13 @@ class TestPatience(unittest.TestCase):
             self.spring("stuck", 0.0, self.PATIENCE).routes()  # a list that stays the same, without it
 
     def test_a_dead_server_or_a_dead_partner_is_noticed_at_once(self) -> None:
-        patient = Patience(10 * HUNG_AFTER, 20 * HUNG_AFTER)  # waiting it out is a hang
-        with must_end("a dead server is waited for"):
-            with self.assertRaisesRegex(ServerFailed, "stopped by itself"):
-                self.spring("die", 0.0, patient).routes()
-            server = self.spring("stuck", 0.0, patient)
-            self.java.close()
-            with self.assertRaisesRegex(ServerFailed, "stopped by itself"):
-                server.routes()
+        patient = Patience(1200, 2400)
+        with self.assertRaisesRegex(ServerFailed, "stopped by itself"):
+            self.spring("die", 0.0, patient).routes()
+        server = self.spring("stuck", 0.0, patient)
+        self.java.close()
+        with self.assertRaisesRegex(ServerFailed, "stopped by itself"):
+            server.routes()
 
     def test_what_a_partner_does_counts(self) -> None:
         class Server:

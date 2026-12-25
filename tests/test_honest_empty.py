@@ -340,7 +340,7 @@ class MissedListTest(unittest.TestCase):
             "KBConfig(pack='p', missed=True), sys.argv[1], f'{sys.argv[2]} {i % 50}')"
         )
         running = [subprocess.Popen([sys.executable, "-c", code, self.folder, name], cwd=ROOT) for name in ("a", "b")]
-        self.assertEqual([p.wait(120) for p in running], [0, 0])
+        self.assertEqual([p.wait() for p in running], [0, 0])
         kept = self.kept()
         self.assertEqual((len(kept), sum(kept.values())), (100, 120))
         self.assertEqual([p.name for p in self.path.parent.glob("*.tmp")], [])

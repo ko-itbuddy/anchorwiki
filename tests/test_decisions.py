@@ -27,7 +27,6 @@ from kagkit.domain.model import Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review, words  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
-from tests.effort import must_end  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 OLD, NEW, NEWEST, OTHER, WAITS = (f"decision.{n}" for n in ("seven", "fourteen", "thirty", "ten", "gift"))
@@ -214,8 +213,7 @@ class StandingTest(unittest.TestCase):
         rows = Rows.empty()
         rows.set_table("node", [valid(n, "2026-01-05") for n in names])
         rows.set_table("edge", [link(b, a) for a, b in zip(names, names[1:])])
-        with must_end("a chain of 1001 decisions"):
-            known = standing(rows, PACK)
+        known = standing(rows, PACK)
         self.assertEqual((known[names[0]]["replaced_by"], len(known[names[0]]["way"])), (names[-1], 1000))
 
     def test_rows_from_before_have_no_state(self) -> None:

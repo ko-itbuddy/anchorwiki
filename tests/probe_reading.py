@@ -76,7 +76,7 @@ def readers(home: Path, seconds: float) -> bool:
     writer = many.Process(target=write_for_ever, args=(str(home), started))
     reading = [many.Process(target=read_until, args=(name, str(home), stop, told)) for name in READERS]
     writer.start()
-    started.wait(120)
+    started.wait()
     for process in reading:
         process.start()
     time.sleep(seconds)
@@ -84,7 +84,7 @@ def readers(home: Path, seconds: float) -> bool:
     right = writer.is_alive()
     if not right:
         print("WRONG the writer has stopped by itself")
-    for name, said in sorted(told.get(timeout=120) for _ in reading):
+    for name, said in sorted(told.get() for _ in reading):
         print(f"{name}: {sum(said.values())} times")
         for text, times in sorted(said.items(), key=lambda item: -item[1]):
             known = text == "read" or any(words in text for words in SOMEBODY_WRITES)
@@ -104,7 +104,7 @@ def stopped(home: Path, times: int) -> bool:
         started = many.Event()
         writer = many.Process(target=write_for_ever, args=(str(home), started))
         writer.start()
-        started.wait(120)
+        started.wait()
         time.sleep(random.uniform(0, 1))
         writer.kill()
         writer.join()

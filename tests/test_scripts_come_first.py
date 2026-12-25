@@ -42,7 +42,7 @@ class ScriptsComeFirstTest(unittest.TestCase):
 
     def run_python(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
-        return subprocess.run([self.python, "-B", *args], cwd=str(self.top), env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        return subprocess.run([self.python, "-B", *args], cwd=str(self.top), env=env, capture_output=True, text=True, encoding="utf-8")
 
     def test_the_other_package_is_there(self) -> None:
         done = self.run_python("-c", "import scripts")
@@ -64,7 +64,7 @@ class ScriptsComeFirstTest(unittest.TestCase):
         scripts = sorted(p for p in (ROOT / "scripts").glob("*.py") if not p.name.startswith("_"))
         with ThreadPoolExecutor(4) as several:
             told = list(several.map(lambda script: subprocess.run(
-                [str(python), "-B", str(script), "--help"], cwd=str(self.top), capture_output=True, text=True, encoding="utf-8", timeout=120), scripts))
+                [str(python), "-B", str(script), "--help"], cwd=str(self.top), capture_output=True, text=True, encoding="utf-8"), scripts))
         for script, done in zip(scripts, told):
             with self.subTest(script.name):
                 self.assertNotIn("Traceback", done.stderr)

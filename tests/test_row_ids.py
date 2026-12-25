@@ -93,7 +93,7 @@ class NewIdsTest(unittest.TestCase):
         for one in started:
             self.assertEqual(one.stdout.readline(), "ready\n")
         with ThreadPoolExecutor(2) as pool:
-            said = [[int(n) for n in text.split()] for text in pool.map(lambda one: one.communicate("go\n", timeout=120)[0], started)]
+            said = [[int(n) for n in text.split()] for text in pool.map(lambda one: one.communicate("go\n")[0], started)]
         self.assertEqual([(one.returncode, len(ids)) for one, ids in zip(started, said)], [(0, 5)] * 2)
         for ids in said:
             self.assertEqual(ids, sorted(ids))

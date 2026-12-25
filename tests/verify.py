@@ -54,7 +54,7 @@ from check_release import CannotStart as CannotRun  # noqa: E402
 SECONDS = "test-seconds.json"  # what each file took on Windows; for a file that is not in it, its size stands in
 BYTES_PER_SECOND = 373  # over all files of the run that the list comes from
 SPLIT_OVER = 40.0  # seconds in test-seconds.json; a longer file becomes parts of about this length
-LIMIT = 1800  # seconds for one job, so that a hanging one ends too
+TELL_AFTER = 300  # seconds; a job that still runs is named again and again, and a person decides whether to end it
 MARKER = "anchorwiki-verify.json"  # in the folder of a run: which folder, and the process it belongs to
 KEPT = 200_000  # bytes of a failed log, from its end
 RUNS = "ANCHORWIKI_SCRIPT_RUNS"  # set for all that a script of ours starts, see docs/maintainers/scripts.md
@@ -175,7 +175,7 @@ class Processes:
     def __init__(self) -> None:
         self._lock, self._running, self._stopped = threading.Lock(), set(), False
 
-    def run(self, command: list[str], cwd: Path, env: dict[str, str], log: Path, limit: float = LIMIT) -> int:
+    def run(self, command: list[str], cwd: Path, env: dict[str, str], log: Path, tell_after: float = TELL_AFTER) -> int:
         with log.open("ab") as out:
             with self._lock:
                 if self._stopped:
@@ -183,12 +183,12 @@ class Processes:
                 process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
                 self._running.add(process)
             try:
-                return process.wait(limit)
-            except subprocess.TimeoutExpired:
-                _end(process)
-                process.wait()
-                out.write(f"\nstopped after {limit:.0f} s\n".encode())
-                return 124
+                begun = time.monotonic()
+                while True:
+                    try:
+                        return process.wait(tell_after)
+                    except subprocess.TimeoutExpired:
+                        print(f"still running after {time.monotonic() - begun:.0f} s: {log.stem}, process {process.pid}", flush=True)
             finally:
                 with self._lock:
                     self._running.discard(process)

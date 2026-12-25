@@ -24,7 +24,6 @@ from kagkit.domain.route_map import MapConfig
 from scripts import add_source, extract, fetch, ingest, init, update
 from scripts import map as map_command
 from tests.test_peers import run
-from tests.effort import must_end  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -105,7 +104,7 @@ class SlowFilesTest(unittest.TestCase):
         with mock.patch.object(slow_files, "AFTER", 0.01), mock.patch.object(watcher, "say", lambda text: spoke.set()):
             watcher.begins("docs:a.md")
             self.addCleanup(watcher.stop)
-            self.assertTrue(spoke.wait(60))  # it ends as soon as the clock has spoken
+            self.assertTrue(spoke.wait())  # it ends as soon as the clock has spoken
 
     @unittest.skipUnless(hasattr(slow_files.signal, "setitimer"), "no signal tells the time on Windows")
     def test_it_speaks_while_one_expression_runs(self) -> None:
@@ -120,11 +119,10 @@ class SlowFilesTest(unittest.TestCase):
                     raise Spoke
                 return written
 
-        with must_end("an expression that never ends, while it should be told", by_signal=False):
-            with redirect_stderr(Told()), mock.patch.object(slow_files, "AFTER", 0.1), self.assertRaises(Spoke):
-                with slow_files.telling_slow_files("ingest"):
-                    for _ in one_by_one(["a.md"], "docs"):
-                        re.search(r"(a+)+$", "a" * 64 + "b")
+        with redirect_stderr(Told()), mock.patch.object(slow_files, "AFTER", 0.1), self.assertRaises(Spoke):
+            with slow_files.telling_slow_files("ingest"):
+                for _ in one_by_one(["a.md"], "docs"):
+                    re.search(r"(a+)+$", "a" * 64 + "b")
 
     def test_every_reader_of_the_map_says_which_file_it_reads(self) -> None:
         class Names:

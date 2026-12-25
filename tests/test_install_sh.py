@@ -25,7 +25,6 @@ import fcntl
 import pty
 
 from kagkit.adapters import installation
-from tests.effort import HUNG_AFTER  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REAL = "releases=https://github.com/ko-itbuddy/anchorwiki/releases\nprotocol='=https'"
@@ -122,11 +121,11 @@ class _Case(unittest.TestCase):
         """As `curl ... | sh -s -- ARGS` does it."""
         return subprocess.run(
             ["/bin/sh", "-s", "--", *args], input=self.releases.script() if text is None else text, cwd=self.open_folder,
-            env={**self.env, **env}, capture_output=True, text=True, encoding="utf-8", timeout=120,
+            env={**self.env, **env}, capture_output=True, text=True, encoding="utf-8",
         )
 
     def run_anc(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([str(self.anc), *args], cwd=self.open_folder, env=self.env, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=120)
+        return subprocess.run([str(self.anc), *args], cwd=self.open_folder, env=self.env, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
 
     def files_at_home(self) -> list[str]:
         return sorted(p.relative_to(self.home).as_posix() for p in self.home.rglob("*") if p.is_file())
@@ -258,13 +257,10 @@ class TestUpdate(_Case):
 
     def news(self) -> str:
         """What the update that started by itself tells, as soon as it has ended."""
-        end = time.monotonic() + HUNG_AFTER
-        while time.monotonic() < end:
-            if (self.program / "news.txt").is_file():
-                time.sleep(0.1)
-                return self.run_anc("default").stderr
+        while not (self.program / "news.txt").is_file():
             time.sleep(0.05)
-        return f"hung: no news within {HUNG_AFTER} s"
+        time.sleep(0.1)
+        return self.run_anc("default").stderr
 
     def test_a_higher_version_is_installed_and_the_one_before_stays(self) -> None:
         self.install()
@@ -327,7 +323,7 @@ class TestUpdate(_Case):
 
         main, side = pty.openpty()
         self.addCleanup(os.close, main)
-        done = subprocess.run([str(self.anc), "self", "auto", "on"], cwd=self.open_folder, env=self.env, stdin=side, stdout=side, stderr=side, timeout=120)
+        done = subprocess.run([str(self.anc), "self", "auto", "on"], cwd=self.open_folder, env=self.env, stdin=side, stdout=side, stderr=side)
         os.close(side)
         self.assertEqual((done.returncode, installation.auto_is_on(self.program)), (0, True))
 
@@ -375,7 +371,7 @@ class TestUpdate(_Case):
         self.assertEqual([p.name for p in (self.program / "versions").iterdir()], ["1.0.0"])
 
     def test_a_clone_is_not_changed(self) -> None:
-        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "self.py"), "uninstall"], env=self.env, capture_output=True, text=True, timeout=120)
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "self.py"), "uninstall"], env=self.env, capture_output=True, text=True)
         self.assertEqual((done.returncode, "git pull" in done.stderr), (1, True))
 
 

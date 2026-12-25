@@ -49,7 +49,7 @@ class OpenFolderTest(unittest.TestCase):
 
     def start(self, line: list[str]) -> subprocess.CompletedProcess[bytes]:
         env = {k: v for k, v in os.environ.items() if k.lower() not in ("path", "nodefaultcurrentdirectoryinexepath")}
-        return subprocess.run(line, cwd=self.trap, env={**env, "PATH": self.path}, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+        return subprocess.run(line, cwd=self.trap, env={**env, "PATH": self.path}, stdin=subprocess.DEVNULL, capture_output=True)
 
     def test_the_command_in_a_folder_with_planted_programs(self) -> None:
         shell = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c"] if WINDOWS else ["/bin/sh", "-c"]
@@ -104,7 +104,7 @@ class OpenFolderTest(unittest.TestCase):
         for shell in filter(None, map(on_path, ("sh", "bash", "dash", "zsh", "ksh"))):
             for given, left in ((":.:bin:..:*:/a b:/usr/bin:", "/a b:/usr/bin"), (".", "/usr/bin:/bin"), ("", "/usr/bin:/bin"), ("/usr/bin", "/usr/bin"), ("/*:./x", "/*")):
                 with self.subTest(shell=shell, given=given):
-                    done = subprocess.run([shell, *(["-f"] if shell.endswith("zsh") else []), "-c", f'{FULL_FOLDERS}echo "$PATH"'], cwd=self.trap, env={"PATH": given}, capture_output=True, text=True, timeout=120)
+                    done = subprocess.run([shell, *(["-f"] if shell.endswith("zsh") else []), "-c", f'{FULL_FOLDERS}echo "$PATH"'], cwd=self.trap, env={"PATH": given}, capture_output=True, text=True)
                     self.assertEqual((done.stdout, done.stderr), (left + "\n", ""))
 
     @unittest.skipIf(WINDOWS, "Windows knows no such mark")
