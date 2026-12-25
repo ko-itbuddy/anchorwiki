@@ -108,6 +108,9 @@ class _Reading:
         """Each document as it is now, cut as at the first reading. For what is not in it any more, the versions that git has of it."""
         strategies: dict[str, str] = {}
         for file, rows in self.by_file(FILE_IN[self.at.kind]).items():
+            if part := closed_name(file):
+                self.missed(rows, closed_because(part))
+                continue
             if (strategy := self.strategy(file)) is None:
                 self.missed(rows, NO_RULE)
                 continue

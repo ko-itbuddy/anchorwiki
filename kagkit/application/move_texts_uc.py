@@ -9,10 +9,10 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Protocol
 
-from kagkit.domain.not_seen import OTHER_TEXT
+from kagkit.domain.not_seen import OTHER_TEXT, closed_passage
 from kagkit.domain.redaction import mask_values
 
 NOTE = "texts.json"  # in `.state/move/`: what to say of the texts, for the run after one that was stopped before kb.toml was written
@@ -20,6 +20,7 @@ FILES_SHOWN = 20
 HISTORY = "the old text is still in the git history of this wiki; AnchorWiki does not change history"
 _NAMES_A_FILE = ("path", "doc_id", "file", "url")
 _NOT_READ = "it was not read from its original"
+_BY_NAME = "files of these names are not opened"
 Row = Mapping[str, Any]
 Files = Mapping[str, bytes]  # table -> its file
 
@@ -51,11 +52,12 @@ class Texts:
 
 
 class TextsLeft(Exception):
-    """Some texts did not come back and nobody named their sources; `said` lists them. Nothing was changed."""
+    """Some texts did not come back and nobody named their sources. Nothing was changed. `said` lists them, `closed` those of files that
+    are never opened because of their names: such an original may stand there as it was."""
 
-    def __init__(self, said: list[str], sources: list[str]) -> None:
+    def __init__(self, said: list[str], closed: list[str], sources: list[str]) -> None:
         super().__init__(f"the texts of {len(sources)} source(s) did not come back")
-        self.said, self.sources = said, sources
+        self.said, self.closed, self.sources = said, closed, sources
 
 
 def settle_texts(originals: Originals, passages: Sequence[Row], old: Files, new: Files, named: Collection[str]) -> Texts:
@@ -75,7 +77,12 @@ def settle_texts(originals: Originals, passages: Sequence[Row], old: Files, new:
             rows.setdefault(str(row["source"]), []).append(row)
     left = [Left(source, len(rows[source]), of[source], _why(rows[source], found, why.get(source, _NOT_READ))) for source in sorted(rows)]
     if missed := [one for one in left if one.source not in named]:
-        raise TextsLeft([line for one in missed for line in _listed(one, rows[one.source])], [one.source for one in missed])
+        shut = {one.source: [row for row in rows[one.source] if closed_passage(row)] for one in missed}
+        others = {one.source: [row for row in rows[one.source] if not closed_passage(row)] for one in missed}
+        raise TextsLeft(
+            [line for one in missed if others[one.source] for line in _listed(one, others[one.source])],
+            [line for one in missed if shut[one.source] for line in _listed(replace(one, reason=_BY_NAME), shut[one.source])],
+            [one.source for one in missed])
     if any(here.get(str(row["chunk_id"])) != row["text"] for one in left for row in rows[one.source]):
         raise ValueError(
             f"nothing was changed: texts of {', '.join(repr(one.source) for one in left)} do not come back, and no database of this computer "
@@ -85,13 +92,15 @@ def settle_texts(originals: Originals, passages: Sequence[Row], old: Files, new:
 
 
 def _why(rows: Sequence[Row], found: Mapping[str, str | None], why: str) -> str:
+    if all(map(closed_passage, rows)):
+        return _BY_NAME
     return OTHER_TEXT if any(found.get(str(row["chunk_id"])) is not None for row in rows) else why
 
 
 def _listed(left: Left, rows: Sequence[Row]) -> list[str]:
     """The source, then its passages by file; never a word of a text."""
     files = Counter(_file(row) for row in rows)
-    said = [f"source {left.source!r}: {left.count} of {left.total} did not come back: {left.reason}"]
+    said = [f"source {left.source!r}: {len(rows)} of {left.total} did not come back: {left.reason}"]
     said += [f"  {file}: {count}" for file, count in sorted(files.items())[:FILES_SHOWN]]
     return [mask_values(line) for line in said] + ([f"  and {len(files) - FILES_SHOWN} more files"] if len(files) > FILES_SHOWN else [])
 
