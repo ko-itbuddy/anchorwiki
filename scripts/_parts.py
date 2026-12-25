@@ -64,8 +64,8 @@ class Said:
 
 def in_parts(args: argparse.Namespace, ctx: KBContext, view: CheckedView, where: Where, now: datetime, label: str, badge: str, as_json: bool) -> Said:
     adapters = make_evidence_adapters(ctx.kb_dir)
-    what: dict[str, Any] = dict(kb_dir=str(ctx.kb_dir), question=args.question or "")
-    got = collect(ctx.fs, ctx.pack, view, adapters, now, **what, where=where, every=args.every_passage, use_alignment=not args.no_align)
+    what: dict[str, Any] = dict(kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), question=args.question or "")
+    got = collect(ctx.fs, ctx.codec, ctx.pack, view, adapters, now, **what, where=where, every=args.every_passage, use_alignment=not args.no_align)
     if args.part is None:  # who reads one part was told at the beginning
         got = replace(got, missing=missing_texts(ctx.codec, str(ctx.dump_dir), where.sources))
     reading = got.reading

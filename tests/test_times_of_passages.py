@@ -6,6 +6,7 @@ import hashlib
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402
+from kagkit.domain.filters import TIMES, Condition, Where  # noqa: E402
 from kagkit.domain.model import canonical_json  # noqa: E402
 from kagkit.domain.passage_time import keys_of, passage_lines, times_of_passage  # noqa: E402
 from tests.living_codec import WikiCodec, read_rows, said_by_files, write_rows  # noqa: E402
@@ -119,6 +121,14 @@ class TestStoredBefore(_Case):
         self.put(a="# A\n\none\n\ntwo\n", b="# B\n\nfour\n")
         self.put(a="# A\n\none\n", b="# B\n\nfour\n\ntwo\n")
         self.assertEqual(self.told(), {"one": (None, None), "two": (None, None), "four": (DAYS[1],) * 2})
+
+
+class TestAskedByDay(unittest.TestCase):
+    def test_the_day_it_was_put_in_is_not_that_of_the_original(self) -> None:
+        put_in = Where(conditions=(Condition(TIMES["created"], ">=", (DAYS[1],)),))
+        for changed, entered, found in ((None, DAYS[1], (True, [])), (DAYS[2], DAYS[0], (False, [])), (DAYS[2], None, (False, ["@created"]))):
+            self.assertEqual(put_in.by_date(changed, entered), found)
+        self.assertEqual(replace(put_in, include_unknown=True).by_date(None, None), (True, ["@created"]))
 
 
 class _Stored(unittest.TestCase):

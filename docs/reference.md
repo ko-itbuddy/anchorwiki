@@ -423,6 +423,7 @@ uv run scripts/answer.py --deleted-since this-month
 ```
 
 - 날짜는 `2026-12-01`, `2026-12`, `today`, `yesterday`, `7d`, `2w`, `3m`, `last-week`, `this-month`처럼 씁니다. 한 주는 월요일에 시작합니다.
+- 문서의 문단은 `--created-since`로 위키에 넣은 날을, `--updated-since`로 원본이 마지막으로 바뀐 날을 비교합니다. 답에도 두 날짜가 따로 나옵니다. 넣은 날은 `sqldump-5` 형식의 위키에 저장됩니다. 그 전에 넣은 문단은 날짜를 모르며, `--include-unknown`을 붙이면 함께 보입니다.
 - `--sort`만으로는 목록이 나오지 않습니다. 날짜나 종류 같은 조건을 하나 함께 주세요.
 - 하루의 시작과 끝은 이 컴퓨터의 시간대를 따릅니다. 바꾸려면 `--tz Asia/Seoul`이나 `--tz +09:00`을 주거나 `kb.toml`의 `[kb]` 아래에 `timezone`을 적습니다. Windows에서는 `+09:00`처럼 시차로 쓰세요. UTC보다 늦은 곳은 `--tz=-10:00`처럼 `=`를 붙입니다.
 - 지운 것 전체는 `--deleted`로 봅니다. 지운 것을 볼 때 함께 쓸 수 있는 옵션은 `--tz`, `--limit`, `--after`뿐입니다.

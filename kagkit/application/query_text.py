@@ -110,11 +110,14 @@ class ResultText:
     def _when(self, key: str, seq: int) -> str:
         return f" · {describe(self.dates[key, seq], self._wiki.clock.now())}" if (key, seq) in self.dates else ""
 
+    def _written(self, key: str) -> str:
+        """Since when the row or the passage is in this wiki; the day of its original stands beside its place."""
+        return f"; {describe_record(self.written[key])}" if key in self.written else ""
+
     def node(self, n: Row) -> str:
         key = format_row_key("node", (n["id"],))
         cites = [in_text(self._at_origin(ev, self._wiki.citation(ev)) + self._when(key, int(ev["seq"]))) + inert(self.beside.of(ev)) for ev in self._wiki.evidence_of(n["id"])]
-        written = f"; {describe_record(self.written[key])}" if key in self.written else ""
-        return f"  - {grade_badge(n)} {in_text(n['id'])} ({in_text(n['type'])}): {in_text(n['label'])} — {', '.join(cites) or '미확인'}{written}{inert(marks_of(n, self._said) + self._marks.get(key, ''))}"
+        return f"  - {grade_badge(n)} {in_text(n['id'])} ({in_text(n['type'])}): {in_text(n['label'])} — {', '.join(cites) or '미확인'}{self._written(key)}{inert(marks_of(n, self._said) + self._marks.get(key, ''))}"
 
     def step(self, name: str, data: Row) -> list[str]:
         """The lines of one step."""
@@ -164,7 +167,7 @@ class ResultText:
         lines = []
         for ch in sorted(items[:PASSAGES], key=lambda ch: self.beside.gone([ch])):
             key, first_line = ch["chunk_id"], NO_TEXT if ch["text"] is None else ch["text"].splitlines()[0] if ch["text"] else ""
-            lines.append(f"  - {in_text(self._at_origin(ch, self._wiki.place_of(ch) or key))}{self._when(key, 0)}{inert(self.beside.of(chunk_as_cited(ch, self._wiki.sources)) + self._marks.get(key, '') + marks_of(ch, self._said))}: {in_text(first_line[:100])}")
+            lines.append(f"  - {in_text(self._at_origin(ch, self._wiki.place_of(ch) or key))}{self._when(key, 0)}{self._written(f'chunk:{key}')}{inert(self.beside.of(chunk_as_cited(ch, self._wiki.sources)) + self._marks.get(key, '') + marks_of(ch, self._said))}: {in_text(first_line[:100])}")
         return lines
 
     def _drifts(self, items: Sequence[Row]) -> list[str]:
