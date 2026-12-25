@@ -176,7 +176,7 @@ class ReadingTest(PartsCase):
             files_apart(self.files.parent)
         part.write_bytes(kept)
         (self.files / "evidence.sql").write_bytes(whole)
-        self.assertStops("evidence is there twice", "evidence.sql", "evidence/0.sql", "Undo the merge")
+        self.assertStops("evidence is there twice", "evidence.sql", "evidence/0.sql", "scripts/migrate.py --merge")
         (self.files / "evidence.sql").unlink()
         (self.files / "evidence" / "0a.sql").write_bytes(b"")
         self.assertStops("evidence is there twice", "evidence/0.sql", "evidence/0a.sql")
