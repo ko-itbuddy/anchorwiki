@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 PARAM = "{}"
 ANY_VERB = "ANY"
+SCREEN = "SCREEN"  # verb of a screen of an app, and of a statement that opens one; never a request to a server
 DEFAULT_ENVIRONMENT = "기본"  # of a value in a settings file that names no environment
 SAME_ORIGIN = "/"  # base of a call written as a bare absolute path
 Path = tuple[str, ...]
@@ -263,13 +264,14 @@ def join(
         ))
 
     for call in calls:
-        binding = config.binding(call.repo, call.base)
+        # A screen is opened by the app that has it; no setting says so.
+        binding = Binding(call.repo) if call.verb == SCREEN else config.binding(call.repo, call.base)
         if binding is None:
             needed = f'[sources.{call.repo}.bindings] "{call.base}" = {{ server = "?" }}'
             gap(call, "unbound_base", call.path, needed, [r for r in routes if _could_serve(call, r)])
             continue
         path = split_path(binding.prefix) + call.path
-        same_path = _matching(path, [r for r in routes if r.repo == binding.server])
+        same_path = _matching(path, [r for r in routes if r.repo == binding.server and (r.verb == SCREEN) == (call.verb == SCREEN)])
         matches = [r for r in same_path if r.verb in (call.verb, ANY_VERB)]
         reached.update(matches)
         if len(matches) == 1:

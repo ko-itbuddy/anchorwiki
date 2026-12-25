@@ -68,6 +68,7 @@ from kagkit.adapters.route_map.config_toml import load_config  # noqa: E402
 from kagkit.adapters.route_map.express_routes import ExpressRouteReader  # noqa: E402
 from kagkit.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
+from kagkit.adapters.route_map.native_screens import NativeScreenReader  # noqa: E402
 from kagkit.adapters.route_map.nest_routes import NestRouteReader  # noqa: E402
 from kagkit.adapters.route_map.php_clients import PhpClientReader  # noqa: E402
 from kagkit.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
@@ -128,6 +129,7 @@ def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
         FastApiRouteReader(servers), \
         NestRouteReader(servers), \
         ExpressRouteReader(servers), \
+        NativeScreenReader(servers), \
         SpringClientReader(servers), PhpClientReader(servers), PythonClientReader(servers)
 
 
