@@ -21,8 +21,9 @@ from kagkit.domain.chunking import (
     says_something,
 )
 from kagkit.domain.documents import DOCUMENT, FILE_HASH
+from kagkit.domain.key_files import named
 from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json
-from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
+from kagkit.domain.not_seen import FOLDER_CLOSED, SOURCES_SHOWN, ClosedByName, why_unreadable
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.domain.paper_files import title_and_version
@@ -60,6 +61,12 @@ class Cutting:
         if refused:
             self.refused_sources.add(source)
         return kept
+
+    def tell_closed(self, source: str, files: Sequence[str]) -> None:
+        if files:
+            more = f" and {len(files) - SOURCES_SHOWN} more" if len(files) > SOURCES_SHOWN else ""
+            self.told.append(f"source {source!r}: {len(files)} file(s) not opened, their names alone look like keys or passwords: "
+                             f"{', '.join(files[:SOURCES_SHOWN])}{more}")
 
     def add(self, source: str, chunk: RawChunk, locator_json: str, anchor: Anchor) -> None:
         self.pieces.append({
@@ -123,9 +130,13 @@ class StoredPieces:
 def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: WorkspaceFS, kb_dir: str) -> None:
     """The saved web pages under <kb_dir>/snapshots."""
     folder = fs.join_path(kb_dir, "snapshots")
+    closed: list[str] = []
     for path in fs.list_files(folder, "*.txt") + fs.list_files(folder, "*.md"):
         page = path.removeprefix(folder)[1:].replace("\\", "/")
         name = f"snapshots/{page}"
+        if named(page):
+            closed.append(name)
+            continue
         try:
             text = fs.read_text(path)
         except (OSError, ValueError) as exc:
@@ -145,6 +156,7 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
         anchor = Anchor(kind="web", data={"retrieved_at": str(meta.get("retrieved_at", "")), "snapshot": page, "sha256": sha256_text(text)})
         for chunk in cutting.safe(src.name, name, text, chunks):
             cutting.add(src.name, chunk, canonical_json(chunk.locator), anchor)
+    cutting.tell_closed(src.name, closed)
 
 
 def personal_on_page(stored: StoredPieces, source: str, name: str, url: str, text: str) -> list[tuple[str, str, int, str]]:
@@ -197,10 +209,14 @@ def cut_files(
     not_here = {real: IN_THE_CLOUD for file in files if (real := in_the_cloud(file)) and real not in files and rule_of(real, rules)}
     vcs.prefetch(src, commit, [file for file, _ in chosen])
     at = SourceAt(src, kind, vcs, commit, adapters)
+    closed: list[str] = []
     _confirm_code(cutting, at, [file for file, rule in chosen if rule.strategy == "code_symbols"])
     for file, rule in one_by_one(chosen, src.name):
         try:
             text = at.text(file)
+        except ClosedByName:
+            closed.append(file)
+            continue
         except (RuntimeError, OSError, ValueError) as exc:
             cutting.unread[(src.name, file)] = why_unreadable(exc)
             continue
@@ -208,6 +224,7 @@ def cut_files(
             not_here[file] = LFS_POINTER
             continue
         _cut_file(cutting, stored, at, file, rule.strategy, text)
+    cutting.tell_closed(src.name, closed)
     cutting.unread.update({(src.name, file): why for file, why in not_here.items()})
 
 

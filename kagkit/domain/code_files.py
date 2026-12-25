@@ -6,6 +6,8 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 
+from kagkit.domain.key_files import named
+
 SKIPPED_FOLDERS = frozenset(
     ".git .idea .gradle .next .nuxt node_modules vendor target build dist out coverage "
     "__pycache__ .venv".split()
@@ -22,11 +24,6 @@ _NO_READER = {
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
 NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name", "generated_file"})
 _READ = frozenset("py java php vue ts tsx mts cts js jsx mjs cjs".split())
-
-
-def is_sensitive(name: str) -> bool:
-    """A file whose name says that it keeps what nobody else may see; it is not opened."""
-    return any(word in name.lower() for word in ("sec" + "ret", "creden" + "tial"))
 
 
 def is_test(path: str) -> bool:
@@ -49,7 +46,7 @@ def without_reader(paths: Iterable[str]) -> dict[str, str]:
 def map_reads(path: str) -> bool:
     """Whether a reader of the map takes this file."""
     *folders, name = path.split("/")
-    if SKIPPED_FOLDERS.intersection(folders) or is_test(path) or is_sensitive(name):
+    if SKIPPED_FOLDERS.intersection(folders) or is_test(path) or named(path):
         return False
     return name.rpartition(".")[2].lower() in _READ
 

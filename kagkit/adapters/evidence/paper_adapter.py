@@ -13,6 +13,7 @@ from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_text, sha256_text, text_sha256, with_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_paper_paragraphs
+from kagkit.domain.key_files import named
 from kagkit.domain.model import (
     Anchor,
     CachePolicy,
@@ -115,7 +116,7 @@ class PaperEvidenceAdapter:
         if expected := str(anc.data.get("sha256", "")):
             same = with_text([paper.path for paper in papers], expected)
             fits = [paper for paper in papers if paper.path in same] or [
-                paper for paper in papers if sha256_text(_paragraph(src, loc, read_text(paper.path))) == expected]
+                paper for paper in papers if not named(paper.file) and sha256_text(_paragraph(src, loc, read_text(paper.path))) == expected]
             if not fits:
                 raise ValueError("no paper has the text that this evidence was taken from, and it does not name its file")
             return next((paper for paper in fits if paper.version == version), fits[0])  # all of them have the same text

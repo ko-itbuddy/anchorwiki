@@ -17,6 +17,7 @@ from typing import Any
 from kagkit.adapters.any_link import is_link
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.inside import inside
+from kagkit.domain.not_seen import only_open
 
 
 def sha256_text(text: str) -> str:
@@ -24,6 +25,8 @@ def sha256_text(text: str) -> str:
 
 
 def read_text(path: Path) -> str:
+    """The text of a file of a source on this disk. ClosedByName when its name, or that of the file a link leads to, says that nobody may read it."""
+    only_open(str(path), str(path.resolve()))
     return once(("file", str(path)), lambda: path.read_text(encoding="utf-8"))
 
 

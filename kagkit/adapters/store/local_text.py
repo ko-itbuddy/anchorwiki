@@ -1,7 +1,7 @@
 """The texts of passages that the database of this computer has and the files need not say.
 
 A row of `chunk` whose `text` is None says nothing of its text. Where rows come in, such a one gets the text that the database holds under
-the same id: the id is made of the text, so it is that one. What nobody holds is NULL then, which means missing, never empty."""
+the same id: the id is made of the text, so it is that one. A passage of a file that is closed by its name gets none. What nobody holds is NULL then, which means missing, never empty."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 
 from kagkit.adapters.store.opened import among, ask
 from kagkit.domain.model import TABLE_ORDER, Rows
+from kagkit.domain.not_seen import closed_passage
 
 Row = dict[str, Any]
 TABLE, COLUMN = "chunk", "text"
@@ -24,7 +25,9 @@ def with_texts(rows: Rows, held: Mapping[str, str]) -> Rows:
 
 
 def with_text(row: Row, held: Mapping[str, str]) -> Row:
-    return {**row, COLUMN: held[row["chunk_id"]]} if row[COLUMN] is None and row["chunk_id"] in held else row
+    if row[COLUMN] is not None or row["chunk_id"] not in held or closed_passage(row):
+        return row
+    return {**row, COLUMN: held[row["chunk_id"]]}
 
 
 def held_texts(conn: sqlite3.Connection, rows: list[Row]) -> dict[str, str]:
