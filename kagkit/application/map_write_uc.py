@@ -30,7 +30,7 @@ from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, row_k
 from kagkit.domain.screen_titles import BUTTONS, TITLES, buttons_of, titles_of, with_titles
 from kagkit.domain.signatures import signed, stores, with_signatures
 from kagkit.domain.table_access import EITHER
-from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VOID, attrs_of
+from kagkit.domain.writer_rules import BEFORE, CALLER_UNKNOWN, CONTRADICTED, FILLED, GAP, NONE, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 # Rows of these kinds with origin `extract` belong to the map: what is not drawn again goes away.
@@ -231,6 +231,9 @@ class _Drawer:
             edge = {"src": node_id, "rel": "routes", "dst": self.place(route.handler, route.exact)}
             self._put("edge", edge, [evidence], route.exact)
             self.drawn.calls.setdefault((node_id, "routes", "", _text_hash(evidence)), set()).add(edge["dst"])
+        for place in route.before:
+            proof = {**evidence, "locator_json": canonical_json({**json.loads(evidence["locator_json"]), BEFORE: True})}
+            self._put("edge", {"src": node_id, "rel": "routes", "dst": self.place(place, route.exact)}, [proof], route.exact)
 
     def leave(self, left: Left) -> None:
         """Take stored rows as they are, but for what was found this time."""
@@ -668,6 +671,8 @@ def _for_pack(found: CodeMap, pack: Pack) -> tuple[CodeMap, int, int, int]:
         gaps = tuple(g for g in found.gaps if g.rel != USES_COMPONENT)
         components = len(found.calls) - len(calls) + sum(g.waits for g in found.gaps if g.rel == USES_COMPONENT)
         found = replace(found, calls=calls, gaps=gaps)
+    if CALLER_UNKNOWN not in pack.gap_reasons:  # never without a word: such a call is counted among those that are not known
+        found = replace(found, gaps=tuple(replace(g, reason="call-unresolved") if g.reason == CALLER_UNKNOWN else g for g in found.gaps))
     gaps = tuple(g for g in found.gaps if g.reason != _UNREAD_LIBRARY or _UNREAD_LIBRARY in pack.gap_reasons
                  and (g.rel == EITHER or g.rel in pack.rels or g.rel in pack.node_types))
     libraries = len(found.gaps) - len(gaps)

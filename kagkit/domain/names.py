@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 
@@ -310,6 +310,13 @@ def _plain(name: str) -> str:
 def _last_piece(name: str) -> str:
     name = _plain(name).rstrip(_PARTS_AN_ID)
     return name[max(map(name.rfind, _PARTS_AN_ID)) + 1:]
+
+
+def written_alike(name: str, ways: Iterable[str]) -> list[str]:
+    """Those of `ways` that write this name with other signs, blanks or capitals only: `fetch_order` is `fetchOrder`, `fetchOrders` is not."""
+    def letters(text: str) -> str:
+        return "".join(filter(str.isalnum, text)).casefold()
+    return [way for way in ways if letters(way) == letters(name)]
 
 
 def is_called(row_id: str, label: str, name: str) -> bool:

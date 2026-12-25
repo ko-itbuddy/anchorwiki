@@ -21,8 +21,8 @@ _PURPOSES = ("execution", "data")
 _TEXT = "text"  # a page that names a table does not break with it
 
 # Why the walk may have missed something.
-LIMIT_HIT, NEVER_READ, READ_FAILED, BEHIND, OPEN_PLACE, UNRESOLVED, UNTIED, NO_READER, NOT_ASKED = SHORT = (
-    "limit", "never-read", "read-failed", "behind", "open-place", "calls-unresolved", "untied", "no-reader", "wikis-not-asked")
+LIMIT_HIT, NEVER_READ, READ_FAILED, BEHIND, OPEN_PLACE, CALLER, UNRESOLVED, UNTIED, NO_READER, NOT_ASKED = SHORT = (
+    "limit", "never-read", "read-failed", "behind", "open-place", "caller-unknown", "calls-unresolved", "untied", "no-reader", "wikis-not-asked")
 
 
 @dataclass(frozen=True)
@@ -273,5 +273,5 @@ def what_breaks(pack: Pack, starts: Iterable[str], near: Near, limit: int = LIMI
     )
 
 
-__all__ = ["BEHIND", "COUNTED", "LIMIT", "LIMIT_HIT", "NEVER_READ", "NOT_ASKED", "NO_READER", "OPEN_PLACE", "READ_FAILED", "UNRESOLVED", "UNTIED", "End", "Link", "Near",
+__all__ = ["BEHIND", "CALLER", "COUNTED", "LIMIT", "LIMIT_HIT", "NEVER_READ", "NOT_ASKED", "NO_READER", "OPEN_PLACE", "READ_FAILED", "UNRESOLVED", "UNTIED", "End", "Link", "Near",
            "Reach", "Rings", "Short", "State", "Thing", "can_break", "rings", "weakest", "what_breaks"]

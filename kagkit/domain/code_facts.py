@@ -37,6 +37,8 @@ class RefFact:
     reason: str = ""  # why `target` is None
     name: str = ""  # a call: the name as it is written
     among: tuple[tuple[str, str], ...] = ()  # the only targets possible, when the analyzer knows them
+    # Row and column, from 0 and in UTF-8 bytes, where each function without a name begins that is around it, the outermost first.
+    nameless: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)

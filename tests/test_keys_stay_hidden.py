@@ -35,7 +35,8 @@ BOTH = [
     ("--type", "decision", "--limit", "1", "--after", NAME), ("--deleted",), ("--deleted-since", "7d", "--deleted-until", "today"),
 ]
 # The wide search: groups need a grouper, so it is tried with a SELECT only, which reaches the ids, places and words it shows
-ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT"), (Q, "--quick"), (Q, "--quick", "--global", "--global-sql", "SELECT")]
+ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT"), (Q, "--quick"), (Q, "--quick", "--global", "--global-sql", "SELECT"),
+              (Q, "--json"), ("--plan", "PLAN", "--json"), (Q, "--include-stale", "--json"), (Q, "--source", SOURCE, "--json"), ("--type", "decision", "--json"), ("--deleted", "--json")]
 ONLY_ANSWER = [(Q, "--all-rows"), (Q, "--all-warnings"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 LEFT_OUT = {
     "--every-kb": "has a test of its own here",

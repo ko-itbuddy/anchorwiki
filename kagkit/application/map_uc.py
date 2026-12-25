@@ -10,7 +10,7 @@ from kagkit.application.readings_uc import Shelf
 from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.code_files import NOT_READ, first_code
 from kagkit.domain.libraries import Libraries
-from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Prefix, Route, Screen, Unread, Use, join
+from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Nameless, Prefix, Route, Screen, Unread, Use, join
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.route_map import LibraryScan, ProgramRead, RouteMapReader, RouteProgram, SourceTree
@@ -53,6 +53,7 @@ class RouteMap:
     requests: list[Call] = field(default_factory=list)  # every call with a readable path, joined or not
     prefixes: list[Prefix] = field(default_factory=list)
     screens: list[Screen] = field(default_factory=list)
+    nameless: list[Nameless] = field(default_factory=list)
     calls: dict[str, int] = field(default_factory=dict)  # repo -> calls read, joined or not
     read_by: dict[str, dict[str, int]] = field(default_factory=dict)  # repo -> reader -> code files read
     first_file: dict[str, dict[str, str]] = field(default_factory=dict)  # repo -> reader -> one of them
@@ -261,6 +262,7 @@ def build_route_map(
             result.uses += read.uses
             result.prefixes += read.prefixes
             result.screens += read.screens
+            result.nameless += read.nameless
             registered |= {(r.file, r.line, r.verb, r.holder) for r in read.registered}
             lost = {u.file for u in read.unread}
             code = sorted(f for f in wanted if f not in lost and not str(reader.language(f)).endswith("-config"))

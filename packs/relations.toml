@@ -244,6 +244,7 @@ follows = "src"
 [uses_value]
 purpose = "data"
 means = "src takes the value dst; if_empty says what happens there when it is empty"
+asked = { ko = ["값을 가져다", "값을 가져가", "값을 이용"], en = ["use the value", "uses the value", "using the value", "take the value", "takes the value"] }
 way = "one"
 at_src = { ko = "이 코드가 가져다 쓰는 값", en = "uses the value" }
 at_dst = { ko = "이 값을 가져다 쓰는 코드", en = "value used by" }
@@ -254,6 +255,7 @@ follows = "src"
 [sets_value]
 purpose = "data"
 means = "src gives dst its value; from names what it is made from, if_empty says what dst gets when that is empty"
+asked = { ko = ["값을 정하", "값을 정한", "값을 정해", "값을 채우", "값을 채운"], en = ["set the value", "sets the value", "setting the value", "fill the value", "fills the value"] }
 way = "one"
 at_src = { ko = "이 코드가 정하는 값", en = "sets the value" }
 at_dst = { ko = "이 값을 정하는 코드", en = "value set by" }
@@ -264,6 +266,7 @@ follows = "src"
 [same_value]
 purpose = "data"
 means = "src and dst are one value: what one program sends as src the other reads as dst"
+asked = { ko = ["같은 값", "값이 같은"], en = ["same value", "same values"] }
 way = "one"
 at_src = { ko = "이 값을 받는 쪽의 항목", en = "is read as" }
 at_dst = { ko = "이 값을 보내는 쪽의 항목", en = "is sent as" }

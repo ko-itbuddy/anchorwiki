@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from kagkit.domain.libraries import Libraries
-from kagkit.domain.route_map import Call, Gap, MapConfig, Prefix, Registration, Route, Screen, Unread, Use
+from kagkit.domain.route_map import Call, Gap, MapConfig, Nameless, Prefix, Registration, Route, Screen, Unread, Use
 
 
 @dataclass
@@ -19,6 +19,7 @@ class ReadResult:
     prefixes: list[Prefix] = field(default_factory=list)  # settings of a server that its routes already include
     registered: list[Registration] = field(default_factory=list)  # also those that gave no route
     screens: list[Screen] = field(default_factory=list)
+    nameless: list[Nameless] = field(default_factory=list)  # also those of a route whose address is not known
 
     def request(self, found: Call | Gap) -> None:
         """What was made of one request: a call, or why it is none."""
