@@ -205,6 +205,8 @@ def _move(plan: Plan) -> str:
         after = load_kb_context(str(plan.new), sources="skip")
         if refused := point_sources(after.codec, str(after.dump_dir), plan.anew()):
             raise ValueError(f"the new places of the sources were refused: {refused}")
+        if texts := {str(r["chunk_id"]): str(r["text"]) for r in old.everything().table("chunk") if r["text"]}:
+            after.codec.keep_texts(str(after.dump_dir), texts, old.texts_tried())  # no file holds them, so no copy brings them
         with after.codec.look(str(after.dump_dir)) as new:
             if wrong := [*differences(old, new, plan.anew()), *_other_files(plan)]:
                 raise ValueError(f"the copy does not say the same: {', '.join(wrong)}")

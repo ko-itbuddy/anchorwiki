@@ -13,7 +13,7 @@ import tests  # noqa: F401  (settings of the test run)
 from kagkit.adapters.peers import list_file, read_identity, write_list
 from kagkit.domain.peers import ListedKB
 from kagkit.domain.publicity import Seen
-from scripts import add_source, delete, init, move_wiki, record, review
+from scripts import add_source, delete, ingest, init, migrate, move_wiki, record, review
 from scripts._wiring import load_kb_context
 from scripts.move_wiki import new_place
 from tests import sourced
@@ -98,6 +98,18 @@ class Moving(unittest.TestCase):
         self.assertEqual(list_file().read_bytes(), listed)
         for told in ("your list", "peers.py add", str(self.old)):
             self.assertIn(told, out)
+
+    def test_texts_that_no_file_holds_go_along(self) -> None:
+        self.fill()
+        self.ok(ingest, "--kb", str(self.old))
+        self.ok(migrate, "--format", "--kb", str(self.old))
+        new = self.project / "docs" / "kb"
+        code, out = self.move(new, "--apply")
+        self.assertEqual(code, 0, out)
+        there, here = (read_rows(ctx.codec, str(ctx.dump_dir)).table("chunk")
+                       for ctx in (load_kb_context(str(kb), sources="skip") for kb in (self.old, new)))
+        self.assertTrue(there and all(r["text"] for r in there), there)
+        self.assertEqual(here, there)
 
     def test_a_target_that_holds_something_is_refused(self) -> None:
         (self.project / "kb").mkdir()
