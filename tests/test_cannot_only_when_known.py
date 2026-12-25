@@ -34,6 +34,9 @@ OPEN: tuple[tuple[str, dict[str, str], set[str]], ...] = (
     ("a load", py('db.execute("COPY score (order_id, name) FROM STDIN")'), {"shop:b.py:2"}),
     ("a procedure", py('db.execute("CALL wipe()")'), {"shop:b.py:2"}),
     ("a function", py('db.execute("SELECT wipe()")'), {"shop:b.py:2"}),
+    ("a function in a statement that only reads", py('db.execute("SELECT wipe(id) FROM orders")'), {"shop:b.py:2"}),
+    ("a table that is a field of the connection", py("db.score.update(name=None)"), {"shop:b.py:2"}),
+    ("the same in TypeScript", {"src/w.ts": IN_TS % "await pool.score.update({ name: null });"}, {"shop:src/w.ts:2"}),
     ("SQL from a variable, no driver in sight", py("db.execute(sql)"), {"shop:b.py:2"}),
     ("SQL from a file", {**py('db.execute(open("wipe.txt").read())'), "wipe.txt": WIPE}, {"shop:b.py:2", "shop:wipe.txt:1"}),
     ("a call that fills a table", py('f.to_sql("score", db)'), {"shop:b.py:2"}),
@@ -63,7 +66,7 @@ OPEN: tuple[tuple[str, dict[str, str], set[str]], ...] = (
 # Here "cannot" is right, and nothing may stand against it.
 CLOSED: tuple[tuple[str, dict[str, str]], ...] = (
     ("nothing else", {}),
-    ("statements that only read", py('return db.execute("SELECT name FROM score"), db.execute("SELECT 1")')),
+    ("statements that only read", py('return db.execute("SELECT name FROM score"), db.execute("SELECT DATE_FORMAT(id, 1), COUNT(*) FROM orders")')),
     ("a statement kept in a name", {"q.py": 'ALL = "SELECT name FROM score"\n', **py("import q; db.execute(q.ALL)")}),
     ("a transaction, another table", py('db.execute("BEGIN"); db.execute("ALTER TABLE orders ADD x INT"); db.execute("COMMIT")')),
     ("words for people, a comment, an address", {**py('log.info("the score is ready", "/api/score")  # score'), "README.md": f"`{WIPE}`\n"}),

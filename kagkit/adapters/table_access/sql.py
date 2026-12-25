@@ -36,10 +36,21 @@ _STATEMENTS = frozenset("SELECT WITH INSERT UPDATE DELETE REPLACE TRUNCATE MERGE
 _NAMED_BY = {"INSERT": "INTO", "REPLACE": "INTO", "MERGE": "USING", "SELECT": "FROM", "DELETE": "FROM", "UPDATE": "SET", "WITH": "AS",
              "TRUNCATE": "TABLE"}  # what every statement of this kind has
 _RUNS_OTHERS = frozenset("CALL EXEC EXECUTE DO PREPARE PERFORM SOURCE".split())
+# Functions that the servers (and JPQL) bring and the parser has no class for: they write no row of a table. Any other one may.
+_OF_THE_SERVER = frozenset("""get_lock release_lock last_insert_id inet_aton inet_ntoa field sleep uuid_short row_count found_rows benchmark date_format unix_timestamp
+    from_unixtime now curdate curtime sysdate adddate yearweek weekday makedate maketime period_diff period_add time_to_sec sec_to_time timediff
+    octet_length bin conv oct ord strcmp mid crc32 aes_encrypt aes_decrypt uncompress password user connection_id charset coercibility bit_count std
+    is_uuid uuid_to_bin bin_to_uuid to_date to_timestamp date_part age clock_timestamp statement_timestamp transaction_timestamp make_date make_timestamp
+    row_to_json to_json to_jsonb regexp_matches regexp_split_to_table regexp_split_to_array btrim digest crypt gen_salt uuid_generate_v4 setseed gcd lcm
+    currval nextval setval lastval current_setting set_config similarity word_similarity to_tsvector to_tsquery plainto_tsquery websearch_to_tsquery
+    phraseto_tsquery setweight unaccent every quote_ident quote_literal quote_nullable sha256 inet_client_addr masklen network isfinite lower_inc
+    upper_inc isempty strftime julianday printf total changes last_insert_rowid size index treat type key value entry""".split())
+_FAMILIES = ("pg_", "json_", "jsonb_", "st_", "ts_")
 _CLOSE = frozenset({"INSERT", "REPLACE", "DELETE", "TRUNCATE"})  # there it follows at once
 _BEFORE_A_TABLE = frozenset("FROM JOIN INTO UPDATE TABLE USING".split())
 _BEFORE_A_VALUE = frozenset("= < > <> != <= >= <=> ( , + - * / % LIKE IN BY LIMIT OFFSET AND BETWEEN SELECT VALUE VALUES IS NOT".split())
 UNREADABLE = "unreadable SQL"
+_STRANGER = "a function that may write"
 Use = tuple[str, TableName, str]  # relation, table, the word of the statement (for changes)
 Does = tuple[tuple[str, str], ...]  # (relation, word)
 
@@ -150,6 +161,17 @@ def is_statement(text: str) -> bool:
     return read_sql(text).unsure != UNREADABLE
 
 
+def _calls_a_stranger(statement: exp.Expr) -> bool:
+    """`SELECT wipe(id) FROM orders`: a function that somebody made may write any table."""
+    for call in statement.find_all(exp.Anonymous):
+        name, first = str(call.this).lower(), next(iter(call.expressions), None)
+        if name == "function" and isinstance(first, exp.Literal):  # JPQL: `FUNCTION('date_part', ..)`
+            name = str(first.this).lower()
+        if name not in _OF_THE_SERVER and not name.startswith(_FAMILIES):
+            return True
+    return False
+
+
 def may_do_more(text: str) -> str:
     """Why a text that a call runs as SQL, and that no reader took for a statement, may write any table; "" when it can write only a table
     that it names itself: such a name is found by whoever asks for the table."""
@@ -162,11 +184,9 @@ def may_do_more(text: str) -> str:
         return "a statement that runs others"
     if "SELECT" in words[:1]:
         try:
-            called = [str(call.this).lower() for call in sqlglot.parse_one(text, read="postgres").find_all(exp.Anonymous)]
+            return _STRANGER if _calls_a_stranger(sqlglot.parse_one(text, read="postgres")) else ""
         except (SqlglotError, RecursionError):
             return UNREADABLE
-        if any(not name.startswith("pg_") for name in called):  # PostgreSQL keeps that beginning for itself
-            return "a function that may write"
     return ""
 
 
@@ -323,6 +343,9 @@ def _read(text: str, dialect: str, replaces: bool = False) -> SqlUse:
             unsure = UNREADABLE  # "update the record" parses, but is no statement
             missing.add("")
             continue
+        if _calls_a_stranger(statement):
+            unsure = _STRANGER
+            missing.add(EITHER)
         local = {c.alias for c in statement.find_all(exp.CTE)}
         recursive = any(w.args.get("recursive") for w in statement.find_all(exp.With))
         # `WITH a AS (SELECT * FROM a)` reads the real table inside and its own name outside.

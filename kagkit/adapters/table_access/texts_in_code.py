@@ -15,6 +15,9 @@ _GRAMMAR = {"java": "java", "php": "php", "ts": "typescript", "mts": "typescript
 _TEXTS = frozenset("string string_literal template_string encapsed_string heredoc nowdoc".split())
 _FUNCTIONS = frozenset("""method_declaration constructor_declaration method_definition function_declaration function_definition function_expression
     arrow_function lambda_expression anonymous_function""".split())
+# `db.score.update(..)`: the libraries that have a table as a field of the connection call what writes it so.
+_WRITES = frozenset("""insert insert_many insert_one insert_ignore bulk_insert insertmany insertone update update_many update_one updatemany updateone upsert upsert_many
+    upsertmany create create_many createmany replace save merge write validate_and_insert update_or_insert""".split())
 _CLASSES = frozenset("class_declaration abstract_class_declaration class interface_declaration record_declaration export_statement".split())
 
 
@@ -49,6 +52,8 @@ def _of_python(content: str, read: bool) -> list[CodeText] | None:
         elif isinstance(node, ast.ClassDef):
             # `class Meta: db_table = ".."` says it of the class around it.
             owner = owner if node.name == "Meta" and owner else node.name
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr.lower() in _WRITES and isinstance(node.func.value, ast.Attribute):
+            found.append(CodeText(node.func.value.attr, (node.lineno, node.lineno)))
         parts = node.values if isinstance(node, ast.JoinedStr) else [node] if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)) else []
         if parts:
             said = "".join(_said(p.value) if isinstance(p, ast.Constant) else hole(n) for n, p in enumerate(parts))
@@ -77,7 +82,15 @@ def _of_tree(grammar: str, data: bytes, read: bool) -> list[CodeText] | None:
     root = parse_loosely(grammar, data)
     if root.has_error:
         return None
-    return [CodeText(said := _inner(node), lines(node), _owner(node), read and looks_like_sql(said) and is_statement(said)) for node in _texts(root)]
+    found = [CodeText(said := _inner(node), lines(node), _owner(node), read and looks_like_sql(said) and is_statement(said)) for node in _texts(root)]
+    for node in walk(root):
+        called = field(node, "function") if node.type == "call_expression" else node if node.type == "member_call_expression" else None
+        holder = field(called, "object") if called is not None else None
+        if called is not None and holder is not None and holder.type in ("member_expression", "member_access_expression"):
+            verb, table = field(called, "property") or field(called, "name"), field(holder, "property") or field(holder, "name")
+            if verb is not None and table is not None and text(verb).lower() in _WRITES:
+                found.append(CodeText(text(table), (lines(table)[0], lines(table)[0])))
+    return found
 
 
 def _texts(root: Node) -> Iterator[Node]:
