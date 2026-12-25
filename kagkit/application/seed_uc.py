@@ -33,7 +33,7 @@ from kagkit.domain.decision import arranged, not_in_force
 from kagkit.domain.filters import TIMES, FilterError, Filtered, Page, Where, parse_condition, settled
 from kagkit.domain.found_rows import by_name_first
 from kagkit.domain.model import Rows
-from kagkit.domain.names import Name, asked_numbers, cuts, either_or, exact_names, is_called, joined_to, keys_of_name, rest_of, together, words_with
+from kagkit.domain.names import Name, asked_numbers, cuts, either_or, exact_names, is_called, joined_to, keys_of_name, rest_of, together, words_with, written_alike
 from kagkit.domain.passages import Hit, beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread
 from kagkit.domain.relations import TABLE_WORDS, beside_its_type
 from kagkit.domain.row_hash import format_row_key
@@ -207,7 +207,10 @@ def _names(search: Search, text: str, words: Expansion, so_far: SoFar) -> _Names
     known = {n.key: n for n in written if n not in lost}
     for key, name in known.items():
         if (ways_of := sorted(set(holders[key].values()))) and key not in {w.lower() for w in ways_of}:
-            so_far.outcome.spelled[name.typed] = ways_of[:3]
+            if alike := written_alike(name.typed, ways_of):
+                so_far.outcome.spelled[name.typed] = alike[:3]
+            else:
+                so_far.outcome.similar[name.typed] = ways_of[:3]
     return _Names(written, holders, longer, [(n, set(ways)) for n, ways in zip(two_ways, two_held) if ways], in_pieces, known, lost)
 
 

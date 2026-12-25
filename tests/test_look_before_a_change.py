@@ -37,7 +37,7 @@ class Store:
     def neighbours(self, ids, rel=None, direction="both", depth=1):
         self.asked.append(list(ids))
         near = set(ids)
-        found = [e for e in self.edges if e[0] in near and direction != "in" or e[2] in near and direction != "out"]
+        found = [e for e in self.edges if rel in (None, e[1]) and (e[0] in near and direction != "in" or e[2] in near and direction != "out")]
         ends = near | {end for e in found for end in (e[0], e[2])}
         return ([self.nodes[i] for i in sorted(ends) if i in self.nodes],
                 [{"src": a, "rel": r, "dst": b, "confidence": "tool-checked", "origin": "extract"} for a, r, b in sorted(found)])

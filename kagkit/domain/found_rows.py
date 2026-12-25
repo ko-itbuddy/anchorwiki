@@ -45,6 +45,7 @@ class QueryOutcome:
     stands: list[dict[str, Any]] = field(default_factory=list)  # which words stand where, when no place holds them all
     only_parts: dict[str, list[str]] = field(default_factory=dict)  # word of `missing` -> its parts, which stand here in different places
     spelled: dict[str, list[str]] = field(default_factory=dict)  # name of the question -> how it is written here
+    similar: dict[str, list[str]] = field(default_factory=dict)  # name of the question that is not here -> other names that hold its words
     # Rows that only unreviewed everyday words lead to. No part of the answer: everything above is the same without them.
     leads: list[dict[str, Any]] = field(default_factory=list)
     leads_left_out: int = 0

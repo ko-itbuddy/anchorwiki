@@ -20,7 +20,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.relation_values import WORD, in_words
-from kagkit.domain.relations import IN, OUT, RESTORE_WORDS, TABLE_WORDS, asked_for, beside_its_type, grouped, names_of, titles_in, without_the_wider
+from kagkit.domain.relations import IN, OPENED, OUT, RESTORE_WORDS, TABLE_WORDS, asked_for, beside_its_type, grouped, names_of, titles_in, without_the_wider
 from kagkit.domain.table_access import RESTORES, UPDATE, WRITE, WRITES, apart
 from kagkit.domain.unit_links import PAGE, SCREEN
 from kagkit.ports.protocols import KnowledgeStore
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from kagkit.application.view_uc import CheckedView
 
 
+OVERRIDES = "overrides"  # from a method to the one above it
 GRADED = ("confirmed_by", "no_source", "rests_on")  # what `graded` adds
 Dates = Callable[[Collection[str]], Mapping[str, RecordDate]]
 
@@ -277,7 +278,30 @@ def _collected(
             "confidence": str(node.get("confidence", "heuristic")), **mark, **_state(view, f"node:{nid}"), "groups": grouped(listed_once[nid], asked[nid], labels, names[nid]),
             **({"table": True} if (spec := pack.node_types.get(str(node.get("type", "")))) and spec.part == "data" else {}),
         })
+    _add_callers_above(view, shown, [one for one in out[:OPENED] if not one.get("not_current")])
     return mask_tree([{**marked(pack, one), "look": {}} for one in out] if look else out)
+
+
+def _add_callers_above(view: CheckedView, shown: KnowledgeStore, relations: Collection[dict[str, Any]]) -> None:
+    """Who calls the method that this one implements may arrive here when the program runs. They are no callers that the code names, so
+    they stand beside the list: `above` has the methods, and those of their callers that the list does not have."""
+    for one in relations:
+        group = next((g for g in one["groups"] if g["rel"] == "calls" and g["direction"] == IN), None)
+        if group is None or not any(g["rel"] == OVERRIDES and g["direction"] == OUT and g["shown"] for g in one["groups"]):
+            continue
+        ring, methods = [one["id"]], list[str]()
+        while ring:
+            links = _in_force(view, shown.neighbours(ring, OVERRIDES, OUT)[1])
+            ring = sorted({str(e["dst"]) for e in links} - {one["id"], *methods})
+            methods += ring
+        listed = {one["id"], *(item["id"] for item in group["items"])}
+        if callers := sorted({str(e["src"]) for e in _in_force(view, shown.neighbours(methods, "calls", IN)[1])} - listed):
+            group["above"] = {"of": methods, "total": len(callers), "items": callers}
+
+
+def _in_force(view: CheckedView, edges: Collection[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    view.refuted.read([*(edge_key(e) for e in edges), *(f"node:{e['src']}" for e in edges)])
+    return [e for e in edges if edge_key(e) not in view.refuted and f"node:{e['src']}" not in view.refuted]
 
 
 def _link_of(proof: list[dict[str, Any]]) -> dict[str, Any]:
