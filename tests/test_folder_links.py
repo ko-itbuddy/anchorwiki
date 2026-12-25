@@ -195,6 +195,22 @@ class TestFolders(unittest.TestCase):
         self.assertFalse(self.folder.exists())
         self.assertEqual(content(self.own), self.before)
 
+    def test_a_wiki_is_neither_moved_nor_divided_into_one(self) -> None:
+        from scripts import move_wiki, split
+
+        old = self.tmp / "old"
+        (old / "dumps").mkdir(parents=True)
+        (old / "kb.toml").write_text("", encoding="utf-8")
+        there, link = self.tmp / "there", self.tmp / "a-link"
+        there.mkdir()
+        lead(link, there)
+        for refuses in (lambda: move_wiki._check_folders(old, str(link)), lambda: split._folder_for(str(link), old)):
+            with self.assertRaisesRegex(ValueError, "is a link; name the folder itself"):
+                refuses()
+        lead(old / "beside", there)
+        with self.assertRaisesRegex(ValueError, "beside is a link; move it out"):
+            move_wiki._refuse_what_a_copy_changes(old)
+
     def test_a_passing_folder_is_none(self) -> None:
         with mock.patch.object(passing_folder.tempfile, "gettempdir", lambda: str(self.tmp)):
             for name, make in ((f"{passing_folder.PREFIXES[0]}abcdefgh", Path.mkdir), (f"{passing_folder.PREFIXES[0]}hgfedcba", lambda at: lead(at, self.own))):

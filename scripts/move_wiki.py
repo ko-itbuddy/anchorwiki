@@ -25,6 +25,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("move_wiki", packages=True)  # before an import that such a Python cannot do
 
+from kagkit.adapters.any_link import is_link  # noqa: E402
 from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
@@ -92,7 +93,7 @@ def _repository_of(new: Path) -> str:
 def _check_folders(old: Path, to: str) -> Path:
     if not (old / "kb.toml").is_file() or not (old / "dumps").is_dir():
         raise ValueError(f"{old} holds no knowledge base")
-    if Path(to).is_symlink():
+    if is_link(Path(to)):
         raise ValueError(f"{to} is a link; name the folder itself")
     new = Path(to).resolve()
     if new.is_relative_to(old) or old.is_relative_to(new):
@@ -113,9 +114,9 @@ def _inside(old: Path, place: Path, what: str) -> list[str]:
 
 def _refuse_what_a_copy_changes(part: Path) -> None:
     """A link leads elsewhere from another place, and a repository in a repository is not committed."""
-    for one in [part] if part.is_symlink() else [part, *part.rglob("*")]:
-        if one.is_symlink() or one.name == ".git":
-            raise ValueError(f"{one} is a {'link' if one.is_symlink() else 'repository of its own'}; move it out of the wiki first")
+    for one in [part] if is_link(part) else [part, *part.rglob("*")]:
+        if is_link(one) or one.name == ".git":
+            raise ValueError(f"{one} is a {'link' if is_link(one) else 'repository of its own'}; move it out of the wiki first")
 
 
 def _plan(old: Path, to: str) -> Plan:

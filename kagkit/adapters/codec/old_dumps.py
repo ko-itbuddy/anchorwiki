@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.any_link import is_link
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _replace
 from kagkit.adapters.codec.on_disk import staged_in
@@ -170,7 +171,7 @@ class OldWiki:
         known = {*map(path_of, TABLES[old]), _ATTRIBUTES}
         found = []
         for path in self.dumps.iterdir():
-            parts = path.name in TABLES[old] and path.is_dir() and not path.is_symlink() and all(
+            parts = path.name in TABLES[old] and path.is_dir() and not is_link(path) and all(
                 name_of(f"{path.name}/{part.name}") and part.is_file() and not part.is_symlink() for part in path.iterdir())
             if not parts and (path.name not in known or path.is_symlink() or not path.is_file()):
                 found.append(path.name)
