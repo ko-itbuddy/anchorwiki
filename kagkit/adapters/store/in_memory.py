@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
-from contextlib import ExitStack, closing
+from contextlib import AbstractContextManager, ExitStack, closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.store.living import LivingDatabase
+from kagkit.adapters.store.one_opening import Opening, alone
 from kagkit.domain.pack_schema import Pack
 
 if TYPE_CHECKING:
@@ -39,6 +40,9 @@ class InMemory(LivingDatabase):
 
     def _open(self, checks: bool = True) -> sqlite3.Connection:
         return self._connect(checks)
+
+    def _opening(self) -> AbstractContextManager[Opening]:
+        return alone(self._open)  # it has the rows as they were when it was opened
 
     def even_when_damaged(self, work: Callable[[], Any]) -> Any:
         return work()  # no other program reaches it

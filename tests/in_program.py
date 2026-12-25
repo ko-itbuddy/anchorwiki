@@ -40,7 +40,7 @@ GIVEN_ONCE = {"kagkit.domain.markdown._reader"}  # set when the adapters are imp
 VALUES = {"kagkit.domain.steps._listening": None}
 THREAD_LOCALS = ("kagkit.adapters.codec.units._OPEN", "kagkit.adapters.state_lock._HELD")
 # A command runs in a context of its own, so every `ContextVar` has its first value.
-CONTEXT_VARS = ("kagkit.adapters.vcs.git_facts._FACTS",)
+CONTEXT_VARS = ("kagkit.adapters.store.one_opening._COMMAND", "kagkit.adapters.vcs.git_facts._FACTS")
 
 
 def needs_own_process(script: str) -> bool:
