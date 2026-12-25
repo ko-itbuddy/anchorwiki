@@ -199,6 +199,7 @@ Pages 1 to 5 follow on from each other and use a made-up bookshop as the example
 7. [Take over a knowledge base of another tool](../guide/en/import-items.md)
 8. [One wiki in each project, or one for all](../guide/en/one-wiki-or-many.md)
 9. [Keep a work log and lessons](../work-log.md) (Korean)
+10. [Company security settings by Git host](../guide/en/company-security.md)
 
 ## What You Need
 

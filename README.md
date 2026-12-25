@@ -195,6 +195,7 @@ anc doctor
 7. [다른 도구의 지식 베이스 옮겨 오기](docs/guide/import-items.md)
 8. [위키를 프로젝트마다 둘지 하나로 묶을지 고르기](docs/guide/one-wiki-or-many.md)
 9. [작업 일지와 교훈 남기기](docs/work-log.md)
+10. [회사 환경·Git 서비스별 보안 설정](docs/guide/company-security.md)
 
 ## 필요한 것
 

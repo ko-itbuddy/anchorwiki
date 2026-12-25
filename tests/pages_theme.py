@@ -27,6 +27,7 @@ KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("답에 붙는 표시 (배지)", "docs/guide/badges.html"),
         ("작업 일지와 교훈 (anc log)", "docs/work-log.html"),
         ("프로젝트별 vs 통합 위키", "docs/guide/one-wiki-or-many.html"),
+        ("회사·Git 서비스별 보안 설정", "docs/guide/company-security.html"),
         ("다른 도구에서 옮겨 오기", "docs/guide/import-items.html"),
     )),
     ("원리와 상세 설정", (
@@ -56,6 +57,7 @@ EN_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("Read answer marks (badges)", "docs/guide/en/badges.html"),
         ("Work log & lessons (KO)", "docs/work-log.html"),
         ("One wiki or many", "docs/guide/en/one-wiki-or-many.html"),
+        ("Company security by Git host", "docs/guide/en/company-security.html"),
         ("Import from another tool", "docs/guide/en/import-items.html"),
     )),
     ("How It Works & Reference", (
@@ -106,6 +108,7 @@ _PAIR_KO_TO_EN: dict[str, str] = {
     "docs/guide/badges.html": "docs/guide/en/badges.html",
     "docs/guide/import-items.html": "docs/guide/en/import-items.html",
     "docs/guide/one-wiki-or-many.html": "docs/guide/en/one-wiki-or-many.html",
+    "docs/guide/company-security.html": "docs/guide/en/company-security.html",
     "CONTRIBUTING.html": "docs/i18n/CONTRIBUTING.en.html",
     "docs/contributing/first-contribution.html": "docs/contributing/first-contribution.en.html",
     "docs/tips-for-contributors.html": "docs/i18n/tips-for-contributors.en.html",
