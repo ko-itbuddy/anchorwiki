@@ -116,6 +116,7 @@ AI는 답할 때 이렇게 하라는 지침을 받습니다.
 5. [바뀐 뒤에 맞추기](docs/guide/update.md)
 6. [답에 붙는 표시 읽기](docs/guide/badges.md)
 7. [다른 도구의 지식 베이스 옮겨 오기](docs/guide/import-items.md)
+8. [위키를 프로젝트마다 둘지 하나로 묶을지 고르기](docs/guide/one-wiki-or-many.md)
 
 ## 필요한 것
 

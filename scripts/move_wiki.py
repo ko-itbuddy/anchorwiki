@@ -44,19 +44,21 @@ _NOT_LISTED = (".state", "kb.db", "kb.db-shm", "kb.db-wal")  # made again on eve
 
 
 def new_place(location: str, old: Path, new: Path) -> str:
-    """What a source of the wiki says after the move, so that it is the same folder. One inside the wiki moves with it."""
+    """What a source of the wiki says after the move, so that it is the same folder. One inside the wiki moves with it.
+
+    A full path to a folder that holds the new place is written from there: the wiki is committed with that folder."""
     if "://" in location:
         return location
     written = Path(location)
     target = (old / written).resolve()
     if target.is_relative_to(old):
         target = new / target.relative_to(old)
-    elif written.is_absolute():
+        if written.is_absolute():
+            return target.as_posix()
+    elif written.is_absolute() and not new.is_relative_to(target):
         return location
-    if (new / written).resolve() == target:
+    if not written.is_absolute() and (new / written).resolve() == target:
         return location
-    if written.is_absolute():
-        return target.as_posix()
     try:
         return Path(os.path.relpath(target, new)).as_posix()
     except ValueError:  # Windows: another drive
@@ -134,7 +136,7 @@ def _plan(old: Path, to: str) -> Plan:
     parts = [name for name in dict.fromkeys(wanted) if (old / name).exists()]
     for name in parts:
         _refuse_what_a_copy_changes(old / name)
-    left = sorted(p.name for p in old.iterdir() if p.name not in (*parts, *_NOT_LISTED))
+    left = sorted(p.name for p in old.iterdir() if p.name not in (*parts, *_NOT_LISTED, ".git"))  # no history is copied
     return Plan(old, new, repository, parts, left, sources, packs)
 
 
@@ -218,11 +220,16 @@ def _move(plan: Plan) -> str:
 
 
 def _take_away(plan: Plan) -> str:
+    history = (
+        "It is a git repository of its own and its history is only there: keep the folder if you want that history. "
+        if (plan.old / ".git").exists()
+        else "If it lies in a git repository, commit its removal there; its git history stays in that repository. "
+    )
     return (
         f"The old wiki is as it was. To take it away: ask the new one a question (uv run scripts/query.py '...' --kb {quoted(str(plan.new))}), "
         + ("commit the new folder, " if plan.repository else "")
-        + f"then move {quoted(str(plan.old))} to the trash yourself. If it lies in a git repository, commit its removal there; "
-        "its git history stays in that repository. A command on the new one may say that something is not accepted yet: "
+        + f"then move {quoted(str(plan.old))} to the trash yourself. {history}"
+        "A command on the new one may say that something is not accepted yet: "
         "run the line it prints yourself, in a terminal."
     )
 

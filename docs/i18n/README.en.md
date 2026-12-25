@@ -120,6 +120,7 @@ Pages 1 to 5 follow on from each other and use a made-up bookshop as the example
 5. [Catch up after changes](../guide/en/update.md)
 6. [Read the marks on an answer](../guide/en/badges.md)
 7. [Take over a knowledge base of another tool](../guide/en/import-items.md)
+8. [One wiki in each project, or one for all](../guide/en/one-wiki-or-many.md)
 
 ## What You Need
 
