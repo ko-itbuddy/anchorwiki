@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.application.follow_renames_uc import follow_renames, write_renamed
@@ -52,7 +52,7 @@ from kagkit.domain.table_access import (
     says_the_same,
 )
 from kagkit.domain.value_use import NOT_NAMED_AT, VALUE_RELS, NotNamed, ValueLink, together
-from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
+from kagkit.domain.writer_rules import CALLER_UNKNOWN, CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 DB_TYPES = frozenset({"database", "schema", "table", "column"})
@@ -581,6 +581,9 @@ def write_db(
     with codec.look(dump_dir) as look:
         state = DumpState(look.everything(), look.mark(), [], deletions=look.deletions())
     rows = state.rows
+    if CALLER_UNKNOWN not in pack.gap_reasons:  # as in the map: such a place is counted among the calls that are not known
+        facts = replace(facts, gaps={
+            source: [replace(g, reason="call-unresolved") if g.reason == CALLER_UNKNOWN else g for g in gaps] for source, gaps in facts.gaps.items()})
     reasons = {g.reason for g in facts.ddl_gaps} | {g.reason for gaps in facts.gaps.values() for g in gaps}
     missing = [
         *sorted({*DB_TYPES, GAP, INDEX} - set(pack.node_types)), *sorted(DB_RELS - set(WHICH_CHANGE) - set(pack.rels) - (frozenset() if any(facts.values.values()) else VALUE_RELS)),

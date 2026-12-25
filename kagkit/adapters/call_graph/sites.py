@@ -114,6 +114,18 @@ def _runs_here(node: Node) -> bool:
     return outer is not None and outer.type in ("call_expression", "function_call_expression") and child(outer, "function") == inner
 
 
+def nameless_around(node: Node) -> tuple[tuple[int, int], ...]:
+    """Where the functions without a name around `node` begin, the outermost first, up to the nearest one that has a name."""
+    found, at = [], node.parent
+    while at is not None and at.type not in (*_ROUTINES, *_TYPES):
+        if at.type in _NAMELESS and not _runs_here(at):
+            if at.parent is not None and at.parent.type in _HOLDERS:
+                break
+            found.append(point(at))
+        at = at.parent
+    return tuple(reversed(found))
+
+
 def _definition(
     node: Node, around: _Around, types: Callable[[Node], str] | None = None, grammar: str = ""
 ) -> tuple[Definition, _Around] | None:

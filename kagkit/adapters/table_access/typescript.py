@@ -9,10 +9,14 @@ from __future__ import annotations
 import posixpath
 from dataclasses import dataclass, field
 
+from kagkit.adapters.call_graph.sites import nameless_around
+from kagkit.adapters.route_map.express_routes import ExpressRouteReader
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import _FUNCTIONS, Ref, Symbol, _arguments, _string, _unwrap, configures_typescript, enclosing_function, grammar_of
 from kagkit.adapters.route_map.ts_packages import Linked
+from kagkit.adapters.table_access.handlers import VERSION as HANDLERS
+from kagkit.adapters.table_access.handlers import with_handlers
 from kagkit.adapters.table_access.prisma_schema import PrismaModel, PrismaSchema
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, is_statement, looks_like_sql, may_do_more, only_holes, read_sql, rel_of
@@ -209,7 +213,7 @@ def _is_site(node: Node) -> bool:
 
 class TypeScriptTableReader:
     name = "ts-tables"
-    version = f"5+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}"
+    version = f"6+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}+{HANDLERS}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".prisma"):
@@ -228,7 +232,7 @@ class TypeScriptTableReader:
         use = TableUse()
         _Reader(files, use).run()
         use.accesses, use.unsure = list(dict.fromkeys(use.accesses)), list(dict.fromkeys(use.unsure))
-        return use
+        return with_handlers(use, files, ExpressRouteReader())
 
 
 class _Reader:
@@ -313,7 +317,7 @@ class _Reader:
 
     def _spot(self, at: Ref) -> Spot:
         name, where = enclosing_function(at)
-        return Spot(at.file, name, "function", where if name else (1, 1), *lines(at.node))
+        return Spot(at.file, name, "function", where if name else (1, 1), *lines(at.node), nameless=nameless_around(at.node))
 
     def _unsure(self, at: Ref, rel: str, raw: str) -> None:
         self.use.unsure.append(Unsure(self._spot(at), rel, raw))
