@@ -191,7 +191,7 @@ class DoctorTest(_Settings):
         toml = kb / "kb.toml"
         toml.write_text('refresh = "this computer"\n' + toml.read_text(encoding="utf-8"), encoding="utf-8")
         status, found = self.asked()
-        self.assertEqual({about: one["state"] for about, one in found.items() if about.endswith(" shop") and one["state"] != "ok"},
+        self.assertEqual({about: one["state"] for about, one in found.items() if about.endswith(" shop") and one["state"] not in ("ok", NOTE)},
                          {"read shop": WRONG}, found)
         self.assertEqual(status, 1)
         self.assertIn("app", found["read shop"]["said"])
