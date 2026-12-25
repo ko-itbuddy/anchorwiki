@@ -601,7 +601,7 @@ class TestJira(Case):
 
         def get(url: str, headers: dict) -> dict:
             wanted = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["fields"][0].split(",")
-            return {"key": "SHOP-7", "fields": {name: value for name, value in fields.items() if name in wanted}}
+            return {"key": "SHOP-7", "fields": {name: value for name, value in fields.items() if name in wanted or wanted == ["*all"]}}
 
         return JiraConnector(base_url=SITE, token="fake", http_get_json=get, http_get_bytes=lambda url, headers: png())
 
@@ -657,7 +657,7 @@ class TestAddresses(Case):
         return get
 
     def test_no_reader_asks_another_address(self) -> None:
-        page = {"title": "가", "version": {"number": 1}, "body": {"storage": {"value": "<p>가</p>"}}, "_links": {}}
+        page = {"title": "가", "version": {"number": 1}, "body": {"storage": {"value": "<p>가</p>"}}, "results": [], "_links": {}}
         file = {"version": "1", "document": {}, "nodes": {"12:34": {"document": layer("FRAME")}}}
         for conn, address, allowed in (
             (ConfluenceConnector(base_url=WIKI, token="t", http_get_json=self.answering(page)), f"{WIKI}/spaces/SHOP/pages/7", rf"{WIKI}/(rest/api|api/v2)/"),
@@ -717,7 +717,7 @@ class TestAnswersOfTheService(unittest.TestCase):
                 pass
 
         server = HTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(server.server_close)
@@ -744,7 +744,7 @@ class TestAnswersOfTheService(unittest.TestCase):
                 pass
 
         other = HTTPServer(("127.0.0.1", 0), Files)
-        thread = threading.Thread(target=other.serve_forever, daemon=True)
+        thread = threading.Thread(target=other.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(other.server_close)

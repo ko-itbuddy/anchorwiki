@@ -303,9 +303,10 @@ class _Writer:
         if name.startswith("ri:"):
             return self.target(element)
         if name == "ac:image":
-            address = element.first("ri:url")
-            caption = element.first("ac:caption")
-            return " ".join(filter(None, [self.target(address) if address else "", self.line(caption) if caption else ""]))
+            address, file, caption = element.first("ri:url"), element.first("ri:attachment"), element.first("ac:caption")
+            own = file.attrs.get("ri:filename") if file else ""  # the editor fills in the name of the file, which is no description
+            about = [text for key in ("ac:alt", "ac:title") if (text := element.attrs.get(key, "").strip()) and text != own]
+            return " ".join(filter(None, [self.target(address) if address else "", self.target(file) if file and file.elements() else "", *dict.fromkeys(about), self.line(caption) if caption else ""]))
         if name == "ac:emoticon":
             return element.attrs.get("ac:emoji-fallback") or f":{element.attrs.get('ac:name', '')}:"
         if name == "time":
@@ -366,7 +367,7 @@ class _Writer:
         if kind in ("toc", "toc-zone", "anchor"):
             shown = []
         bodies = [child for child in element.elements() if child.name in ("ac:rich-text-body", "ac:plain-text-body")]
-        if not bodies and kind not in _WITHOUT_TEXT:
+        if (not bodies and kind not in _WITHOUT_TEXT) or (kind == "jira" and "key" not in params):  # without a key it is a list of tickets
             self.elsewhere[kind or "?"] += 1
         if kind == "jira" and "key" in params:
             self.leads_to(ticket_at(params["key"].text()))
@@ -393,7 +394,8 @@ class _Writer:
             return name
         if target.name == "ri:url":
             return f"[{text}]({name})"
-        kind = {"ri:page": "페이지", "ri:blog-post": "페이지", "ri:attachment": "첨부", "ri:space": "공간"}.get(target.name)
+        kind = {"ri:page": "페이지", "ri:blog-post": "페이지", "ri:attachment": "첨부", "ri:space": "공간",
+                "ri:shortcut": "바로 가기", "ri:content-entity": "내용 번호"}.get(target.name)
         return f"{text}({kind}: {name})" if kind and name else text
 
     def target(self, element: _Element) -> str:
@@ -403,8 +405,13 @@ class _Writer:
             return "@이름 모름"
         if element.name in ("ri:page", "ri:blog-post"):
             space = attrs.get("ri:space-key", "")
-            return attrs.get("ri:content-title", "") + (f", 공간 {space}" if space else "")
-        return attrs.get("ri:filename") or attrs.get("ri:value") or attrs.get("ri:space-key") or ""
+            day = attrs.get("ri:posting-day", "")
+            return attrs.get("ri:content-title", "") + (f", {day}" if day else "") + (f", 공간 {space}" if space else "")
+        if element.name == "ri:shortcut":
+            return "@".join(filter(None, (attrs.get("ri:parameter"), attrs.get("ri:key"))))  # as it is typed: [ABC-123@jira]
+        if element.name == "ri:attachment" and (page := element.first("ri:page", "ri:blog-post", "ri:content-entity")):  # it is attached there
+            return f"{attrs.get('ri:filename', '')}, {self.target(page)}"
+        return attrs.get("ri:filename") or attrs.get("ri:value") or attrs.get("ri:space-key") or attrs.get("ri:content-id") or ""
 
     def left_out(self) -> list[str]:
         told: list[str] = []

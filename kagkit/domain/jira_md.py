@@ -95,6 +95,7 @@ class _Reader:
         if kind in _CARDS:
             data = attrs.get("data") or {}
             parts = [attrs.get("url") or data.get("url"), data.get("name")]
+            self.away["elsewhere"] += bool(attrs.get("datasource")) or not any(parts)  # a list that the service fills
             return " ".join(str(part).strip() for part in parts if part)
         if kind == "mention" and not attrs.get("text"):
             self.away["mention"] += 1
@@ -104,7 +105,8 @@ class _Reader:
         if kind == "date":
             return self.day(attrs.get("timestamp"))
         if kind in _MEDIA:
-            return str(attrs.get("alt") or attrs.get("url") or "")
+            shown = " ".join(str(attrs[key]).strip() for key in ("alt", "url") if attrs.get(key))
+            return self.marked(shown, [mark for mark in node.get("marks") or [] if isinstance(mark, dict) and mark.get("type") == "link"])
         if kind in _ELSEWHERE:
             self.away["elsewhere"] += 1
         elif kind not in _INLINE and kind not in _HOLDERS:
@@ -135,7 +137,8 @@ class _Reader:
             elif kind == "em":
                 text = f"*{text}*"
             elif kind == "link" and href:
-                text = f"[{text}]({href})"
+                about = str((mark.get("attrs") or {}).get("title") or "").strip()  # what shows while the mouse rests on it
+                text = (f"[{text}]({href})" if text else href) + (f" ({about})" if about and about not in text else "")
             struck = struck or kind == "strike"
         return strike(text) if struck else text
 
@@ -180,6 +183,7 @@ class _Reader:
             return []
         if kind not in _HOLDERS:
             self.unknown[kind or "?"] += 1
+        self.away["elsewhere"] += kind == "bodiedExtension" and bool(attrs.get("parameters"))  # its app reads them, no person does
         own = [f"{pad}{str(attrs[key]).strip()}" for key in ("title", "text", "url") if attrs.get(key)]
         return own + self.blocks(content, indent)
 

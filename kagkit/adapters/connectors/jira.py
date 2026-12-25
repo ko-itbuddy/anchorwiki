@@ -19,9 +19,32 @@ from kagkit.domain.design_unit import (
     sanitize_unit_slug,
 )
 from kagkit.domain.jira_md import jira_adf_to_markdown, parse_jira_url
+from kagkit.domain.kinds import named
 from kagkit.domain.unit_links import UnitLink, link_of, part_of
 
 _IN_KOREAN = {"blocks": "이 티켓이 막고 있음", "is blocked by": "이 티켓을 막고 있음"}
+
+_READ = frozenset("summary description status labels components attachment issuelinks updated parent subtasks comment issuetype".split())
+_KEPT_BY_THE_SERVICE = frozenset(  # counts and dates that nobody wrote, and the project, which is in the key
+    "aggregateprogress aggregatetimeestimate aggregatetimeoriginalestimate aggregatetimespent created creator lastViewed progress project "
+    "resolutiondate softArchived statusCategory statuscategorychangedate thumbnail timeestimate timeoriginalestimate timespent timetracking "
+    "updated votes watcher watches workratio".split()
+)
+
+
+def _says_something(value: Any) -> bool:
+    if isinstance(value, dict) and ("total" in value or value.get("type") == "doc"):  # a list in parts, or a text
+        return bool(value.get("total") or value.get("content"))
+    return value not in (None, "", [], {})
+
+
+def _unread(answer: dict[str, Any]) -> list[str]:
+    """The names, as the site shows them, of the fields that hold something and are not stored."""
+    names = answer.get("names") or {}
+    return sorted(
+        str(names.get(field) or field) for field, value in (answer.get("fields") or {}).items()
+        if field not in _READ | _KEPT_BY_THE_SERVICE and _says_something(value)
+    )
 
 
 def _relation(link: dict[str, Any]) -> str:
@@ -46,7 +69,7 @@ def _links(fields: dict[str, Any]) -> tuple[UnitLink, ...]:
 class JiraConnector(AtlassianConnector):
     kind = "jira"
     holds = "Jira tickets"
-    reader = "3"  # raise it when the same answer is stored as another text
+    reader = "4"  # raise it when the same answer is stored as another text
 
     def parse_target(self, target: str) -> dict[str, Any]:
         base = self._base_url if self._base_url is not None else os.environ.get("JIRA_BASE_URL", "")
@@ -91,11 +114,7 @@ class JiraConnector(AtlassianConnector):
         raw_origin = str(target.get("origin_url") or f"{base}/browse/{key}")
         origin_url = resolve_and_validate_origin_url("jira", raw_origin, ticket_key=key)
 
-        fields_q = "summary,description,status,labels,components,attachment,issuelinks,updated,parent,subtasks,comment,issuetype"
-        data = self._door.json(
-            f"{base}/rest/api/3/issue/{urllib.parse.quote(key)}?fields={fields_q}",
-            headers,
-        )
+        data = self._door.json(f"{base}/rest/api/3/issue/{urllib.parse.quote(key)}?fields=*all&expand=names", headers)
         fields = data.get("fields") or {}
         summary = " ".join(str(fields.get("summary") or key).split())  # one line: what is below the title is the header
         status_name = str((fields.get("status") or {}).get("name") or "").strip()
@@ -106,17 +125,18 @@ class JiraConnector(AtlassianConnector):
         desc_md = jira_adf_to_markdown(fields.get("description"), away)
         refuse(source_name, uid, f"{summary}\n{desc_md}")
 
-        def named(issue: Any) -> str:
+        def ticket(issue: Any) -> str:
             other = str((issue or {}).get("key") or "").strip()
             return f"{other} ({base}/browse/{other})" if other else ""
 
         links = [lk for lk in fields.get("issuelinks") or [] if isinstance(lk, dict)]
-        linked = [(_relation(lk), named(lk.get("outwardIssue") or lk.get("inwardIssue"))) for lk in links]
+        linked = [(_relation(lk), ticket(lk.get("outwardIssue") or lk.get("inwardIssue"))) for lk in links]
         facts = {
             "ticket_key": key,
             "status": status_name,
-            "parent": named(fields.get("parent")),
-            "subtasks": ", ".join(filter(None, map(named, fields.get("subtasks") or []))),
+            "issue_type": str((fields.get("issuetype") or {}).get("name") or "").strip(),
+            "parent": ticket(fields.get("parent")),
+            "subtasks": ", ".join(filter(None, map(ticket, fields.get("subtasks") or []))),
         }
         relations = ", ".join(f"{how} {other}".strip() for how, other in linked if other)
         if relations:  # first, because an answer shows the beginning of a ticket
@@ -143,6 +163,8 @@ class JiraConnector(AtlassianConnector):
             away.append(f"그림이 아닌 첨부 {unread}개")
         if int((fields.get("issuetype") or {}).get("hierarchyLevel") or 0) > 0:
             away.append("이 티켓 아래에 든 티켓 목록")
+        if unread_fields := _unread(data):
+            away.append(named(f"내용이 있지만 읽지 않은 칸 {len(unread_fields)}개", unread_fields))
         self.answer = data
         return written(
             self, source_dir, uid=uid, origin_url=origin_url, raw_body=desc_md, facts=facts, left_out=away,

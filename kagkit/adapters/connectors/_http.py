@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import email.utils
+import http.client
 import json
+import string
 import sys
 import time
 import urllib.error
@@ -19,8 +21,10 @@ _SENSITIVE_HEADERS: frozenset[str] = frozenset({"authorization", "x-figma-token"
 def same_origin(url_a: str, url_b: str) -> bool:
     if not url_a or not url_b:
         return False
-    pa = urllib.parse.urlparse(url_a)
-    pb = urllib.parse.urlparse(url_b)
+    try:
+        pa, pb = urllib.parse.urlparse(url_a), urllib.parse.urlparse(url_b)
+    except ValueError:  # no address at all
+        return False
     return (pa.scheme.lower(), pa.netloc.lower()) == (pb.scheme.lower(), pb.netloc.lower())
 
 
@@ -48,10 +52,12 @@ _OPENER = urllib.request.build_opener(_CrossOriginStripRedirectHandler())
 
 LONGEST_WAIT = 300  # seconds for one request, all waiting together
 _WAIT_UNTOLD = 5
+_CUT_OFF = "the answer of the service ended before it was whole: try again"
 _WHAT_TO_DO = {
     401: "the token is missing, wrong or expired: make a new one and set it again, for Jira and Confluence "
     "Cloud the email too",
-    403: "the token is known but may not open this: ask for access, or give the token the right to read",
+    403: "this token may not open it: ask for access, or give the token the right to read. Figma says so of a token "
+    "that is wrong or expired too: then make a new one and set it again",
     404: "nothing is there, or this account may not see it: check the address, then the access",
     410: "the service has switched this kind of request off: this version of AnchorWiki cannot read it, please report it",
 }
@@ -72,7 +78,7 @@ class ServiceRefused(OSError):
 def _seconds_to_wait(told: str | None) -> int:
     """`Retry-After` is a number of seconds or a date."""
     raw = (told or "").strip()
-    if raw.isdigit():
+    if raw.isdecimal():
         return int(raw)
     try:
         return max(0, round(email.utils.parsedate_to_datetime(raw).timestamp() - time.time()))
@@ -87,21 +93,42 @@ def _refused(exc: urllib.error.HTTPError) -> ServiceRefused:
     return ServiceRefused(exc.code, f"the service answered {exc.code}: {what}")
 
 
+def _request(url: str, headers: dict[str, str]) -> urllib.request.Request:
+    """What cannot be sent is refused here, in words that show neither the token nor the address."""
+    if not all(value.isascii() and value.isprintable() for value in headers.values()):
+        raise NotSetUp("the token holds a sign that no token has, such as a line end: copy it once more and set it again")
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        parts = urllib.parse.urlsplit("")
+    if parts.scheme not in ("http", "https") or not parts.hostname:  # the opener would read a file of this computer too
+        raise ValueError("the service named a place that is no web address, so it was not opened")
+    path, query = (urllib.parse.quote(part, safe=string.punctuation) for part in (parts.path, parts.query))
+    return urllib.request.Request(urllib.parse.urlunsplit(parts._replace(path=path, query=query)), headers=headers, method="GET")
+
+
 def _read(req: urllib.request.Request, timeout: int, max_bytes: int) -> bytes:
-    """The answer, up to one byte more than allowed. After 429 it waits as long as the service says and asks again."""
+    """The whole answer, or one byte more than allowed. When the service is busy and says how long, it waits and asks again."""
     waited = 0
     while True:
         try:
             with _OPENER.open(req, timeout=timeout) as resp:
-                return resp.read(max_bytes + 1)
+                data = resp.read(max_bytes + 1)
+                if resp.length and len(data) <= max_bytes:  # `read` says nothing when fewer bytes come than were announced
+                    raise OSError(_CUT_OFF)
+                return data
         except urllib.error.HTTPError as exc:
             with exc:
-                if exc.code != 429:
+                told = exc.headers.get("Retry-After")
+                if exc.code != 429 and not (exc.code >= 500 and told):
                     raise _refused(exc) from None
-                pause = max(1, _seconds_to_wait(exc.headers.get("Retry-After")))
+                code, pause = exc.code, max(1, _seconds_to_wait(told))
+        except http.client.HTTPException:
+            raise OSError(_CUT_OFF) from None
+        why = "too many requests" if code == 429 else "it cannot answer at the moment"
         if waited + pause > LONGEST_WAIT:
-            raise ServiceRefused(429, f"the service answered 429, too many requests: try again in {pause} seconds")
-        print(f"WARN the service asks to wait {pause} seconds, too many requests", file=sys.stderr)
+            raise ServiceRefused(code, f"the service answered {code}, {why}: try again in {pause} seconds")
+        print(f"WARN the service asks to wait {pause} seconds, {why}", file=sys.stderr)
         time.sleep(pause)
         waited += pause
 
@@ -115,14 +142,16 @@ def safe_get_json(
     max_bytes: int = MAX_UNIT_IMAGE_BYTES,
 ) -> dict[str, Any]:
     req_headers = filter_headers_for_url(headers, url, allowed_origin_url)
-    req = urllib.request.Request(url, headers=req_headers, method="GET")
-    data = _read(req, timeout, max_bytes)
+    data = _read(_request(url, req_headers), timeout, max_bytes)
     if len(data) > max_bytes:
         raise ValueError(f"remote JSON payload exceeds max_bytes limit ({max_bytes})")
     try:
-        return json.loads(data.decode("utf-8"))
+        answer = json.loads(data.decode("utf-8"))
     except ValueError:
-        raise ValueError("the service did not answer with JSON, perhaps with a sign-in page: check the base address and the token") from None
+        answer = None
+    if not isinstance(answer, dict):
+        raise ValueError("the service did not answer with JSON, perhaps with a sign-in page: check the base address and the token")
+    return answer
 
 
 def safe_get_bytes(
@@ -134,8 +163,7 @@ def safe_get_bytes(
     max_bytes: int = MAX_UNIT_IMAGE_BYTES,
 ) -> bytes:
     req_headers = filter_headers_for_url(headers, url, allowed_origin_url)
-    req = urllib.request.Request(url, headers=req_headers, method="GET")
-    data = _read(req, timeout, max_bytes)
+    data = _read(_request(url, req_headers), timeout, max_bytes)
     if len(data) > max_bytes:
         raise ValueError(f"remote download exceeds max_bytes limit ({max_bytes})")
     return data
