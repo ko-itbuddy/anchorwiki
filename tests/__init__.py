@@ -23,3 +23,6 @@ os.environ["KAG_CACHE_DIR"] = str(_own / "cache")
 os.environ["KAG_NOIR"] = "off"  # what a test finds does not hang on a program of this machine
 for _name in NAMES:  # an AI tool that runs the tests hands its session over: what they write must not hang on that
     os.environ.pop(_name, None)
+
+# For `copytree` of an example: what a build of any version left beside the files in git stays behind.
+AS_IN_GIT = shutil.ignore_patterns("kb.db*", ".state")
