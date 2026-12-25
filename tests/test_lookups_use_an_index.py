@@ -31,7 +31,7 @@ from kagkit.application import view_uc  # noqa: E402
 from kagkit.application.breaks_uc import breaks_of  # noqa: E402
 from kagkit.application.query_uc import path_between  # noqa: E402
 from kagkit.domain.found_rows import shortest_path  # noqa: E402
-from scripts import answer, build, fetch, query  # noqa: E402
+from scripts import answer, build, ddl, fetch, query  # noqa: E402
 from scripts._filters import NodesByKey  # noqa: E402
 from tests.old_form import git  # noqa: E402
 
@@ -185,6 +185,11 @@ class WhatBreaksTest(OfAnExample):
         self.assertIn("calls", {link.rel for link in found[0].links})
         self.assertFalse(found[0].looked_everywhere)  # map.py has not read this example
         self.assertEqual(watch.found, {})
+
+        with self.subTest("the tables that a function reaches"), watch.on():
+            self.assertEqual(self.run_command(ddl, "--touched-by", "request_refund"), (0, "no table was found\n"))
+            self.assertEqual(self.run_command(ddl, "--touched-by", "nobody")[0], 1)
+            self.assertEqual(watch.found, {})
 
 
 class LookupsTest(OfAnExample):

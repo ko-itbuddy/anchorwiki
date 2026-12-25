@@ -50,15 +50,16 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("ddl", packages=True)  # before an import that such a Python cannot do
 
+from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
 from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402
 from kagkit.application.db_kb_uc import code_sources, ddl_setting, draw_tables  # noqa: E402
 from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E402
+from kagkit.application.view_uc import open_view  # noqa: E402
 from kagkit.domain.addresses import address_note  # noqa: E402
 from kagkit.domain.code_facts import SymbolFact  # noqa: E402
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
-from kagkit.domain.refuted import without_refuted  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line, told  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -68,7 +69,9 @@ from scripts._wiring import (  # noqa: E402
     load_kb_context,
     make_definition_reader,
     make_evidence_adapters,
+    make_history,
     make_vcs_by_kind,
+    make_view,
     report_refused,
 )
 
@@ -287,9 +290,19 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError) as error:
         print(f"FAIL ddl {error}", file=sys.stderr)
         return 1
-    with ctx.codec.look(str(ctx.dump_dir)) as unit:
-        rows = without_refuted(unit.everything())
-        found = touched_by(rows, args.touched_by, ctx.fs, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
+    kb_dir, dump_dir, adapters = str(ctx.kb_dir), str(ctx.dump_dir), make_evidence_adapters(ctx.kb_dir)
+    with passing_folder("kag-view-") as view_dir:
+        stores, view_cache, notes = make_view(ctx.cfg, ctx.kb_dir, view_dir)
+        view, errors = open_view(
+            ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), adapters, kb_dir=kb_dir, dump_dir=dump_dir, stores=stores, notes=notes,
+            cache=view_cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
+        if view is None:
+            for problem in errors:
+                print(one_line(f"FAIL ddl {problem}"), file=sys.stderr)
+            return 1
+        with ctx.codec.look(dump_dir, "source") as unit:
+            sources = unit.find("source")
+        found = touched_by(view, args.touched_by, sources, ctx.fs, adapters["code"], kb_dir)
     if found.error:
         print(f"FAIL ddl {found.error}", file=sys.stderr)
         return 1

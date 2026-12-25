@@ -121,6 +121,11 @@ def _doubt(link: Link) -> tuple[int, bool]:
     return (-CONFIDENCE_VALUES.index(link.confidence) if link.confidence in CONFIDENCE_VALUES and not link.why else 0), bool(link.why)
 
 
+def weakest(chain: Iterable[Link]) -> tuple[int, bool]:
+    """How sure a chain is: as its least sure link. The greater, the less sure."""
+    return max(map(_doubt, chain))
+
+
 def _worse(a: tuple[int, bool], b: tuple[int, bool]) -> tuple[int, bool]:
     return max(a[0], b[0]), a[1] or b[1]
 
@@ -269,4 +274,4 @@ def what_breaks(pack: Pack, starts: Iterable[str], near: Near, limit: int = LIMI
 
 
 __all__ = ["BEHIND", "COUNTED", "LIMIT", "LIMIT_HIT", "NEVER_READ", "NOT_ASKED", "NO_READER", "OPEN_PLACE", "READ_FAILED", "UNRESOLVED", "UNTIED", "End", "Link", "Near",
-           "Reach", "Rings", "Short", "State", "Thing", "can_break", "rings", "what_breaks"]
+           "Reach", "Rings", "Short", "State", "Thing", "can_break", "rings", "weakest", "what_breaks"]
