@@ -1129,6 +1129,8 @@ def _answers(command: str, given: list[str]) -> str | None:
         return _PUBLIC
     if command in ("peers", "init", "split") and any(map(_varies, given)):
         return _WRITE_IT_OUT
+    if command in ("log", "self") and any(map(_varies, given[:2 if given[:1] == ["auto"] else 1])):
+        return _WRITE_IT_OUT
     if command == "log" and (given[:1] in (["init"], ["confirm"]) or given[:2] == ["auto", "on"]):
         return _LOG_PERSON
     if command == "self" and given[:2] == ["auto", "on"]:
