@@ -15,6 +15,7 @@ from kagkit.adapters.store import built_tables as built
 from kagkit.adapters.store.bigram import index_text, letters_of
 from kagkit.adapters.store.local_text import TABLE as PASSAGES, held_texts, with_texts
 from kagkit.adapters.store.models import MODELS
+from kagkit.adapters.store.opened import told
 from kagkit.adapters.store.rows import Writing, add, forget, note, put, take, take_lines
 from kagkit.domain.alignment import OWN_WORDS, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
@@ -217,8 +218,8 @@ def apply(db: Writing, pack: Pack, change: Change) -> None:
         _write_lines(db, table, was.plain[table], now.plain[table])
     _names_in_passages(db, pack, part, {n for n in nodes if was.found_by.get(n) != now.found_by.get(n)}, chunks)
     for table, had, has in (("node_fts", was.nodes, now.nodes), ("chunk_fts", was.chunks, now.chunks)):
-        held = conn.execute("SELECT value FROM build_info WHERE key = ?", (f"{table}_lines",)).fetchone()[0]
-        note(db, {f"{table}_lines": str(int(held) + len(has) - len(had))})
+        [held] = told(conn, f"{table}_lines")
+        note(db, {f"{table}_lines": str(int(str(held)) + len(has) - len(had))})
     longest = conn.execute("SELECT max(length(name)) FROM concept_name").fetchone()[0] or 0
     note(db, {"longest_name": str(longest)})
     _known_words(db, words)

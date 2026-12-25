@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.state_lock import state_lock
+from kagkit.adapters.store.opened import told
 from kagkit.adapters.store.refused import Refused, any_refused, parted, put_refused, refused_in, refused_texts, with_refused
 from kagkit.adapters.store.sqlite_store import SqliteStore, content_hash
 from kagkit.adapters.store.stamps import kept, migrations, still
@@ -171,8 +172,8 @@ class LivingDatabase:
         """(by what it was made, which state of the files it holds)."""
         if conn.execute("SELECT 1 FROM sqlite_schema WHERE name = 'build_info'").fetchone() is None:
             return "", ""
-        said = dict(conn.execute("SELECT key, value FROM build_info WHERE key IN ('made_by', 'fingerprint')").fetchall())
-        return said.get("made_by", ""), said.get("fingerprint", "")
+        made_by, fingerprint = told(conn, "made_by", "fingerprint")
+        return made_by or "", fingerprint or ""
 
     def bring_up(self, fingerprint: str, load: Callable[[], Loaded], anew: bool = False) -> str:
         """Up to the state of the files; `load` reads them and is asked only when they say something else. Returns what was done:
@@ -436,7 +437,7 @@ def note_taken_out(db: Writing) -> None:
 
 
 def _not_clean(conn: sqlite3.Connection) -> bool:
-    return conn.execute("SELECT 1 FROM build_info WHERE key = ?", (NOT_CLEAN,)).fetchone() is not None
+    return told(conn, NOT_CLEAN) != [None]
 
 
 def clean_up(conn: sqlite3.Connection, folder: Path) -> None:
@@ -492,8 +493,7 @@ def unharmed(place: Path) -> bool:
 
 
 def _as_put_in(conn: sqlite3.Connection) -> bool:
-    said = conn.execute("SELECT value FROM build_info WHERE key = 'content_hash'").fetchone()
-    return conn.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)] and said == (content_hash(conn),)
+    return conn.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)] and told(conn, "content_hash") == [content_hash(conn)]
 
 
 def sound(place: Path) -> bool:
@@ -511,8 +511,7 @@ def holds_only(folder: Path, fingerprint: str) -> bool:
     """The database in this folder has this state and no text of an earlier one, its side file included."""
     try:
         with closing(sqlite3.connect(f"{(folder / NAME).as_uri()}?mode=rw", uri=True, timeout=1.0, isolation_level=None)) as conn:
-            said = conn.execute("SELECT value FROM build_info WHERE key = 'fingerprint'").fetchone()
-            return said == (fingerprint,) and not _not_clean(conn) and conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+            return told(conn, "fingerprint") == [fingerprint] and not _not_clean(conn) and conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
     except (sqlite3.Error, ValueError):
         return False
 
@@ -535,13 +534,13 @@ def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
 
 
 def says_same(conn: sqlite3.Connection) -> bool:
-    return conn.execute("SELECT 1 FROM build_info WHERE key = ?", (SAME,)).fetchone() is not None
+    return told(conn, SAME) != [None]
 
 
 def times_in(conn: sqlite3.Connection) -> RowTimes | None:
     """The times of all rows, None where nothing is said of them."""
-    since = conn.execute("SELECT value FROM build_info WHERE key = 'times_since'").fetchone()
-    return None if since is None else RowTimes(json.loads(since[0]), {
+    [since] = told(conn, "times_since")
+    return None if since is None else RowTimes(json.loads(since), {
         r[0]: [r[1], r[2], bool(r[3])] for r in conn.execute(
             "SELECT i.row_key, t.created_at, t.updated_at, t.elsewhere FROM row_time t JOIN item i ON i.uid = t.uid")})
 

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from kagkit.adapters.store.bigram import index_text, letters_of
 from kagkit.adapters.store.by_name import ByName
 from kagkit.adapters.store.by_words import ByWords
+from kagkit.adapters.store.opened import told
 from kagkit.adapters.store.stored import Stored
 from kagkit.adapters.store.tables import rules_and_views
 from kagkit.domain import faults
@@ -249,9 +250,9 @@ class SqliteStore(ByWords, ByName, Stored):
         try:
             conn = sqlite3.connect(str(self.db_path))
             try:
-                stored = conn.execute("SELECT value FROM build_info WHERE key = 'content_hash'").fetchone()
+                [stored] = told(conn, "content_hash")
                 current = content_hash(conn) if stored else ""
-                old_rows = _core_rows(conn) if stored and stored[0] != current else {}
+                old_rows = _core_rows(conn) if stored and stored != current else {}
             finally:
                 conn.close()
         except sqlite3.Error:
@@ -261,7 +262,7 @@ class SqliteStore(ByWords, ByName, Stored):
             return (
                 f"the database was made by another version, so rows that stand in it alone cannot be told; copied to {backup} and rebuilt. "
                 "When nothing is missing, delete that copy: text that was removed from the wiki can still be read in it")
-        if stored[0] == current or discard:
+        if stored == current or discard:
             return None
         backup = self._copy_aside("recovery")
         new = sqlite3.connect(str(built))

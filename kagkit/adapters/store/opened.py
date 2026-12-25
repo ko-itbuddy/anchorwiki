@@ -16,6 +16,7 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.store.read_models import BUILD_INFO
+from kagkit.adapters.store.stored_text import unquoted
 
 _SPELLING = pw.SqliteDatabase(None)  # of no file: it only puts a query into the words of SQLite
 
@@ -25,14 +26,18 @@ def among(values: Collection[Any]) -> Any:
     in the order in which they are given, so a set is sorted before."""
     return pw.Select([pw.fn.json_each(json.dumps(list(values)))], [pw.SQL("value")])
 
-from kagkit.adapters.store.stored_text import unquoted
-
 
 def ask(conn: sqlite3.Connection, query: Any) -> sqlite3.Cursor:
     """No statement passes the logger of Peewee, which would show values of rows, and what SQLite gives stays as it is."""
     cursor = conn.cursor()
     cursor.row_factory = None
     return cursor.execute(*_SPELLING.get_sql_context().sql(query).query())
+
+
+def told(conn: sqlite3.Connection, *names: str) -> list[str | None]:
+    """What the database says of itself under these names, None where it says nothing."""
+    held = dict(ask(conn, BUILD_INFO.select(BUILD_INFO.key, BUILD_INFO.value).where(BUILD_INFO.key.in_(names))).fetchall())
+    return [held.get(name) for name in names]
 
 
 class Opened:
@@ -87,5 +92,5 @@ class Opened:
 
     def info(self, name: str) -> str | None:
         """What the build wrote down about itself."""
-        held = self.one(BUILD_INFO.select(BUILD_INFO.value).where(BUILD_INFO.key == name))
-        return None if held is None else str(held)
+        with self._read() as conn:
+            return told(conn, name)[0]

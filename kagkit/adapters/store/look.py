@@ -20,8 +20,8 @@ from kagkit.adapters.codec.deletions import TABLE as DELETED, moved_in
 from kagkit.adapters.codec.sqldump import state_in
 from kagkit.adapters.codec.units import Asked, looking
 from kagkit.adapters.store.living import FORM_ERRORS, rows_in, says_same, times_in
-from kagkit.adapters.store.opened import among, ask
-from kagkit.adapters.store.read_models import BUILD_INFO, VIEW, cols
+from kagkit.adapters.store.opened import among, ask, told
+from kagkit.adapters.store.read_models import VIEW, cols
 from kagkit.adapters.store.refused import any_refused, refused_in, with_refused
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, state_of, unchanged
 from kagkit.domain.model import SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, row_pk_tuple
@@ -107,8 +107,8 @@ class LivingUnit(Asked):
 
     def format_errors(self) -> list[str]:
         self._whole()
-        if (told := self._told(FORM_ERRORS)) is not None:
-            return list(json.loads(told))
+        if (said := told(self._conn, FORM_ERRORS)[0]) is not None:
+            return list(json.loads(said))
         there = any_refused(self._conn) or any(ask(self._conn, VIEW[table].select(pw.SQL("1")).limit(1)).fetchone() for table in TABLE_ORDER)
         return [] if there or not says_same(self._conn) else ["empty input"]  # not the same: all rows there are are hidden
 
@@ -138,11 +138,6 @@ class LivingUnit(Asked):
     def whole(self) -> DumpState:
         held = self._in_files()
         return DumpState(self.everything(), self.mark(), self.format_errors(), self.times(), self.notes(), held.deletions, held.beside, self.uids())
-
-    def _told(self, name: str) -> str | None:
-        """What the database says of itself."""
-        found = ask(self._conn, BUILD_INFO.select(BUILD_INFO.value).where(BUILD_INFO.key == name)).fetchone()
-        return None if found is None else str(found[0])
 
     def deletions(self) -> Deletions:
         """The stored ones, with what a merge has brought beside them."""
