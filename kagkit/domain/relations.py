@@ -401,8 +401,8 @@ def _table(one: Mapping[str, Any], rows: Sequence[Row], badge: Callable[[Mapping
     of_all = f" · {'모두' if korean else 'all'} {next(iter(dates))}" if once else ""
     sums = {key: sum(g[key] for g in groups) for key in ("total", "shown", *(why for why, _, _ in LEFT_OUT))}
     head = f"`{_cell(one['label'])} ← *`" if korean else f"{in_text(one['label'])} ← *"
-    lines = [f"  - **{head} CRUD: 만듦(C) · 읽음(R) · 고침(U) · 지움(D), 코드 {len(rows)}곳, 관계 {_number(sums, True)}**{of_all}" if korean
-             else f"    {head} CRUD (creates, reads, updates, deletes): {len(rows)} place(s) in the code, relations {_number(sums, False)}{of_all}",
+    lines = [f"  - **{head} CRUD: 만듦(C) · 읽음(R) · 고침(U) · 지움(D), 코드 {len(rows)}곳, 관계 {_number(sums, True)}**{_look_mark(groups, True)}{of_all}" if korean
+             else f"    {head} CRUD (creates, reads, updates, deletes): {len(rows)} place(s) in the code, relations {_number(sums, False)}{_look_mark(groups, False)}{of_all}",
              f"    | {'코드' if korean else 'code'} | C | R | U | D |", "    |---|---|---|---|---|"]
     date = (lambda item: "") if once else (lambda item: f" · {inert(describe(RecordDate.from_dict(item)))}")
     lines += [f"    | {' | '.join(_cells(row, badge, date, korean))} |" for row in rows]
@@ -414,68 +414,133 @@ def _table(one: Mapping[str, Any], rows: Sequence[Row], badge: Callable[[Mapping
 def lines_of_relations(relations: Sequence[Mapping[str, Any]], badge: Callable[[Mapping[str, Any]], str], *, korean: bool) -> list[str]:
     """One short line for each relation, in Markdown (Korean) or for a terminal (English)."""
     lines: list[str] = []
-    code = _cell if korean else in_text
-    if len(relations) > OPENED:
-        name, first = str(relations[0]["label"]), str(relations[0]["id"])
+    asked = [one for one in relations if "inside" not in one]
+    if len(asked) > OPENED:
+        name, first = str(asked[0]["label"]), str(asked[0]["id"])
         ask = to_copy("uv run scripts/answer.py --kb <dir>", first, "its full id")
         lines.append(
-            f"- **`{_code(name)}`: 항목 {len(relations)}개가 이 이름입니다.** 모두 아래에 있고 관계 목록은 앞의 {OPENED}개만 펼쳤습니다. 하나만 물으려면 그 전체 id 로: {ask}" if korean
-            else f"  {len(relations)} things are called {in_text(name)}: all are named here, the lists of the first {OPENED} are written out; ask for one by its full id: {ask}")
-    for at, one in enumerate(relations):
-        many = number_of(one)
-        about = f"({code(one['type'])}){' ' + code(one['place']) if one['place'] else ''}{_marks(one, code, korean)}"
-        if one.get("not_current"):
-            ko, en = _NOT_CURRENT[one["status"]]
-            lines.append(f"- `{_code(one['id'])}`: **{ko}. 지금 확인된 사실이 아닙니다.** 관계 {many}개" if korean else f"  {in_text(one['id'])}: {en}, not verified: {many} relation(s)")
-        else:
-            lines.append(f"- `{badge(one)}` **`{_code(one['id'])}`** {about}: 관계 {many}개" if korean else f"  {badge(one)} {in_text(one['id'])} {about}: {many} relation(s)")
-        if at >= OPENED:
-            continue
-        if blocking := one.get("blocking"):
-            lines += blocking_lines(blocking, code, korean)
-        opened, others = _parted(one)
-        if one.get("table") and not any(g["asked"] for g in one["groups"]) and (rows := crud_rows(one["groups"], one.get("unknown", {}))):
-            lines += _table(one, rows, badge, korean)
-            opened = [g for g in opened if not in_table(g)]
-        for group in opened:
-            written = [(describe_record_korean if korean else describe_record)(RecordDate.from_dict(item)) for item in group["items"]]
-            once = len(written) > 1 and len(set(written)) == 1  # the same date for all of them is said above them
-            of_all = f" · {'모두' if korean else 'all'} {inert(written[0])}" if once else ""
-            lines.append(f"  - **`{_cell(one['label'])} {group['arrow']} *` {_cell(_name(group))} (`{_code(group['rel'])}`): {_number(group, True)}**{of_all}" if korean
-                         else f"    {in_text(one['label'])} {group['arrow']} * {_name(group, False)} ({in_text(group['rel'])}): {_number(group, False)}{of_all}")
-            for item, date in zip(group["items"], written, strict=True):
-                name = f"`{badge(item)}` `{_code(item['id'])}`" if korean else f"{badge(item)} {in_text(item['id'])}"
-                lines.append(f"    - {name}{_arrow(one, group, item, code, korean)} {code(item['place']) or '미확인'}{_word(group, item, code)}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
-            lines += _kind_not_recorded(group, korean)
-            lines += _what_may_be_missing(group, korean)
-        if others:
-            lines.append("  - 다른 관계 (이름만 물으면 모두 나옴): " + ", ".join(f"{g['arrow']} {_cell(_name(g))} {g['total']}개" for g in others) if korean
-                         else "    other relations (ask for the name alone to see them): "
-                         + ", ".join(f"{g['arrow']} {_name(g, False)} ({in_text(g['rel'])}): {g['total']}" for g in others))
-        if any(g[why] for g in one["groups"] for why in ("changed", "gone", "unchecked")):
-            lines.append("  - 원본이 바뀌었거나 확인하지 못한 것은 `--include-stale` 로 함께 보입니다" if korean else "    --include-stale lists the changed, gone and unchecked ones too")
+            f"- **`{_code(name)}`: 항목 {len(asked)}개가 이 이름입니다.** 모두 아래에 있고 관계 목록은 앞의 {OPENED}개만 펼쳤습니다. 하나만 물으려면 그 전체 id 로: {ask}" if korean
+            else f"  {len(asked)} things are called {in_text(name)}: all are named here, the lists of the first {OPENED} are written out; ask for one by its full id: {ask}")
+    for at, one in enumerate(asked):
+        lines += _lines_of(one, badge, korean, opened=at < OPENED)
+        if one.get("look"):
+            lines += _look_lines(one, [other for other in relations if other.get("inside") == one["id"]], badge, korean)
     return [" ".join(line.splitlines()) for line in lines]  # a name with a line end forges no line
+
+
+def _lines_of(one: Mapping[str, Any], badge: Callable[[Mapping[str, Any]], str], korean: bool, opened: bool) -> list[str]:
+    """One thing with its lists; not `opened`: only that it is there."""
+    lines: list[str] = []
+    code, many = _cell if korean else in_text, number_of(one)
+    about = f"({code(one['type'])}){' ' + code(one['place']) if one['place'] else ''}{_marks(one, code, korean)}"
+    if one.get("not_current"):
+        ko, en = _NOT_CURRENT[one["status"]]
+        lines.append(f"- `{_code(one['id'])}`: **{ko}. 지금 확인된 사실이 아닙니다.** 관계 {many}개" if korean else f"  {in_text(one['id'])}: {en}, not verified: {many} relation(s)")
+    else:
+        lines.append(f"- `{badge(one)}` **`{_code(one['id'])}`** {about}: 관계 {many}개" if korean else f"  {badge(one)} {in_text(one['id'])} {about}: {many} relation(s)")
+    if not opened:
+        return lines
+    if blocking := one.get("blocking"):
+        lines += blocking_lines(blocking, code, korean)
+    written_out, others = _parted(one)
+    if one.get("table") and not any(g["asked"] for g in one["groups"]) and (rows := crud_rows(one["groups"], one.get("unknown", {}))):
+        lines += _table(one, rows, badge, korean)
+        written_out = [g for g in written_out if not in_table(g)]
+    for group in written_out:
+        written = [(describe_record_korean if korean else describe_record)(RecordDate.from_dict(item)) for item in group["items"]]
+        once = len(written) > 1 and len(set(written)) == 1  # the same date for all of them is said above them
+        of_all = f" · {'모두' if korean else 'all'} {inert(written[0])}" if once else ""
+        lines.append(f"  - **`{_cell(one['label'])} {group['arrow']} *` {_cell(_name(group))} (`{_code(group['rel'])}`): {_number(group, True)}**{_look_mark([group], True)}{of_all}" if korean
+                     else f"    {in_text(one['label'])} {group['arrow']} * {_name(group, False)} ({in_text(group['rel'])}): {_number(group, False)}{_look_mark([group], False)}{of_all}")
+        for item, date in zip(group["items"], written, strict=True):
+            name = f"`{badge(item)}` `{_code(item['id'])}`" if korean else f"{badge(item)} {in_text(item['id'])}"
+            lines.append(f"    - {name}{_arrow(one, group, item, code, korean)} {code(item['place']) or '미확인'}{_word(group, item, code)}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
+        lines += _kind_not_recorded(group, korean)
+        lines += _what_may_be_missing(group, korean)
+    if others:
+        lines.append("  - 다른 관계 (이름만 물으면 모두 나옴): " + ", ".join(f"{g['arrow']} {_cell(_name(g))} {g['total']}개" for g in others) if korean
+                     else "    other relations (ask for the name alone to see them): "
+                     + ", ".join(f"{g['arrow']} {_name(g, False)} ({in_text(g['rel'])}): {g['total']}" for g in others))
+    if any(g[why] for g in one["groups"] for why in ("changed", "gone", "unchecked")):
+        lines.append("  - 원본이 바뀌었거나 확인하지 못한 것은 `--include-stale` 로 함께 보입니다" if korean else "    --include-stale lists the changed, gone and unchecked ones too")
+    return lines
+
+
+def _look_mark(groups: Sequence[Mapping[str, Any]], korean: bool) -> str:
+    """Behind the head of lists before a change: that these follow the thing, or that nobody said why they are linked."""
+    look, shown = sum(g.get("look", 0) for g in groups), sum(g["shown"] for g in groups)
+    if look:
+        if look == shown:
+            return " · 이것을 따라 바뀌어야 할 수 있음" if korean else " · may have to follow a change of this"
+        return f" · 이 중 {look}개는 이것을 따라 바뀌어야 할 수 있음" if korean else f" · {look} of them may have to follow a change of this"
+    if any(g.get("no_reason") for g in groups):
+        return " · 이어진 까닭이 적혀 있지 않아 더 따라가지 않음" if korean else " · nobody said why, so not followed"
+    return ""
+
+
+def _look_lines(one: Mapping[str, Any], starts: Sequence[Mapping[str, Any]], badge: Callable[[Mapping[str, Any]], str], korean: bool) -> list[str]:
+    """What stands behind the lists of a thing somebody wants to change: the other starts with their lists, and one step further by kind."""
+    code, look = _cell if korean else in_text, one["look"]
+    if not one["groups"] and not look["parts"] and not starts:
+        return ["  - 이어진 것이 위키에 적혀 있지 않습니다. 살펴볼 곳이 없다는 뜻은 아닙니다" if korean
+                else "    the wiki records nothing that is linked to it; that does not mean that there is nothing to look at"]
+    lines = ["  - 바로 이어진 것은 위에 모두 있습니다. 이어져 있어서 살펴볼 곳이고, 바꾸면 영향을 받는다고 확인한 것은 아닙니다" if korean
+             else "    all that is directly linked stands above: places to look at because they are linked; that a change affects them is not verified"]
+    if look["parts"]:
+        lines.append(f"  - **안에 든 {look['parts']}개에서도 찾음: 이어진 것이 있는 {look['linked_parts']}개**" if korean
+                     else f"    looked from the {look['parts']} part(s) in it too: {look['linked_parts']} with relations")
+    wholes = [start for start in starts if start["as"] == "whole"]
+    if wholes:
+        lines.append("  - **이 열이 든 테이블에서도 찾음.** 코드가 어느 열을 쓰는지는 관계에 적혀 있지 않습니다" if korean
+                     else "    looked from the table that holds it too; the relations do not say which column the code uses")
+    for start in starts:
+        lines += [f"    {line}" for line in _lines_of(start, badge, korean, opened=True)]
+    if look["further"]:
+        lines.append("  - **한 단계 더 이어진 곳, 종류별**" if korean else "    one step further, by kind")
+    for kind in look["further"]:
+        cut = kind["holds"] - kind["shown"]
+        less = (f", {cut}개는 줄임" if korean else f", {cut} left out here") if cut else ""
+        lines.append(f"    - {_cell(_name(kind))} (`{_code(kind['rel'])}`): {_number(kind, True)}{less}" if korean
+                     else f"      {_name(kind, False)} ({in_text(kind['rel'])}): {_number(kind, False)}{less}")
+        for item in kind["items"]:
+            name = f"`{badge(item)}` `{_code(item['id'])}`" if korean else f"{badge(item)} {in_text(item['id'])}"
+            through = f"`{_code(item['via'])}` 를 거쳐" if korean else f"through {in_text(item['via'])}"
+            lines.append(f"      - {name} {code(item['place']) or '미확인'}{_marks(item, code, korean)} ({through})")
+    if look["no_reason"]:
+        named = ", ".join(f"`{_code(rel)}` {many}개" if korean else f"{in_text(rel)}: {many}" for rel, many in look["no_reason"].items())
+        lines.append(f"  - 까닭이 적히지 않은 관계도 있지만 따라가지 않음: {named}" if korean else f"    linked without a reason, not followed: {named}")
+    return lines
+
+
+def _further(relations: Iterable[Mapping[str, Any]]) -> list[tuple[Mapping[str, Any], Mapping[str, Any]]]:
+    """(kind, item) of all that stands one step further."""
+    return [(kind, item) for one in relations for kind in one.get("look", {}).get("further", ()) for item in kind["items"]]
 
 
 def ids_in(relations: Iterable[Mapping[str, Any]]) -> set[str]:
     """The things that were named, and all that they are related to."""
     relations = list(relations)
-    return {str(one["id"]) for one in relations} | {str(i["id"]) for i in items_in(relations)}
+    return {str(one["id"]) for one in relations} | {str(i["id"]) for one in relations for g in one["groups"] for i in g["items"]}
 
 
 def ids_on_lines(relations: Sequence[Mapping[str, Any]]) -> set[str]:
     """Those of them that `lines_of_relations` names: a list that is not written out is only a number there."""
-    return {str(one["id"]) for one in relations} | {str(i["id"]) for one in relations[:OPENED] for g in _parted(one)[0] for i in g["items"]}
+    asked, starts = [one for one in relations if "inside" not in one], [one for one in relations if "inside" in one]
+    return {str(one["id"]) for one in relations} | {str(i["id"]) for one in (*asked[:OPENED], *starts) for g in _parted(one)[0] for i in g["items"]} \
+        | {str(item["id"]) for _, item in _further(relations)}
 
 
 def items_in(relations: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    return [i for one in relations for g in one["groups"] for i in g["items"]]
+    relations = list(relations)
+    return [i for one in relations for g in one["groups"] for i in g["items"]] + [item for _, item in _further(relations)]
 
 
 def edges_in(relations: Iterable[Mapping[str, Any]]) -> set[tuple[str, str, str]]:
     """(src, rel, dst) of all relations on the lists."""
-    return {(i["id"], g["rel"], one["id"]) if i.get("end", g["direction"]) == IN else (one["id"], g["rel"], i["id"])
-            for one in relations for g in one["groups"] for i in g["items"]}
+    relations = list(relations)
+    direct = [(one["id"], g["rel"], i["id"], i.get("end", g["direction"])) for one in relations for g in one["groups"] for i in g["items"]]
+    beyond = [(item["via"], kind["rel"], item["id"], kind["direction"]) for kind, item in _further(relations)]
+    return {(other, rel, here) if way == IN else (here, rel, other) for here, rel, other, way in (*direct, *beyond)}
 
 
 __all__ = [

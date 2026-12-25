@@ -731,7 +731,11 @@ def with_ended_callers(packet: AnswerPacket) -> AnswerPacket:
     def marked(item: Mapping[str, Any]) -> Mapping[str, Any]:
         return {**item, "ended": ended[item["source"]]} if item.get("source") in ended else item
 
-    relations = tuple({**one, "groups": [{**g, "items": [marked(i) for i in g["items"]]} for g in one["groups"]]} for one in packet.relations)
+    def lists(groups: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        return [{**g, "items": [marked(i) for i in g["items"]]} for g in groups]
+
+    relations = tuple({**one, "groups": lists(one["groups"]), **({"look": {**look, "further": lists(look["further"])}} if (look := one.get("look")) else {})}
+                      for one in packet.relations)
     edges = tuple({**e, "ended": ended[e["source"]]} if e.get("source") in ended else e for e in packet.edges)
     return replace(packet, relations=relations, edges=edges)
 

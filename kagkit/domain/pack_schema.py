@@ -103,6 +103,7 @@ class RelationMeaning:
     weak: bool = False  # says only that there is something
     now: dict[str, str] = field(default_factory=dict)  # role of the source, or ANY -> the name that is used instead
     fields: dict[str, FieldSpec] = field(default_factory=dict)
+    nth: int = 10**6  # its place in the catalogue; one that only a pack names stands behind all of them
 
     def joins(self, src: str, dst: str) -> bool:
         return (src, dst) in self.between or (self.way == TWO_WAY and (dst, src) in self.between)

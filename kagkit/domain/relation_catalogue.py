@@ -18,7 +18,7 @@ from kagkit.domain.pack_schema import ANY, RESERVED, ROLES, TWO_WAY, VALID_FIELD
 PURPOSES = ("structure", "execution", "data", "rule", "change", "order", "conflict", "sameness", "undecided")
 WAYS = ("one", TWO_WAY)
 ENDS = ("src", "dst")
-_KNOWN = frozenset(RelationMeaning.__dataclass_fields__) - {"name"}
+_KNOWN = frozenset(RelationMeaning.__dataclass_fields__) - {"name", "nth"}
 MAY_SAY = _KNOWN - {"writer", "now"}  # of a relation in a pack; `writer` is a word of the pack itself
 
 
@@ -106,7 +106,7 @@ def _wrong(r: RelationMeaning, known: Mapping[str, RelationMeaning]) -> Iterable
 def read_catalogue(raw: Mapping[str, Any]) -> Catalogue:
     """Raises ValueError with everything that is wrong."""
     made = Catalogue(
-        {name: _meaning(name, said) for name, said in raw.items() if name != "roles"},
+        {name: replace(_meaning(name, said), nth=nth) for nth, (name, said) in enumerate(raw.items()) if name != "roles"},
         {str(kind): role for role, kinds in raw.get("roles", {}).items() for kind in kinds},
     )
     wrong = [f"relation {r.name!r}: {what}" for r in made.relations.values() for what in _wrong(r, made.relations)]
