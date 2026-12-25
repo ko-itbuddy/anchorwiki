@@ -13,7 +13,6 @@ from unittest import mock
 from kagkit.domain.model import DEFAULT_FORMAT
 from tests.test_guard import guard
 from tests.test_plugin_guard import OURS as SCRIPTS, _Folders, plugin_guard
-from tests.effort import must_end  # noqa: E402
 
 OURS = SCRIPTS.replace("\\", "/")
 PRIVATE = f'pack = "packs/code-repo"\ncodec = "{DEFAULT_FORMAT}"\n\n[kb]\nname = "wiki"\nvisibility = "private"\nnote = "a (b)"\n'
@@ -103,7 +102,7 @@ class AgreeTest(_Both):
             (False, f"sed -i -E 's/(a+)+$/x/' {toml}"), (False, f"sed -i 's/{'a*' * 30}b/x/' {toml}"),
             (True, f"sed -i -E 's/(a+)+$/x/; s/private/public/' {toml}"), (True, f"sed -i -E 's/(priv|ate)+/public/' {toml}"),
         ):
-            with self.subTest(line=line[:60]), must_end(line[:60]):
+            with self.subTest(line=line[:60]):
                 self.assertEqual(bool(plugin_guard.judge("Bash", {"command": line}, str(self.kb))), wanted)
 
     def test_a_write_tool_and_a_kb_that_becomes_public(self) -> None:

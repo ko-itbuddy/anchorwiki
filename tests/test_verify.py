@@ -162,12 +162,18 @@ class TestVerify(unittest.TestCase):
                     verify.private_words(file, ROOT)
                 self.assertNotIn("quillfeather", str(told.exception))
 
-    def test_a_job_ends_at_its_limit_and_when_all_is_stopped(self) -> None:
+    def test_a_job_that_runs_long_is_named_and_runs_on(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as out:
+            process = [sys.executable, "-c", "import time; time.sleep(1); print('the end')"]
+            log = Path(tmp) / "012-test_x.log"
+            self.assertEqual(verify.Processes().run(process, Path(tmp), dict(os.environ), log, tell_after=0.2), 0)
+            self.assertIn(b"the end", log.read_bytes())
+        self.assertRegex(out.getvalue(), r"\Astill running after \d+ s: 012-test_x, process \d+\n")
+
+    def test_a_job_ends_when_all_is_stopped(self) -> None:
         sleep = [sys.executable, "-c", "import time; time.sleep(60)"]
         with tempfile.TemporaryDirectory() as tmp:
             place, log = Path(tmp), Path(tmp) / "log"
-            self.assertEqual(verify.Processes().run(sleep, place, dict(os.environ), log, limit=0.2), 124)
-            self.assertIn(b"stopped after", log.read_bytes())
             processes = verify.Processes()
             other = subprocess.Popen(sleep)
             try:

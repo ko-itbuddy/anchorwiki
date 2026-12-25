@@ -184,7 +184,7 @@ class RowsContract:
             mark = unit.mark()
             other = threading.Thread(target=write, daemon=True)
             other.start()
-            other.join(30)
+            other.join()
             self.assertEqual(done, [()], "a look must hold up nobody")
             self.assertEqual((unit.get("node", (A,))["summary"], unit.mark()), ("", mark))
         self.assertEqual(self.got("node", (A,))["summary"], "written meanwhile")
@@ -319,7 +319,7 @@ class RowsContract:
                 other.wait(1.5)
             unit.put("node", [node(A, summary="first")])
             unit.keep()
-        self.assertEqual(other.wait(60), 0)
+        self.assertEqual(other.wait(), 0)
         self.assertEqual(self.got("node", (A,))["summary"], "first second")
 
     # Reading

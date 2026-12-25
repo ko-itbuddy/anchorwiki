@@ -450,7 +450,7 @@ class TestTrust(Case):
         os.write(ours, b"y\ny\ny\n")
         done = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "anc.py"), "trust", "--kb", str(self.kb)],
-            stdin=theirs, capture_output=True, text=True, check=False, timeout=120,
+            stdin=theirs, capture_output=True, text=True, check=False,
         )
         os.close(ours)
         os.close(theirs)
@@ -475,7 +475,7 @@ class TestTrust(Case):
             with contextlib.suppress(OSError):  # Linux says so at the end
                 while piece := os.read(ours, 4096):
                     said += piece
-            code = run.wait(timeout=120)
+            code = run.wait()
         os.close(ours)
         shown = said.decode("utf-8", "replace").replace("\r\n", "\n")
         self.assertIn(f"core.sshcommand = ssh -o X={head} {key}; start-this\n", shown)

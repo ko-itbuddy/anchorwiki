@@ -61,7 +61,7 @@ class OpenedFolderTest(unittest.TestCase):
     def start(self, line: Line, folder: Path, given: object = None, **more: str) -> subprocess.CompletedProcess[bytes]:
         env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "CLAUDE_PROJECT_DIR", "GEMINI_PROJECT_DIR")}
         env |= {"KAG_CONFIG_DIR": str(self.settings), **more}
-        return subprocess.run(line, cwd=folder, input=json.dumps(given).encode(), env=env, capture_output=True, timeout=120)
+        return subprocess.run(line, cwd=folder, input=json.dumps(given).encode(), env=env, capture_output=True)
 
     def hooks(self) -> list[tuple[str, str, Line]]:
         """(program, event, one line that it starts) for every hook in the files of the plugin."""

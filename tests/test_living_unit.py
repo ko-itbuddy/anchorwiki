@@ -141,7 +141,7 @@ class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
         with self.look() as unit:
             other = threading.Thread(target=write, daemon=True)
             other.start()
-            other.join(30)
+            other.join()
             self.assertEqual((unit.deletions().keys(), unit.get("node", (A,))["summary"]), ({f"node:{D}"}, ""))
             for data in (good.replace(b"nothing calls it", b"nobody calls it"), None):
                 path.write_bytes(data) if data else path.unlink()

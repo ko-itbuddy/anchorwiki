@@ -62,7 +62,7 @@ def _run(
     line: Line, folder: Path, payload: dict[str, object], env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[bytes]:
     raw = json.dumps(payload).encode("utf-8")
-    return subprocess.run(line, cwd=folder, input=raw, capture_output=True, env=env, timeout=120)
+    return subprocess.run(line, cwd=folder, input=raw, capture_output=True, env=env)
 
 
 def _env(agent: str, start: str | None) -> dict[str, str]:

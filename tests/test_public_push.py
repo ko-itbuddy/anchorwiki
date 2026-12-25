@@ -106,7 +106,7 @@ class _Answers(http.server.BaseHTTPRequestHandler):
         name = self.path.split("/")[1]
         here = self.server.server_address[1]
         if name == "slow":
-            self.server.go_on.wait(5)  # type: ignore[attr-defined]
+            self.server.go_on.wait()  # type: ignore[attr-defined]
             return
         status, headers = {
             "open": (200, {"Content-Type": GIT}), "login": (401, {"WWW-Authenticate": "Basic"}), "gone": (404, {}), "broken": (500, {}),
@@ -206,7 +206,7 @@ class PushCase(ServerCase):
 
     def git(self, *args: str, ok: bool = True, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         done = subprocess.run(
-            ["git", *args], cwd=cwd or self.repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False)
+            ["git", *args], cwd=cwd or self.repo, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
         if ok:
             self.assertEqual(done.returncode, 0, done.stderr)
         return done

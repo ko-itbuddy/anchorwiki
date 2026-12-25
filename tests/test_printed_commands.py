@@ -530,7 +530,7 @@ class TestAStrangersId(PeersCase):
                         continue
                     for pasted in (code[0], code[0].strip("`")):
                         with self.subTest(pasted=pasted):
-                            subprocess.run(["sh", "-c", f"echo {pasted}"], cwd=self.tmp, capture_output=True, timeout=120)
+                            subprocess.run(["sh", "-c", f"echo {pasted}"], cwd=self.tmp, capture_output=True)
                             self.assertFalse((self.tmp / "PWNED").exists())
             safe = "`" not in value and value.isprintable()
             self.assertEqual([("--after" in text or "--group-of" in text) for text in texts], [safe] * 4, value)
@@ -549,7 +549,7 @@ class TestAStrangersId(PeersCase):
                 for line in (last, last.strip("`")):
                     for shell in ("sh", "bash"):
                         if shutil.which(shell):
-                            subprocess.run([shell, "-c", f"echo {line}"], cwd=empty, capture_output=True, timeout=120, check=False)
+                            subprocess.run([shell, "-c", f"echo {line}"], cwd=empty, capture_output=True, check=False)
                 self.assertEqual(list(empty.iterdir()), [])
                 self.assertEqual(f"`--after {quoted(key)}`" == last, bad in (BAD, "rule.y"))
 

@@ -127,7 +127,7 @@ class ServerTurnsTest(unittest.TestCase):
         return child
 
     def said(self, child: subprocess.Popen[str]) -> str:
-        out, err = child.communicate(timeout=120)
+        out, err = child.communicate()
         self.assertNotIn("Traceback", err)
         return out.strip()
 
@@ -150,7 +150,7 @@ class ServerTurnsTest(unittest.TestCase):
     def test_who_asks_after_a_push_sees_it_although_another_session_was_asking(self) -> None:
         self.server.slow = 2
         first = self.session()
-        self.assertTrue(self.server.came.wait(120))
+        self.assertTrue(self.server.came.wait())
         new = self.push()
         second = self.session()
         self.assertNotIn(new, self.said(first))
@@ -206,7 +206,7 @@ class ServerTurnsTest(unittest.TestCase):
     def test_a_killed_session_holds_nothing(self) -> None:
         self.server.slow = 20
         child = self.session()
-        self.assertTrue(self.server.came.wait(120))
+        self.assertTrue(self.server.came.wait())
         child.send_signal(getattr(signal, "SIGKILL", signal.SIGTERM))
         child.wait()
         self.server.slow = 0

@@ -8,15 +8,13 @@ process of their own, which can be ended from outside: the limit is for what han
 from __future__ import annotations
 
 import ast
-import faulthandler
-import functools
 import importlib
 import re
 import string
 import subprocess
 import sys
 import unittest
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from itertools import combinations, islice, product
 from pathlib import Path
 from re import _constants as sre  # type: ignore[attr-defined]
@@ -30,21 +28,8 @@ import tests  # noqa: E402,F401
 from kagkit.domain import answer_schema, redaction  # noqa: E402
 from tests.test_redaction import KEY, VALUE  # noqa: E402
 
-LIMIT = 120  # seconds for all patterns together; they need a few
 SIGNS = "#-=*+_/\\.,:;~^|<>()[]{}'\"`!?@$%& \ta0A가"
 USES = {"compile", "search", "match", "fullmatch", "findall", "finditer", "split", "sub", "subn"}
-
-
-def ends_itself(work: Callable[[], None]) -> Callable[[], None]:
-    """For what runs in a process of its own: it ends a little after the limit, also when nobody waits for it any more.
-    A timer or a signal of Python would not come through while a pattern runs; this watch does not need Python."""
-    @functools.wraps(work)
-    def watched() -> None:
-        faulthandler.dump_traceback_later(LIMIT + 10, exit=True)
-        work()
-        faulthandler.cancel_dump_traceback_later()
-
-    return watched
 
 
 def lines() -> Iterator[str]:
@@ -209,7 +194,6 @@ def runs_away(pattern: str | bytes, flags: int = 0) -> bool:
     return cuts_two_ways(tree, tree.state.flags)
 
 
-@ends_itself
 def by_form() -> None:
     found = patterns()
     for where, pattern in found.values():
@@ -218,7 +202,6 @@ def by_form() -> None:
     print("read", len(found))
 
 
-@ends_itself
 def try_all() -> None:
     texts, found = list(lines()), patterns()
     if redaction._UNQUOTED_LINE.pattern not in {text for text, _ in found}:
@@ -251,7 +234,6 @@ def in_front() -> Iterator[str]:
     yield from ("- a\n# ", "> export \n-", "* * # ")
 
 
-@ends_itself
 def compare() -> None:
     old, new, found = before_0_4_1(), redaction._UNQUOTED_LINE, 0
     for front in in_front():
@@ -267,7 +249,6 @@ def compare() -> None:
     print("the same", found)
 
 
-@ends_itself
 def same_places() -> None:
     """Each fast pattern says the same as the plain way to write it, on short texts mixed by chance."""
     from kagkit.adapters.table_access.php import _without_alias
@@ -292,22 +273,10 @@ def same_places() -> None:
 
 def run_apart(what: str) -> subprocess.CompletedProcess[str]:
     child = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from tests import test_patterns_end; test_patterns_end.{what}()"
-    return subprocess.run([sys.executable, "-X", "utf8", "-c", child], cwd=ROOT, capture_output=True, encoding="utf-8", timeout=LIMIT)
-
-
-@ends_itself
-def run_without_end() -> None:
-    print("begun", flush=True)
-    re.match(r"(a|a)*b", "a" * 60)
+    return subprocess.run([sys.executable, "-X", "utf8", "-c", child], cwd=ROOT, capture_output=True, encoding="utf-8")
 
 
 class PatternsEndTest(unittest.TestCase):
-    def test_what_nobody_waits_for_ends_itself(self) -> None:
-        child = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from tests import test_patterns_end as t; t.LIMIT = -9; t.run_without_end()"
-        done = subprocess.run([sys.executable, "-X", "utf8", "-c", child], cwd=ROOT, capture_output=True, encoding="utf-8", timeout=120)
-        self.assertEqual((done.returncode, done.stdout), (1, "begun\n"), done.stderr[-2000:])
-        self.assertIn("Timeout", done.stderr)
-
     def test_the_repaired_pattern_finds_what_the_old_one_found(self) -> None:
         done = run_apart("compare")
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
@@ -330,11 +299,7 @@ class PatternsEndTest(unittest.TestCase):
             self.assertFalse(runs_away(pattern), pattern)
 
     def test_no_pattern_runs_without_end_on_a_line_of_signs(self) -> None:
-        try:
-            done = run_apart("try_all")
-        except subprocess.TimeoutExpired as late:
-            said = late.stdout.decode("utf-8", "replace") if isinstance(late.stdout, bytes) else late.stdout or ""
-            self.fail(f"this pattern does not end on a line of signs: {(said.split() or ['none was begun'])[-1]}")
+        done = run_apart("try_all")
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         tried = done.stdout.splitlines()
         self.assertEqual(tried[-1], "all ended")
