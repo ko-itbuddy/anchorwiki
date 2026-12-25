@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from kagkit.domain.table_files import name_of, name_staged
+
+_LOOKS, _PAUSE = 20, 0.01  # seconds
 
 
 def files_in(base: Path) -> dict[str, Path]:
@@ -24,7 +27,17 @@ def staged_in(journal: Path) -> dict[str, Path]:
     return {name: path for path in sorted(journal.glob("*.sql")) if (name := name_staged(path.name)) is not None}
 
 
+def leads_away(folder: Path) -> bool:
+    """Whether it is a link, also a junction of Windows, which is no symbolic link there. While a folder is being deleted, Windows says
+    that it lies elsewhere: so that counts when it stays."""
+    for left in reversed(range(_LOOKS)):
+        if folder.resolve() == folder.parent.resolve() / folder.name:
+            return False
+        if left:
+            time.sleep(_PAUSE)
+    return True
+
+
 def refuse_linked(folder: Path) -> None:
-    """Also a junction of Windows, which is no symbolic link there."""
-    if folder.resolve() != folder.parent.resolve() / folder.name:
+    if leads_away(folder):
         raise ValueError(f"{folder.name} is a link; the parts of a table must lie in a folder of its own")

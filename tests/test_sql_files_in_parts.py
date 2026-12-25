@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec import journal  # noqa: E402
+from kagkit.adapters.codec import journal, sqldump  # noqa: E402
 from kagkit.adapters.codec.on_disk import files_in  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, files_apart, parse_line  # noqa: E402
 from kagkit.adapters.peer_folder import read_folder  # noqa: E402
@@ -212,6 +212,41 @@ class ReadingTest(PartsCase):
         except OSError:  # Windows lets not everybody make one
             self.skipTest("no links here")
         self.assertRaisesRegex(ValueError, "node is a link", self.there().rows)
+
+    def test_a_folder_that_is_just_being_deleted_is_no_link(self) -> None:
+        divide(self.files, "node", 1)
+        real, left = Path.resolve, [0]
+
+        def resolve(path: Path, strict: bool = False) -> Path:
+            if path.name == "node" and left[0]:
+                left[0] -= 1
+                return self.home / "elsewhere"
+            return real(path, strict)
+
+        with mock.patch.object(Path, "resolve", resolve):
+            left[0] = 2
+            self.assertIn("node/0", files_in(self.files))
+            left[0] = 1000
+            self.assertRaisesRegex(ValueError, "node is a link", files_in, self.files)
+
+    def test_a_waiting_file_that_is_just_being_deleted_is_looked_at_again(self) -> None:
+        waits = self.files.parent / ".state" / "dumps-journal"
+        waits.mkdir(parents=True, exist_ok=True)
+        (waits / "COMMIT").write_text("node", encoding="utf-8")
+        (waits / "node.sql").write_bytes((self.files / "node.sql").read_bytes())
+        read, left = sqldump._read_dump, [0]
+
+        def refused(path: Path) -> bytes:
+            if path.parent == waits and left[0]:
+                left[0] -= 1
+                raise PermissionError(13, "being deleted")
+            return read(path)
+
+        with mock.patch.object(sqldump, "_read_dump", refused), mock.patch.object(sqldump.time, "sleep"):
+            left[0] = 2
+            self.assertEqual(list(sqldump._waiting(waits)), ["node"])
+            left[0] = 1000
+            self.assertRaises(PermissionError, sqldump._waiting, waits)
 
     def test_two_branches_joined(self) -> None:
         """Git joins each part by itself; what both sides brought is settled as in one file."""

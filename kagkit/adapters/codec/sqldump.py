@@ -403,13 +403,17 @@ def _parse_apart(files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]:
 
 def _waiting(journal: Path) -> dict[str, bytes]:
     """The files of a committed write that are not in place yet. Without the lock they can go while they are read."""
-    for _ in range(_LOOKS):
+    for left in reversed(range(_LOOKS)):
         try:
             if not _is_plain(journal / "COMMIT") or journal.is_symlink():
                 return {}
             return {name: _read_dump(path) for name, path in staged_in(journal).items() if path.is_file()}
         except FileNotFoundError:
-            time.sleep(0.05)
+            pass
+        except PermissionError:  # Windows says so of a file that is just being deleted
+            if not left:
+                raise
+        time.sleep(0.05)
     raise ValueError(f"another session is writing into {journal.parent.parent}; run this again")
 
 
