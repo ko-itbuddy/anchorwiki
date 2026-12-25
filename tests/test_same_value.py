@@ -246,6 +246,25 @@ class TestInAWiki(unittest.TestCase):
         left = [a for n in self.rows().table("node") if n["type"] == "gap" and (a := json.loads(n["attrs_json"]))["reason"] == "field-untyped"]
         self.assertEqual([(g["kind"], g["reason"], g["from"], g["raw"].split()[:2]) for g in left], [("field", "field-untyped", ONE.node_id, ["response", "rest"])])
 
+    def test_a_relation_from_an_id_without_a_file_stays_and_is_named(self) -> None:
+        self.map()
+        usual = self.draw(NAME)
+        asks = next(e for e in self.rows().table("edge") if e["src"] == SHOW.node_id and e["rel"] == "requests")
+        shown = next(n for n in self.rows().table("node") if n["id"] == SHOW.node_id)
+        proof = {k: v for k, v in next(e for e in self.rows().table("evidence") if e["row_key"] == f"node:{ONE.node_id}").items() if k != "seq"}
+        by_hand = {"origin": "agent", "confidence": "heuristic"}
+        rows = [("node", {**shown, "id": one, "label": one, **by_hand}) for one in ("function:pond", "function:reed")]
+        rows += [("edge", {**asks, "src": "function:pond", **by_hand}), ("edge", {**asks, "src": "function:reed", "rel": "uses_value", "dst": READ, **by_hand})]
+        changes = [Change("upsert", table, row) for table, row in rows]
+        changes += [Change("upsert", "evidence", {**proof, "row_key": key, "seq": 1}) for key in (
+            "node:function:pond", "node:function:reed", f"edge:function:pond|{asks['rel']}|{asks['dst']}", f"edge:function:reed|uses_value|{READ}")]
+        self.all.stored, result = apply_gateway_changes(self.rows(), changes, PACK, faults_of, by_tool=True)
+        self.assertTrue(result.ok, result.error)
+        for full in (False, True):
+            done = self.draw(NAME, full=full)
+            self.assertEqual((done.without_file, done.routes, done.requests, done.pairs), (("function:pond", "function:reed"), 1, 1, usual.pairs))
+            self.assertLessEqual({("function:pond", asks["dst"]), ("function:reed", READ)}, {(e["src"], e["dst"]) for e in self.rows().table("edge")})
+
     def test_a_request_that_is_not_certain_ties_nothing_for_certain(self) -> None:
         self.map(exact=False)
         self.draw(NAME)

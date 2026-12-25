@@ -50,9 +50,9 @@ def new_id(node_type: str, source: str, path: str, qualname: str = "") -> str:
 
 
 def source_of(node_id: str) -> str:
-    """The source named in an id made by `new_id`."""
-    name = node_id.split("/", 1)[0].split(".", 1)[1]
-    return _unescape(name)
+    """The source named in an id made by `new_id`; "" for one that names none, as a person may write it."""
+    head, slash, _ = node_id.partition("/")
+    return _unescape(head.partition(".")[2]) if slash else ""
 
 
 def place_of(node_id: str) -> tuple[str, str, str, str] | None:
