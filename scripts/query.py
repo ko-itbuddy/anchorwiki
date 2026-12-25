@@ -30,6 +30,7 @@ from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.freshness import sync_mode_of  # noqa: E402
 from kagkit.domain.shown_groups import list_text  # noqa: E402
 from scripts._filters import add_filter_options, as_of_today, deleted_of, deleted_text, groups_of, page_of, plan_of, search_of, wants_deleted  # noqa: E402
+from scripts._values import asked_values  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -196,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
                 ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
                 kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
                 question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache_or_none(ctx.cfg.cache), with_dates=True,
-                where=where, page=page and page_of(args, ctx.pack, where), grouper=ctx.cfg.grouper, files_on=files_on,
+                where=where, page=page and page_of(args, ctx.pack, where), grouper=ctx.cfg.grouper, files_on=files_on, values=asked_values(ctx),
             ).outcome
     return _print_found(ctx, view, res)
 

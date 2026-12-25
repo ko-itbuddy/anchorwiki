@@ -100,6 +100,8 @@ uv run scripts/answer.py --kb examples/shop/kb --format json "환불 가능 기�
 uv run scripts/answer.py --validate-file ./reply.md
 ```
 
+질문에 열의 이름(`테이블.열`)과 `비면`, `빈 값`, `null`, `empty` 같은 말이 있으면 답에 `1c` 절(JSON은 `values`)이 붙고, `query.py`에는 `[values]`로 나옵니다. `수 있어`, `왜`, `can`, `why`가 함께 있으면 그 상태가 생길 수 있는지도 판정합니다. 테이블 정의를 읽어야 하므로 `uv run --extra ddl scripts/answer.py`로 실행하세요. 읽는 법은 [물어보기](guide/ask.md#값이-비면-어떻게-되는지-묻기)에 있습니다.
+
 
 ### 동기화 옵션 (`scripts/sync.py` & `kag.yaml`)
 아래 옵션은 `origin` 이 없는 소스에만 적용됩니다. KB 와 다른 저장소의 `origin` 있는 Git 소스는 항상 `always` 로 동작하고 `manual` 지정은 거절됩니다.

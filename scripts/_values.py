@@ -1,0 +1,34 @@
+"""What answer.py and query.py hand on for a question about an empty value: the followed columns, the reader of definitions, the commands to print."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from kagkit.adapters.vcs.trust import quoted
+from kagkit.application.ask_value_uc import AskedValues
+from kagkit.application.can_it_be_uc import SqlReading
+from scripts._wiring import KBContext, make_vcs_by_kind
+
+if TYPE_CHECKING:
+    from kagkit.ports.ddl import DdlReader
+
+
+def _definition_reader() -> DdlReader:
+    """Imported only when a verdict is asked for: it needs the extra `ddl`."""
+    from kagkit.adapters.ddl.by_file import DefinitionReader
+
+    return DefinitionReader()
+
+
+def asked_values(ctx: KBContext) -> AskedValues:
+    from kagkit.adapters.route_map.commit_tree import CommitSourceTree
+
+    kb, code = str(ctx.kb_dir), make_vcs_by_kind()["code"]
+    return AskedValues(
+        follow=ctx.cfg.follow,
+        sql=SqlReading(lambda pinned: CommitSourceTree(code, pinned), _definition_reader),
+        to_follow=lambda column: f"uv run --extra map --extra ddl scripts/map.py --kb {quoted(kb)} --follow {quoted(column)}",
+        to_read=f"uv run --extra map --extra ddl scripts/map.py --kb {quoted(kb)}",
+        to_close=f"uv run scripts/map.py --kb {quoted(kb)} --gaps --fillable",
+        to_judge=lambda question: f"uv run --extra ddl scripts/answer.py --kb {quoted(kb)} {quoted(question)}",
+    )

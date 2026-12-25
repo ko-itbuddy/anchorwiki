@@ -208,6 +208,8 @@ def _passing_lines(facts: Facts) -> tuple[Line, ...]:
     # Every statement of the last function has to pass it on: which of them the chain means is not known.
     words: dict[str, set[str]] = {}
     for writer in facts.writers or ():
+        if writer.proved and writer.if_empty == NOT_NAMED and writer.rel == UPDATE:
+            continue  # it leaves the column as it was
         words.setdefault(writer.id, set()).add(writer.if_empty if writer.proved else UNCONFIRMED)
     for chain in facts.chains:
         first = chain.entrance

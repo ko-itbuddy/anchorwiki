@@ -36,6 +36,7 @@ from tests import sourced  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 
 SPOT = Spot("a.py", "f", "function", (1, 3), 2, 2)
+RECEIVER = "column.db/shop/score::receiver"
 NAME, NICK, TO = (ColumnOf(TableName("", t), c) for t, c in (("orders", "name"), ("orders", "nick"), ("score", "receiver")))
 
 
@@ -91,24 +92,32 @@ class Desk {
     jdbc.update("INSERT INTO score (receiver) SELECT receiver_name FROM orders");
     jdbc.update("INSERT INTO score (receiver) SELECT nick FROM orders");
   }
+  void three() {
+    jdbc.update("UPDATE score SET receiver = 'x'");
+    jdbc.update("UPDATE score SET points = 1");
+    jdbc.update("UPDATE score SET points = 2"); jdbc.update("UPDATE score SET receiver = NULL");
+    jdbc.update("UPDATE score SET RECEIVER = NULL");
+  }
+  void four() { jdbc.update("UPDATE score SET points = 1"); jdbc.update("WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM r) UPDATE score SET receiver = 'x'"); }
 }
 """
 
     def drawn(self, *followed: str) -> dict[str, tuple[dict, list[dict]]]:
         """Row key -> its values, and the places that it cites."""
         from kagkit.adapters.table_access.java import JavaTableReader
-        columns = {"orders": ("id", "receiver_name", "nick"), "score": ("receiver",)}
+        columns = {"orders": ("id", "receiver_name", "nick"), "score": ("receiver", "points")}
         tables = [Table("db", "shop", name, Place("V1.sql", 1, 1), [Column(c, "text", Place("V1.sql", 1, 1), True) for c in those]) for name, those in columns.items()]
         use = JavaTableReader().read({"Order.java": self.ORDER, "Orders.java": self.STORE, "Desk.java": self.USES})
         links, missed = join(use, {a.base: Target(("db",), "shop", True, True) for a in use.accesses}, [t.key for t in tables])
-        values, unread = db_kb_uc._Values(tables, followed).of(use.statements, links, [])
+        values, unread, silent = db_kb_uc._Values(tables, followed).of(use.statements, links, [])
         source = db_write_uc.ReadSource("c1", {}, {}, {})
-        facts = db_write_uc.DbFacts(gaps={"api": [*missed, *unread]}, values={"api": values}, sources={"api": source})
+        facts = db_write_uc.DbFacts(gaps={"api": [*missed, *unread]}, values={"api": values}, sources={"api": source}, links={"api": links}, not_named={"api": silent})
         adapter = mock.Mock(anchor=lambda src, at: mock.Mock(to_json=lambda: json.dumps({"commit": "c1", "sha256": f"text of line {at.data['line']}"})))
-        drawer = db_write_uc._Drawer({"api": mock.Mock(kind="code")}, facts, adapter, mock.Mock())
+        drawer = db_write_uc._Drawer({"api": mock.Mock(kind="code")}, facts, adapter, mock.Mock(rels=db_write_uc.DB_RELS))
+        drawer.uses()
         drawer.values()
         drawer.gaps()
-        return {key: (json.loads(row["attrs_json"]), [json.loads(p["locator_json"]) for p in proofs]) for key, (_, row, proofs) in drawer.rows.items()}
+        return {key: (json.loads(row.get("attrs_json", "{}")), [json.loads(p["locator_json"]) for p in proofs]) for key, (_, row, proofs) in drawer.rows.items()}
 
     def open_places(self, *followed: str) -> set[tuple[str, str, str]]:
         return {(without_types(attrs["from"]).rpartition(".")[2], attrs["rel"], attrs["raw"]) for attrs, _ in self.drawn(*followed).values() if attrs.get("reason") == VALUE_UNREAD}
@@ -124,10 +133,23 @@ class Desk {
                 self.assertEqual(json.loads(attrs["candidates"]), [NAME_ID])
 
     def test_statements_that_make_it_from_something_else_say_so_themselves(self) -> None:
-        rows = {key: said for key, said in self.drawn("column.db/shop/score::receiver").items() if "two" in key and SETS_VALUE in key}
+        rows = {key: said for key, said in self.drawn(RECEIVER).items() if "two" in key and SETS_VALUE in key}
         (attrs, places), = rows.values()
         self.assertEqual(json.loads(attrs["from"]), ["column.db/shop/orders::nick", NAME_ID])
         self.assertEqual({p["line"]: json.loads(p["from"]) for p in places}, {9: [NAME_ID], 10: ["column.db/shop/orders::nick"]})
+
+    def test_every_statement_that_writes_the_table_is_cited(self) -> None:
+        def cited(*followed: str) -> list[tuple[int, list[str]]]:
+            (_, places), = [said for key, said in self.drawn(*followed).items() if "three" in key and "|updates|" in key]
+            return sorted((p["line"], json.loads(p.get("not_named", "[]"))) for p in places)
+
+        self.assertEqual(cited(), [(13, [])])  # the first one is enough for a table that nobody follows
+        self.assertEqual(cited(RECEIVER), [(13, []), (14, [RECEIVER]), (15, [RECEIVER]), (16, [])])
+        (_, set_at), = [said for key, said in self.drawn(RECEIVER).items() if "three" in key and SETS_VALUE in key]
+        self.assertEqual({p["line"] for p in set_at}, {13, 15, 16})
+
+    def test_a_settled_statement_hides_no_other_one_on_its_line(self) -> None:
+        self.assertIn(("four", SETS_VALUE, "score.receiver"), self.open_places(RECEIVER))
 
 
 class TestTheList(unittest.TestCase):

@@ -44,6 +44,7 @@ Read the result like this. The section names are printed in Korean.
 |---|---|
 | `1. 핵심 결과` (key results) | How many pieces of evidence were found |
 | `1a. 물은 이름의 관계` (relations of the name) | Appears only when the question has the exact name of a table or function. Every direct relation of it, one on a line, none left out |
+| `1c. 값이 비면` (if the value is empty) | Only when you ask about an empty value and give the exact name of the column. See "Ask what becomes of an empty value" below |
 | `2. 근거 명세표` (evidence table) | For each piece of evidence, how far it can be trusted, file and line number, commit |
 | `2a. 낱말만 겹치는 것` (only shares words) | Appears only together with 1a. Rows that only have words of the question and may be about something else |
 | `3. 관계 경로` (relation paths) | What calls, reads and writes what |
@@ -63,6 +64,23 @@ When you ask with an exact name, you can rely on the number of relations.
   - A link that review refuted is not followed. Rules, tickets and documents stand in `1a` only.
 - `30개 중 28개, 2개는 원본이 바뀜` means that 28 of 30 hold now and that the original of 2 has changed. `--include-stale` lists those too, marked.
 - If the name is an everyday word such as `order`, add its type (`the order table`) or ask with the name alone.
+
+## Ask what becomes of an empty value
+
+Pick one column and ask what becomes of its value when it is empty (NULL), or whether it can be empty at all. Write the column as `table.column`.
+
+```bash
+uv run --extra ddl scripts/answer.py --kb ../team-wiki/kb "what if orders.receiver_name is empty?"
+uv run --extra ddl scripts/answer.py --kb ../team-wiki/kb "can score.receiver_name be null?"
+```
+
+For a column that is asked about for the first time the answer says `아직 따라가지 않습니다` (not followed yet) and gives the command to run. Run it once and ask again. From then on the column is read along each time the wiki is brought up to date.
+
+- "What if it is empty?" lists in order the places that use the value and hand it on. Each says what it does with an empty one (passes it on, puts another value there, leaves the row out and so on), with file, line and commit. When places do different things, that is said. Which one is right is for a person to decide.
+- "Can it be empty?" begins with `생길 수 있음` (can come to be), `생길 수 없음` (cannot come to be) or `모름` (unknown). The first two show the lines of code that prove it. `모름` gives the first thing that is missing and what to do next. A script judges, not the AI.
+- One thing that could not be checked makes it `모름`. Only SQL that stands in the code as text is judged. A place where no statement can be seen, as with JPA, gives `모름`.
+- The verdict holds for the code of the commits in the answer. Older rows, values changed by hand and repositories that are not registered are not covered.
+- You also get a query that counts such rows, and the order in which to repair them. A person runs both. AnchorWiki connects to no database.
 
 ## Ask several wikis at once
 
