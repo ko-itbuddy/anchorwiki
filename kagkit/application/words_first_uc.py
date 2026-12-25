@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.application.running_uc import NOTHING_BESIDE, SaidBeside
 from kagkit.application.view_uc import CheckedView
 from kagkit.application.wide_uc import Wide, search_wide, wide_text
 from kagkit.domain.alignment import content_words, expand, rank, tokenize_question
@@ -25,7 +26,7 @@ from kagkit.domain.peer_items import BOOKKEEPING
 from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.signs import without_line
 from kagkit.domain.themes import Place, file_of
-from kagkit.domain.told import in_text
+from kagkit.domain.told import in_text, inert
 from kagkit.ports.protocols import KnowledgeStore
 
 MOST_ROWS = 100  # looked up for the words of the question, for the added words, and of the rows the tables name
@@ -134,22 +135,34 @@ def _turns(a: list[str], b: list[str]) -> list[list[str]]:
     return [a[n:n + 1] + b[n:n + 1] for n in range(max(len(a), len(b)))]
 
 
-def quick_text(store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | None = None, note: str = "") -> str:
-    """One page of the places; `wide`: what the wide search found, for one list of both; `note`: why it has no part in it."""
+def quick_text(
+    store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | None = None, note: str = "",
+    beside: SaidBeside | None = None,
+) -> str:
+    """One page of the places; `wide`: what the wide search found, for one list of both; `note`: why it has no part in it.
+
+    `beside`: what is said beside evidence about running branches and ended services.
+    """
     places = joined(quick, wide) if wide else [(name, ids, "words") for name, ids in quick.places]
     rows = {**(wide.rows if wide else {}), **quick.rows}
     status = {**(wide.status if wide else {}), **quick.status}
 
     cited: set[tuple[str, str]] = set()  # by the rows shown: source and place
     documents: set[str] = set()  # that these rows stand in
+    listed = [i for _, ids, _ in places[:limit] for i in ids[:_ROWS]]
+    evidence_of = {i: store.evidence(f"node:{i}") for i in dict.fromkeys(listed)}
+    said = beside([ev for found in evidence_of.values() for ev in found], quick.passages) if beside else NOTHING_BESIDE
+    shown: list[dict[str, Any]] = []  # evidence of the rows that are printed
 
     def row(node_id: str) -> str:
         old = f" [{status[node_id]}]" if node_id in status else ""
-        evidence = store.evidence(f"node:{node_id}")
+        evidence = evidence_of[node_id]
+        shown.extend(evidence)
         at = _place_of(evidence) or (wide.at.get(node_id, "") if wide else "")
         cited.update((e["source"], e["locator_json"]) for e in evidence)
         documents.add(without_line(mask_tree(at)))
-        return f"[{rows[node_id]['confidence']}]{old} {in_text(mask_tree(node_id))}" + (f" ({in_text(mask_tree(at))})" if at else "")
+        marks = inert("".join(dict.fromkeys(map(said.of, evidence))))
+        return f"[{rows[node_id]['confidence']}]{old} {in_text(mask_tree(node_id))}" + (f" ({in_text(mask_tree(at))})" if at else "") + marks
 
     lines = ["[words] added by the word tables of this wiki: " + in_text(mask_values(", ".join(quick.added))) if quick.added
              else "[words] the word tables of this wiki added nothing; the skill `build-terms` fills them"]
@@ -158,17 +171,21 @@ def quick_text(store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | Non
     lines += [f"[note] {in_text(mask_values(why))}" for why in [note, *(wide.notes if wide else ())] if why]
     lines.append(f"[places] {min(limit, len(places))} of {len(places)} place(s); they are no evidence: ask for one by its id before you cite it" if places
                  else "[places] none: no row was found by these words")
-    for n, (name, ids, how) in enumerate(places[:limit], 1):
+    below = sorted(places[:limit], key=lambda place: bool(place[1]) and said.gone(ev for i in place[1][:_ROWS] for ev in evidence_of[i]))  # ended services last
+    for n, (name, ids, how) in enumerate(below, 1):
         lines.append(f"{n}. {in_text(mask_tree(name))} ({how})")
-        lines += [f"   - {row(i)}" for i in ids[:_ROWS]]
+        lines += [f"   - {row(i)}" for i in sorted(ids[:_ROWS], key=lambda i: said.gone(evidence_of[i]))]
     others = [c for c in quick.passages if (c["source"], c["locator_json"]) not in cited
               and mask_tree(f"{c['source']}:{document_of(c['locator_json'])}") not in documents]
-    if others := others[:min(limit, PASSAGES_BESIDE if places else PASSAGES_ALONE)]:
+    if others := sorted(others[:min(limit, PASSAGES_BESIDE if places else PASSAGES_ALONE)], key=lambda c: said.gone([c])):
         lines.append(f"[passages] {len(others)}{' of other documents' if places else ''}; to cite one, ask without --quick")
-        lines += [f"{n}. {_passage(c, quick)}" for n, c in enumerate(others, 1)]
+        of_passage = [{"row_key": c["chunk_id"], "seq": 0, "source": c["source"]} for c in others]
+        shown.extend(of_passage)
+        lines += [f"{n}. {_passage(c, quick)}{inert(said.of(ev))}" for n, (c, ev) in enumerate(zip(others, of_passage, strict=True), 1)]
+    lines += said.lines(shown, lambda value: in_text(mask_values(value)))
     if wide:
-        said = wide_text(wide).splitlines()
-        lines += [line for line in said[next(n for n, line in enumerate(said) if line.startswith("[themes]")):] if not line.startswith("RESULT: ")]
+        themes = wide_text(wide).splitlines()
+        lines += [line for line in themes[next(n for n, line in enumerate(themes) if line.startswith("[themes]")):] if not line.startswith("RESULT: ")]
     lines.append("RESULT: " + (
         "places found" if places else "passages found" if others
         else "nothing found by these words, which does not mean that this wiki has nothing: go on with other words, "
@@ -199,7 +216,7 @@ def _place_of(evidence: Sequence[Mapping[str, Any]]) -> str:
 
 def subject_text(
     view: CheckedView, pack: Pack, grouper: str, question: str, words: Sequence[str], sql: str | None, match: Callable[..., Any],
-    *, wide: bool, quick: bool, include_stale: bool, limit: int,
+    *, wide: bool, quick: bool, include_stale: bool, limit: int, beside: SaidBeside | None = None,
 ) -> str | None:
     """What `--global` (`wide`) and `--quick` say of a subject, None when nothing. `match` writes words as the text index asks for them."""
     engine = wide and not (quick and GROUPS not in pack.rels)
@@ -213,5 +230,5 @@ def subject_text(
             raise
         note = f"--global gave no answer: {exc}"  # the words have theirs all the same
     if quick:
-        return quick_text(view.full, search_words(view, pack, question, words, match, include_stale=include_stale), limit, found, note)
+        return quick_text(view.full, search_words(view, pack, question, words, match, include_stale=include_stale), limit, found, note, beside)
     return wide_text(found) if found else None

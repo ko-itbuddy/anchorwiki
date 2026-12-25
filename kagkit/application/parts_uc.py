@@ -9,6 +9,7 @@ from typing import Any
 
 from kagkit.application.wiki_reads import CitedEvidence
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
+from kagkit.application.running_uc import beside_rows
 from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.application.view_uc import CheckedView, dates_of, drift_of, query_view
@@ -26,6 +27,7 @@ from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.domain.row_time import as_text
 from kagkit.domain.source_date import IN_FORCE
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, WorkspaceFS
+from kagkit.ports.running_branch import FilesOnBranch
 
 
 @dataclass(frozen=True)
@@ -141,6 +143,7 @@ def waiting(store: Any, question: str, where: Where, shown: Collection[str]) -> 
 def as_answer(
     fs: WorkspaceFS, codec: DumpCodec, clock: Clock, pack: Pack, view: CheckedView, adapters: Mapping[str, EvidenceAdapter], now: datetime,
     *, kb_dir: str, dump_dir: str, kb_label: str, question: str, found: Sequence[Item], unverified_badge: str,
+    files_on: FilesOnBranch | None = None,  # None: nothing is compared with a running branch
 ) -> AnswerPacket:
     """What a reader chose, as the rows of an answer: source, place, state and version come from here and not from the reader."""
     rows = view.current.load_all(without=all_but("source"))
@@ -165,4 +168,5 @@ def as_answer(
         stated_by_ev=stated_links(cited, view.current.passages_in(documents_of(cited)), drift),
         date_by_ev=date_citations(cited, pack, sources, adapters, now, drift),
         answered_at=now.isoformat(), unverified_badge=unverified_badge,
+        running_by_ev=beside_rows(cited, sources, pack, files_on).told,
     )

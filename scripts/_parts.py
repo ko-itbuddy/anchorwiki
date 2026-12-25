@@ -10,11 +10,12 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
+from kagkit.adapters.vcs.running_branch import files_on
 from kagkit.application.missing_text_uc import missing_texts
 from kagkit.application.part_files_uc import remove_parts, write_parts
 from kagkit.application.parts_uc import Collected, as_answer, collect
 from kagkit.application.view_uc import CheckedView
-from kagkit.domain.answer_schema import render_answer_markdown
+from kagkit.domain.answer_schema import render_answer_markdown, with_ended_callers
 from kagkit.domain.derived import chunk_title
 from kagkit.domain.filters import FilterError, Where
 from kagkit.domain.reading_parts import Item, Passage, judge
@@ -87,7 +88,8 @@ def in_parts(args: argparse.Namespace, ctx: KBContext, view: CheckedView, where:
         left = ""
     except OSError as exc:
         left = f"the files of the parts could not be deleted: {one_line(exc)}"
-    packet = as_answer(ctx.fs, ctx.codec, ctx.clock, ctx.pack, view, adapters, now, **what, dump_dir=str(ctx.dump_dir), kb_label=label, found=read.found, unverified_badge=badge)
+    packet = as_answer(ctx.fs, ctx.codec, ctx.clock, ctx.pack, view, adapters, now, **what, dump_dir=str(ctx.dump_dir), kb_label=label, found=read.found, unverified_badge=badge, files_on=files_on)
+    packet = with_ended_callers(replace(packet, ended=ctx.ended_marks()))
     if as_json:
         done = _begun(got) | {"parts_read": read.parts_read, "passages_read": read.passages_read, "not_read": read.not_read, "wrong": read.said}
         return Said(0 if read.whole and not left else 1, json.dumps(packet.to_dict() | {"reading": done}, ensure_ascii=False, indent=2), left)

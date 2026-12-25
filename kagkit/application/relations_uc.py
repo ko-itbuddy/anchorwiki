@@ -199,8 +199,10 @@ def _collected(
         kind = str(node.get("type", ""))  # only what has a relation of an order is walked
         ordered = any((meant := pack.meaning(e["rel"], kind, kind)) and meant.waits for e in listed_once[nid])
         blocking = blocking_of(shown, view.full, pack, nid, view.refuted, view.stale, place, cited) if ordered else {}
+        of = cited(f"node:{nid}")
         out.append({
             **({"blocking": blocking} if blocking else {}),
+            **({"source": str(of[0]["source"])} if of else {}),
             "id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": place(format_row_key("node", (nid,))),
             "confidence": str(node.get("confidence", "heuristic")), **mark, **_state(view, f"node:{nid}"), "groups": grouped(listed_once[nid], asked[nid], labels, names[nid]),
             **({"table": True} if (spec := pack.node_types.get(str(node.get("type", "")))) and spec.part == "data" else {}),

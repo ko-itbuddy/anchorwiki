@@ -9,7 +9,7 @@ from typing import Any
 from kagkit.application.findings import KeepsFindings
 from kagkit.application.index_uc import never_read
 from kagkit.application.parts_uc import waiting
-from kagkit.application.running_uc import compared_with_running
+from kagkit.application.running_uc import beside_rows
 from kagkit.application.wiki_reads import CitedEvidence
 from kagkit.domain.found_rows import FOUND, NOTHING, QueryOutcome
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
@@ -166,8 +166,7 @@ def _packet(
         adapter_by_kind={k: v.adapter for k, v in pack.evidence_kinds.items()},
         source_kind_by_name={str(s["name"]): str(s["kind"]) for s in sources},
         repositories=repository_names(sources),
-        running_by_ev=compared_with_running(
-            ev_by_key, source_map, {k for k, v in pack.evidence_kinds.items() if v.adapter == "code"}, files_on) if files_on else {},
+        running_by_ev=beside_rows(cited, source_map, pack, files_on).told,
         edge_by_key=graded_edges(qres.bundle),
         excerpt_by_ev=excerpt_by_ev,
         error_by_ev=error_by_ev,

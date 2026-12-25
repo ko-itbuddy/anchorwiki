@@ -13,6 +13,7 @@ from kagkit.application.cache_uc import prune_unservable
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.findings import Made
 from kagkit.application.query_text import ROWS, ResultText, lines_of_dates, lines_of_filter, lines_of_what_is_missing
+from kagkit.application.running_uc import beside_rows
 from kagkit.application.same_name_uc import names_with_several
 from kagkit.application.seed_uc import Question, in_order, seed, sort_value
 from kagkit.application.snapshot_uc import folders_away
@@ -35,11 +36,12 @@ from kagkit.domain.not_seen import NO_TEXT
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.record_date import RecordDate
-from kagkit.domain.redaction import mask_tree
+from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.same_name import SEVERAL
 from kagkit.domain.told import in_text
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, SourceCache, WorkspaceFS
+from kagkit.ports.running_branch import FilesOnBranch
 
 Row = dict[str, Any]
 Args = Mapping[str, Any]
@@ -334,6 +336,7 @@ def execute_query(
     known_fields: bool = True,
     where: Where = Where(),
     page: Page | None = None,
+    files_on: FilesOnBranch | None = None,  # None: nothing is said of running branches and ended services
 ) -> QueryOutcome:
     """`refuted` rows that the store still holds are marked, come last and join no path.
 
@@ -393,12 +396,13 @@ def execute_query(
     def recorded(keys: list[str]) -> dict[str, RecordDate]:
         return {} if not with_dates else dates_of(keys, clock.now()) if dates_of else codec.record_dates(dump_dir, keys, clock.now())
 
-    return _answer(wiki, so_far, asked, listing, plan is None, as_shown, Made(mark_of), repository_names(sources), recorded, with_dates)
+    return _answer(wiki, so_far, asked, listing, plan is None, as_shown, Made(mark_of), repository_names(sources), recorded, with_dates, files_on)
 
 
 def _answer(
     wiki: Wiki, so_far: SoFar, plan: QueryPlan, listing: bool, by_words: bool, as_shown: Callable[[Mapping[str, Row]], dict[str, Row]],
     marks: Mapping[str, str], names: Mapping[str, str], recorded: Callable[[list[str]], dict[str, RecordDate]], with_dates: bool,
+    files_on: FilesOnBranch | None,
 ) -> QueryOutcome:
     """The outcome with all that the reader is told. `by_words`: asked with a question and not with a plan."""
     out, results = so_far.outcome, so_far.results
@@ -429,6 +433,9 @@ def _answer(
     text = ResultText(wiki, marks, bool(direct), names)
     cited = text.cited(parts)
     lines += text.read_from(cited)
+    drawn = [ev for e in edges if files_on for ev in wiki.evidence.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", [])[:1]]
+    text.beside = beside_rows([*cited, *drawn], wiki.sources, wiki.pack, files_on)
+    lines += text.beside.lines([*cited, *drawn], lambda value: in_text(mask_values(value)))
     stated: Mapping[Cited, str] = {}
     if with_dates:
         stated, text.dates = stated_links(cited, wiki.store.passages_in(documents_of(cited)), wiki.drift), wiki.dates_of(cited)
