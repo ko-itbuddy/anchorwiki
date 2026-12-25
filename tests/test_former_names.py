@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from scripts import build, delete, query, record, restore, review  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import example_rows, WikiCodec  # noqa: E402
 from tests.living_codec import LivingCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain.former_names import Found, find, find_in_key, settled  # noqa: E402
@@ -24,7 +24,6 @@ from kagkit.domain.renamed import Renames, take_along  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from tests.test_living_database import node  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
-from tests.test_sync_of_rows import SHOP  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 OLD, NEW, NEWEST = (f"fn.s/P.java::P.{n}" for n in ("of", "of(int)", "from(int)"))
@@ -35,7 +34,7 @@ class FormerNames(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.files = str(self.home / "kb" / "dumps")
-        rows = WikiCodec().read(str(SHOP))
+        rows = example_rows("shop")
         for one in (OLD, CALLER):
             rows.upsert("node", node(one))
         rows.upsert("edge", {"src": CALLER, "rel": "calls", "dst": OLD, "origin": "extract", "confidence": "heuristic"})
@@ -114,7 +113,7 @@ class OldNamesInCommands(unittest.TestCase):
     def setUp(self) -> None:
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
         self.files = str(self.kb / "dumps")
-        rows = WikiCodec().read(str(SHOP))
+        rows = example_rows("shop")
         for one in (OLD, CALLER, OTHER):
             rows.upsert("node", node(one))
         rows.upsert("edge", {"src": CALLER, "rel": "calls", "dst": OLD, "origin": "extract", "confidence": "heuristic"})

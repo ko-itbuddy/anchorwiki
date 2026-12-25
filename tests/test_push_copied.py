@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import io
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +18,7 @@ import tests  # noqa: E402,F401 - settings of its own
 from kagkit.application.push_check_uc import copied_said, passages_in_files  # noqa: E402
 from kagkit.domain.copied_text import Copy, Looked  # noqa: E402
 from scripts import push_check  # noqa: E402
+from tests.living_codec import example_with_texts  # noqa: E402
 from tests.test_public_push import PushCase  # noqa: E402
 
 CHUNKS = [{"source": "docs", "text": "a"}, {"source": "code", "text": "b"}, {"source": "docs", "text": "c"}, {"source": "docs", "text": None}]
@@ -49,7 +49,7 @@ class CountedTest(unittest.TestCase):
 class StatusTest(unittest.TestCase):
     def test_status_names_the_texts_of_a_wiki_and_the_command_that_takes_them_out(self) -> None:
         home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        shutil.copytree(ROOT / "examples" / "shop", home / "shop", ignore=shutil.ignore_patterns(".state", "kb.db*"))
+        example_with_texts("shop", home / "shop")
         subprocess.run(["git", "init", "-q"], cwd=home, check=True)
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -61,7 +61,7 @@ class StatusTest(unittest.TestCase):
 
 class HookTest(PushCase):
     def test_a_push_says_what_the_wiki_still_copies_and_goes_on(self) -> None:
-        shutil.copytree(ROOT / "examples" / "shop", self.repo / "shop", ignore=shutil.ignore_patterns(".state", "kb.db*"))
+        example_with_texts("shop", self.repo / "shop")
         code, out = self.push(f"{self.url}/login", self.commit())
         self.assertEqual(code, 0, out)
         for part in ("shop/kb/", "'shop-code' 10", "migrate.py --format --kb"):

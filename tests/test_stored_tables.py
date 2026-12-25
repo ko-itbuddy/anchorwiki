@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import example_rows  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain import tsid  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS  # noqa: E402
@@ -69,7 +69,7 @@ class StoredTables(unittest.TestCase):
                 self.conn.execute(sql)
 
     def test_a_row_without_a_stored_number_gets_the_first_free_one_of_its_key(self) -> None:
-        rows = WikiCodec().read(str(ROOT / "examples" / "shop" / "kb" / "dumps"))
+        rows = example_rows("shop")
         node, other = rows.table("node")[:2]
         made = tsid.from_key("node", first_key("node", other))
         found = numbers_for(rows, {key_of("node", node): 7, ("node", ("not there",)): made})

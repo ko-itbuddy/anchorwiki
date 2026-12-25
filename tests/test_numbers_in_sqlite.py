@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import example_rows  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.domain import tsid  # noqa: E402
@@ -25,7 +25,6 @@ from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
 from kagkit.domain.row_uids import first_key, key_of  # noqa: E402
 
-SHOP = ROOT / "examples" / "shop" / "kb" / "dumps"
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 
 
@@ -35,7 +34,7 @@ def plain(rows: Rows, table: str) -> list[str]:
 
 class NumbersInSqlite(unittest.TestCase):
     def setUp(self) -> None:
-        self.rows = WikiCodec().read(str(SHOP))
+        self.rows = example_rows("shop")
         self.place = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb.db"
         self.store = SqliteStore(str(self.place))
 

@@ -15,9 +15,10 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, KBConfig, local_columns  # noqa: E402
+from kagkit.domain import copied_text  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER, KBConfig, local_columns  # noqa: E402
 from scripts import _wiring, check, init  # noqa: E402
-from tests.living_codec import WITH_TEXT, WikiCodec, of_the_format_before, said_by_files  # noqa: E402
+from tests.living_codec import WITH_TEXT, WikiCodec, example_rows, of_the_format_before, said_by_files  # noqa: E402
 from tests.test_living_database import invented  # noqa: E402
 from tests.test_local_text import NODES, PASSAGES  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
@@ -65,6 +66,23 @@ class NewWikiTest(unittest.TestCase):
 
     def test_a_new_wiki_is_told_nothing_of_a_move(self) -> None:
         self.assertEqual(self.said(), [])
+
+
+class ExamplesTest(unittest.TestCase):
+    def test_the_examples_hold_no_text_of_their_sources(self) -> None:
+        looked_for = 0
+        for name in ("shop", "town-library"):
+            with self.subTest(name):
+                kb = ROOT / "examples" / name / "kb"
+                self.assertEqual(LocalFS(ROOT).read_kb_config(str(kb)).codec, DEFAULT_FORMAT)
+                said, rows = said_by_files(str(kb / "dumps")).rows, example_rows(name)
+                self.assertEqual({c["text"] for c in said.table("chunk")}, {None})
+                self.assertEqual(copied_text.look(rows.table, lambda _: False, lambda _: False).copies, [])
+                whole = [text for c in rows.table("chunk") if len(text := copied_text.folded(c["text"])) >= copied_text.WHOLE]
+                looked_for += len(whole)
+                written = [copied_text.folded(value) for t in TABLE_ORDER for row in said.table(t) for value in row.values() if isinstance(value, str)]
+                self.assertEqual([text for text in whole if any(text in value for value in written)], [])
+        self.assertGreater(looked_for, 5)
 
 
 if __name__ == "__main__":

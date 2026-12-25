@@ -458,7 +458,7 @@ class HistoryTest(PartsCase):
         said = with_merge_attributes("*.sql text\n", FORM).splitlines()
         self.assertIn("review/*.sql merge=union", said)
         self.assertNotIn("evidence/*.sql merge=union", said)
-        self.assertEqual([line for line in with_merge_attributes("").splitlines() if "/" in line], [])
+        self.assertEqual([line for line in with_merge_attributes("", "sqldump-4").splitlines() if "/" in line], [])
 
     def test_who_and_when_before_and_after_the_division(self) -> None:
         git(self.files.parent, "init", "-q", "-b", "main")

@@ -29,7 +29,7 @@ from kagkit.adapters.store.import_files import FileImport, deletions_in  # noqa:
 from kagkit.adapters.store.living import FORM_ERRORS, SAME, LivingDatabase, rows_in  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import removal_uc  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER  # noqa: E402
 from tests.rows_contract import PACK, concept, evidence, node, review, source  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
 
@@ -84,7 +84,7 @@ class ImportWholeTest(unittest.TestCase):
         self.put(source=[source("app")], node=[fn("x"), fn("y"), fn("z")], evidence=[evidence(key("x"))], review=[review(key("y"))])
 
     def importer(self, database: LivingDatabase) -> FileImport:
-        return FileImport(database, self.files, lambda: state_lock(self.kb, shared=True))
+        return FileImport(database, self.files, lambda: state_lock(self.kb, shared=True), DEFAULT_FORMAT)
 
     def put(self, **tables: list[dict[str, Any]]) -> None:
         rows = self.codec.load(str(self.files)).rows

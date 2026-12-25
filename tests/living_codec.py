@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import tempfile
 import tomllib
 from collections import defaultdict
 from collections.abc import Collection
@@ -53,6 +55,42 @@ def rows_here(kb: Path) -> Rows:
 
 def passages_here(kb: Path) -> str:
     return "\n".join(sorted(str(row) for row in rows_here(kb).table("chunk")))
+
+
+@lru_cache(maxsize=None)
+def _example_rows(name: str) -> Rows:
+    from kagkit.application.sources import resolve_source
+    from kagkit.domain.model import Anchor, Locator
+    from scripts._wiring import make_evidence_adapters
+
+    kb = ROOT / "examples" / name / "kb"
+    rows, adapters = said_by_files(str(kb / "dumps")).rows, make_evidence_adapters(kb)
+    sources = {s["name"]: resolve_source(s, str(kb), LocalFS(ROOT)) for s in rows.table("source")}
+
+    def text(row: dict[str, Any]) -> str:
+        source = sources[row["source"]]
+        place, anchor = Locator(source.kind, json.loads(row["locator_json"])), Anchor(source.kind, json.loads(row["anchor_json"]))
+        said: str = adapters[source.kind].read(source, place, anchor)
+        return said
+
+    rows.set_table("chunk", [{**row, "text": text(row)} for row in rows.table("chunk")])
+    return rows
+
+
+def example_rows(name: str) -> Rows:
+    """The rows of an example, with the texts of its passages read from the originals beside it."""
+    return _example_rows(name).copy()
+
+
+def example_with_texts(name: str, into: Path) -> Path:
+    """A copy of an example whose files hold the texts of its passages, as before the move. Returns the folder of its wiki."""
+    shutil.copytree(ROOT / "examples" / name, into, ignore=shutil.ignore_patterns(".state", "kb.db*", "dumps"))
+    of_the_format_before(into / "kb")
+    with tempfile.TemporaryDirectory() as apart:  # what a write leaves beside the files is no part of the copy
+        dumps = Path(apart) / "wiki" / "kb" / "dumps"
+        WikiCodec(dump_format=WITH_TEXT).write(str(dumps), example_rows(name))
+        shutil.copytree(dumps, into / "kb" / "dumps")
+    return into / "kb"
 
 
 def of_the_format_before(kb: Path) -> None:

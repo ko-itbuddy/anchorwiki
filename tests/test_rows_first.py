@@ -33,10 +33,10 @@ from kagkit.domain.record_date import all_times  # noqa: E402
 from kagkit.ports.protocols import Attach  # noqa: E402
 from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
 from scripts import record  # noqa: E402
-from tests.living_codec import LivingCodec, WikiCodec  # noqa: E402
+from tests.living_codec import example_rows, LivingCodec, WikiCodec  # noqa: E402
 from tests.test_living_database import node  # noqa: E402
 from tests.test_peers import run  # noqa: E402
-from tests.test_sync_of_rows import SHOP, told  # noqa: E402
+from tests.test_sync_of_rows import told  # noqa: E402
 
 FORMAT = DEFAULT_FORMAT  # with numbers and times
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -51,7 +51,7 @@ class RowsFirstTest(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.files = self.home / "kb" / "dumps"
-        WikiCodec().write(str(self.files), WikiCodec().read(str(SHOP)))
+        WikiCodec().write(str(self.files), example_rows("shop"))
         self.codec = LivingCodec(self.home / "rows")
         self.database = LivingDatabase(self.home / "rows", PACK)
         self.add(node("fn.new::first"))
