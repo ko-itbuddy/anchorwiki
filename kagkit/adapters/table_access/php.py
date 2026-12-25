@@ -10,8 +10,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
+from kagkit.adapters.call_graph.sites import nameless_around
+from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
+from kagkit.adapters.table_access.handlers import VERSION as HANDLERS
+from kagkit.adapters.table_access.handlers import with_handlers
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
 from kagkit.adapters.table_access.sql_values import sql_at
@@ -230,7 +234,7 @@ def _without_alias(table: str) -> str:
 
 class PhpTableReader:
     name = "php-tables"
-    version = f"5+{grammar_version('tree-sitter-php')}+{SQL_VERSION}"
+    version = f"6+{grammar_version('tree-sitter-php')}+{SQL_VERSION}+{HANDLERS}"
 
     def language(self, rel_path: str) -> str | None:
         return "php" if rel_path.endswith(".php") and not rel_path.endswith(".blade.php") else None
@@ -240,7 +244,7 @@ class PhpTableReader:
                    for node in walk(parse_loosely("php", source.encode("utf-8"))))
 
     def read(self, files: dict[str, str]) -> TableUse:
-        return _Source(files).use
+        return with_handlers(_Source(files).use, files, LaravelRouteReader())
 
 
 class _Source:
@@ -447,7 +451,7 @@ class _Source:
             stack.extend(c for c in reversed(node.named_children) if c.type not in (*_CLASS_NODES, *_ROUTINES))
 
     def _spot(self, around: _Around, node: Node) -> Spot:
-        return Spot(around.file.path, around.name, around.kind, around.lines, *lines(node))
+        return Spot(around.file.path, around.name, around.kind, around.lines, *lines(node), nameless=nameless_around(node))
 
     # one routine
 

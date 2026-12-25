@@ -19,6 +19,7 @@ from kagkit.application.fetch_uc import all_rows
 from kagkit.application.index_uc import INDEX, STALE, USE_KIND, mixed_up
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import language_without_reader
+from kagkit.domain.code_map import is_test_file
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Column, Gap, Place, Table, TableKey, TableName
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
@@ -26,7 +27,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.table_access import MONGO_BASE, DELETE, READ, VALUE_UNREAD, AccessGap, CodeTable, Spot, SqlAt, TableLink, Target, join, own_tables
 from kagkit.domain.value_use import RULES, SETS_VALUE, USES_VALUE, ColumnOf, NotNamed, ValueLink, value_links
-from kagkit.domain.writer_rules import GAP, attrs_of
+from kagkit.domain.writer_rules import CALLER_UNKNOWN, GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 from kagkit.ports.route_map import SourceTree
@@ -260,7 +261,7 @@ def _read_use(
         said, unread, silent = values.of(use.statements, made, list(own.shown.values()))
         used.values += said
         used.not_named |= silent
-        used.gaps += [*missed, *unread]
+        used.gaps += [*missed, *unread, *_started_by_nobody_known(made)]
         used.analyzers[reader.name] = reader.version if use.files else ""
         used.other_code |= any(language_without_reader(u.file) for u in loaded.unread)
         lost_files = {u.file for u in loaded.unread if u.reason in _NOT_READ} | set(use.unread)
@@ -273,6 +274,13 @@ def _read_use(
     used.gaps += [AccessGap(Spot(f, "", "function", (1, 1), 1, 1), "parse-error", READ, "file not read") for f in sorted(unread_code)]
     used.gaps = _one_binding_gap(used.gaps)
     return used
+
+
+def _started_by_nobody_known(links: Sequence[TableLink]) -> list[AccessGap]:
+    """An open place for each use of a table in a function without a name that no route is served by."""
+    return list(dict.fromkeys(
+        AccessGap(link.access.spot, CALLER_UNKNOWN, link.access.rel, link.table[2], candidates=(link.table,))
+        for link in links if link.access.spot.nameless and not link.access.spot.qualname and not is_test_file(link.access.spot.file)))
 
 
 def _use_coverage(used: _Use) -> str:

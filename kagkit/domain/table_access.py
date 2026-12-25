@@ -50,6 +50,7 @@ class Spot:
     line: int
     line_end: int
     at_file: str = ""
+    nameless: tuple[tuple[int, int], ...] = ()  # as in `RefFact`; when it is read to the end: only where nobody knows what runs them
 
 
 @dataclass(frozen=True)

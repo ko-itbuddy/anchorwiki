@@ -15,7 +15,8 @@ from kagkit.domain.code_map import CodeMap, CodePlace, MapGap
 from kagkit.domain.nameless import name_of
 from kagkit.domain.route_map import MapConfig
 from kagkit.domain.writer_rules import CALLER_UNKNOWN
-from tests.test_map_kb import NEEDS_PARSERS, PACK, KbCase, check, commit, fetch, query, run
+from scripts import add_source, ddl
+from tests.test_map_kb import FALLBACK, NEEDS_PARSERS, PACK, KbCase, check, commit, fetch, git, query, run
 
 EXPRESS = "const express = require('express');\nconst app = express();\n"
 SAVE = "function saveOrder(order) { return order; }\n"
@@ -140,13 +141,103 @@ class InAnAnswer(KbCase):
 
     def test_a_function_that_nothing_is_known_to_run_is_told_with_its_line(self) -> None:
         said = self.breaks("app.get('/orders', (req, res) => {});\nqueue.process('save', async (job) => saveOrder(job.data));\n")
-        self.assertIn("1 call(s) of one of these in a function without a name, of which it is not known what runs it: api:src/app.js:5", said)
+        self.assertIn("1 place(s) that use one of these in a function without a name, of which it is not known what runs it: api:src/app.js:5", said)
         self.assertNotIn("registered code source(s) were read", said)
 
     def test_a_call_that_runs_when_the_file_is_loaded_is_an_end(self) -> None:
         said = self.breaks("app.get('/orders', (req, res) => {});\nsaveOrder(1);\n")
         self.assertIn("other ends 1", said)
         self.assertNotIn("without a name", said)
+
+
+PG = "const { Pool } = require('pg');\nconst db = new Pool();\n" + EXPRESS
+TYPEORM = """import express from 'express';
+import { Entity, PrimaryColumn, DataSource } from 'typeorm';
+const app = express();
+const source = new DataSource({ type: 'postgres' });
+@Entity('orders')
+export class Order { @PrimaryColumn() id: number; }
+"""
+MODEL = "<?php\nnamespace App\\Models;\nuse Illuminate\\Database\\Eloquent\\Model;\nclass Order extends Model { protected $table = 'orders'; }\n"
+LARAVEL = "<?php\nuse App\\Models\\Order;\nuse Illuminate\\Support\\Facades\\DB;\nuse Illuminate\\Support\\Facades\\Route;\n"
+TABLE = "table.db/shop/orders"
+
+
+@NEEDS_PARSERS
+class ToATable(KbCase):
+    """From the screen over the API and a handler without a name to the table, and back."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.allow(FALLBACK)
+        (self.root / "db").mkdir()
+        git(self.root / "db", "init", "-b", "main")
+        commit(self.root / "db", {"V1__start.sql": "CREATE TABLE orders (id INT NOT NULL PRIMARY KEY, state VARCHAR(10));\n"})
+        self.ran(add_source.main, "db", "../db", "--kind", "code", "--branch", "main", "--settings", json.dumps({"ddl": {"schema": "shop", "dialect": "mysql"}}))
+
+    def ran(self, command, *args: str) -> str:
+        code, out, err = run(command, *args, "--kb", str(self.kb))
+        self.assertEqual(code, 0, out + err)
+        return out + err
+
+    def drawn(self, server: str, files: dict[str, str], prefix: str, *old: str) -> dict[tuple[str, str], str]:
+        """The map and the tables of `files`; what changes the table, by the function that does."""
+        for name in old:
+            (self.root / server / name).unlink()
+        commit(self.root / server, files)
+        self.map()
+        self.ran(ddl.main)
+        for client, base, to, more in (("web", "API_URL", server, {"prefix": prefix}), (server, "db:default", "db", {})):
+            attrs = {"client": client, "base": base, "server": to, **more}
+            row = {"id": f"bind.{client}/{base.replace(':', '%3A')}", "type": "binding", "label": base, "summary": "", "attrs_json": json.dumps(attrs)}
+            asks = [n["id"] for n in self.rows().table("node") if n["type"] == "gap" and json.loads(n["attrs_json"]).get("base") == base
+                    and json.loads(n["attrs_json"])["reason"] == "base-unbound"]
+            place = "db:V1__start.sql:1" if to == "db" else f"{server}:{next(iter(files))}:1"
+            done = self.record("node", row, asks[0], "--evidence", place)
+            self.assertEqual(done[0], 0, done)
+        self.map()
+        self.ran(ddl.main)
+        self.ran(fetch.main)
+        return {(e["src"], e["rel"]): e["dst"] for e in self.rows().table("edge") if str(e["dst"]) == TABLE and str(e["src"]).startswith("fn.")}
+
+    def asked(self, screen: str, route: str, writer: str) -> None:
+        said = self.ran(query.main, "orders 테이블에 쓰는 API가 뭐야?").partition("[relations]")[2].partition("[s1]")[0]
+        self.assertIn(writer, said)
+        said = self.ran(query.main, "orders 테이블 바꾸면 어디가 깨져?").partition("[breaks]")[2]
+        self.assertIn(route, said)
+        self.assertIn(screen, said)
+        self.assertNotIn("without a name", said)
+        faults = [line for line in "".join(run(check.main, "--kb", str(self.kb))[1:]).splitlines() if "app.get(" in line or "Route%3A" in line]
+        self.assertEqual(faults, [])
+
+    def test_sql_in_express(self) -> None:
+        used = self.drawn("api", {"src/app.js": PG + "app.get('/orders', async (req, res) => {\n  await db.query('INSERT INTO orders (id) VALUES (1)');\n});\n"
+                                  "app.get('/orders/:id', wrap(async (req, res) => {\n  res.json(await db.query('SELECT id FROM orders'));\n}));\n"},
+                          "/v1", "src/main/java/Orders.java")
+        first, second = f"{GIVEN}app.get('/orders', async (req, res)", f"{GIVEN}app.get('/orders/%3Aid', wrap(async (req, res)"
+        self.assertEqual(used, {(first, "creates"): TABLE, (second, "reads"): TABLE})
+        self.assertLessEqual({(LIST, first), (ONE, second)}, self.edges("routes").keys())
+        self.asked("orders.ts::list", "GET /v1/orders", first)
+
+    def test_an_orm_in_express(self) -> None:
+        used = self.drawn("api", {"src/app.ts": TYPEORM + "app.get('/orders', async (req, res) => {\n  await source.getRepository(Order).insert({ id: 1 });\n});\n"},
+                          "/v1", "src/main/java/Orders.java")
+        self.assertEqual(used, {("fn.api/src/app.ts::app.get('/orders', async (req, res)", "creates"): TABLE})
+        self.asked("orders.ts::list", "GET /v1/orders", "app.get('/orders', async (req, res)")
+
+    def test_laravel(self) -> None:
+        used = self.drawn("shop", {
+            "routes/api.php": LARAVEL + "Route::get('orders', function () {\n  Order::create(['id' => 1]);\n});\n"
+            "Route::get('orders/{id}', fn ($id) => DB::table('orders')->where('id', $id)->update(['state' => 'x']));\n", "app/Models/Order.php": MODEL}, "/api")
+        first, second = "fn.shop/routes/api.php::Route%3A%3Aget('orders', function ()", "fn.shop/routes/api.php::Route%3A%3Aget('orders/{id}', fn ($id)"
+        self.assertEqual(used, {(first, "creates"): TABLE, (second, "updates"): TABLE})
+        self.asked("orders.ts::list", "GET /api/orders", first)
+
+    def test_a_use_in_a_function_that_nothing_is_known_to_run_is_told(self) -> None:
+        self.drawn("api", {"src/app.js": PG + "app.get('/orders', (req, res) => {});\nqueue.process('save', async (job) => {\n"
+                           "  await db.query('INSERT INTO orders (id) VALUES (1)');\n});\n"}, "/v1", "src/main/java/Orders.java")
+        said = self.ran(query.main, "orders 테이블 바꾸면 어디가 깨져?").partition("[breaks]")[2]
+        self.assertIn("1 place(s) that use one of these in a function without a name, of which it is not known what runs it: api:src/app.js:7", said)
 
 
 if __name__ == "__main__":
