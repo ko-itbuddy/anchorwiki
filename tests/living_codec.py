@@ -45,11 +45,12 @@ def format_of(dump_dir: str) -> str:
     return named if named in DUMP_FORMATS else DEFAULT_FORMAT
 
 
-def rows_here(kb: Path) -> Rows:
-    """The rows with the texts of the passages, as a command on this computer sees them that opens no original."""
+def rows_here(kb: Path, sources: str = "skip") -> Rows:
+    """The rows with the texts of the passages, as a command on this computer sees them that opens no original. A wiki with
+    `cache = "null"` has no text then: there "read" gives them, as to a question."""
     from scripts._wiring import load_kb_context
 
-    ctx = load_kb_context(str(kb), sources="skip")
+    ctx = load_kb_context(str(kb), sources=sources)
     return read_rows(ctx.codec, str(ctx.dump_dir))
 
 

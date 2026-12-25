@@ -79,7 +79,7 @@ class NewKbTest(NestedCase):
         summaries = {n["id"]: n["summary"] for n in self.rows().table("node") if n["type"] == "module"}
         self.assertEqual(summaries, {"mod.app/app.py": "Outer module.", "mod.app/code/app.py": "Inner module."})
         chunks: dict[str, str] = {}
-        for c in self.rows().table("chunk"):
+        for c in rows_here(self.kb, sources="read").table("chunk"):
             if c["source"] == "app":
                 path = json.loads(c["locator_json"])["path"]
                 chunks[path] = chunks.get(path, "") + c["text"]
@@ -154,8 +154,8 @@ class OldKbTest(NestedCase):
         row = next(n for n in self.rows().table("node") if n["id"] == node)
         locator = Locator("code", {"path": "app.py", "line": 4, "line_end": 5})
         anchor = CodeEvidenceAdapter(GitVersionControl()).anchor(Source("app", "code", str(self.user / "code"), "main"), locator)
-        evidence = {"seq": 1, "kind": "code", "source": "app", "locator_json": locator.to_json(), "anchor_json": anchor.to_json()}
-        self.ok("record", "node", "--json", json.dumps({**row, "origin": "agent"}), "--evidence", json.dumps(evidence))
+        evidence = {"kind": "code", "source": "app", "locator_json": locator.to_json(), "anchor_json": anchor.to_json()}
+        self.ok("record", "node", "--json", json.dumps({**row, "origin": "agent"}), "--evidence", json.dumps(evidence), "--instead-of", "1")
         self.assertNotIn(node, self.check_line("C7_"))
 
     def test_extracting_without_reading_the_text_again_still_fails(self) -> None:

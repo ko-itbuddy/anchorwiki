@@ -46,9 +46,9 @@ CONDITIONS = {
     "--group": (["--group", "g"], False, 1),
     "--in-force": (["--in-force"], False, 1),
     "--where": (["--where", "doc_id = hours.md"], False, 1),
-    "--created-since": (["--created-since", "2020-01-01"], False, 1),  # outside git no date of a passage is known
-    "--created-until": (["--created-until", "2099-01-01"], False, 1),
-    "--updated-since": (["--updated-since", "2020-01-01"], False, 1),
+    "--created-since": (["--created-since", "2020-01-01"], True, 0),  # the day it was put in is its own
+    "--created-until": (["--created-until", "2020-01-01"], False, 0),
+    "--updated-since": (["--updated-since", "2020-01-01"], False, 1),  # outside git nobody knows when the original changed
     "--updated-until": (["--updated-until", "2099-01-01"], False, 1),
     "--include-unknown": (["--updated-since", "2020-01-01", "--include-unknown"], True, 0),
     "--since": (["--since", "2020-01-01"], False, 1),
@@ -57,7 +57,7 @@ CONDITIONS = {
 # These say how to search or how to show, and choose nothing.
 OTHERS = {
     "--help", "--debug", "--plan", "--kb", "--no-align", "--sync", "--include-stale", "--include-refuted", "--global", "--quick", "--global-words", "--global-sql",
-    "--deleted", "--deleted-since", "--deleted-until", "--group-of", "--tz", "--sort", "--desc", "--asc", "--limit", "--after",
+    "--deleted", "--deleted-since", "--deleted-until", "--group-of", "--json", "--tz", "--sort", "--desc", "--asc", "--limit", "--after",
 }
 
 

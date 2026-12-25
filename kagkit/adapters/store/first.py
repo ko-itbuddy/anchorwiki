@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 
 from kagkit.adapters.store.living import LivingDatabase
+from kagkit.adapters.store.local_text import COLUMN, TABLE
 from kagkit.adapters.store.sqlite_store import faults_of
 from kagkit.domain.faults import RowsRefused
 from kagkit.domain.links import without_links
@@ -40,8 +41,12 @@ class RowsFirst:
         from kagkit.adapters.store.checks import RowChecks  # with Pydantic: a write that changes nothing needs none
 
         with closing(RowChecks(self.pack)) as checks:
-            if faults := checks.look(changed)[1]:
-                raise RowsRefused([fault.reason for fault in faults])
+            faults = checks.look(changed)[1]
+        # A passage whose text this computer lacks may change in everything else; a new one brings its text.
+        lacked = {row["chunk_id"] for row in stored.table(TABLE) if row[COLUMN] is None} if TABLE in changed else set()
+        lack = {row["chunk_id"] for row in changed.get(TABLE, ()) if row[COLUMN] is None} & lacked
+        if faults := [fault for fault in faults if (fault.table, fault.column) != (TABLE, COLUMN) or fault.key not in lack]:
+            raise RowsRefused([fault.reason for fault in faults])
 
     def databases(self, in_change: bool = False) -> list[LivingDatabase]:
         """The places for the rows, the best one first: in the cache, then in memory, which always serves. A change holds the one that it

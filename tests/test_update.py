@@ -605,6 +605,10 @@ class TestOrigin(GitKBCase):
         self.assertIn("[check]", cp.stdout, cp.stderr)
         return cp.stdout
 
+    def said(self) -> str:
+        """What the SQL files say, and the passages with the texts that this computer has beside them."""
+        return self.dumps() + passages_here(self.kb)
+
     def test_it_reads_what_was_pushed_and_goes_on_without_one_origin(self) -> None:
         self.register()
         notes = self.tmp / "notes"
@@ -614,7 +618,7 @@ class TestOrigin(GitKBCase):
         self.run_update()
         commit_push(self.author, {"code/app.py": CODE_V2}, "v2")
         self.assertIn("to read again: app", self.run_update())
-        self.assertIn("amount - 1", passages_here(self.kb))
+        self.assertIn("amount - 1", self.said())
         self.assertIn("to read again: none", self.run_update())
         run_git(self.user, "remote", "set-url", "origin", f"{HOST}gone.git")
         (self.user / "code" / "app.py").write_text("def only_local():\n    return 0\n", encoding="utf-8")
@@ -625,9 +629,9 @@ class TestOrigin(GitKBCase):
         for name in ("app", "guide"):
             self.assertRegex(cp.stdout, rf"\n  {name} \(fetch\): not checked, its latest state could not be read: .*fetch.py")
             self.assertIn(f"source '{name}' was not checked", cp.stdout)
-        self.assertIn("Second.", passages_here(self.kb))
-        self.assertIn("amount - 1", passages_here(self.kb))  # kept
-        self.assertNotIn("only_local", self.dumps() + passages_here(self.kb) + cp.stdout)  # local content never stands in
+        self.assertIn("Second.", self.said())
+        self.assertIn("amount - 1", self.said())  # kept
+        self.assertNotIn("only_local", self.said() + cp.stdout)  # local content never stands in
         self.assertEqual(self.cli("answer", "First").returncode, 4)  # nobody is told that this is fresh
         self.assert_no_leftovers()
         run_git(self.user, "remote", "set-url", "origin", f"{HOST}remote.git")
@@ -640,8 +644,8 @@ class TestOrigin(GitKBCase):
         run_git(self.author, "push", "-qf", "origin", "HEAD:main")
         tip = run_git(self.author, "rev-parse", "HEAD")
         self.assertIn("app", self.run_update().partition("to read again: ")[2].splitlines()[0])
-        self.assertIn(tip, self.dumps())
-        self.assertIn(CODE_V1.splitlines()[0], passages_here(self.kb))
+        self.assertIn(tip, self.said())
+        self.assertIn(CODE_V1.splitlines()[0], self.said())
         self.assertIn("to read again: none", self.run_update())
 
 

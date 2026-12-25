@@ -81,6 +81,8 @@ def do(unit: Any, step: tuple[Any, ...], why: dict[str, Any]) -> None:
 
 
 class SeriesOfChangesTest(TestRowsInMemory):
+    new_kb = TestRowsInMemory.empty_kb  # in the format of a new wiki: the texts are in the database alone
+
     def codec(self) -> Any:
         return LivingCodec()
 

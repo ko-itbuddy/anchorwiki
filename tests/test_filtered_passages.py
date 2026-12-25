@@ -34,7 +34,7 @@ from test_peers import run  # noqa: E402
 # Every filter that says something about rows only, and one value for it.
 OF_ROWS = {
     "--type": ["--type", "article"], "--confidence": ["--confidence", "heuristic"], "--reviewed": ["--reviewed", "no"],
-    "--created-since": ["--created-since", "2020-01-01"], "--updated-until": ["--updated-until", "2099-01-01"],  # outside git no date is known
+    "--updated-since": ["--updated-since", "2020-01-01"], "--updated-until": ["--updated-until", "2099-01-01"],  # outside git no date is known
 }
 
 
@@ -95,12 +95,17 @@ class FilteredPassagesTest(unittest.TestCase):
                 self.assertNotIn("RESULT nothing", text)
 
     def test_passages_without_a_date_are_said_to_show_with_include_unknown(self) -> None:
-        asked = ["alpha deploy", "--source", "small", "--created-since", "today"]
+        asked = ["alpha deploy", "--source", "small", "--updated-since", "today"]
         self.assertTrue(any("--include-unknown" in line for line in self.ask(*asked)["about"]))
         self.assertIn("add --include-unknown", run(query, *asked, "--kb", self.kb)[1])
         self.assertEqual(self.sources(self.ask(*asked, "--include-unknown")), ["small"])
         for line in self.ask("alpha deploy", "--confidence", "heuristic")["about"]:  # there it would show nothing
             self.assertNotIn("--include-unknown 을", line)
+
+    def test_a_passage_is_judged_by_the_day_it_was_put_in(self) -> None:
+        self.assertEqual(self.sources(self.ask("alpha deploy", "--source", "small", "--created-since", "2020-01-01")), ["small"])
+        found = self.ask("alpha deploy", "--created-until", "2020-01-01")
+        self.assertEqual((found["result"], found["facts"]), ("nothing", []))
 
     def test_nothing_is_said_when_no_text_matches_or_all_that_matches_was_judged(self) -> None:
         for args in (["zebra", "--confidence", "heuristic"], ["number", "--source", "small"], ["zebra"]):
@@ -121,7 +126,7 @@ class FilteredPassagesTest(unittest.TestCase):
     def test_every_filter_of_the_command_is_tried_here(self) -> None:
         text = run(answer, "--help")[1]
         block = text[text.index("filters:"):]
-        known = {*OF_ROWS, "--source", "--state", "--in-force", "--group", "--where", "--created-until", "--updated-since", "--deleted", "--deleted-since", "--deleted-until", "--group-of", "--tz",
+        known = {*OF_ROWS, "--source", "--state", "--in-force", "--group", "--where", "--created-since", "--created-until", "--deleted", "--deleted-since", "--deleted-until", "--group-of", "--tz",
                  "--include-unknown", "--sort", "--desc", "--asc", "--limit", "--after"}
         self.assertEqual({w for line in block.splitlines() for w in line.split()[:1] if w.startswith("--") and not w.endswith(",")} - known, set())
 

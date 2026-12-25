@@ -54,7 +54,7 @@ def commands_of(skill: str) -> list[tuple[str, str]]:
 
 def filled(rest: str, **marks: str) -> list[str]:
     """The arguments as a shell takes them: what may be left out is left out, the marks are filled."""
-    rest = rest.replace("[--branch main]", "--branch main")
+    rest = rest.replace("[--branch main]", "--branch main").replace("<new dir>", "<dir>")  # where a wiki has moved to: its folder too
     while (shorter := re.sub(r" \[[^\[\]]*\](?= |$)", "", rest)) != rest:
         rest = shorter
     for mark, value in {**FILLED, "<new dir>": marks.get("dir", "kb"), **{f"<{name}>": value for name, value in marks.items()}}.items():

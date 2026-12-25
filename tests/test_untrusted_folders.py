@@ -764,19 +764,34 @@ class TestOtherPlaces(Case):
             git(self.user, "config", "core.symlinks", "true")
         self.assertIn("leads out of the repository", self.use())
 
+    def places_with(self, words: str, *folders: Path) -> list[Path]:
+        """The files below these folders that hold the words: SQL files, databases and all else."""
+        return [p for folder in folders for p in sorted(folder.rglob("*")) if p.is_file() and words.encode() in p.read_bytes()]
+
     def test_a_source_or_a_pack_somewhere_else_on_the_machine(self) -> None:
         """A KB from someone else must not read the user's folders, and their text must not get into it."""
         own = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "own"
         own.mkdir()
         (own / "diary.md").write_text("# Mine\n\nmy own words\n", encoding="utf-8")
+        settings = self.kb / "kb.toml"  # as init makes it: with a database of this machine
+        settings.write_text(settings.read_text(encoding="utf-8").replace('cache = "null"\n', ""), encoding="utf-8")
+        there = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(there / "mine")))
         self.ok("add_source", "notes", str(own), "--kind", "doc")  # a command of the user names it: accepted
+        self.ok("fetch")
         self.ok("ingest")
-        self.assertIn("my own words", self.dumps())
+        self.assertIn("my own words", self.ok("query", "words"))
+        self.assertTrue(self.places_with("my own words", there))
+        self.assertEqual(self.places_with("my own words", self.kb), [])
         self.list.unlink()  # the same KB on another machine
+        there /= "other"
+        os.environ["KAG_CACHE_DIR"] = str(there)
         for command, args in (("query", ("words",)), ("check", ()), ("fetch", ()), ("ingest", ())):
             done = self.cli(command, *args)
             self.assertEqual(done.returncode, 4, command + done.stderr)
             self.assertIn(str(own), done.stderr)
+            self.assertNotIn("my own words", done.stdout + done.stderr)
+            self.assertEqual(self.places_with("my own words", self.kb, there), [], command)
         self.accept(done.stderr)
         self.ok("ingest")
         self.list.unlink()
@@ -925,12 +940,14 @@ class TestValues(Case):
         ])
         self.assertEqual(starting, {
             "kagkit/adapters/collab/command.py",
+            "kagkit/adapters/companions.py",  # `skillshare` and `claude` of a full folder of PATH list what they have, from the home folder
             "kagkit/adapters/grouper/child.py",  # this Python with scripts/group.py
             "kagkit/adapters/key_store.py",  # the key store of the system, by its full path; nothing of a knowledge base reaches it
             "kagkit/adapters/lsp/catalog.py", "kagkit/adapters/lsp/client.py", "kagkit/adapters/lsp/installer.py",
             "kagkit/adapters/lsp/patience.py",
             "kagkit/adapters/lsp/runtimes.py",  # the `java` and `node` of a full folder of PATH, asked for their version
-            "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/vcs/git_env.py",
+            "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/route_map/noir.py",  # Noir of a full folder of PATH, in a temporary folder, with few names of the environment
+            "kagkit/adapters/vcs/git_env.py",
             "scripts/anc.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",
             "scripts/self.py",  # `sh`, found in a full folder of PATH, with our own install.sh; nothing of a knowledge base reaches it
             "scripts/doctor.py",  # `uv --version`, and our own guard with this Python

@@ -25,7 +25,7 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock, SystemClock  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WITH_TEXT, WikiCodec  # noqa: E402
 from tests.test_files_opened import reading  # noqa: E402
 from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
@@ -364,7 +364,7 @@ class ReadOnceTest(_TempCase):
 
 class DumpStateTest(_TempCase):
     def test_load_agrees_with_the_single_purpose_reads(self) -> None:
-        codec, folder = WikiCodec(), self.tmp / "tables"
+        codec, folder = WikiCodec(dump_format=WITH_TEXT), self.tmp / "tables"
         rows = _rows({"c1": ("root", "it's ''quoted''\r\n둘째 줄 || char(10)\u2028끝'")}, nodes=3)
         codec.write(str(folder), rows)
         state = codec.load(str(folder))

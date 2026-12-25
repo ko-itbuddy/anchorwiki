@@ -19,8 +19,9 @@ from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
 from kagkit.adapters.store.opened import ask  # noqa: E402
 from kagkit.adapters.store.read_models import CHUNK, cols  # noqa: E402
+from kagkit.domain.faults import RowsRefused  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.ports.rows import Tried  # noqa: E402
+from kagkit.ports.rows import Tried, Why  # noqa: E402
 from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from tests.test_living_codec import CLOCK  # noqa: E402
 from tests.test_living_database import PACK, invented, one_file  # noqa: E402
@@ -78,6 +79,21 @@ class TextsTest(unittest.TestCase):
         _, self.database = self.made("other")
         self.hold(self.rows)
         self.assertEqual(now, told(self.database.path))
+
+    def test_a_passage_without_its_text_here_can_change_in_everything_else(self) -> None:
+        def write(name: str, **new: object) -> None:
+            with self.codec.change(str(self.files)) as unit:
+                rows = unit.everything()
+                rows.set_table("chunk", [{**c, **new} if c["chunk_id"] == name else c for c in rows.table("chunk")])
+                unit.become(rows, of=unit.mark())
+                unit.keep(Why())
+
+        write("p0", anchor_json='{"sha256":"new"}')
+        (row,) = (c for c in said_by_files(str(self.files)).rows.table("chunk") if c["chunk_id"] == "p0")
+        self.assertEqual((row["anchor_json"], row["text"]), ('{"sha256":"new"}', None))
+        self.assertEqual(self.missing(), sorted(KNOWN))
+        with self.assertRaisesRegex(RowsRefused, "Passage p9: text is empty"):  # a new passage that brings none
+            write("p1", chunk_id="p9")
 
     def test_an_empty_text_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "an empty text is none: p0"):
