@@ -251,7 +251,7 @@ def read_sql(text: str) -> SqlUse:
     return found
 
 
-def _prepared(text: str) -> tuple[str, bool]:
+def prepared(text: str) -> tuple[str, bool]:
     """The text without what the parser does not know and no table hangs on: `SELECT .. INTO @a, @b`, `INTO OUTFILE 'x'`.
     `REPLACE INTO` becomes `INSERT INTO`, and is told."""
     found = tokens(text)
@@ -274,7 +274,7 @@ def _prepared(text: str) -> tuple[str, bool]:
 
 
 def _read(text: str, dialect: str, replaces: bool = False) -> SqlUse:
-    given, found = _prepared(text)
+    given, found = prepared(text)
     replaces |= found
     if (known := before_open_end(given)) is not None:  # the start can still be read
         start = _read(known, dialect, replaces)

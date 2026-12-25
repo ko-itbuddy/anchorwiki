@@ -34,6 +34,7 @@ from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import HOLE, filled
 from kagkit.adapters.table_access.sql import UNREADABLE as _UNREADABLE
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
+from kagkit.adapters.table_access.sql_values import sql_at
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import spring_physical
 from kagkit.domain.now_reading import one_by_one
@@ -511,6 +512,7 @@ class _Source:
             self.use.unsure += [Unsure(spot, r, "one of several connections") for r in sorted({direction(r) for r, _, _ in found.uses})]
             return
         self.use.accesses += [Access(spot, r, t, base, said=word) for r, t, word in found.uses]
+        self.use.statements.append(sql_at(spot, base, value))
         if found.unsure:
             self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
 

@@ -21,7 +21,7 @@ queue = ["queue"]
 clock = ["schedule"]
 store = ["database", "schema"]
 data = ["table"]
-column = ["column"]
+column = ["column", "field"]
 group = ["cluster"]
 work = ["ticket"]
 text = ["page", "section", "document"]
@@ -238,6 +238,26 @@ way = "one"
 at_src = { ko = "이 코드가 내용을 바꾸는 테이블", en = "writes" }
 at_dst = { ko = "이 테이블의 내용을 바꾸는 코드", en = "written by" }
 between = [["code", "data"]]
+writer = "tool"
+follows = "src"
+
+[uses_value]
+purpose = "data"
+means = "src takes the value dst; if_empty says what happens there when it is empty"
+way = "one"
+at_src = { ko = "이 코드가 가져다 쓰는 값", en = "uses the value" }
+at_dst = { ko = "이 값을 가져다 쓰는 코드", en = "value used by" }
+between = [["code", "column"]]
+writer = "tool"
+follows = "src"
+
+[sets_value]
+purpose = "data"
+means = "src gives dst its value; from names what it is made from, if_empty says what dst gets when that is empty"
+way = "one"
+at_src = { ko = "이 코드가 정하는 값", en = "sets the value" }
+at_dst = { ko = "이 값을 정하는 코드", en = "value set by" }
+between = [["code", "column"]]
 writer = "tool"
 follows = "src"
 

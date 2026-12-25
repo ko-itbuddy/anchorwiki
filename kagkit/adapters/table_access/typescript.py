@@ -16,6 +16,7 @@ from kagkit.adapters.route_map.ts_packages import Linked
 from kagkit.adapters.table_access.prisma_schema import PrismaModel, PrismaSchema
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, only_holes, read_sql, rel_of
+from kagkit.adapters.table_access.sql_values import sql_at
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import typeorm_table
 from kagkit.domain.now_reading import one_by_one
@@ -407,6 +408,8 @@ class _Reader:
                 self._unsure(at, rel, why)
             else:
                 self._access(at, rel, table, base=base, word=word)
+        if not why:
+            self.use.statements.append(sql_at(self._spot(at), base, content))
         if found.unsure:
             self._unsure(at, found.open_rel(content), found.unsure)
         return True

@@ -15,6 +15,7 @@ from kagkit.domain.node_id import new_id
 
 if TYPE_CHECKING:  # names in annotations only; the schema readers are loaded by the commands that read a schema
     from kagkit.domain.db_schema import TableKey, TableName
+    from kagkit.domain.value_use import ReadValues
 
 READ, WRITE = "reads", "writes"  # `writes`: the code does not say which of the three it does
 CREATE, UPDATE, DELETE = "creates", "updates", "deletes"
@@ -94,6 +95,15 @@ class NamedTable:
     base: str = DEFAULT_BASE  # MONGO_BASE: a collection
 
 
+@dataclass(frozen=True)
+class SqlAt:
+    """An SQL text in the code. The text itself is not handed on: `values` answers for it."""
+
+    spot: Spot
+    base: str
+    values: ReadValues
+
+
 @dataclass
 class TableUse:
     accesses: list[Access] = field(default_factory=list)
@@ -101,6 +111,7 @@ class TableUse:
     unread: dict[str, str] = field(default_factory=dict)  # file -> reason
     files: int = 0  # files that were read
     named: list[NamedTable] = field(default_factory=list)
+    statements: list[SqlAt] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

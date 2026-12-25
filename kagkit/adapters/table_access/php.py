@@ -14,6 +14,7 @@ from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version,
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
+from kagkit.adapters.table_access.sql_values import sql_at
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import laravel_pivot, laravel_table
 from kagkit.domain.now_reading import one_by_one
@@ -719,6 +720,7 @@ class _Source:
                 return
             found = read_sql(value)
             self.use.accesses += [Access(spot, r, t, base, said=word) for r, t, word in found.uses]
+            self.use.statements.append(sql_at(spot, base, value))
             if found.unsure:
                 self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
 

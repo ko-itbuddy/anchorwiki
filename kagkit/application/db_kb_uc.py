@@ -19,12 +19,13 @@ from kagkit.application.fetch_uc import all_rows
 from kagkit.application.index_uc import INDEX, STALE, USE_KIND, mixed_up
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import language_without_reader
-from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, TableKey
+from kagkit.domain.db_schema import MYSQL, POSTGRES, Column, Gap, Place, Table, TableKey, TableName
 from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.table_access import MONGO_BASE, READ, AccessGap, CodeTable, Spot, TableLink, Target, join, own_tables
+from kagkit.domain.table_access import MONGO_BASE, READ, AccessGap, CodeTable, Spot, SqlAt, TableLink, Target, join, own_tables
+from kagkit.domain.value_use import RULES, ColumnOf, ValueLink, value_links
 from kagkit.domain.writer_rules import GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
@@ -159,6 +160,7 @@ class _Use:
     links: list[TableLink] = field(default_factory=list)
     gaps: list[AccessGap] = field(default_factory=list)
     code_tables: list[CodeTable] = field(default_factory=list)
+    values: list[ValueLink] = field(default_factory=list)
     analyzers: dict[str, str] = field(default_factory=dict)
     unread: set[str] = field(default_factory=set)  # files not read
     partly: list[bool] = field(default_factory=list)  # for each reader that had files: something was missed
@@ -166,9 +168,54 @@ class _Use:
     other_code: bool = False  # code in a language without a reader
 
 
+class _Values:
+    """What the statements of the code do with the columns that somebody follows. Only a statement on a table of such a column is asked."""
+
+    def __init__(self, tables: Sequence[Table], followed: Sequence[str]) -> None:
+        self.tables, self.followed = {t.key: t for t in tables}, frozenset(followed)
+        self.watched = {t.key for t in tables if self.followed & {t.column_id(c.name) for c in t.columns}}
+
+    def of(self, statements: Sequence[SqlAt], links: Sequence[TableLink], shown: Sequence[CodeTable]) -> list[ValueLink]:
+        in_code = {t.ref: t for t in shown}
+        watched = self.watched | {ref for ref, t in in_code.items() if any(_column_id(ref, name) in self.followed for name in t.columns)}
+        if not watched:
+            return []
+        at: dict[tuple[Spot, str], dict[TableName, TableLink]] = {}
+        for link in links:
+            if link.access.named is None:
+                at.setdefault((link.access.spot, link.access.base), {})[link.access.table] = link
+        found: list[ValueLink] = []
+        for one in statements:
+            named = at.get((one.spot, one.base), {})
+            if any(link.table in watched for link in named.values()):
+                found += self._asked(one, named, in_code)
+        return found
+
+    def _asked(self, one: SqlAt, named: Mapping[TableName, TableLink], in_code: Mapping[TableKey, CodeTable]) -> list[ValueLink]:
+        columns: dict[TableName, Sequence[Column]] = {}
+        dialects = set()
+        for name, link in named.items():
+            if (table := self.tables.get(link.table)) is not None:
+                columns[name] = table.columns
+                dialects.add(table.dialect)
+            elif (shown := in_code.get(link.table)) is not None:  # only the names are known, not whether one takes NULL
+                columns[name] = [Column(c, "", Place(at.file, at.line, at.line_end), nullable=None) for c, at in shown.columns.items()]
+
+        def id_of(column: ColumnOf) -> str:
+            return _column_id(named[column.table].table, column.column) if column.table in named else ""
+
+        said = one.values(columns, dialects.pop() if len(dialects) == 1 else "")
+        return value_links(said, id_of, self.followed, one.spot, all(link.exact for link in named.values()))
+
+
+def _column_id(table: TableKey, column: str) -> str:
+    group, schema, name = table
+    return new_id("column", group, f"{schema}/{name}", column)
+
+
 def _read_use(
     name: str, tree: SourceTree, readers: tuple[TableReader, ...], bound: Mapping[str, tuple[str, str, bool]],
-    targets_of: Callable[[str, str, bool], Target], tables: list[TableKey],
+    targets_of: Callable[[str, str, bool], Target], tables: list[TableKey], values: _Values,
 ) -> _Use:
     """`bound` is where the connections of this source lead."""
     used = _Use()
@@ -182,6 +229,7 @@ def _read_use(
         used.code_tables += own.shown.values()
         made, missed = join(use, targets, tables, own)
         used.links += made
+        used.values += values.of(use.statements, made, list(own.shown.values()))
         used.gaps += missed
         used.analyzers[reader.name] = reader.version if use.files else ""
         used.other_code |= any(language_without_reader(u.file) for u in loaded.unread)
@@ -219,13 +267,14 @@ def draw_tables(
     only: Sequence[str] = (),
     full: bool = False,
     dry_run: bool = False,
+    follow: Sequence[str] = (),
     leave: Mapping[str, str] | None = None,
     tell: Callable[[str], None] = lambda line: None,
 ) -> DbRun:
     """Store tables and their use. Definitions are always read together, since one source may change
     a table of another; `only` limits the sources whose code is read. `make_readers` is called
     only when there is something to read: a definition, or code that names its tables (`names_tables`). `leave`: sources
-    not to open, with the reason. `tell` gets what the user must know before anything is written."""
+    not to open, with the reason. `follow`: ids of the columns whose value is followed through the statements. `tell` gets what the user must know before anything is written."""
     rows = all_rows(codec, dump_dir)
     registered = code_sources(rows, pack, fs, kb_dir)
     if unknown := sorted(set(only) - set(registered)):
@@ -248,7 +297,8 @@ def draw_tables(
     bindings = _bindings(rows)
     ddl_input = _digest(ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths, s.dialect] for n, s in settings.items()})
     use_tools = sorted([r.name, r.version] for r in readers)
-    inputs = {n: {USE_KIND: _digest(use_tools, ddl_input, bindings.get(n, {}))} for n in pinned}
+    followed = [[RULES, *sorted(follow)]] if follow else []  # without any the input stays what it was
+    inputs = {n: {USE_KIND: _digest(use_tools, ddl_input, bindings.get(n, {}), *followed)} for n in pinned}
     for name in settings:
         inputs[name][DDL_KIND] = ddl_input
     same = {n for n in pinned if not full and _is_read(rows, n, trees[n], inputs[n], vcs.has_nested(*pinned[n]))}
@@ -258,7 +308,9 @@ def draw_tables(
 
     facts, targets_of = _read_ddl(pinned, settings, tree_at, ddl_reader)
     tables: list[TableKey] = [t.key for t in facts.tables]
+    values = _Values(facts.tables, follow)
     links: dict[str, Sequence[TableLink]] = {}
+    said: dict[str, Sequence[ValueLink]] = {}
     gaps: dict[str, Sequence[AccessGap]] = {}
     sources: dict[str, ReadSource] = {}
     low: dict[str, int] = {}
@@ -278,18 +330,21 @@ def draw_tables(
             unread |= read.unread
         uses = name in wanted
         if uses and (settings or name in naming):
-            used = _read_use(name, tree, readers, bindings.get(name, {}), targets_of, tables)
+            used = _read_use(name, tree, readers, bindings.get(name, {}), targets_of, tables, values)
             code_tables += used.code_tables
             analyzers |= used.analyzers
             unread |= used.unread
-            links[name], gaps[name] = used.links, used.gaps
+            links[name], gaps[name], said[name] = used.links, used.gaps, used.values
             if used.sites:
                 low[name] = used.sites
             coverage[USE_KIND], given[USE_KIND] = _use_coverage(used), inputs[name][USE_KIND]
         elif uses:
             coverage[USE_KIND], given[USE_KIND] = "none", inputs[name][USE_KIND]
         sources[name] = ReadSource(pinned[name][1], analyzers, coverage, given, ddl=True, uses=uses, unread=frozenset(unread))
-    facts.links, facts.gaps, facts.sources, facts.code_tables = links, gaps, sources, code_tables
+    facts.links, facts.gaps, facts.sources, facts.code_tables, facts.values = links, gaps, sources, code_tables, said
+    known = {t.column_id(c.name) for t in facts.tables for c in t.columns} | {_column_id(t.ref, name) for t in code_tables for name in t.columns}
+    for column in sorted(set(follow) - known) if len(wanted) == len(pinned) else ():
+        tell(f"{column!r} is followed in kb.toml ([values] follow), but no table that was read has this column")
     written = write_db(
         fs, codec, pack, check_rows, vcs, adapter, facts, defined_in, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run, tell=tell)
     return DbRun(written, failed=failed, low=low)

@@ -20,6 +20,7 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      anc map --kb <dir>
      ```
      Afterwards `anc map --kb <dir> --status` shows what is indexed and linked, and `--gaps [--reason <code>]` lists the open gaps with their ids.
+     "What if this column is empty?": `anc map --kb <dir> --follow <table.column>` stores who uses or sets it in SQL, with `if_empty`. `unconfirmed` or no relation never means safe.
    - Without one, preview only (nothing is written):
      ```bash
      anc map --source web=<dir> --source api=<dir> [--config <map.toml>] [--json]
