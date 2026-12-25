@@ -11,6 +11,7 @@ from typing import Any
 from kagkit.application.gateway import apply_gateway_changes, open_again
 from kagkit.application.index_uc import INDEX, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
+from kagkit.application.left_rows import Left, rows_of_program
 from kagkit.application.locking import locks_dumps
 from kagkit.application.follow_renames_uc import follow_renames, write_renamed
 from kagkit.application.sources import own_sources, resolve_source
@@ -18,7 +19,7 @@ from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.code_map import (
     CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
 )
-from kagkit.domain.definition_text import MOST_ALIKE, comment_behind, plain_summary, with_comment
+from kagkit.domain.definition_text import MOST_ALIKE, comment_behind, plain_summary, route_summary, with_comment
 from kagkit.domain.grouping import holds_nothing, stored_rows
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, DriftStatus, DumpState, Locator, Rows, Source, canonical_json
 from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_id, source_of
@@ -126,6 +127,7 @@ class _Drawn:
     """The rows a map wants, by row key."""
 
     rows: dict[str, tuple[str, dict[str, Any], list[dict[str, Any]]]] = field(default_factory=dict)
+    left: set[str] = field(default_factory=set)  # row keys of stored rows that nobody looked at: they are not written
     said: dict[str, set[tuple[str, str]]] = field(default_factory=dict)  # row key of a request -> (file, text)
     refused: list[Refusal] = field(default_factory=list)  # texts that look like a key: only they are left out
     # (start, relation, called name, hash of the statement) -> what the tools joined it to
@@ -221,13 +223,20 @@ class _Drawer:
         if f"node:{node_id}" in self.drawn.rows:
             raise _MapError(f"route {name!r} of {route.source!r} is drawn twice; report it as a gap instead")
         attrs = {"method": route.method, "path": route.template}
-        summary = f"{name} in {route.path}" + (f" ({route.environment})" if route.environment else "")
+        summary = route_summary(name, route.path, route.environment, route.read_by)
         settings = [self._evidence(route.source, file, line, line, "") for file, line in route.settings]
         self._node(node_id, "route", name, summary, attrs, evidence, route.exact, settings)
         if route.handler is not None:
             edge = {"src": node_id, "rel": "routes", "dst": self.place(route.handler, route.exact)}
             self._put("edge", edge, [evidence], route.exact)
             self.drawn.calls.setdefault((node_id, "routes", "", _text_hash(evidence)), set()).add(edge["dst"])
+
+    def leave(self, left: Left) -> None:
+        """Take stored rows as they are, but for what was found this time."""
+        for key, stored in left.items():
+            if key not in self.drawn.rows:
+                self.drawn.rows[key] = stored
+                self.drawn.left.add(key)
 
     def link(self, link: MapLink) -> None:
         dst = new_id("route", link.server, f"{link.method} {link.template}")
@@ -425,7 +434,7 @@ class _Merge:
         """Write everything drawn except gaps; return the keys of hand rows a tool now writes."""
         taken: set[str] = set()
         for key, (table, row, evidence) in self.drawn.rows.items():
-            if row.get("type") == GAP:
+            if row.get("type") == GAP or key in self.drawn.left:
                 continue
             if key in self.stored:
                 if table == "node" and "symbol" in attrs_of(row):
@@ -466,7 +475,7 @@ class _Merge:
         """Update reported gaps, then decide about the stored ones; return the ids to delete."""
         gone: set[str] = set()
         for key, (table, row, evidence) in self.drawn.rows.items():
-            if row.get("type") != GAP:
+            if row.get("type") != GAP or key in self.drawn.left:
                 continue
             old = attrs_of(self.stored[key][1]) if key in self.stored else {}
             if old.get("state") == NONE and self.choices.get(row["id"], set()) <= set(json.loads(old["candidates"])):
@@ -728,6 +737,8 @@ def write_map(
             drawer.screen(screen)
         for route in found.routes:
             drawer.route(route)
+        files = {name: vcs.list_files(sources[name], commits[name]) if only is None else only for name, only in found.left.items()}
+        drawer.leave({key: item for key, item in rows_of_program(rows, files).items() if item[0] == "node"})
         for link in found.links:
             drawer.link(link)
         for use in found.uses:
@@ -740,6 +751,7 @@ def write_map(
         rows, moved, renames = follow_renames(
             state, found.defined, drawer.drawn.rows, {node_id: (c.at, evidence) for c, node_id, evidence in statements},
             adapter, sources, commits)
+        drawer.leave(rows_of_program(rows, files))  # after the renames: a handler may have a new name
         open_calls = _settle_open_calls(drawer, rows, statements)
         choices = {key: {p.node_id for p in c.candidates} for key, c in open_calls.items()}
         indexes = [

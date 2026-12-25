@@ -238,7 +238,7 @@ def _take_away(plan: Plan) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Move a knowledge base into another folder.")
     add_kb_option(parser, what="Folder of the knowledge base to move, or its name on your list")
-    parser.add_argument("--to", required=True, metavar="DIR", help="Its new folder: empty or not there yet")
+    parser.add_argument("--to", type=os.path.expanduser, required=True, metavar="DIR", help="Its new folder: empty or not there yet")
     parser.add_argument("--apply", action="store_true", help="Copy it; without this only what would happen is shown")
     args = parser.parse_args(argv)
     problems = (OSError, ValueError, RuntimeError, UntrustedRepositoryError)

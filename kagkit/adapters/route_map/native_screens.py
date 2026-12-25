@@ -28,6 +28,8 @@ from kagkit.domain.route_map import SCREEN, Gap, MapConfig, Route, Unread, split
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
+# The libraries it reads, as adapters/libraries/known.toml names them: a screen is a route of the app.
+READS = {"npm": ("@react-navigation", EXPO)}
 _WORDS = ("react-navigation", EXPO)  # cheap: without one of them a file takes nothing from these libraries
 _NATIVE = (REACT_NATIVE, *EXPO_MODULES)
 _DEPTH = 12

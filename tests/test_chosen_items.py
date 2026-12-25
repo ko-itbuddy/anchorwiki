@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 
+import tests  # noqa: F401 - settings of its own
 import kagkit.adapters  # noqa: F401  the reader of Markdown
 from kagkit.domain.chosen_items import IGNORABLE, TITLES, Chosen, Item, Relation, numbered_anew, read, section_of, visible, written
 from kagkit.domain.chunking import chunk_markdown_sections

@@ -23,7 +23,7 @@ from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E40
 from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, row_pk_tuple  # noqa: E402
 from kagkit.domain.stored_tables import with_parents  # noqa: E402
 from kagkit.ports.rows import FINDABLE  # noqa: E402
-from tests.living_codec import LivingCodec  # noqa: E402
+from tests.living_codec import LivingCodec, of_the_format_before  # noqa: E402
 from tests.rows_contract import A, AB, B, CLOCK, D, PACK, SEED, RowsContract, node  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
 from tests.test_rows_contract import TestRowsInMemory  # noqa: E402
@@ -33,9 +33,15 @@ THEN = 1_700_000_000_000_000_000  # long before a test runs, so a stamp of such 
 
 class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
     today = TestRowsInMemory.today
-    new_kb = TestRowsInMemory.new_kb
+    empty_kb = TestRowsInMemory.new_kb
     stored = TestRowsInMemory.stored
     test_a_fault_of_the_form_is_told = TestRowsInMemory.test_a_fault_of_the_form_is_told
+
+    def new_kb(self) -> str:
+        """Its files hold the texts, so that a database made from them alone has the same rows."""
+        dumps = self.empty_kb()
+        of_the_format_before(Path(dumps).parent)
+        return dumps
 
     def codec(self) -> Any:
         return LivingCodec()

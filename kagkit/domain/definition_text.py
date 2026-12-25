@@ -6,12 +6,29 @@ them, because every word of a summary is searched.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 MOST_ALIKE = 8  # the same words above more definitions of one source tell none of them apart
 _OPEN, _CLOSE = " /** ", " */"
+_READ_BY = " (read by "
 
 
 def plain_summary(kind: str, qualname: str, path: str) -> str:
     return f"{kind} {qualname} in {path}"
+
+
+def route_summary(name: str, path: str, environment: str = "", read_by: str = "") -> str:
+    """`read_by`: a program that is not ours. What its reading is worth is said where the row is shown, not searched."""
+    return f"{name} in {path}" + (f" ({environment})" if environment else "") + (f"{_READ_BY}{read_by})" if read_by else "")
+
+
+def program_behind(row: Mapping[str, Any]) -> str:
+    """The program that is not ours and read this route, "" for every other row."""
+    if row.get("type") != "route" or row.get("origin") != "extract":
+        return ""
+    _, found, program = str(row.get("summary") or "").rpartition(_READ_BY)
+    return program.removesuffix(")") if found else ""
 
 
 def with_comment(summary: str, comment: str) -> str:

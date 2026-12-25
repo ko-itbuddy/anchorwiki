@@ -94,6 +94,7 @@ class MapRoute:
     exact: bool = True
     environment: str = ""  # where the path holds, when settings files give several
     settings: tuple[tuple[str, int], ...] = ()  # file and line of the settings in the path
+    read_by: str = ""  # the program that is not ours and read it; such a route is never exact
 
 
 @dataclass(frozen=True)
@@ -190,3 +191,5 @@ class CodeMap:
     unplaced: tuple[str, ...] = ()  # sentences: a name that several definitions have, and no line tells which is meant
     # The same for named files of a source whose calls are kept: for names and signatures, not for comments or renames.
     declared: Mapping[tuple[str, str], tuple[CodePlace, ...]] = field(default_factory=dict)
+    # Source -> the files that Noir did not look at this time, None for all of them: its rows there stay as they are.
+    left: Mapping[str, frozenset[str] | None] = field(default_factory=dict)

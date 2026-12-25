@@ -90,6 +90,18 @@ ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 wr
 
 It found 2 requests from the screen, 2 APIs the server receives and 2 tables. But the number of links made (`links`) is 0. The screen code says only `/api`, so the tool cannot be sure which server the request goes to. `reads` is the number of links where a function reads a table; `creates`, `updates` and `deletes` count those where it adds, changes or removes rows. `writes` counts those where the code does not say which, such as `save`. They are 0 because which DB it is has not been decided yet.
 
+### APIs of frameworks that AnchorWiki does not read
+
+AnchorWiki itself reads the server APIs of Spring, Laravel, FastAPI, NestJS and Express. For other frameworks, such as Gin, Rails, Flask and Fastify, it uses [OWASP Noir](https://owasp.org/www-project-noir/) when that is installed. It was tried with 1.6.0. You install Noir yourself; without it, the map is drawn without these APIs.
+
+Noir gets only committed files. Its features that use AI or send requests to a server stay off, and your own Noir settings file is not read. An API that Noir read is marked `read by OWASP Noir 1.6.0` and stays unconfirmed (`미확인`), because Noir has limits:
+
+- It may list APIs that the server never registers.
+- When the front of an address comes from an environment variable, that part may be missing. Where Noir says so, the address is left as a gap and not stored as an API.
+- Finding none does not mean that there is no API. After an error, the map says `could not read all of it` and keeps one gap.
+
+When the map is drawn again on a computer without Noir, the APIs that Noir found before stay as they are, and a note says that they were not looked at again. The same holds when Noir stops with an error. Such an API leaves the map when Noir read everything and no longer finds it, or when its file is gone. To leave Noir out, set the environment variable `KAG_NOIR=off`.
+
 ## 4. See what was not linked
 
 ```bash

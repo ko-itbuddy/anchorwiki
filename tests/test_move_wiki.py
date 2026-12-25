@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -100,6 +101,15 @@ class Moving(unittest.TestCase):
         self.assertEqual(list_file().read_bytes(), listed)
         for told in ("your list", "peers.py add", str(self.old)):
             self.assertIn(told, out)
+
+    def test_a_folder_below_the_home_may_be_written_with_its_sign(self) -> None:
+        """`'~/x'` in quotes reaches the program as it is written, on Windows always."""
+        with mock.patch.dict(os.environ, HOME=str(self.tmp), USERPROFILE=str(self.tmp)):
+            self.ok(init, "--pack", "packs/code-repo", "--kb", "~/mine")
+            self.ok(add_source, "app", "~/shop", "--kind", "code", "--branch", "main", "--kb", "~/mine")
+            code, said = self.move(Path("~/shop/wiki"))
+        self.assertEqual((code, (self.tmp / "mine" / "kb.toml").is_file()), (0, True), said)
+        self.assertIn(str(self.project / "wiki"), said)
 
     def test_an_old_folder_that_is_a_repository_of_its_own_is_told_apart(self) -> None:
         self.fill()

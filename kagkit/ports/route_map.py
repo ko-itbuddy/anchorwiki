@@ -58,6 +58,40 @@ class Wants(Protocol):
     def language(self, rel_path: str) -> str | None: ...
 
 
+NOIR = "noir"  # its name among the analyzers of a source
+NOIR_TITLE = "OWASP Noir"  # for people, with the version behind it
+
+
+@dataclass
+class ProgramRead:
+    """What a program that is not ours read of one source. Its routes are never certain, and that it found none proves nothing."""
+
+    program: str  # name and version, for people
+    version: str
+    routes: list[Route] = field(default_factory=list)
+    gaps: list[Gap] = field(default_factory=list)
+    problem: str = ""  # why it did not run whole
+    not_given: tuple[str, ...] = ()  # code files that it could not be handed
+    file: str = ""  # one file that it was given
+    left_out: int = 0  # what it found besides, and what is no address of a request or has no place in the code
+    known: int = 0  # routes that a reader of ours found as well; they stay out
+
+    @property
+    def not_read(self) -> str:
+        """Why it did not read everything, "" when it did."""
+        n = len(self.not_given)
+        return "; ".join(filter(None, (self.problem, f"{n} code file{'s' * (n != 1)} could not be handed to it" if n else "")))
+
+
+class RouteProgram(Wants, Protocol):
+    """A program on this machine that lists the routes of frameworks no reader reads."""
+
+    name: str
+    version: str
+
+    def read(self, repo: str, files: dict[str, str]) -> ProgramRead: ...
+
+
 class LibraryScan(Wants, Protocol):
     """What a source uses that no reader reads. `language` names the manifests it wants besides the code."""
 

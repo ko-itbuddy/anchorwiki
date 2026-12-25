@@ -16,6 +16,8 @@ version is not stored. Parsing in its place needs a reason in kb.toml:
   [fallback_ok]
   web = "<reason>"
 `--servers off` asks no server at all.
+When OWASP Noir is installed, it adds the APIs of frameworks that AnchorWiki does not read. They are
+marked and never certain. KAG_NOIR=off leaves it out; what it found before stays until it runs again.
 `--gaps --fillable` prints JSON: the open gaps a model may fill, uncertain calls among them, a
 batch at a time; `next` goes into --after. Each has the row to complete for scripts/record.py.
 Also stored: which function calls which inside each source, and which method stands for an
@@ -65,6 +67,7 @@ from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.adapters.route_map.config_toml import load_config  # noqa: E402
+from kagkit.adapters.route_map.noir import find_noir  # noqa: E402
 from kagkit.adapters.route_map.express_routes import ExpressRouteReader  # noqa: E402
 from kagkit.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
@@ -160,13 +163,20 @@ def _fact(item: Call | Route) -> dict[str, object]:
     data = asdict(item)
     data["path"] = show_path(item.path)
     data.pop("ordered", None)
+    return _said_only(data)
+
+
+def _said_only(data: dict[str, object]) -> dict[str, object]:
+    """Without the name of a program that is not ours, when none read it."""
+    if not data.get("read_by"):
+        data.pop("read_by", None)
     return data
 
 
 def as_data(found: RouteMap, commits: dict[str, str]) -> dict[str, object]:
     return {
         "links": [{"call": _fact(x.call), "route": _fact(x.route)} for x in found.links],
-        "gaps": [asdict(g) for g in found.gaps],
+        "gaps": [_said_only(asdict(g)) for g in found.gaps],
         "uncalled_routes": [_fact(r) for r in found.uncalled],
         "coverage": {
             "read_at_origin_commit": commits,
@@ -174,6 +184,7 @@ def as_data(found: RouteMap, commits: dict[str, str]) -> dict[str, object]:
             "not_read": [asdict(u) for u in found.unread],
             "sites": [{**asdict(h), "status": h.status} for h in found.health],
             "servers": [asdict(u) for u in found.servers],
+            **({"programs": program_lines(found)} if found.programs else {}),
         },
     }
 
@@ -200,6 +211,7 @@ def as_text(found: RouteMap, commits: dict[str, str]) -> str:
     for r in found.uncalled:
         lines.append(f"  {r.repo}:{r.file}:{r.line} {r.verb} {show_path(r.path)} {r.handler}")
     lines += [line for repo, found_in in found.libraries.items() for line in library_lines(repo, found_in)]
+    lines += program_lines(found)
     lines.append("coverage")
     for repo, counts in found.scanned.items():
         unread = [u for u in found.unread if u.repo == repo]
@@ -481,12 +493,33 @@ def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: i
     return 0
 
 
+def program_lines(found: RouteMap) -> list[str]:
+    """What Noir did with each source. Its problem is said, and that it found none is no proof."""
+    lines = []
+    for name, read in found.programs.items():
+        said = f"{read.program} read {name}: {len(read.routes)} APIs, and {len(read.gaps)} more whose address is open"
+        if read.known:
+            said += f", {read.known} left out that AnchorWiki reads itself"
+        if read.left_out:
+            said += f", {read.left_out} left out that are no HTTP API or have no place in the code"
+        lines.append(said + (". None is certain: it also lists what the server never registers, and a prefix from the environment may be missing"
+                             if read.routes or read.gaps else ". That does not show that there is none"))
+        if read.not_read:
+            lines.append(f"WARN map {name}: {read.program} could not read all of it: {read.not_read}. APIs may be missing from the map")
+    left = Counter(route.repo for route in found.routes if route.left)
+    lines += [f"NOTE map {name}: OWASP Noir did not {'read all of it' if name in found.programs else 'run'} this time: {count} APIs that it found before "
+              "were not looked at again; their stored rows were left as they are" for name, count in left.items()]
+    return [told(one_line(mask_values(line))) for line in lines]
+
+
 def _tell_run(done: DrawOutcome) -> None:
     """What the run did with each source, before what it wrote."""
     for use in done.found.servers:
         if (use.source, use.language) in done.found.not_started:
             continue  # it was not started: its earlier answers still hold
         print(one_line(f"language server {server_line(use)}"))
+    for line in program_lines(done.found):
+        print(line, file=sys.stderr if line.startswith("WARN") else sys.stdout)
     for name, why in done.failed.items():
         print(one_line(f"FAIL map {name}: {why}; its stored rows were left as they are"), file=sys.stderr)
     for h in done.found.health:
@@ -540,7 +573,7 @@ def draw_into_kb(
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
             callers=make_callers(servers), full=full, dry_run=dry_run,
-            readings=readings, leave=leave, scan=ImportScan(),
+            readings=readings, leave=leave, scan=ImportScan(), program=find_noir(),
         )
     finally:
         if servers is not None:
@@ -661,7 +694,8 @@ def main(argv: list[str] | None = None) -> int:
 
     servers = make_servers(args.servers)
     try:
-        found = build_route_map(readable, LocalSourceTree(), make_readers(servers), config, servers, scan=ImportScan())
+        found = build_route_map(readable, LocalSourceTree(), make_readers(servers), config, servers, scan=ImportScan(),
+                                program=find_noir())
     finally:
         if servers is not None:
             servers.close()
