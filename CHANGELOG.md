@@ -67,7 +67,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 - **느린 까닭 찾기:** 명령에 `--debug`를 붙이고 `show_times.py`로 어느 단계가 느렸는지 봅니다. 질문과 원문은 적지 않습니다([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
 - **라이브러리 없이 보내는 브라우저 요청:** `XMLHttpRequest`, `sendBeacon`, `EventSource`와 JSX의 `<form action>`도 요청으로 읽습니다.
 - **두 보호 장치의 판단이 같습니다:** 저장소의 보호 장치와 플러그인의 보호 장치가 명령을 같은 규칙으로 읽습니다. 어느 폴더에서든 같은 명령에 같은 답을 합니다.
-- **키 파일은 어디서도 열지 않습니다:** 이름으로 보아 키나 비밀번호가 든 파일은 모든 명령에서 열지 않고 그 이유를 알려 줍니다. 프로그램 코드는 이름에 그런 단어가 있어도 전처럼 인용할 수 있습니다.
+- **키 파일을 이름으로 알아봅니다:** 이름으로 보아 키나 비밀번호가 든 파일은 어느 명령에서나 똑같이 열지 않고 그 이유를 알려 줍니다. 파일의 이름만 보므로, 평범한 이름의 파일에 적은 비밀번호는 알아보지 못합니다. 프로그램 코드는 이름에 그런 단어가 있어도 전처럼 인용할 수 있습니다.
 
 ### 고친 점
 
@@ -162,7 +162,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 - **Finding out why it is slow:** add `--debug` to a command, and `show_times.py` shows which step took long. Neither the question nor any text is written down ([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
 - **Browser requests without a library:** `XMLHttpRequest`, `sendBeacon`, `EventSource` and `<form action>` in JSX are read as requests.
 - **The two guards agree:** the guard of a clone and the guard of the plugin read a command by the same rules, so the same command gets the same answer in every folder.
-- **Key files are opened nowhere:** files whose names say that they hold keys or passwords are opened by no command, and the reason is given. Program code with such a word in its name can be cited as before.
+- **Key files are known by their names:** a file whose name says that it holds keys or passwords is left closed by every command alike, and the reason is given. Only the name of the file is looked at: a password in a file with an ordinary name is not recognized. Program code with such a word in its name can be cited as before.
 
 #### Fixed
 
