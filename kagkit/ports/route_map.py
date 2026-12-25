@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Collection, Mapping, Protocol
 
 from kagkit.domain.libraries import Libraries
 from kagkit.domain.route_map import Call, Gap, MapConfig, Prefix, Registration, Route, Screen, Unread, Use
@@ -103,6 +103,13 @@ class LibraryScan(Wants, Protocol):
 class SourceTree(Protocol):
     def load(self, repo: str, root: str, readers: tuple[Wants, ...]) -> SourceFiles:
         """The files that at least one reader wants."""
+        ...
+
+
+class NamingTree(SourceTree, Protocol):
+    def naming(self, repo: str, words: Collection[str]) -> Mapping[str, str]:
+        """Path -> text of every committed file that something may run and in which one of these texts stands, whether or not a reader takes it;
+        "" when it is not opened."""
         ...
 
 

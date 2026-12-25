@@ -23,12 +23,16 @@ _SAID = {
 VALUE_PREFIXES = tuple(f"{kind}." for kind in VALUE_TYPES)
 _NAMED = 5  # places of a missing condition that are written out; the others are a number
 _LINE = {**WORDS, NOT_NAMED: ("이 열을 적지 않음", "does not name the column")}
+_ONLY_IF = ("조건: 이 줄이 실제로 실행되고, 그 문장의 다른 조건(WHERE, JOIN, LIMIT)이 그런 행을 통과시킬 때입니다",
+            "only if this line really runs, and the other conditions of its statement (WHERE, JOIN, LIMIT) let such a row through")
 _MISSING = {  # what is missing, and what a person can do next; `{}`: a command
     SOURCES_READ: (("끝까지 읽지 못한 저장소나 묻지 않은 위키가 있습니다", "a repository was not read to the end, or a linked wiki was not asked"),
                    ("저장소면 다시 읽힌 뒤 같은 질문을 하세요: {}. 다른 위키면 그 위키에 따로 물으세요",
                     "for a repository, read it again and ask once more: {}. Another wiki has to be asked by itself"), "read"),
-    NO_OPEN_PLACE: (("이 테이블에 쓸지도 모르는데 어느 테이블인지 정하지 못한 곳이 있습니다", "there are places that may write this table, and nobody could tell which table they mean"),
-                    ("그 줄을 열어 어느 테이블인지 확인하고 빈 곳을 채우세요: {}", "open these lines, see which table they mean, and fill the open places: {}"), "close"),
+    NO_OPEN_PLACE: (("이 테이블에 쓸지도 모르는데 도구가 읽지 못했거나 어느 테이블인지 정하지 못한 곳이 있습니다",
+                      "there are places that may write or change this table, and no tool could read them or tell which table they mean"),
+                    ("그 줄을 열어 이 테이블에 무엇을 하는지 보세요. 테이블이 정해지지 않은 곳은 이 명령으로 채웁니다: {}",
+                     "open these lines and see what they do to this table. Where only the table is not known, fill it in with: {}"), "close"),
     WRITERS_KNOWN: (("이 테이블에 쓰면서 이 값을 어떻게 하는지 정하지 못한 곳이 있습니다", "there are places that write this table, and no tool could tell what they do with this value"),
                     ("그 줄을 사람이 읽어 빈 값이 들어갈 수 있는지 보세요. SQL 문장이 그대로 적힌 곳만 도구가 정합니다",
                      "read these lines yourself and see whether an empty value can get in. The tool decides only where the SQL text stands in the code"), ""),
@@ -52,7 +56,7 @@ def verdict_as_dict(found: Verdict, query: str, begins: Sequence[Mapping[str, An
         "missing": [{"condition": one.condition, "names": list(one.names), "command": commands.get(_MISSING[one.condition][2], "")} for one in found.missing],
         "comes_in": [{"id": one.id, "place": one.where, "accepts": one.accepts} for one in found.comes_in],
         "begins": [dict(one) for one in begins], "run_again": [dict(one) for one in again],
-        "commits": dict(found.commits), "check_query": query,
+        "commits": dict(found.commits), "check_query": query, **({"only_if": _ONLY_IF[1]} if found.said == CAN else {}),
     }))
 
 
@@ -69,6 +73,8 @@ def _verdict_lines(one: Mapping[str, Any], korean: bool) -> list[str]:
     lines = [f"- **{said}**: {name} 이 비어 있는(NULL) 상태" if korean else f"  {said}: the state in which {name} is empty (NULL)"]
     for nth, line in enumerate(verdict["lines"], 1):
         lines.append(f"{begin}{nth}. {code(line['place'])} {code(line['id'])} — {_what_it_does(line, korean)}")
+    if verdict["said"] == CAN:
+        lines.append(f"{begin}{_ONLY_IF[at]}")
     if missing := verdict["missing"]:
         first, (what, then, _) = missing[0], _MISSING[missing[0]["condition"]]
         places = ", ".join(map(code, first["names"][:_NAMED])) or ("이름을 댈 수 없음" if korean else "none can be named")
@@ -79,8 +85,8 @@ def _verdict_lines(one: Mapping[str, Any], korean: bool) -> list[str]:
         if len(missing) > 1:
             lines.append(f"{begin}{'그 밖에 빠진 것' if korean else 'also missing'}: {'; '.join(_MISSING[m['condition']][0][at] for m in missing[1:])}")
     commits = ", ".join(f"{code(name)} {code(commit[:12])}" for name, commit in verdict.get("commits", {}).items()) or ("없음" if korean else "none")
-    lines.append(f"- 이 커밋의 코드만 보고 한 판정입니다: {commits}. 예전에 들어간 행, 손으로 고친 값, 등록하지 않은 저장소는 들어 있지 않습니다" if korean
-                 else f"  as the code of these commits is: {commits}. Older rows and changes by hand are not covered, nor are repositories that are not registered")
+    lines.append(f"- 이 커밋의 코드만 보고 한 판정입니다: {commits}. 예전에 들어간 행, 손으로 고친 값, 시험 코드, 등록하지 않은 저장소는 들어 있지 않습니다" if korean
+                 else f"  as the code of these commits is: {commits}. Older rows, changes by hand and test code are not covered, nor are repositories that are not registered")
     return lines
 
 

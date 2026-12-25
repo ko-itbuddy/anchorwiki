@@ -30,11 +30,12 @@ if sqlglot.__version__ != PINNED:
     raise ImportError(f"sqlglot {PINNED} is required, found {sqlglot.__version__}")
 logging.getLogger("sqlglot").setLevel(logging.CRITICAL)  # its warnings quote the statement
 
-VERSION = f"6+{PINNED}"
+VERSION = f"7+{PINNED}"
 HOLE = "anc_hole_"  # stands for a part of the text that is not a literal
 _STATEMENTS = frozenset("SELECT WITH INSERT UPDATE DELETE REPLACE TRUNCATE MERGE".split())
 _NAMED_BY = {"INSERT": "INTO", "REPLACE": "INTO", "MERGE": "USING", "SELECT": "FROM", "DELETE": "FROM", "UPDATE": "SET", "WITH": "AS",
              "TRUNCATE": "TABLE"}  # what every statement of this kind has
+_RUNS_OTHERS = frozenset("CALL EXEC EXECUTE DO PREPARE PERFORM SOURCE".split())
 _CLOSE = frozenset({"INSERT", "REPLACE", "DELETE", "TRUNCATE"})  # there it follows at once
 _BEFORE_A_TABLE = frozenset("FROM JOIN INTO UPDATE TABLE USING".split())
 _BEFORE_A_VALUE = frozenset("= < > <> != <= >= <=> ( , + - * / % LIKE IN BY LIMIT OFFSET AND BETWEEN SELECT VALUE VALUES IS NOT".split())
@@ -142,6 +143,31 @@ def looks_like_sql(text: str) -> bool:
         return False
     first, needed = words[0], _NAMED_BY[words[0]]
     return needed in (words[1:4] if first == "INSERT" else words[1:2] if first in _CLOSE else words[2:])
+
+
+def is_statement(text: str) -> bool:
+    """Whether a text that looks like SQL can be read as such: "update the page and set a name" is none."""
+    return read_sql(text).unsure != UNREADABLE
+
+
+def may_do_more(text: str) -> str:
+    """Why a text that a call runs as SQL, and that no reader took for a statement, may write any table; "" when it can write only a table
+    that it names itself: such a name is found by whoever asks for the table."""
+    if only_holes(text):
+        return "SQL from a variable"
+    words = words_of(tokens(text))
+    if not holes_are_values(text):
+        return "a part of the statement from a variable"
+    if any(word in _RUNS_OTHERS and before in ("", ";", "BEGIN") for before, word in zip(["", *words], words)):
+        return "a statement that runs others"
+    if "SELECT" in words[:1]:
+        try:
+            called = [str(call.this).lower() for call in sqlglot.parse_one(text, read="postgres").find_all(exp.Anonymous)]
+        except (SqlglotError, RecursionError):
+            return UNREADABLE
+        if any(not name.startswith("pg_") for name in called):  # PostgreSQL keeps that beginning for itself
+            return "a function that may write"
+    return ""
 
 
 def _into_tables(words: list[str]) -> Iterator[int]:

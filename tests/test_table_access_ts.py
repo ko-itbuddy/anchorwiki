@@ -53,7 +53,7 @@ class TestSqlText(Base):
               const later = "SELECT * FROM never_run";
             }'''})
         self.assertEqual(links, set())
-        self.assertEqual(sorted(self.gaps), ["SQL from a variable", "SQL text that no known call runs", "table name from a variable"])
+        self.assertEqual(sorted(self.gaps), ["SQL from a variable", "SQL from a variable", "SQL text that no known call runs", "table name from a variable"])
 
     def test_a_front_end_without_a_database_is_left_alone(self) -> None:
         self.assertEqual(self.links({"a.tsx": 'export const f = () => <p title="Update the page and set a name">x</p>;'}), set())

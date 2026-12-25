@@ -15,7 +15,7 @@ from kagkit.adapters.route_map.ts_calls import _FUNCTIONS, Ref, Symbol, _argumen
 from kagkit.adapters.route_map.ts_packages import Linked
 from kagkit.adapters.table_access.prisma_schema import PrismaModel, PrismaSchema
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
-from kagkit.adapters.table_access.sql import hole, looks_like_sql, only_holes, read_sql, rel_of
+from kagkit.adapters.table_access.sql import hole, is_statement, looks_like_sql, may_do_more, only_holes, read_sql, rel_of
 from kagkit.adapters.table_access.sql_values import sql_at
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import typeorm_table
@@ -285,16 +285,15 @@ class _Reader:
         return found - {""}
 
     def run(self) -> None:
-        if not self.every_driver and not self.schema.models:
-            return
+        known = bool(self.every_driver or self.schema.models)
         nodes = [m.root.at(n) for m in self.project.modules.values() for n in walk(m.root.node)]
         for at in nodes:
-            if at.node.type == "call_expression" and not self._sql(at) and not self._goes_on(at.node):
+            if at.node.type == "call_expression" and not self._sql(at) and known and not self._goes_on(at.node):
                 self._call(at)
         for at in nodes:
             if at.node.type in ("string", "template_string") and (at.file, at.node.start_byte) not in self.used:
                 body = "".join(text(c) if c.type != "template_substitution" else hole(i) for i, c in enumerate(at.node.named_children))
-                if looks_like_sql(body):
+                if looks_like_sql(body) and (known or is_statement(body)):
                     self._unsure(at, rel_of(body), "SQL text that no known call runs")
 
     @staticmethod
@@ -387,9 +386,9 @@ class _Reader:
         seen: set[tuple[str, int]] = set()
         content = self._text(at_body, seen)
         if not looks_like_sql(content):
-            if name in ("query", "execute", "$queryRawUnsafe", "$executeRawUnsafe") and self.drivers[at.file] \
-                    and only_holes(content) and self._runs_sql(at, function):
-                self._unsure(at, {"$queryRawUnsafe": READ, "$executeRawUnsafe": WRITE}.get(name, EITHER), "SQL from a variable")
+            if name in ("query", "execute", "$queryRawUnsafe", "$executeRawUnsafe") and (why := may_do_more(content)) \
+                    and (not only_holes(content) or self._runs_sql(at, function) or self._may_run_sql(at, function, _unwrap(at_body.node))):
+                self._unsure(at, {"$queryRawUnsafe": READ, "$executeRawUnsafe": WRITE}.get(name, EITHER), why)
                 return True
             return False
         self.used |= seen
@@ -437,6 +436,27 @@ class _Reader:
                 return found is not None and found.kind == "import" and found.source in _DRIVERS
             at, root = found.ref, _unwrap(found.ref.node)
         return False
+
+    def _may_run_sql(self, at: Ref, function: Node, given: Node) -> bool:
+        """Nothing in the code says that the object is no connection: `pool: any`, or a field whose type is not from another library."""
+        if function.type != "member_expression" or given.type in ("new_expression", "object", "array", "arrow_function", "function_expression"):
+            return False
+        holder = _unwrap(child(function, "object"))
+        if holder.type == "identifier":
+            found = self.project.resolve(text(holder), at)
+            if found is not None and found.kind == "var" and found.ref is not None:
+                head, _ = unroll(_unwrap(found.ref.node))
+                return not (head.type == "identifier" and self._library(text(head), at)[0])
+            return found is None or found.kind != "import"
+        if holder.type != "member_expression" or text(child(holder, "object")) != "this":
+            return False
+        name = text(child(holder, "property"))
+        for node in walk(self.project.modules[at.file].root.node):
+            if node.type in ("required_parameter", "optional_parameter", "public_field_definition") and (kind := child(node, "type")) is not None \
+                    and text(child(node, "pattern") or child(node, "name")) == name:
+                source = self._library(text(named(kind)[0]).partition("<")[0], at)[0] if named(kind) else ""
+                return not source or source.startswith(".") or source in _DRIVERS
+        return True
 
     # names and types
 

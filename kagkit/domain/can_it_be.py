@@ -71,6 +71,8 @@ class Definition(Fact):
     foreign_keys: tuple[ForeignKey, ...] | None = None
     # Places in the definition files that may write the table unseen: triggers, procedures, data statements, views. None: nobody looked.
     others: tuple[str, ...] | None = None
+    limits: tuple[str, ...] = ()  # a CHECK, or a type that nobody read: it may refuse NULL although the column takes it
+    added: tuple[str, ...] = ()  # where the column was added without a value for the rows that were there
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -110,6 +112,7 @@ class Facts:
     open_places: tuple[str, ...] | None = None  # that may write this table, with connections that nobody tied
     writers: tuple[Writer, ...] | None = None
     definition: Definition = Definition()
+    unread: tuple[str, ...] | None = None  # committed places that name the table and that nobody decided
     chains: tuple[Chain, ...] = ()
     calculated: tuple[Calculated, ...] = ()
 
@@ -184,10 +187,10 @@ def _missing(facts: Facts) -> tuple[Missing, ...]:
 
     return (
         *told(SOURCES_READ, bool(facts.sources), [s.name for s in facts.sources or () if not s.whole]),
-        *told(NO_OPEN_PLACE, facts.open_places is not None, facts.open_places or ()),
+        *told(NO_OPEN_PLACE, facts.open_places is not None, [*(facts.unread or ()), *(facts.open_places or ())]),
         *told(WRITERS_KNOWN, facts.writers is not None, [*undecided, *strangers]),
-        *told(WRITERS_KEEP_OUT, facts.writers is not None, [w.where or w.id for w in writers if not _kept_out(w, definition) or w.id in against]),
-        *told(DEFINITION_READ, definition.foreign_keys is not None and definition.others is not None, _definition_gaps(facts.column, definition)),
+        *told(WRITERS_KEEP_OUT, facts.writers is not None, [w.where or w.id for w in writers if not _kept_out(w, definition) or w.id in against] + list(definition.added)),
+        *told(DEFINITION_READ, definition.foreign_keys is not None and definition.others is not None and facts.unread is not None, _definition_gaps(facts.column, definition)),
         *([] if _keeping_lines(facts) else [Missing(LINE_SHOWN)]),
     )
 
@@ -200,8 +203,10 @@ def _left_out_by(facts: Facts) -> list[Writer]:
 def _passing_lines(facts: Facts) -> tuple[Line, ...]:
     """The lines of one way on which the empty value reaches the column; none when no way is proved from end to end."""
     definition = facts.definition
-    if not definition.proved or definition.nullable is not True or definition.generated or not definition.complete or definition.others != ():
-        return ()  # a trigger may still replace it
+    if not definition.proved or definition.nullable is not True or definition.generated or not definition.complete:
+        return ()
+    if definition.others != () or definition.limits or facts.unread != ():
+        return ()  # a trigger may still replace it, a CHECK or a change of the table refuse it
     accepted = Line(definition.where, PASSED_ON, facts.column)
     for writer in _left_out_by(facts):
         return Line(writer.where, NOT_NAMED, writer.id), accepted
