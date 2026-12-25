@@ -193,6 +193,7 @@ class DoctorTest(_Settings):
         self.found = {"uv": sys.executable}  # `python --version` ends with 0 as well
         self.enterContext(mock.patch.object(doctor, "on_path", self.found.get))
         self.enterContext(mock.patch.object(doctor.Doctor, "servers", lambda _: iter(())))
+        self.enterContext(mock.patch.object(doctor, "_git_says", return_value=""))  # these tests may run on any branch
 
     def asked(self) -> tuple[int, dict[str, dict[str, str]]]:
         code, out, err = run(anc, "doctor", "--json")
