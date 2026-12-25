@@ -149,7 +149,7 @@ Before 1.0.0, a new version is released only when all automated tests pass on ma
 | | What it reads |
 |---|---|
 | **Checked on real public code** | Links from screen (TypeScript, Angular) requests to Spring and Laravel servers · API routes of FastAPI, NestJS and Express servers · function calls within a repository (including Vue templates and React events) · tables read and written by Java (JDBC, JPA, Spring Data, MyBatis) and Laravel (Eloquent) · SQL inside Python code · MySQL and PostgreSQL table definitions |
-| **Tested only on made-up examples** | Tables of Django, Flask-SQLAlchemy, SQLAlchemy, Prisma and TypeORM · SQL inside TypeScript code · HTTP requests from Spring and Laravel servers to other servers · RabbitMQ, Kafka, Amazon SQS, Laravel job queues |
+| **Tested only on made-up examples** | Tables of Django, Flask-SQLAlchemy, SQLAlchemy, Prisma and TypeORM · SQL inside TypeScript code · HTTP requests from Spring and Laravel servers to other servers · RabbitMQ, Kafka, Amazon SQS, Laravel job queues · screens of React Native apps and what opens them (React Navigation, Expo Router) |
 
 **Links between functions and tables:** 251 were found in the public examples. The AI agent that develops AnchorWiki compared them with the code, and none was wrong. Missed links were not counted.
 

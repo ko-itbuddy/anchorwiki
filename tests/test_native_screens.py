@@ -221,6 +221,41 @@ export default function Home({ id, next }) {
         self.assertEqual([(g.reason, g.path) for g in gaps], [("no_route", "/gone")])
 
 
+class TestNativeModules(ScreenCase):
+    def left(self, files: dict[str, str]) -> list[str]:
+        return [f"{g.file}:{g.line} {g.function} {g.detail}" for g in self.read(files).gaps if g.reason == "native_module"]
+
+    def test_a_call_that_leaves_javascript_names_the_module(self) -> None:
+        source = """import { NativeModules, TurboModuleRegistry } from 'react-native';
+import { requireNativeModule } from 'expo-modules-core';
+import Scanner from './scanner';
+const { Printer, Lamp: Light } = NativeModules;
+const Safe = NativeModules.Safe ? NativeModules.Safe : new Proxy({}, {});
+const { ring } = NativeModules.Bell;
+export function pay(name) {
+  Printer.print('x');
+  Light.on();
+  Safe.open();
+  ring();
+  Scanner.scan();
+  NativeModules.Till.close();
+  requireNativeModule('Clock').now();
+  NativeModules[name].go();
+  Other.print();
+}
+"""
+        files = {"src/pay.ts": source, "src/scanner.ts": "import { TurboModuleRegistry } from 'react-native';\n"
+                                                         "export default TurboModuleRegistry.getEnforcing<Spec>('Scanner');\n"}
+        self.assertEqual(self.left(files), [f"src/pay.ts:{line} pay {name}" for line, name in (
+            (8, "Printer.print"), (9, "Lamp.on"), (10, "Safe.open"), (11, "Bell.ring"), (12, "Scanner.scan"), (13, "Till.close"),
+            (14, "Clock.now"), (15, "?.go"))])
+
+    def test_a_name_of_the_same_kind_from_elsewhere_stays_in_javascript(self) -> None:
+        source = "import { NativeModules } from './own';\nimport { View } from 'react-native';\nNativeModules.Printer.print();\n"
+        self.assertEqual(self.left({"a.ts": source}), [])
+        self.assertEqual(self.left({"a.ts": "import { NativeModules } from 'react-native';\n// NativeModules.Printer.print();\n"}), [])
+
+
 @NEEDS_PARSERS
 class TestPresses(unittest.TestCase):
     def test_a_press_leads_to_the_function_that_runs(self) -> None:
@@ -262,6 +297,13 @@ class TestFromButtonToServer(unittest.TestCase):
         self.assertEqual([(x.template, x.exact, x.caller.qualname) for x in done.map.links], [("/Orders", True, "Orders")])
         self.assertEqual([(r.method, r.template, r.handler.qualname) for r in done.map.routes], [("SCREEN", "/Orders", "Orders")])
         self.assertEqual(done.map.indexes[0].coverage["routes"], "partial")  # screens say nothing of a server beside them
+
+    def test_a_native_call_is_a_gap_with_the_name_of_the_module(self) -> None:
+        _, done = self.drawn({"src/pay.ts": "import { NativeModules } from 'react-native';\nexport function pay() {\n"
+                                            "  NativeModules.Printer.print();\n  NativeModules.Till.open();\n}\n"})
+        self.assertTrue(done.balanced)
+        self.assertEqual([(g.kind, g.reason, g.raw, g.at.qualname, g.line) for g in done.map.gaps if g.kind == "native"],
+                         [("native", "target-not-indexed", "Printer.print", "pay", 3), ("native", "target-not-indexed", "Till.open", "pay", 4)])
 
     def test_the_order_button_leads_over_the_screen_to_the_address(self) -> None:
         files = app('<Stack.Screen name="Orders" component={Orders} /><Stack.Screen name="Order" component={One} />')

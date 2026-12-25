@@ -468,6 +468,8 @@ class _Translator:
                 unbound.setdefault((gap.repo, gap.base), []).append(gap)
             elif gap.rel:
                 gaps.append(self._call_gap(gap, "queue-dynamic", gap.detail))
+            elif gap.reason == "native_module":  # like a request to a server that is not read
+                gaps.append(replace(self._call_gap(gap, "target-not-indexed", gap.detail), kind="native"))
             elif gap.reason in ("no_route", "verb_mismatch"):
                 server = gap.detail
                 known = server not in self.failed and self._routes_known(server, gap.verb)
@@ -635,7 +637,7 @@ class _Translator:
             MapScreen(s.repo, s.file, s.line, s.line_end, s.titles) for s in self.found.screens if s.repo not in self.failed
         )
         calls = sum(self.found.calls.get(name, 0) for name in read)
-        accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message", "screen"))
+        accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message", "screen", "native"))
         inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
         return Translated(
             CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, self.defined, tuple(sorted(self.unplaced)), self.declared),

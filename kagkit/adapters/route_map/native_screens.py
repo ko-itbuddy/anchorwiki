@@ -10,6 +10,8 @@ from collections.abc import Callable
 
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.expo_routes import EXPO, ExpoFiles, ExpoMoves
+from kagkit.adapters.route_map.native_modules import EXPO_MODULES, REACT_NATIVE, ModuleCalls
+from kagkit.adapters.route_map.native_modules import WORDS as MODULE_WORDS
 from kagkit.adapters.route_map.native_moves import Moves
 from kagkit.adapters.route_map.native_names import (
     Components, destructured, maker, makes_navigator, name_of, nodes_of, of_navigation, packages, taken_from, written,
@@ -27,13 +29,16 @@ from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
 _WORDS = ("react-navigation", EXPO)  # cheap: without one of them a file takes nothing from these libraries
+_NATIVE = (REACT_NATIVE, *EXPO_MODULES)
 _DEPTH = 12
 
 
 def _takes(name: str, source: str) -> bool:
-    if name.endswith(".json") or is_test_file(name) or not any(word in source for word in _WORDS):
+    calls_out = any(word in source for word in MODULE_WORDS)
+    if name.endswith(".json") or is_test_file(name) or not (calls_out or any(word in source for word in _WORDS)):
         return False
-    return any(of_navigation(p) or p == EXPO for p in packages(parse_loosely(grammar_of(name), source.encode("utf-8"))))
+    taken = packages(parse_loosely(grammar_of(name), source.encode("utf-8")))
+    return any(of_navigation(p) or p == EXPO or calls_out and p in _NATIVE for p in taken)
 
 
 def _is_site(node: Node) -> bool:
@@ -42,6 +47,8 @@ def _is_site(node: Node) -> bool:
 
 
 class NativeScreenReader:
+    """The screens, what opens them, and the calls that leave JavaScript."""
+
     name = "native-screens"
     version = f"1+{grammar_version('tree-sitter-typescript')}"
     side = "route"
@@ -76,7 +83,7 @@ class NativeScreenReader:
                 project.load(name, parse(grammar_of(name), source))
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
-        for reading in (_Navigators, ExpoFiles, Moves, ExpoMoves):
+        for reading in (_Navigators, ExpoFiles, Moves, ExpoMoves, ModuleCalls):
             reading(repo, project, result).run()
         return result
 
