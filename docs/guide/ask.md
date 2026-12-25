@@ -2,7 +2,7 @@
 
 ## 평소 말로 묻기
 
-`anchorwiki` 폴더에서 Claude Code 같은 에이전트를 열고 그대로 물어보세요.
+플러그인이나 한 줄 설치를 했다면 작업 중인 프로젝트 폴더에서 Claude Code, Codex CLI, Antigravity, Gemini CLI를 열고 그대로 물어보세요. 저장소를 직접 clone 해서 쓴다면 `anchorwiki` 폴더에서 열면 됩니다.
 
 ```text
 주문하면 어느 테이블에 저장돼? 지식 베이스(KB) 폴더는 ../team-wiki/kb 야.
@@ -33,10 +33,10 @@
 AI 없이도 근거를 찾을 수 있습니다. 이때는 문장으로 된 설명 대신 근거 표와 원문이 나옵니다.
 
 ```bash
-uv run scripts/answer.py --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
+anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
 ```
 
-한 줄 설치나 플러그인으로 쓴다면 같은 옵션으로 `anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"`를 실행하면 됩니다.
+저장소를 직접 받았다면 `anc answer` 대신 `uv run scripts/answer.py`로 실행합니다(`map`·`ddl`은 `uv run --extra map --extra ddl scripts/...`).
 
 결과는 이렇게 읽습니다.
 
@@ -73,8 +73,8 @@ uv run scripts/answer.py --kb ../team-wiki/kb "주문하면 어느 테이블에 
 열 하나를 골라 그 값이 비었을 때(NULL) 어떻게 되는지, 애초에 빌 수 있는지 묻습니다. 열은 `테이블.열`로 적습니다.
 
 ```bash
-uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb "orders.receiver_name 이 비면 어디서 문제가 돼?"
-uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb "score.receiver_name 이 비어 있을 수 있어?"
+anc answer --kb ../team-wiki/kb "orders.receiver_name 이 비면 어디서 문제가 돼?"
+anc answer --kb ../team-wiki/kb "score.receiver_name 이 비어 있을 수 있어?"
 ```
 
 처음 묻는 열이면 답이 `아직 따라가지 않습니다`라고 말하고 실행할 명령을 적어 줍니다. 그 명령을 한 번 실행하고 다시 물으세요. 그 뒤로는 위키를 맞출 때마다 함께 읽습니다.
@@ -90,7 +90,7 @@ uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb "score.rec
 어느 위키에 답이 있는지 모르면 "내 위키 모두에 물어봐 줘"라고 말하세요. 명령으로는 이렇게 묻습니다.
 
 ```bash
-uv run scripts/answer.py --kb examples/shop/kb --kb examples/town-library/kb "환불은 며칠까지 돼?"
+anc answer --kb examples/shop/kb --kb examples/town-library/kb "환불은 며칠까지 돼?"
 ```
 
 `--kb` 대신 `--every-kb`를 쓰면 내 목록(`peers.py list`)에 있는 위키 모두에 묻습니다. 답은 위키마다 따로 나오고, 근거마다 위키의 이름이 붙습니다. 열지 못한 위키는 이름과 이유가 나옵니다. 그 위키에 답이 없다는 뜻이 아닙니다. 비공개 위키의 내용이 들어 있으면 답의 앞에서 알려 줍니다. 한 위키의 내용을 다른 위키에 저장하지 않습니다.
@@ -100,7 +100,7 @@ uv run scripts/answer.py --kb examples/shop/kb --kb examples/town-library/kb "�
 함수 이름을 알면 그 함수가 어느 테이블까지 닿는지 볼 수 있습니다. [빈 곳 채우기](fill-gaps.md)까지 마친 서점 예제에서 실행한 결과입니다.
 
 ```bash
-uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --touched-by "placeOrder"
+anc ddl --kb ../team-wiki/kb --touched-by "placeOrder"
 ```
 
 ```text
@@ -115,7 +115,7 @@ creates table.api/bookshop/orders
 
 ## 짧게 받거나 빠르게·넓게 찾기
 
-기본 답은 가장 잘 맞는 5행 발췌를 먼저 보여 주고 최대 20행까지 냅니다. 모든 행을 보려면 `--all-rows`를 붙이세요. AI 에이전트에 넘기는 글자 수(토큰)를 줄이려면 `--max-bytes 4000`처럼 상한을 줍니다(최소 3,000바이트, Markdown 출력 전용).
+기본 답은 가장 잘 맞는 5행 발췌를 먼저 보여 주고 최대 20행까지 냅니다. 모든 행을 보려면 `--all-rows`를 붙이세요. AI 에이전트에 넘기는 글자 수(토큰)를 줄이려면 `--max-bytes 4000`처럼 상한을 줍니다. 최소 값은 `3000`바이트이며, `--format json`과는 함께 쓸 수 없습니다(JSON은 중간을 자르지 않기 때문입니다).
 
 ```bash
 anc query --kb ../team-wiki/kb --quick "환불"

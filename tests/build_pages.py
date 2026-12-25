@@ -25,12 +25,11 @@ from markdown_it import MarkdownIt
 from pages_landing import render_landing
 from pages_theme import (
     CSS,
-    EN_NAV,
     JS_TEMPLATE,
-    KO_NAV,
     rel_href,
     render_guide_pager,
     render_shell,
+    render_sidebar_nav,
     render_step_bar,
 )
 
@@ -49,14 +48,12 @@ class PageSpec:
 
 
 PAGES: tuple[PageSpec, ...] = (
-    # Full README overviews (while index.html / en/index.html serve the visual showcase landing)
     PageSpec("README.md", "overview.html", "AnchorWiki 전체 개요", "ko", "소개 · 빠른 시작", "home"),
     PageSpec("docs/i18n/README.en.md", "en/overview.html", "AnchorWiki Overview", "en", "Start Here", "home"),
     PageSpec("docs/i18n/README.ja.md", "docs/i18n/README.ja.html", "AnchorWiki (日本語)", "ja", "Overview", "home"),
     PageSpec("docs/i18n/README.zh-CN.md", "docs/i18n/README.zh-CN.html", "AnchorWiki (简体中文)", "zh-CN", "Overview", "home"),
     PageSpec("docs/i18n/README.es.md", "docs/i18n/README.es.html", "AnchorWiki (Español)", "es", "Overview", "home"),
     PageSpec("docs/i18n/README.de.md", "docs/i18n/README.de.html", "AnchorWiki (Deutsch)", "de", "Overview", "home"),
-    # Korean user guides
     PageSpec("docs/guide/install.md", "docs/guide/install.html", "한 줄로 설치하기", "ko", "소개 · 빠른 시작", "guide"),
     PageSpec("docs/guide/start-a-team-kb.md", "docs/guide/start-a-team-kb.html", "1. 팀 지식 베이스 시작하기", "ko", "따라 하기 안내", "guide"),
     PageSpec("docs/guide/connect-repositories.md", "docs/guide/connect-repositories.html", "2. 저장소를 연결하고 지도 그리기", "ko", "따라 하기 안내", "guide"),
@@ -66,7 +63,6 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("docs/guide/badges.md", "docs/guide/badges.html", "답에 붙는 표시 읽기", "ko", "더 잘 쓰기", "guide"),
     PageSpec("docs/guide/import-items.md", "docs/guide/import-items.html", "다른 도구의 지식 베이스 옮겨 오기", "ko", "더 잘 쓰기", "guide"),
     PageSpec("docs/guide/one-wiki-or-many.md", "docs/guide/one-wiki-or-many.html", "위키를 프로젝트마다 둘까, 하나로 묶을까", "ko", "더 잘 쓰기", "guide"),
-    # English user guides
     PageSpec("docs/guide/en/install.md", "docs/guide/en/install.html", "Install with one line", "en", "Start Here", "guide"),
     PageSpec("docs/guide/en/start-a-team-kb.md", "docs/guide/en/start-a-team-kb.html", "1. Start a team knowledge base", "en", "Guides", "guide"),
     PageSpec("docs/guide/en/connect-repositories.md", "docs/guide/en/connect-repositories.html", "2. Connect repositories and draw the map", "en", "Guides", "guide"),
@@ -76,7 +72,6 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("docs/guide/en/badges.md", "docs/guide/en/badges.html", "Read the marks on an answer", "en", "Go Further", "guide"),
     PageSpec("docs/guide/en/import-items.md", "docs/guide/en/import-items.html", "Take over another tool's KB", "en", "Go Further", "guide"),
     PageSpec("docs/guide/en/one-wiki-or-many.md", "docs/guide/en/one-wiki-or-many.html", "One wiki or many", "en", "Go Further", "guide"),
-    # Work log & reference
     PageSpec("docs/work-log.md", "docs/work-log.html", "작업 일지와 교훈", "ko", "더 잘 쓰기", "work"),
     PageSpec("docs/reference.md", "docs/reference.html", "자세한 설정과 규격", "ko", "원리와 상세 설정", "ref"),
     PageSpec("docs/architecture.md", "docs/architecture.html", "아키텍처 설명", "ko", "원리와 상세 설정", "ref"),
@@ -84,7 +79,6 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("docs/conventions.md", "docs/conventions.html", "외부 자료 규격", "ko", "원리와 상세 설정", "ref"),
     PageSpec("docs/rag-vs-cag-vs-kag.md", "docs/rag-vs-cag-vs-kag.html", "RAG vs CAG vs KAG", "ko", "원리와 상세 설정", "ref"),
     PageSpec("docs/why-peewee.md", "docs/why-peewee.html", "왜 Peewee인가", "ko", "원리와 상세 설정", "ref"),
-    # Secondary pages built so cross-links resolve cleanly (not cluttering user sidebar)
     PageSpec("CHANGELOG.md", "CHANGELOG.html", "변경 기록 (Changelog)", "ko", "변경 기록", "ref"),
     PageSpec("CONTRIBUTING.md", "CONTRIBUTING.html", "기여 가이드", "ko", "기여", "ref"),
     PageSpec("docs/i18n/CONTRIBUTING.en.md", "docs/i18n/CONTRIBUTING.en.html", "Contributing guide", "en", "Contributing", "ref"),
@@ -112,7 +106,6 @@ _SLUG_DROP_RE = re.compile(r"[^\w\s-]", re.UNICODE)
 
 
 def github_slug(text: str, seen: dict[str, int]) -> str:
-    """Approximate GitHub Markdown heading slugger while preserving Hangul."""
     plain = html.unescape(_TAG_RE.sub("", text)).strip().lower()
     plain = _WS_RE.sub("-", _SLUG_DROP_RE.sub("", plain)).strip("-") or "section"
     count = seen.get(plain, 0)
@@ -147,7 +140,6 @@ def _rewrite_html_attrs(fragment: str, page: PageSpec) -> str:
 
 
 def render_markdown(md_text: str, page: PageSpec) -> tuple[str, list[tuple[int, str, str]], str]:
-    """Return (body_html, toc_items, plain_search_text)."""
     md = MarkdownIt("commonmark", {"html": True, "linkify": False, "typographer": False}).enable("table").enable("strikethrough")
     tokens = md.parse(md_text)
     seen_slugs: dict[str, int] = {}
@@ -188,18 +180,6 @@ def render_markdown(md_text: str, page: PageSpec) -> tuple[str, list[tuple[int, 
     return body_html, toc, f"{title_from_h1} {plain}"[:1800]
 
 
-def _render_sidebar(page: PageSpec) -> str:
-    nav = EN_NAV if page.lang == "en" else KO_NAV
-    chunks: list[str] = []
-    for group_title, items in nav:
-        chunks.append(f'<div class="nav-group"><div class="nav-title">{html.escape(group_title)}</div>')
-        for label, target_out in items:
-            cls = "nav-link active" if target_out == page.out else "nav-link"
-            chunks.append(f'<a class="{cls}" href="{html.escape(rel_href(page.out, target_out), quote=True)}">{html.escape(label)}</a>')
-        chunks.append("</div>")
-    return "\n".join(chunks)
-
-
 def _render_toc(page: PageSpec, toc: list[tuple[int, str, str]]) -> str:
     if not toc:
         return ""
@@ -208,6 +188,79 @@ def _render_toc(page: PageSpec, toc: list[tuple[int, str, str]]) -> str:
     for level, slug, label in toc:
         lines.append(f'<a class="{"lvl-3" if level == 3 else "lvl-2"}" href="#{html.escape(slug, quote=True)}">{html.escape(label)}</a>')
     return "\n".join(lines)
+
+
+def _render_mobile_toc(page: PageSpec, toc: list[tuple[int, str, str]]) -> str:
+    if len(toc) < 3:
+        return ""
+    title = "On this page" if page.lang == "en" else "이 페이지 목차"
+    links = "".join(
+        f'<a class="{"lvl-3" if level == 3 else "lvl-2"}" href="#{html.escape(slug, quote=True)}">{html.escape(label)}</a>'
+        for level, slug, label in toc
+    )
+    return f'<details class="mobile-toc"><summary>{html.escape(title)}</summary><div class="mtoc-list">{links}</div></details>'
+
+
+def _guide_visual_addon(page: PageSpec) -> str:
+    if page.out == "docs/guide/ask.html":
+        return """<div class="visual-card">
+  <h4>답변 구조와 배지 한눈에 보기</h4>
+  <div class="anatomy-grid">
+    <div class="anatomy-row"><span class="badge badge-tool">1</span><div><strong>핵심 결과:</strong> 근거 사실·관계 경로 건수 요약</div></div>
+    <div class="anatomy-row"><span class="badge badge-tool">1a</span><div><strong>물은 이름의 관계:</strong> 직접 이어진 코드·문서·CRUD 표</div></div>
+    <div class="anatomy-row"><span class="badge badge-rust">1b</span><div><strong>깨질 수 있는 곳:</strong> 몇 단계 떨어진 화면·API·큐</div></div>
+    <div class="anatomy-row"><span class="badge badge-warn">1c</span><div><strong>값이 비면:</strong> <code>테이블.열</code> NULL 흐름·확인 SQL</div></div>
+    <div class="anatomy-row"><span class="badge badge-ok">2</span><div><strong>근거 명세표:</strong> 파일·줄 번호·커밋 해시·신뢰도</div></div>
+    <div class="anatomy-row"><span class="badge badge-warn">4b</span><div><strong>바뀐 원본:</strong> SHA-256 불일치 시 옛/새 내용 분리</div></div>
+  </div>
+  <div class="badge-strip">
+    <span class="badge badge-ok">[confirmed:human]</span>
+    <span class="badge badge-ok">[confirmed:model]</span>
+    <span class="badge badge-tool">[tool-checked]</span>
+    <span class="badge badge-warn">[heuristic:미확인]</span>
+  </div>
+</div>"""
+    if page.out == "docs/guide/en/ask.html":
+        return """<div class="visual-card">
+  <h4>Answer Anatomy &amp; Badges at a Glance</h4>
+  <div class="anatomy-grid">
+    <div class="anatomy-row"><span class="badge badge-tool">1</span><div><strong>Key results:</strong> count of matched facts and edges</div></div>
+    <div class="anatomy-row"><span class="badge badge-tool">1a</span><div><strong>Direct relations:</strong> immediate callers, docs, CRUD table</div></div>
+    <div class="anatomy-row"><span class="badge badge-rust">1b</span><div><strong>What may break:</strong> multi-hop UI, API, jobs and queues</div></div>
+    <div class="anatomy-row"><span class="badge badge-warn">1c</span><div><strong>If empty (NULL):</strong> value flow and DB check SQL</div></div>
+    <div class="anatomy-row"><span class="badge badge-ok">2</span><div><strong>Provenance table:</strong> file, lines, commit, badge</div></div>
+    <div class="anatomy-row"><span class="badge badge-warn">4b</span><div><strong>Changed originals:</strong> SHA-256 drift shown side by side</div></div>
+  </div>
+  <div class="badge-strip">
+    <span class="badge badge-ok">[confirmed:human]</span>
+    <span class="badge badge-ok">[confirmed:model]</span>
+    <span class="badge badge-tool">[tool-checked]</span>
+    <span class="badge badge-warn">[heuristic:unverified]</span>
+  </div>
+</div>"""
+    if page.out == "docs/work-log.html":
+        return """<div class="visual-card">
+  <h4>작업 일지·교훈 순환 &amp; 빠른 명령표 (<code>anc log</code>)</h4>
+  <svg viewBox="0 0 640 90" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="작업 일지와 교훈 순환도">
+    <rect x="4" y="14" width="136" height="60" rx="10" fill="var(--surface)" stroke="#2B7A9B" stroke-width="2"/>
+    <text x="72" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">1. 적기</text>
+    <text x="72" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log add</text>
+    <line x1="140" y1="44" x2="168" y2="44" stroke="#2B7A9B" stroke-width="2"/>
+    <rect x="168" y="14" width="142" height="60" rx="10" fill="var(--surface)" stroke="#D95D2E" stroke-width="2"/>
+    <text x="239" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">2. 교훈 남기기</text>
+    <text x="239" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log learn</text>
+    <line x1="310" y1="44" x2="338" y2="44" stroke="#D95D2E" stroke-width="2"/>
+    <rect x="338" y="14" width="142" height="60" rx="10" fill="var(--surface)" stroke="#1A7F37" stroke-width="2"/>
+    <text x="409" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. 수정 전 조회</text>
+    <text x="409" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log lessons</text>
+    <line x1="480" y1="44" x2="508" y2="44" stroke="#1A7F37" stroke-width="2"/>
+    <rect x="508" y="14" width="128" height="60" rx="10" fill="var(--surface)" stroke="#2B7A9B" stroke-width="2"/>
+    <text x="572" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">4. 기간·보고서</text>
+    <text x="572" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">ask / report</text>
+  </svg>
+  <p class="tab-note">아래 본문의 <code>uv run scripts/log.py ...</code>는 한 줄 설치·플러그인 환경에서 <code>anc log ...</code>와 같습니다. (예: <code>anc log ask --when 7d</code>, <code>anc log report --week this</code>)</p>
+</div>"""
+    return ""
 
 
 class _HrefCollector(HTMLParser):
@@ -276,10 +329,16 @@ def build_site(repo_root: Path, out_dir: Path) -> dict[str, int]:
         if not src_path.is_file():
             raise FileNotFoundError(f"missing source page: {page.src}")
         body_html, toc, plain = render_markdown(src_path.read_text(encoding="utf-8"), page)
-        wrapped_body = f"{render_step_bar(page.out, page.lang)}{body_html}{render_guide_pager(page.out, page.lang)}"
+        wrapped_body = (
+            f"{render_step_bar(page.out, page.lang)}"
+            f"{_render_mobile_toc(page, toc)}"
+            f"{_guide_visual_addon(page)}"
+            f"{body_html}"
+            f"{render_guide_pager(page.out, page.lang)}"
+        )
         full_html = render_shell(
             page.out, page.title, page.lang, wrapped_body,
-            sidebar_html=_render_sidebar(page), toc_html=_render_toc(page, toc), active_top=page.active_top,
+            sidebar_html=render_sidebar_nav(page.out, page.lang), toc_html=_render_toc(page, toc), active_top=page.active_top,
         )
         dst = out_dir / page.out
         dst.parent.mkdir(parents=True, exist_ok=True)

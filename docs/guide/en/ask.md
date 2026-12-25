@@ -2,7 +2,7 @@
 
 ## Ask in everyday language
 
-Open an agent such as Claude Code in the `anchorwiki` folder and just ask.
+With the plugin or one-line install, open Claude Code, Codex CLI, Antigravity or Gemini CLI in any project folder and just ask. If you cloned the repository directly, open your agent in the `anchorwiki` folder.
 
 ```text
 Which table is an order saved to? The knowledge base (KB) folder is ../team-wiki/kb.
@@ -33,10 +33,10 @@ Entries without a recorded date or team are left out, and you are told how many.
 You can find evidence without AI too. In this case you get an evidence table and the original text instead of an explanation in sentences.
 
 ```bash
-uv run scripts/answer.py --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
+anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
 ```
 
-With the one-line install or the plugin, run `anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"` with the same options.
+From a repository clone without `anc`, run `uv run scripts/answer.py` instead (for `map`/`ddl`, use `uv run --extra map --extra ddl scripts/...`).
 
 The question means "Which table is an order saved to?"
 
@@ -75,8 +75,8 @@ When you ask with an exact name, you can rely on the number of relations.
 Pick one column and ask what becomes of its value when it is empty (NULL), or whether it can be empty at all. Write the column as `table.column`.
 
 ```bash
-uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb "what if orders.receiver_name is empty?"
-uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb "can score.receiver_name be null?"
+anc answer --kb ../team-wiki/kb "what if orders.receiver_name is empty?"
+anc answer --kb ../team-wiki/kb "can score.receiver_name be null?"
 ```
 
 For a column that is asked about for the first time the answer says `아직 따라가지 않습니다` (not followed yet) and gives the command to run. Run it once and ask again. From then on the column is read along each time the wiki is brought up to date.
@@ -92,7 +92,7 @@ For a column that is asked about for the first time the answer says `아직 따�
 When you do not know which wiki has the answer, say "ask all my wikis". As a command:
 
 ```bash
-uv run scripts/answer.py --kb examples/shop/kb --kb examples/town-library/kb "How long can I ask for a refund?"
+anc answer --kb examples/shop/kb --kb examples/town-library/kb "How long can I ask for a refund?"
 ```
 
 With `--every-kb` in place of `--kb` it asks every wiki on your list (`peers.py list`). Each wiki answers in a section of its own, and each piece of evidence has the name of its wiki. A wiki that could not be read is named with the reason; that does not mean that it has no answer. When content of a wiki that is not public is in the answer, the answer says so at its beginning. Nothing of one wiki is stored in another.
@@ -102,7 +102,7 @@ With `--every-kb` in place of `--kb` it asks every wiki on your list (`peers.py 
 If you know a function name, you can see which tables that function reaches. This is the result of running it on the bookshop example after finishing [Fill the gaps](fill-gaps.md).
 
 ```bash
-uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --touched-by "placeOrder"
+anc ddl --kb ../team-wiki/kb --touched-by "placeOrder"
 ```
 
 ```text
@@ -117,7 +117,7 @@ The screen's `placeOrder` adds rows to the `orders` table (`creates`). Each line
 
 ## Short answers, fast search and wide topics
 
-By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Add `--all-rows` to see every row. To cap the size sent to an AI agent and save tokens, pass `--max-bytes 4000` (minimum 3,000 bytes, Markdown output only).
+By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Add `--all-rows` to see every row. To cap the size sent to an AI agent and save tokens, pass `--max-bytes 4000`. The minimum is `3000` bytes, and it cannot be combined with `--format json` because JSON output is never truncated.
 
 ```bash
 anc query --kb ../team-wiki/kb --quick "환불"
