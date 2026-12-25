@@ -32,7 +32,7 @@ from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.signatures import one_per_name, stores
 from kagkit.domain.table_access import EITHER
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.route_map import Binding, Gap, MapConfig, Route, SourceConfig, show_path
+from kagkit.domain.route_map import SCREEN, Binding, Gap, MapConfig, Route, SourceConfig, show_path
 from kagkit.domain.writer_rules import MAX_CANDIDATES, attrs_of
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
@@ -248,6 +248,8 @@ class _Translator:
         missed = {m.does for m in self.found.libraries.get(name, Libraries()).missing}
         incomplete["call"] |= {"call"} if "http" in missed else set()
         incomplete["route"] |= {"route"} if "routes" in missed else set()
+        # The screens of an app say nothing of a server in the same source.
+        incomplete["route"] |= set() if any(r.repo == name and r.verb != SCREEN for r in self.found.routes) else {"route"}
         self.coverage[name], self.methods[name] = {}, {}
         for side, kind in _KIND_OF_SIDE.items():
             partial = side in incomplete[side]
@@ -425,7 +427,7 @@ class _Translator:
             at=self._place(gap.repo, gap.file, gap.function, gap.function_lines),
             line=gap.line,
             line_end=max(gap.line, gap.line_end),
-            kind="message" if gap.rel else "http",
+            kind="message" if gap.rel else "screen" if gap.verb == SCREEN else "http",
             reason=reason,
             rel=gap.rel or "requests",
             key=CallKey(gap.verb, gap.path, gap.base),
@@ -456,7 +458,7 @@ class _Translator:
                 server=route.repo,
                 method=route.verb,
                 template=show_path(route.path),
-                exact=(call.repo, call.base) in self.plan.reviewed,
+                exact=route.verb == SCREEN or (call.repo, call.base) in self.plan.reviewed,
                 said=call.said,
             ))
         for gap in self.found.gaps:
@@ -466,9 +468,11 @@ class _Translator:
                 unbound.setdefault((gap.repo, gap.base), []).append(gap)
             elif gap.rel:
                 gaps.append(self._call_gap(gap, "queue-dynamic", gap.detail))
+            elif gap.reason == "native_module":  # like a request to a server that is not read
+                gaps.append(replace(self._call_gap(gap, "target-not-indexed", gap.detail), kind="native"))
             elif gap.reason in ("no_route", "verb_mismatch"):
                 server = gap.detail
-                known = server not in self.failed and self.coverage.get(server, {}).get("routes") == "full"
+                known = server not in self.failed and self._routes_known(server, gap.verb)
                 gaps.append(self._call_gap(gap, "no-route" if known else "target-not-indexed", server))
             else:
                 reason = "route-ambiguous" if gap.reason == "ambiguous_route" else "url-dynamic"
@@ -485,6 +489,12 @@ class _Translator:
                 per_source=True,
             ))
         return links, gaps
+
+    def _routes_known(self, server: str, verb: str) -> bool:
+        """Whether an address without a route is missing there, and not only unread."""
+        if verb == SCREEN:
+            return not any(g.repo == server and g.side == "route" and g.verb == SCREEN for g in self.found.gaps)
+        return self.coverage.get(server, {}).get("routes") == "full"
 
     def _route_gap(
         self, repo: str, file: str, line: int, reason: str, *, key: CallKey, line_end: int | None = None,
@@ -627,7 +637,7 @@ class _Translator:
             MapScreen(s.repo, s.file, s.line, s.line_end, s.titles) for s in self.found.screens if s.repo not in self.failed
         )
         calls = sum(self.found.calls.get(name, 0) for name in read)
-        accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message"))
+        accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message", "screen", "native"))
         inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
         return Translated(
             CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, self.defined, tuple(sorted(self.unplaced)), self.declared),

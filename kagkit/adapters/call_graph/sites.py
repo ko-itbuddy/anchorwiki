@@ -223,12 +223,12 @@ def is_handler(attribute: str) -> bool:
     return attribute != "on" and begins_with(attribute, ("on",)) and is_word(attribute)
 
 
-def _handlers(node: Node) -> Iterator[tuple[Node, str, str]]:
-    """(name node, form, why unsure) of the functions named in `onClick={save}`."""
+def _handlers(node: Node, react: ReactNames) -> Iterator[tuple[Node, str, str]]:
+    """(name node, form, why unsure) of the functions named in `onClick={save}` and `onPress={save}`."""
     if node.type != "jsx_attribute" or len(named(node)) != 2 or not is_handler(text(named(node)[0])):
         return
     holder = child(node.parent, "name")
-    host = holder is not None and holder.type == "identifier" and text(holder)[:1].islower()
+    host = holder is not None and holder.type == "identifier" and (text(holder)[:1].islower() or text(holder) in react.native)
     left = named(named(node)[1]) if named(node)[1].type == "jsx_expression" else []
     while left:
         value = _unwrap(left.pop())
@@ -295,7 +295,7 @@ def syntax_code(root: Node, types: Callable[[Node], str] | None = None, grammar:
                 "other" if form == "self" and around.rebound else form))
         if (used := _component(node)) is not None:
             code.sites.append(replace(used, caller=around.caller, owner=around.owner))
-        for name, form, unsure in _handlers(node):
+        for name, form, unsure in _handlers(node, react):
             code.sites.append(Site(
                 text(name), name.start_point.row, name.start_point.column, name.start_point.row + 1, name.end_point.row + 1, around.caller,
                 around.owner, "other" if form == "self" and around.rebound else form, unsure))

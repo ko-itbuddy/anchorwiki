@@ -90,7 +90,7 @@ Java 部分占用的内存最多。首次为两个公开示例（一个 Spring �
 | | 读取的内容 |
 |---|---|
 | **已用公开的真实代码验证** | 界面（TypeScript、Angular）请求与 Spring、Laravel 服务器之间的连接 · FastAPI、NestJS、Express 服务器的 API 路由 · 仓库内的函数调用（包括 Vue 模板和 React 事件） · Java（JDBC、JPA、Spring Data、MyBatis）和 Laravel（Eloquent）读写的表 · Python 代码中的 SQL · MySQL 和 PostgreSQL 的表定义 |
-| **仅用虚构示例测试过** | Django、Flask-SQLAlchemy、SQLAlchemy、Prisma 和 TypeORM 的表 · TypeScript 代码中的 SQL · Spring 和 Laravel 服务器向其他服务器发出的 HTTP 请求 · RabbitMQ、Kafka、Amazon SQS、Laravel 任务队列 |
+| **仅用虚构示例测试过** | Django、Flask-SQLAlchemy、SQLAlchemy、Prisma 和 TypeORM 的表 · TypeScript 代码中的 SQL · Spring 和 Laravel 服务器向其他服务器发出的 HTTP 请求 · RabbitMQ、Kafka、Amazon SQS、Laravel 任务队列 · React Native 应用的界面及界面跳转（React Navigation、Expo Router） |
 
 **函数与表之间的连接：** 在公开示例中找到了 251 条。开发 AnchorWiki 的 AI 智能体将它们与代码逐一对照，没有发现错误。遗漏的连接没有统计。
 
