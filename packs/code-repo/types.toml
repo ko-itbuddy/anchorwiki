@@ -87,6 +87,13 @@ label_ko = "열"
 fields = { type = "text", nullable = "bool?", key = "text?", has_default = "bool?", auto_increment = "bool?", generated = "bool?", charset = "text?", collation = "text?", comment = "text?", environment = "text?" }
 writer = "tool"
 
+# One item of the body of a request or an answer, where its type declares it. `name` is the one in JSON,
+# `side` is request or response; `nullable` is missing when the declaration does not say it.
+[types.field]
+label_ko = "본문 항목"
+fields = { path = "text", symbol = "text", type = "text", name = "text", side = "text", nullable = "bool?" }
+writer = "tool"
+
 # Nodes that belong together, found by the grouper of `kb.toml` (docs/grouper.md).
 [types.cluster]
 label_ko = "묶음"
@@ -267,4 +274,5 @@ library-unread = "tool"
 ddl-unsupported = "tool"
 table-dynamic = "model"
 queue-dynamic = "tool"
+field-untyped = "tool"
 no-table = "person"

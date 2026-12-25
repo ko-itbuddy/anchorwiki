@@ -7,15 +7,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from typing import TypeVar
 from urllib.parse import urljoin
 
 from kagkit.adapters.route_map.ts_values import OPAQUE, Unreadable, Value, assemble, lit, literal_text
 from kagkit.domain.route_map import SAME_ORIGIN, Call, Gap, Lines
 from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import LanguageServer, ServerFailed, Servers
-from kagkit.ports.route_map import ReadResult
 
 ABSOLUTE = ("http://", "https://")
+_Read = TypeVar("_Read")
 VERBS = ("get", "post", "put", "patch", "delete", "head", "options")
 
 
@@ -140,8 +141,8 @@ def finished(spot: Spot, verb: str, url: Value, base: Value | None = None) -> Ca
 
 def with_server(
     servers: Servers | None, repo: str, language: str, files: dict[str, str],
-    read: Callable[[LanguageServer | None], ReadResult],
-) -> ReadResult:
+    read: Callable[[LanguageServer | None], _Read],
+) -> _Read:
     """`read` with the language server; without one when it is missing or stops on the way."""
     server = servers.open(repo, language, files) if servers is not None else None
     if servers is None or server is None:
