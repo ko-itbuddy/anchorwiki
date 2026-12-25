@@ -3,10 +3,12 @@ concept_rels = []
 [types.regulation]
 label_ko = "규정"
 fields = { effective_from = "date", owner_team = "text?" }
+readable = ["effective_from", "owner_team"]
 
 [types.article]
 label_ko = "조항"
 fields = { number = "text" }
+readable = ["number"]
 
 [types.obligation]
 label_ko = "의무"

@@ -117,7 +117,7 @@ def read_list() -> tuple[ListedKB, ...]:
         path, trust = entry.get("path"), entry.get("trust", False)
         if not (isinstance(path, str) and os.path.isabs(path) and isinstance(trust, bool)) or problem_with("id", entry.get("id")):
             raise ValueError(f"{file}: [{name}] needs a whole path, an id and trust = true or false")
-        found.append(ListedKB(name, path, entry["id"], trust))
+        found.append(ListedKB(name, path, entry["id"], trust, origin if isinstance(origin := entry.get("split_from"), str) else ""))
     return tuple(found)
 
 
@@ -418,6 +418,7 @@ def _as_it_is(entry: ListedKB) -> Peer:
 def write_list(listed: Iterable[ListedKB]) -> None:
     text = "# KBs of this machine, written by scripts/peers.py. Yours alone: it belongs in no KB.\n" + "".join(
         f"\n[{kb.name}]\npath = {json.dumps(kb.path, ensure_ascii=False)}\nid = \"{kb.id}\"\ntrust = {str(kb.trust).lower()}\n"
+        + (f"split_from = {json.dumps(kb.split_from, ensure_ascii=False)}\n" if kb.split_from else "")
         for kb in sorted(listed, key=lambda kb: kb.name)
     )
     file = list_file()

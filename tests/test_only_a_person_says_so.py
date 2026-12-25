@@ -35,7 +35,7 @@ SPELLED = ("person", "Person", " person", "person\n", "PERSON ", "\uff50erson", 
 # Every command, so that a new one cannot be forgotten: it fails here until somebody says what it does.
 WRITES = {
     "add_source", "ddl", "delete", "extract", "group", "ingest", "init", "link", "log", "map", "migrate", "move_wiki", "promote", "record",
-    "refresh", "restore", "review", "sync", "update", "words",
+    "refresh", "restore", "review", "split", "sync", "update", "words",
 }
 WRITES_NO_ROWS = {
     "anc", "answer", "ask", "build", "cache", "check", "collab", "connect", "default", "design_unit", "doctor", "eval", "fetch", "install", "lsp",
@@ -213,6 +213,8 @@ class OnlyAPersonTest(LinkCase):
             ("update", ("--full",), None),
             ("init", ("--pack", "packs/policy-docs"), 1),
             ("move_wiki", ("--to", str(self.tmp / "moved"), "--apply"), 0),
+            ("split", ("--row", POLICY, "--out", str(self.tmp / "chosen.md")), None),
+            ("split", ("--apply", str(self.tmp / "chosen.md"), "--to", str(self.tmp / "part")), None),
             ("log", ("confirm", "k3f9"), None), ("log", ("index",), None),  # with days in it: tests/test_log_write.py
         ]
         self.assertEqual({name for name, _, _ in commands}, WRITES)

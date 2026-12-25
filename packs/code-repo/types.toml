@@ -1,5 +1,6 @@
 concept_rels = []
 
+# `readable`: the fields that hold words for a person, and no place of an original. `split.py` takes these over.
 [types.module]
 label_ko = "모듈"
 fields = { path = "text", language = "text?", titles = "text?" }
@@ -23,11 +24,13 @@ fields = { doc_id = "text", section = "text?" }
 [types.decision]
 label_ko = "결정"
 fields = { state = "text?", question = "text?", owner = "text?", default = "text?", decided_on = "date?", decided_by = "text?", changed = "text?" }
+readable = ["state", "question", "owner", "default", "decided_on", "decided_by", "changed"]
 role = "decision"
 
 [types.option]
 label_ko = "선택지"
 fields = { rejected_because = "text?" }
+readable = ["rejected_because"]
 
 [types.route]
 label_ko = "라우트"

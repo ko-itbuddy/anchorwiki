@@ -58,6 +58,7 @@ def _node_type(key: str, raw: Table) -> NodeTypeSpec:
         writer=str(raw.get("writer", "")),
         role=str(raw.get("role", "")),
         original=str(raw.get("original", KEEP)),
+        readable=_words(raw, "readable", f"types.toml [types.{key}]"),
     )
 
 

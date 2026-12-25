@@ -941,7 +941,7 @@ def _answers(command: str, given: list[str]) -> str | None:
         return _PERSON
     if command == "peers" and given[:1] == ["add"] and _option(given, "--trust", 3):
         return _TRUST
-    if command in ("peers", "init") and "public" in _option(given, "--visibility", 3):
+    if command in ("peers", "init", "split") and "public" in _option(given, "--visibility", 3):
         return _PUBLIC
     if command == "log" and (given[:1] in (["init"], ["confirm"], ["share"]) or given[:2] in (["auto", "on"], ["repos", "add"])):
         return _LOG_PERSON

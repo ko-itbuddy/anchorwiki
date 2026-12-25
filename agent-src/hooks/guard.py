@@ -559,7 +559,7 @@ def _answered(command: str, depth: int) -> str | None:
             for program, flag, text in zip(words, words[1:], words[2:])
         ):
             return _ONLY_PUSHED_BY_A_PERSON
-        if any((given := _started(words, name)) is not None and _says_public(given) for name in ("peers", "init")):
+        if any((given := _started(words, name)) is not None and _says_public(given) for name in ("peers", "init", "split")):
             return _ONLY_PUBLIC_BY_A_PERSON
         given = _started(words, "peers") or []
         if given[:1] == ["add"] and any(len(word) > 2 and "--trust".startswith(word) for word in given):
