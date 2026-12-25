@@ -321,6 +321,8 @@ class StoredTest(unittest.TestCase):
 
     def test_what_noir_no_longer_lists_leaves_only_after_a_whole_run(self) -> None:
         self.drawn(Recorded())
+        commit(self.top / "api", {"other.go": "package main\n"})  # a source that is as it was is not read again
+        self.run_it(fetch)
         self.assertIn("did not read all of it this time", self.drawn(Recorded(BROKEN, 2)))
         self.assertEqual(self.names(), ["ANY /any", "GET /api/orders", "POST /api/orders/{}/lines"])
         self.drawn(Recorded(report(endpoint("GET", "/api/orders", 8))))
