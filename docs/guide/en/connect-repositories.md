@@ -122,6 +122,8 @@ For each SQL text in the code, the map stores the function that uses the value (
 | `unconfirmed` | no tool could confirm it. This does not mean that it is safe |
 | `differs` | it differs between the SQL texts. The evidence names each one |
 
+For the APIs and requests that this value may pass, the map also stores the items of their bodies (`field`). `same_value` ties the item that one program sends to the item that the other reads. It does so only when a stored request (`requests`) ties the two programs and both bodies have the same name at the same place. The same name alone ties nothing. A body whose type is not written down stays an open place (`field-untyped`). Requests are looked for in the functions that have the value and in those they call directly, so a request sent from deeper inside may be missing.
+
 Access without a visible SQL text (JPA, for example) gets no such relation. A missing relation does not prove that the value is not used. To stop, take the column out of the `follow` list below `[values]` in `kb.toml` and draw the map again.
 
 ## 4. See what was not linked

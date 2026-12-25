@@ -25,7 +25,7 @@ Also stored: which function calls which inside each source, and which method sta
 interface method. `--dry-run` writes nothing and lists what would vanish, with the reason; `--json`
 gives the whole list. What did not change since the last run is not read again; `--full` reads it all.
 `--follow` adds a column to `[values] follow` in kb.toml: from then on the map also stores which function uses or sets its value in an SQL
-text, and what becomes of an empty one. Take the column out of that list, and the next run takes these relations away.
+text, and what becomes of an empty one. The items of the requests and answers it may pass are stored too. Take the column out of that list, and the next run takes these relations away.
 
 Without one (a preview; writes nothing):
   uv run --extra map scripts/map.py --source <name>=<dir> [--source ...] [--config <file>] [--json]
@@ -123,6 +123,7 @@ from scripts._wiring import (  # noqa: E402
     read_at_origin,
     report_refused,
 )
+from scripts._fields import draw_fields_into_kb  # noqa: E402
 from scripts._screens import draw_screens_into_kb  # noqa: E402
 from scripts.ddl import draw_tables_into_kb, tell_renamed  # noqa: E402
 
@@ -661,6 +662,12 @@ def draw_into_kb(
     code = report_refused(written.refused)
     for step in AFTER_DRAW:
         code = max(code, step(ctx, only, dry_run, full, leave, failed))
+    servers = make_servers(choice, readings, full)  # a server starts only when it is asked
+    try:
+        code = max(code, draw_fields_into_kb(ctx, dry_run, full, servers, pinned_versions(), leave, failed))
+    finally:
+        if servers is not None:
+            servers.close()
     for name, kind, was, now in written.fallen:
         print(one_line(f"WARN map {name}: {kind} fell from {was} to {now} since the last map"))
     print_libraries(ctx, done, only)

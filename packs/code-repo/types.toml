@@ -225,6 +225,13 @@ dst = ["column", "field"]
 fields = { if_empty = "text?", from = "text?" }
 writer = "tool"
 
+# One value in two programs: the item that one sends and the item that the other reads, along a stored `requests`.
+[rels.same_value]
+label_ko = "같은 값"
+src = ["field"]
+dst = ["field"]
+writer = "tool"
+
 [rels.groups]
 label_ko = "묶음에 넣음"
 src = ["cluster"]

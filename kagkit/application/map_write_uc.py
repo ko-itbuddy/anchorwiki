@@ -15,6 +15,7 @@ from kagkit.application.left_rows import Left, rows_of_program
 from kagkit.application.locking import locks_dumps
 from kagkit.application.follow_renames_uc import follow_renames, write_renamed
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.bodies import FIELD
 from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.code_map import (
     CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
@@ -42,7 +43,7 @@ _COUNTED = {"route": "routes", "queue": "queues", "schedule": "schedules", "requ
             "calls": "calls", "publishes": "sent messages", "consumes": "received messages", "uses_component": "uses of components"}
 _CALL_RELS = frozenset({"calls", "overrides", USES_COMPONENT})
 _MAP_TYPES = frozenset({*_THINGS, GAP})
-_OTHER_GAPS = frozenset({"ddl", "table", "db"})  # gap kinds that another command draws and settles
+_OTHER_GAPS = frozenset({"ddl", "table", "db", FIELD})  # gap kinds that another command draws and settles
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 
 
@@ -496,7 +497,7 @@ class _Merge:
             if row.get("type") != GAP or key in self.drawn.rows or not self._in_scope(key):
                 continue
             attrs = attrs_of(row)
-            if attrs["kind"] in _OTHER_GAPS:
+            if not self._settles(attrs):
                 continue
             if attrs["rel"] in _CALL_RELS and self.called[self.evidence[key][0]["source"]] is None:
                 continue
@@ -535,6 +536,16 @@ class _Merge:
         files = self.called[self.evidence[key][0]["source"]]
         path = json.loads(self.evidence[key][0]["locator_json"]).get("path")
         return files is not None and (path in files or self.stored[key][1]["confidence"] == TOOL_CHECKED)
+
+    def _settles(self, attrs: Mapping[str, Any]) -> bool:
+        """Whether an open place that was not found again is one that this command draws."""
+        return attrs["kind"] not in _OTHER_GAPS
+
+    def _owns(self, key: str, table: str, row: Mapping[str, Any]) -> bool:
+        """Whether a stored row goes when it was not found again."""
+        if table == "edge":
+            return row["rel"] in _MAP_RELS or (row["rel"] in _CALL_RELS and self._call_in_scope(key))
+        return row["type"] in _THINGS or (row["type"] in ("function", "class", "module") and row["confidence"] == TOOL_CHECKED)
 
     def _calls_kept(self, key: str) -> bool:
         return all(self.called[e["source"]] is None for e in self.evidence[key])
@@ -586,11 +597,7 @@ class _Merge:
             if key not in self.drawn.rows
             and row["origin"] == "extract"
             and self._in_scope(key)
-            and (
-                row["rel"] in _MAP_RELS or (row["rel"] in _CALL_RELS and self._call_in_scope(key))
-                if table == "edge"
-                else row["type"] in _THINGS or (row["type"] in ("function", "class", "module") and row["confidence"] == TOOL_CHECKED)
-            )
+            and self._owns(key, table, row)
         }
         kept = {key for key in old if key in self.reviewed}
         used: set[str] = {str(attrs_of(r).get("from")) for k, (_, r) in self.stored.items() if r.get("type") == GAP and k not in gone}
