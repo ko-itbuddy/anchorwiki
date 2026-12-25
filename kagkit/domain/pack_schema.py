@@ -33,7 +33,7 @@ VALID_ORIGINALS: frozenset[str] = frozenset({KEEP, FOLLOW})
 # Who may close a gap with this reason: `tool` means indexing or an analyzer has to change.
 VALID_GAP_CLOSERS: frozenset[str] = frozenset({"model", "person", "tool"})
 MIGRATION_NAME_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)$")
-DECISION, REPLACES, SAME_SUBJECT = "decision", "replaces", "same-subject"
+DECISION, REPLACES, SAME_SUBJECT, AMENDS = "decision", "replaces", "same-subject", "amends"
 # What a type is, across domains. The catalogue of relations says which roles a relation joins.
 ROLES = (
     "code", "door", "queue", "clock", "store", "data", "column", "group", "work", "text", "view", "rule", "duty", "penalty", DECISION, "option",
@@ -116,7 +116,7 @@ class RelSpec:
     src: tuple[str, ...]
     dst: tuple[str, ...]
     writer: str = ""
-    role: str = ""  # REPLACES or SAME_SUBJECT, between decisions
+    role: str = ""  # REPLACES, AMENDS or SAME_SUBJECT, between decisions
     said: dict[str, Any] = field(default_factory=dict)  # what the pack itself says about the meaning
     own: RelationMeaning | None = None  # read from `said`
     asked: Asked = Asked()  # its words here: what the pack says and what the catalogue says of its name
@@ -265,7 +265,7 @@ def _role_errors(pack: Pack) -> list[str]:
                 if given is None or given.field_type != wanted or given.required:
                     errors.append(f"node type {key!r} with role {DECISION!r} needs the field {name} = \"{wanted}?\"")
     for key, rel in sorted(pack.rels.items()):
-        if rel.role not in ("", REPLACES, SAME_SUBJECT):
+        if rel.role not in ("", REPLACES, AMENDS, SAME_SUBJECT):
             errors.append(f"relation {key!r} has invalid role {rel.role!r}")
         elif rel.role and not {*rel.src, *rel.dst} <= decisions:
             errors.append(f"relation {key!r} with role {rel.role!r} may only join types with role {DECISION!r}")

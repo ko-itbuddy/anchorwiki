@@ -1,7 +1,7 @@
 """Decisions: what is still open, what holds, and what was replaced by which one.
 
-A row stores only `open` or `valid`. That a decision was replaced follows from the relation that
-names its successor, so the two can never disagree. The pack marks its types and relations with a
+A row stores only `open` or `valid`. That a decision was replaced, or a part of it changed, follows
+from the relation that names the newer one, so the two can never disagree. The pack marks its types and relations with a
 `role`; the names are its own.
 """
 
@@ -13,7 +13,7 @@ from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from kagkit.domain.model import Rows
-from kagkit.domain.pack_schema import DECISION, REPLACES, SAME_SUBJECT, Pack
+from kagkit.domain.pack_schema import AMENDS, DECISION, REPLACES, SAME_SUBJECT, Pack
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.refuted import without
 from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
@@ -80,6 +80,38 @@ def _reaches(links: Mapping[str, Collection[str]], start: str, goal: str) -> boo
     return False
 
 
+def _parts(rows: Rows, pack: Pack, decisions: Collection[str], refuted: Collection[str]) -> list[tuple[str, str, str]]:
+    """(new, old, key) of every relation by which a decision changes a part of another one.
+
+    A relation of the same name may join other things, such as two regulations: those are left out.
+    """
+    rels = _rels(pack, AMENDS)
+    return [
+        (str(e["src"]), str(e["dst"]), key) for e in rows.table("edge")
+        if e["rel"] in rels and str(e["src"]) in decisions and str(e["dst"]) in decisions
+        and (key := row_key_for_row("edge", e)) not in refuted
+    ]
+
+
+def _part_problem(rows: Rows, pack: Pack, new: str, old: str) -> str:
+    """Why `new` may not change a part of `old`; "" when it may."""
+    node = rows.get("node", (new,))
+    if node is not None:
+        attrs = attrs_of(node)
+        if _text(attrs, "state") != VALID:
+            return f"only a valid decision changes a part of another; {new!r} is {_text(attrs, 'state') or NOT_RECORDED}"
+        if not _text(attrs, "changed"):
+            return f'{new!r} needs "changed" in its attrs_json: one sentence that says which part of {old!r} it changes'
+    links = _links(rows, pack, refuted_directly(rows))
+    if old in links.get(new, ()):
+        return f"{new!r} replaces {old!r}: a decision changes the whole or a part of another one, not both"
+    for one, other, _ in _parts(rows, pack, {str(n["id"]) for n in rows.table("node") if n["type"] in decision_types(pack)}, refuted_directly(rows)):
+        links[one].add(other)
+    if _reaches(links, old, new):
+        return f"{old!r} already changes {new!r}, directly or by way of others: decisions cannot change each other in a circle"
+    return ""
+
+
 def refuted_directly(rows: Rows) -> frozenset[str]:
     return frozenset(key for key, review in latest_verdicts(rows).items() if review["verdict"] == "refuted")
 
@@ -93,6 +125,13 @@ def write_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any], qu
         replaces = _links(rows, pack, refuted_directly(rows)).get(str(row["id"]))
         if _text(attrs, "state") == OPEN and replaces:
             return f"decision {row['id']!r} replaces {sorted(replaces)[0]!r}; an open decision replaces nothing"
+        types = decision_types(pack)
+        parts = _parts(rows, pack, {str(n["id"]) for n in rows.table("node") if n["type"] in types} | {str(row["id"])}, refuted_directly(rows))
+        for old in sorted(old for new, old, _ in parts if new == str(row["id"])):
+            if _text(attrs, "state") != VALID:
+                return f"decision {row['id']!r} changes a part of {old!r}; only a valid decision does that"
+            if not _text(attrs, "changed"):
+                return f'decision {row["id"]!r} changes a part of {old!r} and needs "changed" in its attrs_json'
     elif table == "edge" and row["rel"] in _rels(pack, REPLACES):
         new, old = str(row["src"]), str(row["dst"])
         node = rows.get("node", (new,))
@@ -100,6 +139,13 @@ def write_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any], qu
             return f"only a valid decision replaces another; {new!r} is {_text(attrs_of(node), 'state') or NOT_RECORDED}"
         if _reaches(_links(rows, pack, refuted_directly(rows)), old, new):
             return f"{old!r} already replaces {new!r}, directly or by way of others: decisions cannot replace each other in a circle"
+        if any((one, other) == (new, old) for one, other, _ in _parts(rows, pack, {new, old}, refuted_directly(rows))):
+            return f"{new!r} changes a part of {old!r}: a decision changes the whole or a part of another one, not both"
+    elif table == "edge" and row["rel"] in _rels(pack, AMENDS):
+        new, old = str(row["src"]), str(row["dst"])
+        node = rows.get("node", (new,))
+        if node is None or node["type"] in decision_types(pack):
+            return _part_problem(rows, pack, new, old)
     return ""
 
 
@@ -133,7 +179,62 @@ def stored_problems(rows: Rows, pack: Pack) -> tuple[list[str], list[str], int]:
             problems.append(f"{row_key_for_row('edge', edge)}: {new} is {states.get(new) or NOT_RECORDED}, only a valid decision replaces another")
         if _reaches(links, old, new):
             problems.append(f"{row_key_for_row('edge', edge)}: replaces in a circle")
+    for new, old, key in _parts(rows, pack, states, refuted_directly(rows)):
+        if problem := _part_problem(rows, pack, new, old):
+            problems.append(f"{key}: {problem}")
     return problems, warnings, len(states)
+
+
+def lost_originals(rows: Rows, pack: Pack, gone: Mapping[str, str]) -> list[str]:
+    """One line for each decision in force whose own quote, or that of what it points to, is gone.
+
+    `gone` is row key -> place of the original that is not there any more.
+    """
+    if not gone:
+        return []
+    between = _rels(pack, REPLACES) | _rels(pack, AMENDS) | _rels(pack, SAME_SUBJECT)
+    points: dict[str, list[str]] = defaultdict(list)
+    for edge in rows.table("edge"):
+        if edge["rel"] not in between:
+            points[str(edge["src"])] += [row_key_for_row("edge", edge), f"node:{edge['dst']}"]
+    said = []
+    for one, item in sorted(standing(rows, pack, refuted=refuted_directly(rows)).items()):
+        if item["state"] != VALID or item["problem"] == REFUTED:
+            continue
+        lost = dict.fromkeys(gone[key] for key in (f"node:{one}", *points[one]) if key in gone)
+        said += [told(f"{one}: what it cites is not there any more: {place}") for place in lost]
+    return said
+
+
+# ---- what a writer is shown ---------------------------------------------------------------------
+
+MOST_OLDER = 5
+
+
+def older_notes(rows: Rows, pack: Pack, new: str, found: Iterable[str]) -> list[str]:
+    """What is said before the decision `new` is saved: up to MOST_OLDER of `found` that it may concern.
+
+    `found` are ids in the order of the search. What was replaced, or what `new` is linked to
+    already, is left out. It only shows: a relation is recorded by whoever writes, with its evidence.
+    """
+    known = standing(rows, pack, refuted=refuted_directly(rows))
+    replaces, amends = sorted(_rels(pack, REPLACES)), sorted(_rels(pack, AMENDS))
+    linked = {str(e["dst"]) for e in rows.table("edge") if str(e["src"]) == new and e["rel"] in (*replaces, *amends)}
+    older = [
+        one for one in found
+        if one != new and one not in linked and one in known and known[one]["state"] != REPLACED and known[one]["problem"] != REFUTED
+    ][:MOST_OLDER]
+    if not older:
+        return []
+    said = [f"before {told(new)} is saved: it may concern these older decisions."]
+    for one in older:
+        label = str((rows.get("node", (one,)) or {}).get("label") or "")
+        said.append(f"  {told(one)} {told(mask_values(label))}{describe(known[one])}")
+    how = [f'where it decides one of them anew, record an edge {{"src": "{told(new)}", "rel": "{rel}", "dst": "<that one>"}}' for rel in replaces[:1]]
+    how += [f'where it changes only a part, say that part in one sentence as "changed" in its attrs_json and record the edge with "rel": "{rel}"' for rel in amends[:1]]
+    if how:
+        said.append(f"  Nothing is linked by itself: {'; '.join(how)}; otherwise record nothing. An edge takes evidence like any other row.")
+    return said
 
 
 # ---- what a reader is told ----------------------------------------------------------------------
@@ -276,6 +377,14 @@ def standing(
                     against[y].add(x)
     for one, others in against.items():
         found[one]["conflicts_with"] = sorted(others, key=lambda other: _weight(found, other))
+    for new, old, key in sorted(_parts(rows, pack, nodes, refuted)):
+        if _text(attrs[new], "state") != VALID:
+            continue
+        said = mask_values(_text(attrs[new], "changed"))
+        trouble = own[new] or changed.get(key, "")
+        found[old].setdefault("amended_by", []).append({"by": new, "changed": said, "problem": trouble})
+        found[new].setdefault("amends", []).append(old)
+        found[new]["changed"] = said
     return found
 
 
@@ -318,8 +427,8 @@ def place(item: Mapping[str, Any] | None) -> int:
 def arranged(ids: Iterable[str], known: Mapping[str, Standing], available: Collection[str]) -> list[str]:
     """`ids` in the order of reading, see `place`.
 
-    The newest successor of a replaced decision and the other sides of a conflict are added where
-    they are `available`; of two that conflict the one with the higher authority comes first.
+    The newest successor of a replaced decision, the other sides of a conflict and what changed a part
+    of a decision are added where they are `available`; of two that conflict the one with the higher authority comes first.
     """
     groups: tuple[list[str], ...] = ([], [], [], [])
     seen: set[str] = set()
@@ -344,6 +453,9 @@ def arranged(ids: Iterable[str], known: Mapping[str, Standing], available: Colle
         for side in sorted([one, *sides], key=lambda i: _weight(known, i)):
             seen.add(side)
             groups[place(known[side])].append(side)
+        for part in item.get("amended_by", ()):  # what changed a part of it is read with it
+            if part["by"] in available:
+                put(part["by"])
 
     for one in ids:
         put(one)
@@ -364,27 +476,38 @@ def doubt_about(item: Mapping[str, Any]) -> str:
     return f" [not certain: {_TROUBLE[item['problem']].format(it='this one')}]" if item["problem"] else ""
 
 
+def _said_of_parts(item: Mapping[str, Any]) -> str:
+    """What still holds of a decision that was not replaced, and what it changes of older ones."""
+    said = []
+    for part in item.get("amended_by", ()):
+        trouble = f" ({_TROUBLE[part['problem']].format(it='it')}, so this change is not certain)" if part["problem"] else ""
+        said.append(f" [partly changed by {told(part['by'])}: {told(part['changed']) or 'the part is not named'}; the rest still holds{trouble}]")
+    if olds := item.get("amends"):
+        said.append(f" [changes a part of {', '.join(told(old) for old in olds)}: {told(item.get('changed', '')) or 'the part is not named'}]")
+    return "".join(said)
+
+
 def describe(item: Mapping[str, Any] | None) -> str:
     """What is shown beside a decision; "" for a row that is none."""
     if not item:
         return ""
     if item["problem"] == REFUTED:
         return " [refuted, not in force]"
-    doubt = doubt_about(item)
+    doubt, parts = doubt_about(item), "" if item["state"] == REPLACED else _said_of_parts(item)
     item = {key: told(value) if isinstance(value, str) else [told(one) for one in value] if key in ("conflicts_with", "way") else value for key, value in item.items()}
     against = f" [conflicts with {', '.join(item['conflicts_with'])}]" if item["conflicts_with"] else ""
     if item["state"] == OPEN:
         until = f"until then {item['default']}" if item["default"] else "nothing is in use until then"
-        return f" [open: {item['owner'] or 'nobody named'} decides, {until}]{doubt}"
+        return f" [open: {item['owner'] or 'nobody named'} decides, {until}]{doubt}{parts}"
     if item["state"] == VALID:
-        return f" [valid since {item['decided_on'] or 'an unknown date'}]{against}{doubt}"
+        return f" [valid since {item['decided_on'] or 'an unknown date'}]{against}{doubt}{parts}"
     if item["state"] == REPLACED:
         by_way = f" by way of {', '.join(item['way'][:-1])}" if len(item["way"]) > 1 else ""
         which = "that one" if item["problem_at"] == item["replaced_by"] else item["problem_at"]
         trouble = f"; {_TROUBLE[item['newest_problem']].format(it=which)}, so what holds now is not certain" if item["newest_problem"] else ""
         also = f" [also replaced by {', '.join(item['conflicts_with'])}]" if item["conflicts_with"] else ""
         return f" [replaced by {item['replaced_by']}{by_way}{trouble}]{also}"
-    return f" [state not recorded]{doubt}"
+    return f" [state not recorded]{doubt}{parts}"
 
 
 def doubts(shown: Iterable[str], known: Mapping[str, Standing]) -> list[str]:
@@ -399,6 +522,10 @@ def doubts(shown: Iterable[str], known: Mapping[str, Standing]) -> list[str]:
             said.append(
                 f"`{span(one)}` 은(는) `{span(item['replaced_by'])}` (으)로 대체됐는데, `{span(item['problem_at'])}` 의 결정은 {why[item['newest_problem']]}. "
                 "옛 결정이 다시 유효하다고 보지 마세요.")
+        for part in item.get("amended_by", ()) if item["state"] != REPLACED else ():
+            said.append(
+                f"`{span(one)}` 은(는) 일부가 `{span(part['by'])}` (으)로 바뀌었습니다: {told(part['changed']) or '바뀐 부분이 적혀 있지 않습니다'}. "
+                "나머지는 그대로입니다." + (f" 다만 `{span(part['by'])}` 의 결정은 {why[part['problem']]}." if part["problem"] else ""))
         if item["conflicts_with"] and item["state"] == VALID:
             sides = sorted([one, *item["conflicts_with"]], key=lambda side: _weight(known, side))
             named = [f"`{span(side)}`" + (f" ({why[known[side]['problem']]})" if known[side]["problem"] else "") for side in sides]

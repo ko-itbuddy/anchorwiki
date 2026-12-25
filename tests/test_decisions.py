@@ -22,7 +22,7 @@ from kagkit.application import seed_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.alignment import judge_each  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.decision import back_in_force, describe, doubts, is_open, standing, stored_problems  # noqa: E402
+from kagkit.domain.decision import arranged, back_in_force, describe, doubts, is_open, lost_originals, older_notes, standing, stored_problems, write_problem  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review, words  # noqa: E402
@@ -109,6 +109,68 @@ class StandingTest(unittest.TestCase):
         self.assertEqual(standing(early, PACK)[OLD]["state"], "valid")
         self.assertTrue(is_open(standing(early, PACK)[NEW]))
         self.assertTrue(any("only a valid decision" in p for p in stored_problems(early, PACK)[0]))
+
+    def part(self, **given) -> Rows:
+        return self.rows(valid(OLD, "2026-01-05"), valid(NEW, "2026-02-05", changed="the window, not who pays"),
+                         edges=(link(NEW, OLD, "amends"),), **given)
+
+    def test_a_changed_part_is_said_at_both_ends_and_the_rest_holds(self) -> None:
+        known = standing(self.part(), PACK)
+        self.assertEqual([known[i]["state"] for i in (OLD, NEW)], ["valid", "valid"])
+        self.assertIn(f"[partly changed by {NEW}: the window, not who pays; the rest still holds]", describe(known[OLD]))
+        self.assertIn(f"[changes a part of {OLD}: the window, not who pays]", describe(known[NEW]))
+        self.assertTrue(any(OLD in w and NEW in w and "나머지는" in w for w in doubts([OLD], known)))
+        self.assertEqual(arranged([OLD], known, {OLD, NEW}), [OLD, NEW])
+        self.assertEqual([p for p in stored_problems(self.part(), PACK)[0] if p.startswith("edge:")], [])  # the rows here quote nothing
+
+    def test_a_change_of_a_part_that_review_refuted_is_not_told(self) -> None:
+        known = standing(self.part(), PACK, refuted={f"edge:{NEW}|amends|{OLD}"})
+        self.assertNotIn("changed", describe(known[OLD]))
+        doubted = standing(self.part(), PACK, refuted={f"node:{NEW}"})
+        self.assertIn("review refuted it", describe(doubted[OLD]))
+
+    def test_what_a_change_of_a_part_may_not_be(self) -> None:
+        said = valid(NEW, "2026-02-05", changed="the window")
+        for rows, problem in (
+            (self.rows(valid(OLD, "2026-01-05"), valid(NEW, "2026-02-05"), edges=(link(NEW, OLD, "amends"),)), '"changed"'),
+            (self.rows(valid(OLD, "2026-01-05"), decision(NEW, state="open", question="q", owner="lead", default="none", changed="x"),
+                       edges=(link(NEW, OLD, "amends"),)), "only a valid decision"),
+            (self.rows(valid(OLD, "2026-01-05", changed="y"), said, edges=(link(NEW, OLD, "amends"), link(OLD, NEW, "amends"))), "circle"),
+            (self.rows(valid(OLD, "2026-01-05"), said, edges=(link(NEW, OLD, "amends"), link(NEW, OLD))), "whole or a part"),
+        ):
+            with self.subTest(problem):
+                self.assertTrue(any(problem in p for p in stored_problems(rows, PACK)[0]), stored_problems(rows, PACK))
+
+    def test_a_write_that_would_change_a_part_wrongly_is_refused(self) -> None:
+        silent = self.rows(valid(OLD, "2026-01-05"), valid(NEW, "2026-02-05"))
+        self.assertIn('"changed"', write_problem(silent, PACK, "edge", link(NEW, OLD, "amends"), True))
+        said = self.part()
+        self.assertEqual(write_problem(said, PACK, "edge", link(NEW, OLD, "amends"), True), "")
+        both = self.rows(valid(OLD, "2026-01-05", changed="y"), valid(NEW, "2026-02-05", changed="x"), edges=(link(NEW, OLD, "amends"),))
+        self.assertIn("circle", write_problem(both, PACK, "edge", link(OLD, NEW, "amends"), True))
+        self.assertIn("whole or a part", write_problem(said, PACK, "edge", link(NEW, OLD), True))
+        self.assertIn('"changed"', write_problem(said, PACK, "node", valid(NEW, "2026-02-05"), True))
+
+    def test_older_decisions_that_a_new_one_may_concern_are_shown_five_at_most(self) -> None:
+        many = [f"decision.d{n}" for n in range(7)]
+        rows = self.rows(valid(OLD, "2026-01-05", label="seven"), valid(NEW, "2026-02-05"), *(valid(i, "2026-01-01") for i in many),
+                         edges=(link(NEW, OLD),))
+        said = older_notes(rows, PACK, OTHER, [OTHER, OLD, "module.x", *many])
+        self.assertEqual([i for i in (OTHER, OLD, "module.x", *many) if any(line.startswith(f"  {i} ") for line in said)], many[:5])
+        for word in ("may concern", '"rel": "replaces"', '"rel": "amends"', '"changed"', "Nothing is linked by itself"):
+            self.assertIn(word, "\n".join(said))
+        self.assertEqual(older_notes(rows, PACK, OTHER, [OTHER, OLD]), [])
+
+    def test_what_a_decision_in_force_points_to_and_is_gone_is_named_with_it(self) -> None:
+        rule = {"id": "module.pay", "type": "module", "label": "pay", "summary": "", "attrs_json": json.dumps({"path": "pay.py"}), "origin": "agent", "confidence": "heuristic"}
+        rows = self.rows(valid(OLD, "2026-01-05"), valid(NEW, "2026-02-05"), valid(OTHER, "2026-02-05"), rule,
+                         edges=(link(NEW, OLD), link(OTHER, "module.pay", "decides")))
+        gone = {f"node:{OLD}": "minutes:seven.md", f"node:{NEW}": "minutes:fourteen.md", "node:module.pay": "api:pay.py"}
+        self.assertEqual(lost_originals(rows, PACK, gone), [  # the replaced one holds no longer, so it is not named
+            f"{NEW}: what it cites is not there any more: minutes:fourteen.md",
+            f"{OTHER}: what it cites is not there any more: api:pay.py",
+        ])
+        self.assertEqual(lost_originals(rows, PACK, {}), [])
 
     def test_where_the_ways_part_every_end_is_named(self) -> None:
         nodes = (valid(OLD, "2026-01-05"), valid(NEW, "2026-02-01"), valid(OTHER, "2026-01-15"), valid(NEWEST, "2026-04-01"))
@@ -233,6 +295,36 @@ class DecisionKbTest(unittest.TestCase):
 
     def packet(self, question: str, *more: str) -> dict:
         return json.loads(self.ok(answer, question, "--format", "json", *more))
+
+    def test_a_part_is_recorded_with_what_it_changes_and_shown_with_the_old_one(self) -> None:
+        self.window(OLD, "seven", "2026-01-05")
+        self.window(NEW, "fourteen", "2026-02-05")
+        self.refused('"changed"', link(NEW, OLD, "amends"), "edge", "fourteen")
+        self.add(valid(NEW, "2026-02-05", label="refund window fourteen days", changed="the number of days"), "fourteen")
+        self.add(link(NEW, OLD, "amends"), "fourteen", "edge")
+        self.refused("whole or a part", link(NEW, OLD), "edge", "fourteen")
+        self.refused('"changed"', valid(NEW, "2026-02-05", label="refund window fourteen days"), quote="fourteen")
+        self.ok(build)
+        facts = {f["id"]: f for f in self.packet("refund window seven days")["facts"]}
+        self.assertEqual(facts[OLD]["decision"]["amended_by"], [{"by": NEW, "changed": "the number of days", "problem": ""}])
+        self.assertIn(f"partly changed by {NEW}: the number of days", self.ok(query, "refund window seven days"))
+
+    def test_a_new_decision_is_saved_with_the_older_ones_it_may_concern_shown_first(self) -> None:
+        self.window(OLD, "seven", "2026-01-05")
+        self.ok(build)
+        said = self.add(valid(NEW, "2026-02-05", label="refund window fourteen days"), "fourteen")
+        self.assertLess(said.index(f"  {OLD} "), said.index("ok record node"))
+        edges = WikiCodec().read(str(self.kb / "dumps")).table("edge")
+        self.assertEqual([e for e in edges if e["rel"] in ("replaces", "amends")], [])  # nothing is linked by itself
+
+    def test_check_names_the_decision_and_the_file_that_is_gone(self) -> None:
+        self.window(OLD, "seven", "2026-01-05")
+        self.ok(build)
+        (self.home / "minutes" / "seven.md").unlink()  # a file that setUp made
+        self.ok(fetch)
+        self.ok(ingest)
+        done = run(check.main, "--kb", str(self.kb))
+        self.assertIn(f"{OLD}: what it cites is not there any more: minutes:seven.md", done[1] + done[2])
 
     def replaced(self) -> None:
         self.window(OLD, "seven", "2026-01-05")

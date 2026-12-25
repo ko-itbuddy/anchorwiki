@@ -28,7 +28,7 @@ from kagkit.domain import checks, copied_text
 from kagkit.domain.checks import C3 as C3, C6 as C6, C7, C8, C9 as C9, C10 as C10, CheckResult
 from kagkit.domain.checks import missing_inputs as missing_inputs
 from kagkit.domain.documents import DOCUMENT, is_mention
-from kagkit.domain.decision import stored_problems
+from kagkit.domain.decision import lost_originals, stored_problems
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.index_type import INDEX
 from kagkit.domain.links import without_links
@@ -139,6 +139,7 @@ class _Looked:
     warns: int = 0
     stale: int = 0
     unchecked: int = 0
+    gone: dict[str, str] = field(default_factory=dict)  # row key -> source:path of an original that is not there
 
 
 def _cited_row(rows: Rows, by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]], row_key: str) -> tuple[str, dict[str, Any] | None]:
@@ -171,6 +172,8 @@ def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: Evi
             found.moved_on.append(f"{ev['row_key']}#{ev['seq']}: {drift.status.value} ({drift.detail})")
         else:
             found.warns += 1
+    if drift.status == DriftStatus.GONE:
+        found.gone[ev["row_key"]] = f"{ev['source']}:{loc.data.get('path') or loc.data.get('doc_id') or ''}"
     # The program's own row of a document that is not there, or whose folder is empty, waits for the commit or the file that settles it.
     waits = drift.status in (DriftStatus.GONE, DriftStatus.UNCHECKED) and row is not None and row.get("origin") == "extract" and conf != "confirmed" and (
         row.get("type") == DOCUMENT or is_mention(table, row))
@@ -205,7 +208,7 @@ def _compare_evidence(
 
 def _evidence(
     fs: WorkspaceFS, kb_dir: str, rows: Rows, ev_rows: list[dict[str, Any]], pack: Pack,
-    adapters: Mapping[str, EvidenceAdapter], code_vcs: VersionControl | None, unreached: Mapping[str, str],
+    adapters: Mapping[str, EvidenceAdapter], code_vcs: VersionControl | None, unreached: Mapping[str, str], gone: dict[str, str],
 ) -> list[CheckResult]:
     """C7 and C8: the evidence still says what it said, and may be shown."""
     if not ev_rows:
@@ -234,6 +237,7 @@ def _evidence(
         detail = str(len(ev_rows)) + (f" (warnings={found.warns})" if found.warns else "")
         current = CheckResult(C7, True, detail, stale=found.stale, unchecked=found.unchecked)
     unservable = found.unservable
+    gone.update(found.gone)
     return [current, CheckResult(C8, not unservable, "; ".join(unservable[:5]) if unservable else str(len(ev_rows)))]
 
 
@@ -316,9 +320,10 @@ def _hand_relations(
     return CheckResult("C16_hand_relations", not (unpaired or lost), detail, warning=bool(unproven))
 
 
-def _decisions(own: Rows, pack: Pack) -> CheckResult:
-    """C17: decisions say what a reader needs, and replace each other in no circle."""
+def _decisions(own: Rows, pack: Pack, gone: Mapping[str, str]) -> CheckResult:
+    """C17: decisions say what a reader needs, replace each other in no circle, and cite what is there."""
     wrong, unclear, n_decisions = stored_problems(own, pack)
+    unclear = [*lost_originals(own, pack, gone), *unclear]
     detail = "; ".join([*wrong[:5], *unclear[:5]]) or str(n_decisions)
     return CheckResult("C17_decisions", not wrong, detail, warning=bool(unclear))
 
@@ -400,6 +405,7 @@ def run_checks(
     own = without_links(rows)  # a link has a check of its own: C20
     results.append(_migrations(fs, kb_dir, rows, pack))
 
+    gone: dict[str, str] = {}
     unreadable = ""
     try:
         term_rules = store.term_rules() if store is not None else []
@@ -412,7 +418,7 @@ def run_checks(
     results.append(checks.references(own, rows, store.integrity_check if store is not None and stored is not None else None))
 
     if enable_evidence_checks:
-        results += _evidence(fs, kb_dir, rows, own.table("evidence"), pack, evidence_adapters or {}, code_vcs, unreached)
+        results += _evidence(fs, kb_dir, rows, own.table("evidence"), pack, evidence_adapters or {}, code_vcs, unreached, gone)
     if enable_review_checks:
         results += [checks.confirmed_reviewed(rows), checks.no_isa_cycles(rows)]
     if enable_projection_check:
@@ -423,7 +429,7 @@ def run_checks(
     if enable_index_check:
         results.append(_sources_indexed(fs, kb_dir, rows, pack, code_vcs, unreached, fallback_ok or {}, server_versions or {}, merge_gate))
     results.append(_hand_relations(fs, kb_dir, own, pack, (evidence_adapters or {}).get("code"), unreached))
-    results.append(_decisions(own, pack))
+    results.append(_decisions(own, pack, gone))
     if peers is not None:
         results.append(_other_kbs(peers, rows, in_deletions, deletions.purged_keys()))
     results.append(_times(fs, kb_dir, codec, dumps, dump_dir, now, code_vcs, unreached))
