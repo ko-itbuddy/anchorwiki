@@ -39,6 +39,7 @@ from kagkit.domain.model import (
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions, not_deleted
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
+from kagkit.domain.passage_time import DATES_OF_PASSAGES
 from kagkit.domain.row_time import as_text, by_key, line_problem, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_number, note_problem, noticed, notes_after
 from kagkit.domain.table_files import by_table, digits_of, fault, path_of, refuse_faults, table_of
@@ -600,7 +601,7 @@ class SqlDumpCodec:
         return Beside(
             uids,
             None if lines == state.deletions.lines() else [{**line, UID: line.get(UID) or tsid.to_text(ids.new())} for line in lines],  # a line without a number is new
-            notes_after(state.notes, state.rows, rows, seen, now), stamp(state.rows, rows, state.times, now, moved, restored))
+            notes_after(state.notes, state.rows, rows, seen, now), stamp(state.rows, rows, state.times, now, moved, restored, passages=self.dump_format in DATES_OF_PASSAGES))
 
     def look_at_new(self, stored: Rows, rows: Rows) -> None:
         """RowsRefused when a new or changed row is wrong by itself; nothing is asked where the codec has no rules."""

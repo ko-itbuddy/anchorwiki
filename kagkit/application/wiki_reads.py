@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -16,12 +16,19 @@ from kagkit.domain.found_rows import QueryOutcome
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.names import Name
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.record_date import RecordDate
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.row_time import as_text
 from kagkit.domain.source_date import IN_FORCE, SourceDate
 from kagkit.ports.protocols import Clock, EvidenceAdapter, KnowledgeStore
 
 AT_FIRST = 1000  # of how many passages, best first, the dates are asked for before those of all others
+
+
+def first_day(dates: Mapping[str, RecordDate], passage: Mapping[str, Any]) -> str | None:
+    """When this passage was put in, None where nobody knows."""
+    found = dates.get(row_key_for_row("chunk", dict(passage)))
+    return found.first_recorded_at or None if found else None
 
 
 class CitedEvidence(dict[str, list[dict[str, Any]]]):
@@ -125,6 +132,7 @@ class Wiki:
     refuted: Collection[str]
     superseded: Mapping[Cited, str] | None
     drift: Mapping[Cited, str]
+    passage_dates: Callable[[Collection[str]], Mapping[str, RecordDate]] = lambda ids: {}  # row key of a passage -> since when it is here
 
     def __post_init__(self) -> None:
         self.nodes, self.passages = ById(self.store, "node"), ById(self.store, "chunk")
@@ -259,13 +267,16 @@ class Search:
         dated: dict[str, list[str]] = {}
         blank: set[str] = set()
         when: dict[Cited, SourceDate] = {}
+        put_in: Mapping[str, RecordDate] = {}
         for n, c in enumerate(others):
             if self.where.times and n in (0, AT_FIRST):  # two steps and no more: each asks git again for every file that it touches
                 if len(dated) >= most:
                     break
-                when = self.wiki.dates_of(chunk_as_cited(one, self.wiki.sources) for one in (others[:AT_FIRST] if n == 0 else others[AT_FIRST:]))
+                these = others[:AT_FIRST] if n == 0 else others[AT_FIRST:]
+                when = self.wiki.dates_of(chunk_as_cited(one, self.wiki.sources) for one in these) if self.where.asks(TIMES["updated"]) else {}
+                put_in = self.wiki.passage_dates([one["chunk_id"] for one in these]) if self.where.asks(TIMES["created"]) else {}
             date = when.get((c["chunk_id"], 0))
-            yes, unknown = self.where.by_date(as_text(datetime.fromisoformat(date.at)) if date and date.at and date.meaning != IN_FORCE else None)
+            yes, unknown = self.where.by_date(as_text(datetime.fromisoformat(date.at)) if date and date.at and date.meaning != IN_FORCE else None, first_day(put_in, c))
             if yes:
                 dated[c["chunk_id"]] = [name.removeprefix("@") for name in unknown]
             elif unknown:

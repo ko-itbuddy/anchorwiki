@@ -492,6 +492,7 @@ class _Packing:
             label=str(ch.get("source") or ""),
             summary=NO_TEXT if ch.get("text") is None else text.splitlines()[0][:120] if text else "",
             confidence="heuristic",
+            written=self.records.get(f"chunk:{cid}", RecordDate()),
             evidence=(replace(pin, superseded_by="", read_error=NO_TEXT) if ch.get("text") is None else replace(pin, superseded_by=""),),
         )
 
@@ -787,7 +788,7 @@ class _Page:
         return f" · {describe_korean(when, self.now)}" if self.now else ""
 
     def recorded(self, fact: CitedFact) -> str:
-        return f" · {describe_record_korean(fact.written)}" if self.now and fact.node_type != "chunk" else ""
+        return f" · {describe_record_korean(fact.written)}" if self.now else ""
 
     def _said_once(self) -> tuple[str, str]:
         """The date of the originals and that of the record, each when it is the same in every row of a longer table."""

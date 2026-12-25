@@ -222,7 +222,7 @@ class MixedTest(unittest.TestCase):
         law = {"free": SourceDate("2026-07-01", meaning=IN_FORCE)}
         self.assertEqual(self.seen(self.ask(self.when(">="), False, **law)), ([], set(), 3))
 
-    def test_nobody_knows_when_a_document_was_made(self) -> None:
+    def test_a_passage_without_a_stored_day_is_left_out_and_shown_when_asked(self) -> None:
         dates = {"free": SourceDate("2026-07-01T09:00:00+09:00")}
         self.assertEqual(self.seen(self.ask(self.when(">=", "@created"), False, **dates)), ([], set(), 3))
         done = self.ask(self.when(">=", "@created", unknown_too=True), False, **dates)

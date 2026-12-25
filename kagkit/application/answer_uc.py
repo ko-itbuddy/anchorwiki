@@ -12,6 +12,7 @@ from kagkit.application.parts_uc import waiting
 from kagkit.application.running_uc import beside_rows
 from kagkit.application.wiki_reads import CitedEvidence
 from kagkit.domain.found_rows import FOUND, NOTHING, QueryOutcome
+from kagkit.application.passage_dates_uc import passage_dates
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.application.view_uc import CheckedView, ViewQuery, dates_of, drift_detail_of, drift_of, open_view, query_view, refresh_stamp, warnings_of_rows
@@ -148,13 +149,14 @@ def _packet(
     qres = result.outcome
     synced_at = _synced_at(fs, clock, kb_dir, fetched, sync_mode)
     cited, said, ev_by_key = _cited(result, sources, fs, kb_dir)
+    passages = [str(ch["chunk_id"]) for data in result.outcome.bundle.values() if data.get("kind") == "chunks" for ch in data["items"]]
     now = clock.now()
     itself = peers.itself() if peers is not None else {}
     source_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in sources}
     excerpt_by_ev, error_by_ev = excerpts_of(qres.bundle)
     packet = build_answer_packet(
         kbs=[itself] if itself else [],
-        record_by_key=dates_of(view, codec, dump_dir, said, now),
+        record_by_key=dates_of(view, codec, dump_dir, said, now) | passage_dates(codec, dump_dir, passages, now),
         stated_by_ev=stated_links(cited, result.store.passages_in(documents_of(cited)), drift_of(view)),
         date_by_ev=date_citations(cited, pack, source_map, evidence_adapters, now, drift_of(view)),
         answered_at=now.isoformat(),

@@ -64,8 +64,8 @@ class Said:
 
 def in_parts(args: argparse.Namespace, ctx: KBContext, view: CheckedView, where: Where, now: datetime, label: str, badge: str, as_json: bool) -> Said:
     adapters = make_evidence_adapters(ctx.kb_dir)
-    what: dict[str, Any] = dict(kb_dir=str(ctx.kb_dir), question=args.question or "")
-    got = collect(ctx.fs, ctx.pack, view, adapters, now, **what, where=where, every=args.every_passage, use_alignment=not args.no_align)
+    what: dict[str, Any] = dict(kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), question=args.question or "")
+    got = collect(ctx.fs, ctx.codec, ctx.pack, view, adapters, now, **what, where=where, every=args.every_passage, use_alignment=not args.no_align)
     if args.part is None:  # who reads one part was told at the beginning
         got = replace(got, missing=missing_texts(ctx.codec, str(ctx.dump_dir), where.sources))
     reading = got.reading
@@ -88,7 +88,7 @@ def in_parts(args: argparse.Namespace, ctx: KBContext, view: CheckedView, where:
         left = ""
     except OSError as exc:
         left = f"the files of the parts could not be deleted: {one_line(exc)}"
-    packet = as_answer(ctx.fs, ctx.codec, ctx.clock, ctx.pack, view, adapters, now, **what, dump_dir=str(ctx.dump_dir), kb_label=label, found=read.found, unverified_badge=badge, files_on=files_on)
+    packet = as_answer(ctx.fs, ctx.codec, ctx.clock, ctx.pack, view, adapters, now, **what, kb_label=label, found=read.found, unverified_badge=badge, files_on=files_on)
     packet = with_ended_callers(replace(packet, ended=ctx.ended_marks()))
     if as_json:
         done = _begun(got) | {"parts_read": read.parts_read, "passages_read": read.passages_read, "not_read": read.not_read, "wrong": read.said}

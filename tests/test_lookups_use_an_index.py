@@ -46,6 +46,7 @@ ASKED = {
     "a word that is written wrong": ("이용규직 연채료",),
     "a name in one piece": ("이용규칙.md 연체료",),
     "date": ("이용규칙", "--updated-since", "2020-01-01"),
+    "day a passage was put in": ("연체하면 어떻게 되나요", "--created-since", "2020-01-01", "--include-unknown"),
     "date without words": ("--created-since", "2020-01-01", "--sort", "created"),
     "attribute": ("이용규칙", "--where", "effective_from >= 2025-01-01"),
     "attribute without words": ("--where", "effective_from >= 2025-01-01", "--sort", "effective_from"),

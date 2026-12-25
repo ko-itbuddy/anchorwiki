@@ -9,6 +9,7 @@ from functools import lru_cache
 from typing import Any
 
 from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, Rows
+from kagkit.domain.passage_time import passage_lines
 from kagkit.domain.row_hash import content_key, key_as_said, row_key_for_row
 from kagkit.domain.signs import is_hex, is_number
 from kagkit.domain.source_date import EXACT, UNKNOWN
@@ -167,14 +168,14 @@ def precision_since(at: str | None, since: str | None) -> str:
 
 def stamp(
     stored: Rows, new: Rows, times: Lines, now: datetime, moved: Mapping[str, Collection[str]] | None = None,
-    restored: Mapping[str, tuple[str | None, str | None]] | None = None,
+    restored: Mapping[str, tuple[str | None, str | None]] | None = None, passages: bool = False,
 ) -> dict[str, Line]:
     """The lines that belong beside `new`, which takes the place of `stored`: one for each row.
 
     `moved`: the key of a row -> the keys it had before; its times go along. `restored`: the key of a row
     that comes back -> when it was created and last changed; None stays unknown. A row without a line has
     unknown times and stays so until it changes. A line whose row is gone goes too. The content is
-    hashed only where it can matter, for most rows of a write are the stored ones.
+    hashed only where it can matter, for most rows of a write are the stored ones. `passages`: with the lines of `passage_time`.
     """
     at = as_text(now)
     moved, restored = moved or {}, restored or {}
@@ -213,4 +214,4 @@ def stamp(
                 lines[key] = carried(key)[0]
     if SINCE not in lines and all(k in lines and lines[k]["created_at"] for k in timed_keys(new)):
         lines[SINCE] = _line(SINCE, None, None, None)
-    return lines
+    return lines | passage_lines(stored.table("chunk"), new.table("chunk"), times, at) if passages else lines
