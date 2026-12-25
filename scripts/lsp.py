@@ -48,7 +48,17 @@ def _size(count: int) -> str:
 
 
 def _norm_pkg(name: str) -> str:
-    return "-".join(part for part in name.lower().replace("_", "-").replace(".", "-").split("-") if part)
+    out: list[str] = []
+    sep = False
+    for ch in name.lower():
+        if ch in "-_.":
+            if not sep:
+                out.append("-")
+                sep = True
+        else:
+            out.append(ch)
+            sep = False
+    return "".join(out)
 
 
 def _cached_parsers() -> dict[str, str]:
