@@ -70,6 +70,7 @@ flowchart TB
 | 포트 (`kagkit/ports/protocols.py`) | 기본 어댑터 | 교체 방법 |
 |---|---|---|
 | `KnowledgeStore` | `SqliteStore` (`kb.db`, FTS5/BM25) | 새 어댑터 구현 후 `scripts/_wiring.py`의 `make_store()`에 등록 (`tests/test_same_reads.py` 통과 확인). [Peewee로 만듭니다](why-peewee.md) |
+| `GroupWords` (선택) | `SqliteStore` | 넓은 검색이 묻는 것(묶음의 수, 단어가 든 행과 묶음, 묶음의 구성원)을 인덱스로 답합니다. 다른 저장소에 이 네 메서드를 구현하면 됩니다 (`tests/test_group_lookups.py` 통과 확인) |
 | `DumpCodec` | `SqlDumpCodec` (`dumps/*.sql`) | 새 코덱 구현 후 `make_codec()`에 등록 (`tests/test_codec_contract.py` 통과 확인) |
 | `ViewCache` | `FolderViewCache` (`$KAG_CACHE_DIR/views/`, `0700`) | 마지막으로 검사한 검색용 DB를 보관하는 다른 저장소로 교체 (`scripts/_wiring.py`의 `make_view()`) |
 | `BinaryAssetCachePort` | `DesignImageCache` (`$KAG_CACHE_DIR/design-units/`, `0700`/`0600`) | 경로 탈출(`..`)·크기(`4096px`/`10 MiB`)·비밀 검사 계약을 만족하는 저장소로 교체 (`scripts/_wiring.py` `make_asset_cache()`) |

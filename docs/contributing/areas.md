@@ -13,6 +13,7 @@ Each kind of work has its own folders, so that several people can work at once. 
 | 읽기 모델 / Reader model | `kagkit/adapters/reader/` | `ReaderPort` in [protocols.py](../../kagkit/ports/protocols.py) |
 | 언어나 프레임워크 분석 / Language or framework | `kagkit/adapters/analyzer/`, `call_graph/`, `route_map/`, `table_access/`, `ddl/`, `lsp/` | [architecture.md](../architecture.md) |
 | 저장소와 저장 형식 / Store and dump format | `kagkit/adapters/store/`, `codec/` | [architecture.md](../architecture.md), [why-peewee.md](../why-peewee.md) |
+| 검색 / Search | `kagkit/application/seed_uc.py`, `words_first_uc.py`, `kagkit/domain/alignment.py`, `kagkit/adapters/store/by_words.py`, `by_name.py` | [아래 / Below](#검색을-고칠-때--when-you-change-search), `KnowledgeStore`, `GroupWords` in [protocols.py](../../kagkit/ports/protocols.py) |
 | 도메인 팩 / Domain pack | `packs/<이름 name>/` | [reference.md](../reference.md) |
 | 번역 / Translation | `docs/i18n/` | [README.md](../../README.md) |
 | AI용 안내 / Texts for AI programs | `agent-src/` | [conventions.md](../conventions.md) |
@@ -20,6 +21,16 @@ Each kind of work has its own folders, so that several people can work at once. 
 모든 일에는 새 테스트 `tests/test_<무엇에 관한 것>.py`가 함께 들어갑니다. 이미 있는 테스트 파일에 더하는 것보다 새 파일이 덜 부딪칩니다.
 
 Every kind of work also brings a new test, `tests/test_<what it is about>.py`. A new file collides less than lines added to an old one.
+
+## 검색을 고칠 때 / When you change search
+
+넓은 검색(`--global`)의 `kagkit/domain/themes.py`와 `kagkit/application/wide_uc.py`는 따로 맡는 작업입니다. 현황판에서 먼저 확인하세요. / The wide search (`--global`), `kagkit/domain/themes.py` and `kagkit/application/wide_uc.py`, is a task of its own: look at the board first.
+
+- 묶음과 반박된 행 / Groups and refuted rows: `tests/test_group_lookups.py`
+- 표를 통째로 읽는지 / Whether a table is read whole: `tests/test_every_kind_of_question.py`, `tests/test_lookups_use_an_index.py`
+- 문서 단락의 순서 / The order of passages: `tests/test_doc_search.py`, `tests/test_docs_beside_code.py`
+- 질문마다 답이 몇째로 나오는지 / At which place each answer comes: `uv run scripts/eval.py --kb <dir>`
+- `themes.parts`를 바꾸면 `kagkit/domain/derived.py`의 `INDEX_VERSION`을 올립니다. 저장된 단어가 이 함수로 만들어지기 때문입니다. / Who changes `themes.parts` raises `INDEX_VERSION` in `kagkit/domain/derived.py`: the stored words are made by it.
 
 ## 모두가 고치는 곳 / Places that everybody touches
 

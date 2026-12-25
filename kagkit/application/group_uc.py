@@ -24,9 +24,11 @@ from kagkit.domain.grouping import (
     renamed_groups,
     rows_of,
     stored_rows,
+    words_on_groups,
 )
 from kagkit.domain.model import Change, Rows
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.refuted import without
 from kagkit.ports.protocols import DumpCodec, RowChecker
 
 Item = TypeVar("Item", GroupNode, GroupEdge)
@@ -53,6 +55,7 @@ class Grouped:
     removed: int = 0
     written: bool = False
     renamed: tuple[tuple[str, str], ...] = ()  # (old key, new key) of groups with the same members
+    words: tuple[str, ...] = ()  # everyday words that stood on a group, each with its group; they go
 
 
 def _same(groups: Sequence[Group]) -> list[tuple[str, str, list[str]]]:
@@ -122,10 +125,13 @@ def _replace(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker
         stored = stored_rows(rows, pack)
         new = [Change("upsert", *wanted[k]) for k in sorted(wanted) if stored.get(k) != wanted[k]]
         gone = [Change("delete", *stored[k]) for k in sorted(stored.keys() - wanted.keys())]
-        done = replace(done, added=len(new), removed=len(gone), renamed=renamed_groups(stored, wanted) if wanted else ())
-        if not new and not gone:
+        words = words_on_groups(rows, pack)
+        done = replace(
+            done, added=len(new), removed=len(gone) + len(words), renamed=renamed_groups(stored, wanted) if wanted else (),
+            words=tuple(sorted(filter(None, words.values()))))
+        if not new and not gone and not words:
             return done
-        updated, result = apply_gateway_changes(rows, [*gone, *new], pack, check_rows, by_tool=True)
+        updated, result = apply_gateway_changes(without(rows, words), [*gone, *new], pack, check_rows, by_tool=True)
         if not result.ok:
             return Grouped(False, result.error)
         if refused := codec.screen(updated, rows)[1]:  # a part of a result is no result

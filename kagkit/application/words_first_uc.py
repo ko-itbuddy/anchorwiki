@@ -8,7 +8,7 @@ places of the wide search (`wide_uc`) stand in the same list; that search has an
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -34,7 +34,7 @@ MOST_WORDS = 30  # in the printed full-text expression
 LONG_ENOUGH = 3  # letters of a Latin word that may go on: `is*` would find too much
 PASSAGES_BESIDE = 3  # shown after places
 PASSAGES_ALONE = 5  # shown when no place was found
-_ROWS = 3  # shown for each place
+ROWS_OF_A_PLACE = 3  # shown for each
 _LINE = 120  # letters shown of the line of a passage
 _MODULE = KIND_PREFIX["module"] + "."
 _ENDINGS = (("ies", "y"), ("es", ""), ("s", ""), ("ed", ""), ("ed", "e"), ("ing", ""), ("ing", "e"))
@@ -135,6 +135,19 @@ def _turns(a: list[str], b: list[str]) -> list[list[str]]:
     return [a[n:n + 1] + b[n:n + 1] for n in range(max(len(a), len(b)))]
 
 
+def cited_by(evidence: Iterable[Sequence[Mapping[str, Any]]]) -> tuple[set[tuple[str, str]], set[str]]:
+    """What the rows that are shown cite, from the evidence of each: (source, place), and the documents that they stand in."""
+    held = list(evidence)
+    return {(e["source"], e["locator_json"]) for one in held for e in one}, {without_line(mask_tree(_place_of(one))) for one in held}
+
+
+def to_show_beside(quick: Quick, cited: Collection[tuple[str, str]], documents: Collection[str], limit: int, places: bool) -> list[Mapping[str, Any]]:
+    """The passages that are shown behind the places: of other documents than those the rows stand in."""
+    others = [c for c in quick.passages if (c["source"], c["locator_json"]) not in cited
+              and mask_tree(f"{c['source']}:{document_of(c['locator_json'])}") not in documents]
+    return others[:min(limit, PASSAGES_BESIDE if places else PASSAGES_ALONE)]
+
+
 def quick_text(
     store: KnowledgeStore, quick: Quick, limit: int, wide: Wide | None = None, note: str = "",
     beside: SaidBeside | None = None,
@@ -149,7 +162,7 @@ def quick_text(
 
     cited: set[tuple[str, str]] = set()  # by the rows shown: source and place
     documents: set[str] = set()  # that these rows stand in
-    listed = [i for _, ids, _ in places[:limit] for i in ids[:_ROWS]]
+    listed = [i for _, ids, _ in places[:limit] for i in ids[:ROWS_OF_A_PLACE]]
     evidence_of = {i: store.evidence(f"node:{i}") for i in dict.fromkeys(listed)}
     said = beside([ev for found in evidence_of.values() for ev in found], quick.passages) if beside else NOTHING_BESIDE
     shown: list[dict[str, Any]] = []  # evidence of the rows that are printed
@@ -171,13 +184,11 @@ def quick_text(
     lines += [f"[note] {in_text(mask_values(why))}" for why in [note, *(wide.notes if wide else ())] if why]
     lines.append(f"[places] {min(limit, len(places))} of {len(places)} place(s); they are no evidence: ask for one by its id before you cite it" if places
                  else "[places] none: no row was found by these words")
-    below = sorted(places[:limit], key=lambda place: bool(place[1]) and said.gone(ev for i in place[1][:_ROWS] for ev in evidence_of[i]))  # ended services last
+    below = sorted(places[:limit], key=lambda place: bool(place[1]) and said.gone(ev for i in place[1][:ROWS_OF_A_PLACE] for ev in evidence_of[i]))  # ended services last
     for n, (name, ids, how) in enumerate(below, 1):
         lines.append(f"{n}. {in_text(mask_tree(name))} ({how})")
-        lines += [f"   - {row(i)}" for i in sorted(ids[:_ROWS], key=lambda i: said.gone(evidence_of[i]))]
-    others = [c for c in quick.passages if (c["source"], c["locator_json"]) not in cited
-              and mask_tree(f"{c['source']}:{document_of(c['locator_json'])}") not in documents]
-    if others := sorted(others[:min(limit, PASSAGES_BESIDE if places else PASSAGES_ALONE)], key=lambda c: said.gone([c])):
+        lines += [f"   - {row(i)}" for i in sorted(ids[:ROWS_OF_A_PLACE], key=lambda i: said.gone(evidence_of[i]))]
+    if others := sorted(to_show_beside(quick, cited, documents, limit, bool(places)), key=lambda c: said.gone([c])):
         lines.append(f"[passages] {len(others)}{' of other documents' if places else ''}; to cite one, ask without --quick")
         of_passage = [{"row_key": c["chunk_id"], "seq": 0, "source": c["source"]} for c in others]
         shown.extend(of_passage)

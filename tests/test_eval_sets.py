@@ -84,6 +84,16 @@ class EvalSetsTest(unittest.TestCase):
         self.assertIn("aligned=rank 1 Q=charge", shown)
         self.assertIn("without word groups:", shown)
 
+    def test_the_quick_search_is_scored_by_its_places_and_without_the_floor(self) -> None:
+        shown = self.run_eval(self.write("a.json", {"floor": {"first": 2}, "questions": [
+            {"question": "charge", "expected": [CHARGE]}, {"question": "우주선 연료", "expected": []}, {"question": "charge", "expected_citations": ["payments.py"]}]}), more=("--quick",))
+        self.assertIn("ok eval a.json --quick first=1/1 first5=1/1 first20=1/1 leads=0/1 nothing=1/1 cited=1/1", shown)
+        self.assertIn("aligned=rank 1 Q=charge", shown)
+        self.assertIn("aligned=HIT, place 1 Q=charge", shown)
+
+    def test_the_wide_search_needs_groups(self) -> None:
+        self.assertIn("group", self.run_eval(self.write("a.json", [{"question": "charge", "expected": [CHARGE]}]), more=("--global",), code=1))
+
     def test_an_old_index_says_so_and_a_refuted_word_does_not_count(self) -> None:
         path = self.write("a.json", [{"question": "쿵짝 타령", "expected": [CHARGE]}])
         folder, clock = str(self.kb / "dumps"), FixedClock(datetime(2026, 1, 2, tzinfo=timezone.utc))

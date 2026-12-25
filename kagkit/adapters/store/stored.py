@@ -131,11 +131,6 @@ class Stored(Opened):
         except sqlite3.DatabaseError as exc:
             raise StoreUnreadableError(f"{self.db_path.name} cannot be read as a database of this program ({exc})") from exc
 
-    def chunk_node_rules(self) -> list[dict[str, str]]:
-        if not self.db_path.is_file():
-            return []
-        return self.dicts(CHUNK_NODE_RULE.select().order_by(CHUNK_NODE_RULE.chunk_id, CHUNK_NODE_RULE.node_id))
-
     def row_times(self, keys: Collection[str]) -> RowTimes:
         """The times of these rows: None for one without times, and no entry for one that is not in the store."""
         with self.reading():
