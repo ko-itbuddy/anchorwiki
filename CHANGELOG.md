@@ -65,6 +65,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 - **막혔을 때의 안내:** 필요한 패키지가 없거나 Java, Node가 낮거나 `kag.yaml`을 잘못 썼으면 무엇을 고칠지 알려 줍니다([#6](https://github.com/ko-itbuddy/anchorwiki/issues/6), [#283](https://github.com/ko-itbuddy/anchorwiki/issues/283), [#237](https://github.com/ko-itbuddy/anchorwiki/issues/237)).
 - **더 엄격한 검사:** 저장, 검토, 도우미 AI의 권한에 대한 검사를 더 엄격하게 했습니다. 도구가 읽을 수 있는 함수는 AI가 직접 적지 못하고 먼저 돌릴 명령을 안내받습니다([#22](https://github.com/ko-itbuddy/anchorwiki/issues/22), [#70](https://github.com/ko-itbuddy/anchorwiki/issues/70), [#291](https://github.com/ko-itbuddy/anchorwiki/issues/291)).
 - **느린 까닭 찾기:** 명령에 `--debug`를 붙이고 `show_times.py`로 어느 단계가 느렸는지 봅니다. 질문과 원문은 적지 않습니다([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
+- **라이브러리 없이 보내는 브라우저 요청:** `XMLHttpRequest`, `sendBeacon`, `EventSource`와 JSX의 `<form action>`도 요청으로 읽습니다.
 
 ### 고친 점
 
@@ -80,6 +81,8 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 - **놓치던 요청과 SQL:** `import * as`로 가져온 공통 함수의 요청과, `--` 주석 다음 줄에 쓴 SQL도 읽습니다([#222](https://github.com/ko-itbuddy/anchorwiki/issues/222), [#181](https://github.com/ko-itbuddy/anchorwiki/issues/181)).
 - **Windows:** 안내하는 명령의 경로가 Git Bash에서 깨지지 않고, 한국어 Windows에서 도움말이 제대로 나옵니다([#292](https://github.com/ko-itbuddy/anchorwiki/issues/292), [#264](https://github.com/ko-itbuddy/anchorwiki/issues/264)).
 - **설치 파일:** 버전 태그로 받아도 설치 확인이 됩니다. 설치 파일에서 예제를 빼고 [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples)로 옮겼습니다([#253](https://github.com/ko-itbuddy/anchorwiki/issues/253), [#271](https://github.com/ko-itbuddy/anchorwiki/issues/271)).
+- **부르는 곳이 더 있는데 「1개 중 1개」라고 하던 문제:** 어디서 부르는지 정하지 못한 호출, 문법 오류로 읽지 못한 파일, 인터페이스를 거쳐 부르는 곳을 함께 알려 줍니다. 이름만 비슷한 함수는 다른 함수라고 말합니다.
+- **이름 없는 함수:** 이름 없는 Express나 Laravel 처리 함수 안의 호출이 사라졌습니다. 이제 그 함수를 `app.get('/orders', async (req, res)`처럼 등록하는 문장으로 저장하고, API와 그 안에서 부르는 함수를 잇습니다([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
 
 ### 0.8.0의 알려진 한계
 
@@ -90,6 +93,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 - **Confluence, Jira, Figma:** 모든 종류의 실제 계정으로 시험하지는 못했습니다. 문서를 가져오려면 아직 토큰이 필요합니다([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149), [#183](https://github.com/ko-itbuddy/anchorwiki/issues/183), [#184](https://github.com/ko-itbuddy/anchorwiki/issues/184)).
 - **AI와 Noir가 읽은 것:** 가벼운 모델이 문서를 얼마나 정확히 읽는지는 재지 않았습니다. Noir는 지어낸 예제로만 시험했습니다. 그래서 둘 다 미확인으로 들어갑니다([#258](https://github.com/ko-itbuddy/anchorwiki/issues/258), [#235](https://github.com/ko-itbuddy/anchorwiki/issues/235)).
 - **아직 안 되는 것:** `migrate.py --merge`는 rebase와 cherry-pick을 다루지 않습니다. 번역 키로 쓴 화면 글자와 입력칸 이름은 읽지 않습니다. Windows에는 한 줄 설치가 없습니다([#25](https://github.com/ko-itbuddy/anchorwiki/issues/25), [#111](https://github.com/ko-itbuddy/anchorwiki/issues/111), [#220](https://github.com/ko-itbuddy/anchorwiki/issues/220)).
+- **부모 클래스를 거친 호출:** 추상이 아닌 메서드를 재정의했을 때, 부모 클래스를 거쳐 부르는 곳은 재정의한 메서드의 답에 나오지 않습니다([#305](https://github.com/ko-itbuddy/anchorwiki/issues/305)). `map(f)`처럼 함수를 값으로 넘긴 곳은 세지 않으며, 답에 그렇게 적습니다.
 
 ### 0.8.0 in English
 
@@ -154,6 +158,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 - **Help when you are stuck:** when a package is missing, Java or Node is too old, or a line of `kag.yaml` is wrong, the message says what to do ([#6](https://github.com/ko-itbuddy/anchorwiki/issues/6), [#283](https://github.com/ko-itbuddy/anchorwiki/issues/283), [#237](https://github.com/ko-itbuddy/anchorwiki/issues/237)).
 - **Stricter checks:** the checks on storing, on reviews and on what helper AIs may do are stricter. An AI can no longer write down a function that a tool can read, and is told which command to run first ([#22](https://github.com/ko-itbuddy/anchorwiki/issues/22), [#70](https://github.com/ko-itbuddy/anchorwiki/issues/70), [#291](https://github.com/ko-itbuddy/anchorwiki/issues/291)).
 - **Finding out why it is slow:** add `--debug` to a command, and `show_times.py` shows which step took long. Neither the question nor any text is written down ([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
+- **Browser requests without a library:** `XMLHttpRequest`, `sendBeacon`, `EventSource` and `<form action>` in JSX are read as requests.
 
 #### Fixed
 
@@ -169,6 +174,8 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 - **Requests and SQL that were missed:** requests through a common function imported with `import * as` are read, and so is SQL on the line after a `--` comment ([#222](https://github.com/ko-itbuddy/anchorwiki/issues/222), [#181](https://github.com/ko-itbuddy/anchorwiki/issues/181)).
 - **Windows:** paths in the commands it prints no longer break in Git Bash, and the help is shown correctly on a Korean Windows ([#292](https://github.com/ko-itbuddy/anchorwiki/issues/292), [#264](https://github.com/ko-itbuddy/anchorwiki/issues/264)).
 - **The install archive:** the check after installing works for a version tag too. The examples are no longer in the archive but in [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples) ([#253](https://github.com/ko-itbuddy/anchorwiki/issues/253), [#271](https://github.com/ko-itbuddy/anchorwiki/issues/271)).
+- **"1 of 1" where there were more callers:** the answer now also tells of calls that could not be tied, files that could not be parsed and callers that go through an interface. A function whose name is merely similar is called another one.
+- **Functions without a name:** calls inside a nameless Express or Laravel handler were lost. The handler is now an item named by the statement that registers it, such as `app.get('/orders', async (req, res)`, and stands between the API and what it calls ([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
 
 #### Known limits of 0.8.0
 
@@ -179,6 +186,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 - **Confluence, Jira and Figma:** not every kind of real account has been tried. Fetching documents still needs a token ([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149), [#183](https://github.com/ko-itbuddy/anchorwiki/issues/183), [#184](https://github.com/ko-itbuddy/anchorwiki/issues/184)).
 - **What an AI or Noir has read:** how exactly a light model reads documents has not been measured, and Noir was tried only on made-up examples. That is why both arrive as unverified ([#258](https://github.com/ko-itbuddy/anchorwiki/issues/258), [#235](https://github.com/ko-itbuddy/anchorwiki/issues/235)).
 - **Not possible yet:** `migrate.py --merge` does not handle a rebase or cherry-pick. Words of a screen behind a translation key and the names of input fields are not read. There is no one-line install for Windows ([#25](https://github.com/ko-itbuddy/anchorwiki/issues/25), [#111](https://github.com/ko-itbuddy/anchorwiki/issues/111), [#220](https://github.com/ko-itbuddy/anchorwiki/issues/220)).
+- **Callers through a parent class:** when a method overrides one that is not abstract, calls made through the parent class are not listed at the overriding method ([#305](https://github.com/ko-itbuddy/anchorwiki/issues/305)). Where a function is handed over as a value, as in `map(f)`, the answer says that such uses are not counted.
 
 ## 0.5.0
 
