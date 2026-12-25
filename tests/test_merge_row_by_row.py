@@ -244,6 +244,14 @@ class RowByRow(TwoClones):
         state = self.joined("--take", f"{F}=ours")
         self.assertEqual([row["locator_json"] for row in state.rows.table("evidence") if row["row_key"] == F], ['{"path":"c.py"}'])
 
+    def test_the_evidence_goes_with_the_text(self) -> None:
+        """What goes is shown in the question and told before it is written."""
+        self.stopped([summary(F, "of one"), plus("evidence", {**proof(F, "b.py"), "seq": 2})], [summary(F, "of two"), plus("evidence", {**proof(F, "c.py"), "seq": 2})])
+        self.assertOpen(f"open: {F}", '{"path":"b.py"}', '{"path":"c.py"}', "A row is taken whole")
+        self.assertIn(f"evidence 2 of {F}, which ours wrote", self.merge("--take", f"{F}=theirs")[1])
+        state = self.joined("--take", f"{F}=theirs")
+        self.assertEqual([row["locator_json"] for row in state.rows.table("evidence") if row["row_key"] == F], ['{"path":"a.py"}', '{"path":"b.py"}'])
+
     def test_a_deletion_by_command_can_be_taken_back_later(self) -> None:
         self.assertEqual(run(delete, F, "--reason", "gone", "--apply", "--kb", str(self.one))[0], 0)
         self.store(self.two, summary(F, "of two"))
@@ -253,6 +261,24 @@ class RowByRow(TwoClones):
         self.assertEqual((sorted(self.summaries(state)), state.deletions.keys()), ([G, H], {F}))
         self.assertEqual(run(restore, F, "--apply", "--kb", str(self.two))[0], 0)
         self.assertEqual(self.summaries(said_by_files(str(self.two / "dumps")))[F], "of two")
+
+    def test_a_new_relation_to_a_row_that_a_command_deleted(self) -> None:
+        call = f"edge:{H[5:]}|calls|{G[5:]}"
+        self.assertEqual(run(delete, G, "--reason", "gone", "--apply", "--kb", str(self.one))[0], 0)
+        self.store(self.one, summary(F, "of one"))
+        self.store(self.two, plus("edge", edge(H, G)), plus("evidence", proof(call, "c.py")), summary(F, "of two"))
+        self.meet()
+        self.assertOpen(f"open: {F}", f"open: {G}", f"{call}, which names it")
+        answers, dumps, kept = ("--take", f"{F}=ours", "--take"), self.two / "dumps", self.two.parent / "kept"
+        shutil.copytree(dumps, kept)
+        self.assertIn(f"{call}, which ours wrote: it stays with the deletion of {G}", self.merge(*answers, f"{G}=theirs")[1])
+        state = self.joined(*answers, f"{G}=theirs")
+        self.assertEqual((sorted(self.summaries(state)), state.rows.table("edge")), ([F, H], []))
+        self.assertEqual(run(restore, G, "--apply", "--kb", str(self.two))[0], 0)
+        self.assertIn(edge(H, G), said_by_files(str(self.two / "dumps")).rows.table("edge"))
+        shutil.rmtree(dumps)
+        shutil.copytree(kept, dumps)
+        self.assertEqual(len(self.joined(*answers, f"{G}=ours").rows.table("edge")), 2)
 
     def test_a_deletion_by_command_that_does_not_hold(self) -> None:
         self.assertEqual(run(delete, F, "--reason", "gone", "--apply", "--kb", str(self.one))[0], 0)

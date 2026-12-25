@@ -123,7 +123,7 @@ After the push the merge button works again.
 
 If the third command stops with `CONFLICT`, do not repair the files by hand but run `migrate.py --merge`. The first command only shows the result; the one with `--apply` writes the files and runs the checks.
 It joins by itself what one side changed, what both changed alike, and what one side deleted while the other left it alone.
-A row that both changed differently is shown with both versions. In the command that it prints, choose `ours` (your branch) or `theirs` (the branch that comes in) for each row and run it again. Until all are chosen, nothing is written.
+A row that both changed differently is shown with both versions. In the command that it prints, choose `ours` (your branch) or `theirs` (the branch that comes in) for each row and run it again. The row is taken whole, with its evidence, and the reviews of both sides stay. Until all are chosen, nothing is written.
 
 ```bash
 uv run scripts/migrate.py --merge --kb ../team-wiki/kb
@@ -132,6 +132,8 @@ git -C ../team-wiki add -A
 git -C ../team-wiki commit --no-edit
 git -C ../team-wiki push
 ```
+
+If something was written into the wiki while the merge was open, the command writes nothing and names those rows. It also says how to keep them.
 
 **Do not pick one side in the web editor.** The record of what the other person deleted would be gone without a trace: `restore.py` could no longer bring it back, and nobody could see who deleted it and why. The dates would be lost too.
 
