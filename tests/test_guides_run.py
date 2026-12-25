@@ -6,6 +6,7 @@ import importlib
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 from unittest import mock
@@ -15,6 +16,8 @@ from tests.living_codec import of_the_format_before
 from tests.test_peers import PeersCase, run
 
 ROOT = Path(__file__).resolve().parents[1]
+# On Windows the shell that came with git: the name alone may start the one of WSL.
+BASH = next((str(shell) for up in Path(shutil.which("git") or "git").parents if (shell := up / "bin" / "bash.exe").is_file()), "bash")
 GUIDES = {"ko": ROOT / "docs" / "guide", "en": ROOT / "docs" / "guide" / "en"}
 ONE_WIKI = ("start-a-team-kb.md", "update.md", "connect-repositories.md", "ask.md", "fill-gaps.md")
 NO_WIKI = {"install.md": "loads the program from a server and installs it", "import-items.md": "tests/test_import_items.py runs its example",
@@ -46,7 +49,7 @@ class GuidesTest(PeersCase):
         line = line.replace("../", f"{self.tmp.as_posix()}/").replace(f" {self.tmp.as_posix()}/docs ", " ../docs ")  # as seen from the wiki
         line = line.replace(" eval.try.json", f" {self.tmp.as_posix()}/eval.try.json")
         if not line.startswith("uv run "):
-            done = subprocess.run(["bash", "-c", line], capture_output=True, text=True, encoding="utf-8", cwd=self.tmp)
+            done = subprocess.run([BASH, "-c", line], capture_output=True, text=True, encoding="utf-8", cwd=self.tmp)
             self.assertEqual(done.returncode, 0, f"{line}\n{done.stdout}{done.stderr}")
             return done.stdout
         words = shlex.split(line)

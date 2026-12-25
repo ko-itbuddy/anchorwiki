@@ -18,6 +18,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 import in_program  # noqa: E402
 from built_once import copy_of  # noqa: E402
+from folders import remove_tree  # noqa: E402
 from hosted import HOST, hosted_at, use_host  # noqa: E402
 
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
@@ -133,7 +134,7 @@ class NothingKeptTest(GitKBCase):
 
     def test_without_the_originals_it_is_built_and_says_what_is_missing(self) -> None:
         self.register()
-        shutil.rmtree(self.user)
+        remove_tree(self.user)
         built = self.cli("build")
         self.assertEqual(built.returncode, 0, built.stderr)
         self.assertIn("no text on this computer", built.stderr)

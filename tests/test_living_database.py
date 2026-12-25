@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
 from unittest import mock
@@ -67,16 +68,30 @@ def one_file(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def with_a_changed_letter(whole: bytes, name: str) -> bytes:
-    """The database as a disk gives it that changed one letter in a page of this table or index."""
+def roots(whole: bytes) -> dict[str, int]:
+    """The first page of every table and index."""
     with tempfile.TemporaryDirectory() as home:
         place = Path(home) / "x.db"
         place.write_bytes(whole)
-        conn = sqlite3.connect(place)
-        size = conn.execute("PRAGMA page_size").fetchone()[0]
-        pages = [no for (no,) in conn.execute("SELECT pageno FROM dbstat WHERE name = ? AND pagetype = 'leaf'", (name,))]
-        conn.close()
-    for no in pages:
+        with closing(sqlite3.connect(place)) as conn:
+            return {"sqlite_schema": 1, **dict(conn.execute("SELECT name, rootpage FROM sqlite_master WHERE rootpage > 0"))}
+
+
+def leaves(whole: bytes, no: int, size: int) -> Iterator[int]:
+    """The pages below this one that hold rows, by the file format of SQLite. Its table `dbstat` is not in every build."""
+    page, head = whole[(no - 1) * size:no * size], 100 if no == 1 else 0
+    if page[head] in (10, 13):
+        yield no
+        return
+    cells = [int.from_bytes(page[at:at + 2], "big") for at in range(head + 12, head + 12 + 2 * int.from_bytes(page[head + 3:head + 5], "big"), 2)]
+    for at in (*cells, head + 8):
+        yield from leaves(whole, int.from_bytes(page[at:at + 4], "big"), size)
+
+
+def with_a_changed_letter(whole: bytes, name: str) -> bytes:
+    """The database as a disk gives it that changed one letter in a page of this table or index."""
+    size = {1: 65536}.get(said := int.from_bytes(whole[16:18], "big"), said)
+    for no in leaves(whole, roots(whole)[name], size):
         if found := re.search(rb"[a-z]{4}", whole[(no - 1) * size:no * size]):
             at = (no - 1) * size + found.start()
             return whole[:at] + bytes([whole[at] ^ 1]) + whole[at + 1:]
@@ -271,10 +286,8 @@ class LivingDatabaseTest(unittest.TestCase):
         self.bring_up()
         whole = one_file(self.database.path)
         good = told(self.database.path)
-        with closing(sqlite3.connect(self.database.path)) as conn:
-            names = [n for (n,) in conn.execute("SELECT DISTINCT name FROM dbstat WHERE pagetype = 'leaf' ORDER BY name")]
         tried = 0
-        for name in names:
+        for name in sorted(roots(whole)):
             try:
                 damaged = with_a_changed_letter(whole, name)
             except AssertionError:

@@ -44,6 +44,14 @@ class ReadOnlyWiki(GitKBCase):
         done = subprocess.run(["icacls", str(self.kb), *change], capture_output=True, check=False)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def makes_folders(self) -> bool:
+        """Whether this user makes a folder there all the same, as an administrator of Windows can."""
+        try:
+            (self.kb / "made").mkdir()
+        except OSError:
+            return False
+        return True
+
     def assertAsked(self) -> None:  # noqa: N802 - as those of unittest
         before = self.close()
         for script in ("query", "answer"):
@@ -67,7 +75,8 @@ class ReadOnlyWiki(GitKBCase):
         self.assertFalse((self.kb / ".state").exists())
         self.assertAsked()
         self.ok("fetch")
-        self.assertFalse((self.kb / ".state").exists())
+        if not self.makes_folders():
+            self.assertFalse((self.kb / ".state").exists())
 
 
 class WithoutALock(unittest.TestCase):
