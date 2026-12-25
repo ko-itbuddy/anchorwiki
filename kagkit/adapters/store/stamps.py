@@ -183,5 +183,8 @@ def state_of_blobs(blobs: Mapping[str, str]) -> str:
 
 
 def kept(conn: sqlite3.Connection) -> dict[str, Stamp]:
-    """The stamps in the table `dump_file`. A question asks for them each time, so it needs no Peewee."""
-    return {name: Stamp(*said) for name, *said in conn.execute(f"SELECT name, {', '.join(Stamp._fields)} FROM dump_file")}
+    """The stamps in the table `dump_file`."""
+    from kagkit.adapters.store.opened import ask  # with Peewee: who reads files alone needs none
+    from kagkit.adapters.store.read_models import DUMP_FILE
+
+    return {name: Stamp(*said) for name, *said in ask(conn, DUMP_FILE.select(DUMP_FILE.name, *(getattr(DUMP_FILE, c) for c in Stamp._fields)))}

@@ -10,6 +10,8 @@ import sqlite3
 from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from kagkit.adapters.store.opened import among, ask
+from kagkit.adapters.store.read_models import REFUSED_ROW
 from kagkit.domain import faults
 from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
@@ -33,14 +35,13 @@ class Refused(NamedTuple):
 
 
 def refused_in(conn: sqlite3.Connection, tables: Collection[str] = TABLE_ORDER) -> list[Refused]:
-    """In the order of table and key. A question asks for them each time, so it needs no Peewee."""
-    found = conn.execute("SELECT tbl, held, uid, reason FROM refused_row WHERE tbl IN (SELECT value FROM json_each(?))", (json.dumps(list(tables)),))
+    """In the order of table and key."""
+    found = ask(conn, REFUSED_ROW.select().where(REFUSED_ROW.tbl.in_(among(tables))))
     return sorted((Refused(table, json.loads(held), uid, reason) for table, held, uid, reason in found), key=lambda r: (r.table, row_pk_tuple(r.table, r.row)))
 
 
 def any_refused(conn: sqlite3.Connection) -> bool:
-    asked = "SELECT 1 FROM refused_row WHERE tbl IN (SELECT value FROM json_each(?)) LIMIT 1"
-    return conn.execute(asked, (json.dumps(TABLE_ORDER),)).fetchone() is not None
+    return ask(conn, REFUSED_ROW.select(REFUSED_ROW.tbl).where(REFUSED_ROW.tbl.in_(among(TABLE_ORDER))).limit(1)).fetchone() is not None
 
 
 def refused_texts(conn: sqlite3.Connection, passages: Iterable[Row]) -> dict[str, str]:
