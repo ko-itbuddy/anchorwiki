@@ -802,8 +802,8 @@ def query_view(
     changed = [e for e in matched if e["status"] not in (DriftStatus.GONE.value, DriftStatus.UNCHECKED.value)]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]
     relations: list[dict[str, Any]] = []
+    dates: Dates = lambda keys: dates_of(view, codec, dump_dir, keys, clock.now())  # noqa: E731
     if plan is None and not (page and page.after):  # a named row whose own original has changed is found in the full view only
-        dates: Dates = lambda keys: dates_of(view, codec, dump_dir, keys, clock.now())  # noqa: E731
         relations = direct_relations(view, store, pack, question or "", {**outcome.called, **full.called}, outcome, dates)
     if relations:
         code = getattr(evidence_adapters.get("code"), "vcs", None)

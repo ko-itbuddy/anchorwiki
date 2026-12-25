@@ -98,6 +98,7 @@ match = [
   "지난주 결정", "지난달 결정", "이번 주 결정", "최근 결정", "바뀐 결정", "정한 결정", "지난주 적은", "지난달 적은", "어제 적은", "최근 적은", "담당 인 것만",
   # Not a bare "묶어": commits and functions are put together too.
   "같이 묶이", "같이 묶인", "함께 묶이", "함께 묶인", "what belongs together", "what grouped with",
+  "바꾸면 봐야", "고치면 봐야", "바꾸기 전 봐야", "고치기 전 봐야", "바꾸기 전 살펴", "고치기 전 살펴", "바꾸면 영향", "고치면 영향", "look at before change*", "what break* if change*",
   "where handled", "where implemented", "what evidence", "what wiki say*", "which rule", "ask wiki", "last week* decision*", "last month* decision*", "recent decision*", "decisions since", "written last week",
 ]
 

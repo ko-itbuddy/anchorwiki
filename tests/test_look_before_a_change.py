@@ -69,11 +69,11 @@ def text(relations: list[dict], korean: bool = True) -> str:
 
 
 SHOP = {"table.orders": "table", "column.orders_state": "column", "column.orders_day": "column", "function.close_order": "function", "function.nightly": "function",
-        "function.read_day": "function", "decision.states": "decision", "ticket.shop_7": "ticket", "ticket.shop_8": "ticket", "ticket.shop_9": "ticket", "module.shop": "module",
+        "function.read_day": "function", "requirement.states": "requirement", "ticket.shop_7": "ticket", "ticket.shop_8": "ticket", "ticket.shop_9": "ticket", "module.shop": "module",
         "article.law_1": "article", "screen.cart": "screen", "route.close": "route"}
 LINKS = [("table.orders", "has", "column.orders_state"), ("table.orders", "has", "column.orders_day"),
          ("function.close_order", "updates", "table.orders"), ("function.nightly", "calls", "function.close_order"), ("route.close", "routes", "function.close_order"),
-         ("decision.states", "decides", "column.orders_state"), ("ticket.shop_7", "changes", "column.orders_state"),
+         ("requirement.states", "specifies", "column.orders_state"), ("ticket.shop_7", "changes", "column.orders_state"),
          ("ticket.shop_7", "relates_to", "ticket.shop_8"), ("ticket.shop_8", "relates_to", "ticket.shop_9"),
          ("module.shop", "contains", "function.close_order"), ("module.shop", "contains", "function.read_day"), ("function.read_day", "calls", "function.close_order")]
 
@@ -96,7 +96,7 @@ class TheQuestion(unittest.TestCase):
 class BeforeAChange(unittest.TestCase):
     def test_a_column_leads_to_its_code_its_rule_and_its_ticket(self) -> None:
         said = text(ask("orders_state 바꾸면 뭐 봐야 해?", ["column.orders_state"], Store(SHOP, LINKS)))
-        for wanted in ("이것을 정한 결정 (`decides`): 1개 중 1개", "`decision.states`", "이것을 바꾸는 티켓 (`changes`): 1개 중 1개", "`ticket.shop_7`",
+        for wanted in ("이것을 정하는 규칙 (`specifies`): 1개 중 1개", "`requirement.states`", "이것을 바꾸는 티켓 (`changes`): 1개 중 1개", "`ticket.shop_7`",
                        "이 열이 든 테이블에서도 찾음", "`function.close_order`", "영향을 받는다고 확인한 것은 아닙니다", "shop:a.py:3-4"):
             self.assertIn(wanted, said)
         self.assertNotIn("orders_day", said)  # another column of the table is no place to look at

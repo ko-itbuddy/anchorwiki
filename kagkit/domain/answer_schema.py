@@ -939,7 +939,7 @@ class _Page:
         # The list above has those of the name. Of the others only what is related to these is shown, and nothing when one kind was asked for.
         listed, one_kind = edges_in(packet.relations), kind_was_found(packet.relations)
         edges = [e for e in packet.edges if (e["src"], e["rel"], e["dst"]) not in listed]
-        beyond = packet.edges_left_out - max(0, len(listed) - (len(packet.edges) - len(edges)))
+        beyond = max(0, packet.edges_left_out - max(0, len(listed) - (len(packet.edges) - len(edges))))  # the lists can hold more than was searched
         shown = edges
         if packet.relations:
             near = ids_in(packet.relations)

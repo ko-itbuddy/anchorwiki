@@ -56,6 +56,7 @@ When you ask with an exact name, you can rely on the number of relations.
 
 - `who writes order_daily_info?` lists every writer and says `30개 중 30개` (30 of 30). Ask for readers and callers in the same way.
 - The name alone lists all relations by kind.
+- `order_daily_info 테이블 바꾸면 뭐 봐야 해?` ("what should I look at before I change the table order_daily_info?") lists all code, rules and tickets that are directly linked, and what is linked to the columns and functions in it. Of what is one step further it gives the number of each kind and shows some. They are places to look at because they are linked; nobody has verified that the change affects them.
 - `30개 중 28개, 2개는 원본이 바뀜` means that 28 of 30 hold now and that the original of 2 has changed. `--include-stale` lists those too, marked.
 - If the name is an everyday word such as `order`, add its type (`the order table`) or ask with the name alone.
 
