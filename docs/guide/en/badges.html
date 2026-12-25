@@ -4,13 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Read the marks on an answer · AnchorWiki</title>
-  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta name="description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Read the marks on an answer · AnchorWiki">
+  <meta property="og:description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
   <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
   <link rel="stylesheet" href="../../../assets/site.css">
 </head>
 <body>
-  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><img src="../../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log</a><a class="" href="../../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
-  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><svg class="brand-icon" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true"><path d="M10 6H4V30H10M26 6H32V30H26" fill="none" stroke="#2B7A9B" stroke-width="3.2" stroke-linecap="square"/><circle cx="18" cy="10" r="3" fill="none" stroke="#D95D2E" stroke-width="2.6"/><line x1="18" y1="13" x2="18" y2="27" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round"/><line x1="12.5" y1="17" x2="23.5" y2="17" stroke="#D95D2E" stroke-width="2.5" stroke-linecap="round"/><path d="M11 23L18 28.5L25 23" fill="none" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>AnchorWiki</span></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log (KO)</a><a class="" href="../../reference.html">Reference (KO)</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button" aria-label="Search docs..."><span class="search-icon" aria-hidden="true">⌕</span><span class="search-label">Search docs...</span><kbd>/</kbd></button><a class="lang-quick" href="../badges.html" aria-label="Switch language">KO</a><select class="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme"><span class="theme-label-desktop">Dark</span><span class="theme-icon-mobile" aria-hidden="true">☾</span></button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="sidebar-mobile-head"><select class="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+<div class="nav-group"><div class="nav-title">Start Here</div>
 <a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
 <a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
 <a class="nav-link" href="install.html">Install with one line</a>
@@ -31,11 +39,11 @@
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
 <a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
-<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><h1 id="read-the-marks-on-an-answer">Read the marks on an answer</h1>
+</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#marks-on-links">Marks on links</a><a class="lvl-2" href="#marks-that-say-whether-it-fits-your-question">Marks that say whether it fits your question</a><a class="lvl-2" href="#marks-on-decisions">Marks on decisions</a><a class="lvl-2" href="#what-is-left-out-of-the-table">What is left out of the table</a><a class="lvl-2" href="#version-marks">Version marks</a></div></details><h1 id="read-the-marks-on-an-answer">Read the marks on an answer</h1>
 <p>Each piece of evidence in an answer carries a mark saying who checked it. Checked means that <strong>what is written matches the original it cites as evidence</strong>. It does not check whether the original itself is right, or whether it has reached the running service. Code is read from the branch set with <code>--branch</code> when the repository was registered.</p>
 <table>
 <thead>

@@ -4,13 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>4. Ask questions · AnchorWiki</title>
-  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta name="description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="4. Ask questions · AnchorWiki">
+  <meta property="og:description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
   <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
   <link rel="stylesheet" href="../../../assets/site.css">
 </head>
 <body>
-  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><img src="../../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log</a><a class="" href="../../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
-  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><svg class="brand-icon" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true"><path d="M10 6H4V30H10M26 6H32V30H26" fill="none" stroke="#2B7A9B" stroke-width="3.2" stroke-linecap="square"/><circle cx="18" cy="10" r="3" fill="none" stroke="#D95D2E" stroke-width="2.6"/><line x1="18" y1="13" x2="18" y2="27" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round"/><line x1="12.5" y1="17" x2="23.5" y2="17" stroke="#D95D2E" stroke-width="2.5" stroke-linecap="round"/><path d="M11 23L18 28.5L25 23" fill="none" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>AnchorWiki</span></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log (KO)</a><a class="" href="../../reference.html">Reference (KO)</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button" aria-label="Search docs..."><span class="search-icon" aria-hidden="true">⌕</span><span class="search-label">Search docs...</span><kbd>/</kbd></button><a class="lang-quick" href="../ask.html" aria-label="Switch language">KO</a><select class="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme"><span class="theme-label-desktop">Dark</span><span class="theme-icon-mobile" aria-hidden="true">☾</span></button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="sidebar-mobile-head"><select class="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+<div class="nav-group"><div class="nav-title">Start Here</div>
 <a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
 <a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
 <a class="nav-link" href="install.html">Install with one line</a>
@@ -31,13 +39,29 @@
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
 <a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
-<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item done" href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item current" href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><h1 id="ask-questions">Ask questions</h1>
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item done" href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item current" href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#ask-in-everyday-language">Ask in everyday language</a><a class="lvl-2" href="#ask-by-date-or-by-who-decided">Ask by date or by who decided</a><a class="lvl-2" href="#ask-with-a-command">Ask with a command</a><a class="lvl-2" href="#ask-what-becomes-of-an-empty-value">Ask what becomes of an empty value</a><a class="lvl-2" href="#ask-several-wikis-at-once">Ask several wikis at once</a><a class="lvl-2" href="#see-from-screen-to-table-at-once">See from screen to table at once</a><a class="lvl-2" href="#short-answers-fast-search-and-wide-topics">Short answers, fast search and wide topics</a><a class="lvl-2" href="#things-to-know">Things to know</a></div></details><div class="visual-card">
+  <h4>Answer Anatomy &amp; Badges at a Glance</h4>
+  <div class="anatomy-grid">
+    <div class="anatomy-row"><span class="badge badge-tool">1</span><div><strong>Key results:</strong> count of matched facts and edges</div></div>
+    <div class="anatomy-row"><span class="badge badge-tool">1a</span><div><strong>Direct relations:</strong> immediate callers, docs, CRUD table</div></div>
+    <div class="anatomy-row"><span class="badge badge-rust">1b</span><div><strong>What may break:</strong> multi-hop UI, API, jobs and queues</div></div>
+    <div class="anatomy-row"><span class="badge badge-warn">1c</span><div><strong>If empty (NULL):</strong> value flow and DB check SQL</div></div>
+    <div class="anatomy-row"><span class="badge badge-ok">2</span><div><strong>Provenance table:</strong> file, lines, commit, badge</div></div>
+    <div class="anatomy-row"><span class="badge badge-warn">4b</span><div><strong>Changed originals:</strong> SHA-256 drift shown side by side</div></div>
+  </div>
+  <div class="badge-strip">
+    <span class="badge badge-ok">[confirmed:human]</span>
+    <span class="badge badge-ok">[confirmed:model]</span>
+    <span class="badge badge-tool">[tool-checked]</span>
+    <span class="badge badge-warn">[heuristic:unverified]</span>
+  </div>
+</div><h1 id="ask-questions">Ask questions</h1>
 <h2 id="ask-in-everyday-language">Ask in everyday language</h2>
-<p>Open an agent such as Claude Code in the <code>anchorwiki</code> folder and just ask.</p>
+<p>With the plugin or one-line install, open Claude Code, Codex CLI, Antigravity or Gemini CLI in any project folder and just ask. If you cloned the repository directly, open your agent in the <code>anchorwiki</code> folder.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">Which table is an order saved to? The knowledge base (KB) folder is ../team-wiki/kb.
 </code></pre></div>
 <p>If your folder is somewhere else, change the path.</p>
@@ -53,9 +77,9 @@ Only what the planning team decided, please.
 <p>Entries without a recorded date or team are left out, and you are told how many.</p>
 <h2 id="ask-with-a-command">Ask with a command</h2>
 <p>You can find evidence without AI too. In this case you get an evidence table and the original text instead of an explanation in sentences.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/answer.py --kb ../team-wiki/kb &quot;주문하면 어느 테이블에 저장돼?&quot;
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --kb ../team-wiki/kb &quot;주문하면 어느 테이블에 저장돼?&quot;
 </code></pre></div>
-<p>With the one-line install or the plugin, run <code>anc answer --kb ../team-wiki/kb &quot;주문하면 어느 테이블에 저장돼?&quot;</code> with the same options.</p>
+<p>From a repository clone without <code>anc</code>, run <code>uv run scripts/answer.py</code> instead (for <code>map</code>/<code>ddl</code>, use <code>uv run --extra map --extra ddl scripts/...</code>).</p>
 <p>The question means &quot;Which table is an order saved to?&quot;</p>
 <p>Read the result like this. The section names are printed in Korean.</p>
 <table>
@@ -131,8 +155,8 @@ Only what the planning team decided, please.
 </ul>
 <h2 id="ask-what-becomes-of-an-empty-value">Ask what becomes of an empty value</h2>
 <p>Pick one column and ask what becomes of its value when it is empty (NULL), or whether it can be empty at all. Write the column as <code>table.column</code>.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb &quot;what if orders.receiver_name is empty?&quot;
-uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb &quot;can score.receiver_name be null?&quot;
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --kb ../team-wiki/kb &quot;what if orders.receiver_name is empty?&quot;
+anc answer --kb ../team-wiki/kb &quot;can score.receiver_name be null?&quot;
 </code></pre></div>
 <p>For a column that is asked about for the first time the answer says <code>아직 따라가지 않습니다</code> (not followed yet) and gives the command to run. Run it once and ask again. From then on the column is read along each time the wiki is brought up to date.</p>
 <ul>
@@ -144,12 +168,12 @@ uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb &quot;can 
 </ul>
 <h2 id="ask-several-wikis-at-once">Ask several wikis at once</h2>
 <p>When you do not know which wiki has the answer, say &quot;ask all my wikis&quot;. As a command:</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/answer.py --kb examples/shop/kb --kb examples/town-library/kb &quot;How long can I ask for a refund?&quot;
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --kb examples/shop/kb --kb examples/town-library/kb &quot;How long can I ask for a refund?&quot;
 </code></pre></div>
 <p>With <code>--every-kb</code> in place of <code>--kb</code> it asks every wiki on your list (<code>peers.py list</code>). Each wiki answers in a section of its own, and each piece of evidence has the name of its wiki. A wiki that could not be read is named with the reason; that does not mean that it has no answer. When content of a wiki that is not public is in the answer, the answer says so at its beginning. Nothing of one wiki is stored in another.</p>
 <h2 id="see-from-screen-to-table-at-once">See from screen to table at once</h2>
 <p>If you know a function name, you can see which tables that function reaches. This is the result of running it on the bookshop example after finishing <a href="fill-gaps.html">Fill the gaps</a>.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --touched-by &quot;placeOrder&quot;
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc ddl --kb ../team-wiki/kb --touched-by &quot;placeOrder&quot;
 </code></pre></div>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">creates table.api/bookshop/orders
   fn.web/src/api.ts::placeOrder -requests-&gt; route.api/POST /api/orders  [tool-checked] web:src/api.ts:10
@@ -159,7 +183,7 @@ uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb &quot;can 
 </code></pre></div>
 <p>The screen's <code>placeOrder</code> adds rows to the <code>orders</code> table (<code>creates</code>). Each line ends with the location of its evidence. <code>fn.</code> is a function, <code>route.</code> is an API the server receives, and <code>table.</code> is a table. If several functions have the same name, give the value from the second column (ID) of the answer's evidence table (<code>fn.web/src/api.ts::placeOrder</code>) instead of the name.</p>
 <h2 id="short-answers-fast-search-and-wide-topics">Short answers, fast search and wide topics</h2>
-<p>By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Add <code>--all-rows</code> to see every row. To cap the size sent to an AI agent and save tokens, pass <code>--max-bytes 4000</code> (minimum 3,000 bytes, Markdown output only).</p>
+<p>By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Add <code>--all-rows</code> to see every row. To cap the size sent to an AI agent and save tokens, pass <code>--max-bytes 4000</code>. The minimum is <code>3000</code> bytes, and it cannot be combined with <code>--format json</code> because JSON output is never truncated.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc query --kb ../team-wiki/kb --quick &quot;환불&quot;
 anc query --kb ../team-wiki/kb --global &quot;환불&quot;
 </code></pre></div>

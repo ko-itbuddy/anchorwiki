@@ -4,13 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>왜 Peewee인가 · AnchorWiki</title>
-  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta name="description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="왜 Peewee인가 · AnchorWiki">
+  <meta property="og:description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
-  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../index.html"><img src="assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../index.html">소개</a><a class="" href="guide/start-a-team-kb.html">안내서</a><a class="" href="work-log.html">작업 일지</a><a class="active" href="reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../index.html" selected>한국어</option><option value="../en/index.html">English</option><option value="i18n/README.ja.html">日本語</option><option value="i18n/README.zh-CN.html">简体中文</option><option value="i18n/README.es.html">Español</option><option value="i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
-  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../index.html"><svg class="brand-icon" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true"><path d="M10 6H4V30H10M26 6H32V30H26" fill="none" stroke="#2B7A9B" stroke-width="3.2" stroke-linecap="square"/><circle cx="18" cy="10" r="3" fill="none" stroke="#D95D2E" stroke-width="2.6"/><line x1="18" y1="13" x2="18" y2="27" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round"/><line x1="12.5" y1="17" x2="23.5" y2="17" stroke="#D95D2E" stroke-width="2.5" stroke-linecap="round"/><path d="M11 23L18 28.5L25 23" fill="none" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>AnchorWiki</span></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../index.html">소개</a><a class="" href="guide/start-a-team-kb.html">안내서</a><a class="" href="work-log.html">작업 일지</a><a class="active" href="reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button" aria-label="문서 검색..."><span class="search-icon" aria-hidden="true">⌕</span><span class="search-label">문서 검색...</span><kbd>/</kbd></button><a class="lang-quick" href="../en/index.html" aria-label="Switch language">EN</a><select class="lang-select" aria-label="Language"><option value="../index.html" selected>한국어</option><option value="../en/index.html">English</option><option value="i18n/README.ja.html">日本語</option><option value="i18n/README.zh-CN.html">简体中文</option><option value="i18n/README.es.html">Español</option><option value="i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme"><span class="theme-label-desktop">Dark</span><span class="theme-icon-mobile" aria-hidden="true">☾</span></button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="sidebar-mobile-head"><select class="lang-select" aria-label="Language"><option value="../index.html" selected>한국어</option><option value="../en/index.html">English</option><option value="i18n/README.ja.html">日本語</option><option value="i18n/README.zh-CN.html">简体中文</option><option value="i18n/README.es.html">Español</option><option value="i18n/README.de.html">Deutsch</option></select><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+<div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
 <a class="nav-link" href="../index.html">홈 · 제품 소개</a>
 <a class="nav-link" href="../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="guide/install.html">한 줄로 설치하기</a>
@@ -35,7 +43,7 @@
 <a class="nav-link" href="reference.html">자세한 설정·플러그인·커넥터</a>
 <a class="nav-link" href="grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../CHANGELOG.html">변경 기록 (Changelog)</a>
-</div></nav><main class="content"><h1 id="sqlite를-peewee로-다루는-이유">SQLite를 Peewee로 다루는 이유</h1>
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#코드를-고칠-때">코드를 고칠 때</a><a class="lvl-2" href="#필요한-것">필요한 것</a><a class="lvl-2" href="#비교한-결과">비교한 결과</a><a class="lvl-2" href="#다른-것을-고르지-않은-이유">다른 것을 고르지 않은 이유</a><a class="lvl-2" href="#peewee를-써서-생기는-부담">Peewee를 써서 생기는 부담</a><a class="lvl-2" href="#다시-따져-볼-때">다시 따져 볼 때</a><a class="lvl-2" href="#다른-라이브러리로-바꾸는-방법">다른 라이브러리로 바꾸는 방법</a></div></details><h1 id="sqlite를-peewee로-다루는-이유">SQLite를 Peewee로 다루는 이유</h1>
 <p>AnchorWiki는 터미널에서 명령으로 쓰는 지식 베이스다. 자료를 SQLite에 넣어 두고 찾는다. SQLite를 읽고 쓸 때는 Python 라이브러리 <a href="https://github.com/coleifer/peewee">Peewee</a> 4.5.4를 쓴다. 표를 클래스로 적으면 SQL을 만들어 주는 라이브러리(ORM) 네 개 가운데, 필요한 기능을 모두 갖추고 첫 조회가 가장 빨리 시작되기 때문이다. 불러오는 시간이 나머지 세 라이브러리의 5분의 1 아래다. 2026년 12월 25일에 프로젝트 소유자가 정했다.</p>
 <p>이 문서는 저장하는 코드를 고치는 사람과, 다른 라이브러리로 바꿀지 따져 보는 사람을 위해 썼다.</p>
 <h2 id="코드를-고칠-때">코드를 고칠 때</h2>
