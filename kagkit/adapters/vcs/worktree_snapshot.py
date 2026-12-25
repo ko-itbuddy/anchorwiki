@@ -45,6 +45,9 @@ _PLAIN_LFS = re.compile(r"\[lfs\]|[#;].*|(?:fetchinclude|fetchexclude|concurrent
 _TRIES = 3  # git lists all worktrees when it adds or removes one, and stops when another command removes one just then
 
 
+_FETCH = ("fetch", "--quiet", "--no-prune", "--no-tags", "--refmap=")
+
+
 def _short(branch: str | None) -> str:
     """The remote branch a source names, "" for the default one."""
     return "" if branch in (None, "", "HEAD") else branch.removeprefix("origin/")
@@ -86,6 +89,7 @@ class GitWorktreeSnapshotter:
         self._untracked: set[str] = set()  # sources whose folder no git keeps
         self._places: list[Path] = []  # the folders of all sources of the command
         self._branches_of: dict[Path, set[str]] = {}  # repository -> the branches its sources name
+        self._in_use: dict[Path, set[str]] = {}  # repository -> the branches that run, as its sources have them written
 
     def _git(self, repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         try:
@@ -382,8 +386,11 @@ class GitWorktreeSnapshotter:
     def untracked(self) -> frozenset[str]:
         return frozenset(self._untracked)
 
-    def prepare(self, kb_dir: str, places: Sequence[tuple[str, str | None]]) -> None:
+    def prepare(self, kb_dir: str, places: Sequence[tuple[str, str | None]], in_use: Sequence[tuple[str, str]] = ()) -> None:
         """Ask the remotes of the KB and of every (location, branch) at once.
+
+        `in_use`: (location, the branch that runs). It is asked and fetched along with what is read, so that the
+        comparison of an answer is with what origin has now.
 
         Nothing is skipped: each remote is asked for its tips, in one connection for all branches of a
         repository, and a branch is fetched when its tip is not the commit that is already here.
@@ -400,6 +407,7 @@ class GitWorktreeSnapshotter:
             self._kb_repo = None
         if self._kb_repo is not None:
             jobs.setdefault(self._common_dir(self._kb_repo), []).append(lambda: self.check_kb_repo(kb_dir))
+        self._note_in_use(in_use)
         wanted: dict[Path, set[str]] = {}
         groups: dict[Path, str] = {}
         for location, branch in places:
@@ -429,9 +437,21 @@ class GitWorktreeSnapshotter:
                 done.result()
         git_facts.forget()
 
+    def _note_in_use(self, in_use: Sequence[tuple[str, str]]) -> None:
+        for location, branch in in_use:
+            try:
+                repo = self._repo_root("", Path(location).resolve())
+                if repo is not None:
+                    self._in_use.setdefault(repo, set()).add(plain_ref(_short(branch)))
+            except (RuntimeError, SourceUnreachableError):
+                continue  # the comparison says that nobody can tell, and `snapshot` says why a source cannot be read
+
     def _read_ahead(self, repo: Path, branches: list[str]) -> None:
+        in_use = sorted(self._in_use.get(repo, ()))
         try:
-            self._ask(repo, branches)
+            self._ask(repo, [*branches, *in_use])
+            if in_use:
+                self._fetch_together(repo, branches, in_use)
         except SourceUnreachableError:
             return  # `snapshot` raises it again for each source of this repository, and only for those
         for branch in branches:
@@ -439,6 +459,24 @@ class GitWorktreeSnapshotter:
                 self._tree("", repo, branch)
             except SourceUnreachableError:
                 pass  # the same
+
+    def _fetch_together(self, repo: Path, branches: list[str], in_use: list[str]) -> None:
+        """One fetch for all that is new at origin, of what is read and of what runs: `_tip` then finds its commit here."""
+        read = [branch or self._default_branches.get(repo, "") for branch in branches]
+        new = []
+        for branch in dict.fromkeys((*read, *in_use)):
+            tip = self._tips.get((repo, branch))  # a branch that origin does not have would break the whole fetch
+            if tip and tip != self._here(repo, f"refs/remotes/origin/{branch}"):
+                try:
+                    new.append(f"+refs/heads/{plain_ref(branch)}:refs/remotes/origin/{branch}")
+                except RuntimeError:
+                    continue  # `_tip` refuses it where it is read
+        if not new:
+            return
+        with server_turns.alone(self._common_dir(repo)):
+            cp = self._git(repo, *_FETCH, "origin", *new)
+        if cp.returncode != 0:  # `_tip` tries what is read again, one branch at a time, and says why it cannot
+            self._warn(one_line(f"{repo}: git fetch failed; the branch in use {', '.join(in_use)} is compared as it was fetched last: {cp.stderr.strip()}"))
 
     def _known(self, repo: Path) -> _Repository | None:
         """None too when the disk does not let it be looked at: closing goes on then. A refusal is no OSError and stands."""
@@ -533,13 +571,16 @@ class GitWorktreeSnapshotter:
         if not tracking:
             return unchecked
         if remote != ".":
-            cp = self._git(repo, "ls-remote", remote, merge)
-            tip = next((line.split("\t")[0] for line in cp.stdout.splitlines() if line.endswith(f"\t{merge}")), "")
-            if cp.returncode == 0 and not (tip and tip == self._here(repo, tracking)):
-                cp = self._git(
-                    repo, "fetch", "--quiet", "--no-prune", "--no-tags", "--refmap=",
-                    remote, f"+{merge}:{tracking}",
-                )
+            in_use = sorted(self._in_use.get(repo, ())) if remote == "origin" else []  # compared with `origin/<branch>`
+            cp = self._git(repo, "ls-remote", remote, merge, *(f"refs/heads/{b}" for b in in_use))
+            tips = {ref: sha for sha, _, ref in (line.partition("\t") for line in cp.stdout.splitlines())}
+            tip = tips.get(merge, "")
+            new = [] if tip and tip == self._here(repo, tracking) else [f"+{merge}:{tracking}"]
+            new += [
+                f"+refs/heads/{b}:refs/remotes/origin/{b}" for b in in_use
+                if f"refs/heads/{b}" != merge and (there := tips.get(f"refs/heads/{b}")) and there != self._here(repo, f"refs/remotes/origin/{b}")]
+            if cp.returncode == 0 and new:
+                cp = self._git(repo, *_FETCH, remote, *new)
             if cp.returncode != 0:
                 return unchecked
         behind = self._git(repo, "rev-list", "--count", f"HEAD..{tracking}").stdout.strip()
@@ -590,10 +631,7 @@ class GitWorktreeSnapshotter:
         tip = self._tips.get((repo, remote_branch), "")
         here = self._here(repo, tracking)
         if not tip or tip != here:
-            fetch = (
-                "fetch", "--quiet", "--no-prune", "--no-tags", "--refmap=",
-                "origin", f"+refs/heads/{remote_branch}:{tracking}",
-            )
+            fetch = (*_FETCH, "origin", f"+refs/heads/{remote_branch}:{tracking}")
             # Another command may hold the branch to write the same commit: then it is here, or the second try gets it.
             with server_turns.alone(self._common_dir(repo)):
                 for left in (1, 0):

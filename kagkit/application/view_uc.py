@@ -42,7 +42,8 @@ from kagkit.domain.refuted import refuted_rows, with_doubts, without
 from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
 from kagkit.domain.redaction import mask_values, refuse_rows
 from kagkit.domain.record_date import RecordDate, RowTimes, all_times, filter_times
-from kagkit.domain.relations import lines_of_relations
+from kagkit.domain.relations import lines_of_relations, with_ended
+from kagkit.domain.source_state import ended_of
 from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
 from kagkit.domain.source_date import in_future
 from kagkit.domain.told import span, told
@@ -61,6 +62,7 @@ from kagkit.ports.protocols import (
     ViewCache,
     WorkspaceFS,
 )
+from kagkit.ports.running_branch import FilesOnBranch
 
 _STALE = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 _WHOLE_FILE = 10**9
@@ -751,6 +753,7 @@ def query_view(
     where: Where = Where(),
     page: Page | None = None,
     grouper: str = NO_GROUPER,  # the name in kb.toml
+    files_on: FilesOnBranch | None = None,  # for the text that is shown: running branches and ended services
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
@@ -784,6 +787,7 @@ def query_view(
             dates_of=lambda keys, now: dates_of(view, codec, dump_dir, keys, now),
             drift=drift_of(view),
             where=where, page=page,
+            files_on=files_on if searched is store else None,
             known_fields=searched is view.full,  # the rows with this field may be the ones that are stale
         )
 
@@ -810,6 +814,8 @@ def query_view(
         not_read = lru_cache(maxsize=1)(lambda: code_not_read(Rows({"source": own_sources(_stored(codec, dump_dir, "source"))}), pack, code, fs, kb_dir) if code else {})
         add_open_ends(relations, view.full, pack, not_read)
         relations += places_to_look(view, store, pack, relations, outcome, dates, lambda some: add_open_ends(some, view.full, pack, not_read))
+        if files_on:  # a listing for a terminal; an answer marks its own
+            relations = [*with_ended(relations, ended_of(own_sources(_stored(codec, dump_dir, "source"))))]
         lines = outcome.rendered_text.split("\n")
         lines[outcome.body_at:outcome.body_at] = ["[relations] all of what the question calls by name", *lines_of_relations(relations, grade_badge, korean=False)]
         outcome.rendered_text = "\n".join(lines)

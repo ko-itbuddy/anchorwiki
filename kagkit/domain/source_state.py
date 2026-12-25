@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+import json
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from kagkit.domain.repository import REPOSITORY
@@ -44,6 +45,28 @@ def _sha256(text: str) -> str:
 def ended_mark(settings: Mapping[str, Any]) -> str:
     day = settings.get(ENDED)
     return f"{ENDED_MARK} {day}" if day else ""
+
+
+def ended_of(sources: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """Source -> the mark of its ended service, from the rows of the sources."""
+    marks = ((str(row["name"]), ended_mark(json.loads(str(row.get("settings_json") or "{}")))) for row in sources)
+    return {name: mark for name, mark in marks if mark}
+
+
+def of_ended_only(sources: Iterable[object], ended: Collection[str]) -> bool:
+    """Whether all that a row rests on is of ended services: such a row stands below those in use."""
+    named = {str(name) for name in sources}
+    return bool(named) and all(name in ended for name in named)
+
+
+def said_of_rows(mark: str, ids: Sequence[str], against: str) -> tuple[str, str]:
+    """What the top of an answer or a listing says of the rows with one mark: (the mark and the rows, how it was found out).
+
+    `ids` and `against` are as the text may show them.
+    """
+    named = ", ".join(ids[:3]) + (f" 외 {len(ids) - 3}건" if len(ids) > 3 else "")
+    how = f"이 컴퓨터가 받아 둔 `{against}` 와 비교" if "@" in against else f"이유: {against}"
+    return f"{mark}: {named}", how
 
 
 def said_of_source(branch: str, settings: Mapping[str, Any]) -> str:

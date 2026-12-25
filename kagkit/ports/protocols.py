@@ -426,8 +426,10 @@ class VersionControl(Protocol):
 class SourceSnapshotter(Protocol):
     """Reads git sources from a throwaway checkout of their fetched remote state."""
 
-    def prepare(self, kb_dir: str, places: Sequence[tuple[str, str | None]]) -> None:
-        """Ask the remotes of all (location, branch) at once; the calls below then need no network."""
+    def prepare(self, kb_dir: str, places: Sequence[tuple[str, str | None]], in_use: Sequence[tuple[str, str]] = ()) -> None:
+        """Ask the remotes of all (location, branch) at once; the calls below then need no network.
+
+        `in_use`: (location, the branch that runs), fetched with them."""
         ...
 
     def branches_read(self) -> dict[str, str]: ...

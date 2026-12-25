@@ -17,9 +17,11 @@ stop_if_too_old("query", packages=True)  # before an import that such a Python c
 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.store.bigram import match_expr  # noqa: E402
+from kagkit.adapters.vcs.running_branch import files_on  # noqa: E402
 from kagkit.application.answer_uc import beside_the_text  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
+from kagkit.application.running_uc import beside_of  # noqa: E402
 from kagkit.domain.found_rows import NOTHING, QueryOutcome  # noqa: E402
 from kagkit.application.view_uc import CheckedView, open_view, query_view, refresh_stamp  # noqa: E402
 from kagkit.application.words_first_uc import subject_text  # noqa: E402
@@ -167,6 +169,7 @@ def main(argv: list[str] | None = None) -> int:
                 said = subject_text(
                     view, ctx.pack, ctx.cfg.grouper, args.question, (args.global_words or "").replace(",", " ").split(), sql, match_expr,
                     wide=args.wide, quick=args.quick, include_stale=args.include_stale, limit=args.limit or 20,
+                    beside=beside_of(view.full, ctx.fs, str(ctx.kb_dir), ctx.pack, files_on),
                 )
             except FilterError as exc:
                 print(f"FAIL query {exc}", file=sys.stderr)
@@ -180,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
                 ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
                 kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
                 question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache_or_none(ctx.cfg.cache), with_dates=True,
-                where=where, page=page and page_of(args, ctx.pack, where), grouper=ctx.cfg.grouper,
+                where=where, page=page and page_of(args, ctx.pack, where), grouper=ctx.cfg.grouper, files_on=files_on,
             ).outcome
     return _print_found(ctx, view, res)
 

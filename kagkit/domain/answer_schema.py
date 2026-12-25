@@ -22,10 +22,10 @@ from kagkit.domain.not_seen import NO_TEXT, MissingTexts, reason_in_korean
 from kagkit.domain.record_date import RecordDate, describe_record_korean
 from kagkit.domain.names import is_written_in
 from kagkit.domain.read_from import read_from
-from kagkit.domain.source_state import ENDED_MARK
+from kagkit.domain.source_state import ENDED_MARK, of_ended_only, said_of_rows
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.signatures import signature_of
-from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations
+from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations, with_ended
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
 from kagkit.domain.told import address, cell as _cell, cell_code as _code, cell_note, in_text, inert, joined, one_line, plain, quotation, starts_line, to_copy, told_in_json, web_address
@@ -723,21 +723,17 @@ def _holds_little(rows: Sequence[CitedFact]) -> bool:
 
 
 def with_ended_callers(packet: AnswerPacket) -> AnswerPacket:
-    """Each related item whose lines stand in the code of an ended service says so, as the rows of the table do."""
+    """Each related item whose lines stand in the code of an ended service says so, as the rows of the table do.
+
+    A row that rests on ended services alone stands below those in use.
+    """
     ended = {name: mark for name, mark in packet.ended if mark.startswith(ENDED_MARK)}
     if not ended:
         return packet
+    facts = tuple(sorted(packet.facts, key=lambda f: (f.weak, place(f.decision), of_ended_only((ev.source for ev in f.evidence), ended))))
 
-    def marked(item: Mapping[str, Any]) -> Mapping[str, Any]:
-        return {**item, "ended": ended[item["source"]]} if item.get("source") in ended else item
-
-    def lists(groups: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        return [{**g, "items": [marked(i) for i in g["items"]]} for g in groups]
-
-    relations = tuple({**one, "groups": lists(one["groups"]), **({"look": {**look, "further": lists(look["further"])}} if (look := one.get("look")) else {})}
-                      for one in packet.relations)
-    edges = tuple({**e, "ended": ended[e["source"]]} if e.get("source") in ended else e for e in packet.edges)
-    return replace(packet, relations=relations, edges=edges)
+    edges = tuple(sorted(({**e, "ended": ended[e["source"]]} if e.get("source") in ended else e for e in packet.edges), key=lambda e: "ended" in e))
+    return replace(packet, facts=facts, relations=with_ended(packet.relations, ended), edges=edges)
 
 
 def not_covered(packet: AnswerPacket) -> tuple[str, ...] | None:
@@ -770,9 +766,8 @@ def _not_running(packet: AnswerPacket) -> list[str]:
                 rows.setdefault((ev.running, ev.against), {})[fact.id] = None
     out = []
     for (mark, against), ids in rows.items():
-        named = ", ".join(f"`{_code(i)}`" for i in list(ids)[:3]) + (f" 외 {len(ids) - 3}건" if len(ids) > 3 else "")
-        how = f"이 컴퓨터가 받아 둔 `{_code(against)}` 와 비교" if "@" in against else f"이유: {_cell(against)}"
-        out += [f"> **{mark}: {named}** ({how})", ""]
+        said, how = said_of_rows(mark, [f"`{_code(i)}`" for i in ids], _code(against) if "@" in against else _cell(against))
+        out += [f"> **{said}** ({how})", ""]
     return out
 
 

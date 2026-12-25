@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from kagkit.application.running_uc import NOTHING_BESIDE
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited
 from kagkit.application.wiki_reads import SoFar, Wiki
 from kagkit.domain.addresses import address_note
@@ -70,6 +71,7 @@ class ResultText:
         self._everywhere = ""
         self.dates: Mapping[Cited, SourceDate] = {}
         self.written: Mapping[str, RecordDate] = {}
+        self.beside = NOTHING_BESIDE  # running branches and ended services
 
     def cited(self, results: Sequence[Row]) -> list[Row]:
         """All evidence that is written out, and the passages in the form of evidence."""
@@ -110,7 +112,7 @@ class ResultText:
 
     def node(self, n: Row) -> str:
         key = format_row_key("node", (n["id"],))
-        cites = [in_text(self._at_origin(ev, self._wiki.citation(ev)) + self._when(key, int(ev["seq"]))) for ev in self._wiki.evidence_of(n["id"])]
+        cites = [in_text(self._at_origin(ev, self._wiki.citation(ev)) + self._when(key, int(ev["seq"]))) + inert(self.beside.of(ev)) for ev in self._wiki.evidence_of(n["id"])]
         written = f"; {describe_record(self.written[key])}" if key in self.written else ""
         return f"  - {grade_badge(n)} {in_text(n['id'])} ({in_text(n['type'])}): {in_text(n['label'])} — {', '.join(cites) or '미확인'}{written}{inert(marks_of(n, self._said) + self._marks.get(key, ''))}"
 
@@ -147,22 +149,22 @@ class ResultText:
             elif under_open:  # so that nobody reads these as open
                 lines.append(f"  {'no longer in force' if stands > 1 else 'decided or no decision, but only a part of the question'}: {len(group)}")
             under_open = stands == 1
-            lines += map(self.node, group)
+            lines += map(self.node, sorted(group, key=lambda n: self.beside.gone(self._wiki.evidence_of(n["id"]))))
         return lines
 
     def _excerpts(self, items: Sequence[Row]) -> list[str]:
         lines = []
-        for s in items:
+        for s in sorted(items, key=lambda s: self.beside.gone(self._behind(s))):
             key, behind = s.get("row_key") or s["id"], next(iter(self._behind(s)), None)
-            lines.append(f"  - {grade_badge(s)} {in_text(self._at_origin(behind, s['citation']))}{self._when(key, s.get('seq', 0))} ({in_text(s['label'])}){inert(marks_of(s, self._said) + self._marks.get(key, ''))}")
+            lines.append(f"  - {grade_badge(s)} {in_text(self._at_origin(behind, s['citation']))}{self._when(key, s.get('seq', 0))}{inert(self.beside.of(behind)) if behind else ''} ({in_text(s['label'])}){inert(marks_of(s, self._said) + self._marks.get(key, ''))}")
             lines += [f"      <read error: {in_text(s['read_error'])}>"] if s.get("read_error") else quotation(str(s["text"]), 4, "      ")
         return lines
 
     def _passages(self, items: Sequence[Row]) -> list[str]:
         lines = []
-        for ch in items[:PASSAGES]:
+        for ch in sorted(items[:PASSAGES], key=lambda ch: self.beside.gone([ch])):
             key, first_line = ch["chunk_id"], NO_TEXT if ch["text"] is None else ch["text"].splitlines()[0] if ch["text"] else ""
-            lines.append(f"  - {in_text(self._at_origin(ch, self._wiki.place_of(ch) or key))}{self._when(key, 0)}{inert(self._marks.get(key, '') + marks_of(ch, self._said))}: {in_text(first_line[:100])}")
+            lines.append(f"  - {in_text(self._at_origin(ch, self._wiki.place_of(ch) or key))}{self._when(key, 0)}{inert(self.beside.of(chunk_as_cited(ch, self._wiki.sources)) + self._marks.get(key, '') + marks_of(ch, self._said))}: {in_text(first_line[:100])}")
         return lines
 
     def _drifts(self, items: Sequence[Row]) -> list[str]:
@@ -170,8 +172,11 @@ class ResultText:
 
     def _edges(self, items: Sequence[Row]) -> list[str]:
         lines = []
-        for e in items:
+        asked = self.beside is not NOTHING_BESIDE  # else the evidence of a relation has nothing to say
+        drawn: dict[int, list[Row]] = {id(e): self._wiki.evidence.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", [])[:1] if asked else [] for e in items}
+        for e in sorted(items, key=lambda e: self.beside.gone(drawn[id(e)])):
             said = address_note(e) + stands_beside(e, self._wiki.decisions) + self._marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "") + marks_of(e)
+            said += "".join(map(self.beside.of, drawn[id(e)]))
             lines.append(f"  - {in_text(e['src'])} {joined(in_text(e['rel']), e.get('two_way'))} {in_text(e['dst'])}{f' [{e[SEVERAL]}]' if e.get(SEVERAL) else ''} {grade_badge(e)}{inert(said)}")
         return lines
 

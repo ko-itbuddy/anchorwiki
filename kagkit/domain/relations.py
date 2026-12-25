@@ -411,6 +411,22 @@ def _table(one: Mapping[str, Any], rows: Sequence[Row], badge: Callable[[Mapping
     return lines + list(dict.fromkeys(missing))
 
 
+def with_ended(relations: Sequence[Mapping[str, Any]], ended: Mapping[str, str]) -> tuple[dict[str, Any], ...]:
+    """Each row and each related item of the code of an ended service says so, and stands below those in use."""
+    def marked(item: Mapping[str, Any]) -> dict[str, Any]:
+        return {**item, "ended": ended[item["source"]]} if item.get("source") in ended else dict(item)
+
+    def below(items: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        return sorted(map(marked, items), key=lambda item: "ended" in item)
+
+    def lists(groups: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        return [{**group, "items": below(group["items"])} for group in groups]
+
+    return tuple(below(
+        {**one, "groups": lists(one["groups"]), **({"look": {**look, "further": lists(look["further"])}} if (look := one.get("look")) else {})}
+        for one in relations))
+
+
 def lines_of_relations(relations: Sequence[Mapping[str, Any]], badge: Callable[[Mapping[str, Any]], str], *, korean: bool) -> list[str]:
     """One short line for each relation, in Markdown (Korean) or for a terminal (English)."""
     lines: list[str] = []
