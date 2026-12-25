@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections.abc import Mapping
@@ -144,7 +145,7 @@ def _add_what_is_kept(ctx: KBContext, args: argparse.Namespace, settings: dict[s
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Register a source in the KB.")
     parser.add_argument("name", help="Source identifier")
-    parser.add_argument("location", nargs="?", help="Path of a local folder (relative to kb dir or absolute); a code source is a clone. Web page snapshots take a URL")
+    parser.add_argument("location", nargs="?", type=os.path.expanduser, help="Path of a local folder (relative to kb dir or absolute); a code source is a clone. Web page snapshots take a URL")
     parser.add_argument("--kind", help="Evidence kind allowed by the pack")
     parser.add_argument("--address", action="store_true", help="only look again where the repository of this registered source can be fetched, and keep that or take it out")
     parser.add_argument("--move", action="store_true", help="read this registered source from another folder from now on; its rows stay")

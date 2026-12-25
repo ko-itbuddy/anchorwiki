@@ -427,7 +427,7 @@ def add_kb_option(
     def folder(written: str) -> str:
         if isinstance(written, _NotGiven):
             return kb_or_exit(command, None, may_default) if required and not new else str(written)
-        return written if new or several else kb_or_exit(command, written)
+        return os.path.expanduser(written) if new else written if several else kb_or_exit(command, written)
 
     folder.may_default = may_default  # type: ignore[attr-defined]
     parser.add_argument("--debug", action="store_true", help="write down where the time goes, on this computer only; show_times.py shows it")
