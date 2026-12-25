@@ -161,12 +161,25 @@ class TestGuard(unittest.TestCase):
                 with self.subTest(agent=agent, allowed=cmd):
                     self._assert_allowed(agent, _payload(agent, tool, {key: cmd}))
 
+    def test_the_arguments_that_may_declare_a_kb_public_are_written_out(self) -> None:
+        for cmd in (
+            'A="--visibility public"; uv run scripts/split.py --apply f.md --to ../part $A', "uv run scripts/peers.py name ${A} --kb kb",
+            "uv run scripts/init.py --pack p $(cat words)",
+        ):
+            with self.subTest(cmd):
+                self._assert_blocked("claude", _payload("claude", "Bash", {"command": cmd}))
+        for cmd in ("uv run scripts/split.py --row 'costs 5 $ a day' --out f.md --kb kb", "echo $A; uv run scripts/peers.py list"):
+            with self.subTest(cmd):
+                self._assert_allowed("claude", _payload("claude", "Bash", {"command": cmd}))
+
     def test_only_a_person_declares_a_kb_public_or_pushes_unchecked(self) -> None:
         for cmd in (
             "uv run scripts/peers.py name --visibility public --kb kb",
             "uv run scripts/peers.py name --visibility=public",
             "uv run scripts/peers.py name --vis 'public'",
             "uv run scripts/init.py --pack p --visibility \\\n public",
+            "uv run scripts/split.py --apply f.md --to ../part --visibility public",
+            'uv run scripts/peers.py name --visibility "$(echo public)"', "uv run scripts/init.py --pack p --visibility=pub\\lic",
             "cd x && python -m scripts.peers name --visibility public",
             "anc peers name --visibility public",
             "uv run scripts\\peers.py name --visibility public",

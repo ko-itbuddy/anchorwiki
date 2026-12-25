@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -986,6 +987,18 @@ class TestCheck(NamingCase):
         self.state("public")
         fine, line = self.c18()
         self.assertTrue(fine, line)
+
+
+
+_ADDS = "import sys; from kagkit.adapters.peers import ListedKB, write_list; write_list(lambda now: (*now, ListedKB('kb' + sys.argv[1], '/kb', sys.argv[1] * 32)))"
+
+
+class SeveralWritersTest(PeersCase):
+    def test_no_command_loses_the_entry_of_another(self) -> None:
+        runs = [subprocess.Popen([sys.executable, "-c", _ADDS, str(n)], cwd=ROOT) for n in range(6)]
+        self.assertEqual([one.wait() for one in runs], [0] * 6)
+        self.assertEqual([kb.name for kb in read_list()], [f"kb{n}" for n in range(6)])
+        self.assertEqual([p.name for p in list_file().parent.glob("*.tmp")], [])
 
 
 if __name__ == "__main__":

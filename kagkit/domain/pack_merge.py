@@ -58,7 +58,8 @@ def _types(packs: Sequence[Pack], clash: _Clashes) -> dict[str, NodeTypeSpec]:
                 f"type {name!r}, writer", [(p, s.writer or "anyone") for p, s in said], None),
             role=clash.one_of(f"type {name!r}, role", [(p, s.role) for p, s in said], ""),
             part=clash.one_of(f"type {name!r}, role", [(p, s.part) for p, s in said], ""),
-            original=clash.one_of(f"type {name!r}, original", [(p, s.original) for p, s in said], KEEP))
+            original=clash.one_of(f"type {name!r}, original", [(p, s.original) for p, s in said], KEEP),
+            readable=tuple(dict.fromkeys(name for _, s in said for name in s.readable)))
     return made
 
 

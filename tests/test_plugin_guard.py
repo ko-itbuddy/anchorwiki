@@ -133,7 +133,8 @@ class AnswersOfAPersonTest(_Folders):
         self.refused(
             f"uv run {OURS}/trust.py --kb x", f"uv run --no-project --python '>=3.11' {OURS}/anc.py trust --kb x", f"python3 -I {OURS}/trust.py", "anc trust --kb x", "yes | anc trust --kb x",
             f"cd {ROOT} && uv run scripts/trust.py --kb x", f"cd {ROOT} && python -m scripts.trust", f"{OURS}/anc.py trust", "anc review add --row r --by-person", f"python {OURS}/review.py add --by-p",
-            "anc peers add ../x --trust", "anc peers name --visibility public --kb x", "anc init --pack p --visibility=public", "anc push_check --off --kb x",
+            "anc peers add ../x --trust", "anc peers name --visibility public --kb x", "anc init --pack p --visibility=public", "anc split --apply f.md --to ../p --visibility=public",
+            "A='--visibility public'; anc split --apply f.md --to ../p $A", "anc init --pack p ${A}", "anc peers name $(cat words)", "anc push_check --off --kb x",
             "anc push_check --not-public https://git.example.com/a/b", "env A=1 anc trust", "timeout 5 anc trust", "sh -c 'anc trust --kb x'", f"sh {OURS}/anc trust --kb x", f"{OURS}/anc trust",
         )
         self.allowed("anc trust --help", "anc peers add ../x", "anc review add --row r", "anc peers name --visibility private", "anc push_check --status", "anc default shop", "anc ask 'anc trust'")

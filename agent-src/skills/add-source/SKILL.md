@@ -1,6 +1,6 @@
 ---
 name: add-source
-description: Make a wiki, add a repo or document. "위키 만들어 줘", "이 저장소도 넣어줘", "add this repo".
+description: Make a wiki, add a repo or document. "위키 만들어 줘", "이 저장소도 넣어줘", "이 부분만 나눠 줘", "공개할 것만 골라 줘", "add this repo".
 ---
 
 # add-source
@@ -12,6 +12,7 @@ In a command, put every id and every name in single quotes. One that itself hold
    - After the yes: `uv run scripts/init.py --pack <pack> --name <name> --visibility private --kb <dir>`. Code: `code-repo`. Rules and regulations: `policy-docs`. For the others `init.py --pack '?'` shows the list. More than one kind: the first with `init.py`, each further one with `uv run scripts/pack.py add packs/<pack> --kb <dir>`. Then put it on the list, so that a later session finds it: `uv run scripts/peers.py add <dir>`, never with `--trust`.
    - `public` is never chosen by you: when the user wants it, show them the command for their own terminal. Never run `trust.py`; its message goes to the user.
    - A wiki that exists is to go into the repository or out of it: `uv run scripts/move_wiki.py --kb <dir> --to <new dir>` shows what happens; add `--apply` after the user's yes. Never delete the old one.
+   - A part is to become a wiki of its own: `uv run scripts/split.py --type <t> --out <file> --kb <dir>` (or `--row`). The user reads and corrects the file, never you; after their yes run the printed `--apply`. A public one they make themselves in a terminal.
 1. Register the source: `uv run scripts/add_source.py '<name>' '<location>' --kind <kind> [--branch main] --kb <dir>`. A folder as `<location>` is seen from `<dir>`, not from where you are: the project around `<project>/kb` is `..`, a repository beside `../<name>-wiki/kb` is `../../<repo>`. A registered source whose folder is another one now: the same command with `--move`, after the user said so.
    - Only what the user says, never guessed from a branch name: the branch that runs `--running-branch <name>`, a service that has ended `--ended <YYYY-MM-DD>`. For a registered source give the same command again with them. With the running branch written, an answer marks the lines of code that this branch does not have yet, as this clone last fetched it (`git fetch` in the clone renews that).
 

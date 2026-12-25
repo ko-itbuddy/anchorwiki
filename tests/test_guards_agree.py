@@ -58,6 +58,8 @@ class AgreeTest(_Both):
             True,
             f"uv run {OURS}/peers.py name --visibility public --kb {kb}",
             f"uv run {OURS}/init.py --pack packs/code-repo --kb {kb} --force --visibility=public",
+            f"uv run {OURS}/split.py --apply chosen.md --to {work}/part --visibility public --kb {kb}",
+            f"V=public; uv run {OURS}/split.py --apply chosen.md --to {work}/part --visibility $V --kb {kb}",
             f"sed -i 's/private/public/' {toml}",
             f"""sed -i '' 's/"private"/"public"/' {toml}""",
             f'sed -i "s/\\"private\\"/\\"public\\"/g" {toml}',

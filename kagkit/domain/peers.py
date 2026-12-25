@@ -43,6 +43,7 @@ class ListedKB:
     path: str
     id: str
     trust: bool = False
+    split_from: str = ""  # the folder of the wiki that its items were chosen from; it stands in this list alone, never in the new wiki
 
 
 def problem_with(key: str, value: object) -> str:

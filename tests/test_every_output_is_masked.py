@@ -67,7 +67,7 @@ WALK: dict[str, list[tuple[tuple[str, ...], bool]]] = {
     "update": [((), True)], "build": [((), False)],
 }
 LEFT_OUT = {
-    "anc": "prints only its own words, and starts the other commands", "move_wiki": "prints paths, names of sources and counts, no text of a row", "init": "makes a new KB, and prints its own words", "install": "settings of the AI tools",
+    "anc": "prints only its own words, and starts the other commands", "move_wiki": "prints paths, names of sources and counts, no text of a row", "init": "makes a new KB, and prints its own words", "split": "prints counts, names of attributes and paths; the texts go into the file, tests/test_split.py", "install": "settings of the AI tools",
     "log": "needs a KB with the pack work-log; test_log_write walks its verbs with a key",
     "lsp": "language servers", "pack": "a pack has no rows", "project": "files of the program", "release_notes": "text of the program",
     "security_audit": "names places, never values", "skill_share": "skills of the program", "collab": "talks to other spaces", "reader": "a model of the user",

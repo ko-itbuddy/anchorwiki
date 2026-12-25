@@ -15,7 +15,7 @@ from kagkit.adapters.peers import read_identity
 from kagkit.application.pack_service import lint_pack_at
 from scripts import (
     add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, ingest, init, link, log, migrate, move_wiki, pack, peers, promote, push_check, query,
-    read_documents, record, refresh, restore, review, sync, trust, update, words,
+    read_documents, record, refresh, restore, review, split, sync, trust, update, words,
 )
 from scripts import eval as evaluate
 from scripts import map as map_script
@@ -61,6 +61,7 @@ class TestReserved(PeersCase):
             (design_unit, "status", *unit), (design_unit, "import-dir", docs, "--source", "docs"), (design_unit, "lint", "--source", "docs"),
             (design_unit, "export-bundle", "--source", "docs", "--out", str(self.tmp / "out")), (trust,),
             (move_wiki, "--to", str(self.tmp / "moved")), (move_wiki, "--to", str(self.tmp / "moved"), "--apply"),
+            (split, "--row", "rule.a", "--out", str(self.tmp / "chosen.md")), (split, "--apply", str(self.tmp / "chosen.md"), "--to", str(self.tmp / "part")),
         ]
 
     def test_every_command_says_it_and_changes_nothing(self) -> None:

@@ -316,7 +316,11 @@ _TALKERS = (_READERS - {"git"}) | {"echo", "printf", "man", "which"}
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "pwsh", "powershell"})
 _ONLY_PUBLIC_BY_A_PERSON = (
     "only a person declares a knowledge base public, because it cannot be taken back; ask the user to run it themselves in a "
-    "terminal window: uv run scripts/peers.py name --visibility public --kb <dir>"
+    "terminal window: uv run scripts/peers.py name --visibility public --kb <dir>. For a private one write the word private itself"
+)
+_WRITE_IT_OUT = (
+    "what a variable says cannot be told here, and it may declare a knowledge base public, which only a person does: write the arguments out "
+    "in the command itself, without $"
 )
 _ONLY_PUSHED_BY_A_PERSON = (
     "this would switch off the check that keeps a knowledge base out of a public repository; only a person decides that. "
@@ -453,10 +457,15 @@ def _started(words: list[str], name: str) -> list[str] | None:
     return None
 
 
+def _varies(word: str) -> bool:
+    """Whether a variable stands in the word, or what another command prints."""
+    return "`" in word or any(not after or after[0].isalnum() or after[0] in "_{(@*" for after in word.split("$")[1:])
+
+
 def _says_public(given: list[str]) -> bool:
-    """`--visibility public`; argparse also takes the shortened option and `=`."""
+    """`--visibility` with anything but the word private, which alone cannot turn out as public; argparse also takes it shortened and with `=`."""
     pairs = [(*word.split("=", 1), "")[:2] if "=" in word else (word, after) for word, after in zip(given, [*given[1:], ""])]
-    return any(len(option) > 2 and "--visibility".startswith(option) and value == "public" for option, value in pairs)
+    return any(len(option) > 2 and "--visibility".startswith(option) and value != "private" for option, value in pairs)
 
 
 def _unchecked_push(words: list[str]) -> bool:
@@ -559,8 +568,10 @@ def _answered(command: str, depth: int) -> str | None:
             for program, flag, text in zip(words, words[1:], words[2:])
         ):
             return _ONLY_PUSHED_BY_A_PERSON
-        if any((given := _started(words, name)) is not None and _says_public(given) for name in ("peers", "init")):
+        if any((given := _started(words, name)) is not None and _says_public(given) for name in ("peers", "init", "split")):
             return _ONLY_PUBLIC_BY_A_PERSON
+        if any(_varies(word) for name in ("peers", "init", "split") for word in _started(words, name) or ()):
+            return _WRITE_IT_OUT
         given = _started(words, "peers") or []
         if given[:1] == ["add"] and any(len(word) > 2 and "--trust".startswith(word) for word in given):
             return _ONLY_TRUSTED_BY_A_PERSON

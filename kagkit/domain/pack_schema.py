@@ -70,6 +70,7 @@ class NodeTypeSpec:
     role: str = ""  # DECISION: rows with a state, see domain/decision.py
     part: str = ""  # `role`, or what the catalogue of relations says of a type with this name
     original: str = KEEP  # KEEP or FOLLOW
+    readable: tuple[str, ...] = ()  # the fields whose text a person reads: `split.py` offers them, and no other by itself
 
 
 @dataclass(frozen=True)
@@ -320,6 +321,7 @@ def _type_errors(pack: Pack) -> list[str]:
             errors.append(f"node type {tkey!r} has invalid writer {tspec.writer!r}")
         if tspec.original not in VALID_ORIGINALS:
             errors.append(f"node type {tkey!r} has invalid original {tspec.original!r}: {KEEP!r} or {FOLLOW!r}")
+        errors += [f"node type {tkey!r} says that {name!r} is readable, which is none of its fields" for name in tspec.readable if name not in tspec.fields]
         errors += [
             f"node type {tkey!r} field {fname!r} has invalid type {fspec.field_type!r}"
             for fname, fspec in sorted(tspec.fields.items()) if fspec.field_type not in VALID_FIELD_TYPES
