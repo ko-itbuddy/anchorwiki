@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en" data-base="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One wiki or many · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
+  <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><img src="../../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log</a><a class="" href="../../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link active" href="one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><h1 id="one-wiki-in-each-project-or-one-for-all">One wiki in each project, or one for all</h1>
+<p>Either way starts with one sentence. In Claude Code, Codex CLI, Antigravity or Gemini CLI, say:</p>
+<ul>
+<li>&quot;Make a wiki in this project&quot;: the wiki is made inside the repository.</li>
+<li>&quot;Put these repositories into one wiki&quot;: one wiki reads several repositories.</li>
+</ul>
+<p>Before making anything, the AI shows what it will make and where, and waits for your answer. When a folder has to be trusted, run the printed command in a terminal yourself. The AI does not do it for you.</p>
+<h2 id="which-way-is-better">Which way is better</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>One in each project</th>
+<th>One for all</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Where the wiki is</td>
+<td><code>kb/</code> inside the repository, committed with the code</td>
+<td><code>~/anchorwiki/&lt;name&gt;</code> if it is yours alone, the team's git repository if a team uses it</td>
+</tr>
+<tr>
+<td>Fits when</td>
+<td>each repository has its own owners, or changes of the wiki are reviewed with the code</td>
+<td>you ask how repositories connect, such as screens and APIs, or want to ask several at once</td>
+</tr>
+<tr>
+<td>What someone who gets it needs</td>
+<td>that repository</td>
+<td>the wiki, and the repositories it reads</td>
+</tr>
+</tbody>
+</table>
+<p>The SQL files of a wiki hold no text of the originals, only where it is. So someone who gets the wiki also needs the repositories it reads.</p>
+<p>Either way, a push that would bring a repository with a wiki into a public repository is stopped, in whatever folder of the repository the wiki is.</p>
+<h2 id="make-it-with-commands">Make it with commands</h2>
+<p>Run these in the AnchorWiki folder. The example repositories are <code>$HOME/work/shop</code> and <code>$HOME/work/billing</code>, and both have commits. The commands work as they are in the shells of macOS and Linux and in PowerShell. <code>~</code> inside quotes does not become the home folder, so they say <code>$HOME</code>.</p>
+<h3 id="one-in-each-project">One in each project</h3>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/init.py --pack code-repo --name shop --visibility private --kb &quot;$HOME/work/shop/kb&quot;
+uv run scripts/add_source.py shop .. --kind code --kb &quot;$HOME/work/shop/kb&quot;
+uv run scripts/peers.py add &quot;$HOME/work/shop/kb&quot;
+uv run scripts/update.py --kb shop
+uv run scripts/query.py &#x27;late fee&#x27; --kb shop
+git -C &quot;$HOME/work/shop&quot; add kb
+git -C &quot;$HOME/work/shop&quot; commit -m &quot;add the wiki&quot;
+</code></pre></div>
+<p>For <code>billing</code>, do the same with its name.</p>
+<h3 id="one-for-all">One for all</h3>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git init -b main &quot;$HOME/anchorwiki/all&quot;
+uv run scripts/init.py --pack code-repo --name all --visibility private --kb &quot;$HOME/anchorwiki/all&quot;
+uv run scripts/add_source.py shop &quot;$HOME/work/shop&quot; --kind code --kb &quot;$HOME/anchorwiki/all&quot;
+uv run scripts/add_source.py billing &quot;$HOME/work/billing&quot; --kind code --kb &quot;$HOME/anchorwiki/all&quot;
+uv run scripts/peers.py add &quot;$HOME/anchorwiki/all&quot;
+uv run scripts/update.py --kb all
+uv run scripts/query.py &#x27;late fee&#x27; --kb all
+git -C &quot;$HOME/anchorwiki/all&quot; add -A
+git -C &quot;$HOME/anchorwiki/all&quot; commit -m &quot;add the wiki&quot;
+</code></pre></div>
+<p>For a wiki that a team shares in a repository of its own, see <a href="start-a-team-kb.html">Start a team knowledge base</a>.</p>
+<h2 id="change-later">Change later</h2>
+<h3 id="move-a-wiki-beside-a-repository-into-it">Move a wiki beside a repository into it</h3>
+<p>Say &quot;move the wiki into the repository&quot;, or use these commands. The example is a <code>billing</code> wiki made earlier in <code>$HOME/anchorwiki/billing</code>. The first line only shows what would happen.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/move_wiki.py --kb &quot;$HOME/anchorwiki/billing&quot; --to &quot;$HOME/work/billing/kb&quot;
+uv run scripts/move_wiki.py --kb &quot;$HOME/anchorwiki/billing&quot; --to &quot;$HOME/work/billing/kb&quot; --apply
+uv run scripts/peers.py add &quot;$HOME/work/billing/kb&quot;
+uv run scripts/update.py --kb billing
+uv run scripts/query.py &#x27;late fee&#x27; --kb billing
+git -C &quot;$HOME/work/billing&quot; add kb
+git -C &quot;$HOME/work/billing&quot; commit -m &quot;move the wiki in&quot;
+</code></pre></div>
+<p>Reviews and records of deletions move as they are. If the new wiki reads a folder outside the repository, <code>update.py</code> asks for that folder to be trusted: run the printed command in a terminal yourself. The old folder stays unchanged. Move it to the trash yourself after the new wiki has answered you. If the old folder was a git repository of its own, its history is only there: keep it if you need that history.</p>
+<h3 id="from-one-in-each-project-to-one-for-all">From one in each project to one for all</h3>
+<p>Do &quot;One for all&quot; above. What is read from code is read again. Facts written by hand, reviews and records of deletions do not come along. Old wikis that you keep can still be asked by name.</p>
+<h3 id="from-one-for-all-to-one-in-each-project">From one for all to one in each project</h3>
+<p>Do &quot;One in each project&quot; for each repository. What is read from code is read again. To take decisions or rules written by hand with you, say &quot;split this part off&quot;. The chosen items go into a new wiki of their own, and you read the texts that go over before it is made. Evidence and reviews do not go along, so every item is unconfirmed there. Items read from code cannot be moved this way.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#which-way-is-better">Which way is better</a>
+<a class="lvl-2" href="#make-it-with-commands">Make it with commands</a>
+<a class="lvl-3" href="#one-in-each-project">One in each project</a>
+<a class="lvl-3" href="#one-for-all">One for all</a>
+<a class="lvl-2" href="#change-later">Change later</a>
+<a class="lvl-3" href="#move-a-wiki-beside-a-repository-into-it">Move a wiki beside a repository into it</a>
+<a class="lvl-3" href="#from-one-in-each-project-to-one-for-all">From one in each project to one for all</a>
+<a class="lvl-3" href="#from-one-for-all-to-one-in-each-project">From one for all to one in each project</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

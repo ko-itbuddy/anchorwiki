@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>한 줄로 설치하기 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../index.html">소개</a><a class="active" href="start-a-team-kb.html">안내서</a><a class="" href="../work-log.html">작업 일지</a><a class="" href="../reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html" selected>한국어</option><option value="../../en/index.html">English</option><option value="../i18n/README.ja.html">日本語</option><option value="../i18n/README.zh-CN.html">简体中文</option><option value="../i18n/README.es.html">Español</option><option value="../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
+<a class="nav-link active" href="install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="../work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="한-줄로-설치하기">한 줄로 설치하기</h1>
+<p>Mac과 Linux에서 명령 한 줄로 설치하고, 어느 폴더에서나 <code>anc</code>로 씁니다. <a href="https://git-scm.com/">Git</a>과 <a href="https://docs.astral.sh/uv/">uv</a>가 먼저 있어야 합니다. 없으면 무엇이 필요한지 알려 주고 멈춥니다. 대신 설치하지는 않습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+</code></pre></div>
+<p>실행하기 전에 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/install.sh">install.sh</a>를 읽어 볼 수 있습니다. 버전을 고르려면 끝을 <code>| sh -s -- X.Y.Z</code>로 바꿉니다. 이 방법은 0.8.0부터 됩니다.</p>
+<p>설치가 끝나면 이렇게 묻습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc ask &quot;환불 가능 기간은 어디서 검사해?&quot; --kb ../team-wiki/kb
+</code></pre></div>
+<ul>
+<li><strong>Windows:</strong> 아직 한 줄 설치가 없습니다. <a href="../../overview.html#5%EB%B6%84-%EC%95%88%EC%97%90-%ED%95%B4-%EB%B3%B4%EA%B8%B0">README</a>대로 <code>git clone</code>으로 받고, 그 폴더에서 <code>uv run scripts/anc.py setup</code>을 실행하면 <code>anc</code>를 쓸 수 있습니다.</li>
+<li><strong>Homebrew와 winget:</strong> 아직 없습니다. 나중에 만들 계획입니다.</li>
+<li><strong>예제 지식 베이스:</strong> 이렇게 설치하면 예제와 시험 코드는 받지 않습니다. 예제를 해 보려면 <a href="https://github.com/ko-itbuddy/anchorwiki-examples">anchorwiki-examples</a>를 받아 그 README를 따르세요.</li>
+</ul>
+<h2 id="내-컴퓨터에서-바뀌는-것">내 컴퓨터에서 바뀌는 것</h2>
+<table>
+<thead>
+<tr>
+<th>곳</th>
+<th>무엇</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>~/.local/share/anchorwiki/program</code></td>
+<td>프로그램. <code>ANCHORWIKI_HOME</code>을 정했으면 그 아래 <code>program</code></td>
+</tr>
+<tr>
+<td><code>~/.local/bin/anc</code></td>
+<td>명령</td>
+</tr>
+<tr>
+<td><code>~/.cache/kag-harness</code></td>
+<td>다시 만들 수 있는 임시 파일</td>
+</tr>
+</tbody>
+</table>
+<p>관리자 권한은 쓰지 않습니다. <code>sudo</code>로 실행하면 멈춥니다. 셸 설정 파일도 고치지 않습니다. <code>~/.local/bin</code>이 <code>PATH</code>에 없으면 넣으라고 알려 줍니다. uv는 자기 폴더에 파일을 두고, 맞는 Python이 없으면 내려받습니다.</p>
+<h2 id="무엇을-확인하고-무엇은-확인하지-못하나">무엇을 확인하고, 무엇은 확인하지 못하나</h2>
+<p>공개된 릴리스의 압축 파일을 받아 SHA-256을 같은 릴리스의 <code>SHA256SUMS</code>와 비교합니다. 다르면 설치하지 않습니다.</p>
+<ul>
+<li><strong>알 수 있는 것:</strong> 받는 도중에 파일이 깨지거나 바뀌지 않았습니다.</li>
+<li><strong>알 수 없는 것:</strong> 누가 만들었는지는 증명하지 못합니다. 두 파일이 같은 곳에 있어서, 릴리스를 바꿀 수 있는 사람은 둘 다 바꿀 수 있습니다. <code>install.sh</code>도 같은 저장소에서 옵니다. 결국 이 GitHub 저장소를 믿는 것입니다.</li>
+</ul>
+<h2 id="새-버전-받기">새 버전 받기</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self           # 지금 버전, 폴더, 자동 업데이트 상태
+anc self update    # 더 높은 버전이 공개됐으면 설치
+</code></pre></div>
+<p>자동 업데이트는 <strong>꺼져 있습니다.</strong> 켜기는 사람이 터미널에서만 할 수 있습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self auto on
+anc self auto off
+</code></pre></div>
+<p>켜면 하루에 한 번까지, <code>anc</code> 명령이 끝난 뒤에 새 버전을 찾습니다. 켜 둔 동안에는 이 저장소에 공개되는 새 버전을 다시 묻지 않고 설치합니다.</p>
+<ul>
+<li>지금보다 높은 공개 버전만, 위와 똑같이 비교하고 설치합니다. 맨 앞 숫자가 바뀌는 버전(1.x에서 2.x)은 알리기만 합니다.</li>
+<li>다른 <code>anc</code> 명령이 실행 중이면 바꾸지 않습니다. 새 버전은 다음 명령부터 씁니다. <code>anc</code> 없이 스크립트를 직접 실행한 것은 알지 못하지만, 새 버전은 다른 폴더에 놓이므로 그 파일이 바뀌지는 않습니다.</li>
+<li>새 버전이 시작되지 않으면 쓰던 버전을 그대로 씁니다. 바로 전 버전은 남기고 더 오래된 것은 지웁니다.</li>
+<li>무엇을 했는지, 왜 못 했는지는 다음 명령이 한 번 알려 줍니다. <code>anc self</code>로 다시 볼 수 있습니다.</li>
+<li>지식 베이스는 옮기거나 고치지 않습니다. 새 버전에서 할 일이 있으면 <a href="../../CHANGELOG.html">변경 기록</a>에 적혀 있습니다.</li>
+</ul>
+<p><code>git clone</code>이나 플러그인으로 설치했다면 <code>anc self</code>는 아무것도 바꾸지 않습니다. clone은 <code>git pull</code>로, 플러그인은 AI 도구에서 새 버전을 받습니다.</p>
+<h2 id="지우기">지우기</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self uninstall
+</code></pre></div>
+<p>프로그램과 <code>anc</code> 명령을 지웁니다. 지식 베이스, 설정(<code>~/.config/anchorwiki</code>), 임시 파일, 언어 서버는 남습니다. 언어 서버도 지우려면 <code>anc uninstall all</code>을 먼저 실행하세요. 프로그램 폴더 안에 직접 만든 파일이 있으면 그 버전의 폴더는 지우지 않고 어디인지 알려 줍니다.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#내-컴퓨터에서-바뀌는-것">내 컴퓨터에서 바뀌는 것</a>
+<a class="lvl-2" href="#무엇을-확인하고-무엇은-확인하지-못하나">무엇을 확인하고, 무엇은 확인하지 못하나</a>
+<a class="lvl-2" href="#새-버전-받기">새 버전 받기</a>
+<a class="lvl-2" href="#지우기">지우기</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

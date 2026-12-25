@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tips for contributors · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../en/index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../en/index.html">Home</a><a class="" href="../guide/en/start-a-team-kb.html">Guides</a><a class="" href="../work-log.html">Work Log</a><a class="active" href="../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html">한국어</option><option value="../../en/index.html" selected>English</option><option value="README.ja.html">日本語</option><option value="README.zh-CN.html">简体中文</option><option value="README.es.html">Español</option><option value="README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="../guide/en/install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="../guide/en/start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="../guide/en/connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="../guide/en/fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="../guide/en/ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="../guide/en/update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="../guide/en/badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="../guide/en/one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="../guide/en/import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><h1 id="tips-for-contributors">Tips for contributors</h1>
+<p><a href="../tips-for-contributors.html">한국어</a></p>
+<p>These are the places where a change to this repository easily goes wrong, sorted by situation. Do not read it all: find the heading that fits what you are doing now. The rules that you have to keep are in <a href="CONTRIBUTING.en.html">Contributing</a>.</p>
+<ul>
+<li>Run the commands in the folder of the repository and put your own values for <code>&lt;...&gt;</code>. <code>test_&lt;name&gt;.py</code> is the test file that you are writing or changing.</li>
+<li>For the whole way with every command, read <a href="../contributing/first-contribution.en.html">Your first contribution</a>. To find the folders of your work, see <a href="../contributing/areas.html">Which files to change</a>.</li>
+<li>Before you write a helper script, read <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md">Scripts we write for ourselves</a>.</li>
+</ul>
+<h2 id="when-you-write-a-test">When you write a test</h2>
+<h3 id="after-the-last-edit-of-a-test-see-it-fail-on-the-old-code-again">After the last edit of a test, see it fail on the old code again</h3>
+<ul>
+<li>Do: Commit the test and the code. Take only the code back to what it was, run the test, and bring the code back. Do this again after every edit of the test.</li>
+<li>Why: A test that failed at first can pass on the old code after one more line. Exchanging the input that caused the fault is enough.</li>
+<li>Check: The second command has to fail for the reason you expect, and the last one has to pass. <code>HEAD~1</code> is the commit before the code changed; with several commits, put the id of that commit. <strong>The first command throws away code that is not committed, so commit first.</strong></li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git restore --source=HEAD~1 -- kagkit scripts packs
+uv run python -m unittest discover -s tests -p test_&lt;name&gt;.py
+git restore --source=HEAD -- kagkit scripts packs
+uv run python -m unittest discover -s tests -p test_&lt;name&gt;.py
+</code></pre></div>
+<h3 id="count-that-the-input-you-test-really-got-in">Count that the input you test really got in</h3>
+<ul>
+<li>Do: Put each bad input into a file of its own, with one good input beside it. Look that the good one is in the result. When one test covers several kinds, look that each kind came up at least once.</li>
+<li>Why: &quot;Nothing bad came out&quot; is also true when nothing was read. A test that an invented token is masked, for example, passes without testing anything when the row with the token was refused on the way in.</li>
+<li>Check: Beside <code>assertNotIn</code> there has to be an <code>assertIn</code> or a count that shows that the input was there. This command shows a test file with both.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git grep -nE &quot;assertNotIn|assertIn&quot; -- tests/test_keys_stay_hidden.py
+</code></pre></div>
+<h3 id="for-a-command-that-has-to-fail-look-at-more-than-the-exit-code">For a command that has to fail, look at more than the exit code</h3>
+<ul>
+<li>Do: Check three things: the exit code, the sentence that you expect, and that there is no <code>Traceback</code>.</li>
+<li>Why: A program that stops with an error nobody expected also ends with exit code 1. A test that waits only for 1 lets that fault pass.</li>
+<li>Check: This command finds tests that look for <code>Traceback</code> too. Take one as a model.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git grep -n &quot;Traceback&quot; -- tests
+</code></pre></div>
+<h3 id="a-test-that-commits-needs-an-invented-name-and-mail-address">A test that commits needs an invented name and mail address</h3>
+<ul>
+<li>Do: Set <code>user.name</code> and <code>user.email</code> in every repository that a test makes. Invent the address, such as <code>person@example.com</code>.</li>
+<li>Why: On your computer git reads your settings or guesses a name. On a computer of GitHub, which has no such settings, <code>git commit</code> fails.</li>
+<li>Check: Run the test with a git that knows no name (macOS and Linux). <code>.venv</code> is there after the first <code>uv run</code>.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">HOME=&quot;$(mktemp -d)&quot; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_CONFIG_VALUE_0=true .venv/bin/python -m unittest discover -s tests -p test_&lt;name&gt;.py
+</code></pre></div>
+<h2 id="when-you-run-tests">When you run tests</h2>
+<h3 id="look-for-asked-for-ran-passed-not-for-no-failure">Look for &quot;asked for = ran = passed&quot;, not for &quot;no failure&quot;</h3>
+<ul>
+<li>Do: In <code>Ran N tests</code>, look that N is not 0 and is the number you expect. After several files, count that every file you asked for has passed. In the last line of <code>tests/verify.py</code>, <code>tests=n/n</code> counts what ran, so read <code>failed=</code> too.</li>
+<li>Why: A run that could not start any test has no failure either. With Python 3.11 the command below names a file that is not there, and still prints <code>Ran 0 tests</code> and <code>OK</code> and ends with exit code 0. From 3.12 on it ends with 5.</li>
+<li>Check: Run it once with this wrong name, so that you know what <code>Ran 0 tests</code> looks like. With something like <code>| tail</code> behind a command, the exit code is no longer that of the tests.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_no_such_file.py
+</code></pre></div>
+<h3 id="after-a-change-of-output-run-the-tests-that-run-that-command">After a change of output, run the tests that run that command</h3>
+<ul>
+<li>Do: Look for the tests that use the command or function you changed, not for those that are named like the file.</li>
+<li>Why: When a column of the table in <code>answer.py</code> moves, the tests of the file that draws the table can pass while a test that runs <code>answer.py</code> and compares its text fails.</li>
+<li>Check: Put the name of your command for <code>answer</code>. When there are many files, narrow it with the option or the word that you changed.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git grep -lE &quot;scripts/answer.py|import .*answer&quot; -- tests
+</code></pre></div>
+<h3 id="no-test-passes-or-fails-by-how-long-something-takes">No test passes or fails by how long something takes</h3>
+<ul>
+<li>Do: Test the cause, not &quot;it is fast&quot;. An index: <code>EXPLAIN QUERY PLAN</code>. Repeated work: compare the calls, statements or lines that run for an input and for one ten times larger. Waiting: read the waiting time that is set. A limit that only ends what hangs is at least 120 s and says that it hung, not that it was slow. <code>tests/effort.py</code> has the tools.</li>
+<li>Why: On a busy computer a sound test runs into its limit and fails. Two tests with limits of 3 s and 30 s did so.</li>
+<li>Check: The first command finds the lines where the difference of two clock readings decides a failure. Two versions of SQLite can print a different query plan, so also run a test on plans with the newest Python.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_no_clock.py
+uv run --isolated --python 3.14 python -m unittest discover -s tests -p test_&lt;name&gt;.py
+</code></pre></div>
+<h2 id="when-you-add-a-file-or-change-a-function">When you add a file or change a function</h2>
+<h3 id="after-adding-a-file-run-the-tests-that-walk-over-the-whole-source">After adding a file, run the tests that walk over the whole source</h3>
+<ul>
+<li>Do: Commit, then run <code>tests/ready_for_pr.py</code>. It also picks the tests that walk over the folder of the new file.</li>
+<li>Why: <code>test_links</code>, <code>test_printed_commands</code> and <code>test_layers</code> read every file of a folder. No test holds the name of your new file, so a search for the name does not find them.</li>
+<li>Check: The line <code>test files pass that belong to your change</code> has to name such tests. If the command does not know the version of your branch, add <code>--base release/&lt;version&gt;</code>.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl python tests/ready_for_pr.py
+</code></pre></div>
+<h3 id="when-a-function-takes-other-arguments-look-for-its-stand-ins-in-tests">When a function takes other arguments, look for its stand-ins in tests</h3>
+<ul>
+<li>Do: A stand-in is a made-up function that a test puts in the place of the real one. Search <code>mock.patch</code> for the name of the function and let the function that stands in take the new argument too. Search again after you have merged <code>release/&lt;version&gt;</code>.</li>
+<li>Why: One branch turns <code>load(path)</code> into <code>load(path, lang)</code>, another adds a stand-in for <code>load(path)</code>. Git merges both without a conflict, and the test breaks.</li>
+<li>Check: Put the name of your function for <code>load</code>. <code>ready_for_pr.py</code> finds stand-ins made with <code>mock.patch</code> or <code>module.load = ...</code> too. It does not find a made-up class in a test with a method of the same name, so search for <code>def load</code> as well.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git grep -nE &quot;patch.*load|\.load = |def load\(&quot; -- tests
+</code></pre></div>
+<h3 id="be-careful-with-new-python-syntax-in-files-that-every-command-loads">Be careful with new Python syntax in files that every command loads</h3>
+<ul>
+<li>Do: In files that are read before the version is checked, use only syntax that an old Python (3.9) can read. These are <code>scripts/_python.py</code> and the files of the commands in <code>scripts/</code>.</li>
+<li>Why: An old Python stops while it reads a file with new syntax. The user then sees a strange error instead of the sentence that Python 3.11 is needed.</li>
+<li>Check: This test runs every command as if Python were old.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_old_python.py
+</code></pre></div>
+<h3 id="after-you-change-a-function-run-the-type-check-before-the-tests">After you change a function, run the type check before the tests</h3>
+<ul>
+<li>Do: After you change the arguments of a function or join branches, run the type check first. Repair a file that has more errors than before.</li>
+<li>Why: It finds missing arguments and names that are not there much sooner than the tests do, also on ways that no test takes. It found the fault that stopped the mapping of Express and NestJS services.</li>
+<li>Check: When there are fewer errors now, add <code>--write</code> to the same command to write down the new numbers.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --group dev --extra map --extra ddl tests/test_mypy_errors.py
+</code></pre></div>
+<h3 id="keep-rules-in-kagkit-not-in-scripts-and-functions-within-100-lines">Keep rules in <code>kagkit/</code>, not in <code>scripts/</code>, and functions within 100 lines</h3>
+<ul>
+<li>Do: Put code that decides something into <code>kagkit/domain</code> or <code>kagkit/application</code>. <code>scripts/</code> only reads the options and shows the result. Divide a long function by what it does.</li>
+<li>Why: Even when every import points the right way, a rule can sit inside a long function of <code>scripts/</code>. No other command can use it there, so somebody writes the same rule again.</li>
+<li>Check: The test below looks at the direction of imports and at the length of functions. After dividing a long function, ask the same questions before and after and compare the answers.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_layers.py
+</code></pre></div>
+<h2 id="when-you-add-an-option-or-show-rows-in-a-new-way">When you add an option or show rows in a new way</h2>
+<h3 id="a-new-option-that-prints-rows-goes-into-the-masking-test-in-the-same-commit">A new option that prints rows goes into the masking test in the same commit</h3>
+<ul>
+<li>Do: The masking test looks that no key or token is printed as it is. Add a new option of <code>answer.py</code> or <code>query.py</code> to the lists in <code>tests/test_keys_stay_hidden.py</code>, alone and together with each option that it can be combined with.</li>
+<li>Why: A new option can print rows on another path. The text may be masked there while a key in the name of a row or in the place of a file comes out as it is.</li>
+<li>Check: This test fails when an option is missing. <code>test_every_output_is_masked.py</code> looks at the output of the other commands.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_keys_stay_hidden.py
+</code></pre></div>
+<h3 id="when-stored-rows-are-shown-in-a-new-way-test-everything-that-the-normal-answer-filters">When stored rows are shown in a new way, test everything that the normal answer filters</h3>
+<ul>
+<li>Do: Invent one row each: with a masked value, refuted, deleted, with a changed original. See what the new output makes of it. Look at titles of lists and names of groups too.</li>
+<li>Why: The row can be filtered and the title stay. A group may leave out the changed function <code>old_price</code> and still be called <code>old_price</code>.</li>
+<li>Check: Compare the normal answer and the new output on the same wiki. With <code>--include-stale</code> and <code>--include-refuted</code> the rows that are normally left out appear with a mark.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/query.py --kb examples/shop/kb &quot;환불&quot;
+uv run scripts/query.py --kb examples/shop/kb &quot;환불&quot; --include-stale --include-refuted
+</code></pre></div>
+<h3 id="when-a-list-gets-shorter-look-for-every-field-that-it-showed-before">When a list gets shorter, look for every field that it showed before</h3>
+<ul>
+<li>Do: Save the output from before your change. Look in the new output for each date, state and warning that was there. If you leave one out, give the reason in the pull request.</li>
+<li>Why: If a shorter row loses the mark that its original has changed, old text looks like a fact that holds today.</li>
+<li>Check: Run the first command before your change and the others after it. Do not commit the two files.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간&quot; &gt; ../before.txt
+uv run scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간&quot; &gt; ../after.txt
+git diff --no-index ../before.txt ../after.txt
+</code></pre></div>
+<h3 id="when-you-join-two-searches-test-that-only-one-of-them-fails">When you join two searches, test that only one of them fails</h3>
+<ul>
+<li>Do: Test one search that ends with an error, and separately one that finds nothing. Then change places and do both again.</li>
+<li>Why: If a wide search fails and takes the five places with it that the search by words had found, the user reads &quot;nothing found&quot;, which is wrong.</li>
+<li>Check: In all four cases the result of the other search has to come out as it is. In <code>mock.patch.object</code>, <code>side_effect=OSError</code> makes a failure and <code>return_value=[]</code> an empty result. This command finds examples.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git grep -nE &quot;side_effect=|return_value=\[\]&quot; -- tests
+</code></pre></div>
+<h2 id="when-you-change-how-the-state-of-a-fact-is-judged">When you change how the state of a fact is judged</h2>
+<h3 id="when-the-rule-for-current-changed-refuted-changes-choose-tests-by-situation">When the rule for &quot;current, changed, refuted&quot; changes, choose tests by situation</h3>
+<ul>
+<li>Do: Find and run the tests that bring such a state about: they rewrite a commit, push by force, delete an original or rename it.</li>
+<li>Why: These tests do not hold the name of the function that judges. A test about the answer after <code>git commit --amend</code>, for example, is not found by file names.</li>
+<li>Check: Of the files that this command names, run those about the situation you changed, before your first push.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git grep -lE -e &quot;--amend|--orphan|update-ref|DriftStatus&quot; -- tests
+</code></pre></div>
+<h3 id="keep-not-here-apart-from-deleted">Keep &quot;not here&quot; apart from &quot;deleted&quot;</h3>
+<ul>
+<li>Do: Test each of these: the folder of the originals is away, the folder above it is away too, the folder is there but empty, you may not read it. Look at the commands that answer and at those that check.</li>
+<li>Why: A folder of documents may be only on a colleague's computer. If &quot;not on this computer&quot; counts as deleted, facts that hold disappear from the answer. And <code>check.py</code> must not call something current that it could not look at.</li>
+<li>Check: This test shows how a missing folder is tested.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_missing_folder.py
+</code></pre></div>
+<h2 id="when-you-work-on-text-patterns-large-input-or-speed">When you work on text patterns, large input or speed</h2>
+<h3 id="no-repeat-inside-a-repeat-in-a-regular-expression">No repeat inside a repeat in a regular expression</h3>
+<ul>
+<li>Do: Do not repeat a group that repeats itself, such as <code>(#+)*</code>. Write the pattern so that it passes over a line or a piece once.</li>
+<li>Why: On a line that does not match, such a pattern tries every way to cut it. A comment line of thirty <code>#</code> can take minutes.</li>
+<li>Check: Try 30 repeats of each word of your pattern, and one line of 1 MB. This test also finds and tries the patterns in <code>kagkit/</code> and <code>scripts/</code>.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_patterns_end.py
+</code></pre></div>
+<h3 id="where-somebody-elses-text-decides-the-amount-of-work-set-a-limit-from-the-start">Where somebody else's text decides the amount of work, set a limit from the start</h3>
+<ul>
+<li>Do: Limit the size, the depth and the number of steps. Say in the output what was not read because of a limit.</li>
+<li>Why: Work that did no harm in <code>map.py</code>, which runs ahead of time, makes a person wait once it moves into <code>answer.py</code>. One source file with tens of thousands of nested brackets can stop an answer.</li>
+<li>Check: Invent a very large and a very deep file. Test that it comes to an end and that the output says what was not read. This test is an example.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_slow_files.py
+</code></pre></div>
+<h3 id="compare-speed-in-the-same-state-and-only-runs-that-succeeded">Compare speed in the same state, and only runs that succeeded</h3>
+<ul>
+<li>Do: Give both folders the same branch, remote and cache. Do not count a run that ends with another exit code than 0. Before you say &quot;fast&quot;, also measure the same work without this tool, and report slow results too.</li>
+<li>Why: A folder on a tag has no branch to follow, so it skips a question to the network. Beside a folder on a branch it looks faster with the same code.</li>
+<li>Check: Run this in both folders and compare the form of the first line. When one says <code>## HEAD (no branch)</code> and the other names a branch, do not compare them.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git status -sb
+</code></pre></div>
+<h3 id="measure-what-is-slow-do-not-guess">Measure what is slow, do not guess</h3>
+<ul>
+<li>Do: Look at a profile (a table of the time each function took) before you change anything, and begin with the function that takes the most time.</li>
+<li>Why: It may not be the search that looks slow, but a path that is worked out again for every row.</li>
+<li>Check: Put <code>cumtime</code> from before and after into the pull request. It is the time of a function with everything that it calls.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m cProfile -s cumulative scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간&quot; &gt; ../profile.txt
+</code></pre></div>
+<h2 id="when-you-change-a-reader-or-the-stored-format">When you change a reader or the stored format</h2>
+<h3 id="read-and-change-rows-through-sqlite">Read and change rows through SQLite</h3>
+<ul>
+<li>Do: Use <code>codec.look()</code> and <code>codec.change()</code> to read, create, change or delete rows. Do not open, parse or write <code>dumps/*.sql</code> in a command or in <code>kagkit/application</code>. Only the storage parts (<code>kagkit/adapters/store</code>, <code>kagkit/adapters/codec</code>) export to these files and import from them.</li>
+<li>Why: &quot;The SQL files are the original&quot; means that git keeps these files and people share them. Code that took it for &quot;the program works on the files&quot; passes by the foreign keys and type checks, and reads every file for each command.</li>
+<li>Check: The test below fails when more places read or write the files themselves.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_layers.py
+</code></pre></div>
+<h3 id="read-text-that-has-a-grammar-with-a-language-server-or-a-parser">Read text that has a grammar with a language server or a parser</h3>
+<ul>
+<li>Do: Ask the language server of the language about code first, and read only what it cannot answer with a parser. Read SQL, YAML, HTML, Markdown and web addresses with the standard library or the parser of that format.</li>
+<li>Why: A regular expression cannot tell code in a comment or a string from real code. Examples written in comments have been stored as real APIs and table uses that way.</li>
+<li>Check: Try the same code in a comment, in a string and spread over several lines. The test below fails when a file uses more regular expressions than before.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_fewer_regular_expressions.py
+</code></pre></div>
+<h3 id="when-you-change-to-a-library-test-broken-text-and-the-newest-python-too">When you change to a library, test broken text and the newest Python too</h3>
+<ul>
+<li>Do: Give it text with a tag or a quote that never ends, and see that not one letter is missing. Run it with the lowest Python that is supported and with the newest.</li>
+<li>Why: The standard library reads differently from version to version. In Python 3.11.17 <code>html.parser</code> drops the text behind <code>&lt;p x=&quot;1&gt;</code> without a word; 3.11.11 does not.</li>
+<li>Check: For HTML use <code>WholeHtml</code> of <code>kagkit/domain/whole_html.py</code> in place of <code>HTMLParser</code>. It keeps the text behind a tag that never ends.</li>
+</ul>
+<h3 id="try-a-new-reader-on-two-public-projects">Try a new reader on two public projects</h3>
+<ul>
+<li>Do: Try a reader of a language, a framework or a kind of document on two public projects that other people wrote. Count what the original holds and what was read, each in its own way, and compare. Only read the code you fetched; do not run it.</li>
+<li>Why: Your own examples hold only the forms that you know. A reader can find every API address in them and miss most of those of a real server.</li>
+<li>Check: For <code>&lt;sign in the original&gt;</code>, put the text that the reader has to find, to count it in the original. For FastAPI that is <code>@(app|router)\.(get|post|put|delete)</code>. Give the difference to what was read in the pull request.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git -C &lt;folder of the public project&gt; grep -cE &quot;&lt;sign in the original&gt;&quot;
+</code></pre></div>
+<h3 id="when-the-stored-format-changes-open-a-new-wiki-with-the-old-program">When the stored format changes, open a new wiki with the old program</h3>
+<ul>
+<li>Do: Make a wiki with the new program and run the commands of the old version on a copy of it, one by one. Try commands that read and commands that write.</li>
+<li>Why: <code>check.py</code> and <code>query.py</code> may stop at a format that they do not know while one command that writes goes on and damages the wiki.</li>
+<li>Check: Write &quot;the old version stops&quot; in the pull request only for commands that you ran. First set two variables so that the trial <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md#try-things-without-your-own-settings">does not touch your own settings</a>. At the end, go back to your folder; <code>git worktree remove ../anchorwiki-old</code> removes the folder.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git worktree add ../anchorwiki-old v&lt;old version&gt;
+cd ../anchorwiki-old
+uv run scripts/check.py --kb &lt;copy&gt;
+uv run scripts/build.py --kb &lt;copy&gt;
+uv run scripts/query.py --kb &lt;copy&gt; &quot;&lt;word&gt;&quot;
+</code></pre></div>
+<h3 id="write-shared-files-on-two-branches-and-really-merge-them">Write shared files on two branches and really merge them</h3>
+<ul>
+<li>Do: In a copy of a wiki make two branches, write on each, and join them with <code>git merge</code>. Try the same row on both sides, and one row that differs in a single value.</li>
+<li>Why: What always works for one person can fail for two: when the rows of both stay, one number may be there twice, and the wiki does not open.</li>
+<li>Check: After the merge both commands have to work and the facts of both sides have to be there. When there is a conflict, a person merges as the <a href="../guide/en/update.html#when-the-merge-button-reports-a-conflict">guide</a> says.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/build.py --kb &lt;copy&gt;
+uv run scripts/check.py --kb &lt;copy&gt;
+</code></pre></div>
+<h2 id="when-you-change-a-document-or-look-at-somebodys-pull-request">When you change a document or look at somebody's pull request</h2>
+<h3 id="change-both-languages-together-and-run-the-commands-you-write-down">Change both languages together, and run the commands you write down</h3>
+<ul>
+<li>Do: When you change a Korean document, change the English one in <code>docs/i18n/</code> or the <code>.en.md</code> beside it in the same pull request. Run each command exactly as it stands in the document.</li>
+<li>Why: One wrong name of an option stops somebody who is here for the first time. When only one language changes, two people follow different steps.</li>
+<li>Check: These tests look at the output in the README and at the links of the pages for contributors.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_readme_example.py
+uv run python -m unittest discover -s tests -p test_ready_for_pr.py
+</code></pre></div>
+<h3 id="in-a-pull-request-look-first-at-the-lists-of-exceptions-in-the-tests">In a pull request, look first at the lists of exceptions in the tests</h3>
+<ul>
+<li>Do: Find the lines that were added to a list of exceptions in the tests. Run the program to see whether the reason given for each line is true. When you ask for a change, say where and why, how to repair it and how to check it.</li>
+<li>Why: If a new option is excepted &quot;because it prints nothing&quot; and does print rows, every check is green and nobody has looked at that output.</li>
+<li>Check: Look for lines with <code>+</code> in lists such as <code>LEFT_OUT</code>. Before you fetch the branch, see <a href="../releasing.html#%ED%95%A9%EC%B9%98%EA%B8%B0-%EC%A0%84%EC%97%90-%EC%9D%BD%EA%B3%A0-%EB%8B%A4%EB%A5%B8-%EB%B2%84%EC%A0%84%EC%97%90%EB%8F%84-%ED%95%A9%EC%B9%98%EA%B8%B0">which files to read first</a> (Korean).</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git diff upstream/release/&lt;version&gt;...HEAD -- tests
+</code></pre></div>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#when-you-write-a-test">When you write a test</a>
+<a class="lvl-3" href="#after-the-last-edit-of-a-test-see-it-fail-on-the-old-code-again">After the last edit of a test, see it fail on the old code again</a>
+<a class="lvl-3" href="#count-that-the-input-you-test-really-got-in">Count that the input you test really got in</a>
+<a class="lvl-3" href="#for-a-command-that-has-to-fail-look-at-more-than-the-exit-code">For a command that has to fail, look at more than the exit code</a>
+<a class="lvl-3" href="#a-test-that-commits-needs-an-invented-name-and-mail-address">A test that commits needs an invented name and mail address</a>
+<a class="lvl-2" href="#when-you-run-tests">When you run tests</a>
+<a class="lvl-3" href="#look-for-asked-for-ran-passed-not-for-no-failure">Look for &quot;asked for = ran = passed&quot;, not for &quot;no failure&quot;</a>
+<a class="lvl-3" href="#after-a-change-of-output-run-the-tests-that-run-that-command">After a change of output, run the tests that run that command</a>
+<a class="lvl-3" href="#no-test-passes-or-fails-by-how-long-something-takes">No test passes or fails by how long something takes</a>
+<a class="lvl-2" href="#when-you-add-a-file-or-change-a-function">When you add a file or change a function</a>
+<a class="lvl-3" href="#after-adding-a-file-run-the-tests-that-walk-over-the-whole-source">After adding a file, run the tests that walk over the whole source</a>
+<a class="lvl-3" href="#when-a-function-takes-other-arguments-look-for-its-stand-ins-in-tests">When a function takes other arguments, look for its stand-ins in tests</a>
+<a class="lvl-3" href="#be-careful-with-new-python-syntax-in-files-that-every-command-loads">Be careful with new Python syntax in files that every command loads</a>
+<a class="lvl-3" href="#after-you-change-a-function-run-the-type-check-before-the-tests">After you change a function, run the type check before the tests</a>
+<a class="lvl-3" href="#keep-rules-in-kagkit-not-in-scripts-and-functions-within-100-lines">Keep rules in `kagkit/`, not in `scripts/`, and functions within 100 lines</a>
+<a class="lvl-2" href="#when-you-add-an-option-or-show-rows-in-a-new-way">When you add an option or show rows in a new way</a>
+<a class="lvl-3" href="#a-new-option-that-prints-rows-goes-into-the-masking-test-in-the-same-commit">A new option that prints rows goes into the masking test in the same commit</a>
+<a class="lvl-3" href="#when-stored-rows-are-shown-in-a-new-way-test-everything-that-the-normal-answer-filters">When stored rows are shown in a new way, test everything that the normal answer filters</a>
+<a class="lvl-3" href="#when-a-list-gets-shorter-look-for-every-field-that-it-showed-before">When a list gets shorter, look for every field that it showed before</a>
+<a class="lvl-3" href="#when-you-join-two-searches-test-that-only-one-of-them-fails">When you join two searches, test that only one of them fails</a>
+<a class="lvl-2" href="#when-you-change-how-the-state-of-a-fact-is-judged">When you change how the state of a fact is judged</a>
+<a class="lvl-3" href="#when-the-rule-for-current-changed-refuted-changes-choose-tests-by-situation">When the rule for &quot;current, changed, refuted&quot; changes, choose tests by situation</a>
+<a class="lvl-3" href="#keep-not-here-apart-from-deleted">Keep &quot;not here&quot; apart from &quot;deleted&quot;</a>
+<a class="lvl-2" href="#when-you-work-on-text-patterns-large-input-or-speed">When you work on text patterns, large input or speed</a>
+<a class="lvl-3" href="#no-repeat-inside-a-repeat-in-a-regular-expression">No repeat inside a repeat in a regular expression</a>
+<a class="lvl-3" href="#where-somebody-elses-text-decides-the-amount-of-work-set-a-limit-from-the-start">Where somebody else&#x27;s text decides the amount of work, set a limit from the start</a>
+<a class="lvl-3" href="#compare-speed-in-the-same-state-and-only-runs-that-succeeded">Compare speed in the same state, and only runs that succeeded</a>
+<a class="lvl-3" href="#measure-what-is-slow-do-not-guess">Measure what is slow, do not guess</a>
+<a class="lvl-2" href="#when-you-change-a-reader-or-the-stored-format">When you change a reader or the stored format</a>
+<a class="lvl-3" href="#read-and-change-rows-through-sqlite">Read and change rows through SQLite</a>
+<a class="lvl-3" href="#read-text-that-has-a-grammar-with-a-language-server-or-a-parser">Read text that has a grammar with a language server or a parser</a>
+<a class="lvl-3" href="#when-you-change-to-a-library-test-broken-text-and-the-newest-python-too">When you change to a library, test broken text and the newest Python too</a>
+<a class="lvl-3" href="#try-a-new-reader-on-two-public-projects">Try a new reader on two public projects</a>
+<a class="lvl-3" href="#when-the-stored-format-changes-open-a-new-wiki-with-the-old-program">When the stored format changes, open a new wiki with the old program</a>
+<a class="lvl-3" href="#write-shared-files-on-two-branches-and-really-merge-them">Write shared files on two branches and really merge them</a>
+<a class="lvl-2" href="#when-you-change-a-document-or-look-at-somebodys-pull-request">When you change a document or look at somebody&#x27;s pull request</a>
+<a class="lvl-3" href="#change-both-languages-together-and-run-the-commands-you-write-down">Change both languages together, and run the commands you write down</a>
+<a class="lvl-3" href="#in-a-pull-request-look-first-at-the-lists-of-exceptions-in-the-tests">In a pull request, look first at the lists of exceptions in the tests</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

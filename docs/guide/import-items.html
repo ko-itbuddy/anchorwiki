@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ko" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>다른 도구의 지식 베이스 옮겨 오기 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../index.html">소개</a><a class="active" href="start-a-team-kb.html">안내서</a><a class="" href="../work-log.html">작업 일지</a><a class="" href="../reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html" selected>한국어</option><option value="../../en/index.html">English</option><option value="../i18n/README.ja.html">日本語</option><option value="../i18n/README.zh-CN.html">简体中文</option><option value="../i18n/README.es.html">Español</option><option value="../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="../work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link active" href="import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="다른-도구의-지식-베이스-옮겨-오기">다른 도구의 지식 베이스 옮겨 오기</h1>
+<p>다른 도구로 정리해 둔 항목과 관계를 JSON 파일 하나로 옮겨 옵니다. AI는 쓰지 않습니다. 도구마다 저장 형식이 다르므로, 아래 형식으로 바꾸는 일은 직접 해야 합니다.</p>
+<p>지식 베이스와 코드 저장소가 먼저 등록되어 있어야 합니다. 방법은 <a href="connect-repositories.html">저장소를 연결하고 지도 그리기</a>에 있습니다. 예시는 지어낸 가게이고, 저장소 <code>../shop</code>을 <code>shop</code>이라는 이름으로 등록했다고 봅니다.</p>
+<h2 id="1-파일-만들기">1. 파일 만들기</h2>
+<p>저장소에 <code>pay.py</code>가 있습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-python">def total(prices):
+    return sum(prices)
+
+
+def charge(order):
+    amount = total(order.prices)
+    return amount
+</code></pre></div>
+<p><code>old-wiki.json</code>은 이렇게 씁니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-json">{
+  &quot;format&quot;: 1,
+  &quot;tool&quot;: &quot;old-wiki&quot;,
+  &quot;names&quot;: {
+    &quot;kinds&quot;: {&quot;method&quot;: &quot;function&quot;, &quot;db_table&quot;: &quot;table&quot;},
+    &quot;relations&quot;: {&quot;invokes&quot;: &quot;calls&quot;},
+    &quot;repositories&quot;: {&quot;shop-api&quot;: &quot;shop&quot;},
+    &quot;values&quot;: {&quot;db&quot;: &quot;database&quot;}
+  },
+  &quot;items&quot;: [
+    {&quot;ref&quot;: &quot;m1&quot;, &quot;kind&quot;: &quot;method&quot;, &quot;name&quot;: &quot;total&quot;, &quot;signature&quot;: [&quot;prices&quot;], &quot;summary&quot;: &quot;adds the prices up&quot;,
+     &quot;repository&quot;: &quot;shop-api&quot;, &quot;file&quot;: &quot;pay.py&quot;, &quot;line&quot;: 1, &quot;passage&quot;: &quot;def total(prices):\n    return sum(prices)&quot;,
+     &quot;review&quot;: {&quot;by&quot;: &quot;backend lead&quot;, &quot;on&quot;: &quot;2026-11-02&quot;, &quot;verdict&quot;: &quot;pass&quot;, &quot;reason&quot;: &quot;read the function&quot;,
+                &quot;saw&quot;: &quot;def total(prices):\n    return sum(prices)&quot;}},
+    {&quot;ref&quot;: &quot;m2&quot;, &quot;kind&quot;: &quot;method&quot;, &quot;name&quot;: &quot;charge&quot;,
+     &quot;repository&quot;: &quot;shop-api&quot;, &quot;file&quot;: &quot;pay.py&quot;, &quot;line&quot;: 5, &quot;passage&quot;: &quot;def charge(order):\n    amount = total(order.prices)&quot;,
+     &quot;review&quot;: {&quot;verdict&quot;: &quot;pass&quot;}},
+    {&quot;ref&quot;: &quot;t1&quot;, &quot;kind&quot;: &quot;db_table&quot;, &quot;name&quot;: &quot;orders&quot;, &quot;values&quot;: {&quot;db&quot;: &quot;shop&quot;, &quot;schema&quot;: &quot;shop&quot;}}
+  ],
+  &quot;relations&quot;: [
+    {&quot;from&quot;: &quot;m2&quot;, &quot;kind&quot;: &quot;invokes&quot;, &quot;to&quot;: &quot;m1&quot;,
+     &quot;repository&quot;: &quot;shop-api&quot;, &quot;file&quot;: &quot;pay.py&quot;, &quot;line&quot;: 6, &quot;passage&quot;: &quot;    amount = total(order.prices)&quot;},
+    {&quot;from&quot;: &quot;m2&quot;, &quot;kind&quot;: &quot;reads&quot;, &quot;to&quot;: &quot;t1&quot;}
+  ]
+}
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th>뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tool</code></td>
+<td>옮겨 온 도구의 이름. 옮긴 관계 옆에 <code>[옮겨 옴: old-wiki]</code>로 보입니다.</td>
+</tr>
+<tr>
+<td><code>names</code></td>
+<td>그쪽 이름 = 여기 이름. <code>kinds</code>는 종류, <code>relations</code>는 관계, <code>repositories</code>는 등록한 소스, <code>values</code>는 <code>values</code> 안의 칸 이름입니다. 같으면 적지 않습니다.</td>
+</tr>
+<tr>
+<td><code>ref</code></td>
+<td>파일 안에서만 쓰는 항목 이름. 관계의 <code>from</code>과 <code>to</code>가 이것을 가리킵니다.</td>
+</tr>
+<tr>
+<td><code>repository</code>, <code>file</code>, <code>line</code>, <code>passage</code></td>
+<td>근거가 되는 코드의 자리와 그 줄의 글자 그대로. 함수는 전체를 넣는 편이 좋습니다. 코드 줄이 없는 항목은 네 칸을 모두 뺍니다.</td>
+</tr>
+<tr>
+<td><code>signature</code></td>
+<td>파라미터의 타입. 이름이 같은 함수가 여럿일 때 구분합니다.</td>
+</tr>
+<tr>
+<td><code>values</code></td>
+<td>종류가 요구하는 값. 테이블에는 <code>database</code>와 <code>schema</code>가 필요합니다.</td>
+</tr>
+<tr>
+<td><code>review</code></td>
+<td>확인한 쪽(<code>by</code>), 날짜(<code>on</code>), 판정(<code>verdict</code>: <code>pass</code>, <code>refuted</code>, <code>unresolved</code>), 이유(<code>reason</code>), 확인할 때 본 줄(<code>saw</code>). <code>by</code>에는 사람 이름 대신 역할을 씁니다.</td>
+</tr>
+</tbody>
+</table>
+<p><code>names</code>는 TOML 파일로 따로 두고 <code>--names &lt;파일&gt;</code>로 줄 수도 있습니다. 이때 <code>[kinds]</code>, <code>[relations]</code>, <code>[repositories]</code>, <code>[values]</code>로 나눠 씁니다.</p>
+<p>코드 줄이 없는 항목과 관계는 이 파일의 자기 자리를 근거로 삼습니다. 그래서 파일을 등록한 저장소에 커밋해야 하고, 원격이 있으면 푸시까지 해야 합니다.</p>
+<h2 id="2-시험해-보기">2. 시험해 보기</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/import_items.py ../shop/old-wiki.json --kb ../team-wiki/kb
+</code></pre></div>
+<p>아무것도 저장하지 않고 개수와 이유만 보여 줍니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">a trial: nothing was written
+new: 3 item(s), 2 relation(s); of these 2 only in the imported list
+there already: 0 item(s), 0 relation(s)
+not taken over: 0
+reviews that do not hold: 1
+  line 15: method charge: its review lacks by, on, reason, saw
+whole reviews in the file: 1 by backend lead; not taken, so nothing is confirmed. A person can take them in a terminal: uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
+</code></pre></div>
+<p>줄 번호는 <code>old-wiki.json</code>의 줄입니다. 이유가 많으면 앞의 20개만 나옵니다. <code>--all</code>을 붙이면 모두 나옵니다.</p>
+<h2 id="3-저장하기">3. 저장하기</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/import_items.py ../shop/old-wiki.json --apply --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+</code></pre></div>
+<p>시험에서 보여 준 만큼만 한 번에 저장합니다. 같은 파일을 다시 넣어도 늘지 않습니다. 이미 있는 항목은 고치지 않습니다. 저장한 것은 모두 <code>미확인</code>입니다.</p>
+<h2 id="4-파일에-든-검토-받기">4. 파일에 든 검토 받기</h2>
+<p>그쪽에서 이미 확인한 항목을 여기서도 확인된 것으로 받으려면 터미널에서 직접 실행합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
+</code></pre></div>
+<p>검토 개수와 검토한 쪽, 확인된 것이 될 행을 근거 파일·줄과 함께 보여 주고 한 번 묻습니다. 행이 많으면 앞의 20개와 나머지 개수만 보이고, <code>--all</code>을 붙이면 모두 보입니다. <code>y</code>라고 답해야 저장합니다. AI는 이 명령을 실행할 수 없습니다. 3번에서 먼저 저장했어도 그 뒤 바뀌지 않은 항목은 여기서 확인됩니다.</p>
+<h2 id="무엇이-확인된-것이-되나">무엇이 확인된 것이 되나</h2>
+<ul>
+<li>4번에서 받은 검토만 셉니다. <code>review</code>의 다섯 칸이 모두 있고 <code>saw</code>가 지금 코드와 같아야 합니다. 나머지는 <code>미확인</code>입니다.</li>
+<li>옮겨 온 함수 호출은 AI가 검토해서 확인할 수 없습니다. <code>map.py</code>가 코드에서 같은 호출을 찾으면 도구가 찾은 것으로 바뀝니다. 찾지 못하면 사람이 확인합니다.</li>
+<li>코드 줄이 없는 항목은 요약에 <code>only in the imported list</code>(옮겨 온 목록에만 있음)가 붙고 늘 <code>미확인</code>입니다.</li>
+<li>함수 호출은 근거로 든 줄에 그 호출이 보여야 확인된 것이 됩니다.</li>
+<li>이 도구가 함수를 찾아 읽지 못하는 언어의 함수와 클래스는 <code>미확인</code>으로 남습니다. 그 줄이 그 함수의 것인지 알 수 없기 때문입니다.</li>
+</ul>
+<h2 id="옮기지-않는-것">옮기지 않는 것</h2>
+<ul>
+<li>근거로 든 코드가 파일에서 없어진 항목. 줄이 밀렸을 뿐이면 새 줄 번호로 옮깁니다.</li>
+<li>근거로 든 줄이 그 함수나 클래스의 줄이 아닌 항목, 부르는 함수 밖의 줄을 근거로 든 호출</li>
+<li>같은 글자가 여러 곳에 있어 어느 자리인지 알 수 없는 항목</li>
+<li>이름이 같은데 <code>signature</code>로도 구분되지 않는 함수</li>
+<li>이 위키에 없는 종류나 관계, 양쪽 항목 가운데 하나라도 옮기지 못한 관계</li>
+<li>이 위키에서 지운 항목</li>
+</ul>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#1-파일-만들기">1. 파일 만들기</a>
+<a class="lvl-2" href="#2-시험해-보기">2. 시험해 보기</a>
+<a class="lvl-2" href="#3-저장하기">3. 저장하기</a>
+<a class="lvl-2" href="#4-파일에-든-검토-받기">4. 파일에 든 검토 받기</a>
+<a class="lvl-2" href="#무엇이-확인된-것이-되나">무엇이 확인된 것이 되나</a>
+<a class="lvl-2" href="#옮기지-않는-것">옮기지 않는 것</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

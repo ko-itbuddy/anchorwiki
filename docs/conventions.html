@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ko" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>외부 자료 규격 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../index.html"><img src="assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../index.html">소개</a><a class="" href="guide/start-a-team-kb.html">안내서</a><a class="" href="work-log.html">작업 일지</a><a class="active" href="reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../index.html" selected>한국어</option><option value="../en/index.html">English</option><option value="i18n/README.ja.html">日本語</option><option value="i18n/README.zh-CN.html">简体中文</option><option value="i18n/README.es.html">Español</option><option value="i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="guide/install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="figma-confluence-jira-작성제작-규격-원본-링크-필수-kagyaml-커스터마이징">Figma · Confluence · Jira 작성·제작 규격 (원본 링크 필수 + <code>kag.yaml</code> 커스터마이징)</h1>
+<p>모든 외부 출처 단위(<code>.unit.md</code>)는 <strong>원본 링크(<code>origin_url</code>)가 필수</strong>이며, 근거 조회(<code>scripts/answer.py</code>)와 AI 검증(<code>--validate-file</code>)에서 그대로 인용됩니다. 모든 기본값은 루트 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/kag.yaml"><code>kag.yaml</code></a>(또는 <code>&lt;kb_dir&gt;/kag.yaml</code>)에서 수정할 수 있습니다.</p>
+<h2 id="1-figma-제작-규격-conventionsfigma">1. Figma 제작 규격 (<code>conventions.figma</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>기본값 (<code>kag.yaml</code>)</th>
+<th>이유</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>원본 링크 필수</strong></td>
+<td><code>require_origin_url: true</code></td>
+<td><code>figma.com/</code> 및 <strong><code>node-id=</code> 포함 필수</strong> (전체 캔버스 링크 거부)</td>
+</tr>
+<tr>
+<td><strong>허용 그룹 단위</strong></td>
+<td><code>SECTION</code>, <code>FRAME</code>, <code>COMPONENT</code>, <code>COMPONENT_SET</code></td>
+<td>추적 가능한 화면·컴포넌트 단위 유지</td>
+</tr>
+<tr>
+<td><strong>최대 이미지 크기</strong></td>
+<td><code>max_dimension_px: 4096</code>, 10 MiB (설정 없음)</td>
+<td><code>design_unit.py</code>가 헤더 파싱으로 초과 시 거부</td>
+</tr>
+<tr>
+<td><strong>이름 규칙</strong></td>
+<td><code>naming_regex: &quot;^[A-Za-z0-9가-힣._-]+(?:/[A-Za-z0-9가-힣._-]+)*$&quot;</code></td>
+<td>OS 간 파일명 안전성 보장</td>
+</tr>
+<tr>
+<td><strong>표준 본문 양식</strong></td>
+<td><code>## 요약</code>, <code>## 구성 및 문구</code>, <code>## 상태 및 동작</code></td>
+<td>비정형 텍스트 입력 시 자동 래핑</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-confluence-작성-규격-conventionsconfluence">2. Confluence 작성 규격 (<code>conventions.confluence</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>기본값 (<code>kag.yaml</code>)</th>
+<th>이유</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>원본 링크 필수</strong></td>
+<td><code>require_origin_url: true</code></td>
+<td><code>http(s)://.../pages/&lt;id&gt;</code> 또는 <code>?pageId=&lt;id&gt;</code> 필수</td>
+</tr>
+<tr>
+<td><strong>표준 본문 양식</strong></td>
+<td><code>## 개요</code>, <code>## 결정 및 규칙</code>, <code>## 연관 코드·화면</code></td>
+<td>규칙과 Cross-Repo 연결 즉시 추출</td>
+</tr>
+<tr>
+<td><strong>라벨 필수</strong></td>
+<td><code>require_labels: true</code></td>
+<td>Confluence 라벨 → KAG 키워드 스키마(<code>concept</code>·<code>term</code>·<code>node_concept</code>)</td>
+</tr>
+<tr>
+<td><strong>리비전 확인</strong></td>
+<td>설정 없음</td>
+<td><code>connect.py confluence status</code>가 버전만 물어, 다시 가져올 페이지인지 알려 줌</td>
+</tr>
+<tr>
+<td><strong>첨부 이미지 한도</strong></td>
+<td><code>max_image_px: 4096</code></td>
+<td>바이너리는 외부 캐시(<code>0700</code>/<code>0600</code>) 전용 보관</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-jira-티켓-작성-규격-conventionsjira">3. Jira 티켓 작성 규격 (<code>conventions.jira</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>기본값 (<code>kag.yaml</code>)</th>
+<th>이유</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>원본 링크 필수</strong></td>
+<td><code>require_origin_url: true</code></td>
+<td><code>http(s)://&lt;host&gt;/browse/&lt;TICKET-KEY&gt;</code> 형식 및 키 일치 검증</td>
+</tr>
+<tr>
+<td><strong>티켓 키 규칙</strong></td>
+<td><code>key_regex: &quot;^[A-Z][A-Z0-9_]*-[0-9]+$&quot;</code></td>
+<td>예: <code>PROJ-101</code></td>
+</tr>
+<tr>
+<td><strong>표준 본문 양식</strong></td>
+<td><code>## 배경 및 목적</code>, <code>## 요구사항 및 완료 조건</code>, <code>## 연관 코드·문서·화면</code></td>
+<td>ADF 본문 변환 시 자동 구조화 + 연결 티켓·원본 링크 기록</td>
+</tr>
+<tr>
+<td><strong>라벨 또는 상태 필수</strong></td>
+<td><code>require_labels_or_status: true</code></td>
+<td>라벨/컴포넌트/상태 → KAG 키워드 스키마 등록</td>
+</tr>
+<tr>
+<td><strong>첨부 이미지 한도</strong></td>
+<td><code>max_image_px: 4096</code></td>
+<td>바이너리는 외부 캐시(<code>0700</code>/<code>0600</code>) 전용 보관</td>
+</tr>
+</tbody>
+</table>
+<h3 id="jira-표준-양식-예시">Jira 표준 양식 예시</h3>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-markdown"># [PROJ-101] 환불 확인 모달 정책 정리
+unit_id: jira-proj-101
+unit_kind: ticket
+version: 2026-12-20T09:00:00Z
+connector: jira
+origin_url: https://jira.example.com/browse/PROJ-101
+ticket_key: PROJ-101
+ticket_status: In Review
+keywords: 환불, 결제, in review
+
+## 배경 및 목적
+결제 취소 요청 시 사유 선택 없이 환불이 진행되는 문제를 막는다.
+
+## 요구사항 및 완료 조건
+- 환불 사유를 선택해야 확인 버튼이 활성화된다.
+
+## 연관 코드·문서·화면
+- 원본 링크: https://jira.example.com/browse/PROJ-101
+- Figma: https://www.figma.com/design/DemoFile123/App?node-id=12-34
+- Confluence: https://docs.example.com/wiki/spaces/ARCH/pages/1001
+</code></pre></div>
+<h2 id="4-규격-검사-커스터마이징">4. 규격 검사 &amp; 커스터마이징</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/sync.py config --kb kb
+</code></pre></div>
+<p><code>kag.yaml</code>(전체 기본값) 또는 <code>kb/kag.yaml</code>(특정 KB만 덮어쓰기)을 편집해 섹션 이름·최대 해상도·명명 규칙을 팀에 맞게 바꾸세요. <code>answer</code>의 <code>unverified_badge</code>·<code>require_locator</code>·<code>require_commit_or_version</code>은 루트 <code>kag.yaml</code>에서만 읽습니다. 받은 KB가 답의 표시를 바꾸지 못하게 하기 위해서입니다.</p>
+<hr />
+<h2 id="5-가져올-때-알아-둘-것">5. 가져올 때 알아 둘 것</h2>
+<h3 id="빠진-것은-알려-줍니다">빠진 것은 알려 줍니다</h3>
+<p><code>connect.py sync</code>와 <code>list</code>는 가져오지 않은 것을 <code>WARN connect &lt;서비스&gt; not taken: …</code>으로 알려 줍니다. 가져온 글에도 「가져오지 않은 것」 줄로 남습니다. 취소선을 그은 글은 <code>~~옛 기한 3일~~</code>처럼 표시해 지금 규칙과 구분합니다.</p>
+<table>
+<thead>
+<tr>
+<th>서비스</th>
+<th>가져오는 것</th>
+<th>가져오지 않고 알리는 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Figma</td>
+<td>화면에 보이는 모든 글자, 글자와 버튼에 걸린 주소, 주석, 개발 상태 메모, 컴포넌트 설명과 문서 주소, 화면 그림</td>
+<td>숨긴 글자, 끼워 넣은 외부 화면, 받지 못한 그림, 부품 속성, 변수 이름</td>
+</tr>
+<tr>
+<td>Confluence</td>
+<td>본문의 글, 표, 코드, 할 일, 링크, 날짜, 본문 그림과 그 설명, 라벨</td>
+<td>댓글, 그림이 아닌 첨부, 다른 곳의 내용을 보여 주는 매크로, 언급한 사람 이름</td>
+</tr>
+<tr>
+<td>Jira</td>
+<td>본문, 상태, 종류, 상위·하위·이어진 티켓과 그 관계, 그림 첨부</td>
+<td>댓글, 그림이 아닌 첨부, 에픽 아래 티켓 목록, 내용이 있는 다른 칸의 이름</td>
+</tr>
+</tbody>
+</table>
+<p>Jira의 담당자, 기한, 직접 만든 칸은 내용을 저장하지 않고, 어느 칸에 내용이 있었는지 이름만 알립니다. Figma의 댓글은 다른 요청으로만 읽을 수 있어 읽지도 알리지도 않습니다. Confluence 공간 목록에는 게시된 페이지만 나오고 블로그 글은 나오지 않습니다.</p>
+<h3 id="필요한-설정과-권한">필요한 설정과 권한</h3>
+<table>
+<thead>
+<tr>
+<th>서비스</th>
+<th>환경 변수</th>
+<th>권한</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Figma</td>
+<td><code>FIGMA_TOKEN</code></td>
+<td>개인 토큰의 <code>file_content:read</code> 하나</td>
+</tr>
+<tr>
+<td>Confluence</td>
+<td><code>CONFLUENCE_BASE_URL</code>(Cloud는 <code>https://&lt;사이트&gt;.atlassian.net/wiki</code>), <code>CONFLUENCE_TOKEN</code>, Cloud는 <code>CONFLUENCE_EMAIL</code>도</td>
+<td>읽을 공간을 볼 수 있는 계정</td>
+</tr>
+<tr>
+<td>Jira</td>
+<td><code>JIRA_BASE_URL</code>(<code>https://&lt;사이트&gt;.atlassian.net</code>), <code>JIRA_TOKEN</code>, Cloud는 <code>JIRA_EMAIL</code>도</td>
+<td>읽을 프로젝트를 볼 수 있는 계정</td>
+</tr>
+</tbody>
+</table>
+<p>Atlassian Cloud에서는 <strong>읽기 권한만 있는 토큰</strong>을 쓰세요. <a href="https://id.atlassian.com/manage-profile/security/api-tokens">API 토큰 화면</a>에서 「Create API token with scopes」를 고르고, 아래 권한만 넣습니다. Jira와 Confluence는 토큰을 따로 만듭니다.</p>
+<ul>
+<li><strong>Jira:</strong> <code>read:jira-work</code></li>
+<li><strong>Confluence:</strong> <code>read:page:confluence</code>, <code>read:space:confluence</code>, <code>read:attachment:confluence</code>, <code>read:comment:confluence</code></li>
+</ul>
+<p>범위(scope)를 정하지 않은 토큰도 됩니다. 다만 그 토큰은 계정이 할 수 있는 쓰기와 삭제까지 모두 할 수 있습니다.</p>
+<p>범위를 정한 토큰은 <code>api.atlassian.com</code>에서만 받아들여집니다(<a href="https://support.atlassian.com/confluence/kb/scoped-api-tokens-in-confluence-cloud/">Atlassian 안내</a>). AnchorWiki는 먼저 사이트에 묻고, 거절되면 그쪽으로 묻습니다. 따로 설정할 것은 없습니다. 토큰은 이 두 곳에만 보냅니다.</p>
+<h3 id="토큰을-넣는-곳">토큰을 넣는 곳</h3>
+<p>토큰은 <strong>직접 연 터미널 창에서</strong> 넣으세요. AI와 대화하는 창에는 넣지 마세요. 대화 기록에 토큰이 남고, AI가 실행한 <code>export</code>는 다음 명령까지 이어지지 않습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">read -rs JIRA_TOKEN &amp;&amp; export JIRA_TOKEN    # 붙여 넣고 Enter. 화면에 보이지 않습니다
+export JIRA_BASE_URL=&#x27;https://&lt;사이트&gt;.atlassian.net&#x27; JIRA_EMAIL=&#x27;&lt;이메일&gt;&#x27;
+uv run scripts/connect.py jira sync &#x27;&lt;티켓 주소&gt;&#x27; --kb &lt;폴더&gt; --source &#x27;&lt;이름&gt;&#x27;
+</code></pre></div>
+<p>가져오기도 그 창에서 실행합니다. 가져온 글은 파일로 남으므로 그다음부터는 AI가 토큰 없이 읽습니다. Confluence와 Figma도 변수 이름만 바꾸면 같습니다.</p>
+<h3 id="비용과-요청-수">비용과 요청 수</h3>
+<p>추가 요금이 드는 기능은 쓰지 않습니다. Jira와 Confluence는 사이트의 기본 REST 호출로만 읽고, Rovo나 Atlassian Intelligence는 부르지 않습니다. Figma도 유료 추가 기능 없이 읽습니다.</p>
+<p>Confluence Cloud는 <code>/wiki/api/v2</code>로 읽고, 페이지 하나에 요청을 4번(본문, 첨부, 댓글 수 2번) 씁니다. Data Center는 <code>/rest/api</code>로 1번에 읽습니다. 그림은 하나에 1번씩 더 씁니다.</p>
+<p>Figma는 요금제와 자리에 따라 요청 수를 제한합니다. 화면 하나를 가져오는 데 제한되는 요청을 2번 씁니다. 보기 전용 자리(View, Collab)는 <strong>한 달에 20번</strong>까지라 화면 10개쯤이 한도입니다(<a href="https://developers.figma.com/docs/rest-api/rate-limits/">Figma 안내</a>). 서비스가 요청이 많다고 하거나(429) 잠시 멈췄다며 시간을 알려 주면(5xx) 그만큼 기다렸다가 다시 묻습니다. 5분 넘게 기다려야 하면 멈추고 언제 다시 하면 되는지 말합니다.</p>
+<h3 id="내-계정으로-확인하기">내 계정으로 확인하기</h3>
+<p>빠지는 것이 있는지 한 번에 확인합니다. 주소를 한 줄에 하나씩, 3개까지 파일에 적습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/connect.py confluence check --from addresses.txt
+</code></pre></div>
+<p>글, 제목, 주소는 화면에 나오지 않고 개수와 빠진 글자의 종류만 나옵니다. 가져온 것은 확인이 끝나면 지워지고, 지식 베이스는 바뀌지 않습니다.</p>
+<p>실제 계정으로만 알 수 있는 것은 다음과 같습니다. 5분이면 됩니다.</p>
+<ol>
+<li><strong>Confluence</strong>: 표, 매크로, 그림이 있는 페이지 하나로 <code>confluence check</code>를 실행합니다. <code>missing=0</code>이고 <code>images</code>가 본문의 그림 수와 같아야 합니다.</li>
+<li><strong>Jira</strong>: 직접 만든 칸과 그림 첨부가 있는 티켓 하나로 <code>jira check</code>를 실행합니다. <code>missing=0</code>이고 「읽지 않은 칸」의 수가 화면에서 내용이 있는 칸과 맞아야 합니다.</li>
+<li><strong>Figma</strong>: 링크를 건 글자가 있는 화면 하나로 <code>figma check</code>를 실행합니다. <code>missing=0</code>, <code>images=1</code>이어야 합니다.</li>
+<li><strong>목록</strong>: 페이지가 250개를 넘는 공간에 <code>connect.py confluence list '&lt;공간 주소&gt;'</code>를 실행하고, 나온 수를 공간의 페이지 수와 비교합니다.</li>
+<li><strong>거절</strong>: 토큰의 끝 글자 하나를 바꾸고 1번을 다시 실행합니다. 무엇을 하면 되는지 말하고, 토큰과 주소는 나오지 않아야 합니다.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>서비스</th>
+<th>확인한 방법</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Confluence Cloud</td>
+<td>2026-12-24, 로그인 없이 공개 페이지 4개를 <code>/wiki/api/v2</code>로 읽음</td>
+<td>글자 묶음 623개 중 빠진 것 0개. 그림 내려받기는 확인하지 않음</td>
+</tr>
+<tr>
+<td>Confluence Data Center</td>
+<td>확인하지 않음</td>
+<td>공식 문서의 모양으로 만든 시험만 통과</td>
+</tr>
+<tr>
+<td>Jira, Figma</td>
+<td>실제 계정으로 확인하지 않음</td>
+<td>공식 문서의 모양으로 만든 시험만 통과</td>
+</tr>
+</tbody>
+</table>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#1-figma-제작-규격-conventionsfigma">1. Figma 제작 규격 (`conventions.figma`)</a>
+<a class="lvl-2" href="#2-confluence-작성-규격-conventionsconfluence">2. Confluence 작성 규격 (`conventions.confluence`)</a>
+<a class="lvl-2" href="#3-jira-티켓-작성-규격-conventionsjira">3. Jira 티켓 작성 규격 (`conventions.jira`)</a>
+<a class="lvl-3" href="#jira-표준-양식-예시">Jira 표준 양식 예시</a>
+<a class="lvl-2" href="#4-규격-검사-커스터마이징">4. 규격 검사 &amp; 커스터마이징</a>
+<a class="lvl-2" href="#5-가져올-때-알아-둘-것">5. 가져올 때 알아 둘 것</a>
+<a class="lvl-3" href="#빠진-것은-알려-줍니다">빠진 것은 알려 줍니다</a>
+<a class="lvl-3" href="#필요한-설정과-권한">필요한 설정과 권한</a>
+<a class="lvl-3" href="#토큰을-넣는-곳">토큰을 넣는 곳</a>
+<a class="lvl-3" href="#비용과-요청-수">비용과 요청 수</a>
+<a class="lvl-3" href="#내-계정으로-확인하기">내 계정으로 확인하기</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

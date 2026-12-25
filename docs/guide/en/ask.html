@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en" data-base="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4. Ask questions · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
+  <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><img src="../../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log</a><a class="" href="../../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link active" href="ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item done" href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item current" href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><h1 id="ask-questions">Ask questions</h1>
+<h2 id="ask-in-everyday-language">Ask in everyday language</h2>
+<p>Open an agent such as Claude Code in the <code>anchorwiki</code> folder and just ask.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">Which table is an order saved to? The knowledge base (KB) folder is ../team-wiki/kb.
+</code></pre></div>
+<p>If your folder is somewhere else, change the path.</p>
+<p>The agent searches the knowledge base first and explains with the evidence it found attached. The confirmation marks are attached only to evidence. Treat any explanation without evidence attached as unverified.</p>
+<h2 id="ask-by-date-or-by-who-decided">Ask by date or by who decided</h2>
+<p>You do not need a word to look for. Ask by when something was written or by who decided it.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">Show me what we wrote down last week.
+Which decisions changed in December?
+Only what the planning team decided, please.
+</code></pre></div>
+<p>When you say &quot;last week&quot;, the agent tells you from which day to which day it looked. There are four dates: the day something was written into the wiki, the day it last changed, the day of a decision, and the day it was deleted. Look which one was used, and say so if you meant another.</p>
+<p>&quot;Show me what we deleted last week&quot; gives a list of its own: what was deleted, why and when.</p>
+<p>Entries without a recorded date or team are left out, and you are told how many.</p>
+<h2 id="ask-with-a-command">Ask with a command</h2>
+<p>You can find evidence without AI too. In this case you get an evidence table and the original text instead of an explanation in sentences.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/answer.py --kb ../team-wiki/kb &quot;주문하면 어느 테이블에 저장돼?&quot;
+</code></pre></div>
+<p>With the one-line install or the plugin, run <code>anc answer --kb ../team-wiki/kb &quot;주문하면 어느 테이블에 저장돼?&quot;</code> with the same options.</p>
+<p>The question means &quot;Which table is an order saved to?&quot;</p>
+<p>Read the result like this. The section names are printed in Korean.</p>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>1. 핵심 결과</code> (key results)</td>
+<td>How many pieces of evidence were found</td>
+</tr>
+<tr>
+<td><code>1a. 물은 이름의 관계</code> (relations of the name)</td>
+<td>Appears only when the question has the exact name of a table or function. Every direct relation of it, one on a line, none left out</td>
+</tr>
+<tr>
+<td><code>1b. 지우거나 바꾸면 깨질 수 있는 곳</code> (what may break)</td>
+<td>Follows links across any number of steps to list every screen, API, schedule and queue that removing or changing the item can reach</td>
+</tr>
+<tr>
+<td><code>1c. 값이 비면</code> (if the value is empty)</td>
+<td>Only when you ask about an empty value and give the exact name of the column. See &quot;Ask what becomes of an empty value&quot; below</td>
+</tr>
+<tr>
+<td><code>2. 근거 명세표</code> (evidence table)</td>
+<td>For each piece of evidence, how far it can be trusted, file and line number, commit</td>
+</tr>
+<tr>
+<td><code>2a. 낱말만 겹치는 것</code> (only shares words)</td>
+<td>Appears only together with 1a. Rows that only have words of the question and may be about something else</td>
+</tr>
+<tr>
+<td><code>3. 관계 경로</code> (relation paths)</td>
+<td>What calls, reads and writes what</td>
+</tr>
+<tr>
+<td><code>4. 원문 발췌</code> (original excerpts)</td>
+<td>What is actually written at that place. The text in the block is what the document says, not what AnchorWiki says</td>
+</tr>
+<tr>
+<td><code>4b. 바뀐 원본</code> (changed originals)</td>
+<td>Evidence whose original changed after it was recorded. Appears only when something changed</td>
+</tr>
+<tr>
+<td><code>4d. 확인하지 못한 원본</code> (could not be checked)</td>
+<td>Evidence whose original cannot be opened now, so nobody knows whether it changed. Appears only when there is some</td>
+</tr>
+<tr>
+<td><code>5. 미확인 · 주의사항</code> (unverified items and cautions)</td>
+<td>Things to read with care</td>
+</tr>
+</tbody>
+</table>
+<p>When you ask with an exact name, you can rely on the number of relations.</p>
+<ul>
+<li><code>who writes order_daily_info?</code> lists every writer and says <code>30개 중 30개</code> (30 of 30). Ask for readers and callers in the same way.</li>
+<li>The arrow in the list heading shows direction: <code>order_daily_info ← *</code> means what the other side does to the table, and <code>OrderService.place → *</code> means what this code does to the other side. A relation without direction uses <code>↔</code>.</li>
+<li>The name alone lists all relations by kind.</li>
+<li>A table name alone prints a CRUD table with one row per piece of code. <code>:27</code> in a cell is the line where the evidence stands. An empty cell means it was read and none was found; <code>?</code> means the code could not decide it.</li>
+<li><code>order_daily_info 테이블 바꾸면 뭐 봐야 해?</code> (&quot;what should I look at before I change the table order_daily_info?&quot;) lists all code, rules and tickets that are directly linked, and what is linked to the columns and functions in it. Of what is one step further it gives the number of each kind and shows some. They are places to look at because they are linked; nobody has verified that the change affects them.</li>
+<li>The same question also gives <code>1b</code>. You may ask <code>이 함수 지우면 어디가 깨져?</code> (&quot;what breaks if I remove this function?&quot;) too. From a function, an API or a table it follows the links to the last step, however many there are, and lists by repository every screen, API, schedule and queue that it reaches. Each has its distance, the chain that leads to it, and the file and line.
+<ul>
+<li>The first line says how far it could look. When a repository was not read, a connection is not decided or a linked wiki was not asked, it says <code>여기까지만 확인했습니다</code> (checked only up to here) and names them. A repository that is not registered cannot be known.</li>
+<li>One link in a chain that is unconfirmed (<code>미확인</code>), or whose original has changed, makes the whole chain unconfirmed. When a longer chain without such a link exists, that is said.</li>
+<li>A link that review refuted is not followed. Rules, tickets and documents stand in <code>1a</code> only.</li>
+</ul>
+</li>
+<li><code>30개 중 28개, 2개는 원본이 바뀜</code> means that 28 of 30 hold now and that the original of 2 has changed. <code>--include-stale</code> lists those too, marked.</li>
+<li>If the name is an everyday word such as <code>order</code>, add its type (<code>the order table</code>) or ask with the name alone.</li>
+</ul>
+<h2 id="ask-what-becomes-of-an-empty-value">Ask what becomes of an empty value</h2>
+<p>Pick one column and ask what becomes of its value when it is empty (NULL), or whether it can be empty at all. Write the column as <code>table.column</code>.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb &quot;what if orders.receiver_name is empty?&quot;
+uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb &quot;can score.receiver_name be null?&quot;
+</code></pre></div>
+<p>For a column that is asked about for the first time the answer says <code>아직 따라가지 않습니다</code> (not followed yet) and gives the command to run. Run it once and ask again. From then on the column is read along each time the wiki is brought up to date.</p>
+<ul>
+<li>&quot;What if it is empty?&quot; lists in order the places that use the value and hand it on. Each says what it does with an empty one (passes it on, puts another value there, leaves the row out and so on), with file, line and commit. When places do different things, that is said. Which one is right is for a person to decide.</li>
+<li>&quot;Can it be empty?&quot; begins with <code>생길 수 있음</code> (can come to be), <code>비는 경우를 찾지 못함</code> (no way found) or <code>모름</code> (unknown). The first two show the lines of code behind it. <code>모름</code> gives the first thing that is missing and what to do next. A script judges, not the AI. <code>비는 경우를 찾지 못함</code> means that every committed place that names this table was read and decided and none of them empties the value. That is no proof: SQL whose names are put together, or an ORM model that does not name its table, may stay unseen. To be sure, run the query that comes with the answer on your database. When one place is left that no tool could decide, such as a shell script, a migration or SQL from a variable, it says <code>모름</code> and names the file and the line. Test code and documents are not looked at. <code>생길 수 있음</code> holds under the condition that is printed right below it.</li>
+<li>One thing that could not be checked makes it <code>모름</code>. Only SQL that stands in the code as text is judged. A place where no statement can be seen, as with JPA, gives <code>모름</code>.</li>
+<li>The verdict holds for the code of the commits in the answer. Older rows, values changed by hand and repositories that are not registered are not covered.</li>
+<li>You also get a query that counts such rows, and the order in which to repair them. A person runs both. AnchorWiki connects to no database.</li>
+</ul>
+<h2 id="ask-several-wikis-at-once">Ask several wikis at once</h2>
+<p>When you do not know which wiki has the answer, say &quot;ask all my wikis&quot;. As a command:</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/answer.py --kb examples/shop/kb --kb examples/town-library/kb &quot;How long can I ask for a refund?&quot;
+</code></pre></div>
+<p>With <code>--every-kb</code> in place of <code>--kb</code> it asks every wiki on your list (<code>peers.py list</code>). Each wiki answers in a section of its own, and each piece of evidence has the name of its wiki. A wiki that could not be read is named with the reason; that does not mean that it has no answer. When content of a wiki that is not public is in the answer, the answer says so at its beginning. Nothing of one wiki is stored in another.</p>
+<h2 id="see-from-screen-to-table-at-once">See from screen to table at once</h2>
+<p>If you know a function name, you can see which tables that function reaches. This is the result of running it on the bookshop example after finishing <a href="fill-gaps.html">Fill the gaps</a>.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --touched-by &quot;placeOrder&quot;
+</code></pre></div>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">creates table.api/bookshop/orders
+  fn.web/src/api.ts::placeOrder -requests-&gt; route.api/POST /api/orders  [tool-checked] web:src/api.ts:10
+  route.api/POST /api/orders -routes-&gt; fn.api/src/main/java/bookshop/OrderController.java::OrderController.create  [tool-checked] api:src/main/java/bookshop/OrderController.java:18
+  fn.api/src/main/java/bookshop/OrderController.java::OrderController.create -calls-&gt; fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save  [tool-checked] api:src/main/java/bookshop/OrderController.java:20
+  fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save -creates-&gt; table.api/bookshop/orders  [tool-checked] api:src/main/java/bookshop/OrderStore.java:14
+</code></pre></div>
+<p>The screen's <code>placeOrder</code> adds rows to the <code>orders</code> table (<code>creates</code>). Each line ends with the location of its evidence. <code>fn.</code> is a function, <code>route.</code> is an API the server receives, and <code>table.</code> is a table. If several functions have the same name, give the value from the second column (ID) of the answer's evidence table (<code>fn.web/src/api.ts::placeOrder</code>) instead of the name.</p>
+<h2 id="short-answers-fast-search-and-wide-topics">Short answers, fast search and wide topics</h2>
+<p>By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Add <code>--all-rows</code> to see every row. To cap the size sent to an AI agent and save tokens, pass <code>--max-bytes 4000</code> (minimum 3,000 bytes, Markdown output only).</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc query --kb ../team-wiki/kb --quick &quot;환불&quot;
+anc query --kb ../team-wiki/kb --global &quot;환불&quot;
+</code></pre></div>
+<ul>
+<li><code>--quick</code>: uses the words in the question and the wiki's word tables to return matching places quickly.</li>
+<li><code>--global</code>: when <code>grouper</code> is configured in <code>kb.toml</code>, also searches calculated clusters for wide topics. Details are in <a href="../../reference.html#%EB%84%93%EC%9D%80-%EC%A3%BC%EC%A0%9C%EB%A1%9C-%EC%B0%BE%EA%B8%B0">Detailed settings and specifications</a> (Korean).</li>
+</ul>
+<h2 id="things-to-know">Things to know</h2>
+<ul>
+<li><strong>A question with no answer still returns content close to it.</strong> If you ask the shop example about a &quot;coupon expiry policy&quot; (<code>&quot;쿠폰 유효기간 정책&quot;</code>), which it does not have, you get several pieces of evidence about coupons and refunds. Check whether the answer is really in the original excerpts, and if they are hard to read, ask a developer.</li>
+<li><strong>No evidence does not mean that the feature does not exist.</strong> It may not be registered yet, or may not have been readable.</li>
+<li><strong>Asking with short words sometimes finds more.</strong> If what you want does not come up, ask again with words likely to be in the documents or code.</li>
+<li><strong>All registered repositories must be on your computer.</strong> This is because it checks whether the originals have changed before answering (<a href="start-a-team-kb.html#join-an-existing-team-knowledge-base">joining</a>). If it cannot reach a remote repository, it stops without answering (exit code 4).</li>
+</ul>
+<p>Next: <a href="update.html">Catch up after changes</a></p>
+<nav class="guide-pager" aria-label="Step navigation"><a class="pager-card prev" href="fill-gaps.html"><span class="pager-label">← Previous</span><span class="pager-title">3. Fill Gaps</span></a><a class="pager-card next" href="update.html"><span class="pager-label">Next →</span><span class="pager-title">5. Catch Up</span></a></nav></main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#ask-in-everyday-language">Ask in everyday language</a>
+<a class="lvl-2" href="#ask-by-date-or-by-who-decided">Ask by date or by who decided</a>
+<a class="lvl-2" href="#ask-with-a-command">Ask with a command</a>
+<a class="lvl-2" href="#ask-what-becomes-of-an-empty-value">Ask what becomes of an empty value</a>
+<a class="lvl-2" href="#ask-several-wikis-at-once">Ask several wikis at once</a>
+<a class="lvl-2" href="#see-from-screen-to-table-at-once">See from screen to table at once</a>
+<a class="lvl-2" href="#short-answers-fast-search-and-wide-topics">Short answers, fast search and wide topics</a>
+<a class="lvl-2" href="#things-to-know">Things to know</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

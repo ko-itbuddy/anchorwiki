@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contributing guide · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../en/index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../en/index.html">Home</a><a class="" href="../guide/en/start-a-team-kb.html">Guides</a><a class="" href="../work-log.html">Work Log</a><a class="active" href="../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html">한국어</option><option value="../../en/index.html" selected>English</option><option value="README.ja.html">日本語</option><option value="README.zh-CN.html">简体中文</option><option value="README.es.html">Español</option><option value="README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="../guide/en/install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="../guide/en/start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="../guide/en/connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="../guide/en/fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="../guide/en/ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="../guide/en/update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="../guide/en/badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="../guide/en/one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="../guide/en/import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../CHANGELOG.html">Changelog</a>
+<a class="nav-link active" href="CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><h1 id="contributing">Contributing</h1>
+<p><a href="../../CONTRIBUTING.html">한국어</a></p>
+<p>Contributions to <code>anchorwiki</code> are welcome.</p>
+<p><strong>New here?</strong> <a href="../contributing/first-contribution.en.html">Your first contribution</a> leads from a fork to a draft pull request, command by command. <a href="../contributing/areas.html">Which files to change</a> shows the folders of each kind of work.</p>
+<p><strong>In the middle of a change?</strong> <a href="tips-for-contributors.en.html">Tips for contributors</a> are sorted by situation, such as tests, new arguments, a new option or speed. Read only the heading that fits.</p>
+<h2 id="what-we-are-looking-for">What we are looking for</h2>
+<ul>
+<li><strong>Domain packs (<code>packs/&lt;name&gt;/</code>)</strong>: law, medicine, research papers, game design, operations and others</li>
+<li><strong>Connectors (<code>kagkit/adapters/connectors/</code>)</strong>: Notion, Linear, Slack, GitLab/Gitee, Google Docs and others (<code>ConnectorPort</code>)</li>
+<li><strong>Reader models (<code>kagkit/adapters/reader/</code>)</strong>: <code>llama.cpp</code>, <code>vLLM</code>, <code>LM Studio</code> and others (<code>ReaderPort</code>)</li>
+<li><strong>Stores and codecs</strong>: PostgreSQL, DuckDB, Lance and others (<code>KnowledgeStore</code>, <code>DumpCodec</code>)</li>
+<li><strong>Grouping algorithms (<code>kagkit/adapters/grouper/</code>)</strong>: put related functions, tables and APIs together (<a href="../grouper.html">how</a>, Korean)</li>
+<li><strong>Translations (<code>docs/i18n/</code>)</strong>: corrections and READMEs in new languages</li>
+<li><strong>A native GUI in Rust</strong>: a viewer for the graph of several repositories and for bundles, see <code>Agenda</code></li>
+</ul>
+<h2 id="work-begins-with-an-issue">Work begins with an issue</h2>
+<p>The <a href="https://github.com/users/ko-itbuddy/projects/7">board</a> shows who does what. Contributors and maintainers follow the same steps.</p>
+<ul>
+<li>An <strong>issue</strong> is one fault or one wish. Anybody opens one at any time. It is not on the board.</li>
+<li>A <strong>task</strong> is what one person does in one go: an issue with the label <code>task</code> whose title begins with <code>[작업]</code>. It bundles related issues as sub-issues, or it is an improvement, a rebuild or an experiment that comes from no issue. Only tasks are on the board.</li>
+</ul>
+<ol>
+<li><strong>Issue:</strong> <a href="https://github.com/ko-itbuddy/anchorwiki/issues/new/choose">Open one</a>. Say what you want to change and why.</li>
+<li><strong>Task:</strong> From the <a href="https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease">issues in no task yet</a> take those that change the same place or are tested together, and add them as sub-issues. No more than one person can finish in one version. Write down which places it changes and which other tasks change the same ones. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.</li>
+<li><strong>Take it:</strong> Before you start, assign yourself, move the card to 하는 중, and comment &quot;I'll take this&quot; with what you do first, which folders you change and the name of your branch. Does it touch the same files as a task in 하는 중 or 확인 중, talk to that person first. Finish one task before you take the next; take a second one only while you wait for somebody.</li>
+<li><strong>Branch:</strong> The milestone names the branch: <code>vX.Y.Z</code> is <code>release/X.Y.Z</code>. Make your own branch from its newest commit, and commit with <code>git commit -s</code>. Sub-issues follow the milestone of their task. No milestone, or no branch <code>release/X.Y.Z</code> for it yet, means that the version has not begun: ask the maintainer who leads it, or the owner. Work that you already have on your computer goes onto a new branch from the newest <code>release/X.Y.Z</code> (<code>git cherry-pick -s</code>), and its numbers are measured again.</li>
+<li><strong>Pull request:</strong> Open a draft into the same <code>release/X.Y.Z</code> early, even if it is not finished, with the numbers of the task and its issues. GitHub picks <code>main</code> first, so change the base. A maintainer has to approve the checks of a first pull request.</li>
+<li><strong>Progress:</strong> When you stop for the day, get stuck or change the plan, comment once in the task: what is done, what comes next, what you need. What comes to mind on the way becomes a new issue, not a part of the task.</li>
+<li><strong>Finish:</strong> Take the draft mark off and name a reviewer. Somebody else than the writer reviews, and the maintainer who leads the version merges. A pull request of that maintainer is merged by another one. The <a href="https://github.com/ko-itbuddy/anchorwiki/issues">pinned issue</a> of a version names who leads it.</li>
+</ol>
+<p>Whoever does the task moves its card at once: 할 일 (nobody has it), 하는 중 (assigned and begun), 확인 중 (waits for review), 합침 (merged into <code>release/X.Y.Z</code>, not released), 끝 (released, or closed because it will not be done; GitHub closes the task when its card comes here). If you cannot go on, say how far it is, take your name off and move the card back to 할 일.</p>
+<p>What to do when:</p>
+<ul>
+<li><strong>Data gets lost or a command hangs:</strong> do not bundle it. Make it a task at once, for the version that comes out first. A security fault is reported <a href="../../SECURITY.html">in private</a>.</li>
+<li><strong>A task has an assignee but has not begun:</strong> that person plans to do it. Ask in a comment before you begin. A task without an assignee is free to take.</li>
+<li><strong>Two tasks change the same place:</strong> the one that began first merges first. The order written in a task is advice for the time when neither has begun. To do it differently, agree and write it in both. If you cannot agree, the maintainer who leads the version decides, and the owner when the versions differ.</li>
+<li><strong>A related issue appears after a task has begun:</strong> it waits for the next task.</li>
+<li><strong>The version comes before the task is finished:</strong> merge what is done and leave that task in 합침. The rest becomes a new task for the next version with the same person. Is nothing done, the task, its sub-issues and the pull request move together. The maintainer who leads the version does this.</li>
+<li><strong>An experiment is worth it:</strong> write the numbers and the version they were measured on, and let somebody confirm them. Code for users becomes a new task that names the experiment. Close the experiment as completed.</li>
+<li><strong>It turns out not to be worth it:</strong> write what you measured and why, and close it as not planned.</li>
+<li><strong>No review for more than two days:</strong> ask once more. Then the maintainer who leads the version may merge after a review by somebody else or by a fresh AI session. A change about data loss or security waits for a person.</li>
+<li><strong>No word from a task in work for more than three days:</strong> ask in a comment. The maintainer who leads the version decides, nobody just takes it.</li>
+</ul>
+<p>Without the right to change the board, comment &quot;I'll take this&quot; on the issue or task. A maintainer assigns it and names your files and the tests to run. If it is one issue of a task, the maintainer also says so in a comment there. The owner gives maintainers the right to change the board; to move cards by command, run <code>gh auth refresh -s project</code> once.</p>
+<p>The maintainer who leads the version bundles new issues whenever the task in hand is finished. The owner agrees which version they go into.</p>
+<p>A typo needs no issue. Send it to the open <code>release/X.Y.Z</code> with the lowest number.</p>
+<p>If your work is not finished when the version comes out, a maintainer moves the issue and the pull request to the next version and says so in the pull request. Your branch stays as it is: merge the new <code>release/X.Y.Z</code> into it and go on.</p>
+<h2 id="branches">Branches</h2>
+<table>
+<thead>
+<tr>
+<th>Branch</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>main</code></td>
+<td>Released versions only. This is what users get</td>
+</tr>
+<tr>
+<td><code>release/X.Y.Z</code></td>
+<td>The work of the milestone <code>vX.Y.Z</code>. All work starts here and comes back here. With the release it goes into <code>main</code> and is deleted</td>
+</tr>
+<tr>
+<td><code>feat/</code>, <code>fix/</code>, <code>perf/</code>, <code>docs/</code></td>
+<td>One piece of work</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>The owner and the maintainers make <code>release/X.Y.Z</code>. Several versions can be open side by side, and one maintainer leads each of them. The rule for the maintainers is in <a href="../releasing.html#%EB%B0%98%EB%93%9C%EC%8B%9C-%EB%B3%B4%EC%9D%B4%EB%8A%94-%EA%B3%B3%EC%97%90%EC%84%9C-%EB%A7%8C%EB%93%A4%EA%B8%B0">releasing.md</a> (Korean); a <a href="https://github.com/ko-itbuddy/anchorwiki/issues">pinned issue</a> shows the work of each version and who leads it.</li>
+<li>Work happens on a branch named <code>feat/</code>, <code>fix/</code>, <code>perf/</code> or <code>docs/</code> and two to four English words that say what changes, for example <code>fix/stale-fetch</code>. Leave out versions and words of order such as <code>second</code> or <code>next</code>. The name stays in the merge message and becomes public.</li>
+<li>A pull request is merged when CI passes. One to <code>main</code> or <code>next</code> gets a note that the base is wrong. The CI of a pull request runs the check <code>ready</code> and every test on Linux.</li>
+<li>A push starts no check on GitHub. Version 0.8.0 and all from 1.0.0 on have to pass on Windows, Linux and macOS; the others on macOS. See <a href="../releasing.html">releasing.md</a> (Korean).</li>
+<li><code>main</code> moves only with a release. The exception is <code>.github/ISSUE_TEMPLATE/</code>, because GitHub reads the forms for issues only from <code>main</code>.</li>
+<li><code>main</code> and <code>release/X.Y.Z</code> are never pushed by force.</li>
+<li>Commit messages follow Conventional Commits. A breaking change gets a <code>!</code>.</li>
+</ul>
+<h2 id="turn-on-the-maintenance-skills">Turn on the maintenance skills</h2>
+<p>The Claude Code skills <code>who-does-what</code>, <code>change</code> and <code>plan-release</code> are for people who build AnchorWiki together. They are <strong>off by default</strong>. If you contribute regularly, open Claude Code in this repository, type <code>/skills</code>, press Space on a skill until it says <code>on</code>, and save with Esc. This is stored only on your computer, in <code>.claude/settings.local.json</code>. Without it you can still type <code>/who-does-what</code> to use a skill once. <code>release</code>, <code>publish</code> and <code>newcomer-trial</code> run only when you type their names.</p>
+<h2 id="sign-off-dco">Sign-off (DCO)</h2>
+<p>Every commit of a pull request needs a <code>Signed-off-by</code> line. <code>git commit -s</code> adds it. With it you agree to the <a href="https://developercertificate.org/">Developer Certificate of Origin</a>. CI fails when a commit has none.</p>
+<h2 id="adapters-and-domain-packs">Adapters and domain packs</h2>
+<ul>
+<li>Adapters and packs live in this repository.</li>
+<li>Open an <a href="https://github.com/ko-itbuddy/anchorwiki/issues/new/choose">issue</a> before you start an adapter.</li>
+<li>An adapter implements a port of <code>kagkit/ports/protocols.py</code>. <a href="../reference.html#%EB%8B%A4%EB%A5%B8-%EB%8F%84%EA%B5%AC-%EC%97%B0%EA%B2%B0%ED%95%98%EA%B8%B0">How to connect another tool</a> (Korean) shows the steps up to its registration.</li>
+<li>Tests use invented data and no network.</li>
+<li>To change a port, open an issue before the pull request.</li>
+<li>A maintainer decides what is accepted.</li>
+</ul>
+<h2 id="conduct-and-security">Conduct and security</h2>
+<ul>
+<li>The <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/CODE_OF_CONDUCT.md">code of conduct</a> holds for everybody who takes part.</li>
+<li>Report security faults in private, as the <a href="../../SECURITY.html">security policy</a> says.</li>
+</ul>
+<h2 id="before-a-pull-request">Before a pull request</h2>
+<p>Commit, then run:</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl python tests/ready_for_pr.py
+</code></pre></div>
+<p>It runs the tests that belong to your change and looks at the sign-off, generated files, tokens and keys. It cannot see names of companies or customers and internal addresses: look for those yourself. Below each <code>MISSING</code> line stands how to repair it. You do not have to run all tests; CI does it on Linux.</p>
+<p>To run chosen test files yourself, also with changes that are not committed (macOS and Linux):</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/verify.py --files test_version test_guard
+</code></pre></div>
+<p>On Windows run one file at a time with <code>uv run python -m unittest discover -s tests -p test_version.py</code>. Do not write a test runner of your own; <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md">scripts.md</a> says why.</p>
+<h2 id="measuring-speed">Measuring speed</h2>
+<p>A person runs this before and after a change of storage or search. No test, CI job or release list starts it, and no time in its result makes anything pass or fail. It invents a wiki in a temporary folder and measures the daily work (build, question, record, review, delete and restore, update); load is measured only with <code>load</code> or by name. <code>--against</code> measures another commit in turn with yours. Exit code 1 means that a result was wrong, 2 that it could not measure.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/bench.py --against &lt;commit before your change&gt;
+uv run python tests/bench.py --list
+</code></pre></div>
+<h2 id="rules-of-the-code">Rules of the code</h2>
+<ol>
+<li><strong>Keep the hexagon</strong>: no I/O imports in <code>kagkit/domain/</code> and <code>kagkit/application/</code>. <code>C13_layers</code> checks it.</li>
+<li><strong>Do not edit generated files</strong>: change <code>agent-src/</code> and run <code>uv run scripts/project.py</code>.</li>
+<li><strong>Security and privacy</strong>: never commit real company data, internal hosts, API tokens or binary pictures. <code>security_audit.py</code> has to pass.</li>
+<li><strong>License</strong>: by opening a pull request you agree that it is distributed under the terms of this repository's <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/LICENSE"><code>LICENSE</code></a>.</li>
+</ol>
+<h3 id="comments-say-what-holds-now">Comments say what holds now</h3>
+<p>Comments and docstrings say what the code does now and why. What it did before, when it changed and which issue it came from go into the text of the pull request; a maintainer brings them into <code>CHANGELOG.md</code>. The only exception is a <code>deprecated</code> mark on something that will go: it names what to use instead and the version that removes it. When a new comment holds the number of an issue or a version, <code>ready_for_pr.py</code> names the line as a <code>note</code>.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#what-we-are-looking-for">What we are looking for</a>
+<a class="lvl-2" href="#work-begins-with-an-issue">Work begins with an issue</a>
+<a class="lvl-2" href="#branches">Branches</a>
+<a class="lvl-2" href="#turn-on-the-maintenance-skills">Turn on the maintenance skills</a>
+<a class="lvl-2" href="#sign-off-dco">Sign-off (DCO)</a>
+<a class="lvl-2" href="#adapters-and-domain-packs">Adapters and domain packs</a>
+<a class="lvl-2" href="#conduct-and-security">Conduct and security</a>
+<a class="lvl-2" href="#before-a-pull-request">Before a pull request</a>
+<a class="lvl-2" href="#measuring-speed">Measuring speed</a>
+<a class="lvl-2" href="#rules-of-the-code">Rules of the code</a>
+<a class="lvl-3" href="#comments-say-what-holds-now">Comments say what holds now</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

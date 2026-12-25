@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en" data-base="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Take over another tool&#x27;s KB · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
+  <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><img src="../../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log</a><a class="" href="../../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link active" href="import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><h1 id="take-over-a-knowledge-base-of-another-tool">Take over a knowledge base of another tool</h1>
+<p>Items and relations that you keep in another tool come over in one JSON file. No AI takes part. Every tool stores them in its own way, so turning them into the format below is up to you.</p>
+<p>The knowledge base and the code repository have to be registered first; see <a href="connect-repositories.html">Connect repositories and draw the map</a>. The example is a made-up shop whose repository <code>../shop</code> is registered under the name <code>shop</code>.</p>
+<h2 id="1-write-the-file">1. Write the file</h2>
+<p>The repository holds <code>pay.py</code>.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-python">def total(prices):
+    return sum(prices)
+
+
+def charge(order):
+    amount = total(order.prices)
+    return amount
+</code></pre></div>
+<p><code>old-wiki.json</code> looks like this.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-json">{
+  &quot;format&quot;: 1,
+  &quot;tool&quot;: &quot;old-wiki&quot;,
+  &quot;names&quot;: {
+    &quot;kinds&quot;: {&quot;method&quot;: &quot;function&quot;, &quot;db_table&quot;: &quot;table&quot;},
+    &quot;relations&quot;: {&quot;invokes&quot;: &quot;calls&quot;},
+    &quot;repositories&quot;: {&quot;shop-api&quot;: &quot;shop&quot;},
+    &quot;values&quot;: {&quot;db&quot;: &quot;database&quot;}
+  },
+  &quot;items&quot;: [
+    {&quot;ref&quot;: &quot;m1&quot;, &quot;kind&quot;: &quot;method&quot;, &quot;name&quot;: &quot;total&quot;, &quot;signature&quot;: [&quot;prices&quot;], &quot;summary&quot;: &quot;adds the prices up&quot;,
+     &quot;repository&quot;: &quot;shop-api&quot;, &quot;file&quot;: &quot;pay.py&quot;, &quot;line&quot;: 1, &quot;passage&quot;: &quot;def total(prices):\n    return sum(prices)&quot;,
+     &quot;review&quot;: {&quot;by&quot;: &quot;backend lead&quot;, &quot;on&quot;: &quot;2026-11-02&quot;, &quot;verdict&quot;: &quot;pass&quot;, &quot;reason&quot;: &quot;read the function&quot;,
+                &quot;saw&quot;: &quot;def total(prices):\n    return sum(prices)&quot;}},
+    {&quot;ref&quot;: &quot;m2&quot;, &quot;kind&quot;: &quot;method&quot;, &quot;name&quot;: &quot;charge&quot;,
+     &quot;repository&quot;: &quot;shop-api&quot;, &quot;file&quot;: &quot;pay.py&quot;, &quot;line&quot;: 5, &quot;passage&quot;: &quot;def charge(order):\n    amount = total(order.prices)&quot;,
+     &quot;review&quot;: {&quot;verdict&quot;: &quot;pass&quot;}},
+    {&quot;ref&quot;: &quot;t1&quot;, &quot;kind&quot;: &quot;db_table&quot;, &quot;name&quot;: &quot;orders&quot;, &quot;values&quot;: {&quot;db&quot;: &quot;shop&quot;, &quot;schema&quot;: &quot;shop&quot;}}
+  ],
+  &quot;relations&quot;: [
+    {&quot;from&quot;: &quot;m2&quot;, &quot;kind&quot;: &quot;invokes&quot;, &quot;to&quot;: &quot;m1&quot;,
+     &quot;repository&quot;: &quot;shop-api&quot;, &quot;file&quot;: &quot;pay.py&quot;, &quot;line&quot;: 6, &quot;passage&quot;: &quot;    amount = total(order.prices)&quot;},
+    {&quot;from&quot;: &quot;m2&quot;, &quot;kind&quot;: &quot;reads&quot;, &quot;to&quot;: &quot;t1&quot;}
+  ]
+}
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tool</code></td>
+<td>The name of the other tool. Answers show it beside a relation that came over, as <code>[옮겨 옴: old-wiki]</code> (imported).</td>
+</tr>
+<tr>
+<td><code>names</code></td>
+<td>Their name = the name here. <code>kinds</code> are types, <code>relations</code> relations, <code>repositories</code> registered sources, <code>values</code> the fields inside <code>values</code>. Leave out what is the same.</td>
+</tr>
+<tr>
+<td><code>ref</code></td>
+<td>What this file calls the item. <code>from</code> and <code>to</code> of a relation point at it.</td>
+</tr>
+<tr>
+<td><code>repository</code>, <code>file</code>, <code>line</code>, <code>passage</code></td>
+<td>The place of the code it rests on, and these lines letter by letter. For a function, give the whole of it. Leave out all four when no line of code shows the item.</td>
+</tr>
+<tr>
+<td><code>signature</code></td>
+<td>The types of the parameters. They tell functions of one name apart.</td>
+</tr>
+<tr>
+<td><code>values</code></td>
+<td>What the type asks for. A table needs <code>database</code> and <code>schema</code>.</td>
+</tr>
+<tr>
+<td><code>review</code></td>
+<td>Who checked it (<code>by</code>), the day (<code>on</code>), the verdict (<code>pass</code>, <code>refuted</code>, <code>unresolved</code>), the <code>reason</code>, and the lines that were looked at (<code>saw</code>). Write a role in <code>by</code>, not a person's name.</td>
+</tr>
+</tbody>
+</table>
+<p><code>names</code> can also be a TOML file of its own with <code>[kinds]</code>, <code>[relations]</code>, <code>[repositories]</code> and <code>[values]</code>, given with <code>--names &lt;file&gt;</code>.</p>
+<p>An item or a relation without a line of code cites its own place in this file. So commit the file in a registered repository, and push it when that has a remote.</p>
+<h2 id="2-try-it">2. Try it</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/import_items.py ../shop/old-wiki.json --kb ../team-wiki/kb
+</code></pre></div>
+<p>Nothing is stored. You see the counts and the reasons.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">a trial: nothing was written
+new: 3 item(s), 2 relation(s); of these 2 only in the imported list
+there already: 0 item(s), 0 relation(s)
+not taken over: 0
+reviews that do not hold: 1
+  line 15: method charge: its review lacks by, on, reason, saw
+whole reviews in the file: 1 by backend lead; not taken, so nothing is confirmed. A person can take them in a terminal: uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
+</code></pre></div>
+<p>The line numbers are those of <code>old-wiki.json</code>. Of many reasons only the first 20 are shown; <code>--all</code> shows each.</p>
+<h2 id="3-store-it">3. Store it</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/import_items.py ../shop/old-wiki.json --apply --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+</code></pre></div>
+<p>Exactly what the trial counted is stored, all at once. The same file a second time adds nothing, and an item that is there already is not changed. All of it is <code>미확인</code> (unconfirmed).</p>
+<h2 id="4-take-the-reviews-of-the-file">4. Take the reviews of the file</h2>
+<p>To take what was checked over there as confirmed here, run this yourself in a terminal.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
+</code></pre></div>
+<p>It shows how many reviews there are, who gave them, and the rows that become confirmed with the file and lines they cite, and asks once. Of many rows it shows the first 20 and how many are left; <code>--all</code> shows each. Only <code>y</code> stores them. An AI cannot run this command. It also works after step 3, for items that have not changed since.</p>
+<h2 id="what-becomes-confirmed">What becomes confirmed</h2>
+<ul>
+<li>Only what step 4 took. The <code>review</code> needs all five fields, and its <code>saw</code> has to be the same as the code of today. Everything else stays unconfirmed.</li>
+<li>No AI can confirm a function call that came over by reviewing it. When <code>map.py</code> finds the same call in the code, it becomes one that the tool found. Otherwise a person confirms it.</li>
+<li>An item without a line of code says <code>only in the imported list</code> in its summary and always stays unconfirmed.</li>
+<li>A function call is confirmed only when the line it cites shows that call.</li>
+<li>A function or class in a language that this tool has no parser for stays unconfirmed: nobody can say whether the lines are its own.</li>
+</ul>
+<h2 id="what-is-not-taken-over">What is not taken over</h2>
+<ul>
+<li>An item whose code is gone from the file. When its lines only moved, it gets the new line numbers.</li>
+<li>An item whose lines are not those of that function or class, and a call that cites a line outside of its caller</li>
+<li>An item whose lines stand in several places, so that nobody knows which one is meant</li>
+<li>Functions of one name that <code>signature</code> does not tell apart</li>
+<li>A type or relation that this wiki does not have, and a relation with an item that was not taken over</li>
+<li>An item that was deleted in this wiki</li>
+</ul>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#1-write-the-file">1. Write the file</a>
+<a class="lvl-2" href="#2-try-it">2. Try it</a>
+<a class="lvl-2" href="#3-store-it">3. Store it</a>
+<a class="lvl-2" href="#4-take-the-reviews-of-the-file">4. Take the reviews of the file</a>
+<a class="lvl-2" href="#what-becomes-confirmed">What becomes confirmed</a>
+<a class="lvl-2" href="#what-is-not-taken-over">What is not taken over</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

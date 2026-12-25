@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="ko" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2. 저장소를 연결하고 지도 그리기 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../index.html">소개</a><a class="active" href="start-a-team-kb.html">안내서</a><a class="" href="../work-log.html">작업 일지</a><a class="" href="../reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html" selected>한국어</option><option value="../../en/index.html">English</option><option value="../i18n/README.ja.html">日本語</option><option value="../i18n/README.zh-CN.html">简体中文</option><option value="../i18n/README.es.html">Español</option><option value="../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link active" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="../work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>팀 위키 시작</span></a><a class="step-item current" href="connect-repositories.html"><span class="step-num">2</span><span>저장소·지도</span></a><a class="step-item " href="fill-gaps.html"><span class="step-num">3</span><span>빈 곳 채우기</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>물어보기</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>바뀐 뒤 맞추기</span></a></nav><h1 id="저장소를-연결하고-지도-그리기">저장소를 연결하고 지도 그리기</h1>
+<p>화면 저장소와 서버 저장소를 지식 베이스에 등록하고, 화면의 요청이 서버를 지나 테이블까지 가는 길을 그립니다. 이 길을 &quot;지도&quot;라고 부릅니다.</p>
+<p><a href="start-a-team-kb.html">팀 지식 베이스 시작하기</a>에서 만든 <code>team-wiki</code>를 이어서 씁니다. 예제는 지어낸 서점(<code>examples/bookshop</code>)이고, 화면은 TypeScript, 서버는 Spring입니다.</p>
+<h2 id="1-언어-서버-준비하기">1. 언어 서버 준비하기</h2>
+<p>지도는 언어 서버가 그립니다. 편집기가 &quot;정의로 이동&quot;에 쓰는 것과 같은 프로그램입니다. 무엇이 깔려 있는지 먼저 보세요.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/anc.py list
+</code></pre></div>
+<p>서점 예제에는 <code>typescript</code>, <code>java</code>, <code>spring</code>이 필요합니다. 아래 명령은 출처와 크기만 보여 주고 내려받지 않습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/anc.py install typescript java spring
+</code></pre></div>
+<p>괜찮으면 <code>--yes</code>를 붙여 내려받습니다. 모두 합쳐 약 165 MB이고, Node 20 이상과 Java 21 이상이 있어야 합니다. Spring은 <code>java</code>와 <code>spring</code>이 둘 다 필요합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/anc.py install typescript java spring --yes
+</code></pre></div>
+<p>내 폴더 아래 <code>~/.local/share/anchorwiki/</code>에만 깔립니다. 지울 때는 <code>uv run scripts/anc.py uninstall &lt;이름&gt;</code>을 씁니다.</p>
+<h3 id="python-코드만-읽을-때">Python 코드만 읽을 때</h3>
+<p>언어 서버가 없어도 됩니다. 저장소를 <a href="#2-%EC%A0%80%EC%9E%A5%EC%86%8C-%EB%93%B1%EB%A1%9D%ED%95%98%EA%B8%B0">2단계</a>처럼 등록한 뒤 이 명령을 실행하세요.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/update.py --no-map --kb ../team-wiki/kb
+</code></pre></div>
+<p>이 안에서 <code>extract.py</code>가 Python의 함수와 클래스, 함수끼리의 호출을 찾습니다. 다른 언어의 함수와, 화면에서 서버를 지나 테이블까지 가는 길은 지도를 그려야 나옵니다.</p>
+<h2 id="2-저장소-등록하기">2. 저장소 등록하기</h2>
+<p><code>../../anchorwiki</code>는 AnchorWiki를 <code>git clone</code>으로 받은 폴더입니다. 한 줄로 설치했다면 <a href="https://github.com/ko-itbuddy/anchorwiki-examples">anchorwiki-examples</a>를 받아 그 안의 <code>bookshop/</code> 경로를 적으세요.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/add_source.py web ../../anchorwiki/examples/bookshop/web --kind code --branch main --kb ../team-wiki/kb
+uv run scripts/add_source.py api ../../anchorwiki/examples/bookshop/api --kind code --branch main --settings &#x27;{&quot;ddl&quot;:{&quot;dialect&quot;:&quot;mysql&quot;,&quot;schema&quot;:&quot;bookshop&quot;}}&#x27; --kb ../team-wiki/kb
+uv run scripts/fetch.py --kb ../team-wiki/kb
+</code></pre></div>
+<ul>
+<li><code>web</code>과 <code>api</code>는 저장소에 붙인 이름입니다. 답에 이 이름이 나옵니다.</li>
+<li>위치는 지식 베이스 폴더에서 본 경로로 적습니다. 예제처럼 저장소의 하위 폴더를 등록해도 됩니다.</li>
+<li><code>ddl</code>은 테이블 정의도 읽으라는 설정입니다. 테이블이 없는 저장소에는 <code>--settings</code>를 빼세요.</li>
+</ul>
+<h3 id="내-저장소를-등록할-때">내 저장소를 등록할 때</h3>
+<p>이름(<code>web</code>, <code>api</code>), 위치, 브랜치 이름을 바꿉니다. <code>team-wiki</code> 옆에 <code>my-api</code>를 내려받았다면 위치는 <code>../../my-api</code>입니다.</p>
+<ul>
+<li><strong>위치는 내 컴퓨터에 내려받은 폴더입니다.</strong> 웹 주소는 쓸 수 없습니다. 그 폴더에서 <code>git fetch</code>가 되면 비공개 저장소도 읽습니다. 팀원도 같은 저장소를 같은 위치 관계로 내려받아야 합니다.</li>
+<li><strong>원격에 올린 내용만 읽습니다.</strong> 커밋하지 않았거나 올리지 않은 코드는 읽지 않고 경고합니다.</li>
+<li><strong>빌드는 필요 없습니다.</strong> 공개 Spring 예제도 내려받은 그대로, 빌드하지 않고 읽었습니다.</li>
+</ul>
+<p>저장소 안에 다른 저장소(submodule)가 있으면 그 폴더를 따로 등록합니다. 등록하지 않은 submodule은 <code>update.py</code>가 이름과 등록하는 명령을 알려 줍니다. 등록하고 지도를 그리면 바깥 코드가 부르는 submodule의 함수까지 이어집니다. 바깥 저장소가 가리키는 커밋을 바꾸면 다음 <code>update.py</code>가 다시 잇습니다.</p>
+<ul>
+<li><strong>바깥 저장소가 가리키는 커밋을 읽습니다.</strong> submodule의 최신 커밋이 아닙니다. 그 submodule의 <code>--branch</code>는 쓰지 않습니다.</li>
+<li><strong>내려받지 않은 submodule은 가져오지 않습니다.</strong> <code>git submodule update --init</code> 명령을 알려 줍니다. 내려받은 것에 그 커밋이 없으면 평소 쓰는 git 로그인으로 가져옵니다.</li>
+</ul>
+<p><code>ddl</code>에는 아래 항목을 적습니다. 모두 생략할 수 있습니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dialect</code></td>
+<td><code>mysql</code> 또는 <code>postgres</code></td>
+</tr>
+<tr>
+<td><code>schema</code></td>
+<td>SQL에 스키마 이름이 없을 때 쓸 이름</td>
+</tr>
+<tr>
+<td><code>paths</code></td>
+<td>읽을 폴더. 예: <code>[&quot;db/migration&quot;]</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>.sql</code> 파일(Flyway 포함)과 Laravel 마이그레이션을 읽습니다. Liquibase의 XML·YAML은 읽지 않습니다. DB에는 접속하지 않습니다. JPA 코드만 있고 테이블 정의가 없으면 함수와 테이블이 이어지지 않습니다. 정의가 다른 저장소에 있으면 그 저장소도 등록하세요.</p>
+<h2 id="3-지도-그리기">3. 지도 그리기</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl scripts/map.py --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+</code></pre></div>
+<p>서점 예제는 처음 그릴 때 20초쯤 걸립니다. 결과에서 이 두 줄을 보세요.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">ok map calls=2 routes=2 links=0 open_gaps=1 ...
+ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 writes=0 open_gaps=1 ...
+</code></pre></div>
+<p>화면의 요청 2개, 서버가 받는 API 2개, 테이블 2개를 찾았습니다. 그런데 이어진 것(<code>links</code>)은 0개입니다. 화면 코드에는 <code>/api</code>라고만 적혀 있어서, 그 요청이 어느 서버로 가는지 도구가 확신할 수 없기 때문입니다. <code>reads</code>는 함수가 테이블을 읽는 연결의 수이고, <code>creates</code>·<code>updates</code>·<code>deletes</code>는 행을 넣고 고치고 지우는 연결의 수입니다. <code>writes</code>는 <code>save</code>처럼 넣는지 고치는지 코드에 적혀 있지 않은 연결입니다. 어느 DB인지 아직 정해지지 않아 0입니다.</p>
+<h3 id="읽지-못하는-프레임워크의-api">읽지 못하는 프레임워크의 API</h3>
+<p>AnchorWiki가 직접 읽는 서버 API는 Spring, Laravel, FastAPI, NestJS, Express의 것입니다. Gin, Rails, Flask, Fastify 같은 다른 프레임워크의 API는 <a href="https://owasp.org/www-project-noir/">OWASP Noir</a>가 설치돼 있으면 그 결과로 채웁니다. 1.6.0으로 시험했습니다. Noir는 직접 설치해야 하고, 없으면 이 API 없이 지도를 그립니다.</p>
+<p>Noir에는 커밋된 파일만 줍니다. AI를 쓰거나 서버에 요청을 보내는 기능은 켜지 않으며, 내 Noir 설정 파일도 읽지 않습니다. Noir가 읽은 API에는 <code>read by OWASP Noir 1.6.0</code>이라고 표시하고 <code>미확인</code>으로 둡니다. 다음과 같은 한계가 있기 때문입니다.</p>
+<ul>
+<li>서버가 실제로 등록하지 않은 API도 나올 수 있습니다.</li>
+<li>앞 주소를 환경 변수에서 가져오면 그 부분이 빠질 수 있습니다. Noir가 빠졌다고 알려 준 주소는 API로 적지 않고 빈 곳으로 남깁니다.</li>
+<li>하나도 찾지 못했다고 해서 API가 없다는 뜻은 아닙니다. 읽다가 오류가 나면 <code>could not read all of it</code>이라고 나오고 빈 곳이 하나 남습니다.</li>
+</ul>
+<p>Noir가 없는 컴퓨터에서 지도를 다시 그려도 전에 Noir가 찾은 API는 그대로 남고, 이번에는 다시 확인하지 않았다는 안내가 나옵니다. Noir가 읽다가 오류를 낸 때도 같습니다. 이 API는 Noir가 끝까지 읽고도 찾지 못했을 때, 또는 그 API가 있던 파일이 없어졌을 때 지도에서 빠집니다. Noir를 쓰지 않으려면 환경 변수 <code>KAG_NOIR=off</code>를 줍니다.</p>
+<h3 id="값-하나를-따라가기">값 하나를 따라가기</h3>
+<p>어떤 열이 비면(NULL) 어디가 영향을 받는지 알고 싶을 때 그 열을 지정합니다. 테이블을 읽어 둔 뒤에 실행하세요.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl scripts/map.py --kb &lt;dir&gt; --follow orders.receiver_name
+</code></pre></div>
+<p>코드에 적힌 SQL마다 그 값을 가져다 쓰는 함수(<code>uses_value</code>)와 정하는 함수(<code>sets_value</code>)를 저장하고, 값이 비었을 때 생기는 일을 <code>if_empty</code>에 적습니다.</p>
+<table>
+<thead>
+<tr>
+<th><code>if_empty</code></th>
+<th>값이 비면</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>refused</code></td>
+<td>데이터베이스가 저장을 거절합니다</td>
+</tr>
+<tr>
+<td><code>passed-on</code></td>
+<td>빈 값이 그대로 넘어갑니다</td>
+</tr>
+<tr>
+<td><code>replaced</code></td>
+<td>다른 값으로 바뀝니다</td>
+</tr>
+<tr>
+<td><code>row-left-out</code></td>
+<td>그 행이 결과에서 빠집니다</td>
+</tr>
+<tr>
+<td><code>not-counted</code></td>
+<td>합계나 개수에 들어가지 않습니다</td>
+</tr>
+<tr>
+<td><code>unconfirmed</code></td>
+<td>도구가 확인하지 못했습니다. 안전하다는 뜻이 아닙니다</td>
+</tr>
+<tr>
+<td><code>differs</code></td>
+<td>SQL마다 다릅니다. 근거에 하나씩 적혀 있습니다</td>
+</tr>
+</tbody>
+</table>
+<p>그 값이 지나갈 수 있는 API와 요청은 본문의 항목(<code>field</code>)도 저장합니다. 한쪽이 보내고 다른 쪽이 받는 같은 항목은 <code>same_value</code>로 잇습니다. 저장된 요청(<code>requests</code>)이 두 프로그램을 잇고 양쪽 본문의 같은 자리에 같은 이름이 있을 때만 잇습니다. 이름만 같으면 잇지 않습니다. 형식이 적혀 있지 않은 본문은 <code>field-untyped</code> 빈 곳으로 남습니다. 값을 쓰는 함수가 부르는 함수까지만 요청을 찾으므로, 그보다 더 안쪽에서 보내는 요청은 빠질 수 있습니다.</p>
+<p>본문의 어느 항목에 그 컬럼 값이 들어가는지는 도구가 증명하지 못합니다. 그래서 항목 목록을 단 빈 곳(<code>field-not-tied</code>)으로 남깁니다. 어느 항목인지 알면 그 항목도 따라가게 하세요. <code>map.py --follow</code>에 컬럼과 함께 항목의 id를 적으면 됩니다. 그러면 그 항목과 <code>same_value</code>로 이어진 항목을 어느 함수가 쓰고 어느 함수가 채우는지 언어 서버에 묻습니다. 빈 값일 때를 나타내는 말은 위 표와 같습니다. 언어 서버가 답하지 못한 것은 <code>field-use-open</code> 빈 곳으로 남고, 언어 서버가 없을 때도 마찬가지입니다. 그러니 관계가 없다고 해서 그 항목을 쓰지 않는다는 뜻은 아닙니다.</p>
+<p>SQL이 보이지 않는 접근(JPA 등)에는 이 관계 대신 확인하지 못한 곳(<code>value-unread</code>)이 남습니다. <code>map.py --kb &lt;dir&gt; --gaps --reason value-unread</code>로 볼 수 있습니다. 관계가 없다고 그 값을 쓰지 않는다고 볼 수는 없습니다. 그만 따라가려면 <code>kb.toml</code>의 <code>[values]</code> 아래 <code>follow</code> 목록에서 열을 빼고 지도를 다시 그리세요.</p>
+<h2 id="4-못-이은-곳-보기">4. 못 이은 곳 보기</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/map.py --kb ../team-wiki/kb --gaps
+</code></pre></div>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">open gaps (2)
+  [base-unbound] api:src/main/java/bookshop/BookStore.java:14 db:default (needs binding, closed by model, waits 2) candidates: schema.api/bookshop
+  [base-unbound] web:src/api.ts:6 /api (needs binding, closed by model, waits 2) candidates: api:src/main/java/bookshop/BookController.java:19, ...
+</code></pre></div>
+<p>두 곳이 비어 있습니다. 첫 줄은 서버가 쓰는 DB가 어느 스키마인지, 둘째 줄은 화면의 <code>/api</code>가 어느 서버인지 모른다는 뜻입니다. <code>closed by model</code>은 AI에게 맡길 수 있다는 뜻이지 이미 채워졌다는 뜻이 아닙니다. <code>candidates</code>는 후보이고, <code>waits 2</code>는 이것이 정해지면 풀리는 곳이 2개라는 뜻입니다.</p>
+<h2 id="5-다른-팀-위키와-잇기">5. 다른 팀 위키와 잇기</h2>
+<p>다른 팀의 지식 베이스를 내 컴퓨터에 받아 둔 뒤 목록에 올립니다. <code>scan</code>은 두 위키에 같은 번호의 Jira 티켓, 위키 페이지, Figma 화면이 있는지 찾아 보여 주기만 하고, <code>--apply</code>를 붙이면 저장합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/peers.py add &lt;상대 위키의 kb 폴더&gt;
+uv run scripts/link.py scan &lt;상대 위키 이름&gt; --kb ../team-wiki/kb
+uv run scripts/link.py scan &lt;상대 위키 이름&gt; --kb ../team-wiki/kb --apply
+</code></pre></div>
+<p>AI에게는 &quot;다른 위키랑 연결해 줘&quot;라고 말하면 됩니다. 이을 수 있는 항목을 먼저 보여 주고, 좋다고 하면 저장합니다. &quot;최신으로 맞춰 줘&quot;라고 한 뒤에도 이을 항목이 있으면 알려 줍니다.</p>
+<p>저장한 뒤에는 <code>build.py</code>를 실행합니다. 이렇게 이은 연결은 검토를 통과해야 확정됩니다.</p>
+<p>상대 항목이 바뀌거나 없어지면 답에 <code>changed</code>나 <code>gone</code>으로 나오고 <code>check.py</code>가 실패합니다. 내용을 확인한 뒤 <code>link.py add</code>를 다시 실행하면 지금 내용으로 맞춰집니다. 상대 위키가 내 컴퓨터에 없으면 <code>unchecked</code>로 나옵니다. 직접 잇는 방법은 <a href="../reference.html">참고 문서</a>에 있습니다.</p>
+<p>다음: <a href="fill-gaps.html">빈 곳 채우기</a></p>
+<nav class="guide-pager" aria-label="Step navigation"><a class="pager-card prev" href="start-a-team-kb.html"><span class="pager-label">← 이전 단계</span><span class="pager-title">1. 팀 위키 시작</span></a><a class="pager-card next" href="fill-gaps.html"><span class="pager-label">다음 단계 →</span><span class="pager-title">3. 빈 곳 채우기</span></a></nav></main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#1-언어-서버-준비하기">1. 언어 서버 준비하기</a>
+<a class="lvl-3" href="#python-코드만-읽을-때">Python 코드만 읽을 때</a>
+<a class="lvl-2" href="#2-저장소-등록하기">2. 저장소 등록하기</a>
+<a class="lvl-3" href="#내-저장소를-등록할-때">내 저장소를 등록할 때</a>
+<a class="lvl-2" href="#3-지도-그리기">3. 지도 그리기</a>
+<a class="lvl-3" href="#읽지-못하는-프레임워크의-api">읽지 못하는 프레임워크의 API</a>
+<a class="lvl-3" href="#값-하나를-따라가기">값 하나를 따라가기</a>
+<a class="lvl-2" href="#4-못-이은-곳-보기">4. 못 이은 곳 보기</a>
+<a class="lvl-2" href="#5-다른-팀-위키와-잇기">5. 다른 팀 위키와 잇기</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

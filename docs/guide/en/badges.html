@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en" data-base="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Read the marks on an answer · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
+  <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><img src="../../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log</a><a class="" href="../../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link active" href="badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><h1 id="read-the-marks-on-an-answer">Read the marks on an answer</h1>
+<p>Each piece of evidence in an answer carries a mark saying who checked it. Checked means that <strong>what is written matches the original it cites as evidence</strong>. It does not check whether the original itself is right, or whether it has reached the running service. Code is read from the branch set with <code>--branch</code> when the repository was registered.</p>
+<table>
+<thead>
+<tr>
+<th>Mark</th>
+<th>Meaning</th>
+<th>How to use it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[confirmed:person]</code></td>
+<td>A person checked it. The name is not stored; see who it was in the commits of the team repository.</td>
+<td>You can trust that it matches the original.</td>
+</tr>
+<tr>
+<td><code>[confirmed:model]</code></td>
+<td>An AI other than the one that wrote the answer reviewed it and passed it. No person has looked.</td>
+<td>If it matters, open the evidence. If reading code is hard, show a developer the file name and line number and ask them to check.</td>
+</tr>
+<tr>
+<td><code>[tool-checked]</code></td>
+<td>The analysis tool found it in the code. Running it again on the same commit gives the same result.</td>
+<td>You can take it that this is what the code says.</td>
+</tr>
+<tr>
+<td><code>[heuristic:미확인]</code></td>
+<td>Nobody has reviewed it yet (&quot;미확인&quot; means unverified).</td>
+<td>Use it only as a clue and check the original.</td>
+</tr>
+</tbody>
+</table>
+<p>A document and the code can say different things and both still be <code>confirmed</code>. Ask the person in charge which one is right.</p>
+<h2 id="marks-on-links">Marks on links</h2>
+<p>If an AI decided which server a request (for example <code>/api</code>) goes to, links made by the tool carry one more mark too.</p>
+<table>
+<thead>
+<tr>
+<th>Mark</th>
+<th>Meaning</th>
+<th>How to use it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[address reviewed by a model only: ...]</code></td>
+<td>Only an AI has checked which server it is.</td>
+<td>If it matters, ask a developer to check.</td>
+</tr>
+<tr>
+<td><code>[address not reviewed: ...]</code></td>
+<td>Nobody has checked yet which server it is.</td>
+<td>Use it only as a clue.</td>
+</tr>
+</tbody>
+</table>
+<p>When a person leaves a confirmation, this mark disappears. See <a href="fill-gaps.html#3-have-a-person-confirm">Fill the gaps</a> for how.</p>
+<h2 id="marks-that-say-whether-it-fits-your-question">Marks that say whether it fits your question</h2>
+<p>The marks above say whether what is written matches the original. The marks below tell you to doubt whether it is <strong>about your question</strong> at all.</p>
+<table>
+<thead>
+<tr>
+<th>Mark</th>
+<th>Meaning</th>
+<th>How to use it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>이 지식 베이스에 없는 낱말: ...</code> (not in this knowledge base, above the table)</td>
+<td>A name in your question stands nowhere in the knowledge base.</td>
+<td>The rows below are no answer about that name. Check its spelling too.</td>
+</tr>
+<tr>
+<td><code>[맞는 낱말: 환불, 기간]</code> (holds these words)</td>
+<td>It holds these words of your question. Words that are not listed are missing.</td>
+<td>See whether the name you asked about is missing. Without the name of the company, it may not be about that company.</td>
+</tr>
+<tr>
+<td><code>[weak: 질문의 일부만 맞음. 환불 있음]</code> (fits only in part)</td>
+<td>It holds only a small part of the words of your question. Sometimes it does not say which.</td>
+<td>It may be the answer or about something else. Read whether the original answers your question.</td>
+</tr>
+<tr>
+<td><code>답이 아닌 단서</code> (part 6, leads)</td>
+<td>Rows found only through everyday words that nobody has reviewed yet. They are not part of the answer or its counts, except a row marked <code>위의 표에도 있음</code> (also in the table above).</td>
+<td>First check in the original whether it is about your question.</td>
+</tr>
+<tr>
+<td><code>[undecided: 아직 정해지지 않음]</code></td>
+<td>It is recorded, but not decided yet.</td>
+<td>Do not use it as a rule; ask the person in charge.</td>
+</tr>
+<tr>
+<td><code>[무슨 관계인지 정해지지 않음]</code> (what relation it is was never said)</td>
+<td>Somebody linked the two as &quot;related&quot; and gave no reason.</td>
+<td>Do not use it as confirmed evidence. When you learn what relation it is, record that one.</td>
+</tr>
+</tbody>
+</table>
+<p>A row without these marks may still not be the answer. Always read whether the cited original answers your question.</p>
+<h2 id="marks-on-decisions">Marks on decisions</h2>
+<table>
+<thead>
+<tr>
+<th>Mark</th>
+<th>Meaning</th>
+<th>How to use it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[valid since ...]</code></td>
+<td>Decided on that date and in force now.</td>
+<td>Look at the review mark above as well.</td>
+</tr>
+<tr>
+<td><code>[replaced by ...]</code></td>
+<td>An old decision that a newer one replaced.</td>
+<td>Go to the newer decision named in the mark.</td>
+</tr>
+<tr>
+<td><code>[conflicts with ...]</code></td>
+<td>It contradicts another decision on the same subject.</td>
+<td>Ask the person in charge which one is right.</td>
+</tr>
+<tr>
+<td><code>what holds now is not certain</code></td>
+<td>Something is wrong with the newer decision, so nobody can tell what holds now.</td>
+<td>Ask the person in charge.</td>
+</tr>
+<tr>
+<td><code>[state not recorded]</code></td>
+<td>A record that does not say whether it was decided.</td>
+<td>Do not take it as decided; check the original.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-is-left-out-of-the-table">What is left out of the table</h2>
+<ul>
+<li><strong>Evidence whose original changed:</strong> appears only under &quot;4b. 바뀐 원본&quot; (changed originals).</li>
+<li><strong>Evidence whose original could not be checked:</strong> appears only under &quot;4d. 확인하지 못한 원본&quot; (could not be checked).</li>
+<li><strong>Rows a review found to be wrong:</strong> do not appear in answers. The record remains, so you can see them with the <code>[refuted]</code> mark by adding <code>--include-refuted</code> to <code>answer.py</code>.</li>
+</ul>
+<h2 id="version-marks">Version marks</h2>
+<p>The characters after <code>git:</code>, <code>sha:</code> and <code>blob:</code> are numbers that identify which content was read, not dates. <code>git:</code> is the commit that was read, <code>sha:</code> is the number of the document content, and <code>blob:</code> is the number of the file content.</p>
+<p>There are two dates. The one beside the number is <strong>when the cited original last changed</strong>. <code>위키에 ... 기록</code> (written into the wiki) after the summary is <strong>when the row was written into the knowledge base</strong>. It ends in <code>커밋</code> (committed) when only the date of the commit is known. A recent row can cite an old original. <code>또는 그 이전</code> (or earlier) means that it may really be older.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#marks-on-links">Marks on links</a>
+<a class="lvl-2" href="#marks-that-say-whether-it-fits-your-question">Marks that say whether it fits your question</a>
+<a class="lvl-2" href="#marks-on-decisions">Marks on decisions</a>
+<a class="lvl-2" href="#what-is-left-out-of-the-table">What is left out of the table</a>
+<a class="lvl-2" href="#version-marks">Version marks</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en" data-base="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3. Fill the gaps · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
+  <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><img src="../../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log</a><a class="" href="../../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link active" href="fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item current" href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><h1 id="fill-the-gaps">Fill the gaps</h1>
+<p>Give the places the tool left empty, because it was not sure, to an AI. What the AI fills in is reviewed separately by another AI, and only what passes is confirmed.</p>
+<p>Start from where you finished <a href="connect-repositories.html">Connect repositories and draw the map</a>.</p>
+<h2 id="1-hand-it-over">1. Hand it over</h2>
+<p>Open an agent such as Claude Code in the <code>anchorwiki</code> folder and say this.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">Fill in the map. The KB folder is ../team-wiki/kb.
+</code></pre></div>
+<p>This is what the agent does.</p>
+<ol>
+<li>It draws the map again and first links what the tool can link.</li>
+<li>It takes only the remaining places one at a time, reads the code and writes down an answer. If the evidence is not enough, it writes nothing and leaves the gap open.</li>
+<li>Another agent looks for evidence that the answer is wrong. Only answers for which none is found are confirmed.</li>
+</ol>
+<p>Run with Claude Code (Sonnet), the 2 gaps of the bookshop example cost 0.65–0.97 US dollars in about 3 minutes 20 seconds, and 60 gaps cost 2.43 US dollars in 12 minutes. These values were measured once or twice.</p>
+<p>In the bookshop example both gaps were filled. Results can differ a little from run to run. For places that were not filled, <a href="#3-have-a-person-confirm">a person can supply the answer</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Gap</th>
+<th>Answer filled in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The screen's <code>/api</code></td>
+<td><code>/api</code> of the <code>api</code> server</td>
+</tr>
+<tr>
+<td>The server's DB</td>
+<td><code>bookshop</code> schema</td>
+</tr>
+</tbody>
+</table>
+<p>Once these two were decided, the 2 requests from the screen were linked to the server, and 2 server functions were linked to tables. The tool drew the links. The AI only decided which server <code>/api</code> is and which schema the DB is.</p>
+<h2 id="2-see-the-result">2. See the result</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/update.py --kb ../team-wiki/kb
+uv run scripts/map.py --kb ../team-wiki/kb --status
+</code></pre></div>
+<p><code>update.py</code> draws the map again with the confirmed addresses, puts it into the search and runs the checks. On the bookshop example it shows one <code>NOT YET</code> and ends with exit code 0: no relation between words is recorded yet, so that check had nothing to look at. The last line of <code>--status</code> looks like this.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">relations drawn by tool=16 model=0 person=0, not reviewed 0 | open 0, for a model 0
+</code></pre></div>
+<p>It means the tool drew all 16 links and there are no gaps left (<code>open</code>). In your own repositories it is fine if <code>open</code> is not 0. Use <code>--gaps</code> to see what is left and why.</p>
+<h2 id="3-have-a-person-confirm">3. Have a person confirm</h2>
+<p>Which address belongs to which server is often not written in the code. Have someone who knows the answer leave a confirmation.</p>
+<p>If the AI left a gap open or chose wrongly, tell the agent the fact. For example: &quot;web's /api is the api server. Check it and fill it in.&quot; Then leave a person's confirmation as follows.</p>
+<p>First find the number of the row to confirm (the row key).</p>
+<ul>
+<li>If the answer carries <code>[address reviewed by a model only: bind.web//api]</code>, the row key is <code>node:bind.web//api</code>.</li>
+<li>If the second column (ID) of the evidence table (<code>근거 명세표</code>) in the answer has a name starting with <code>bind.</code>, put <code>node:</code> in front of it.</li>
+<li>For rows that are filled but still <code>미확인</code> (unverified), the command below shows them one at a time with their <code>row_key</code>. If none are left, no row appears.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/review.py next --filled --kb ../team-wiki/kb
+</code></pre></div>
+<p>The commands below are run <strong>by a person, directly in a terminal</strong>. If an agent runs the first command, it is blocked. Replace the row key and the reason with your own. The first command asks you to type the row key once more.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/review.py add --kb ../team-wiki/kb --row-key &quot;node:bind.web//api&quot; --verdict pass --reason &quot;배포 설정에서 확인했다&quot; --by-person
+uv run scripts/promote.py &quot;node:bind.web//api&quot; --kb ../team-wiki/kb
+</code></pre></div>
+<p>The reason in the first command is in Korean and means &quot;I checked it in the deployment settings.&quot;</p>
+<p>If it is wrong, write <code>refuted</code> instead of <code>pass</code>. Every connection made by that address is then left out of answers at once, and the address becomes a gap again. In that case run <code>update.py</code> instead of <code>promote.py</code>, which draws the map again.</p>
+<p>When the AI session that wrote an item also records its review, <code>review.py</code> and <code>promote.py</code> say so in one line. Nothing is stopped. If a helper such as <code>kb-reviewer</code> gave the verdict, all is well. The line only compares the session numbers that the tools hand over; it is a hint and no evidence of anything. It appears only in wikis of the format <code>sqldump-5</code>.</p>
+<p>The name of the person who confirmed is not stored. Only the fact that a person confirmed, the reason and the time remain. You can see who did it in the commits of <code>team-wiki</code>.</p>
+<p>In the following two cases an AI review alone does not confirm the row, so a person's confirmation is required: when two servers can receive the same address equally, and when the chosen server can receive only some of the requests for that address. If the address has a host such as <code>https://api.example.org</code>, it is confirmed only if that host is written in the server's settings or a person confirms it.</p>
+<h2 id="how-much-can-you-trust-it">How much can you trust it</h2>
+<p>The test results are in the <a href="../../../en/overview.html#how-far-it-has-been-checked">README</a>. If a link will be used for an important decision, open the evidence line yourself.</p>
+<p>After filling the gaps, commit and push as in <a href="update.html#share-with-the-team">Catch up after changes</a> so that team members can see them too.</p>
+<p>Next: <a href="ask.html">Ask questions</a></p>
+<nav class="guide-pager" aria-label="Step navigation"><a class="pager-card prev" href="connect-repositories.html"><span class="pager-label">← Previous</span><span class="pager-title">2. Repos &amp; Map</span></a><a class="pager-card next" href="ask.html"><span class="pager-label">Next →</span><span class="pager-title">4. Ask &amp; Impact</span></a></nav></main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#1-hand-it-over">1. Hand it over</a>
+<a class="lvl-2" href="#2-see-the-result">2. See the result</a>
+<a class="lvl-2" href="#3-have-a-person-confirm">3. Have a person confirm</a>
+<a class="lvl-2" href="#how-much-can-you-trust-it">How much can you trust it</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

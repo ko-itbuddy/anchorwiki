@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your first contribution · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../en/index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../en/index.html">Home</a><a class="" href="../guide/en/start-a-team-kb.html">Guides</a><a class="" href="../work-log.html">Work Log</a><a class="active" href="../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html">한국어</option><option value="../../en/index.html" selected>English</option><option value="../i18n/README.ja.html">日本語</option><option value="../i18n/README.zh-CN.html">简体中文</option><option value="../i18n/README.es.html">Español</option><option value="../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="../guide/en/install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="../guide/en/start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="../guide/en/connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="../guide/en/fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="../guide/en/ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="../guide/en/update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="../guide/en/badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="../guide/en/one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="../guide/en/import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><h1 id="your-first-contribution">Your first contribution</h1>
+<p><a href="first-contribution.html">한국어</a></p>
+<p>From a fork to a draft pull request. The commands are the same on macOS, Linux and Windows (PowerShell). Replace <code>&lt;...&gt;</code> with your own values.</p>
+<h2 id="1-what-you-need">1. What you need</h2>
+<ul>
+<li><a href="https://git-scm.com/downloads">git</a>, <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> and a GitHub account. uv fetches Python.</li>
+<li>With the <a href="https://cli.github.com/">GitHub CLI</a> (<code>gh</code>) you can open the pull request by a command. Without it, use the web page.</li>
+</ul>
+<h2 id="2-choose-an-issue">2. Choose an issue</h2>
+<ol>
+<li>Pick one from the <a href="https://github.com/ko-itbuddy/anchorwiki/issues">list of issues</a>. If what you want is not there, open an issue that says what you want to change and why. A typo needs no issue.</li>
+<li>Before you start, comment &quot;I'll take this&quot; on the issue, so that two people do not do the same work. A maintainer assigns it to you and says so in the task that bundles it. The tasks are on the <a href="https://github.com/users/ko-itbuddy/projects/7">board</a>; for a first contribution one issue of a task is enough. Ask first when somebody has the task in work.</li>
+<li>Look at the milestone of the issue. With <code>vX.Y.Z</code> you work on <code>release/X.Y.Z</code>, and <code>&lt;version&gt;</code> below is that <code>X.Y.Z</code>. If the issue has no milestone, look at the one of the task it belongs to. If there is none either, or the branch does not exist yet, ask in the issue. The rule is in <a href="../i18n/CONTRIBUTING.en.html#work-begins-with-an-issue">Contributing</a>.</li>
+<li>Look up the folders of that work in <a href="areas.html">Which files to change</a>. If you need others too, say so in the issue first.</li>
+</ol>
+<h2 id="3-fork-and-make-a-branch">3. Fork and make a branch</h2>
+<p>Press <strong>Fork</strong> in the <a href="https://github.com/ko-itbuddy/anchorwiki">repository</a>, then run the commands below. If you have write access to the repository, do not fork and put <code>ko-itbuddy</code> in the place of <code>&lt;your account&gt;</code>. Everything else is the same.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git clone https://github.com/&lt;your account&gt;/anchorwiki.git
+cd anchorwiki
+git remote add upstream https://github.com/ko-itbuddy/anchorwiki.git
+git fetch upstream release/&lt;version&gt;
+git switch --no-track -c feat/&lt;what-changes&gt; upstream/release/&lt;version&gt;
+</code></pre></div>
+<p>The name of the branch is <code>feat/</code>, <code>fix/</code>, <code>perf/</code> or <code>docs/</code> and two to four English words that say what changes, for example <code>feat/group-by-calls</code>.</p>
+<p>A commit holds a name and a mail address that everybody can see. Decide first which ones. To hide your address, use the <code>noreply</code> address from your <a href="https://github.com/settings/emails">GitHub email settings</a>.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git config user.name &quot;&lt;name&gt;&quot;
+git config user.email &quot;&lt;mail address&gt;&quot;
+</code></pre></div>
+<p>If you work with an AI, open it in this folder now and say, for example, &quot;I want to try issue 12&quot;. Open it after you made the branch, because a fresh clone stands on <code>main</code>, which may not have the skill <code>contribute</code> yet. Claude Code, Codex, Gemini CLI and Antigravity read that skill and follow the remaining steps. The AI asks you before it pushes or opens a pull request.</p>
+<h2 id="4-test-first-then-change">4. Test first, then change</h2>
+<ol>
+<li>
+<p>Write a test in <code>tests/test_&lt;what it is about&gt;.py</code>. Put <code>import tests</code> at its beginning, so that the test does not touch your own settings. Use invented data only and no network.</p>
+</li>
+<li>
+<p>See the test fail for the reason you expect.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_&lt;name&gt;.py
+</code></pre></div>
+</li>
+<li>
+<p>Change the code until the test passes.</p>
+</li>
+<li>
+<p>Make small commits. <code>-s</code> adds the <a href="../i18n/CONTRIBUTING.en.html#sign-off-dco">sign-off</a>.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git add &lt;changed files&gt;
+git commit -s -m &quot;feat(grouper): group functions by their calls&quot;
+</code></pre></div>
+</li>
+</ol>
+<p><a href="areas.html">Which files to change</a> names the page for each kind of work. For a grouping algorithm it is <a href="../grouper.html">docs/grouper.md</a> (Korean).</p>
+<h2 id="5-check-whether-it-is-ready">5. Check whether it is ready</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl python tests/ready_for_pr.py
+</code></pre></div>
+<p>It looks at the name of the branch, the newest <code>release/&lt;version&gt;</code>, the sign-off, tokens and keys, and the tests that belong to the changed files. It repairs nothing and sends nothing. It cannot see names of companies or customers and internal addresses: look for those yourself with <code>git diff upstream/release/&lt;version&gt;...HEAD</code>. Below each <code>MISSING</code> line, <code>-&gt;</code> says how to repair it. Repair until the last line says <code>READY</code>. If it cannot tell for which version the branch is, add <code>--base release/&lt;version&gt;</code> to the command.</p>
+<p>You can open a pull request before everything is done. Say in it what is still missing.</p>
+<h2 id="6-open-a-draft-pull-request">6. Open a draft pull request</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git push -u origin HEAD
+gh pr create --repo ko-itbuddy/anchorwiki --base release/&lt;version&gt; --draft
+</code></pre></div>
+<p>Without <code>gh</code>, open the address that the push printed.</p>
+<ol>
+<li>Change <strong>base</strong> from <code>main</code> to <code>release/&lt;version&gt;</code>.</li>
+<li>Fill in the form. Write one sentence on what changes for users. A maintainer moves it into <code>CHANGELOG.md</code>.</li>
+<li>Choose <strong>Create draft pull request</strong>.</li>
+</ol>
+<h2 id="7-afterwards">7. Afterwards</h2>
+<ul>
+<li>
+<p><strong>Checks:</strong> A maintainer has to approve the checks of your first pull request. <code>ready</code> looks at the same things as step 5, and <code>verify</code> runs every test on Linux. If one is red, read its log, repair and push again.</p>
+</li>
+<li>
+<p><strong>When <code>release/&lt;version&gt;</code> has moved:</strong> Merge it into your branch and repeat step 5. In a conflict, keep the meaning of both sides.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git fetch upstream release/&lt;version&gt;
+git merge --signoff FETCH_HEAD
+</code></pre></div>
+</li>
+<li>
+<p><strong>When that version came out first:</strong> A maintainer moves the base of your pull request to the next version and says so there. Your branch stays as it is. Merge with the commands above and the new version, and add <code>--base release/&lt;new version&gt;</code> to the command of step 5.</p>
+</li>
+<li>
+<p><strong>When it is done:</strong> Press <strong>Ready for review</strong> in the pull request.</p>
+</li>
+</ul>
+<p>A reviewer looks at these points:</p>
+<ul>
+<li>Is the proof there that the issue asks for?</li>
+<li>Is there a test that fails without the change?</li>
+<li>If files outside of the area changed, does the issue say why?</li>
+<li>Are there no company data, internal addresses, passwords or tokens?</li>
+<li>If there is a new package, was it agreed in the issue first?</li>
+</ul>
+<p>If you are stuck, write the command and its message in the issue or the pull request. Remove private data first.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#1-what-you-need">1. What you need</a>
+<a class="lvl-2" href="#2-choose-an-issue">2. Choose an issue</a>
+<a class="lvl-2" href="#3-fork-and-make-a-branch">3. Fork and make a branch</a>
+<a class="lvl-2" href="#4-test-first-then-change">4. Test first, then change</a>
+<a class="lvl-2" href="#5-check-whether-it-is-ready">5. Check whether it is ready</a>
+<a class="lvl-2" href="#6-open-a-draft-pull-request">6. Open a draft pull request</a>
+<a class="lvl-2" href="#7-afterwards">7. Afterwards</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ko" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>위키를 프로젝트마다 둘까, 하나로 묶을까 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../index.html">소개</a><a class="active" href="start-a-team-kb.html">안내서</a><a class="" href="../work-log.html">작업 일지</a><a class="" href="../reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html" selected>한국어</option><option value="../../en/index.html">English</option><option value="../i18n/README.ja.html">日本語</option><option value="../i18n/README.zh-CN.html">简体中文</option><option value="../i18n/README.es.html">Español</option><option value="../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="../work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link active" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="위키를-프로젝트마다-둘까-하나로-묶을까">위키를 프로젝트마다 둘까, 하나로 묶을까</h1>
+<p>두 방법 모두 말 한마디로 시작합니다. Claude Code, Codex CLI, Antigravity, Gemini CLI 에서 이렇게 말합니다.</p>
+<ul>
+<li>「이 프로젝트에 위키 만들어 줘」: 저장소 안에 위키를 만듭니다.</li>
+<li>「이 저장소들을 위키 하나로 묶어 줘」: 위키 하나가 여러 저장소를 읽습니다.</li>
+</ul>
+<p>AI 는 만들기 전에 어디에 무엇을 만드는지 보여 주고 답을 기다립니다. 폴더를 허락하라는 말이 나오면, 나온 명령을 직접 터미널에서 실행합니다. AI 가 대신 하지 않습니다.</p>
+<h2 id="어느-쪽이-나은가">어느 쪽이 나은가</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>프로젝트마다 하나씩</th>
+<th>전체를 하나로</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>위키가 있는 곳</td>
+<td>저장소 안 <code>kb/</code>, 코드와 함께 커밋</td>
+<td>혼자 쓰면 <code>~/anchorwiki/&lt;이름&gt;</code>, 팀이 쓰면 팀의 git 저장소</td>
+</tr>
+<tr>
+<td>잘 맞는 때</td>
+<td>저장소마다 담당이 다르거나, 위키가 바뀐 것을 코드와 같이 검토할 때</td>
+<td>화면과 API 처럼 저장소 사이의 연결을 묻거나, 여러 저장소를 한 번에 물을 때</td>
+</tr>
+<tr>
+<td>받은 사람에게 필요한 것</td>
+<td>그 저장소</td>
+<td>위키, 그리고 위키가 읽는 저장소들</td>
+</tr>
+</tbody>
+</table>
+<p>위키의 SQL 파일에는 원문이 없고 원문의 위치만 남습니다. 그래서 위키를 받은 사람에게도 읽는 저장소가 있어야 합니다.</p>
+<p>어느 방법이든, 위키가 든 저장소를 공개 저장소로 push 하면 멈춥니다. 위키가 저장소 안 어느 폴더에 있어도 같습니다.</p>
+<h2 id="명령으로-만들기">명령으로 만들기</h2>
+<p>아래 명령은 AnchorWiki 폴더에서 실행합니다. 예시의 저장소는 <code>$HOME/work/shop</code> 과 <code>$HOME/work/billing</code> 이고, 둘 다 커밋이 있습니다. 명령은 macOS·Linux 의 셸과 PowerShell 에서 그대로 씁니다. <code>~</code> 는 따옴표 안에서 홈 폴더로 바뀌지 않으므로 <code>$HOME</code> 을 씁니다.</p>
+<h3 id="프로젝트마다-하나씩">프로젝트마다 하나씩</h3>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/init.py --pack code-repo --name shop --visibility private --kb &quot;$HOME/work/shop/kb&quot;
+uv run scripts/add_source.py shop .. --kind code --kb &quot;$HOME/work/shop/kb&quot;
+uv run scripts/peers.py add &quot;$HOME/work/shop/kb&quot;
+uv run scripts/update.py --kb shop
+uv run scripts/query.py &#x27;late fee&#x27; --kb shop
+git -C &quot;$HOME/work/shop&quot; add kb
+git -C &quot;$HOME/work/shop&quot; commit -m &quot;add the wiki&quot;
+</code></pre></div>
+<p><code>billing</code> 도 이름만 바꿔 똑같이 합니다.</p>
+<h3 id="하나로-묶기">하나로 묶기</h3>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git init -b main &quot;$HOME/anchorwiki/all&quot;
+uv run scripts/init.py --pack code-repo --name all --visibility private --kb &quot;$HOME/anchorwiki/all&quot;
+uv run scripts/add_source.py shop &quot;$HOME/work/shop&quot; --kind code --kb &quot;$HOME/anchorwiki/all&quot;
+uv run scripts/add_source.py billing &quot;$HOME/work/billing&quot; --kind code --kb &quot;$HOME/anchorwiki/all&quot;
+uv run scripts/peers.py add &quot;$HOME/anchorwiki/all&quot;
+uv run scripts/update.py --kb all
+uv run scripts/query.py &#x27;late fee&#x27; --kb all
+git -C &quot;$HOME/anchorwiki/all&quot; add -A
+git -C &quot;$HOME/anchorwiki/all&quot; commit -m &quot;add the wiki&quot;
+</code></pre></div>
+<p>팀이 함께 쓰는 위키를 팀 저장소에 두는 방법은 <a href="start-a-team-kb.html">팀 지식 베이스 시작하기</a>에 있습니다.</p>
+<h2 id="나중에-바꾸기">나중에 바꾸기</h2>
+<h3 id="옆에-만든-위키를-저장소-안으로">옆에 만든 위키를 저장소 안으로</h3>
+<p>「위키를 저장소 안으로 옮겨 줘」라고 말하거나 아래 명령을 씁니다. 예시는 <code>$HOME/anchorwiki/billing</code> 에 만들어 둔 <code>billing</code> 위키입니다. 첫 줄은 무엇을 할지 보여 주기만 합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/move_wiki.py --kb &quot;$HOME/anchorwiki/billing&quot; --to &quot;$HOME/work/billing/kb&quot;
+uv run scripts/move_wiki.py --kb &quot;$HOME/anchorwiki/billing&quot; --to &quot;$HOME/work/billing/kb&quot; --apply
+uv run scripts/peers.py add &quot;$HOME/work/billing/kb&quot;
+uv run scripts/update.py --kb billing
+uv run scripts/query.py &#x27;late fee&#x27; --kb billing
+git -C &quot;$HOME/work/billing&quot; add kb
+git -C &quot;$HOME/work/billing&quot; commit -m &quot;move the wiki in&quot;
+</code></pre></div>
+<p>검토 기록과 지운 기록은 그대로 옮겨집니다. 새 위키가 저장소 밖의 폴더를 읽으면 <code>update.py</code> 가 그 폴더를 허락하라고 합니다. 나온 명령을 직접 터미널에서 실행합니다. 옛 폴더는 바뀌지 않고 남습니다. 새 위키가 답하는 것을 확인한 뒤 직접 휴지통으로 옮깁니다. 옛 폴더가 따로 git 저장소였다면 바뀐 기록은 거기에만 있으니, 기록이 필요하면 지우지 않습니다.</p>
+<h3 id="프로젝트마다에서-하나로">프로젝트마다에서 하나로</h3>
+<p>위의 「하나로 묶기」를 그대로 합니다. 코드에서 읽는 내용은 다시 읽힙니다. 손으로 적은 사실, 검토 기록, 지운 기록은 따라오지 않습니다. 옛 위키를 지우지 않으면 이름으로 계속 물을 수 있습니다.</p>
+<h3 id="하나에서-프로젝트마다로">하나에서 프로젝트마다로</h3>
+<p>저장소마다 「프로젝트마다 하나씩」을 합니다. 코드에서 읽는 내용은 다시 읽힙니다. 손으로 적은 결정이나 규칙을 가져가려면 「이 부분만 나눠 줘」라고 말합니다. 고른 항목만 담은 새 위키가 따로 생기고, 만들기 전에 옮길 글을 직접 읽습니다. 근거와 검토는 따라가지 않아서 새 위키의 항목은 모두 미확인입니다. 코드에서 읽은 항목은 이 방법으로 옮겨지지 않습니다.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#어느-쪽이-나은가">어느 쪽이 나은가</a>
+<a class="lvl-2" href="#명령으로-만들기">명령으로 만들기</a>
+<a class="lvl-3" href="#프로젝트마다-하나씩">프로젝트마다 하나씩</a>
+<a class="lvl-3" href="#하나로-묶기">하나로 묶기</a>
+<a class="lvl-2" href="#나중에-바꾸기">나중에 바꾸기</a>
+<a class="lvl-3" href="#옆에-만든-위키를-저장소-안으로">옆에 만든 위키를 저장소 안으로</a>
+<a class="lvl-3" href="#프로젝트마다에서-하나로">프로젝트마다에서 하나로</a>
+<a class="lvl-3" href="#하나에서-프로젝트마다로">하나에서 프로젝트마다로</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

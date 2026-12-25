@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-base="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install with one line · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
+  <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><img src="../../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log</a><a class="" href="../../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
+<a class="nav-link active" href="install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><h1 id="install-with-one-line">Install with one line</h1>
+<p>On macOS and Linux, one line installs AnchorWiki, and <code>anc</code> then works in any folder. <a href="https://git-scm.com/">Git</a> and <a href="https://docs.astral.sh/uv/">uv</a> have to be there first. If one is missing, the script says which and stops. It does not install them for you.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+</code></pre></div>
+<p>You can read <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/install.sh">install.sh</a> before you run it. To choose a version, end the line with <code>| sh -s -- X.Y.Z</code>. This works from version 0.8.0 on.</p>
+<p>Then ask like this.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc ask &quot;where is the refund period checked?&quot; --kb ../team-wiki/kb
+</code></pre></div>
+<ul>
+<li><strong>Windows:</strong> there is no one-line install yet. Use <code>git clone</code> as in the <a href="../../../en/overview.html#try-it-in-5-minutes">README</a>, then run <code>uv run scripts/anc.py setup</code> in that folder to get <code>anc</code>.</li>
+<li><strong>Homebrew and winget:</strong> not there yet. They are planned for later.</li>
+<li><strong>The example knowledge bases:</strong> a program installed this way holds no examples and no tests. To try an example, get <a href="https://github.com/ko-itbuddy/anchorwiki-examples">anchorwiki-examples</a> and follow its README.</li>
+</ul>
+<h2 id="what-changes-on-your-computer">What changes on your computer</h2>
+<table>
+<thead>
+<tr>
+<th>Place</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>~/.local/share/anchorwiki/program</code></td>
+<td>the program; when <code>ANCHORWIKI_HOME</code> is set, <code>program</code> below that folder</td>
+</tr>
+<tr>
+<td><code>~/.local/bin/anc</code></td>
+<td>the command</td>
+</tr>
+<tr>
+<td><code>~/.cache/kag-harness</code></td>
+<td>temporary files that can be made again</td>
+</tr>
+</tbody>
+</table>
+<p>It needs no administrator rights, and stops when it is run with <code>sudo</code>. It does not change your shell profile; when <code>~/.local/bin</code> is not in <code>PATH</code>, it tells you to add it. uv keeps files in its own folders and downloads a Python when no suitable one is there.</p>
+<h2 id="what-is-checked-and-what-is-not">What is checked, and what is not</h2>
+<p>The script downloads the archive of a published release and compares its SHA-256 with the file <code>SHA256SUMS</code> of the same release. If they differ, nothing is installed.</p>
+<ul>
+<li><strong>What this shows:</strong> the file was not damaged or changed on the way to you.</li>
+<li><strong>What it does not show:</strong> who made it. Both files come from the same place, so whoever can change the release can change both. <code>install.sh</code> comes from the same repository too. In the end you trust this GitHub repository.</li>
+</ul>
+<h2 id="get-a-new-version">Get a new version</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self           # the version, its folder, and whether it updates by itself
+anc self update    # installs a higher version when one is published
+</code></pre></div>
+<p>Automatic update is <strong>off</strong>. Only a person can turn it on, in a terminal.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self auto on
+anc self auto off
+</code></pre></div>
+<p>When it is on, it looks for a new version at most once a day, after an <code>anc</code> command has ended. While it is on, it installs new versions published in this repository without asking you again.</p>
+<ul>
+<li>It installs only a published version higher than yours, with the same comparison as above. A version whose first number changes (1.x to 2.x) is only announced.</li>
+<li>It changes nothing while another <code>anc</code> command is running. The new version is used from the next command on. It cannot see a script that was started without <code>anc</code>, but the new version goes into another folder, so the files of that script do not change.</li>
+<li>If the new version does not start, you keep the one you had. The version just before stays, older ones are deleted.</li>
+<li>The next command tells you once what was done, or why it could not be done. <code>anc self</code> shows it again.</li>
+<li>Knowledge bases are not moved or changed. If a new version needs something from you, the <a href="../../../CHANGELOG.html">change log</a> says so (Korean).</li>
+</ul>
+<p>If you installed with <code>git clone</code> or as a plugin, <code>anc self</code> changes nothing. A clone gets new versions with <code>git pull</code>, a plugin through the AI tool.</p>
+<h2 id="uninstall">Uninstall</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self uninstall
+</code></pre></div>
+<p>This deletes the program and the command <code>anc</code>. Knowledge bases, settings (<code>~/.config/anchorwiki</code>), temporary files and language servers stay. To delete the language servers as well, run <code>anc uninstall all</code> first. If you made files of your own inside the folder of the program, that version's folder is kept and you are told where it is.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#what-changes-on-your-computer">What changes on your computer</a>
+<a class="lvl-2" href="#what-is-checked-and-what-is-not">What is checked, and what is not</a>
+<a class="lvl-2" href="#get-a-new-version">Get a new version</a>
+<a class="lvl-2" href="#uninstall">Uninstall</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

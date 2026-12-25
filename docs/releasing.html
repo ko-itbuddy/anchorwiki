@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ko" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>새 버전 내기 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../index.html"><img src="assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../index.html">소개</a><a class="" href="guide/start-a-team-kb.html">안내서</a><a class="" href="work-log.html">작업 일지</a><a class="active" href="reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../index.html" selected>한국어</option><option value="../en/index.html">English</option><option value="i18n/README.ja.html">日本語</option><option value="i18n/README.zh-CN.html">简体中文</option><option value="i18n/README.es.html">Español</option><option value="i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="guide/install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="새-버전-내기">새 버전 내기</h1>
+<p>AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. AnchorWiki를 쓰기만 한다면 읽지 않아도 됩니다.</p>
+<p>사용자는 <code>main</code>에서 <code>git pull</code>을 받고, 플러그인도 <code>main</code>에서 설치됩니다. 작업은 버전마다 하나씩 있는 <code>release/X.Y.Z</code>에 모으고 <strong><code>main</code>은 버전을 낼 때만 옮깁니다.</strong> 그래서 사용자는 전체 검사를 통과한 버전만 받습니다. 어느 운영체제에서 통과해야 하는지는 <a href="#3-%EA%B0%99%EC%9D%80-%EC%BB%A4%EB%B0%8B%EC%9D%84-linux%EC%99%80-windows%EC%97%90%EC%84%9C%EB%8F%84-%EA%B2%80%EC%82%AC%ED%95%98%EA%B8%B0">3단계</a>에 있습니다.</p>
+<h2 id="누가-하나">누가 하나</h2>
+<table>
+<thead>
+<tr>
+<th>할 일</th>
+<th>누가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>버전 번호 바꾸기, 변경 기록 쓰기, 검사, 릴리스 글 만들기 (1~4단계)</td>
+<td>관리자나 관리자의 에이전트</td>
+</tr>
+<tr>
+<td>태그 붙이기, <code>main</code>과 <code>next</code> 옮기기, 릴리스 공개, 브랜치 지우기 (5~7단계)</td>
+<td>저장소 주인. 주인이 그 버전과 커밋을 보고 허락하면 대신 할 수 있습니다</td>
+</tr>
+<tr>
+<td>공개한 릴리스의 표시 바꾸기, 저장소 설정과 <code>main</code>·<code>next</code> 보호 규칙 바꾸기</td>
+<td>저장소 주인</td>
+</tr>
+</tbody>
+</table>
+<p>푸시한 태그를 옮기거나 지우지 않고, <code>main</code>, <code>next</code>, <code>release/X.Y.Z</code>에 강제 푸시하지 않습니다. 이미 받은 사람의 것과 달라지기 때문입니다.</p>
+<p><code>next</code>에서는 더 작업하지 않습니다. 전에 받아 둔 사람을 위해 남겨 두고, 버전을 낼 때 <code>main</code>과 함께 옮기기만 합니다.</p>
+<p>어떤 기능을 어느 버전에 넣을지는 GitHub 마일스톤에 있습니다. 계획하는 방법은 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/agent-src/maintainer/plan-release/SKILL.md">계획 순서</a>(영어)를 보세요.</p>
+<h2 id="반드시-보이는-곳에서-만들기">반드시 보이는 곳에서 만들기</h2>
+<p><strong>새 버전은 반드시 공개된 곳에서 만듭니다.</strong> 버전을 시작하는 날, 이슈를 맡기기 전에 저장소 주인이나 관리자가 아래 세 가지를 만듭니다. 셋 중 하나라도 없으면 버전을 내지 않습니다. 5단계의 <code>ready</code>가 셋을 GitHub에서 확인합니다.</p>
+<ol>
+<li>마일스톤 <code>vX.Y.Z</code></li>
+<li>넣을 작업을 체크 상자로 적어 고정한 이슈. 제목에 <code>X.Y.Z</code>를 넣고, 이 버전을 이끄는 관리자 한 사람을 GitHub 아이디로 적습니다.</li>
+<li><code>main</code>에서 만든 <code>release/X.Y.Z</code> 브랜치</li>
+</ol>
+<p>버전마다 관리자 한 사람이 이끕니다. 그 버전에 무엇을 넣을지 정하고, 이슈를 맡기고, PR을 합치는 사람입니다. 다른 관리자는 그 사람과 먼저 정하지 않고는 그 <code>release/X.Y.Z</code>에 합치지 않습니다.</p>
+<p>관리자의 작업도 <a href="../CONTRIBUTING.html#%EC%9E%91%EC%97%85%EC%9D%80-%EC%9D%B4%EC%8A%88%EC%97%90%EC%84%9C-%EC%8B%9C%EC%9E%91%ED%95%A9%EB%8B%88%EB%8B%A4">기여 가이드</a>의 순서대로 이슈, 댓글, 브랜치, PR로 합니다. 작업 하나를 합칠 때마다 고정한 이슈의 체크 상자를 표시합니다. PR을 GitHub에서 합치지 않고 컴퓨터에서 합쳤다면 그때마다 반드시 푸시합니다. 푸시한 것은 되돌릴 수 없으니, 먼저 확인하고 푸시하는 명령을 씁니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/check_release.py push X.Y.Z &lt;커밋&gt; --private-words &lt;비공개 낱말 파일&gt;
+</code></pre></div>
+<p>GitHub에 아직 없는 커밋마다 쓴 사람의 주소와 비공개 낱말을 보고, 모든 브랜치의 기록에 보안 점검을 돌립니다. 하나라도 걸리면 모두 알려 주고 푸시하지 않습니다. 통과하면 <code>release/X.Y.Z</code>를 앞으로만 옮기고, 태그는 함께 올리지 않습니다. 쓴 사람의 주소는 GitHub가 주는 <code>...@users.noreply.github.com</code>이어야 합니다. 기여한 사람이 자기 주소를 공개해도 된다고 했으면 <code>--author &lt;주소&gt;</code>를 붙입니다. <code>&lt;비공개 낱말 파일&gt;</code>은 공개하면 안 되는 이름을 정규식으로 한 줄에 하나씩 적은 파일이고, 저장소 밖에 둡니다.</p>
+<h3 id="목록을-정한-뒤에는-더하지-않기">목록을 정한 뒤에는 더하지 않기</h3>
+<p>더할 때마다 검토와 시험을 다시 하게 되어, 이미 고친 것이 사용자에게 늦게 갑니다.</p>
+<ol>
+<li>새로 배운 것이나 찾은 문제는 먼저 이슈로 등록합니다. 버전은 나중에 정합니다.</li>
+<li>고정한 이슈의 목록이 정해지면 그 버전에는 더하지 않습니다.</li>
+<li>데이터를 잃는 문제, 비밀이 새는 문제, 이번 버전이 새로 만든 고장만 예외로 넣습니다. 넣을 때는 고정한 이슈의 그 항목 옆에 이유를 적습니다. 비밀이 새는 문제는 고친 버전이 나올 때까지 「보안 문제」라고만 적고, 어떻게 새는지는 쓰지 않습니다.</li>
+</ol>
+<h3 id="합치기-전에-읽고-다른-버전에도-합치기">합치기 전에 읽고, 다른 버전에도 합치기</h3>
+<p>다른 사람의 PR은 브랜치를 받기 전에 GitHub에서 먼저 읽습니다. <code>.github/</code>, AI 프로그램의 설정과 훅, <code>pyproject.toml</code>, <code>uv.lock</code> 같은 파일은 받은 폴더에서 AI를 열거나 테스트를 돌릴 때 실행될 수 있습니다. PR 검사 <code>ready</code>의 결과에 <code>this branch changes files that run on other computers</code>라는 줄이 있으면 거기 적힌 파일부터 읽습니다. PR은 이 검사 자체도 바꿀 수 있으니, 처음 보는 사람의 PR은 <code>ready</code>가 초록이라는 것만으로 믿지 않습니다.</p>
+<p>여러 버전이 함께 열려 있을 수 있습니다. 한 버전을 내면 <code>main</code>을 열려 있는 다른 <code>release/</code> 브랜치에 바로 합칩니다. 빠뜨리면 다음 버전에서 고친 것이 사라지고, <code>main</code>을 옮기는 명령도 거절됩니다.</p>
+<h2 id="1-번호를-정하고-바꾸기">1. 번호를 정하고 바꾸기</h2>
+<p>번호를 정하는 기준은 <a href="../CONTRIBUTING.html#%EB%B2%84%EC%A0%84%EA%B3%BC-%EB%A6%B4%EB%A6%AC%EC%8A%A4">기여 가이드</a>에 있습니다. 이 페이지의 <code>X.Y.Z</code>는 새 번호로 바꿔 넣으세요.</p>
+<ol>
+<li>
+<p><code>kagkit/__init__.py</code>의 <code>__version__</code>과 <code>pyproject.toml</code>의 <code>version</code>을 <code>X.Y.Z</code>로 고칩니다. 끝에 <code>.dev0</code>이 있으면 지웁니다. <code>.dev0</code>은 아직 내지 않은 버전이라는 표시입니다.</p>
+</li>
+<li>
+<p>나머지는 명령이 고칩니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv lock
+uv run scripts/project.py
+</code></pre></div>
+<p><code>uv.lock</code>, <code>gemini-extension.json</code>, <code>.claude-plugin/plugin.json</code>, <code>.antigravity-plugin/plugin.json</code>이 바뀝니다.</p>
+</li>
+<li>
+<p><code>CHANGELOG.md</code> 맨 위에 <code>## X.Y.Z</code> 항목을 씁니다. 이 항목이 그대로 릴리스 글이 됩니다. 사용자가 해야 할 일이 있으면 앞쪽에 적습니다.</p>
+</li>
+<li>
+<p>빠진 곳이 없는지 확인합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest tests.test_version tests.test_release_notes
+</code></pre></div>
+</li>
+</ol>
+<p>버전을 내기 전에 <code>release/X.Y.Z</code>의 번호를 먼저 올려 두려면 <code>X.Y.Z.dev0</code>으로 적습니다. Claude Code는 번호가 달라질 때만 플러그인을 바꾸므로, 표시 없이 <code>X.Y.Z</code>로 두면 그사이에 그 브랜치에서 설치한 사람은 완성된 <code>X.Y.Z</code>를 업데이트로 받지 못합니다.</p>
+<p><code>packs/*/pack.toml</code>의 <code>version</code>은 팩의 번호라서 함께 올리지 않습니다.</p>
+<h2 id="2-검사하고-releasexyz에-푸시하기">2. 검사하고 <code>release/X.Y.Z</code>에 푸시하기</h2>
+<p>바꾼 것을 커밋한 뒤, macOS 컴퓨터에서 차례로 돌립니다. 둘 다 종료코드 0이어야 합니다. <code>&lt;커밋&gt;</code>은 <code>git rev-parse HEAD</code>가 알려 주는 전체 번호입니다. <code>&lt;기록 폴더&gt;</code>는 저장소 밖에 둔 폴더이고, 통과했다는 기록이 여기에 커밋별로 쌓입니다. 5단계의 명령이 이 기록을 봅니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/verify.py &lt;커밋&gt; --record &lt;기록 폴더&gt;
+uv run python tests/check_release.py push X.Y.Z &lt;커밋&gt; --private-words &lt;비공개 낱말 파일&gt;
+</code></pre></div>
+<p>이어서 같은 Mac에서 Apple이 넣어 둔 git으로 한 번 더 봅니다. Homebrew git으로만 시험하면, 기본 git만 있는 Mac에서 첫 질문부터 멈추는 문제를 놓칩니다. 버전을 낼 때마다, 그리고 <code>kagkit/adapters/vcs/git_env.py</code>를 고칠 때마다 합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/check_release.py apple-git &lt;커밋&gt; --records &lt;기록 폴더&gt;
+</code></pre></div>
+<p>새로 받은 폴더에서 git 관련 테스트와 설치 확인, 첫 질문까지 해 봅니다. 컴퓨터의 git 설정을 그대로 쓰는 것이 다른 테스트와 다른 점입니다.</p>
+<p><code>push</code>가 돌리는 보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시하기 전에 볼 것은 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/agent-src/maintainer/publish/SKILL.md">게시 순서</a>(영어)에 자세히 있습니다.</p>
+<h2 id="3-같은-커밋을-linux와-windows에서도-검사하기">3. 같은 커밋을 Linux와 Windows에서도 검사하기</h2>
+<p><strong>0.8.0과, 1.0.0부터의 모든 버전은 이 단계가 꼭 필요합니다.</strong> 그 밖의 버전은 건너뛰어도 됩니다. 건너뛰면 릴리스 글에 macOS에서만 시험했다고 적습니다. 5단계의 <code>ready</code>도 돌리지 않은 운영체제를 <code>NOTE</code> 줄로 알려 줍니다. 이 단계가 필요한 버전은 세 운영체제에서 모두 통과한 커밋으로만 버전을 냅니다. 평소에는 한 곳에서만 돌리므로, 다른 운영체제의 문제는 여기서 처음 보일 수 있습니다. 아래의 <code>&lt;커밋&gt;</code>은 2단계에서 검사하고 푸시한 커밋의 전체 번호입니다.</p>
+<ol>
+<li>
+<p>Linux 컴퓨터의 AnchorWiki 폴더에서 돌립니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git fetch origin
+uv run python tests/verify.py &lt;커밋&gt; --record &lt;기록 폴더&gt;
+</code></pre></div>
+<p>생긴 <code>&lt;커밋&gt;/linux.json</code>을 Mac의 기록 폴더에 같은 이름으로 복사합니다.</p>
+</li>
+<li>
+<p>Windows 컴퓨터가 있으면 거기서 돌립니다. 그 커밋만 꺼낸 새 폴더에서 실행하고, 생긴 <code>&lt;커밋&gt;/windows.json</code>을 Mac의 기록 폴더에 복사합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git clone https://github.com/ko-itbuddy/anchorwiki.git anchorwiki-check
+cd anchorwiki-check
+git checkout &lt;커밋&gt;
+uv sync --extra map --extra ddl --group dev
+uv run python tests/verify.py &lt;커밋&gt; --record &lt;기록 폴더&gt;
+</code></pre></div>
+<p>Windows 컴퓨터가 없으면 GitHub에서 돌립니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">gh workflow run ci.yml --ref release/X.Y.Z
+gh run list --workflow ci.yml --commit &lt;커밋&gt; --json databaseId,event,status,conclusion
+gh run watch &lt;번호&gt; --exit-status
+</code></pre></div>
+<p>둘째 명령에 나온 <code>databaseId</code>를 셋째 명령의 <code>&lt;번호&gt;</code>에 넣습니다. 조금 기다려도 목록이 비어 있으면 그사이 <code>release/X.Y.Z</code>가 나아가 다른 커밋을 검사하고 있는 것입니다. 그 커밋으로 버전을 내려면 2단계부터 다시 합니다.</p>
+</li>
+</ol>
+<p>하나라도 실패하면 이미 푸시한 커밋을 지우지 말고, 고친 새 커밋을 올려 2단계부터 다시 돌립니다. 원인을 찾는 순서는 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/agent-src/maintainer/release/SKILL.md#when-a-run-is-red">검사가 실패했을 때</a>(영어)에 있습니다.</p>
+<p>쓸 수 있는 Mac이 없으면 푸시한 뒤 <code>gh workflow run macos.yml --ref release/X.Y.Z</code>로 미리 볼 수 있습니다. GitHub가 컴퓨터를 배정하지 않아 시작하지 못할 때가 많습니다. 태그를 붙이려면 Mac에서 만든 기록 두 개가 필요하므로 이것으로 대신하지는 못합니다.</p>
+<h2 id="4-릴리스-글-만들기">4. 릴리스 글 만들기</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/release_notes.py X.Y.Z --commit &lt;커밋&gt; --out ../release-X.Y.Z.md
+</code></pre></div>
+<p><code>CHANGELOG.md</code>에서 그 버전의 항목을 꺼내고, 저장소 안을 가리키는 링크를 태그의 전체 주소로 바꿉니다. 그 주소는 태그를 푸시한 뒤에 열립니다. 글 아래에는 커밋의 전체 번호와, 받은 사람이 그 번호와 압축 파일을 비교하는 방법이 붙습니다. 1단계의 번호가 <code>X.Y.Z</code>와 다르거나 <code>.dev0</code>이 남아 있으면 멈춥니다. 글을 고치고 싶으면 이 파일이 아니라 <code>CHANGELOG.md</code>를 고치고 2단계부터 다시 합니다.</p>
+<h2 id="5-태그를-붙이고-main과-next-옮기기-저장소-주인">5. 태그를 붙이고 <code>main</code>과 <code>next</code> 옮기기 (저장소 주인)</h2>
+<p>태그는 두 가지가 끝난 뒤에 붙입니다. <strong>새로 넣은 것 전부를 만들지 않은 사람이나 에이전트가 따로 살펴봤고, 릴리스를 바로 공개할 수 있어야 합니다.</strong> 푸시한 태그는 옮기지 못하므로, 그 뒤에 문제가 나오면 다음 번호로 다시 내야 합니다.</p>
+<p>살펴본 사람은 결과를 <code>&lt;기록 폴더&gt;/&lt;커밋&gt;/security-look.txt</code>에 씁니다. 첫 줄은 <code>PASS</code>와 살펴본 사람입니다. 그 아래에는 아직 열려 있는 문제를 한 줄에 하나씩 <code>OPEN</code>과 함께 적습니다. 릴리스 글에 똑같은 말이 있어야 합니다. 열린 문제가 없으면 <code>OPEN none</code>이라고 적습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">PASS security reviewer
+OPEN 답에는 KB 글에 든 링크와 그림이 그대로 나옵니다
+</code></pre></div>
+<p><strong>먼저 공개 예제를 맞춥니다.</strong> 설치 파일에는 예제가 없고, 예제를 보려는 사람은 <a href="https://github.com/ko-itbuddy/anchorwiki-examples">anchorwiki-examples</a>를 받습니다. 그 저장소를 받은 폴더에 <code>&lt;커밋&gt;</code>의 예제를 프로그램이 옮겨 커밋하고, 푸시는 직접 합니다. <code>&lt;커밋&gt;</code>을 체크아웃한 AnchorWiki에서 터미널로 실행합니다. 공개라고 아직 선언하지 않은 위키가 있으면 사람에게 묻습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/publish_examples.py ../anchorwiki-examples
+git -C ../anchorwiki-examples push origin main
+</code></pre></div>
+<p>커밋에 남는 주소는 누구나 볼 수 있습니다. 그래서 이 명령은 GitHub의 noreply 주소가 아니면 멈춥니다. 다른 주소를 공개해도 될 때만 <code>--address</code>에 그 주소를 적습니다.</p>
+<p>여기서 고치지 않고 <code>examples/</code>를 고쳐 다시 옮깁니다. 지금 그 폴더가 이 커밋의 예제를 담고 있는지는 <code>uv run python tests/publish_examples.py --check ../anchorwiki-examples</code>로 봅니다.</p>
+<p>빠진 것이 있는지 먼저 보고, 없으면 태그를 붙입니다. <code>&lt;커밋&gt;</code>은 3단계에서 본 전체 번호입니다. GitHub의 <code>release/X.Y.Z</code>가 바로 이 커밋에 있어야 합니다. 그사이 나아갔으면 새 커밋으로 2단계부터 다시 합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/check_release.py ready X.Y.Z &lt;커밋&gt; --notes ../release-X.Y.Z.md --records &lt;기록 폴더&gt; --private-words &lt;비공개 낱말 파일&gt;
+uv run python tests/check_release.py tag X.Y.Z &lt;커밋&gt; --notes ../release-X.Y.Z.md --records &lt;기록 폴더&gt; --private-words &lt;비공개 낱말 파일&gt;
+git push origin refs/tags/vX.Y.Z
+</code></pre></div>
+<p><code>ready</code>는 이 커밋에 빠진 것을 모두 알려 줍니다. Mac의 전체 검사(0.8.0과 1.0.0부터의 모든 버전은 Linux와 Windows도), Apple의 git, 따로 한 보안 점검, 릴리스 글이 있고 비공개 낱말이 없는지, 그 글에 커밋의 전체 번호가 있는지, 커밋에 적힌 버전 번호, 아직 쓰지 않은 태그인지, <code>main</code>을 옮길 수 있는 커밋인지, GitHub의 <code>release/X.Y.Z</code>가 이 커밋에 있는지, 마일스톤과 고정한 이슈가 있는지, 공개 예제 저장소를 새로 받았을 때 이 커밋의 예제가 그대로 있는지를 봅니다. GitHub에 물어볼 수 없으면 빠진 것으로 셉니다. <code>tag</code>는 같은 것을 다시 보고, 빠진 것이 없을 때만 이 컴퓨터에 태그를 만듭니다. 푸시는 셋째 명령이 합니다. <code>git tag</code>로 직접 붙이면 이 검사를 건너뛰게 되니 쓰지 않습니다.</p>
+<p>기록은 빠뜨리는 실수를 막을 뿐입니다. 손으로 꾸민 기록이나, 만든 사람이 직접 한 보안 점검은 알아내지 못합니다.</p>
+<p>이제 <code>main</code>과 <code>next</code>를 같은 커밋으로 옮깁니다. <strong>이때부터 사용자가 새 버전을 받습니다.</strong> 둘 중 하나라도 거절되면 둘 다 그대로 남습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git push --atomic origin &lt;커밋&gt;:refs/heads/main &lt;커밋&gt;:refs/heads/next
+</code></pre></div>
+<p>거절되면 <code>main</code>이나 <code>next</code>에 이 커밋에 없는 것이 있습니다. 강제로 밀지 말고, 그것을 <code>release/X.Y.Z</code>에 합친 뒤 2단계부터 다시 합니다. 이미 푸시한 태그는 그대로 두고 다음 번호를 씁니다.</p>
+<p>태그를 푸시해도 저절로 시작하는 검사는 없습니다. 릴리스는 만들어지지 않고, 어디에 올라가는 것도 없습니다.</p>
+<h2 id="6-릴리스-공개하기-저장소-주인">6. 릴리스 공개하기 (저장소 주인)</h2>
+<p>릴리스에는 압축 파일과 그 SHA-256을 함께 올립니다. GitHub가 저절로 만드는 압축 파일은 내용이 같아도 나중에 바이트가 달라질 수 있어서, 값을 적어 두고 비교하기에 알맞지 않습니다. 파일은 저장소 밖의 빈 폴더에 만듭니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">mkdir ../release-X.Y.Z-files
+git archive --format=tar --prefix=anchorwiki-X.Y.Z/ &lt;커밋&gt; | gzip -n -9 &gt; ../release-X.Y.Z-files/anchorwiki-X.Y.Z.tar.gz
+(cd ../release-X.Y.Z-files &amp;&amp; shasum -a 256 anchorwiki-X.Y.Z.tar.gz &gt; SHA256SUMS &amp;&amp; shasum -a 256 -c SHA256SUMS)
+gh release create vX.Y.Z --verify-tag --draft --title &quot;AnchorWiki X.Y.Z&quot; --notes-file ../release-X.Y.Z.md ../release-X.Y.Z-files/anchorwiki-X.Y.Z.tar.gz ../release-X.Y.Z-files/SHA256SUMS
+gh release edit vX.Y.Z --draft=false --latest
+</code></pre></div>
+<p><code>gh release create</code>는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. <code>install.sh</code>와 <code>anc self update</code>가 이 두 파일을 받아 설치합니다. 그래서 파일 이름과 압축 안의 폴더 이름(<code>anchorwiki-X.Y.Z/</code>)을 바꾸면 안 됩니다. 파일이 없거나 값이 다르면 설치가 멈춥니다. <code>--latest</code>로 공개하는 순간 자동 업데이트를 켠 사람에게도 나갑니다. 압축 파일에는 예제, 시험 코드, 관리자만 쓰는 파일이 없습니다. 빼는 것은 <code>.gitattributes</code>에 적습니다.</p>
+<h2 id="7-다른-버전에-합치고-브랜치-지우기">7. 다른 버전에 합치고 브랜치 지우기</h2>
+<ol>
+<li>
+<p>열려 있는 다른 <code>release/</code> 브랜치마다 <code>main</code>을 합치고, 보안 점검을 한 뒤 푸시합니다.</p>
+</li>
+<li>
+<p>아직 끝나지 않은 작업과 이슈, PR을 다음 버전으로 옮깁니다. 이 버전을 이끄는 관리자가 해도 됩니다. 일부만 끝난 작업은 「합침」에 두고, 남은 이슈를 <code>gh issue edit &lt;작업 번호&gt; --remove-sub-issue &lt;이슈 번호&gt;</code>로 떼어 다음 버전의 새 작업에 묶습니다. <strong>브랜치를 지우기 전에 해야 합니다.</strong> 대상 브랜치를 지우면 GitHub가 열린 PR을 닫습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">gh pr list --base release/X.Y.Z --state open
+gh pr edit &lt;번호&gt; --base release/&lt;다음 버전&gt;
+gh pr comment &lt;번호&gt; --body-file &lt;알리는 글&gt;
+gh issue edit &lt;이슈 번호&gt; --milestone v&lt;다음 버전&gt;
+</code></pre></div>
+<p>알리는 글에는 세 가지를 적습니다. <code>X.Y.Z</code>가 나왔고 PR의 대상이 <code>release/&lt;다음 버전&gt;</code>으로 바뀌었다는 것, 작업한 브랜치는 그대로라는 것, 새 브랜치를 합쳐 푸시하면 검사가 다시 시작된다는 것입니다. 합치는 명령은 <a href="contributing/first-contribution.html#7-%EA%B7%B8%EB%8B%A4%EC%9D%8C">처음 기여하기</a>에 있습니다.</p>
+</li>
+<li>
+<p>지울 브랜치에 <code>main</code>에 없는 커밋이나 열린 PR이 없는지 봅니다. 처음 세 명령이 아무것도 출력하지 않아야 지웁니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git fetch origin
+git log --oneline origin/main..origin/release/X.Y.Z
+gh pr list --base release/X.Y.Z --state open
+git push origin --delete release/X.Y.Z
+</code></pre></div>
+</li>
+<li>
+<p>이 버전에 들어간 작업의 카드를 <a href="https://github.com/users/ko-itbuddy/projects/7">현황판</a>에서 「끝」으로 옮깁니다. 하위 이슈는 합칠 때 이미 닫혀 있어야 합니다. 열린 것이 있으면 정말 들어갔는지 확인합니다. 「합침」에 이 버전의 카드가 남지 않아야 합니다.</p>
+</li>
+<li>
+<p>마일스톤을 닫고, 이슈의 고정을 풀고 닫습니다.</p>
+</li>
+</ol>
+<h2 id="급하게-고칠-때">급하게 고칠 때</h2>
+<p>순서는 같습니다. <code>main</code>에서 다음 <code>PATCH</code>의 <code>release/X.Y.Z</code>를 만들어 고치고 냅니다. 이미 열려 있는 다른 버전은 기다리지 않습니다. 낸 뒤 7단계에서 그 버전들에도 합칩니다.</p>
+<h2 id="잘못된-릴리스를-되돌릴-때">잘못된 릴리스를 되돌릴 때</h2>
+<p>같은 번호를 다시 쓰지 않고 다음 번호로 고칩니다.</p>
+<ol>
+<li>
+<p>문제의 커밋을 <code>git revert &lt;커밋&gt;</code>으로 되돌리거나 고친 커밋을 만듭니다. 합친 커밋을 되돌릴 때는 <code>git revert -m 1 &lt;커밋&gt;</code>입니다.</p>
+</li>
+<li>
+<p><code>PATCH</code>를 하나 올리고 1단계부터 다시 합니다. <code>CHANGELOG.md</code>에는 어느 버전에 무슨 문제가 있었고 사용자가 무엇을 해야 하는지 적습니다.</p>
+</li>
+<li>
+<p>고친 버전이 나오기 전까지 주인이 잘못된 릴리스에 표시를 답니다. 글 맨 위에 문제와 피하는 방법을 적은 파일을 만들어 넣습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">gh release edit vX.Y.Z --prerelease --notes-file &lt;고친 글&gt;
+</code></pre></div>
+</li>
+</ol>
+<ul>
+<li><strong>이미 받은 사람:</strong> 고친 버전으로 <code>main</code>을 옮기면 다음 <code>git pull</code>에서 고친 것을 받습니다. 이전 버전의 코드로 돌아가라고 권하기 전에, 그 버전에 알려진 보안 문제가 없는지 변경 기록에서 확인하세요.</li>
+<li><strong>새 버전이 KB의 형식을 바꿨다면:</strong> AnchorWiki만 되돌리면 옮긴 KB를 이전 버전이 읽지 못할 수 있습니다. 옮긴 KB도 읽는 고친 버전을 내는 쪽이 안전합니다.</li>
+<li><strong>비밀 값이 나갔다면:</strong> 되돌려도 기록에 남습니다. 그 값을 먼저 못 쓰게 만들고 주인에게 알리세요.</li>
+</ul>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#누가-하나">누가 하나</a>
+<a class="lvl-2" href="#반드시-보이는-곳에서-만들기">반드시 보이는 곳에서 만들기</a>
+<a class="lvl-3" href="#목록을-정한-뒤에는-더하지-않기">목록을 정한 뒤에는 더하지 않기</a>
+<a class="lvl-3" href="#합치기-전에-읽고-다른-버전에도-합치기">합치기 전에 읽고, 다른 버전에도 합치기</a>
+<a class="lvl-2" href="#1-번호를-정하고-바꾸기">1. 번호를 정하고 바꾸기</a>
+<a class="lvl-2" href="#2-검사하고-releasexyz에-푸시하기">2. 검사하고 `release/X.Y.Z`에 푸시하기</a>
+<a class="lvl-2" href="#3-같은-커밋을-linux와-windows에서도-검사하기">3. 같은 커밋을 Linux와 Windows에서도 검사하기</a>
+<a class="lvl-2" href="#4-릴리스-글-만들기">4. 릴리스 글 만들기</a>
+<a class="lvl-2" href="#5-태그를-붙이고-main과-next-옮기기-저장소-주인">5. 태그를 붙이고 `main`과 `next` 옮기기 (저장소 주인)</a>
+<a class="lvl-2" href="#6-릴리스-공개하기-저장소-주인">6. 릴리스 공개하기 (저장소 주인)</a>
+<a class="lvl-2" href="#7-다른-버전에-합치고-브랜치-지우기">7. 다른 버전에 합치고 브랜치 지우기</a>
+<a class="lvl-2" href="#급하게-고칠-때">급하게 고칠 때</a>
+<a class="lvl-2" href="#잘못된-릴리스를-되돌릴-때">잘못된 릴리스를 되돌릴 때</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

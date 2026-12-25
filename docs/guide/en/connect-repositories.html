@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en" data-base="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2. Connect repositories and draw the map · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
+  <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><img src="../../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log</a><a class="" href="../../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link active" href="connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item current" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item " href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><h1 id="connect-repositories-and-draw-the-map">Connect repositories and draw the map</h1>
+<p>Register a screen repository and a server repository in the knowledge base, and draw the path a request from the screen takes through the server to a table. This path is called the &quot;map&quot;.</p>
+<p>This page continues with the <code>team-wiki</code> made in <a href="start-a-team-kb.html">Start a team knowledge base</a>. The example is a made-up bookshop (<code>examples/bookshop</code>); the screen is in TypeScript and the server uses Spring.</p>
+<h2 id="1-prepare-the-language-servers">1. Prepare the language servers</h2>
+<p>The map is drawn by language servers. They are the same programs an editor uses for &quot;go to definition&quot;. First see what is installed.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/anc.py list
+</code></pre></div>
+<p>The bookshop example needs <code>typescript</code>, <code>java</code> and <code>spring</code>. The command below only shows the source and size and downloads nothing.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/anc.py install typescript java spring
+</code></pre></div>
+<p>If that is fine, add <code>--yes</code> to download. Together they are about 165 MB, and you need Node 20 or later and Java 21 or later. Spring needs both <code>java</code> and <code>spring</code>.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/anc.py install typescript java spring --yes
+</code></pre></div>
+<p>They are installed only under <code>~/.local/share/anchorwiki/</code> in your home folder. To remove one, use <code>uv run scripts/anc.py uninstall &lt;name&gt;</code>.</p>
+<h3 id="when-you-only-read-python-code">When you only read Python code</h3>
+<p>You need no language server. Register the repository as in <a href="#2-register-the-repositories">step 2</a>, then run this command.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/update.py --no-map --kb ../team-wiki/kb
+</code></pre></div>
+<p>Within it, <code>extract.py</code> finds the functions and classes of Python and the calls between functions. Functions in other languages, and the path from a screen through the server to a table, appear only when you draw the map.</p>
+<h2 id="2-register-the-repositories">2. Register the repositories</h2>
+<p><code>../../anchorwiki</code> is a <code>git clone</code> of AnchorWiki. After a one-line install, get <a href="https://github.com/ko-itbuddy/anchorwiki-examples">anchorwiki-examples</a> and write the paths of its <code>bookshop/</code> instead.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/add_source.py web ../../anchorwiki/examples/bookshop/web --kind code --branch main --kb ../team-wiki/kb
+uv run scripts/add_source.py api ../../anchorwiki/examples/bookshop/api --kind code --branch main --settings &#x27;{&quot;ddl&quot;:{&quot;dialect&quot;:&quot;mysql&quot;,&quot;schema&quot;:&quot;bookshop&quot;}}&#x27; --kb ../team-wiki/kb
+uv run scripts/fetch.py --kb ../team-wiki/kb
+</code></pre></div>
+<ul>
+<li><code>web</code> and <code>api</code> are the names given to the repositories. These names appear in answers.</li>
+<li>Write the location as a path seen from the knowledge base folder. You can register a subfolder of a repository, as in the example.</li>
+<li><code>ddl</code> is the setting that says to read table definitions too. For a repository with no tables, leave out <code>--settings</code>.</li>
+</ul>
+<h3 id="when-you-register-your-own-repositories">When you register your own repositories</h3>
+<p>Change the names (<code>web</code>, <code>api</code>), the locations and the branch name. If you cloned <code>my-api</code> next to <code>team-wiki</code>, the location is <code>../../my-api</code>.</p>
+<ul>
+<li><strong>The location is a folder cloned onto your computer.</strong> A web address cannot be used. If <code>git fetch</code> works in that folder, private repositories are read too. Team members must also clone the same repositories in the same relative positions.</li>
+<li><strong>Only what has been pushed to the remote is read.</strong> Code that is not committed or not pushed is not read, and you get a warning.</li>
+<li><strong>No build is needed.</strong> The public Spring example was also read as downloaded, without building.</li>
+</ul>
+<p>If a repository holds another one (a submodule), register that folder as a source of its own. <code>update.py</code> names each submodule that is not registered, with the command that registers it. Once it is registered and the map is drawn, calls from the outer code lead to the functions of the submodule. When the outer repository pins another commit, the next <code>update.py</code> links them anew.</p>
+<ul>
+<li><strong>The commit that the outer repository pins is read</strong>, not the newest of the submodule. A <code>--branch</code> of the submodule is not used.</li>
+<li><strong>A submodule that is not cloned is not fetched.</strong> You get the <code>git submodule update --init</code> command. If the clone does not have the pinned commit, it is fetched with your usual git login.</li>
+</ul>
+<p><code>ddl</code> takes the items below. All of them can be omitted.</p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dialect</code></td>
+<td><code>mysql</code> or <code>postgres</code></td>
+</tr>
+<tr>
+<td><code>schema</code></td>
+<td>The name to use when the SQL has no schema name</td>
+</tr>
+<tr>
+<td><code>paths</code></td>
+<td>Folders to read. Example: <code>[&quot;db/migration&quot;]</code></td>
+</tr>
+</tbody>
+</table>
+<p>It reads <code>.sql</code> files (including Flyway) and Laravel migrations. It does not read Liquibase XML or YAML. It does not connect to the DB. If there is only JPA code and no table definition, functions and tables are not linked. If the definitions are in another repository, register that repository too.</p>
+<h2 id="3-draw-the-map">3. Draw the map</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl scripts/map.py --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+</code></pre></div>
+<p>The bookshop example takes about 20 seconds the first time. Look at these two lines in the result.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">ok map calls=2 routes=2 links=0 open_gaps=1 ...
+ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 writes=0 open_gaps=1 ...
+</code></pre></div>
+<p>It found 2 requests from the screen, 2 APIs the server receives and 2 tables. But the number of links made (<code>links</code>) is 0. The screen code says only <code>/api</code>, so the tool cannot be sure which server the request goes to. <code>reads</code> is the number of links where a function reads a table; <code>creates</code>, <code>updates</code> and <code>deletes</code> count those where it adds, changes or removes rows. <code>writes</code> counts those where the code does not say which, such as <code>save</code>. They are 0 because which DB it is has not been decided yet.</p>
+<h3 id="apis-of-frameworks-that-anchorwiki-does-not-read">APIs of frameworks that AnchorWiki does not read</h3>
+<p>AnchorWiki itself reads the server APIs of Spring, Laravel, FastAPI, NestJS and Express. For other frameworks, such as Gin, Rails, Flask and Fastify, it uses <a href="https://owasp.org/www-project-noir/">OWASP Noir</a> when that is installed. It was tried with 1.6.0. You install Noir yourself; without it, the map is drawn without these APIs.</p>
+<p>Noir gets only committed files. Its features that use AI or send requests to a server stay off, and your own Noir settings file is not read. An API that Noir read is marked <code>read by OWASP Noir 1.6.0</code> and stays unconfirmed (<code>미확인</code>), because Noir has limits:</p>
+<ul>
+<li>It may list APIs that the server never registers.</li>
+<li>When the front of an address comes from an environment variable, that part may be missing. Where Noir says so, the address is left as a gap and not stored as an API.</li>
+<li>Finding none does not mean that there is no API. After an error, the map says <code>could not read all of it</code> and keeps one gap.</li>
+</ul>
+<p>When the map is drawn again on a computer without Noir, the APIs that Noir found before stay as they are, and a note says that they were not looked at again. The same holds when Noir stops with an error. Such an API leaves the map when Noir read everything and no longer finds it, or when its file is gone. To leave Noir out, set the environment variable <code>KAG_NOIR=off</code>.</p>
+<h3 id="follow-one-value">Follow one value</h3>
+<p>Name a column when you want to know what is affected if it is empty (NULL). Run this after its table has been read.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl scripts/map.py --kb &lt;dir&gt; --follow orders.receiver_name
+</code></pre></div>
+<p>For each SQL text in the code, the map stores the function that uses the value (<code>uses_value</code>) or sets it (<code>sets_value</code>), and writes what happens to an empty one in <code>if_empty</code>.</p>
+<table>
+<thead>
+<tr>
+<th><code>if_empty</code></th>
+<th>When the value is empty</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>refused</code></td>
+<td>the database refuses to store it</td>
+</tr>
+<tr>
+<td><code>passed-on</code></td>
+<td>the empty value is passed on as it is</td>
+</tr>
+<tr>
+<td><code>replaced</code></td>
+<td>another value takes its place</td>
+</tr>
+<tr>
+<td><code>row-left-out</code></td>
+<td>the row is missing from the result</td>
+</tr>
+<tr>
+<td><code>not-counted</code></td>
+<td>it does not count in the sum or the number</td>
+</tr>
+<tr>
+<td><code>unconfirmed</code></td>
+<td>no tool could confirm it. This does not mean that it is safe</td>
+</tr>
+<tr>
+<td><code>differs</code></td>
+<td>it differs between the SQL texts. The evidence names each one</td>
+</tr>
+</tbody>
+</table>
+<p>For the APIs and requests that this value may pass, the map also stores the items of their bodies (<code>field</code>). <code>same_value</code> ties the item that one program sends to the item that the other reads. It does so only when a stored request (<code>requests</code>) ties the two programs and both bodies have the same name at the same place. The same name alone ties nothing. A body whose type is not written down stays an open place (<code>field-untyped</code>). Requests are looked for in the functions that have the value and in those they call directly, so a request sent from deeper inside may be missing.</p>
+<p>No tool can prove which item of a body holds the column. The map says so with an open place (<code>field-not-tied</code>) that lists the items. If you know the item, follow it too: give its id to <code>map.py --follow</code> beside the column. Then the map asks the language server which functions use the item and which set it, for this item and for those tied to it by <code>same_value</code>. The words are those of the table above. What the server could not tell stays an open place (<code>field-use-open</code>), also when no language server is there. An item without relations is therefore not proved to be unused.</p>
+<p>Access without a visible SQL text (JPA, for example) leaves an open place (<code>value-unread</code>) instead of such a relation. <code>map.py --kb &lt;dir&gt; --gaps --reason value-unread</code> lists them. A missing relation does not prove that the value is not used. To stop, take the column out of the <code>follow</code> list below <code>[values]</code> in <code>kb.toml</code> and draw the map again.</p>
+<h2 id="4-see-what-was-not-linked">4. See what was not linked</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/map.py --kb ../team-wiki/kb --gaps
+</code></pre></div>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">open gaps (2)
+  [base-unbound] api:src/main/java/bookshop/BookStore.java:14 db:default (needs binding, closed by model, waits 2) candidates: schema.api/bookshop
+  [base-unbound] web:src/api.ts:6 /api (needs binding, closed by model, waits 2) candidates: api:src/main/java/bookshop/BookController.java:19, ...
+</code></pre></div>
+<p>Two places are empty. The first line means it does not know which schema the server's DB is, and the second that it does not know which server the screen's <code>/api</code> is. <code>closed by model</code> means it can be given to an AI, not that it has already been filled. <code>candidates</code> are the possible answers, and <code>waits 2</code> means that 2 places will be resolved once this one is decided.</p>
+<h2 id="5-link-to-the-wiki-of-another-team">5. Link to the wiki of another team</h2>
+<p>Get the knowledge base of the other team onto your computer and put it on your list. <code>scan</code> looks for Jira tickets, wiki pages and Figma screens with the same number in both wikis. It only shows them; with <code>--apply</code> it stores the links.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/peers.py add &lt;kb folder of the other wiki&gt;
+uv run scripts/link.py scan &lt;name of the other wiki&gt; --kb ../team-wiki/kb
+uv run scripts/link.py scan &lt;name of the other wiki&gt; --kb ../team-wiki/kb --apply
+</code></pre></div>
+<p>Or tell the AI &quot;link this wiki with another wiki&quot;: it shows what could be linked first and stores it after your yes. After &quot;bring it up to date&quot; it also tells you when there is something to link.</p>
+<p>Run <code>build.py</code> after storing. A link made this way counts only after a review.</p>
+<p>When the other item changes or is gone, answers show <code>changed</code> or <code>gone</code> and <code>check.py</code> fails. Look at it, then run <code>link.py add</code> again to match what it says now. When the other wiki is not on your computer, the state is <code>unchecked</code>. The <a href="../../reference.html">reference</a> tells how to link by hand.</p>
+<p>Next: <a href="fill-gaps.html">Fill the gaps</a></p>
+<nav class="guide-pager" aria-label="Step navigation"><a class="pager-card prev" href="start-a-team-kb.html"><span class="pager-label">← Previous</span><span class="pager-title">1. Start KB</span></a><a class="pager-card next" href="fill-gaps.html"><span class="pager-label">Next →</span><span class="pager-title">3. Fill Gaps</span></a></nav></main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#1-prepare-the-language-servers">1. Prepare the language servers</a>
+<a class="lvl-3" href="#when-you-only-read-python-code">When you only read Python code</a>
+<a class="lvl-2" href="#2-register-the-repositories">2. Register the repositories</a>
+<a class="lvl-3" href="#when-you-register-your-own-repositories">When you register your own repositories</a>
+<a class="lvl-2" href="#3-draw-the-map">3. Draw the map</a>
+<a class="lvl-3" href="#apis-of-frameworks-that-anchorwiki-does-not-read">APIs of frameworks that AnchorWiki does not read</a>
+<a class="lvl-3" href="#follow-one-value">Follow one value</a>
+<a class="lvl-2" href="#4-see-what-was-not-linked">4. See what was not linked</a>
+<a class="lvl-2" href="#5-link-to-the-wiki-of-another-team">5. Link to the wiki of another team</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

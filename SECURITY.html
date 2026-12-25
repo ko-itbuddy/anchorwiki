@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko" data-base="">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>보안 문제 알리기 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="docs/assets/logo.svg">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="index.html"><img src="docs/assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="index.html">소개</a><a class="" href="docs/guide/start-a-team-kb.html">안내서</a><a class="" href="docs/work-log.html">작업 일지</a><a class="active" href="docs/reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="index.html" selected>한국어</option><option value="en/index.html">English</option><option value="docs/i18n/README.ja.html">日本語</option><option value="docs/i18n/README.zh-CN.html">简体中文</option><option value="docs/i18n/README.es.html">Español</option><option value="docs/i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="docs/guide/install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="docs/guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="docs/guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="docs/guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="docs/guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="docs/guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="docs/guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="docs/work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="docs/guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="docs/guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="docs/rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="docs/architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="docs/diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="docs/reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="docs/grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="보안-정책">보안 정책</h1>
+<h2 id="신고-방법">신고 방법</h2>
+<p>보안 문제는 공개 이슈나 PR에 적지 말고 GitHub의 비공개 취약점 신고(private vulnerability reporting)로 알려 주세요.</p>
+<ul>
+<li><a href="https://github.com/ko-itbuddy/anchorwiki/security/advisories/new">비공개 신고 양식</a></li>
+</ul>
+<p>신고에는 문제가 생기는 버전, 재현 순서, 예상되는 영향을 적어 주세요. 회사 데이터, 비밀번호, 토큰 값은 붙이지 말고 가짜 값으로 바꿔 주세요.</p>
+<h2 id="지원-버전">지원 버전</h2>
+<p>최신 릴리스만 지원합니다.</p>
+<h2 id="응답-시간">응답 시간</h2>
+<p>응답하거나 고치는 데 걸리는 시간은 약속하지 않습니다.</p>
+<h2 id="책임의-범위">책임의 범위</h2>
+<p>공개 저장소로 올리는 것을 막는 검사와 비밀번호·키를 걸러 내는 기능은 실수를 줄여 줄 뿐, 유출을 막는다고 보장하지 않습니다. 기밀 유출을 포함한 손해에 대한 책임은 <a href="overview.html#%EB%A9%B4%EC%B1%85">README의 면책</a>과 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/LICENSE">LICENSE</a>의 &quot;No Liability&quot;를 따릅니다.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#신고-방법">신고 방법</a>
+<a class="lvl-2" href="#지원-버전">지원 버전</a>
+<a class="lvl-2" href="#응답-시간">응답 시간</a>
+<a class="lvl-2" href="#책임의-범위">책임의 범위</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ko" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RAG vs CAG vs KAG · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../index.html"><img src="assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../index.html">소개</a><a class="" href="guide/start-a-team-kb.html">안내서</a><a class="" href="work-log.html">작업 일지</a><a class="active" href="reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../index.html" selected>한국어</option><option value="../en/index.html">English</option><option value="i18n/README.ja.html">日本語</option><option value="i18n/README.zh-CN.html">简体中文</option><option value="i18n/README.es.html">Español</option><option value="i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="guide/install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link active" href="rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="rag-vs-cag-vs-kag-왜-anchorwiki인가">RAG vs CAG vs KAG — 왜 AnchorWiki인가?</h1>
+<p>AI 에이전트가 여러 Git 저장소(<strong>Cross-Git-Repo</strong>), Figma 화면·컴포넌트, Confluence 위키, 규정을 정확히 읽고 답하게 만드는 세 가지 대표 방식을 비교합니다.</p>
+<h2 id="1-한눈에-비교">1. 한눈에 비교</h2>
+<table>
+<thead>
+<tr>
+<th>비교 항목</th>
+<th>RAG (Retrieval-Augmented Generation)</th>
+<th>CAG (Cache/Context-Augmented Generation)</th>
+<th><strong>KAG (Knowledge Augmented Generation — 본 저장소)</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>핵심 방식</strong></td>
+<td>문서를 임베딩해 벡터 DB에 넣고 유사 조각 검색</td>
+<td>전체 문서·코드를 긴 컨텍스트 창/캐시에 통째로 적재</td>
+<td><strong>정규 그래프 DB(SQLite) + FTS5 + 키워드 개념망 + 결정론적 근거 앵커</strong></td>
+</tr>
+<tr>
+<td><strong>Cross-Git-Repo 추적</strong></td>
+<td>레포 A→B 호출·계약 관계가 청크 경계에서 끊김</td>
+<td>여러 레포가 커지면 창 한도·비용·주의력 저하 폭발</td>
+<td><code>Expand</code> / <code>Path</code> 연산자로 <strong>멀티홉 Cross-Repo 경로</strong>를 정확히 추적</td>
+</tr>
+<tr>
+<td><strong>인프라·API 키</strong></td>
+<td>벡터 DB + 임베딩 모델 + GPU/API 키</td>
+<td>대용량 프롬프트 캐시/고가 장기 컨텍스트 API</td>
+<td><strong>서버 0 · 벡터 DB 0 · API 키 0</strong> (Python + SQLite + Git)</td>
+</tr>
+<tr>
+<td><strong>변경 감지(신선도)</strong></td>
+<td>바뀐 파일·조항이 구버전 청크와 섞여 오답 유발</td>
+<td>매번 전체 재주입하거나 수동으로 캐시 무효화</td>
+<td><strong>Git 커밋 해시·문서 Revision·이미지 SHA-256</strong>으로 정적 도구가 AI 호출 0회로 선제 동기화</td>
+</tr>
+<tr>
+<td><strong>근거·버전 정밀도</strong></td>
+<td>&quot;대략 이 문서 근처&quot; 수준, 줄 번호·커밋 해시 부재</td>
+<td>인용 누락/환각 발생 시 검증 비용이 높음</td>
+<td><strong><code>AnswerPacket</code> DB 원천 출력</strong>(<code>파일:라인</code> + <code>git:&lt;sha&gt;</code> / <code>rev:&lt;n&gt;</code> + <code>[confirmed:model]</code>·<code>[confirmed:person]</code>/<code>[heuristic:미확인]</code>)</td>
+</tr>
+<tr>
+<td><strong>AI 토큰 비용</strong></td>
+<td>매 검색마다 임베딩 + 많은 청크 투입</td>
+<td>매우 높음 (문서 규모에 비례해 폭증)</td>
+<td><strong>최소</strong> (정적 파이썬이 찾고 정렬하고 AI는 최종 해설만 수행)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-왜-cross-git-repo-환경에서-rag와-cag가-무너지는가">2. 왜 Cross-Git-Repo 환경에서 RAG와 CAG가 무너지는가?</h2>
+<ol>
+<li><strong>서로 다른 저장소와 문서의 연결 고리</strong>
+<ul>
+<li>예: <code>auth-repo</code>의 토큰 검증 함수 ↔ <code>order-repo</code>의 주문 생성 API ↔ Figma <code>refund-modal</code> 화면 ↔ Confluence 배포 정책 페이지.</li>
+<li>RAG는 문장이 비슷한 조각을 뽑을 뿐 &quot;누가 누구를 호출·참조하는지&quot; 알지 못합니다.</li>
+</ul>
+</li>
+<li><strong>바뀐 코드·문서의 즉시 감지</strong>
+<ul>
+<li>코드 한 줄만 바뀌어도 커밋 해시(<code>git:&lt;sha&gt;</code>)와 블롭 해시(<code>blob:&lt;sha&gt;</code>)가 바뀝니다.</li>
+<li>AnchorWiki는 <code>scripts/sync.py</code>가 <strong>AI 호출 0회</strong>로 커밋과 내용 해시의 변화를 먼저 감지해, 이동된 라인은 자동으로 갱신하고 내용이 바뀐 행은 <code>heuristic</code>(미확인)으로 내립니다.</li>
+</ul>
+</li>
+<li><strong>DB 원천 결과 → AI 해설 분리</strong>
+<ul>
+<li>AI가 기억이나 추측으로 답하는 대신 <code>scripts/answer.py</code>가 먼저 SQLite에서 **근거 명세표(출처·위치·버전·신뢰도)**를 만들고, AI는 그 검증된 패킷만 사용자 언어로 쉽게 설명합니다.</li>
+</ul>
+</li>
+</ol>
+<h2 id="3-정적-도구로-ai-토큰을-아끼는-4단계">3. 정적 도구로 AI 토큰을 아끼는 4단계</h2>
+<ol>
+<li><strong>사전 동기화 (<code>sync.py</code>)</strong>: Git 커밋과 문서의 해시만 확인(AI 호출 0회). Figma·Confluence·Jira는 <code>connect.py &lt;이름&gt; status</code>가 버전만 물어 비교.</li>
+<li><strong>단위 저장 (<code>design_unit.py</code>)</strong>: 전체 캔버스/위키 덤프 금지 — 변경된 Frame/Component/페이지 단위(<code>&lt;= 4096px</code>)만 외부 캐시에 저장.</li>
+<li><strong>결정론적 조회 (<code>answer.py</code>)</strong>: FTS5 + 키워드 개념망(<code>term</code>→<code>concept</code>→<code>node_concept</code>) + BFS 그래프 경로로 결과 표를 생성(AI 호출 0회).</li>
+<li><strong>경량 AI 해설·검토</strong>: 읽기/요약은 <code>haiku</code> / <code>gpt-5.1-codex-mini</code> / <code>flash_lite</code> / <code>gemini-2.5-flash-lite</code> 또는 무료 로컬 <code>ollama</code>가 담당하고, <code>kb-reviewer</code>는 반박 검토에만 투입.</li>
+</ol>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#1-한눈에-비교">1. 한눈에 비교</a>
+<a class="lvl-2" href="#2-왜-cross-git-repo-환경에서-rag와-cag가-무너지는가">2. 왜 Cross-Git-Repo 환경에서 RAG와 CAG가 무너지는가?</a>
+<a class="lvl-2" href="#3-정적-도구로-ai-토큰을-아끼는-4단계">3. 정적 도구로 AI 토큰을 아끼는 4단계</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

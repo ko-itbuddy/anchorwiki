@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="80" viewBox="0 0 320 80" role="img" aria-label="AnchorWiki">
+  <style>
+    .bg { fill: #F3F6FA; }
+    .fg { fill: #16202E; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #16202E; }
+      .fg { fill: #F3F6FA; }
+    }
+  </style>
+  <rect class="bg" x="2" y="2" width="316" height="76" rx="14" stroke="#2B7A9B" stroke-width="2"/>
+  <path d="M28 18H18V62H28M60 18H70V62H60" fill="none" stroke="#2B7A9B" stroke-width="4.5" stroke-linecap="square" stroke-linejoin="miter"/>
+  <circle cx="44" cy="23" r="5" fill="none" stroke="#D95D2E" stroke-width="4"/>
+  <line x1="44" y1="28" x2="44" y2="57" stroke="#D95D2E" stroke-width="4.5" stroke-linecap="round"/>
+  <line x1="34" y1="36" x2="54" y2="36" stroke="#D95D2E" stroke-width="4" stroke-linecap="round"/>
+  <path d="M32 48L44 59L56 48" fill="none" stroke="#D95D2E" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="fg" x="88" y="51" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif" font-size="32" font-weight="800" letter-spacing="-0.5">AnchorWiki</text>
+</svg>

@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="ko" data-base="">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>기여 가이드 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="docs/assets/logo.svg">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="index.html"><img src="docs/assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="index.html">소개</a><a class="" href="docs/guide/start-a-team-kb.html">안내서</a><a class="" href="docs/work-log.html">작업 일지</a><a class="active" href="docs/reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="index.html" selected>한국어</option><option value="en/index.html">English</option><option value="docs/i18n/README.ja.html">日本語</option><option value="docs/i18n/README.zh-CN.html">简体中文</option><option value="docs/i18n/README.es.html">Español</option><option value="docs/i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="docs/guide/install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="docs/guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="docs/guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="docs/guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="docs/guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="docs/guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="docs/guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="docs/work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="docs/guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="docs/guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="docs/rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="docs/architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="docs/diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="docs/reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="docs/grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="기여-가이드-contributing">기여 가이드 (Contributing)</h1>
+<p><a href="docs/i18n/CONTRIBUTING.en.html">English</a></p>
+<p><code>anchorwiki</code>에 대한 기여를 적극 환영합니다!</p>
+<p><strong>처음이라면</strong> <a href="docs/contributing/first-contribution.html">처음 기여하기</a>에 fork부터 draft PR까지의 명령이 있습니다. 일마다 고칠 폴더는 <a href="docs/contributing/areas.html">어느 파일을 고치나</a>에 있습니다.</p>
+<p><strong>고치다가 막히면</strong> <a href="docs/tips-for-contributors.html">기여할 때 도움이 되는 팁</a>에서 지금 하는 일에 맞는 제목만 읽어 보세요. 테스트, 인자 바꾸기, 새 옵션, 속도 같은 상황별로 있습니다.</p>
+<h2 id="환영하는-기여-분야">환영하는 기여 분야</h2>
+<ul>
+<li><strong>새 도메인 팩 (<code>packs/&lt;이름&gt;/</code>)</strong>: 법률, 의료, 연구 논문, 게임 기획, 인프라 운영 등</li>
+<li><strong>새 커넥터 (<code>kagkit/adapters/connectors/</code>)</strong>: Notion, Linear, Slack, GitLab/Gitee, Google Docs 등 (<code>ConnectorPort</code> 구현)</li>
+<li><strong>새 읽기 모델 어댑터 (<code>kagkit/adapters/reader/</code>)</strong>: <code>llama.cpp</code>, <code>vLLM</code>, <code>LM Studio</code> 등 (<code>ReaderPort</code> 구현)</li>
+<li><strong>새 저장소/코덱 어댑터</strong>: PostgreSQL, DuckDB, Lance 등 (<code>KnowledgeStore</code> / <code>DumpCodec</code> 구현)</li>
+<li><strong>묶음 알고리즘 (<code>kagkit/adapters/grouper/</code>)</strong>: 관련 있는 함수·테이블·API 묶기 (<a href="docs/grouper.html">방법</a>)</li>
+<li><strong>다국어 번역 (<code>docs/i18n/</code>)</strong>: 오타 수정, 신규 언어 README 추가</li>
+<li><strong>Rust 네이티브 GUI 툴</strong>: <code>Agenda</code>의 멀티 레포 그래프 탐색기·번들 뷰어 개발 참여</li>
+</ul>
+<h2 id="작업은-이슈에서-시작합니다">작업은 이슈에서 시작합니다</h2>
+<p>누가 무엇을 하고 있는지는 <a href="https://github.com/users/ko-itbuddy/projects/7">현황판</a>에서 봅니다. 기여하는 분과 관리자 모두 아래 순서를 지킵니다.</p>
+<table>
+<thead>
+<tr>
+<th>말</th>
+<th>뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>이슈</td>
+<td>버그 하나, 바라는 것 하나. 누구나 언제든 엽니다. 현황판에는 올라가지 않습니다</td>
+</tr>
+<tr>
+<td>작업</td>
+<td>한 사람이 한 번에 하는 일. 제목이 <code>[작업]</code>으로 시작하고 <code>task</code> 라벨이 붙은 이슈입니다. 현황판에는 작업만 올라갑니다</td>
+</tr>
+</tbody>
+</table>
+<p>작업은 두 가지로 만듭니다. 관련 있는 이슈를 묶거나, 이슈에서 나오지 않은 개선, 개편, 실험을 바로 올립니다.</p>
+<ol>
+<li><strong>이슈:</strong> 고치고 싶은 것이 있으면 <a href="https://github.com/ko-itbuddy/anchorwiki/issues/new/choose">이슈를 엽니다</a>. 무엇을 왜 바꾸고 싶은지 적습니다.</li>
+<li><strong>작업 만들기:</strong> <a href="https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease">아직 묶이지 않은 이슈</a>에서 같은 곳을 고치거나 함께 시험할 것을 골라 하위 이슈로 답니다. 작업 하나는 한 사람이 한 버전에서 끝낼 만큼만 묶습니다. 고칠 곳과, 같은 곳을 고치는 다른 작업의 번호도 적습니다. 개선, 개편, 실험은 하위 이슈 없이 만들고, 끝났다는 증거를 적습니다.</li>
+<li><strong>맡기:</strong> 시작하기 전에 담당자에 자기 이름을 넣고 카드를 「하는 중」으로 옮깁니다. 그리고 「제가 할게요」, 먼저 할 일, 고칠 폴더와 브랜치 이름을 댓글로 적습니다. 「하는 중」이나 「확인 중」인 다른 작업과 고칠 곳이 겹치면 먼저 그 사람과 이야기합니다. 한 작업을 끝내고 다음 작업을 맡습니다. 다른 사람의 답을 기다리는 동안에만 하나를 더 맡을 수 있습니다.</li>
+<li><strong>브랜치:</strong> 마일스톤이 브랜치를 정합니다. <code>vX.Y.Z</code>이면 <code>release/X.Y.Z</code>입니다. 이 브랜치의 최신 커밋에서 자기 브랜치를 만들고 <code>git commit -s</code>로 커밋합니다. 하위 이슈는 작업의 마일스톤을 따릅니다. 마일스톤이 없거나 그 <code>release/X.Y.Z</code> 브랜치가 아직 없으면 시작하지 않은 버전입니다. 버전을 이끄는 관리자나 저장소 주인에게 먼저 물어보세요. 이미 자기 컴퓨터에서 해 보던 것이 있으면 최신 <code>release/X.Y.Z</code>에서 새 브랜치를 만들어 커밋을 옮기고(<code>git cherry-pick -s</code>), 잰 숫자는 다시 잽니다.</li>
+<li><strong>PR:</strong> 다 되지 않았어도 일찍 같은 <code>release/X.Y.Z</code>로 draft PR을 열고, 작업과 이슈의 번호를 적습니다. GitHub는 처음에 <code>main</code>을 골라 두니 대상 브랜치(base)를 바꿔야 합니다. 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다.</li>
+<li><strong>진행 상황:</strong> 하루 일을 멈추거나, 막히거나, 계획이 바뀌면 작업에 댓글을 한 번 답니다. 어디까지 했고, 다음에 무엇을 하고, 무엇이 필요한지 적습니다. 하다가 떠오른 새 일은 하던 작업에 더하지 않고 이슈로 엽니다.</li>
+<li><strong>끝내기:</strong> 다 되면 PR의 draft를 풀고, 볼 사람을 정합니다. 만든 사람이 아닌 다른 사람이 보고, 그 버전을 이끄는 관리자가 합칩니다. 이끄는 사람이 만든 PR은 다른 관리자가 합칩니다. 버전마다 이끄는 사람은 <a href="https://github.com/ko-itbuddy/anchorwiki/issues">고정한 이슈</a>에 적혀 있습니다.</li>
+</ol>
+<p><strong>카드는 그 작업을 하는 사람이 그때그때 옮깁니다.</strong></p>
+<table>
+<thead>
+<tr>
+<th>칸</th>
+<th>언제</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>할 일</td>
+<td>아직 시작하지 않았습니다. 담당자가 없으면 맡을 수 있습니다. 담당자가 있으면 그 사람이 할 예정이니 먼저 댓글로 물어봅니다</td>
+</tr>
+<tr>
+<td>하는 중</td>
+<td>담당자가 정해졌고 시작했습니다</td>
+</tr>
+<tr>
+<td>확인 중</td>
+<td>PR의 draft를 풀고 다른 사람이 보기를 기다립니다</td>
+</tr>
+<tr>
+<td>합침</td>
+<td>하위 이슈를 모두 <code>release/X.Y.Z</code>에 합쳤고, 아직 공개 전입니다. 아래 <a href="#%ED%95%A9%EC%B9%9C-%EB%92%A4">합친 뒤</a>를 먼저 합니다</td>
+</tr>
+<tr>
+<td>끝</td>
+<td>버전이 공개됐거나, 하지 않기로 하고 닫았습니다. 카드를 여기로 옮기면 GitHub가 작업을 닫습니다</td>
+</tr>
+</tbody>
+</table>
+<h3 id="합친-뒤">합친 뒤</h3>
+<p>합친 사람이 바로 합니다.</p>
+<ol>
+<li><strong>그 PR이 끝낸 하위 이슈를 닫습니다.</strong> 들어간 버전과 PR 번호를 댓글로 적습니다. GitHub는 <code>main</code>에 합칠 때만 이슈를 저절로 닫으므로 직접 닫습니다.</li>
+<li><strong>작업에 결과를 댓글로 적습니다.</strong> 전에는 어땠고 지금은 어떤지, PR 번호, 남은 일을 적습니다.</li>
+<li><strong>하위 이슈가 모두 닫혔으면 카드를 「합침」으로 옮깁니다.</strong> 남은 것이 있으면 「하는 중」에 둡니다.</li>
+</ol>
+<p>작업 이슈는 버전이 공개될 때 닫습니다.</p>
+<p><strong>이럴 때는 이렇게 합니다.</strong></p>
+<table>
+<thead>
+<tr>
+<th>상황</th>
+<th>할 일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>데이터가 사라지거나 멈추는 급한 고장</td>
+<td>묶지 않고 바로 작업으로 올려, 가장 먼저 나갈 버전에서 고칩니다. 보안 문제는 <a href="SECURITY.html">비공개로</a> 알립니다</td>
+</tr>
+<tr>
+<td>두 작업이 같은 곳을 고칠 때</td>
+<td>먼저 시작한 작업을 먼저 합칩니다. 작업에 적힌 순서는 둘 다 시작하지 않았을 때 권하는 것입니다. 다르게 하려면 두 사람이 정해 두 작업에 적습니다. 정하지 못하면 버전을 이끄는 관리자가, 버전이 서로 다르면 저장소 주인이 정합니다</td>
+</tr>
+<tr>
+<td>시작한 작업에 관련 이슈가 새로 생겼을 때</td>
+<td>하던 작업에 더하지 않습니다. 다음 작업에 묶습니다</td>
+</tr>
+<tr>
+<td>버전 안에 다 못 할 때</td>
+<td>끝낸 것까지 합칩니다. 남은 하위 이슈는 다음 버전의 새 작업으로 옮기고, 끝낸 작업은 「합침」에 둡니다. 새 작업은 같은 사람이 이어서 합니다. 끝낸 것이 없으면 작업, 하위 이슈, PR을 함께 다음 버전으로 옮깁니다. 버전을 이끄는 관리자가 합니다</td>
+</tr>
+<tr>
+<td>실험이 해 볼 만할 때</td>
+<td>잰 값과 어떤 버전에서 쟀는지 적고 다른 사람의 확인을 받습니다. 코드로 내놓을 것은 새 작업으로 만들어 실험의 번호를 적습니다. 실험은 「Close as completed」로 닫습니다</td>
+</tr>
+<tr>
+<td>해 보니 하지 않는 것이 나을 때</td>
+<td>잰 결과와 이유를 적고 「Close as not planned」로 닫습니다. 다음 사람이 같은 것을 다시 해 보지 않게 하려는 것입니다</td>
+</tr>
+<tr>
+<td>검토가 이틀 넘게 없을 때</td>
+<td>한 번 더 부탁합니다. 그래도 없으면 버전을 이끄는 관리자가 다른 사람이나 새로 연 AI 세션의 검토를 받아 합칠 수 있습니다. 데이터 손실이나 보안에 관한 변경은 사람의 검토를 기다립니다</td>
+</tr>
+<tr>
+<td>하는 중인 작업에 사흘 넘게 소식이 없을 때</td>
+<td>댓글로 묻습니다. 답이 없다고 바로 가져가지 않고, 버전을 이끄는 관리자가 정합니다</td>
+</tr>
+</tbody>
+</table>
+<p>더 못 하게 되면 어디까지 했는지 적고, 담당자에서 이름을 빼고, 카드를 「할 일」로 돌려놓습니다. 그래야 다른 사람이 이어서 합니다.</p>
+<p>현황판에 쓸 권한이 없는 분은 하고 싶은 이슈나 작업에 「제가 할게요」라고 댓글만 달면 됩니다. 관리자가 담당자를 정하고, 맡을 파일과 돌릴 테스트를 알려 드립니다. 묶인 이슈 하나만 맡으셨다면 그 작업에도 누가 무엇을 하는지 댓글로 남깁니다. 현황판에 쓸 권한은 저장소 주인이 관리자에게 줍니다. 명령으로 카드를 옮기려면 <code>gh auth refresh -s project</code>를 한 번 실행합니다.</p>
+<p>새로 올라온 이슈는 버전을 이끄는 관리자가 하던 작업을 끝낼 때마다 묶습니다. 어느 버전에 넣을지는 저장소 주인과 정합니다.</p>
+<p>오타는 이슈 없이 고쳐도 됩니다. 열려 있는 <code>release/X.Y.Z</code> 중 번호가 가장 낮은 곳으로 PR을 엽니다.</p>
+<p>그 버전을 낼 때까지 끝나지 않으면 관리자가 이슈와 PR을 다음 버전으로 옮기고 PR에 알립니다. 작업한 브랜치는 그대로 있습니다. 새 <code>release/X.Y.Z</code>를 합치고 이어서 하면 됩니다.</p>
+<h2 id="브랜치">브랜치</h2>
+<table>
+<thead>
+<tr>
+<th>브랜치</th>
+<th>들어 있는 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>main</code></td>
+<td>정식으로 낸 버전만. 사용자는 이것을 받습니다</td>
+</tr>
+<tr>
+<td><code>release/X.Y.Z</code></td>
+<td>마일스톤 <code>vX.Y.Z</code>에서 하는 일. 모든 작업은 여기서 시작해 여기로 돌아옵니다. 버전을 내면 <code>main</code>에 들어가고 지워집니다</td>
+</tr>
+<tr>
+<td><code>feat/</code>, <code>fix/</code>, <code>perf/</code>, <code>docs/</code></td>
+<td>작업 하나</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>release/X.Y.Z</code>는 저장소 주인과 관리자가 만듭니다. 여러 버전이 함께 열려 있을 수 있고, 버전마다 관리자 한 사람이 이끕니다. 관리자가 지킬 규칙은 <a href="docs/releasing.html#%EB%B0%98%EB%93%9C%EC%8B%9C-%EB%B3%B4%EC%9D%B4%EB%8A%94-%EA%B3%B3%EC%97%90%EC%84%9C-%EB%A7%8C%EB%93%A4%EA%B8%B0">새 버전 내기</a>에 있고, 버전마다 하는 일과 이끄는 사람은 <a href="https://github.com/ko-itbuddy/anchorwiki/issues">고정한 이슈</a>에서 볼 수 있습니다.</li>
+<li>작업은 <code>feat/</code>·<code>fix/</code>·<code>perf/</code>·<code>docs/</code> 중 하나에 영어 이름을 붙인 브랜치에서 합니다. 예: <code>fix/stale-fetch</code></li>
+<li>브랜치 이름에는 무엇이 바뀌는지를 영어 낱말 두 개에서 네 개로 적습니다. 버전이나 <code>second</code>, <code>next</code>, <code>tip</code> 같은 순서 표시는 넣지 않습니다. 합칠 때 이름이 커밋 메시지에 남아 공개되므로, 자기 컴퓨터에만 있는 브랜치도 같습니다.</li>
+<li>PR은 CI가 통과해야 합칩니다. <code>main</code>이나 <code>next</code>로 연 PR에는 대상 브랜치를 바꾸라는 안내가 나옵니다. PR의 CI는 <code>ready</code> 검사와 Linux 검사만 돕니다.</li>
+<li>푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다. 전체 검사는 버전을 낼 때 합니다. 순서는 <a href="docs/releasing.html">새 버전 내기</a>에 있습니다.</li>
+<li>Windows 테스트는 <code>tests/verify.py --part</code>가 여덟으로 나눠 함께 돌립니다. 파일마다 걸린 시간(<code>tests/test-seconds.json</code>)으로 양을 맞추고, 오래 걸리는 파일은 더 잘게 나눕니다. 새 <code>tests/test_*.py</code>는 자동으로 들어가고, 마지막 작업이 모든 테스트가 한 번씩 돌았는지 셉니다. 나눈 양이 고르지 않게 되면 <code>gh run view &lt;번호&gt; --log &gt; &lt;파일&gt;</code>로 로그를 받아 <code>uv run python tests/verify.py --read-times &lt;파일&gt;</code>로 시간을 새로 적습니다.</li>
+<li><code>main</code>은 버전을 낼 때만, 태그를 붙인 커밋까지 앞으로 옮깁니다. GitHub가 <code>main</code>에서만 읽는 이슈 양식(<code>.github/ISSUE_TEMPLATE/</code>)은 예외입니다.</li>
+<li><code>main</code>과 <code>release/X.Y.Z</code>에는 강제 푸시(force push)를 하지 않습니다.</li>
+<li>커밋 메시지는 Conventional Commits 형식을 따르고, 호환이 깨지는 변경에는 <code>!</code>를 붙입니다.</li>
+</ul>
+<h2 id="유지보수-스킬-켜기">유지보수 스킬 켜기</h2>
+<p>이 저장소에는 AnchorWiki를 함께 만드는 사람을 위한 Claude Code 스킬이 있습니다. AnchorWiki를 쓰기만 하는 사람에게는 필요 없어서 <strong>기본으로 꺼져 있습니다.</strong> 계속 기여할 분은 켜 두세요.</p>
+<table>
+<thead>
+<tr>
+<th>스킬</th>
+<th>하는 일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>who-does-what</code></td>
+<td>누가 무엇을 하는지 보고, 이슈를 작업으로 묶고, 맡고, 진행 상황을 알립니다</td>
+</tr>
+<tr>
+<td><code>change</code></td>
+<td>변경 하나를 계획부터 합치기까지 이끕니다</td>
+</tr>
+<tr>
+<td><code>plan-release</code></td>
+<td>버전에 무엇을 넣을지 정합니다</td>
+</tr>
+</tbody>
+</table>
+<ol>
+<li>이 저장소 폴더에서 Claude Code를 열고 <code>/skills</code>를 입력합니다.</li>
+<li>켤 스킬로 가서 <code>on</code>이 될 때까지 스페이스를 누르고, Esc로 저장합니다.</li>
+</ol>
+<p>설정은 자기 컴퓨터의 <code>.claude/settings.local.json</code>에만 저장되고 저장소에는 올라가지 않습니다. 끌 때도 같은 화면에서 합니다. 켜지 않아도 <code>/who-does-what</code>처럼 이름을 직접 입력하면 한 번 쓸 수 있습니다.</p>
+<p>버전을 공개하는 스킬(<code>release</code>, <code>publish</code>)과 <code>newcomer-trial</code>은 켤 수 없고, 이름을 직접 입력할 때만 실행됩니다.</p>
+<h2 id="버전과-릴리스">버전과 릴리스</h2>
+<ul>
+<li>버전은 <code>MAJOR.MINOR.PATCH</code> 형식입니다.</li>
+<li>이미 만든 지식 베이스를 쓰는 사람이 무언가 해야 하는 변경이 &quot;호환이 깨지는 변경&quot;입니다.</li>
+<li>1.0.0 전에는 호환이 깨지는 변경이 있으면 <code>MINOR</code>를 올립니다.</li>
+<li>릴리스는 세 가지를 갖춥니다: 버전 필드 갱신, <a href="CHANGELOG.html"><code>CHANGELOG.md</code></a> 항목, 전체 검사를 통과한 커밋에 붙인 git 태그 <code>vX.Y.Z</code>. 0.8.0과 1.0.0부터의 모든 버전은 Windows, Linux, macOS에서 모두 통과해야 하고, 그 밖의 버전은 macOS에서 통과하면 됩니다.</li>
+<li>버전의 기준은 <code>kagkit/__init__.py</code>의 <code>__version__</code>입니다. 바꾼 뒤 <code>pyproject.toml</code>을 맞추고 <code>uv lock</code>과 <code>uv run scripts/project.py</code>를 실행합니다.</li>
+<li>태그와 릴리스까지의 순서, 되돌리는 방법은 <a href="docs/releasing.html">새 버전 내기</a>에 있습니다.</li>
+</ul>
+<h2 id="서명dco">서명(DCO)</h2>
+<p>PR의 모든 커밋에는 <code>Signed-off-by</code> 줄이 있어야 합니다. <code>git commit -s</code>로 커밋하면 붙습니다. 이 줄은 <a href="https://developercertificate.org/">Developer Certificate of Origin</a>에 동의한다는 뜻입니다. 줄이 없는 커밋이 있으면 PR의 CI가 실패합니다.</p>
+<h2 id="어댑터와-도메인-팩">어댑터와 도메인 팩</h2>
+<ul>
+<li>어댑터와 팩은 이 저장소 안에 둡니다.</li>
+<li>어댑터는 <a href="https://github.com/ko-itbuddy/anchorwiki/issues/new/choose">이슈</a>를 먼저 열고 시작합니다.</li>
+<li>어댑터는 <code>kagkit/ports/protocols.py</code>의 포트를 구현합니다. 등록까지의 순서는 <a href="docs/reference.html#%EB%8B%A4%EB%A5%B8-%EB%8F%84%EA%B5%AC-%EC%97%B0%EA%B2%B0%ED%95%98%EA%B8%B0">다른 도구 연결하기</a>를 참고하세요.</li>
+<li>테스트는 지어낸 예시 자료(fixture)를 쓰고 네트워크에 접속하지 않습니다.</li>
+<li>포트를 바꾸려면 PR보다 이슈를 먼저 엽니다.</li>
+<li>받아들일지는 관리자가 정합니다.</li>
+</ul>
+<h2 id="행동-강령과-보안">행동 강령과 보안</h2>
+<ul>
+<li>참여할 때는 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/CODE_OF_CONDUCT.md">행동 강령</a>을 따릅니다.</li>
+<li>보안 문제는 <a href="SECURITY.html">보안 정책</a>대로 비공개로 알려 주세요.</li>
+</ul>
+<h2 id="pr-전-필수-검증-체크리스트">PR 전 필수 검증 체크리스트</h2>
+<p>커밋한 뒤 명령 하나를 돌립니다. 전체 테스트를 돌릴 필요는 없습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl python tests/ready_for_pr.py
+</code></pre></div>
+<p>바꾼 파일과 관련된 테스트를 골라 돌리고, 서명과 투영 파일, 토큰과 키를 확인합니다. 회사나 고객의 이름, 내부 주소는 찾지 못하니 직접 살펴보세요. <code>MISSING</code> 줄 아래에 고치는 방법이 나옵니다. PR을 열면 CI가 Linux에서 전체를 돌립니다.</p>
+<p>테스트 파일 하나만 돌리려면 <code>uv run python -m unittest discover -s tests -p test_version.py</code>처럼 이름을 넣습니다.</p>
+<p>macOS와 Linux에서는 여러 파일을 한 번에 돌릴 수 있습니다. 커밋하지 않은 변경도 함께 시험합니다. 시험을 돌리는 스크립트를 따로 만들지 마세요. 이유와 규칙은 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md">직접 쓰는 스크립트의 규칙</a>(영어)에 있습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/verify.py --files test_version test_guard
+</code></pre></div>
+<p>전체를 직접 돌려 보고 싶으면 커밋한 뒤 <code>uv run python tests/verify.py</code>를 실행하세요. macOS와 Linux에서 됩니다. 커밋을 임시 폴더에 새로 받아 돌리고, 끝나면 그 폴더를 지웁니다. 마지막 줄에 결과가 나오고, 실패한 기록은 위치를 알려 줍니다. 그 기록은 다음 실행 때 지워집니다.</p>
+<h2 id="속도-재기">속도 재기</h2>
+<p>저장이나 검색을 바꾸기 전과 후에 사람이 직접 돌립니다. 테스트, CI, 릴리스 목록은 이 명령을 부르지 않고, 결과의 시간으로 통과와 실패를 정하지 않습니다. 지어낸 위키를 임시 폴더에 만들어 매일 하는 일(빌드, 질문, 기록, 검토, 삭제와 복구, 갱신)을 재고, 부하는 <code>load</code>나 이름을 붙였을 때만 잽니다. <code>--against</code>는 다른 커밋을 번갈아 함께 잽니다. 종료 코드 1은 결과가 틀렸다는 뜻이고, 2는 재지 못했다는 뜻입니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/bench.py --against &lt;바꾸기 전 커밋&gt;
+uv run python tests/bench.py --list
+</code></pre></div>
+<h2 id="핵심-규칙">핵심 규칙</h2>
+<ol>
+<li><strong>헥사고날 경계 유지</strong>: <code>kagkit/domain/</code>·<code>kagkit/application/</code>에는 I/O import를 넣지 않습니다(<code>C13_layers</code>가 자동 검증).</li>
+<li><strong>투영 파일 직접 수정 금지</strong>: 에이전트 규칙·스킬·플러그인은 <code>agent-src/</code>만 편집하고 <code>uv run scripts/project.py</code>로 재생성합니다.</li>
+<li><strong>보안·프라이버시</strong>: 실제 회사 데이터·내부 호스트·API 토큰·바이너리 이미지는 절대 커밋하지 않습니다(<code>security_audit.py</code> 통과 필수).</li>
+<li><strong>기여 라이선스</strong>: PR 제출 시 본 저장소 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/LICENSE"><code>LICENSE</code></a> 조건에 따라 배포되는 데 동의하는 것으로 간주합니다.</li>
+</ol>
+<h3 id="주석에는-지금-하는-일만">주석에는 지금 하는 일만</h3>
+<p>주석과 docstring에는 코드가 지금 무엇을 하고 왜 그런지만 적습니다. 예전에 어땠는지, 언제 바꿨는지, 어느 이슈에서 나왔는지는 PR 설명에 적으면 메인테이너가 <code>CHANGELOG.md</code>로 옮깁니다. 앞으로 없앨 기능의 <code>deprecated</code> 표시만 예외입니다. 대신 쓸 것과 없앨 버전을 함께 적습니다. 새 주석에 이슈나 버전 번호가 있으면 <code>ready_for_pr.py</code>가 그 줄을 <code>note</code>로 알려 줍니다.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#환영하는-기여-분야">환영하는 기여 분야</a>
+<a class="lvl-2" href="#작업은-이슈에서-시작합니다">작업은 이슈에서 시작합니다</a>
+<a class="lvl-3" href="#합친-뒤">합친 뒤</a>
+<a class="lvl-2" href="#브랜치">브랜치</a>
+<a class="lvl-2" href="#유지보수-스킬-켜기">유지보수 스킬 켜기</a>
+<a class="lvl-2" href="#버전과-릴리스">버전과 릴리스</a>
+<a class="lvl-2" href="#서명dco">서명(DCO)</a>
+<a class="lvl-2" href="#어댑터와-도메인-팩">어댑터와 도메인 팩</a>
+<a class="lvl-2" href="#행동-강령과-보안">행동 강령과 보안</a>
+<a class="lvl-2" href="#pr-전-필수-검증-체크리스트">PR 전 필수 검증 체크리스트</a>
+<a class="lvl-2" href="#속도-재기">속도 재기</a>
+<a class="lvl-2" href="#핵심-규칙">핵심 규칙</a>
+<a class="lvl-3" href="#주석에는-지금-하는-일만">주석에는 지금 하는 일만</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

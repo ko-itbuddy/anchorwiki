@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ko" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>영역별 담당 파일 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../index.html">소개</a><a class="" href="../guide/start-a-team-kb.html">안내서</a><a class="" href="../work-log.html">작업 일지</a><a class="active" href="../reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html" selected>한국어</option><option value="../../en/index.html">English</option><option value="../i18n/README.ja.html">日本語</option><option value="../i18n/README.zh-CN.html">简体中文</option><option value="../i18n/README.es.html">Español</option><option value="../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="../guide/install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="../guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="../guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="../guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="../guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="../guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="../guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="../work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="../guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="../guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="어느-파일을-고치나-which-files-to-change">어느 파일을 고치나 / Which files to change</h1>
+<p>여러 사람이 함께 작업해도 부딪치지 않도록, 일의 종류마다 고칠 폴더를 나눴습니다. 표에 없는 폴더를 고쳐야 하면 이슈에 먼저 적어 주세요. 작업마다 「고칠 곳」과 「겹치는 작업」이 적혀 있으니, 시작하기 전에 <a href="https://github.com/users/ko-itbuddy/projects/7">현황판</a>에서 하는 중인 작업과 견줘 보세요.</p>
+<p>Each kind of work has its own folders, so that several people can work at once. If you need a folder that is not in the row of your work, say so in the issue first. Each task names the places it changes and the tasks that change the same ones: compare it with what is in work on the <a href="https://github.com/users/ko-itbuddy/projects/7">board</a> before you start.</p>
+<h2 id="일의-종류-kinds-of-work">일의 종류 / Kinds of work</h2>
+<table>
+<thead>
+<tr>
+<th>하는 일 / Work</th>
+<th>고치는 곳 / Yours</th>
+<th>볼 문서 / Read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>묶음 알고리즘 / Grouping algorithm</td>
+<td><code>kagkit/adapters/grouper/</code></td>
+<td><a href="../grouper.html">grouper.md</a></td>
+</tr>
+<tr>
+<td>커넥터 / Connector</td>
+<td><code>kagkit/adapters/connectors/</code></td>
+<td><code>ConnectorPort</code> in <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/kagkit/ports/protocols.py">protocols.py</a></td>
+</tr>
+<tr>
+<td>읽기 모델 / Reader model</td>
+<td><code>kagkit/adapters/reader/</code></td>
+<td><code>ReaderPort</code> in <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/kagkit/ports/protocols.py">protocols.py</a></td>
+</tr>
+<tr>
+<td>언어나 프레임워크 분석 / Language or framework</td>
+<td><code>kagkit/adapters/analyzer/</code>, <code>call_graph/</code>, <code>route_map/</code>, <code>table_access/</code>, <code>ddl/</code>, <code>lsp/</code></td>
+<td><a href="../architecture.html">architecture.md</a></td>
+</tr>
+<tr>
+<td>저장소와 저장 형식 / Store and dump format</td>
+<td><code>kagkit/adapters/store/</code>, <code>codec/</code></td>
+<td><a href="../architecture.html">architecture.md</a>, <a href="../why-peewee.html">why-peewee.md</a></td>
+</tr>
+<tr>
+<td>검색 / Search</td>
+<td><code>kagkit/application/seed_uc.py</code>, <code>words_first_uc.py</code>, <code>kagkit/domain/alignment.py</code>, <code>kagkit/adapters/store/by_words.py</code>, <code>by_name.py</code></td>
+<td><a href="#%EA%B2%80%EC%83%89%EC%9D%84-%EA%B3%A0%EC%B9%A0-%EB%95%8C--when-you-change-search">아래 / Below</a>, <code>KnowledgeStore</code>, <code>GroupWords</code> in <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/kagkit/ports/protocols.py">protocols.py</a></td>
+</tr>
+<tr>
+<td>도메인 팩 / Domain pack</td>
+<td><code>packs/&lt;이름 name&gt;/</code></td>
+<td><a href="../reference.html">reference.md</a></td>
+</tr>
+<tr>
+<td>번역 / Translation</td>
+<td><code>docs/i18n/</code></td>
+<td><a href="../../overview.html">README.md</a></td>
+</tr>
+<tr>
+<td>AI용 안내 / Texts for AI programs</td>
+<td><code>agent-src/</code></td>
+<td><a href="../conventions.html">conventions.md</a></td>
+</tr>
+</tbody>
+</table>
+<p>모든 일에는 새 테스트 <code>tests/test_&lt;무엇에 관한 것&gt;.py</code>가 함께 들어갑니다. 이미 있는 테스트 파일에 더하는 것보다 새 파일이 덜 부딪칩니다.</p>
+<p>Every kind of work also brings a new test, <code>tests/test_&lt;what it is about&gt;.py</code>. A new file collides less than lines added to an old one.</p>
+<h2 id="검색을-고칠-때-when-you-change-search">검색을 고칠 때 / When you change search</h2>
+<p>넓은 검색(<code>--global</code>)의 <code>kagkit/domain/themes.py</code>와 <code>kagkit/application/wide_uc.py</code>는 따로 맡는 작업입니다. 현황판에서 먼저 확인하세요. / The wide search (<code>--global</code>), <code>kagkit/domain/themes.py</code> and <code>kagkit/application/wide_uc.py</code>, is a task of its own: look at the board first.</p>
+<ul>
+<li>묶음과 반박된 행 / Groups and refuted rows: <code>tests/test_group_lookups.py</code></li>
+<li>표를 통째로 읽는지 / Whether a table is read whole: <code>tests/test_every_kind_of_question.py</code>, <code>tests/test_lookups_use_an_index.py</code></li>
+<li>문서 단락의 순서 / The order of passages: <code>tests/test_doc_search.py</code>, <code>tests/test_docs_beside_code.py</code></li>
+<li>질문마다 답이 몇째로 나오는지 / At which place each answer comes: <code>uv run scripts/eval.py --kb &lt;dir&gt;</code></li>
+<li><code>themes.parts</code>를 바꾸면 <code>kagkit/domain/derived.py</code>의 <code>INDEX_VERSION</code>을 올립니다. 저장된 단어가 이 함수로 만들어지기 때문입니다. / Who changes <code>themes.parts</code> raises <code>INDEX_VERSION</code> in <code>kagkit/domain/derived.py</code>: the stored words are made by it.</li>
+</ul>
+<h2 id="모두가-고치는-곳-places-that-everybody-touches">모두가 고치는 곳 / Places that everybody touches</h2>
+<table>
+<thead>
+<tr>
+<th>파일 / File</th>
+<th>이렇게 / How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>scripts/_wiring.py</code></td>
+<td>필요한 줄만 더합니다. 정렬하거나 다듬지 않습니다. 충돌하면 두 줄을 모두 남깁니다. / Add only the lines you need. Do not sort or tidy up. In a conflict both lines stay.</td>
+</tr>
+<tr>
+<td><code>CHANGELOG.md</code></td>
+<td>고치지 않습니다. 사용자에게 달라지는 점을 PR에 한 문장으로 적으면 관리자가 옮깁니다. / Do not change it. Write one sentence for users in the pull request; a maintainer moves it.</td>
+</tr>
+<tr>
+<td><code>pyproject.toml</code>, <code>uv.lock</code></td>
+<td>새 패키지는 이슈에서 먼저 정합니다. 선택 설치로 버전을 고정하고 <code>uv lock</code>을 실행합니다. 충돌하면 <code>pyproject.toml</code>만 손으로 합치고 <code>uv lock</code>을 다시 실행합니다. / Agree on a new package in the issue first. Add it as an extra with a fixed version and run <code>uv lock</code>. In a conflict merge <code>pyproject.toml</code> by hand and run <code>uv lock</code> again.</td>
+</tr>
+<tr>
+<td><code>.claude/</code>, <code>.agents/</code>, <code>.codex/</code>, <code>.gemini/</code>, <code>skills/</code>, <code>agents/</code>, <code>hooks/</code>, <code>rules/</code>, <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>GEMINI.md</code></td>
+<td>프로그램이 만드는 파일입니다. <code>agent-src/</code>를 고치고 <code>uv run scripts/project.py</code>를 실행합니다. 충돌하면 아무 쪽이나 고른 뒤 다시 실행합니다. / Generated. Change <code>agent-src/</code> and run <code>uv run scripts/project.py</code>. In a conflict take either side and run it again.</td>
+</tr>
+<tr>
+<td><code>kagkit/ports/</code>, <code>kagkit/domain/</code>, <code>kagkit/application/</code></td>
+<td>모든 어댑터가 함께 씁니다. 바꾸기 전에 이슈에서 정합니다. / All adapters use them. Agree in the issue before you change them.</td>
+</tr>
+<tr>
+<td><code>kagkit/__init__.py</code>의 버전 / the version</td>
+<td>버전을 낼 때 관리자가 바꿉니다. / A maintainer changes it with a release.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="관리자가-지키는-것-what-the-maintainers-keep-to">관리자가 지키는 것 / What the maintainers keep to</h2>
+<ul>
+<li>누군가 맡겠다고 한 이슈나 열린 PR이 고치는 폴더는, 이슈에 먼저 적지 않고는 고치지 않습니다. / A folder that a claimed issue or an open pull request touches is not changed without a word in the issue first.</li>
+<li><code>release/X.Y.Z</code>는 앞으로만 움직입니다. 강제로 푸시하지 않습니다. / <code>release/X.Y.Z</code> only moves forward and is never pushed by force.</li>
+<li><code>release/X.Y.Z</code>에 합친 것이 열린 PR과 충돌하면 그 PR에 알립니다. / When a merge into <code>release/X.Y.Z</code> collides with an open pull request, that pull request gets a word.</li>
+<li>버전을 내면 남은 PR을 다음 <code>release/X.Y.Z</code>로 옮기고 그 PR에 알립니다. / With a release, open pull requests move to the next <code>release/X.Y.Z</code> and get a word.</li>
+</ul>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#일의-종류-kinds-of-work">일의 종류 / Kinds of work</a>
+<a class="lvl-2" href="#검색을-고칠-때-when-you-change-search">검색을 고칠 때 / When you change search</a>
+<a class="lvl-2" href="#모두가-고치는-곳-places-that-everybody-touches">모두가 고치는 곳 / Places that everybody touches</a>
+<a class="lvl-2" href="#관리자가-지키는-것-what-the-maintainers-keep-to">관리자가 지키는 것 / What the maintainers keep to</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

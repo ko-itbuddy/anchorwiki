@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en" data-base="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>5. Catch up after changes · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
+  <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><img src="../../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log</a><a class="" href="../../reference.html">Reference</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>Search docs...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link active" href="update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram</a>
+<a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item done" href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item done" href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item current" href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><h1 id="catch-up-after-changes">Catch up after changes</h1>
+<p>When code or documents change, bring the knowledge base up to date again. Only what changed is read again.</p>
+<h2 id="if-you-ask-before-it-is-updated">If you ask before it is updated</h2>
+<p>If you only ask questions, you do not have to run the commands under &quot;Update&quot; below. Before answering, <code>answer.py</code> compares the latest content of the remote repository with the records.</p>
+<ul>
+<li><strong>If lines have only shifted,</strong> it answers with the new line numbers.</li>
+<li><strong>If the content has changed,</strong> it takes that evidence out of the table and shows both the content at the time of recording and the content now under &quot;4b. 바뀐 원본&quot; (changed originals).</li>
+<li><strong>If the original cannot be opened,</strong> it does not call it changed. It shows the evidence with the reason under &quot;4d. 확인하지 못한 원본&quot; (could not be checked). A folder on a drive that is not connected is one example.</li>
+</ul>
+<p>Newly added functions and links appear only after the person who maintains the knowledge base updates it as below. If a recently built feature does not show up, ask that person to update it.</p>
+<h2 id="update">Update</h2>
+<p>Several people can do this, each on their own. If Git stops with a conflict when you merge, <a href="#when-the-merge-button-reports-a-conflict">one command joins the rows one by one</a>.</p>
+<p>Tell the agent &quot;Bring the KB up to date. The KB folder is ../team-wiki/kb.&quot;, or run the commands yourself.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/update.py --kb ../team-wiki/kb
+</code></pre></div>
+<p>It looks for new commits, reads the documents, draws the map, prepares the search and runs the checks, and prints one line per step. Drawing the map again needs the language servers. To leave the map as it is, add <code>--no-map</code>.</p>
+<p>At the end it shows how much is left for a person or an AI. When everything is fine the exit code is 0. A new knowledge base can show <code>NOT YET</code>: nothing was recorded or reviewed yet, so that check had nothing to look at. The exit code is still 0, and the next step is shown beside it. If <code>FAIL C3_inputs_present</code> names a source after <code>chunks=0 from</code> or <code>nodes=0 from</code>, nothing in that source could be read. Check its folder and the kind you registered it as.</p>
+<p>If a repository or file cannot be read, the rest is still updated. What could not be read is listed under <code>NOT UP TO DATE</code>, one line each with the reason, and keeps what was stored before. Solve the reason and run the same command again. If it stops with <code>STOPPED at</code>, the files of the knowledge base itself have a problem, and running it again does not help. Show the <code>FAIL</code> line above it to your agent and ask it to find the cause.</p>
+<p>When an original cited as evidence changes, a confirmed answer drops to <code>미확인</code> (unverified). The same goes for answers a person confirmed. Hand it to the AI again with the words in <a href="fill-gaps.html">Fill the gaps</a>, and leave the person's confirmation again too.</p>
+<h2 id="turn-the-rules-and-decisions-in-documents-into-items">Turn the rules and decisions in documents into items</h2>
+<p>When an update ends with a line <code>to read: ... document(s) ...</code>, there are documents that nobody has read for their meaning yet. Tell the AI to go on: a light model reads them part by part and writes each rule, duty and decision down as an item of one sentence. The text is not copied; the item points to the passage it rests on.</p>
+<ul>
+<li>A document is read once, and again only when its passages change. The wiki remembers it, so a teammate does not have the same document read again.</li>
+<li>Say &quot;stop&quot; at any time. The items written so far stay, and the other documents are read next time.</li>
+<li>A new item is <code>미확인</code> (unverified). It becomes a confirmed fact when another AI or a person has reviewed it.</li>
+<li><code>uv run scripts/read_documents.py --kb ../team-wiki/kb</code> says how many are left. To have one read again, add <code>--document '&lt;source&gt;:&lt;path&gt;'</code>.</li>
+</ul>
+<h2 id="delete-something-wrong-and-bring-it-back">Delete something wrong, and bring it back</h2>
+<p>Ask the agent in your own words.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">The deposit of 30,000 won was a mistake. Please remove it.
+Bring back what I just deleted.
+Who deleted this, and when?
+</code></pre></div>
+<ul>
+<li><strong>Nothing is deleted at once.</strong> The agent first shows what goes with it and deletes only after you agree. It also asks for the reason, which is kept with the deletion.</li>
+<li><strong>If things have changed, there is no need to delete.</strong> When there is a new decision, ask the agent to write down the new one. The old one stays, marked as replaced.</li>
+<li><strong>What you bring back is unverified again.</strong> It has to be reviewed anew, even if it was confirmed before.</li>
+<li><strong>The original document or code stays as it is.</strong> If the document itself is wrong, correct it and then follow &quot;Update&quot; above.</li>
+<li><strong>The deleted text stays in the Git history and in the copies your teammates have.</strong> If you wrote down a password or a token, deleting is not enough. Make that value invalid first.</li>
+</ul>
+<p>A deletion reaches the others only when you share it, as described below. To do it with commands, see <a href="../../reference.html#%ED%96%89%EC%9D%84-%EC%A7%80%EC%9A%B0%EA%B3%A0-%EB%90%98%EC%82%B4%EB%A6%AC%EA%B8%B0">the reference</a> (Korean).</p>
+<h2 id="check-that-the-usual-questions-are-still-answered">Check that the usual questions are still answered</h2>
+<p>The more you record, the more rows share the same words, and an answer that used to come first can be pushed down. Write your usual questions and the rows they should find into a file, and one command checks them. To try it on the shop example that comes along, save this as <code>eval.try.json</code>.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-json">{
+  &quot;floor&quot;: {&quot;first5&quot;: 2},
+  &quot;questions&quot;: [
+    {&quot;question&quot;: &quot;where is apply_coupon?&quot;, &quot;expected&quot;: [&quot;fn.shop-code/coupons.py::apply_coupon&quot;]},
+    {&quot;question&quot;: &quot;where is cancel_order?&quot;, &quot;expected&quot;: [&quot;fn.shop-code/orders.py::cancel_order&quot;]}
+  ]
+}
+</code></pre></div>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/build.py --kb examples/shop/kb
+uv run scripts/eval.py --kb examples/shop/kb --eval eval.try.json
+</code></pre></div>
+<p><code>expected</code> holds the ids of the rows to find (the second column of the evidence table in an answer). <code>&quot;first5&quot;: 2</code> means that at least 2 questions must find their row within the first 5; <code>first</code> is place 1 and <code>first20</code> is within 20. A pass prints a line that starts with <code>ok eval</code> and the exit code is 0.</p>
+<p>To see a failure, change <code>floor</code> to <code>{&quot;first&quot;: 2}</code> and the <code>expected</code> of the first question to <code>[&quot;fn.shop-code/coupons.py::get_coupon_discount&quot;]</code>, then run it again. The exit code is 1 and these lines appear.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">FAIL eval eval.try.json is below its floor: first 1 &lt; 2
+FAIL eval eval.try.json: &quot;where is apply_coupon?&quot; expected fn.shop-code/coupons.py::get_coupon_discount, now place 3 (needed 1)
+</code></pre></div>
+<p>The row is in place 3 and has to be in place 1. A row that is not within the first 20 is shown as <code>not among the first 20</code>. There are two ways to fix it.</p>
+<ul>
+<li>If the row you wrote down is the right answer, give it words. Tell the agent the question and the id and ask it to add words so that the question finds that row. New words count for the ranking only after they pass a review.</li>
+<li>If the answer has changed and another row is right now, correct <code>expected</code> in the file.</li>
+</ul>
+<p>For your own knowledge base the question file is <code>eval.json</code> beside the KB folder (<code>../team-wiki/eval.json</code>). Run it before you commit, and fix things first if the exit code is not 0. We install nothing that runs it for you.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/eval.py --kb ../team-wiki/kb
+</code></pre></div>
+<h2 id="share-with-the-team">Share with the team</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git -C ../team-wiki add -A
+git -C ../team-wiki commit -m &quot;Update the team wiki&quot;
+git -C ../team-wiki push
+</code></pre></div>
+<p>Now team members only need to get it with <code>git -C ../team-wiki pull</code> and can ask right away.</p>
+<h3 id="when-the-merge-button-reports-a-conflict">When the merge button reports a conflict</h3>
+<p>If the merge button of GitHub or a similar service reports a conflict in <code>deleted_row.sql</code>, <code>row_time.sql</code>, <code>note.sql</code> or <code>review.sql</code>, merge on your own computer. Git on your computer keeps both sides of these files.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git -C ../team-wiki fetch origin
+git -C ../team-wiki switch &lt;your branch&gt;
+git -C ../team-wiki merge origin/main
+uv run scripts/build.py --kb ../team-wiki/kb
+uv run scripts/check.py --kb ../team-wiki/kb
+git -C ../team-wiki push
+</code></pre></div>
+<p>After the push the merge button works again.</p>
+<p>If the third command stops with <code>CONFLICT</code>, do not repair the files by hand but run <code>migrate.py --merge</code>. The first command only shows the result; the one with <code>--apply</code> writes the files and runs the checks.
+It joins by itself what one side changed, what both changed alike, and what one side deleted while the other left it alone.
+A row that both changed differently is shown with both versions. In the command that it prints, choose <code>ours</code> (your branch) or <code>theirs</code> (the branch that comes in) for each row and run it again. The row is taken whole, with its evidence, and the reviews of both sides stay. Until all are chosen, nothing is written.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/migrate.py --merge --kb ../team-wiki/kb
+uv run scripts/migrate.py --merge --apply --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit --no-edit
+git -C ../team-wiki push
+</code></pre></div>
+<p>If something was written into the wiki while the merge was open, the command writes nothing and names those rows. It also says how to keep them.</p>
+<p><strong>Do not pick one side in the web editor.</strong> The record of what the other person deleted would be gone without a trace: <code>restore.py</code> could no longer bring it back, and nobody could see who deleted it and why. The dates would be lost too.</p>
+<h2 id="move-a-knowledge-base-of-an-older-format">Move a knowledge base of an older format</h2>
+<p>A knowledge base of an older format has to move once. Every command says so and changes nothing until it has moved. Older versions of AnchorWiki do not open the moved one, so everyone in the team updates first. Then one person runs these in a terminal.</p>
+<p>A knowledge base of the format <code>sqldump-4</code> can be read and written without a move. Its files hold text copied from your originals, though, so <code>update.py</code> and <code>check.py</code> say in one line how to move it. Begin below at <code>migrate.py</code>.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">printf &#x27;.state/\nkb.db\nkb.db-*\n&#x27; &gt;&gt; ../team-wiki/kb/.gitignore
+git -C ../team-wiki/kb rm -r --cached --ignore-unmatch .state kb.db &#x27;kb.db-*&#x27;
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m &quot;Keep the files of one computer out of git&quot;
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m &quot;Move the knowledge base to the new format&quot;
+</code></pre></div>
+<ul>
+<li><strong>The first four lines take the files that each computer makes for itself out of Git.</strong> These are the search file <code>kb.db</code> and the folder <code>.state</code>. The files stay on the computer. If they are out already, the fourth line can say that there is nothing to commit: go on with the next one.</li>
+<li><strong>Nothing is lost.</strong> <code>migrate.py</code> copies the old files to <code>kb/.state/backup/</code>, reads every line, gives every row a number of its own and compares the new files with the old ones before it exchanges them. Its last line says <code>all N rows moved</code>.</li>
+<li><strong>The new files hold no text copied from your originals.</strong> The command puts these texts into the database of this computer, reads each one again from its original and compares it with the old one. If one does not come back equal it stops and shows how many are missing, by source and file. Put the original back and run it again, or add <code>--without-text-of &lt;source&gt;</code> to move without them: they stay in the database and the backup of this computer then, and other computers do not get them. The old text is still in the Git history, which AnchorWiki does not change.</li>
+<li><strong>When it stops, nothing is exchanged.</strong> It says what stands in the way: a line that cannot be read, a file in <code>dumps/</code> that it does not know, or a backup that Git would take in (add the line <code>.state/</code> to <code>.gitignore</code>). Put that right and run the same command again.</li>
+<li><strong>A run that was broken off</strong> needs no cleaning up: run the same command again.</li>
+<li><strong>From before version 0.2.0</strong>, it is moved twice: first with AnchorWiki 0.5.0, <code>uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb</code>, then with this version and the <code>--format</code> command above.</li>
+<li><strong>A knowledge base outside Git</strong> has nothing to commit: leave out the <code>git</code> lines. <code>--format</code> keeps the old files in <code>kb/.state/backup/</code>, and a copy of the whole knowledge base folder made before the move is enough as a second safety.</li>
+<li><strong>With a pack of your own</strong>, a line that begins with <code>note:</code> names the types and relations that this version can draw and your pack lacks, with the lines to copy. The knowledge base works without them.</li>
+</ul>
+<h3 id="from-050-to-080">From 0.5.0 to 0.8.0</h3>
+<p>Every wiki made with 0.5.0 has an older format. When everybody who shares the wiki has updated AnchorWiki, one person runs this once for each wiki. The first line is for a <code>git clone</code>; a plugin gets the new version in your AI tool.</p>
+<p>If the first line fails, your clone may be on a branch such as <code>release/0.8.0</code>, which was used to make one version. That branch is deleted when the version is published. In the folder of AnchorWiki run the lines below, one after the other. From then on <code>git pull</code> is enough.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git remote set-branches origin &quot;*&quot;
+git fetch origin
+git checkout main
+git pull
+</code></pre></div>
+<p>Where a security program of your company inspects internet traffic, <code>migrate.py</code>, which you run after <code>git pull</code>, may end with <code>invalid peer certificate</code>: the packages it needs could not be fetched. In the folder of AnchorWiki run <code>sh scripts/anc install parsers --yes --system-certificates</code> once. On Windows it is <code>scripts\anc.cmd install parsers --yes --system-certificates</code>. For this one download it uses the certificates that your computer trusts. It fetches from <code>pypi.org</code> and <code>files.pythonhosted.org</code>, also when your computer is set to a package server of your company.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git pull
+git -C ../team-wiki pull
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m &quot;Move the wiki to AnchorWiki 0.8.0&quot;
+git -C ../team-wiki push
+</code></pre></div>
+<ul>
+<li><strong>When <code>migrate.py</code> is done,</strong> its last line says <code>all N rows moved</code>. Until then the other commands say <code>older format (sqldump-3)</code> and end with exit code 1. They change nothing.</li>
+<li><strong><code>build.py</code></strong> says once that it copied the old database to <code>kb.db-legacy-...</code>. When nothing is missing, you can delete that copy and the folder in <code>kb/.state/backup/</code>. Both hold text copied from your originals.</li>
+<li><strong><code>update.py</code></strong> reads every source once more. If the wiki has a map, it is drawn again, which takes as long as the first time.</li>
+<li><strong>When you see <code>holds personal data and was not stored</code>,</strong> the document holds a value that looks like a mobile number or a resident registration number, for example. If it may be stored, write the four lines from the message into <code>kb.toml</code> and run the command again.</li>
+<li><strong>What came from Confluence, Jira or Figma</strong> has to be fetched once more with <code>connect.py ... sync</code>.</li>
+<li><strong>Do not keep two versions on one computer.</strong> 0.5.0 cannot open a wiki that was moved (<code>unknown codec adapter: 'sqldump-5'</code>), and with such a wiki on your list it cannot register a source in any other wiki either. Update a clone and a plugin together.</li>
+<li><strong>If you installed the language server for PHP,</strong> take it out before <code>update.py</code> with <code>uv run scripts/anc.py uninstall php</code> and get the new one with <code>uv run scripts/anc.py install php --yes</code>.</li>
+<li><strong>Everybody else</strong> only needs <code>git -C ../team-wiki pull</code>. Each computer reads the text of the passages from the registered originals, so these repositories have to be in their places too.</li>
+</ul>
+<h4 id="scripts-of-your-own">Scripts of your own</h4>
+<p>A script that imports the Python code of AnchorWiki has to be changed for 0.8.0. Everything is now stored through SQLite, so <code>codec.read</code> and <code>codec.write</code> are gone. Without the change you see <code>'SqlDumpCodec' object has no attribute 'read'</code>.</p>
+<table>
+<thead>
+<tr>
+<th>0.5.0</th>
+<th>From 0.8.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rows = codec.read(dump_dir)</code></td>
+<td><code>rows, mark = look.everything(), look.mark()</code> inside <code>with codec.look(dump_dir) as look:</code></td>
+</tr>
+<tr>
+<td><code>codec.write(dump_dir, rows)</code></td>
+<td><code>unit.become(rows, of=mark)</code> and then <code>unit.keep(Why(whole=True))</code>, inside <code>with codec.change(dump_dir) as unit:</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>mark</code> is the state that you read. When somebody changed the wiki between your reading and your writing, you get <code>ChangedMeanwhile</code> and nothing is stored. Read again from the start then.</p>
+<p>Reading and changing only the rows you need is faster than reading and writing all of them. This script counts the rules and changes one row.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-python">import sys
+
+sys.path.insert(0, &quot;/work/anchorwiki&quot;)  # the folder of AnchorWiki
+from kagkit.ports.rows import Why
+from scripts._wiring import load_kb_context
+
+ctx = load_kb_context(&quot;../team-wiki/kb&quot;)
+dump_dir = str(ctx.dump_dir)
+
+with ctx.codec.look(dump_dir) as look:  # read
+    print(len(look.find(&quot;node&quot;, type=&quot;policy_rule&quot;)))
+
+with ctx.codec.change(dump_dir) as unit:  # change
+    row = unit.get(&quot;node&quot;, (&quot;rule.free_shipping&quot;,))
+    unit.put(&quot;node&quot;, [{**row, &quot;summary&quot;: &quot;Orders over 50,000 won ship free.&quot;}])
+    refused = unit.keep(Why(whole=True))
+
+for one in refused:  # when a row was refused, nothing was stored
+    print(one)
+sys.exit(1 if refused else 0)
+</code></pre></div>
+<ul>
+<li><strong>To run it</strong>, use the packages of AnchorWiki too: <code>uv run --project /work/anchorwiki python my_script.py</code>.</li>
+<li><strong>Always look at what <code>keep</code> returns.</strong> If it is not empty, some rows were refused. With <code>Why(whole=True)</code> one refused row means that nothing is stored.</li>
+<li><strong>After it has stored something</strong>, run <code>build.py</code> and <code>check.py</code>.</li>
+<li><strong>A script may use</strong> <code>load_kb_context</code>, <code>codec.look</code> and <code>codec.change</code>, inside them <code>get</code>, <code>find</code>, <code>everything</code>, <code>mark</code>, <code>put</code>, <code>take</code>, <code>become</code> and <code>keep</code>, and <code>Why</code>. When a version changes one of these, this guide says how to change your script. Anything else may change without notice.</li>
+</ul>
+<h2 id="common-messages">Common messages</h2>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>... 커밋 안 한 ... 빠졌습니다</code> · <code>커밋 안 된 파일 N개는 빠졌습니다</code></td>
+<td>Only committed content is read (with a remote, only what is pushed). Commit, push if there is a remote, then update again.</td>
+</tr>
+<tr>
+<td><code>추적 안 함</code></td>
+<td>The folder is not in git. It is read, but changes and deletions are not followed.</td>
+</tr>
+<tr>
+<td>Exit code <code>4</code></td>
+<td>A remote repository could not be checked. Check the connection and run again.</td>
+</tr>
+<tr>
+<td><code>git was not started</code> · <code>names places outside its own repository</code></td>
+<td>Settings or a folder that this computer has not accepted yet. See <a href="../../reference.html#%EC%B2%98%EC%9D%8C-%EC%97%AC%EB%8A%94-%ED%8F%B4%EB%8D%94%EC%99%80-%EB%B0%9B%EC%9D%80-kb">Folders opened for the first time</a> (Korean).</td>
+</tr>
+<tr>
+<td><code>KB repository is behind</code></td>
+<td>The team repository has newer knowledge. Get it first with <code>git -C ../team-wiki pull</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Next: <a href="badges.html">Read the marks on an answer</a></p>
+<nav class="guide-pager" aria-label="Step navigation"><a class="pager-card prev" href="ask.html"><span class="pager-label">← Previous</span><span class="pager-title">4. Ask &amp; Impact</span></a><div></div></nav></main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#if-you-ask-before-it-is-updated">If you ask before it is updated</a>
+<a class="lvl-2" href="#update">Update</a>
+<a class="lvl-2" href="#turn-the-rules-and-decisions-in-documents-into-items">Turn the rules and decisions in documents into items</a>
+<a class="lvl-2" href="#delete-something-wrong-and-bring-it-back">Delete something wrong, and bring it back</a>
+<a class="lvl-2" href="#check-that-the-usual-questions-are-still-answered">Check that the usual questions are still answered</a>
+<a class="lvl-2" href="#share-with-the-team">Share with the team</a>
+<a class="lvl-3" href="#when-the-merge-button-reports-a-conflict">When the merge button reports a conflict</a>
+<a class="lvl-2" href="#move-a-knowledge-base-of-an-older-format">Move a knowledge base of an older format</a>
+<a class="lvl-3" href="#from-050-to-080">From 0.5.0 to 0.8.0</a>
+<a class="lvl-2" href="#common-messages">Common messages</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

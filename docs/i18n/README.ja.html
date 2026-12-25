@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="ja" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AnchorWiki (日本語) · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="active" href="../../index.html">소개</a><a class="" href="../guide/start-a-team-kb.html">안내서</a><a class="" href="../work-log.html">작업 일지</a><a class="" href="../reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html">한국어</option><option value="../../en/index.html">English</option><option value="README.ja.html" selected>日本語</option><option value="README.zh-CN.html">简体中文</option><option value="README.es.html">Español</option><option value="README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="../guide/install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="../guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="../guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="../guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="../guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="../guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="../guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="../work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="../guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="../guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><img src="../assets/banner.svg" alt="AnchorWiki: すべての回答に出典を付ける" width="100%">
+<h1 id="anchorwiki">AnchorWiki</h1>
+<blockquote>
+<p><a href="../../overview.html">한국어</a> | <a href="../../en/overview.html">English</a> | <strong>日本語</strong> | <a href="README.zh-CN.html">简体中文</a> | <a href="README.es.html">Español</a> | <a href="README.de.html">Deutsch</a></p>
+</blockquote>
+<p>「このボタンを押すと、どのテーブルが変わる？」「返金期間はどこでチェックしている？」</p>
+<p>AnchorWiki は、複数のリポジトリのコードとチームの文書を一か所に集め、このような質問に答えます。どの回答にもファイル名、行番号、コミットが付くので、すぐに開いて確かめられます。確認されていない内容には <code>미확인</code>（未確認）と記されます。</p>
+<ul>
+<li><strong>画面からテーブルまでつなぎます。</strong> 画面のコードからのリクエストがどのサーバーのどの関数に届き、その関数がどのテーブルを読み書きするかを、各段階に根拠を付けて示します。</li>
+<li><strong>変更や削除の前に影響を確認できます。</strong> 「この関数を消すとどこが壊れる？」「このテーブルを変える前に何を見るべき？」といった質問で、何段階か先の画面・API・定期実行・キューまでたどり、テーブルごとの作成・読み取り・更新・削除（<code>CRUD</code>）表や、<code>テーブル.列</code> の値が空（NULL）になったときの流れも追えます。</li>
+<li><strong>コード・文書・チケット・画面を一つにつなぎます。</strong> Jira チケット・Confluence ページ・Figma 画面と UI コードのつながりを保存し（ボタン文言や見出しから画面ファイルを探す機能も含む）、軽量なモデルで文書からルールや決定を抽出し、古い決定の一部だけを変えた決定（<code>amends</code>）や本番ブランチ・終了済みサービスも区別します。</li>
+<li><strong>作業日誌と教訓を残せます。</strong> <code>anc log</code> で作業内容・決定・先送り事項・教訓を非公開で記録し、編集中のファイルに合う教訓や週次レポートをすぐに取り出せます。</li>
+<li><strong>わからなければ空けておきます。</strong> 名前が似ているというだけでつなぐことはしません。つなげられなかった箇所は、理由とともに一覧にします。</li>
+<li><strong>原本が変わると知らせます。</strong> 内容が変わった根拠は表から外し、記録した時点の内容と現在の内容を別に並べて示します。</li>
+<li><strong>自分のコンピューターで動きます。</strong> 立ち上げるサーバーも、ベクトル DB も、API キーもありません。知識は SQL のテキストファイルとして Git に保存し、チームで共有します。</li>
+<li><strong>外部に送られるもの:</strong> AnchorWiki のプログラムがコードを外部に送ることはありません。ただし、AI エージェント経由で質問したり、空いた箇所を埋めさせたりすると、エージェントが読んだ内容（質問、根拠、開いたコード）はその AI の会社に送信され、その製品の利用規約が適用されます。ネットワークは、ソースリポジトリの <code>git fetch</code>、uv と <code>anc install</code> によるダウンロード、Figma・Confluence・Jira との接続に使います。<code>answer.py</code>、<code>query.py</code>、<code>map.py</code>、<code>check.py</code> は AI を使いません。</li>
+</ul>
+<p>Claude Code、Codex CLI、Antigravity、Gemini CLI では普段の言葉で質問できます。コマンドで直接質問することもできます。チームにすでにナレッジベースがあり、質問するだけなら、まず<a href="../guide/en/start-a-team-kb.html#join-an-existing-team-knowledge-base">既存のチームのナレッジベースに参加する</a>を読んでください。</p>
+<h2 id="5-分で試す">5 分で試す</h2>
+<p>必要なのは <a href="https://git-scm.com/">Git</a> と <a href="https://docs.astral.sh/uv/">uv</a> だけです。Python 3.11 がなければ、uv がダウンロードします。</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git clone https://github.com/ko-itbuddy/anchorwiki.git
+cd anchorwiki
+uv run scripts/install.py --verify
+uv run scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간은 어디서 검사해?&quot;
+</code></pre></div>
+<p>サンプルのナレッジベースは韓国語です。最後のコマンドの質問は「返金できる期間はどこでチェックしている？」という意味です。</p>
+<p><code>install.py --verify</code> は実行環境を検査し、一時フォルダーに小さな Wiki を作って回答に出典が出ることを確かめてから削除します。uv がこのフォルダーに <code>.venv</code> を作るほかは何もインストールせず、エージェントの設定も変更しません。</p>
+<p>macOS と Linux では、サンプルなしでプログラム本体だけを 1 行でインストールできます。その場合はどのフォルダーからでも <code>anc</code> で質問できます。確認する内容や保存先、更新・削除の方法は<a href="../guide/en/install.html">1 行インストールガイド（英語）</a>にあります。サンプルを試す場合は <a href="https://github.com/ko-itbuddy/anchorwiki-examples">anchorwiki-examples</a> を取得してください。</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+</code></pre></div>
+<p>AI エージェントもこの <code>anchorwiki</code> フォルダーで開いてください。すぐに質問できます。ほかのフォルダーでも使うには、<a href="../reference.html#%ED%94%8C%EB%9F%AC%EA%B7%B8%EC%9D%B8%EC%9C%BC%EB%A1%9C-%EC%84%A4%EC%B9%98%ED%95%98%EA%B8%B0">プラグインをインストール</a>してください（韓国語）。</p>
+<p><code>examples/shop</code> は架空のオンラインショップです。最後のコマンドは、次のような表と原文を表示します。関連するほかの行も出ますが、ここには上の 2 行だけを載せ、列も減らしています。</p>
+<table>
+<thead>
+<tr>
+<th>신뢰도</th>
+<th>위치</th>
+<th>버전·커밋 해시</th>
+<th>요약</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[confirmed:model]</code></td>
+<td><code>refund-policy.md#환불 정책 &gt; 환불 가능 기간:1</code></td>
+<td><code>sha:60920e4d2671</code></td>
+<td>환불은 결제 후 7일 이내에만 요청할 수 있다.</td>
+</tr>
+<tr>
+<td><code>[confirmed:model]</code></td>
+<td><code>refunds.py:12-14</code></td>
+<td><code>git:e50ad5b5f4f6</code></td>
+<td>Allow refunds only within 7 days after payment.</td>
+</tr>
+</tbody>
+</table>
+<p>列の見出しは、信頼度、場所、バージョン・コミットハッシュ、要約という意味です。1 行目は返金ポリシーの「返金可能期間」の節を指し、要約には「返金は決済後 7 日以内にのみ申請できる」と書かれています。</p>
+<p>ルールを定めた文書と、そのルールをチェックするコードが一緒に出てきました。<code>[confirmed:model]</code> は、AI が別途レビューして合格させたという意味です。</p>
+<p>インストールを AI に任せるには、次の文をそのまま貼り付けてください。</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone し、`uv run scripts/install.py --verify` を実行して、検証結果を日本語で教えてください。
+</code></pre></div>
+<h2 id="よく使う質問と機能">よく使う質問と機能</h2>
+<p>1 行インストールやプラグインで使う場合は、どのフォルダーからでも <code>anc &lt;コマンド&gt;</code> を実行します（リポジトリを clone した場合は <code>uv run scripts/&lt;コマンド&gt;.py</code>）。Claude Code、Codex CLI、Antigravity、Gemini CLI では普段の言葉でも呼び出せます。</p>
+<p><strong>変更・削除の影響確認、テーブル CRUD、空値追跡</strong></p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer &quot;check_refund_window 지우면 어디가 깨져?&quot;
+anc answer &quot;orders 테이블 바꾸면 뭐 봐야 해?&quot;
+anc answer &quot;orders&quot;
+anc map --follow orders.receiver_name
+anc answer &quot;orders.receiver_name 이 비면 어디서 문제가 돼?&quot;
+</code></pre></div>
+<p><strong>複数 Wiki の横断検索、連携・分割・移動</strong></p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --every-kb &quot;환불 규정이 뭐야?&quot;
+anc answer --kb team-api --kb team-docs &quot;이 티켓을 뭐가 막고 있어?&quot;
+</code></pre></div>
+<p>一覧の Wiki は <code>anc peers</code> で管理し、別 Wiki の項目とは <code>anc link</code> でつなぎます。選んだ項目だけを新しい Wiki に切り出すには <code>anc split</code>、プロジェクト別 Wiki と統合 Wiki の間で構成を変えるには <code>anc move_wiki</code> を使います。</p>
+<p><strong>非公開の作業日誌と教訓（<code>anc log</code>）</strong></p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add &quot;決済タイムアウトの再試行条件を整理&quot;
+anc log learn &quot;外部決済の Webhook は重複受信を先に弾く&quot; --files src/pay/webhook.py
+anc log lessons --files src/pay/webhook.py
+anc log ask --when 7d
+anc log report --week this
+</code></pre></div>
+<p>教訓は <code>anc log share</code> で自分の非公開 Wiki に共有できます。詳しくは<a href="../work-log.html">作業日誌ガイド（韓国語）</a>にあります。</p>
+<p><strong>短い回答、高速検索、環境チェック</strong></p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --max-bytes 4000 &quot;환불 가능 기간은 어디서 검사해?&quot;
+anc query --quick &quot;refund window&quot;
+anc query --global &quot;환불&quot;
+anc doctor
+</code></pre></div>
+<p>標準では上位 5 件の抜粋と最大 20 行を表示します（全行は <code>--all-rows</code>）。<code>--quick</code> は語彙テーブルで場所を素早く探し、<code>--global</code> は <code>kb.toml</code> の <code>grouper</code> クラスターも含めて広く探します。プラグイン導入後は <code>anc install parsers --yes</code> を一度実行してパッケージを用意します。パックが読めない言語を自作スクリプトで取り込むソースは、<code>kb.toml</code> の <code>[own_reader]</code> に記載すると <code>check</code> で失敗扱いになりません。</p>
+<h2 id="やりたいこと別のガイド">やりたいこと別のガイド</h2>
+<p>ガイドのページは英語です。1～5 は順につながっていて、架空の書店を例にしています。ナレッジベースを作る人は、順番に進めてください。質問するだけの人は、<a href="../guide/en/start-a-team-kb.html#join-an-existing-team-knowledge-base">既存のチームのナレッジベースに参加する</a>、<a href="../guide/en/ask.html">質問する</a>、<a href="../guide/en/badges.html">回答に付くマークの読み方</a>だけで足ります。</p>
+<ol>
+<li><a href="../guide/en/start-a-team-kb.html">チームのナレッジベースを始める</a></li>
+<li><a href="../guide/en/connect-repositories.html">リポジトリを接続して地図を描く</a></li>
+<li><a href="../guide/en/fill-gaps.html">空いた箇所を埋める</a></li>
+<li><a href="../guide/en/ask.html">質問する</a></li>
+<li><a href="../guide/en/update.html">変更のあとに追いつく</a></li>
+<li><a href="../guide/en/badges.html">回答に付くマークの読み方</a></li>
+<li><a href="../guide/en/import-items.html">ほかのツールのナレッジベースを取り込む</a></li>
+<li><a href="../guide/en/one-wiki-or-many.html">プロジェクトごとに Wiki を置くか、1 つにまとめるか</a></li>
+<li><a href="../work-log.html">作業日誌と教訓を残す（韓国語）</a></li>
+</ol>
+<h2 id="必要なもの">必要なもの</h2>
+<table>
+<thead>
+<tr>
+<th>やりたいこと</th>
+<th>必要なもの</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>文書とコードを集めて質問する</td>
+<td>Git、uv、Python 3.11 以上</td>
+</tr>
+<tr>
+<td>地図を描く</td>
+<td>上記に加えて、コードで使っている言語ごとの解析プログラム（言語サーバー）</td>
+</tr>
+<tr>
+<td>空いた箇所を埋める</td>
+<td>上記に加えて、Claude Code などの AI エージェント</td>
+</tr>
+</tbody>
+</table>
+<p>言語サーバーが必要になるのは、地図を描くときだけです。<code>uv run scripts/anc.py install &lt;インストール名&gt;</code> は、まず入手元とサイズを表示し、<code>--yes</code> を付けたときにだけダウンロードします。</p>
+<table>
+<thead>
+<tr>
+<th>読むコード</th>
+<th>インストール名</th>
+<th>インストール後のサイズ</th>
+<th>先に必要なもの</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TypeScript·JavaScript</td>
+<td><code>typescript</code></td>
+<td>26 MB</td>
+<td>Node 20 以上</td>
+</tr>
+<tr>
+<td>Java</td>
+<td><code>java</code></td>
+<td>51 MB（ダウンロードサイズ）</td>
+<td>Java 21 以上</td>
+</tr>
+<tr>
+<td>Spring</td>
+<td><code>spring</code> と <code>java</code> の両方</td>
+<td><code>spring</code> 88 MB（ダウンロードサイズ）</td>
+<td>Java 21 以上</td>
+</tr>
+<tr>
+<td>PHP·Laravel</td>
+<td><code>php</code></td>
+<td>4.8 MB（ダウンロードサイズ）</td>
+<td>PHP 8.2 以上と PHP 拡張 <code>mbstring</code>、<code>posix</code>、<code>tokenizer</code>。Windows 版 PHP には <code>posix</code> がないため、このサーバー（Phpactor）は macOS、Linux、WSL でのみ動作します。Windows では PHP をパーサーだけで読み、確認できない呼び出しはそのように記録します</td>
+</tr>
+<tr>
+<td>Vue</td>
+<td><code>vue</code></td>
+<td>48 MB</td>
+<td>Node</td>
+</tr>
+<tr>
+<td>Angular</td>
+<td><code>angular</code></td>
+<td>53 MB</td>
+<td>Node 22 系は 22.22.3 以上、24 系は 24.15 以上、または 26 以上</td>
+</tr>
+<tr>
+<td>Python</td>
+<td><code>python</code></td>
+<td>19 MB</td>
+<td>Node</td>
+</tr>
+</tbody>
+</table>
+<p>メモリーを最も多く使うのは Java 側です。公開されているサンプル 2 つ（Spring のサーバーと Angular の画面、コードファイル 335 個）の地図を初めて描いたときは、43.5 秒かかり、メモリーを最大で約 1.7 GB 使いました。これは 12 コア、メモリー 36 GB の Mac で一度だけ測った値です。何も変わっていない状態では、描き直しに 1.4 秒、質問 1 件に約 1 秒かかりました。</p>
+<p>0.8.0と1.0.0以降のすべてのバージョンは、Windows、Linux、macOS のすべてで自動テストに合格してから公開します。それ以外のバージョンは、macOS で合格すれば公開します。会社の大きなリポジトリでどのくらい時間がかかるかは、まだ測っていません。</p>
+<h2 id="どこまで確認したか">どこまで確認したか</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>読み取るもの</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>公開されている実際のコードで確認済み</strong></td>
+<td>画面（TypeScript、Angular）のリクエストと Spring・Laravel サーバーとのつながり · FastAPI、NestJS、Express サーバーの API ルート · リポジトリ内の関数呼び出し（Vue テンプレートと React のイベントを含む） · Java（JDBC、JPA、Spring Data、MyBatis）と Laravel（Eloquent）が読み書きするテーブル · Python コード内の SQL · MySQL と PostgreSQL のテーブル定義</td>
+</tr>
+<tr>
+<td><strong>架空のサンプルでのみテスト</strong></td>
+<td>Django、Flask-SQLAlchemy、SQLAlchemy、Prisma、TypeORM のテーブル · TypeScript コード内の SQL · Spring と Laravel のサーバーから他のサーバーへの HTTP リクエスト · RabbitMQ、Kafka、Amazon SQS、Laravel のジョブキュー · React Native アプリの画面と画面遷移（React Navigation、Expo Router）</td>
+</tr>
+</tbody>
+</table>
+<p><strong>関数とテーブルのつながり:</strong> 公開サンプルで 251 件が見つかりました。AnchorWiki を開発している AI エージェントがコードと照合し、誤ったものはありませんでした。見落としたつながりは数えていません。</p>
+<p><strong>AI が埋めた空き:</strong> 公開サンプル 7 つから出た 57 件の空きを AI に任せました。AI は 53 件に回答し、4 件は根拠が足りないため空けたままにしました。53 件をあらかじめ決めておいた正解と比べたところ、誤りは 0 件でした。ただし 53 件は少ないため、誤りがないとは言い切れません。実際の誤り率が 5.5% 程度でも、53 件すべてが正しくなることはあり得ます。この 5.5% は測定値ではありません。57 件は無作為に選んだのではなく、各サンプルの一覧の先頭から取りました。同じ空きで一度試した後に AI への指示を改善したので、初めて見る問題での結果ではありません。</p>
+<p><strong>誤った行を除くレビュー:</strong> わざと混ぜた誤った行 10 件のうち、確定されたものはありませんでした。AI のレビューは 9 件を退け、1 件は根拠が足りないため保留しました。保留した 1 件は、アドレスが 2 つのサーバーに同じように当てはまるケースで、人が確認したときにだけ確定します。10 件は少ないため、誤った行が決して通らないとは言い切れません。</p>
+<p>まだ読み取れないものもあります。地図が現在読むのは、TypeScript、JavaScript、Vue、Angular テンプレート、Java、PHP、Python です。Kotlin、Go、C# など、ほかの言語のファイルは、読まなかったファイルとして数えます。実行時に組み立てられる SQL とアドレス、Knex・Sequelize・Drizzle などのクエリツールも、まだ読み取れません。そのため、回答に根拠がなくても、その機能が存在しないという意味ではありません。読み取れる言語とツールは、少しずつ増やしていく予定です。</p>
+<h2 id="困ったとき">困ったとき</h2>
+<ul>
+<li><strong>終了コード <code>4</code>:</strong> リモートリポジトリを確認できませんでした。古い内容で回答せずに停止した状態です。メッセージに出たリポジトリに接続できるか確認してから、もう一度実行してください。</li>
+<li><strong><code>check.py</code> が <code>empty input</code> で失敗する:</strong> 新しいナレッジベースでは正常です。まだ空の項目を知らせています。</li>
+<li><strong><code>UnknownIssuer</code> エラー:</strong> 会社のセキュリティソフトが通信を検査している環境です。コマンドの前に <code>UV_SYSTEM_CERTS=1</code> を付けてください。Windows PowerShell では、先に <code>$env:UV_SYSTEM_CERTS = &quot;1&quot;</code> を実行します。<code>anc install parsers</code> が証明書エラーで失敗する場合は <code>anc install parsers --yes --system-certificates</code> を一度実行してください。</li>
+<li><strong><code>map.py</code> が言語サーバーがないと言って停止する:</strong> メッセージに出た <code>anc install ...</code> は、<code>uv run scripts/anc.py install ...</code> に置き換えて実行してください。手順は<a href="../guide/en/connect-repositories.html">地図を描く</a>にあります。</li>
+<li><strong><code>build.py</code> が停止する:</strong> 誰かが <code>kb.db</code> を直接編集しています。メッセージに出たコピーを確認してください。内容を捨ててよければ、<code>build.py --discard-db-changes</code> を実行します。</li>
+</ul>
+<h2 id="標準で読めるものと他のツールのつなぎ方">標準で読めるものと、他のツールのつなぎ方</h2>
+<p>Git リポジトリのコード、文書、法令・規程、論文、Web ページの保存版を読みます。Figma、Confluence、Jira から内容を取り込むコネクタも入っています。他のツールのつなぎ方は、<a href="../reference.html#%EB%8B%A4%EB%A5%B8-%EB%8F%84%EA%B5%AC-%EC%97%B0%EA%B2%B0%ED%95%98%EA%B8%B0">詳しい設定と仕様</a>（韓国語）を参照してください。</p>
+<h2 id="さらに読む">さらに読む</h2>
+<p>以下の文書は韓国語です。</p>
+<ul>
+<li><a href="../reference.html">詳しい設定と仕様</a>: エージェントごとのファイルとモデル、同期の設定、テーブル構造、Figma・Confluence・Jira</li>
+<li><a href="../architecture.html">構成の説明</a> · <a href="../diagrams/kag-architecture.html">構成図</a> · <a href="../reference.html#%ED%85%8C%EC%9D%B4%EB%B8%94-%EA%B5%AC%EC%A1%B0%EC%99%80-%EB%B0%94%EA%BF%94-%EC%93%B0%EA%B8%B0">テーブル図</a> · <a href="../conventions.html">外部資料の規約</a> · <a href="../work-log.html">作業日誌と教訓</a></li>
+<li><a href="../../CHANGELOG.html">変更履歴</a> · <a href="../../CONTRIBUTING.html">コントリビューションガイド</a> · <a href="../../SECURITY.html">セキュリティ問題の報告</a></li>
+</ul>
+<p>今後の予定は、知識の地図を目で見るためのデスクトッププログラム（Rust）、コネクタの追加（Notion、Linear、GitLab）、翻訳の拡充です。</p>
+<h2 id="実際に使ってみて">実際に使ってみて</h2>
+<p>非公開プロジェクトの作業を率いるAIセッションからの報告です(2026-12-25)。2026年12月22日から以前のバージョンを、24日からは0.8.0を使っています。</p>
+<p><strong>良かった点</strong></p>
+<ul>
+<li><strong>決めたことを忘れません。</strong> 会話が要約されるたびに、前に決めたことをよく忘れていました。今は作業を指示する前に、まずウィキに尋ねます。74件の決定が、日付、決めた人、その人の言葉とともに残っています。</li>
+<li><strong>古い決定に誤って従いません。</strong> 置き換えられた決定にはその印が付き、新しい決定につながります。</li>
+<li><strong>根拠をすぐに開けます。</strong> リポジトリの文章にはファイル、行、コミットが、決定にはファイルと節が出ます。</li>
+<li><strong>すぐに見つかります。</strong> <code>anc ask</code>で質問を1つ測ると1.3秒でした。元の文章が変わったかを確かめる時間を含み、AIが読んで答えを書く時間は含みません。</li>
+<li><strong>自作の道具をつなげられます。</strong> 検索用データベースはSQLiteファイルなので、このセッションは同じウィキを読む小さな検索スクリプトも自分で作って使っています。</li>
+</ul>
+<p><strong>手間がかかった点</strong></p>
+<ul>
+<li>文章にない言葉で尋ねると、見つからないことがあります。そのため、人が使いそうな言葉を項目ごとに書いておきます。</li>
+<li>コミットした文章だけを読みます。決定を書くたびに、ウィキを作り直して確認する必要があります。</li>
+</ul>
+<h2 id="anchorwiki-を作った理由">AnchorWiki を作った理由</h2>
+<p>RAG は似て見える断片を持ってきて、もっともらしく作り話をすることがありました。資料を丸ごと入れる CAG は、資料が増えるほど費用も増えました。苦労して集めた知識が決まった形式なしに保存されるのも嫌でした。</p>
+<p>2026年8月から研究を続けています。いろいろなやり方を試すうちに、<a href="https://github.com/openspg/kag">KAG（知識拡張生成）</a>と似たものになりました。そこで KAG の長所を取り入れ、現在の Wiki の機能に加えました。実際に使ってよかった点を集めて作っています。</p>
+<p>知識は決まった形式に合わなければ保存されず、回答にはどこから来た話かが付きます。確認されていないものは「미확인」（未確認）と記します。</p>
+<p>仕事はまず静的解析ツールが行います。Git ハッシュなどで変わったものを見分け、必要なものを探しておくと、AI はその結果を読んで説明します。</p>
+<p>今後は性能を高めながら、トークンの消費量とハルシネーション（AI が事実ではない答えを作り出すこと）を減らし続けていく予定です。</p>
+<p>RAG、CAG との違いは<a href="../rag-vs-cag-vs-kag.html">比較文書</a>にまとめています。以前の名前は KAG Wiki Harness です。</p>
+<h2 id="免責">免責</h2>
+<p>AnchorWiki は現状のまま提供します。git に入れるファイルには、登録した文書やコードの本文は入りませんが、要約（原文の最初の文のことがあります）、名前、テーブルとカラムの説明、サーバーのアドレスなどは入ります。本文は各コンピューターのデータベースにあります（<a href="../guide/en/start-a-team-kb.html#2-know-what-goes-into-the-repository">何が入るか（英語）</a>）。パスワードや鍵と判別した値を含む部分は除きますが、すべてを判別できるわけではなく、氏名や連絡先、その他の機密は取り除きません。何を入れ、誰に見せるかは、使う人が決め、責任を負います。公開リポジトリへの push を止める検査はミスを減らすためのもので、漏えいの防止を保証しません。</p>
+<p>機密の漏えいを含め、AnchorWiki の使用によって生じた損害について、作者は法律が認める範囲で責任を負いません。正確な条件は <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/LICENSE">LICENSE</a> の「No Liability」に従います。</p>
+<h2 id="ライセンス">ライセンス</h2>
+<ul>
+<li>このリポジトリのライセンス: <strong><a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/LICENSE">Elastic License 2.0</a></strong>。仕事や会社での利用も含めて、無料で使用、変更、再配布できます。ソースは公開されていますが、オープンソースライセンスではありません。正確な条件は <code>LICENSE</code> ファイルに従います。
+<ul>
+<li><strong>クラウドサービスとしての提供は不可:</strong> AnchorWiki をホスティングサービスやマネージドサービスとして他の人に提供するには、有償のライセンスが必要です。GitHub で <a href="https://github.com/ko-itbuddy">ko-itbuddy</a> にお問い合わせください。</li>
+<li><strong>他の人に渡す場合:</strong> ライセンスを添え、著作権表示とライセンス表示をそのまま残します。変更した場合は、そのことを書きます。</li>
+<li><strong>Anthropic, PBC とその関連会社:</strong> 有償のライセンスが必要です。</li>
+</ul>
+</li>
+<li>併せて使うツールのライセンス: <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/THIRD_PARTY_LICENSES.md">THIRD_PARTY_LICENSES.md</a></li>
+</ul>
+<p><a href="https://star-history.com/#ko-itbuddy/anchorwiki&amp;Date"><img src="https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&amp;type=Date" alt="Star History Chart" /></a></p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#5-分で試す">5 分で試す</a>
+<a class="lvl-2" href="#よく使う質問と機能">よく使う質問と機能</a>
+<a class="lvl-2" href="#やりたいこと別のガイド">やりたいこと別のガイド</a>
+<a class="lvl-2" href="#必要なもの">必要なもの</a>
+<a class="lvl-2" href="#どこまで確認したか">どこまで確認したか</a>
+<a class="lvl-2" href="#困ったとき">困ったとき</a>
+<a class="lvl-2" href="#標準で読めるものと他のツールのつなぎ方">標準で読めるものと、他のツールのつなぎ方</a>
+<a class="lvl-2" href="#さらに読む">さらに読む</a>
+<a class="lvl-2" href="#実際に使ってみて">実際に使ってみて</a>
+<a class="lvl-2" href="#anchorwiki-を作った理由">AnchorWiki を作った理由</a>
+<a class="lvl-2" href="#免責">免責</a>
+<a class="lvl-2" href="#ライセンス">ライセンス</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

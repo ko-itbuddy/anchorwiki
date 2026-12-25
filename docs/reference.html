@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="ko" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>자세한 설정과 규격 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../index.html"><img src="assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../index.html">소개</a><a class="" href="guide/start-a-team-kb.html">안내서</a><a class="" href="work-log.html">작업 일지</a><a class="active" href="reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../index.html" selected>한국어</option><option value="../en/index.html">English</option><option value="i18n/README.ja.html">日本語</option><option value="i18n/README.zh-CN.html">简体中文</option><option value="i18n/README.es.html">Español</option><option value="i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="guide/install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link active" href="reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="자세한-설정과-규격">자세한 설정과 규격</h1>
+<p>처음 쓰는 분은 <a href="../overview.html">README</a>와 <a href="guide/start-a-team-kb.html">안내</a>부터 보세요. 이 문서에는 설정을 바꾸거나 다른 도구를 연결할 때 필요한 내용을 모았습니다.</p>
+<h2 id="에이전트별로-읽는-파일">에이전트별로 읽는 파일</h2>
+<table>
+<thead>
+<tr>
+<th>에이전트</th>
+<th>설치: 저장소를 clone 해 열면 읽는 파일 · 플러그인 파일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Code</td>
+<td>clone: <code>CLAUDE.md</code> · <code>.claude/</code> · 플러그인 <code>.claude-plugin/marketplace.json</code></td>
+</tr>
+<tr>
+<td>Codex CLI</td>
+<td>clone: <code>AGENTS.md</code> · <code>.codex/</code> · <code>.agents/skills/</code> · 플러그인 <code>.claude-plugin/marketplace.json</code></td>
+</tr>
+<tr>
+<td>Antigravity (<code>agy</code>)</td>
+<td>clone: <code>.agents/</code> · 플러그인 <code>.antigravity-plugin/plugin.json</code></td>
+</tr>
+<tr>
+<td>Gemini CLI</td>
+<td>clone: <code>GEMINI.md</code> · <code>.gemini/</code> · 플러그인 <code>gemini-extension.json</code></td>
+</tr>
+</tbody>
+</table>
+<p>clone 한 폴더에서 에이전트를 열면 플러그인 없이도 스킬이 모두 보입니다.</p>
+<h3 id="플러그인으로-설치하기">플러그인으로 설치하기</h3>
+<p>플러그인에는 프로그램, 스킬, 보호 장치가 모두 들어 있어서 저장소를 따로 clone 하지 않아도 됩니다. 설치하면 어느 폴더에서나 평소 말로 물어볼 수 있습니다. Git과 uv는 있어야 합니다. uv가 없으면 Python 3.11 이상으로 실행합니다. 필요한 패키지가 없으면 멈추고 설치하는 명령(<code>anc install parsers --yes</code>)을 알려 줍니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash"># Claude Code
+claude plugin marketplace add ko-itbuddy/anchorwiki
+claude plugin install anchorwiki@anchorwiki-marketplace
+
+# Codex CLI
+codex plugin marketplace add ko-itbuddy/anchorwiki
+codex plugin add anchorwiki@anchorwiki-marketplace
+
+# Antigravity: 내려받아 압축을 푼 폴더로
+agy plugin install &lt;폴더&gt;
+
+# Gemini CLI: 내려받아 압축을 푼 폴더로. 이 폴더를 믿는지 한 번 묻습니다
+gemini extensions install &lt;폴더&gt;
+</code></pre></div>
+<ul>
+<li>설치한 뒤 에이전트를 새로 시작하세요. Codex에서는 <code>/hooks</code>에서 보호 장치를 허락해야 켜집니다.</li>
+<li>질문할 KB는 폴더나 이름으로 말합니다. 이름은 내 컴퓨터의 KB 목록에 있는 것입니다. <a href="#kb%EC%9D%98-%EC%9D%B4%EB%A6%84%EA%B3%BC-%EA%B3%B5%EA%B0%9C-%EC%97%AC%EB%B6%80">KB의 이름과 공개 여부</a>를 보세요.</li>
+<li>에이전트가 <code>trust</code>를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.</li>
+<li>처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다. 에이전트가 먼저 물어봅니다.</li>
+<li>플러그인을 지웠다가 다시 설치해도 KB는 그대로입니다.</li>
+<li>네 도구 모두 Mac에서 내려받은 폴더로 설치해 확인했습니다. 스킬 14개가 각 도구의 목록에 나오고, 빈 폴더에서 스킬에 적힌 명령으로 KB를 만들고 물으면 파일과 줄이 적힌 답이 나옵니다. 각 도구가 보내는 형식으로 KB 파일을 직접 고치려고 하면 보호 장치가 막습니다. AI와 실제로 대화하면서 확인하지는 않았습니다.</li>
+</ul>
+<h2 id="다른-도구-연결하기">다른 도구 연결하기</h2>
+<p>이 프로젝트는 헥사고날 구조라서, 본체와 바깥 도구가 정해진 연결 규격(포트)으로 만납니다. 다른 도구는 그 규격에 맞는 어댑터를 만들어 씁니다. 규격은 <code>kagkit/ports/protocols.py</code>에 있습니다. 지금은 어댑터 파일 하나로 끝나지 않고, 등록하는 파일도 함께 고쳐야 합니다.</p>
+<ol>
+<li><strong>만들기</strong>: <code>kagkit/adapters/connectors/&lt;name&gt;.py</code>에 <code>ConnectorPort</code>(<code>kind</code>, <code>parse_target</code>, <code>current_revision</code>, <code>list_units</code>, <code>sync_unit</code>)를 구현합니다.</li>
+<li><strong>등록하기</strong>: <code>scripts/_wiring.py</code>의 <code>make_connector</code>와 <code>scripts/connect.py</code>의 이름 목록에 추가합니다.</li>
+<li><strong>확인하기</strong>: 아래 명령을 차례로 실행해, 마지막 답에 원본 링크가 나오는지 봅니다.</li>
+</ol>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/connect.py &lt;name&gt; parse-url &lt;주소&gt;
+uv run scripts/init.py --pack packs/ui-design --kb kb-test
+mkdir kb-test/units
+uv run scripts/add_source.py ext units --kind design --kb kb-test
+uv run scripts/connect.py &lt;name&gt; sync &lt;주소&gt; --kb kb-test --source ext
+uv run scripts/fetch.py --kb kb-test
+uv run scripts/ingest.py --source ext --kb kb-test
+uv run scripts/extract.py --source ext --kb kb-test
+uv run scripts/build.py --kb kb-test
+uv run scripts/answer.py --kb kb-test &quot;질문&quot;
+</code></pre></div>
+<p>새 도구를 연결할 때 손대는 파일 (가짜 커넥터를 붙여 확인):</p>
+<ul>
+<li><code>kagkit/adapters/connectors/&lt;name&gt;.py</code> (새 파일)</li>
+<li><code>scripts/_wiring.py</code></li>
+<li><code>scripts/connect.py</code></li>
+</ul>
+<p>문서를 새로운 근거 종류로 다루려면 <code>EvidenceAdapter</code>도 구현합니다. 이때 손대는 파일:</p>
+<ul>
+<li><code>kagkit/adapters/evidence/&lt;name&gt;_adapter.py</code> (새 파일)</li>
+<li><code>kagkit/domain/pack_schema.py</code></li>
+<li><code>scripts/_wiring.py</code></li>
+<li><code>packs/&lt;pack&gt;/evidence.toml</code></li>
+<li><code>packs/&lt;pack&gt;/extract.toml</code></li>
+</ul>
+<p>위 파일만 고치면 수집·빌드·답변까지 동작합니다. 다만 항목 자동 추출은 새 근거 종류에는 되지 않습니다. 그 도구 전용의 원본 링크 강제, 문서 양식, 위치 표기, 같은 원본인지 대조까지 원하면 <code>kagkit/domain/design_unit.py</code>, <code>kagkit/domain/yaml_config.py</code>, <code>kagkit/domain/answer_schema.py</code>, <code>kagkit/application/connect_uc.py</code>도 고칩니다.</p>
+<h2 id="다섯-가지-사용-방식">다섯 가지 사용 방식</h2>
+<table>
+<thead>
+<tr>
+<th>방식</th>
+<th>설명</th>
+<th>명령 / 진입점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>① 플러그인 설치형</strong></td>
+<td>플러그인으로 설치해 어느 폴더에서나 사용. <a href="#%ED%94%8C%EB%9F%AC%EA%B7%B8%EC%9D%B8%EC%9C%BC%EB%A1%9C-%EC%84%A4%EC%B9%98%ED%95%98%EA%B8%B0">설치하는 방법</a></td>
+<td><code>.claude-plugin/marketplace.json</code> · <code>.antigravity-plugin/plugin.json</code> · <code>gemini-extension.json</code></td>
+</tr>
+<tr>
+<td><strong>② 오케스트레이터 멀티 스페이스 협업</strong></td>
+<td><code>herdr-core</code>(<code>hc</code>+<code>herdr-app</code>) · <code>herdr</code> CLI · <code>orca</code>로 역할별 별도 스페이스 협업</td>
+<td><code>uv run scripts/collab.py detect</code> / <code>open-space</code></td>
+</tr>
+<tr>
+<td><strong>③ <code>skillshare</code> 최소 초기 컨텍스트</strong></td>
+<td><code>.skillignore</code> 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화</td>
+<td><code>uv run scripts/skill_share.py budget</code> / <code>profile minimal|core|connectors|all</code></td>
+</tr>
+<tr>
+<td><strong>④ <code>context-mode</code> MCP 결합</strong></td>
+<td>대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2)</td>
+<td><code>uv run scripts/install.py --print-modes</code> 의 <code>context_mode_mcp_snippet</code> 참고</td>
+</tr>
+<tr>
+<td><strong>⑤ 무료 로컬 Ollama 모드</strong></td>
+<td>Haiku 대신 로컬 Ollama(<code>qwen2.5:3b</code> / <code>llava:7b</code>)로 문서·이미지 읽기</td>
+<td><code>KAG_READER_BACKEND=ollama uv run scripts/reader.py status</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="답을-만드는-순서와-동기화">답을 만드는 순서와 동기화</h2>
+<p>AI가 추측해서 답하지 않도록, <strong>정적 파이썬이 DB 조회 결과를 표준 마크다운/JSON으로 먼저 출력</strong>합니다. <code>answer.py</code>는 답하기 전에 Git 저장소와 문서 폴더를 다시 확인합니다. <code>answer.py</code>·<code>query.py</code> 같은 읽기 명령은 <strong>덤프를 고치지 않고</strong> 지금 원문으로 만든 임시 화면에서 답합니다. 바뀌었거나 사라진 항목은 결과 표에서 빼고 「바뀐 원본」 칸에만 보여 주며, <code>--include-stale</code> 을 주면 표시를 달아 표에 넣습니다. KB 와 <strong>다른</strong> Git 저장소(<code>origin</code> 원격 있음)의 소스는 코드든 문서든 <strong>읽고 쓸 때마다</strong> fetch 해서 임시 worktree 에 만든 원격 최신 상태를 읽습니다(건너뛸 수 없고, 원격에 닿지 않으면 종료코드 4). 커밋·푸시하지 않은 내용은 읽지 않고 경고만 냅니다. KB 와 같은 저장소의 소스는 네트워크 없이 체크아웃한 커밋을 읽고(커밋하지 않은 내용은 읽지 않습니다), KB 브랜치가 upstream 보다 뒤처지면 경고합니다. 바뀐 원문은 검증된 발췌에 넣지 않고 기록 당시와 현재 원문을 함께 보여 줍니다. 같은 저장소이거나 <code>origin</code> 이 없는 소스는 기본 30분 주기를 따릅니다(<a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/kag.yaml"><code>kag.yaml</code></a>). Figma·Confluence·Jira 원본은 이때 확인하지 않으며, <code>connect.py &lt;name&gt; sync</code>로 새로 가져옵니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash"># 읽기 전 원문 확인(--sync auto) + 표준 근거 명세표(Markdown 또는 JSON) 출력
+uv run scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간은 어디서 검사해?&quot;
+uv run scripts/answer.py --kb examples/shop/kb --format json &quot;환불 가능 기간은 어디서 검사해?&quot;
+
+# AI가 작성한 답변이 근거 배지와 커밋/버전 핀 규격을 지켰는지 검증
+uv run scripts/answer.py --validate-file ./reply.md
+</code></pre></div>
+<p>질문에 열의 이름(<code>테이블.열</code>)과 <code>비면</code>, <code>빈 값</code>, <code>null</code>, <code>empty</code> 같은 말이 있으면 답에 <code>1c</code> 절(JSON은 <code>values</code>)이 붙고, <code>query.py</code>에는 <code>[values]</code>로 나옵니다. <code>수 있어</code>, <code>왜</code>, <code>can</code>, <code>why</code>가 함께 있으면 그 상태가 생길 수 있는지도 판정합니다. 테이블 정의와 코드를 읽어야 하므로 <code>uv run --extra map --extra ddl scripts/answer.py</code>로 실행하세요. 읽는 법은 <a href="guide/ask.html#%EA%B0%92%EC%9D%B4-%EB%B9%84%EB%A9%B4-%EC%96%B4%EB%96%BB%EA%B2%8C-%EB%90%98%EB%8A%94%EC%A7%80-%EB%AC%BB%EA%B8%B0">물어보기</a>에 있습니다.</p>
+<h3 id="동기화-옵션-scriptssyncpy-kagyaml">동기화 옵션 (<code>scripts/sync.py</code> &amp; <code>kag.yaml</code>)</h3>
+<p>아래 옵션은 <code>origin</code> 이 없는 소스에만 적용됩니다. KB 와 다른 저장소의 <code>origin</code> 있는 Git 소스는 항상 <code>always</code> 로 동작하고 <code>manual</code> 지정은 거절됩니다.</p>
+<ul>
+<li><code>auto_before_io</code> (기본): 읽기/쓰기 전 TTL 초과 시 자동 동기화</li>
+<li><code>always</code>: 매 실행마다 강제 동기화</li>
+<li><code>ttl</code>: 지정 초(<code>ttl_seconds</code>) 경과 시만 갱신</li>
+<li><code>periodic</code>: <code>uv run scripts/sync.py watch --kb kb --interval 300</code></li>
+<li>스케줄 생성: <code>uv run scripts/sync.py schedule --kb kb --every-minutes 5</code> (<code>herdr-core</code>, <code>cron</code>, <code>systemd --user</code>, <code>launchd</code>에 붙여 넣을 내용 출력). cron이 나타낼 수 없는 간격이면 가까운 간격으로 적고 <code>cron_note</code>에 알립니다. macOS에서는 <code>macos_launchd_text</code>를 <code>macos_launchd_file</code>에 저장한 뒤 <code>macos_launchd_start</code>를 실행합니다. 폴더 이름에 따옴표, <code>%</code>, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다</li>
+<li>자동 갱신을 어디서 돌리는지는 <code>kb.toml</code> 맨 위에 <code>refresh = &quot;컴퓨터 이름, cron&quot;</code>처럼 한 줄로 적습니다. 원본이 있는데 이 줄이 없으면 <code>doctor.py</code>가 알려 줍니다. 일정이 실제로 있는지는 찾지 않습니다.</li>
+<li>여럿이 쓰는 지식 베이스는 <code>kb.toml</code> 맨 위에 <code>team = true</code>를 적습니다. 적지 않으면 혼자 쓰는 것으로 봅니다. 공개 저장소로 올리는 것을 막는 검사가 꺼져 있으면 <code>doctor.py</code>가 실패로 알립니다. 혼자 쓰고 그 git 저장소에 원격 저장소가 하나도 없을 때만 안내합니다. 두 줄은 <code>init.py --refresh &quot;&lt;어디&gt;&quot; --team</code>으로 만들 때 함께 적을 수도 있습니다.</li>
+<li>팩이 읽지 못하는 언어의 코드를 직접 만든 프로그램으로 읽는다면 <code>kb.toml</code>에 <code>[own_reader]</code>를 만들고 <code>&lt;소스 이름&gt; = &quot;&lt;읽는 프로그램과 까닭&gt;&quot;</code>을 적습니다. 그러면 <code>check.py</code>가 그 소스에 <code>extract.py</code>를 실행하라고 하지 않습니다. 대신 소스가 바뀌어도 알려 주지 않으니, 바뀌면 그 프로그램을 직접 다시 실행하세요. 그 소스를 근거로 한 행이 하나도 없으면 실패로 알려 줍니다. AnchorWiki가 읽을 수 있는 파일이 그 소스에 있거나 등록하지 않은 이름을 적었으면 경고합니다.</li>
+<li><code>kb.toml</code>에서 읽지 않는 줄은 오류가 아닙니다. 새 버전이 적은 줄일 수 있기 때문입니다. <code>check.py</code>와 <code>doctor.py</code>가 그 줄을 알려 주고, 다른 곳에 있어야 읽히는 설정이면 그 자리도 말합니다.</li>
+</ul>
+<h3 id="git-서버에-묻는-횟수">git 서버에 묻는 횟수</h3>
+<p>질문할 때마다 연결된 저장소에 새 커밋이 있는지 서버에 묻습니다. 이 컴퓨터에서 도는 모든 세션이 아래 규칙을 함께 지킵니다. AnchorWiki를 여러 폴더에 설치했어도 같습니다.</p>
+<ul>
+<li><strong>동시에 6곳까지</strong> 묻습니다. 환경 변수 <code>KAG_GIT_AT_ONCE</code>로 1부터 99까지 바꿀 수 있습니다.</li>
+<li><strong>같은 저장소를 여러 세션이 함께 물으면</strong> 기다리던 세션들이 결과 하나를 같이 씁니다. 내가 묻기 전에 시작한 결과는 쓰지 않으므로, 푸시하고 바로 물어도 그 커밋이 보입니다.</li>
+<li><strong>서버가 거절하거나 답하지 않으면</strong> 그 서버에는 한동안 묻지 않습니다. 서버가 알려 준 시간(<code>Retry-After</code>)을 지키고, 알려 주지 않으면 429는 10분, 나머지는 30초부터 10분까지 늘려 가며 기다립니다. 그동안 질문하면 종료 코드 <code>4</code>로 끝나고 서버 이름과 다시 물을 수 있는 시각이 나옵니다.</li>
+</ul>
+<p>이 컴퓨터의 폴더를 원격으로 쓰는 저장소에는 적용하지 않습니다.</p>
+<h3 id="ingestpy와-updatepy의-종료-코드"><code>ingest.py</code>와 <code>update.py</code>의 종료 코드</h3>
+<p>스크립트에서 두 명령을 부를 때 씁니다. 0이 아니면 무엇이 문제였는지 출력에 나옵니다.</p>
+<table>
+<thead>
+<tr>
+<th>코드</th>
+<th>뜻</th>
+<th>저장된 문단</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0</code></td>
+<td>끝까지 했습니다.</td>
+<td>새로 읽은 대로</td>
+</tr>
+<tr>
+<td><code>1</code></td>
+<td>받지 않은 글, 개인정보 때문에 저장하지 않은 문서, 읽지 못한 파일이 있거나, 명령이 실패했습니다.</td>
+<td>저장하지 않은 문서와 읽지 못한 파일의 문단은 전 그대로 둡니다.</td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td>소스를 가져오지 못했습니다. 폴더가 없거나, 비었거나, 열 권한이 없을 때도 그렇습니다.</td>
+<td>그 소스의 문단은 전 그대로</td>
+</tr>
+<tr>
+<td><code>5</code></td>
+<td>전에 글이 있던 소스에 이제 글이 하나도 없습니다.</td>
+<td><code>ingest.py</code>는 그대로 두고, <code>update.py</code>는 뺍니다.</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>5는 폴더에 파일이 있고 그 파일을 모두 읽었을 때만 나옵니다. 읽지 못한 파일이나, 내용이 아직 이 컴퓨터에 없는 파일(Git LFS 포인터, iCloud에만 있는 파일)이 있고 다른 파일에도 글이 없으면, 비운 것으로 보지 않고 그 소스의 문단을 모두 둡니다. 다른 파일에 글이 있으면 읽지 못한 파일의 문단만 두고, 비운 파일의 문단은 뺍니다.</li>
+<li>여러 경우가 겹치면 5, 4, 1 순서로 앞의 것이 나옵니다. <code>update.py</code>의 5는 문단을 빼는 그때 한 번만 나오기 때문입니다. 4는 다시 실행해도 나옵니다.</li>
+<li>4로 끝나면 까닭을 stderr에 정해진 한 줄로 적습니다. 스크립트는 이 줄로 다음 할 일을 고릅니다.
+<ul>
+<li><code>exit 4: source_not_read</code>: 소스의 폴더나 서버를 읽지 못했습니다. 디스크, 권한, 네트워크를 확인하고 다시 실행합니다.</li>
+<li><code>exit 4: not_trusted</code>: 아직 믿는다고 하지 않은 폴더입니다. 사람이 터미널에서 <code>scripts/trust.py</code>를 실행해야 합니다.</li>
+</ul>
+</li>
+<li>KB에서 뺀 문단도 KB 저장소의 지난 커밋에는 남습니다. 거기에 비밀번호가 있었다면 비밀번호를 바꾸세요. <code>sqldump-5</code>로 옮겨도 전에 커밋한 글은 이력에 남습니다. AnchorWiki는 이력을 고치지 않습니다.</li>
+</ul>
+<h2 id="개인정보가-든-문서">개인정보가 든 문서</h2>
+<p><code>ingest.py</code>, <code>update.py</code>, <code>sync.py</code>는 글을 저장하기 전에 이메일 주소, 휴대전화 번호, 주민등록번호를 찾습니다. 하나라도 있는 문서는 저장하지 않고 파일 이름과 줄 번호를 알려 준 뒤 종료코드 <code>1</code>로 끝납니다. 값은 출력하지 않습니다. 그 문서에서 전에 저장한 문단은 그대로 두고, 다른 문서는 저장합니다.</p>
+<ul>
+<li>이름과 집 주소는 찾지 못합니다. 코드 파일은 보지 않습니다.</li>
+<li><code>example.com</code>처럼 예시에 쓰라고 정해 둔 주소와 저장소 주소의 <code>git@호스트</code>는 개인정보로 보지 않습니다.</li>
+<li>값이 모두 그 문서의 저장된 문단에 이미 있으면 그대로 다시 저장합니다. 새 값이 생기면 저장하지 않습니다.</li>
+<li><code>update.py</code>는 저장하지 않은 문서를 읽지 못한 파일과 같이 셉니다. 나머지는 끝까지 하고, 다음에 실행하면 그 문서를 다시 읽습니다.</li>
+<li><code>sync.py</code>는 출력의 <code>not_stored</code>에도 소스, 문서, 종류를 적습니다.</li>
+<li><code>check.py</code>는 저장된 문단에 든 개인정보를 <code>NOTE</code> 줄로 알려 줍니다. 실패로 치지 않습니다.</li>
+</ul>
+<p>더 찾을 것과 저장해도 되는 문서는 <code>kb.toml</code>에 적습니다. <code>reason</code>은 비워 둘 수 없습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-toml">[personal_data]
+patterns = { member_no = &quot;M-[0-9]{8}&quot; }
+
+[[personal_data.allowed]]
+source = &quot;handbook&quot;
+document = &quot;contacts.md&quot;
+reason = &quot;공개한 연락처 페이지&quot;
+</code></pre></div>
+<h2 id="처음-여는-폴더와-받은-kb">처음 여는 폴더와 받은 KB</h2>
+<p>KB를 열면 그 KB의 소스와 KB 저장소에 적힌 원격 주소로 접속합니다. 받은 KB라면 그 주소도 남이 정한 것입니다. 폴더마다 처음 접속하기 전에 서버 이름을 <code>NOTE first contact with ...</code>로 알려 줍니다. 접속을 막지는 않습니다.</p>
+<p>KB에 이 컴퓨터에서 아직 허락하지 않은 것이 있으면, 원격에 접속하기 전에 종료코드 <code>4</code>로 멈추고 무엇이 필요한지 한 번에 모두 알려 줍니다. 터미널 창에서 아래 명령을 직접 실행하면 하나씩 보여 주고 허락할지 묻습니다. git 설정은 이름과 값을 모두 보여 주고, 프로그램을 실행할 수 있는 것을 먼저 보여 줍니다. 프로그램을 실행할 수 있는 설정은 비밀번호가 들어 있어도 가리지 않으니, 이 화면을 남에게 보여 주지 마세요. 다른 설정은 비밀번호가 들었을 수 있으면 값을 통째로 가리고 직접 보는 방법을 알려 줍니다. 다른 명령의 메시지에는 설정 값이 나오지 않습니다. 설정이 100개를 넘거나, 하나가 1000자를 넘거나, 모두 합쳐 2만 자를 넘으면 허락할지 묻지 않고 직접 볼 파일을 알려 줍니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/trust.py --kb &lt;KB 폴더&gt;          # 짧게: anc trust --kb &lt;KB 폴더&gt;
+uv run scripts/trust.py --list                  # 이 컴퓨터에서 허락한 폴더 보기
+uv run scripts/trust.py --remove &lt;폴더&gt;         # 그 폴더에 허락한 것을 모두 거두기
+uv run scripts/trust.py --kb A/kb --also B/kb C/kb   # 폴더를 옮긴 뒤 여러 KB를 한 번에. 필요한 것을 번호와 함께 모두 보여 주고, 입력한 번호만 허락
+uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 없는 것을 보여 주고, 한 번 물은 뒤 빼기
+</code></pre></div>
+<p><code>y</code>라고 답한 것만 <code>~/.config/anchorwiki/trusted-folders.txt</code>에 한 줄씩 적힙니다. 메시지에 나온 줄을 직접 붙여 넣어도 됩니다. 다른 사용자가 고칠 수 있는 목록은 믿지 않습니다. 단, Windows에서는 이것을 검사하지 않으며, 설정 폴더의 권한이 목록을 지킵니다. 한꺼번에 허락하는 옵션은 없습니다. 터미널이 아닌 곳에서는 아무것도 바꾸지 않고 종료코드 <code>4</code>로 끝나며, 에이전트가 이 명령을 실행하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽이 아닙니다. 셸을 쓸 수 있는 에이전트는 터미널을 흉내 낼 수 있습니다.</p>
+<p>묻는 것은 다섯 가지입니다.</p>
+<ul>
+<li><strong><code>git was not started</code>, 설정 이름이 나올 때</strong>: 그 폴더의 git 설정에 <code>git clone</code>이 만들지 않는 항목이 있어 git을 켜지 않았습니다. 남에게 받은 폴더라면 원격에서 직접 clone 해서 쓰세요. 배포 키나 로그인 도구처럼 본인이나 쓰는 도구가 넣은 설정일 때만 허락하세요.</li>
+<li><strong><code>git was not started</code>, <code>is a folder on this computer</code>가 나올 때</strong>: 원격 주소가 서버가 아니라 내 컴퓨터의 폴더입니다. 서버에도 있는 프로젝트라면 그 폴더에서 <code>git remote set-url &lt;원격 이름&gt; &lt;서버 주소&gt;</code>를 실행합니다. 일부러 폴더에서 clone 했다면 허락하면 됩니다.</li>
+<li><strong><code>names places outside its own repository</code></strong>: KB가 자기 저장소 밖의 폴더를 소스나 팩으로 가리킵니다. 받은 KB라면 어떤 폴더인지 먼저 확인하세요. 읽은 내용은 KB에 복사됩니다. 링크를 거친 폴더라면 실제 폴더를 보여 줍니다. <code>add_source.py</code>로 직접 등록한 폴더는 그 컴퓨터에서 다시 묻지 않습니다.</li>
+<li><strong><code>is a link that leads out of the knowledge base</code></strong>: KB 안의 <code>dumps</code>, <code>snapshots</code>, <code>.state</code>, <code>kb.db</code>가 KB 밖을 가리키는 링크입니다. 허락하면 프로그램이 그곳을 읽고 씁니다. 직접 만든 링크일 때만 허락하세요.</li>
+<li><strong><code>an unfinished write waits in</code></strong>: KB의 <code>.state/dumps-journal</code>에 끝나지 않은 쓰기가 남아 있습니다. 허락하면 이 내용이 <code>dumps</code>의 파일을 바꿉니다. 이 컴퓨터에서 명령이 중간에 끊겼다면 허락하세요. 받은 KB라서 어디서 온 것인지 모르겠다면 허락하지 말고 그 폴더를 지우세요. <code>dumps</code>는 그대로 남습니다. 다만 메시지에 <code>A part of it is in the dumps already</code>가 있으면 일부 파일이 이미 바뀐 것입니다. 이때 폴더를 지우면 나머지가 사라져 행을 되살리지 못할 수 있습니다. 내 명령이 끊긴 것이면 먼저 허락해 쓰기를 끝내고, 모르는 것이면 믿을 수 있는 사본과 <code>dumps</code>를 비교한 뒤에 지우세요. KB의 <code>dumps</code>가 git에 있고 git 이력에 <code>.state</code>가 한 번도 없었다면 묻지 않고 마저 씁니다. 그래서 <code>.git</code> 폴더까지 든 압축 파일로 받은 KB는 구별하지 못합니다. 그런 KB는 열기 전에 <code>.state</code> 폴더를 지우거나, 원격에서 직접 clone 해서 쓰세요.</li>
+</ul>
+<p><code>git tracks files in ... .state</code>라고 나오면 허락할 것이 아니라 고칠 것입니다. <code>.state</code>는 컴퓨터마다 따로 만드는 폴더인데 git에 올라가 있으면, 저장소를 준 사람이 <code>dumps</code>에 없는 내용이나 가져온 시각을 끼워 넣을 수 있습니다. 메시지에 나온 <code>git rm -r --cached</code> 명령을 실행하면 파일은 남고 git에서만 빠집니다. 그다음 <code>.gitignore</code>에 <code>.state/</code>를 적고 커밋한 뒤 <code>fetch.py</code>를 실행하세요. <code>.state</code> 안에 KB 밖을 가리키는 링크가 있어도 멈춥니다. 그 링크를 지우면 됩니다.</p>
+<p><strong>GitHub Actions에서 쓸 때</strong>: <code>actions/checkout</code>은 로그인을 그 폴더의 git 설정에 남기므로 AnchorWiki가 종료코드 <code>4</code>로 멈춥니다. checkout 단계의 <code>with:</code>에 <code>persist-credentials: false</code>를 넣으세요. 공개 저장소는 이것으로 됩니다. <code>check.py</code>가 KB의 git 이력까지 보게 하려면 <code>fetch-depth: 0</code>도 넣으세요. 비공개 저장소라면 그다음 단계에서 로그인을 러너의 전역 설정에 넣습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-yaml">- run: git config --global http.https://github.com/.extraheader &quot;AUTHORIZATION: basic $(printf &#x27;x-access-token:%s&#x27; &quot;$TOKEN&quot; | base64 | tr -d &#x27;\n&#x27;)&quot;
+  env:
+    TOKEN: ${{ github.token }}   # 다른 비공개 저장소도 읽으려면 그 저장소를 읽을 수 있는 토큰
+</code></pre></div>
+<p>이 방법은 로그인을 요구하는 시험용 서버로 확인했습니다. GitHub의 비공개 저장소로는 시험하지 않았습니다. 전역 설정은 작업이 끝난 뒤에도 남으니, 직접 운영하는 러너에서는 마지막에 지우세요.</p>
+<p>폴더마다 한 번이면 됩니다. KB나 소스 폴더를 옮기거나 허락한 설정을 바꾸면 다시 묻습니다. 저장소의 <code>.lfsconfig</code>에 적힌 주소는 원격에서 받아 봐야 알 수 있어 이 명령이 묻지 않습니다. 그때는 경고에 나온 줄을 직접 붙여 넣습니다.</p>
+<p>막아 둔 것은 알려진 방법들입니다. 폴더의 git 설정이 프로그램을 실행하는 것, KB나 저장소에 적힌 값이 git 옵션이 되는 것, 링크를 따라 폴더 밖을 읽거나 쓰는 것, KB의 임시 파일이 다른 파일을 덮어쓰는 것입니다. 모르는 사람이 준 KB를 아무렇게나 열어도 된다는 뜻은 아닙니다. 같은 폴더에 똑같은 설정을 다시 넣으면 다시 묻지 않으니, 허락한 폴더의 내용을 남이 바꿀 수 있는지도 살펴보세요.</p>
+<h3 id="시험용-kb를-따로-두기">시험용 KB를 따로 두기</h3>
+<p>시험 삼아 KB를 만들 때는 첫 명령 전에 설정과 캐시를 둘 폴더를 따로 정합니다. 그러면 허락한 폴더와 KB 목록이 내 설정에 섞이지 않습니다. <code>&lt;시험 폴더&gt;</code>에는 새 폴더의 전체 경로를 씁니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">export KAG_CONFIG_DIR=&quot;&lt;시험 폴더&gt;/settings&quot; KAG_CACHE_DIR=&quot;&lt;시험 폴더&gt;/cache&quot;
+</code></pre></div>
+<p>그 터미널 창에서만 적용됩니다. 다 쓴 뒤에는 시험 폴더를 지우면 됩니다.</p>
+<h2 id="어느-kb인지-정하기">어느 KB인지 정하기</h2>
+<p><code>--kb</code>에는 폴더나, 내 컴퓨터의 KB 목록(<code>peers.py list</code>)에 있는 이름을 씁니다. 이름으로 쓰면 어느 폴더에서든 같은 KB를 가리킵니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/ask.py --kb shop &quot;환불 가능 기간은 어디서 검사해?&quot;   # 짧게: anc ask --kb shop &quot;...&quot;
+uv run scripts/anc.py default shop          # 질문할 때 KB를 적지 않으면 shop에 묻기
+uv run scripts/anc.py default shop --here   # 지금 있는 폴더와 그 아래에서만
+uv run scripts/anc.py default               # 목록과 지금의 기본 KB 보기
+uv run scripts/anc.py default --none        # 기본 KB 없애기
+uv run scripts/anc.py --version             # 지금 실행되는 AnchorWiki의 버전과 종류
+</code></pre></div>
+<ul>
+<li><code>/</code>나 <code>\</code>가 들어 있거나 <code>.</code>, <code>~</code>로 시작하면 폴더로, <code>@shop</code>은 언제나 이름으로 읽습니다. 같은 이름의 폴더와 KB가 둘 다 있으면 멈추고 <code>./shop</code>과 <code>@shop</code> 중에 고르라고 알려 줍니다.</li>
+<li>KB를 적지 않은 질문은 지금 폴더(git 저장소라면 그 저장소의 맨 위까지)의 KB, 그 폴더에 정해 둔 KB, 기본 KB 순서로 찾습니다. <code>ask.py</code>는 첫 줄에 어느 KB가 왜 답했는지, 마지막 줄에 AnchorWiki의 버전을 적습니다. <code>--json</code>을 붙이면 두 줄은 표준 오류로 나옵니다.</li>
+<li><strong>KB에 쓰는 명령은 기본 KB를 쓰지 않습니다.</strong> <code>--kb</code>를 적거나 <code>kb</code> 폴더가 있는 곳에서 실행해야 하고, 아니면 종료코드 2로 끝납니다.</li>
+<li>KB 폴더를 옮겼다면 <code>peers.py add &lt;새 폴더&gt;</code>를 다시 실행하세요. 목록에 없는 이름으로는 KB를 열지 않습니다. 이름은 누구나 똑같이 지을 수 있기 때문입니다. 대신 이 컴퓨터에서 본 적이 있으면 어느 폴더에서 봤는지 알려 줍니다.</li>
+</ul>
+<h3 id="이-컴퓨터에서-본-kb">이 컴퓨터에서 본 KB</h3>
+<p>명령을 실행하면 그 KB의 폴더, id, 이름과 공개 여부를 적어 두고, 하루에 한 번 그 저장소 바로 옆 폴더들에도 KB가 있는지 봅니다. 홈 폴더 바로 아래는 보지 않습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/peers.py list --copies        # 본 KB를 모두 보기: 폴더, 커밋, 마지막으로 적은 때
+uv run scripts/peers.py find ~/work          # 이 폴더에서 KB 찾기 (다섯 단계 아래까지)
+uv run scripts/peers.py find                 # 허락한 폴더에서 다시 찾기
+uv run scripts/peers.py find --stop ~/work   # 이 폴더는 이제 찾지 않기
+</code></pre></div>
+<ul>
+<li><code>find</code>는 폴더마다 한 번 묻습니다. 터미널에서 <code>y</code>로 답하면, 다음부터는 이름으로 KB를 찾지 못했을 때 그 폴더를 저절로 다시 봅니다(한 시간에 한 번까지, 3초 안에서). 허락한 적이 없는 폴더는 찾지 않습니다.</li>
+<li>본 것은 알려 주기만 합니다. 이름으로 쓰려면 <code>peers.py add &lt;폴더&gt;</code>로 직접 목록에 넣으세요. 다른 KB의 내용이 섞이지 않게 막는 검사도 목록만 봅니다.</li>
+<li>기록은 <code>~/.cache/kag-harness/seen/</code>에 있고 지워도 됩니다. <code>kb.toml</code>에 <code>cache = &quot;null&quot;</code>이라고 적은 KB와 임시 폴더의 KB는 적지 않습니다.</li>
+</ul>
+<h2 id="kb의-이름과-공개-여부">KB의 이름과 공개 여부</h2>
+<p>KB마다 <code>kb.toml</code>의 <code>[kb]</code>에 자기 정보를 적습니다. 새로 만드는 KB에는 <code>id</code>가 저절로 들어갑니다. 이름과 공개 여부는 추측하지 않으니 직접 적습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/peers.py name --name shop --visibility private --kb &lt;dir&gt;   # 이 KB가 누구인지 적기
+uv run scripts/peers.py add &lt;dir&gt;      # 내 컴퓨터의 KB 목록에 넣기
+uv run scripts/peers.py list           # 목록 보기 (읽을 수 있는지와 항목 수도 나옴)
+uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 둠)
+</code></pre></div>
+<ul>
+<li><code>id</code>: 프로그램이 만드는 값입니다. 고치지 않습니다. <code>init.py --force</code>로 비워도 그대로이지만, 그때 이름이나 공개 여부를 바꾸면 다른 KB로 보고 새로 만듭니다. <code>id</code>를 두고 바꾸려면 <code>peers.py name</code>을 씁니다.</li>
+<li><code>name</code>: 영어 소문자, 숫자, <code>-</code>만 씁니다.</li>
+<li><code>visibility</code>: <code>private</code> 또는 <code>public</code>입니다. 적지 않으면 다른 KB는 이 KB를 <code>private</code>으로 봅니다.</li>
+</ul>
+<p>목록은 <code>~/.config/anchorwiki/knowledge-bases.toml</code>에 있고 KB에는 들어가지 않습니다. <code>--trust</code>는 나나 우리 팀이 쓰는 KB에만 붙입니다. 같은 이름의 KB라도 다른 폴더로 바뀌면 다시 붙여야 합니다.</p>
+<p>공개 여부를 <code>public</code>으로 적으려면 터미널에서 직접 실행해 <code>y</code>로 답해야 합니다. 터미널이 아니면 바꾸지 않고 종료코드 <code>4</code>로 끝납니다. AI 에이전트는 이 답을 대신하지 못합니다.</p>
+<h3 id="공개-저장소에-올라가지-않게-막기">공개 저장소에 올라가지 않게 막기</h3>
+<p>KB가 든 커밋을 공개 저장소로 <code>git push</code> 하면, 그 KB에 <code>visibility = &quot;public&quot;</code>이라고 적혀 있지 않은 한 push가 멈춥니다. 확인은 KB 저장소의 <code>pre-push</code> 훅이 합니다. <code>init.py</code>가 넣고, 훅이 없는 컴퓨터에는 <code>update.py</code>가 넣습니다.</p>
+<p><strong>기본은 켜짐이고, 원하면 끌 수 있습니다.</strong> <code>--off</code>를 터미널에서 직접 실행해 <code>y</code>로 답하면 그 KB의 저장소에서 꺼지고, <code>--all</code>을 붙이면 이 컴퓨터의 모든 KB에서 꺼집니다. 끈 사람의 이 컴퓨터에서만 꺼지고, 다른 팀원에게는 그대로 켜져 있습니다. 답은 KB가 아니라 내 설정 폴더(<code>~/.config/anchorwiki/push-check.txt</code>)에 남으므로, 남에게 받은 KB가 내 확인을 끌 수도 없습니다. 끈 것은 다시 켤 때까지 그대로이고 <code>init.py</code>와 <code>update.py</code>가 되돌리지 않습니다. 저장소 하나에서 끈 것은 그 자리에 있던 KB에만 해당합니다. 같은 폴더에 다른 KB를 새로 받으면 다시 확인합니다. 꺼 둔 저장소에 나중에 들어온 KB에도 꺼진 채로 적용되고, 그 사실을 한 번 알려 줍니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/push_check.py --status --kb &lt;dir&gt;       # 켜져 있는지, 왜 그런지 보기
+uv run scripts/push_check.py --off --kb &lt;dir&gt;          # 이 KB의 저장소에서 끄기
+uv run scripts/push_check.py --off --all               # 이 컴퓨터의 모든 KB에서 끄기
+uv run scripts/push_check.py --on --kb &lt;dir&gt;           # 다시 켜기, 없는 훅 넣기 (모두 다시 켜려면 --all)
+uv run scripts/push_check.py --not-public &lt;주소&gt;       # 공개 저장소가 아니라고 답하기
+</code></pre></div>
+<p>끄기, 꺼 둔 것을 다시 켜기, <code>--not-public</code>은 사람이 터미널에서만 할 수 있습니다.</p>
+<ul>
+<li><strong>어떻게 아나:</strong> 저장소 주소로 로그인 없이 한 번 물어봅니다. 저장소가 보이면 공개이고, 로그인하라고 하거나 없다고 하면 공개가 아닙니다. ssh 주소는 웹 주소를 짐작해 묻기 때문에, 로그인하라고 할 때만 공개가 아니라고 봅니다. 나머지는 알아내지 못한 것입니다. 비밀번호나 토큰은 보내지 않습니다. push 하는 커밋에 공개라고 적지 않은 KB가 있을 때만 묻고, 내 컴퓨터의 폴더로 push 할 때는 묻지 않습니다.</li>
+<li><strong>옮겨 적은 글을 알려 줍니다:</strong> KB가 든 push가 서버로 진행될 때, 이 컴퓨터에 있는 그 KB를 보고 두 가지를 말합니다. SQL 파일에 글째 남은 문단이 소스별로 몇 개인지(빼는 명령은 <code>migrate.py --format</code>), 원문을 그대로 옮겨 적은 행과 위키 페이지가 몇 개인지(어느 것인지는 <code>check.py</code>)입니다. 알려 주기만 하고 push는 막지 않습니다. <code>--status --kb</code>로도 볼 수 있습니다.</li>
+<li><strong>알아내지 못하면 멈춥니다.</strong> 5초 안에 답이 없거나 git 서버의 답이 아닐 때입니다. 공개 저장소가 아닌 것을 알면 <code>--not-public</code>으로 한 번 답하세요. 답은 그 주소에 대해서만 내 설정 폴더에 남습니다. 답한 뒤에도 공개로 확인되면 멈춥니다.</li>
+<li><strong>무엇이 올라가는지 보지 못하면 멈춥니다.</strong> 저장소의 git 설정을 아직 허락하지 않았을 때가 그렇습니다. 메시지에 나온 <code>trust.py</code> 명령을 터미널에서 직접 실행해 답한 뒤 다시 push 하세요.</li>
+<li><strong>확인 프로그램이 없으면 push는 그대로 갑니다.</strong> uv가 없거나, AnchorWiki 폴더를 옮겼거나, 프로그램이 시작되지 못했을 때입니다. <code>AnchorWiki WARN</code>으로 알려 주니 그때는 직접 확인하세요.</li>
+<li><strong>이미 쓰는 훅은 건드리지 않습니다.</strong> 다른 <code>pre-push</code> 훅이나 <code>core.hooksPath</code>가 있으면 그 훅에 넣을 한 줄을 보여 줍니다. 그 줄을 넣기 전에는 막지 못합니다. <code>check.py</code>도 <code>WARN push check</code>로 알려 줍니다.</li>
+<li><strong>git-lfs를 나중에 쓰기 시작하면</strong> 우리 훅이 먼저 있어서 git-lfs가 자기 훅을 넣지 못할 수 있습니다. <code>--off</code>로 끄고 <code>git lfs install</code>을 실행한 뒤 <code>--on</code>으로 켜면, git-lfs의 훅에 넣을 한 줄을 보여 줍니다. git-lfs로 직접 시험해 보지는 못했습니다.</li>
+<li><strong>알고도 이번 한 번만 올리려면</strong> <code>git push --no-verify</code>를 직접 실행합니다. AI 에이전트가 실행하면 가드 훅이 막습니다.</li>
+</ul>
+<p>이 확인이 막지 못하는 경우:</p>
+<ul>
+<li>훅이 없는 clone에서 하는 push. 새로 받은 clone에는 <code>update.py</code>를 한 번 실행하기 전까지 훅이 없습니다.</li>
+<li>서비스의 웹 화면이나 다른 프로그램으로 올린 파일, GitHub Actions 같은 자동 작업의 push</li>
+<li>올린 뒤에 공개로 바꾼 저장소. <code>update.py</code>를 실행하면 경고하지만, 이미 올라간 것은 되돌리지 못합니다.</li>
+<li>이력에만 남은 KB. push 하는 가지의 마지막 상태만 보므로, 전에 지운 KB가 이력에 있어도 모릅니다. <code>public</code>이라고 적은 KB의 이력에 비공개였던 때의 내용이 있어도 알려 주지 않습니다.</li>
+<li>웹과 ssh의 주소가 다른 서버. 짐작한 웹 주소가 로그인하라고 답하면, 실제로는 공개 저장소여도 지나갑니다.</li>
+<li>회사 안에서만 열리는 서버. 로그인 없이 보이면 공개 저장소로 보고 멈춥니다.</li>
+</ul>
+<h3 id="비공개-kb의-내용이-다른-kb에-적히지-않게-막기">비공개 KB의 내용이 다른 KB에 적히지 않게 막기</h3>
+<p>KB는 저장소에 올라가므로 한 번 적은 이름은 되돌릴 수 없습니다. 그래서 <code>visibility</code>를 <code>private</code>으로 적지 않은 KB에는 아래 두 가지를 적을 수 없습니다. 막힌 행은 쓰지 않고, 무엇이 어느 KB의 내용인지 보여 준 뒤 종료코드 <code>1</code>로 끝납니다.</p>
+<ul>
+<li><strong>다른 KB를 가리키는 행</strong>: 상대 KB가 <code>public</code>이라고 적혀 있고, 내 목록에 있는 그 KB도 그렇게 말할 때만 적습니다.</li>
+<li><strong>비공개 KB의 내용이 든 글</strong>: 사람이나 AI가 쓴 행을 내 목록의 KB와 비교합니다. 행에 붙인 근거의 모든 칸과 <code>design_unit.py</code>로 저장하는 글도 비교합니다. 상대 KB의 <code>id</code>, 노드 id, 폴더가 든 파일 경로, 커밋, 소스 저장소의 주소, 12자 이상인 이름이 그대로 들어 있으면 막습니다. 이 KB가 자기 소스에서 이미 아는 말은 막지 않습니다.</li>
+</ul>
+<p>비공개 KB를 복사해 공개용으로 만들 때는 원래 KB를 목록에 남겨 두세요. <code>id</code>가 같아도 두 KB의 공개 여부가 서로 다르게 적혀 있으면 비교합니다. 둘 다 적지 않았거나 똑같이 적었다면 한 KB를 두 번 받은 것과 구별할 수 없어 비교하지 않습니다. 복사한 뒤에는 <code>peers.py name</code>으로 공개 여부부터 적으세요.</p>
+<p><code>check.py</code>의 <code>C18_other_kbs</code>는 이미 적힌 행과 git 이력까지 봅니다. 거기에 걸리는 행은 어떻게 들어왔든 <code>answer.py</code>와 <code>query.py</code>에도 나오지 않고, 답은 몇 개를 뺐는지만 말합니다. 목록의 KB를 읽지 못하면 비교하지 못한 행은 그대로 나오고, 답이 읽지 못한 KB의 수를 말합니다. 비교에 쓸 이름과 말은 저장해 둔 답(<code>~/.cache/kag-harness/views/</code>) 옆의 <code>~/.cache/kag-harness/others/</code>에 본인만 읽을 수 있게 두며, 지워도 됩니다. 어느 한쪽 <code>kb.toml</code>에 <code>cache = &quot;null&quot;</code>이 있으면 두지 않습니다.</p>
+<p>막힌 까닭이 <code>cannot be compared</code>이면 목록의 KB를 읽지 못한 것입니다. 메시지에 나온 폴더를 되살리거나 <code>peers.py remove &lt;이름&gt;</code>으로 목록에서 빼세요. 도구가 소스에서 읽어 쓰는 행은 그동안에도 그대로 써집니다.</p>
+<p><strong>비밀이 아닌데 막혔다면</strong>: <code>PaymentService</code>나 <code>src/index.ts</code>처럼 흔한 이름도 비공개 KB에 똑같이 있으면 막힙니다. 이름을 그대로 쓰지 말고 하는 일을 풀어 쓰세요. 예를 들어 &quot;<code>PaymentService</code>가 카드를 확인한다&quot; 대신 &quot;결제를 맡은 코드가 카드를 확인한다&quot;라고 씁니다. 이 KB의 소스에도 있는 이름이면 <code>extract.py</code>나 <code>ingest.py</code>로 그 소스를 먼저 읽게 하세요. 그 뒤로는 막지 않습니다.</p>
+<p>비교하는 시간은 목록에 있는 비공개 KB의 크기에 따라 늘어납니다. 노드 10만 개인 KB 하나를 읽는 데 바쁜 컴퓨터에서 10초쯤 걸렸습니다.</p>
+<p>이 검사가 찾지 못하는 것도 있습니다.</p>
+<ul>
+<li>비공개 KB가 목록에 없는 컴퓨터에서는 글을 비교하지 못합니다. CI와 다른 팀원의 컴퓨터가 보통 그렇습니다. C18은 이때 <code>text NOT compared</code>라고 말합니다.</li>
+<li><code>parseJsonRequest</code>나 <code>src/utils/http.py</code>처럼 프로그래밍에서만 쓰는 낱말로 된 이름과 경로는 비교하지 않습니다.</li>
+<li>비공개 KB의 이름(<code>name</code>)은 비교하지 않습니다. 흔한 낱말일 때가 많아서입니다.</li>
+<li>Confluence, Jira, Figma에서 도구가 받아 온 글은 비교하지 않습니다. 소스에서 온 글이기 때문입니다. <code>design_unit.py</code>로 저장하는 글은 저장할 때만 비교합니다. 저장된 뒤에는 도구가 받아 온 글과 구별되지 않아서, 목록이 없는 컴퓨터에서 저장한 글은 나중에도 찾지 못합니다.</li>
+<li>다른 말로 바꿔 쓴 내용, 12자보다 짧은 이름, 폴더 없이 적은 파일 이름은 찾지 못합니다.</li>
+<li>같은 이름을 다르게 표기하면 찾지 못합니다. <code>approve_refund_now</code>를 <code>approveRefundNow</code>, <code>approve-refund-now</code>, <code>approve refund now</code>로 쓰거나, 끝에 복수형 <code>s</code>를 붙이거나, 경로의 <code>/</code>를 <code>%2F</code>로 쓴 경우입니다.</li>
+<li>비공개 KB의 이름이 이 KB의 소스에도 나오면 아는 말로 봅니다.</li>
+<li>git 이력에서는 다른 KB의 이름과 <code>id</code>만 찾고, 지금 KB가 있는 폴더의 이력만 봅니다. 일부만 받은 저장소(shallow clone)에서는 <code>WARN</code>과 함께 이력을 보지 못했다고 말합니다.</li>
+<li><code>private</code>이나 <code>public</code>을 잘못 적어도 알아채지 못합니다.</li>
+</ul>
+<h3 id="다른-kb의-항목과-잇기">다른 KB의 항목과 잇기</h3>
+<p>내 KB의 항목에서 다른 KB의 항목으로 연결을 답니다. 연결은 내 KB에만 저장하고 상대 KB는 읽기만 합니다. 상대 KB가 <code>peers.py list</code>에 있어야 합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/link.py find shop 환불                                # 상대 KB에서 항목 찾기
+uv run scripts/link.py add rule.refund_policy shop rule.refund_api --kb kb   # 연결 달기
+uv run scripts/link.py list --kb kb                                  # 연결마다 지금 상태 보기
+uv run scripts/link.py scan shop --kb kb                             # 같은 키로 이어질 항목 찾기(미리 보기)
+uv run scripts/link.py remove rule.refund_policy shop rule.refund_api --reason &quot;합쳐짐&quot; --kb kb
+</code></pre></div>
+<ul>
+<li>두 항목이 같은 것을 말하면 <code>add</code>에 <code>--rel same_as</code>를 붙입니다. 붙이지 않으면 <code>refers_to</code>(가리킴)입니다.</li>
+<li>답에는 연결된 항목의 이름과 상태가 함께 나옵니다. 상태는 <code>same</code>(그대로), <code>changed</code>(바뀜), <code>gone</code>(없어짐), <code>unchecked</code>(확인하지 못함)입니다. 상대 KB가 내 컴퓨터에 없으면 <code>unchecked</code>입니다. 목록에 없는 복사본만 있을 때도 <code>unchecked</code>이고, 그 복사본의 내용이 같은지만 알려 줍니다.</li>
+<li>상대 KB의 이름이 나중에 바뀌어도 연결은 그대로입니다. 답과 목록에 <code>shop (now store)</code>처럼 두 이름이 함께 나옵니다.</li>
+<li>이름이 같은 다른 KB를 이으려 하면 <code>add</code>가 거절합니다. <code>--as shop-two</code>처럼 내 KB에서 부를 이름을 따로 정해 주세요.</li>
+<li>상대 KB의 저장소 주소도 함께 저장합니다. 팀원이 어디서 받을지 알 수 있게 하려는 것입니다. 사용자 이름, 비밀번호, 토큰은 빼고 저장하며 내 컴퓨터의 폴더는 저장하지 않습니다. 주소를 찾지 못했다고 나오면 <code>--address https://git.example.org/team/wiki</code>로 알려 주세요. 기본 브랜치가 아니면 <code>--branch</code>도 붙입니다.</li>
+<li>상대 항목이 바뀌거나 없어지면 <code>check.py</code>의 <code>C20_links</code>가 실패합니다. 내용을 확인한 뒤 <code>add</code>를 다시 실행하면 지금 내용으로 맞춰집니다.</li>
+<li>상대 KB가 항목 ID를 새로 바꾸면 상태가 <code>unchecked</code>로 나오고 새 ID를 알려 줍니다. 내용을 확인한 뒤 새 ID로 <code>add</code>를 실행하고 옛 연결은 <code>remove</code>로 지우세요.</li>
+<li>상대 항목의 근거 원본까지 비교하는 것은 내 컴퓨터에 그 원본이 있고, 상대 KB를 믿는다고 정했을 때(<code>peers.py add &lt;폴더&gt; --trust</code>)뿐입니다. 그 밖에는 항목의 글이 그대로인지만 확인하며, 답에 그렇게 적힙니다.</li>
+<li><code>scan</code>은 Jira 티켓, 위키 페이지, Figma 화면을 번호로 비교합니다. 같은 사이트의 같은 번호를 양쪽에서 한 항목씩만 갖고 있을 때만 잇습니다. 이름이 같다는 이유로는 잇지 않습니다. 먼저 보여 주기만 하고, <code>--apply</code>를 붙이면 저장합니다.</li>
+<li><code>scan</code>이 저장한 연결은 검토를 통과해야 쓸 수 있습니다. 그전에는 답에 &quot;아직 검토 전&quot;이라고 나옵니다.</li>
+<li>같은 번호를 가진 항목이 여럿이거나 어느 사이트의 번호인지 알 수 없으면 잇지 않고 <code>gap</code>으로 보여 줍니다. 맞는 짝을 알면 <code>add</code>에 <code>--rel same_as</code>를 붙여 직접 이어 주세요.</li>
+<li>맞는 짝이 없으면 <code>uv run scripts/link.py none shop PAY-12 --reason &quot;다른 항목&quot; --kb kb</code>로 답합니다. 같은 질문은 다시 나오지 않고, 그 번호를 가진 새 항목이 생기면 새로 묻습니다.</li>
+<li>두 사이트에 같은 번호가 있어서 나온 질문에 <code>none</code>으로 답하면 두 사이트를 서로 다른 시스템으로 봅니다. 답을 거두려면 <code>--reason</code> 대신 <code>--ask-again</code>을 붙입니다.</li>
+<li><code>scan</code>을 다시 실행하면 아직 검토하지 않은 자기 연결만 고치거나 지웁니다. 사람이 달거나 지운 연결과 검토한 연결은 건드리지 않습니다.</li>
+<li>지운 연결은 다른 행처럼 <code>restore.py</code>로 되살립니다. 그래서 상대 항목의 이름과 상대 KB의 이름은 내 KB에 남아 있습니다. 완전히 빼려면 <code>remove</code>가 알려 주는 <code>delete.py --purge</code> 명령을 실행하세요. 그 뒤에는 같은 연결을 다시 달 수 없고, 이미 커밋한 git 이력에는 남습니다.</li>
+</ul>
+<h2 id="많은-문단을-나눠-읽기">많은 문단을 나눠 읽기</h2>
+<p>답에는 가장 잘 맞는 문단과 적어 둔 사실 몇 개만 나옵니다. 질문의 낱말이 든 것이 스무 개를 넘으면 답의 끝에 모두 몇 개이고 몇 개가 빠졌는지 적혀 있습니다. 어떤 것을 빠짐없이 알고 싶을 때 같은 명령에 <code>--in-parts</code>를 붙이면 질문의 낱말이 든 문단과 사실을 모두 뽑아 조각으로 나눕니다. 사실은 이름, 내용, 상태가 들어가고 관계는 들어가지 않습니다. AI 도구에서는 <code>ask</code> 스킬이 이 순서를 알아서 합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash"># 문단과 사실이 몇 개이고 조각이 몇 개인지
+uv run scripts/answer.py --in-parts &quot;질문&quot;
+# 조각 하나를 보기. ID는 위의 명령이 알려 줍니다
+uv run scripts/answer.py --in-parts --of ID --part 1 &quot;질문&quot;
+# 조각마다 파일 하나로 받기. 명령을 실행하지 못하는 AI에게 읽힐 때 씁니다
+uv run scripts/answer.py --in-parts --as-files &quot;질문&quot;
+# 읽은 표시를 모아 확인하고, 고른 것을 근거와 함께 보기
+uv run scripts/answer.py --in-parts --of ID --read &quot;1: k2f p9a+&quot; --read &quot;2: m4c&quot; &quot;질문&quot;
+</code></pre></div>
+<ul>
+<li>문단과 사실마다 <code>[k2f]</code> 같은 표시가 붙습니다. 읽는 쪽은 조각에 있는 표시를 모두 돌려주고, 질문에 맞는 것의 표시 뒤에 <code>+</code>를 붙입니다. 돌아오지 않은 표시가 있으면 그 조각은 읽지 못한 것으로 나오고 종료코드는 1입니다.</li>
+<li>표시는 글이 읽는 쪽에 전해졌다는 것만 보여 줍니다. 잘 판단했는지는 보여 주지 않으므로, 고른 것은 다시 읽고 인용하세요.</li>
+<li>질문의 낱말이 하나도 없는 문단과 사실은 읽지 않습니다. 한 소스나 기간의 것을 모두 읽으려면 <code>--every-passage</code>에 <code>--source</code>나 <code>--updated-since</code>를 함께 붙입니다.</li>
+<li>원본이 바뀐 것은 넣지 않고 몇 개인지 알려 줍니다. 반박된 사실과 지운 사실도 넣지 않습니다. 읽는 동안 지식 베이스가 바뀌면 처음부터 다시 합니다.</li>
+<li>조각은 저장하지 않고 부를 때마다 다시 만듭니다. <code>--as-files</code>를 붙였을 때만 지식 베이스의 <code>.state/reading/</code>에 파일로 씁니다. 이 컴퓨터의 사용자만 읽을 수 있고 git에 올라가지 않습니다. <code>--read</code>로 표시를 돌려주면 지웁니다. 끝내지 않은 것은 여섯 시간이 지난 뒤 다음 질문을 할 때 지웁니다.</li>
+<li><code>ask</code> 스킬은 조각 파일을 <code>kb-part-reader</code>에 맡깁니다. 남이 쓴 글을 읽는 도우미라서 파일을 읽는 도구만 있고 명령을 실행하지 못합니다. Codex에는 파일만 읽는 도구가 따로 없어서, 거기서는 명령을 실행하는 도구가 남아 있습니다.</li>
+</ul>
+<p><strong>답의 길이와 원본 찾아보기</strong></p>
+<ul>
+<li>답에는 가장 잘 맞는 20행만 나옵니다. 뺀 행은 개수로 알리고, 같은 명령에 <code>--all-rows</code>를 붙이면 모두 나옵니다. 물은 이름의 관계(1a)는 줄이지 않습니다.</li>
+<li>가장 잘 맞는 5행과 그 발췌가 먼저 나오고, 다음 행들은 5a에 따로 나옵니다. 긴 출력을 자르는 도구에서도 확실한 것이 남습니다. 다른 행들의 관계는 5건까지만 적습니다.</li>
+<li><code>--kb</code>를 여러 번 쓰거나 <code>--every-kb</code>를 쓰면 여러 위키에 차례로 묻습니다. 위키 하나라도 답하면 종료 코드는 0이고, 답하지 못한 위키는 답과 경고에 이름이 나옵니다. JSON은 <code>kbs</code>(위키마다 <code>status</code>, <code>result</code>, <code>reason</code>), <code>complete</code>, <code>answers</code>를 담습니다. <code>result</code>가 <code>incomplete</code>이면 찾은 것이 없지만 답하지 못한 위키가 있다는 뜻입니다. <code>--max-bytes</code>가 작으면 발췌 대신 행마다 한 줄씩 나옵니다. 위키의 이름과 답하지 못한 이유는 줄이지 않으므로 위키가 많으면 한도를 넘을 수 있습니다.</li>
+<li><code>--max-bytes 3800</code>을 붙이면 답이 그 바이트 수를 넘지 않습니다. 긴 출력을 자르거나 바꿔 버리는 도구에서 씁니다. 한글은 한 글자가 3바이트입니다. 가장 잘 맞는 행은 발췌와 함께, 다음 행들은 한 줄씩 나옵니다. 끝의 <code>[34, 8]</code>은 파일의 34째 줄부터 8줄에 그 행의 발췌가 있다는 뜻입니다. <code>[place]</code>는 발췌가 없으니 적힌 위치를 <code>--place</code>로 읽으라는 뜻입니다.</li>
+<li>이때 전체 답은 지식 베이스의 <code>.state/reading/</code>에 파일로 쓰고, 어느 절이 몇 째 줄에 있는지 알려 줍니다. 이 컴퓨터의 사용자만 읽을 수 있고, 여섯 시간이 지난 뒤 다음 질문을 할 때 지웁니다.</li>
+<li>질문에 꼭 맞는 행이 없거나, 가장 나은 행도 질문 낱말의 3분의 1까지만 가졌으면 답이 <code>발췌에 답이 없으면 원본을 찾아봐야 함 (look in the originals)</code>이라고 알립니다. 어느 행에도 없는 낱말과 원본 폴더도 함께 나옵니다. 이때는 다른 행들의 관계를 적지 않고 발췌도 짧게 합니다.</li>
+<li>발췌에 답이 있으면 그대로 답합니다. 없으면 <code>ask</code> 스킬이 <code>kb-finder</code>를 한 번 부릅니다. 이 도우미는 원본 폴더에서 파일을 찾고 읽기만 하며, 문장 대신 위치만 돌려줍니다. Codex에서는 명령을 실행하는 도구가 남아 있습니다.</li>
+<li>위치를 <code>--place</code>로 넘기면 <code>answer.py</code>가 그 줄을 인쇄합니다. 한 번에 30곳, 한 곳에 60줄까지입니다.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/answer.py --kb kb --place &#x27;code:src/lamp.py:12-30&#x27; --place &#x27;docs:shed.md:4&#x27;
+</code></pre></div>
+<ul>
+<li>글은 답이 늘 읽는 상태, 곧 git 원본이면 올라간 커밋에서 가져옵니다. 이 컴퓨터의 폴더에만 있는 줄은 빼고 까닭을 적습니다. 열쇠나 암호로 보이는 값이 있는 곳도 뺍니다.</li>
+<li>이렇게 찾은 곳은 AI가 찾았고 아무도 검토하지 않은 것이라 <code>미확인</code>으로 나옵니다. 지식 베이스에는 아무것도 쓰지 않습니다.</li>
+<li>AnchorWiki는 AI 서비스를 부르지 않습니다.</li>
+</ul>
+<h2 id="느릴-때-까닭-찾기">느릴 때 까닭 찾기</h2>
+<p>명령이 느리거나 이상할 때만 켜는 기록입니다. 평소에는 꺼져 있고 아무 파일도 만들지 않습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash"># 이 명령 한 번만 기록하기
+uv run scripts/answer.py --debug &quot;질문&quot;
+# 다른 프로그램이나 AI가 부른 명령까지 모두 기록하기 (끌 때는 unset ANCHORWIKI_DEBUG)
+export ANCHORWIKI_DEBUG=1
+# 느린 순서로 보기
+uv run scripts/show_times.py
+</code></pre></div>
+<ul>
+<li>명령마다 시작한 시각, 버전, 종료코드, 걸린 시간, CPU를 쓴 시간, 단계마다 걸린 시간을 한 줄로 적습니다. 걸린 시간이 긴데 CPU를 쓴 시간이 짧으면 계산한 것이 아니라 기다린 것입니다.</li>
+<li>단계의 이름은 <code>choose</code>(지식 베이스 고르기), <code>load</code>(지식 베이스 열기), <code>originals</code>(원본을 최신으로 가져오기), <code>check</code>(원본이 바뀌었는지 보기), <code>read</code>(저장된 내용 읽기), <code>evidence</code>(근거 확인), <code>index</code>(색인 만들기), <code>search</code>(찾기), <code>answer</code>(답 만들기), <code>print</code>(출력), <code>clean</code>(임시 파일 지우기), <code>git</code>(git이 답하기를 기다리고 그 답을 읽기), <code>lock</code>(같은 지식 베이스를 쓰는 다른 명령을 기다리기), <code>turn</code>(같은 서버에 묻는 다른 명령을 기다리기)입니다. 어느 단계에도 들지 않는 시간은 <code>other</code>로 나옵니다.</li>
+<li>질문, 원문, 항목의 내용, 경로, 저장소 주소, 오류의 글은 적지 않습니다. 질문은 길이만 적고, 지식 베이스는 <code>kb1</code>처럼 번호로 적습니다. 그래서 <code>show_times.py</code>가 보여 주는 줄은 이슈에 그대로 붙여도 됩니다.</li>
+<li>기록은 이 컴퓨터의 <code>~/.cache/kag-harness/debug/</code>에만 있습니다. <code>KAG_CACHE_DIR</code>를 정했으면 그 폴더의 <code>debug/</code>입니다. 어디로 보내지 않고, 모두 4MB쯤을 넘으면 오래된 것부터 지웁니다. 폴더를 지워도 됩니다.</li>
+<li>켜 둔 것을 잊으면 <code>doctor.py</code>가 알려 줍니다.</li>
+</ul>
+<h2 id="날짜로-찾기">날짜로 찾기</h2>
+<p><code>answer.py</code>와 <code>query.py</code>가 같은 옵션을 받습니다. 질문 없이 쓰면 조건에 맞는 행을 최근에 바뀐 것부터 보여 줍니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash"># 지난주에 위키에 적은 것
+uv run scripts/answer.py --created-since last-week --created-until last-week
+# 최근 7일 안에 바뀐 것
+uv run scripts/answer.py --updated-since 7d
+# 오늘까지 적은 것을 오래된 것부터
+uv run scripts/answer.py --created-until today --sort created --asc
+# 이번 달에 지운 것. 살아 있는 행은 나오지 않습니다.
+uv run scripts/answer.py --deleted-since this-month
+</code></pre></div>
+<ul>
+<li>날짜는 <code>2026-12-01</code>, <code>2026-12</code>, <code>today</code>, <code>yesterday</code>, <code>7d</code>, <code>2w</code>, <code>3m</code>, <code>last-week</code>, <code>this-month</code>처럼 씁니다. 한 주는 월요일에 시작합니다.</li>
+<li>문서의 문단은 <code>--created-since</code>로 위키에 넣은 날을, <code>--updated-since</code>로 원본이 마지막으로 바뀐 날을 비교합니다. 답에도 두 날짜가 따로 나옵니다. 넣은 날은 <code>sqldump-5</code> 형식의 위키에만 저장됩니다. 날짜를 모르는 문단은 <code>--include-unknown</code>을 붙이면 함께 보입니다.</li>
+<li><code>--sort</code>만으로는 목록이 나오지 않습니다. 날짜나 종류 같은 조건을 하나 함께 주세요.</li>
+<li>하루의 시작과 끝은 이 컴퓨터의 시간대를 따릅니다. 바꾸려면 <code>--tz Asia/Seoul</code>이나 <code>--tz +09:00</code>을 주거나 <code>kb.toml</code>의 <code>[kb]</code> 아래에 <code>timezone</code>을 적습니다. Windows에서는 <code>+09:00</code>처럼 시차로 쓰세요. UTC보다 늦은 곳은 <code>--tz=-10:00</code>처럼 <code>=</code>를 붙입니다.</li>
+<li>지운 것 전체는 <code>--deleted</code>로 봅니다. 지운 것을 볼 때 함께 쓸 수 있는 옵션은 <code>--tz</code>, <code>--limit</code>, <code>--after</code>뿐입니다.</li>
+</ul>
+<h2 id="다른-프로그램과-주고받기">다른 프로그램과 주고받기</h2>
+<p>다른 프로그램이 목록을 받아 쓰려면 <code>--json</code>을 붙입니다. 모양은 <code>answer.py --format json</code>과 같고, 원본을 다시 확인하는 방식과 값을 가리는 방식도 같습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/query.py --kb examples/town-library/kb --type article --limit 1 --json
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>읽을 값</th>
+<th>뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>facts[]</code></td>
+<td>항목입니다. 질문 없이 조건만 준 목록에서는 <code>fields</code>에 그 항목의 필드 값이 담깁니다. 문서 문단에는 <code>fields</code>가 없습니다.</td>
+</tr>
+<tr>
+<td><code>facts[].evidence[].drift_status</code></td>
+<td>근거 원본이 그대로인지 알려 줍니다.</td>
+</tr>
+<tr>
+<td><code>filter[0].matched</code></td>
+<td>조건에 맞는 행의 전체 수입니다.</td>
+</tr>
+<tr>
+<td><code>filter[0].next</code></td>
+<td>다음 쪽을 받을 때 <code>--after</code>에 주는 값입니다. 빈 문자열이면 마지막 쪽입니다.</td>
+</tr>
+</tbody>
+</table>
+<p><code>--group-of</code>와 <code>--deleted</code> 목록은 <code>answer.py</code>가 내는 모양 그대로이며 <code>fields</code>가 없습니다. <code>--global</code>과 <code>--quick</code>에는 <code>--json</code>을 붙일 수 없습니다.</p>
+<p><code>doctor.py</code>는 함께 쓰는 프로그램 가운데 이 컴퓨터에 있는 것(skillshare, JAO, Ollama)과 무엇이 이어져 있는지 한 줄씩 알려 줍니다. 없는 프로그램은 줄이 없고 잘못으로 치지 않습니다.</p>
+<h2 id="함께-묶인-것-보기">함께 묶인 것 보기</h2>
+<p><code>kb.toml</code>에서 묶음 알고리즘을 고르고 <code>group.py</code>나 <code>update.py</code>를 실행한 KB에서 됩니다. 고르는 방법은 <a href="grouper.html">묶음 알고리즘 끼우기</a>에 있습니다. <code>answer.py</code>와 <code>query.py</code>가 같은 옵션을 받습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash"># 이 항목과 함께 묶인 것 전체
+uv run scripts/answer.py --group-of &quot;fn.app/src/orders.py::read&quot;
+# 한 묶음에 든 행만, 근거와 함께. 질문이나 다른 조건과 같이 쓸 수 있습니다.
+uv run scripts/answer.py --group orders &quot;환불&quot;
+</code></pre></div>
+<ul>
+<li>답에 나온 항목이 묶음에 들어 있으면 답 아래에 묶음을 셋까지 보여 줍니다. 묶음마다 아직 답에 나오지 않은 구성원을 다섯까지 적습니다.</li>
+<li>묶음은 계산 결과이고 근거가 아닙니다. 묶음으로만 알게 된 항목을 인용하려면 그 항목을 다시 물어서 근거를 받으세요. <code>answer.py --validate-file --against</code>는 묶음이나 묶음으로만 나온 항목을 인용한 답을 거절합니다.</li>
+<li>계산한 뒤에 내용이 바뀌었으면 묶음을 빼고 그 사실을 한 줄로 알려 줍니다. <code>uv run scripts/group.py</code>로 다시 계산하거나, <code>--include-stale</code>을 붙여 오래됐다는 표시와 함께 봅니다.</li>
+<li><code>--group</code>에는 묶음의 <code>key</code>나 id를 적습니다. 이름이 하나뿐이면 이름도 됩니다.</li>
+<li><code>--group-of</code>와 함께 쓸 수 있는 옵션은 <code>--limit</code>, <code>--after</code>, <code>--include-stale</code>뿐입니다.</li>
+</ul>
+<h2 id="단어-사전으로-빠르게-찾기">단어 사전으로 빠르게 찾기</h2>
+<p>코드가 어디에 있는지 물을 때 먼저 씁니다. AI도 SQL도 계산된 묶음도 필요 없습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/query.py --quick &quot;환불은 어디서 처리해?&quot;
+</code></pre></div>
+<ul>
+<li>위키의 단어 사전이 질문의 일상어를 코드의 낱말로 넓힙니다. 그 낱말이 든 항목과 사전이 가리키는 항목을 파일 단위로 보여 줍니다. 모두 인덱스로 찾습니다.</li>
+<li>첫 줄 <code>[words]</code>는 사전이 더한 낱말입니다. 더한 것이 없으면 그렇다고 적습니다. 사전은 <code>build-terms</code> 스킬로 채웁니다.</li>
+<li>둘째 줄 <code>[match]</code>는 질문의 낱말과 더한 낱말을 모은 전문 검색 식입니다. 아래 <code>--global-sql</code>의 SELECT에서 <code>node_fts MATCH</code> 뒤에 작은따옴표로 감싸 넣습니다. 낱말마다 큰따옴표로 묶여 있어 질문 속 글자가 연산자가 되지 않습니다.</li>
+<li>목록은 근거가 아닙니다. 인용하려면 그 항목의 id로 다시 묻습니다.</li>
+<li><code>[passages]</code>는 낱말이 든 문서 대목입니다. 문서, 제목, 낱말이 든 줄을 적습니다. 위 목록에 나온 문서는 빼고 세 개까지, 찾은 항목이 없으면 다섯 개까지 보여 줍니다. 인용하려면 <code>--quick</code> 없이 다시 묻습니다.</li>
+<li>여러 곳을 묻는 질문이면 <code>--global --quick</code>으로 아래의 넓은 검색과 함께 씁니다. 두 검색이 찾은 곳을 번갈아 한 목록에 놓고, 어느 쪽이 찾았는지(<code>sql</code>, <code>group</code>, <code>words</code>) 적습니다. 넓은 검색이 답하지 못하면(묶음이 없거나 오래됨, SELECT 실패) 단어로 찾은 곳만 보여 주고, 까닭을 <code>[note]</code>로 알립니다.</li>
+<li>함께 쓸 수 있는 옵션은 <code>--global</code>, <code>--global-words</code>, <code>--global-sql</code>(<code>--global</code>과 함께), <code>--limit</code>, <code>--include-stale</code>입니다.</li>
+</ul>
+<h2 id="넓은-주제로-찾기">넓은 주제로 찾기</h2>
+<p>한 함수가 아니라 여러 파일에 걸친 주제를 물을 때 씁니다. 묶음이 저장된 KB에서 <code>query.py</code>로만 됩니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/query.py --global &quot;환불은 어디어디서 다뤄?&quot; \
+  --global-words &quot;refund,cancel,payment,window&quot; --global-sql refund.sql
+</code></pre></div>
+<p><code>refund.sql</code>:</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sql">SELECT n.id FROM node_fts JOIN node_fts_key k ON k.docid = node_fts.rowid JOIN node n ON n.id = k.id
+WHERE node_fts MATCH &#x27;(refund* OR cancel*) AND (order OR payment)&#x27; ORDER BY bm25(node_fts) LIMIT 100
+</code></pre></div>
+<ul>
+<li><code>--global-sql</code>은 질문을 읽은 AI나 사람이 쓴 SELECT 하나를 담은 파일입니다. 셸이 SQL의 글자를 바꾸지 않도록 파일로 받습니다. 첫 열이 항목 id이고 좋은 것부터 나와야 합니다. 앞의 100행을 씁니다.</li>
+<li>읽을 수 있는 것: <code>node(id, type, label, summary, attrs_json)</code>, <code>edge(src, rel, dst)</code>(<code>calls</code>, <code>contains</code>, <code>imports</code>), 전문 검색 <code>node_fts</code>(<code>node_fts_key(docid, id)</code>로 잇습니다).</li>
+<li>SELECT의 결과와 묶음에서 찾은 결과를 파일 단위로 합쳐 보여 줍니다. 줄마다 어느 쪽에서 나왔는지(<code>sql</code>, <code>group</code>) 적습니다. <code>--global-sql</code>이 없으면 묶음만 씁니다. 보통 검색은 쓰지 않습니다.</li>
+<li>SELECT는 조회용 임시 사본에서 읽기만 합니다. 쓰기, <code>ATTACH</code>, <code>PRAGMA</code>는 거절하고, 10초를 넘기면 멈춥니다. 결과 중 이 KB의 항목 id만 보여 줍니다.</li>
+<li><code>--global-words</code>는 묶음에 보내는 영어 주제 낱말입니다. 없으면 질문의 낱말을 씁니다.</li>
+<li>묶음은 찾는 길일 뿐이고 근거가 아닙니다. 인용하려면 그 항목의 id로 다시 물어서 근거를 받으세요.</li>
+<li>함께 쓸 수 있는 옵션은 <code>--global-words</code>, <code>--global-sql</code>, <code>--limit</code>, <code>--include-stale</code>뿐입니다.</li>
+<li>SELECT가 실패하면 묶음만, 묶음이 없거나 오래됐으면 SELECT만 씁니다. 이때 첫 줄에 <code>[note]</code>로 어느 쪽만 썼는지와 이유를 알려 줍니다.</li>
+<li>둘 다 쓸 수 없거나, 한쪽만 남았는데 찾은 것이 없으면 종료코드 2로 끝납니다. KB에 없다는 뜻이 아닙니다.</li>
+<li>한국어 질문만 넣고 <code>--global-words</code>를 빼면 묶음은 영어 코드를 거의 찾지 못합니다. 어떤 묶음에도 들지 않은 함수도 묶음으로는 찾지 못합니다.</li>
+</ul>
+<h2 id="행을-지우고-되살리기">행을 지우고 되살리기</h2>
+<p>노드나 관계를 지우면 거기에 딸린 관계, 근거, 검토, 일상어도 함께 빠집니다. 지운 내용은 <code>dumps/deleted_row.sql</code>에 남아 있어서 되살릴 수 있습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash"># 무엇이 함께 지워지는지 먼저 보여 줍니다. 아무것도 쓰지 않습니다.
+uv run scripts/delete.py &#x27;node:&lt;id&gt;&#x27; --reason &quot;더는 쓰지 않는 기능&quot;
+# 실제로 지웁니다.
+uv run scripts/delete.py &#x27;node:&lt;id&gt;&#x27; --reason &quot;더는 쓰지 않는 기능&quot; --apply
+# 지운 행을 최근 것부터 봅니다. 언제, 누가, 왜 지웠고 되살릴 수 있는지 나옵니다.
+uv run scripts/delete.py --list
+# 되살립니다. --apply를 빼면 미리 보기입니다.
+uv run scripts/restore.py &#x27;node:&lt;id&gt;&#x27; --apply
+</code></pre></div>
+<ul>
+<li>관계의 이름은 <code>edge:&lt;출발&gt;|&lt;관계&gt;|&lt;도착&gt;</code>입니다. 여러 개를 한 번에 적을 수 있습니다.</li>
+<li>지운 행은 답과 검색에 나오지 않습니다. 지도를 다시 그려도 생기지 않습니다.</li>
+<li>지운 함수가 있던 파일을 옮기면 새 자리에 다시 그려질 수 있습니다. 도구는 파일이 옮겨졌는지 알 수 없으므로 <code>looks like ..., which was deleted</code>라고 알려 주기만 합니다. 옮긴 것이 맞으면 <code>uv run scripts/migrate.py --ids --resolve-path '&lt;소스&gt;:&lt;옛 경로&gt;=&lt;새 경로&gt;' --apply</code>를 실행하세요. 삭제가 새 자리로 따라갑니다.</li>
+<li>예전 글을 <code>--purge</code>로 없앤 뒤에, 그 사실을 모르던 다른 브랜치의 삭제나 되살리기가 합쳐지면 <code>check.py</code>의 C19가 실패합니다. 없앤 글이 돌아왔을 수 있다는 뜻입니다. 함께 나오는 명령을 차례로 실행하면 됩니다.</li>
+<li>미리 보기가 <code>--apply would be refused</code>로 끝나면 그 뒤에 나온 옵션이나 명령을 먼저 따르세요.</li>
+<li>두 사람이 같은 행을 따로 지우거나 되살렸다면 지우고 되살린 횟수가 많은 쪽이 남습니다. 미리 보기의 <code>note</code> 줄이 그 사실을 알려 줍니다.</li>
+<li>되살린 행은 미확인(<code>heuristic</code>) 상태입니다. 예전에 통과한 검토는 세지 않고, 반박한 검토는 그대로 붙어 있습니다.</li>
+<li>그사이 상대 행이나 소스가 없어져서 맞지 않는 관계는 되살아나지 않고, 이름과 이유가 나옵니다. 함께 되살려야 하는 행이 있으면 <code>add to the command:</code> 뒤에 알려 줍니다.</li>
+<li>새 결정을 지워서 옛 결정이 다시 유효해지면 <code>--reinstates &lt;옛 결정&gt;</code>으로 확인해야 지워집니다.</li>
+<li>두 사람이 따로 고친 KB를 합쳐도 지운 행이 슬그머니 돌아오지 않습니다. 지운 행을 다른 사람이 고쳤다면 <code>migrate.py --merge</code>가 두 내용을 보여 주고 사람이 고릅니다.</li>
+<li>브랜치를 합치다가 git이 <code>dumps/</code>의 파일에서 멈추면 <code>uv run scripts/migrate.py --merge --kb &lt;dir&gt;</code>를 실행하세요. 세 상태(공통 조상, 지금 브랜치, 들어오는 브랜치)를 git에서 읽어 행마다 합치고, 두 검토와 두 근거를 모두 남깁니다. 사람만 정할 수 있는 행은 두 내용과 함께 나오니 <code>--take '&lt;행&gt;=ours'</code>나 <code>--take '&lt;행&gt;=theirs'</code>로 고릅니다. 고른 쪽의 행을 근거까지 통째로 가져오고, 검토는 두 쪽 것을 모두 남깁니다. 고른 답 때문에 빠지는 행은 쓰기 전에 이름을 보여 줍니다. <code>--apply</code>를 붙여야 파일을 쓰고, 그 전의 파일은 <code>.state/backup/</code>에 남깁니다. git이 멈춘 뒤에 사람이나 명령이 파일에 적은 행이 있으면 그 행의 이름을 보여 주고 아무것도 쓰지 않습니다. 이것은 git이 멈출 때 남긴 기록(<code>.git/AUTO_MERGE</code>)과 견주어 알아내므로 git 2.34 이상이 필요합니다. <code>git add</code>와 커밋은 직접 합니다. <code>git rebase</code>와 <code>cherry-pick</code> 중에는 쓸 수 없고, 두 브랜치의 형식이 같아야 합니다.</li>
+<li>GitHub 같은 서버의 합치기 단추가 <code>row_time.sql</code>, <code>deleted_row.sql</code>, <code>note.sql</code>, <code>review.sql</code>에서 멈추면 내 컴퓨터에서 <code>git merge</code>로 합치세요. 서버는 <code>dumps/.gitattributes</code>의 <code>merge=union</code>을 쓰지 않습니다. 웹 편집기에서 한쪽만 고르면 안 됩니다.</li>
+<li>한 브랜치에서는 테이블이 여러 파일로 나뉘었고 다른 브랜치에서는 한 파일 그대로 고쳤다면, git이 <code>CONFLICT (modify/delete)</code>로 멈추고 두 가지가 함께 남습니다. 어느 쪽도 지우지 마세요. 한쪽에만 있는 행이 사라질 수 있습니다. 이때도 <code>migrate.py --merge</code>가 합칩니다.</li>
+<li>지운 것을 되돌릴 때는 <code>git revert</code>가 아니라 <code>restore.py</code>를 씁니다.</li>
+</ul>
+<p>내용까지 없애려면 지운 뒤에 <code>uv run scripts/delete.py --purge 'node:&lt;id&gt;' --apply</code>를 실행합니다. 그 행은 다시 되살릴 수 없습니다. 이미 되살린 행에 쓰면 행은 그대로 두고 예전에 지웠을 때의 글만 없앱니다. 이 컴퓨터의 검색 DB와 저장해 둔 답에서도 글을 지웁니다. <strong>git 이력과 이미 받아 간 복사본에는 글이 그대로 남습니다.</strong> 이력에서까지 지우려면 모든 복사본의 이력을 다시 써야 하고, AnchorWiki는 그 일을 하지 않습니다.</p>
+<h2 id="테이블-구조와-바꿔-쓰기">테이블 구조와 바꿔 쓰기</h2>
+<p>저장하는 테이블은 모두 16개입니다. 처음 보는 분은 <a href="../overview.html#%EC%96%B4%EB%96%BB%EA%B2%8C-%EC%A0%80%EC%9E%A5%EB%90%98%EB%82%98">README의 작은 그림</a>부터 보세요.</p>
+<ul>
+<li><strong>원본은 SQL 텍스트 파일입니다.</strong> 테이블마다 <code>dumps/&lt;테이블&gt;.sql</code> 파일이 하나씩 있습니다. 문단은 자리와 해시만 들어가고, 글은 각 컴퓨터가 원본에서 읽습니다. 8 MiB보다 큰 테이블은 <code>dumps/&lt;테이블&gt;/</code> 폴더에 여러 파일로 나뉩니다. 검색에 쓰는 SQLite 파일(<code>kb.db</code>)은 여기서 만들어 내며, 지워도 <code>build.py</code>로 다시 만듭니다. <code>note</code>와 <code>deleted_row</code>는 텍스트 파일에만 있습니다. 새 KB의 형식은 <code>sqldump-5</code>입니다. <code>row_time</code>을 뺀 모든 줄의 마지막 값은 그 행만의 번호(<code>uid</code>)입니다. 이전 형식은 <a href="guide/update.html#%EC%9D%B4%EC%A0%84-%ED%98%95%EC%8B%9D%EC%9D%98-%EC%A7%80%EC%8B%9D-%EB%B2%A0%EC%9D%B4%EC%8A%A4-%EC%98%AE%EA%B8%B0%EA%B8%B0">한 번 옮깁니다</a>.</li>
+<li><strong>실선</strong>은 데이터베이스가 지키는 외래 키입니다. 선에 적힌 말은 그 열의 이름입니다.</li>
+<li><strong>점선</strong>은 외래 키가 아닙니다. <code>row_key</code> 열에 <code>node:&lt;id&gt;</code>처럼 테이블 이름과 기본 키를 함께 적어 여러 테이블의 행을 가리킵니다. 있는 행을 가리키는지는 AnchorWiki가 검사합니다. <code>deleted_row</code>는 지워서 이제 없는 행을 가리킵니다.</li>
+<li><code>PK</code>는 기본 키, <code>FK</code>는 외래 키입니다.</li>
+</ul>
+<!-- tables: written by tests/draw_tables.py -->
+<p><strong>사실과 근거</strong></p>
+<pre class="mermaid">erDiagram
+  direction LR
+  node ||--o{ edge : dst
+  node ||--o{ edge : src
+  source ||--o{ evidence : source
+  any_row ||..o{ evidence : &quot;근거를 댄다&quot;
+  node {
+    text id PK &quot;항목마다 하나뿐인 이름&quot;
+    text type &quot;종류: 함수, 규칙 등&quot;
+    text label &quot;사람이 읽는 이름&quot;
+    text summary &quot;한 줄 설명&quot;
+    text attrs_json &quot;종류마다 다른 값&quot;
+    text origin &quot;누가 적었나: 도구, AI, 사람&quot;
+    text confidence &quot;얼마나 확인됐나&quot;
+  }
+  edge {
+    text src PK, FK &quot;어느 항목에서&quot;
+    text rel PK &quot;무슨 관계로&quot;
+    text dst PK, FK &quot;어느 항목으로&quot;
+    text origin &quot;누가 적었나: 도구, AI, 사람&quot;
+    text confidence &quot;얼마나 확인됐나&quot;
+    text attrs_json &quot;까닭, 상태처럼 관계가 말하는 값. 없으면 빈칸&quot;
+  }
+  evidence {
+    text row_key PK &quot;어느 행인지&quot;
+    integer seq PK &quot;그 행의 몇 번째 근거&quot;
+    text kind &quot;근거의 종류&quot;
+    text source FK &quot;어느 소스에서&quot;
+    text locator_json &quot;파일과 줄, 또는 문단&quot;
+    text anchor_json &quot;커밋이나 버전, 원문 해시&quot;
+  }
+  source {
+    text name PK &quot;소스 이름&quot;
+  }
+  any_row[&quot;아무 행 하나&quot;] {
+    text row_key &quot;테이블 이름과 기본 키&quot;
+  }
+</pre>
+<p><strong>원본과 글 조각</strong></p>
+<pre class="mermaid">erDiagram
+  direction TB
+  chunk |o--o{ chunk : parent_id
+  source ||--o{ chunk : source
+  node ||--o{ chunk_node : node_id
+  chunk ||--o{ chunk_node : chunk_id
+  source {
+    text name PK &quot;소스 이름&quot;
+    text kind &quot;종류: 코드, 문서 등&quot;
+    text location &quot;폴더나 주소&quot;
+    text main_branch &quot;읽을 브랜치&quot;
+    text settings_json &quot;그 밖의 설정&quot;
+  }
+  chunk {
+    text chunk_id PK &quot;조각마다 하나뿐인 번호&quot;
+    text source FK &quot;어느 소스에서&quot;
+    text locator_json &quot;파일과 줄, 또는 문단&quot;
+    text anchor_json &quot;커밋이나 버전, 원문 해시&quot;
+    text parent_id FK &quot;더 큰 조각&quot;
+    text text &quot;원문 그대로&quot;
+  }
+  chunk_node {
+    text chunk_id PK, FK &quot;글 조각&quot;
+    text node_id PK, FK &quot;그 조각이 말하는 항목&quot;
+    text origin &quot;누가 적었나: 도구, AI, 사람&quot;
+    text confidence &quot;얼마나 확인됐나&quot;
+  }
+  node {
+    text id PK &quot;항목마다 하나뿐인 이름&quot;
+  }
+</pre>
+<p><strong>찾는 말</strong></p>
+<pre class="mermaid">erDiagram
+  direction LR
+  concept ||--o{ concept_rel : dst
+  concept ||--o{ concept_rel : src
+  concept ||--o{ term : concept
+  concept ||--o{ node_concept : concept
+  node ||--o{ node_concept : node_id
+  concept {
+    text key PK &quot;낱말 묶음의 이름&quot;
+    text phrase &quot;대표하는 말&quot;
+    text confidence &quot;얼마나 확인됐나&quot;
+  }
+  concept_rel {
+    text src PK, FK &quot;어느 묶음이&quot;
+    text rel PK &quot;같은 말, 한 종류, 일부, 원인&quot;
+    text dst PK, FK &quot;어느 묶음과&quot;
+    text evidence &quot;출처를 짧게 적은 글, 비어 있기도 함&quot;
+    text confidence &quot;얼마나 확인됐나&quot;
+  }
+  term {
+    text term PK &quot;사람들이 쓰는 말&quot;
+    text concept PK, FK &quot;어느 묶음의 말인가&quot;
+    text origin &quot;누가 적었나: 도구, AI, 사람&quot;
+    text evidence &quot;출처를 짧게 적은 글, 비어 있기도 함&quot;
+    text confidence &quot;얼마나 확인됐나&quot;
+  }
+  node_concept {
+    text node_id PK, FK &quot;항목&quot;
+    text concept PK, FK &quot;그 항목을 찾는 낱말 묶음&quot;
+    text evidence &quot;출처를 짧게 적은 글, 비어 있기도 함&quot;
+    text confidence &quot;얼마나 확인됐나&quot;
+  }
+  node {
+    text id PK &quot;항목마다 하나뿐인 이름&quot;
+  }
+</pre>
+<p><strong>검토와 시간</strong></p>
+<pre class="mermaid">erDiagram
+  direction LR
+  node ||--o{ former_name : node
+  any_row ||..o{ review : &quot;확인한다&quot;
+  any_row ||..o{ row_time : &quot;때를 적는다&quot;
+  any_row ||..o{ deleted_row : &quot;지운 것을 적는다&quot;
+  review {
+    text row_key PK &quot;어느 행인지&quot;
+    integer round PK &quot;몇 번째 검토&quot;
+    text verdict &quot;통과, 반박, 보류&quot;
+    text row_sha256 &quot;검토할 때의 내용 해시&quot;
+    text reason &quot;그렇게 본 까닭&quot;
+    text reviewer_checklist_version &quot;쓴 점검표, 사람이면 person&quot;
+    text reviewed_at &quot;검토한 때&quot;
+  }
+  row_time {
+    text row_key PK &quot;어느 행인지&quot;
+    text created_at &quot;처음 적은 때&quot;
+    text updated_at &quot;마지막으로 바뀐 때&quot;
+    text said &quot;그때 내용의 해시&quot;
+  }
+  deleted_row {
+    text row_key PK &quot;어느 행인지&quot;
+    integer n PK &quot;몇 번째인가: 홀수는 지움, 짝수는 되살림&quot;
+    text deleted_at &quot;지운 때&quot;
+    text restored_at &quot;되살린 때&quot;
+    text moved_at &quot;합치기나 도구로 다시 빠진 때&quot;
+    text reason &quot;지운 까닭&quot;
+    text purged_at &quot;내용까지 없앤 때&quot;
+    text created_at &quot;지우기 전의 만든 때&quot;
+    text updated_at &quot;지우기 전의 바뀐 때&quot;
+    text moves &quot;이미 반영한 이름 변경과 완전 삭제&quot;
+    text content &quot;되살릴 내용&quot;
+  }
+  former_name {
+    text name PK &quot;이름이 바뀌기 전의 이름&quot;
+    text node PK, FK &quot;지금은 어느 항목인가&quot;
+  }
+  node {
+    text id PK &quot;항목마다 하나뿐인 이름&quot;
+  }
+  any_row[&quot;아무 행 하나&quot;] {
+    text row_key &quot;테이블 이름과 기본 키&quot;
+  }
+</pre>
+<p><strong>그 밖의 기록</strong></p>
+<pre class="mermaid">erDiagram
+  direction LR
+  note {
+    text kind PK &quot;stale 하나뿐&quot;
+    text subject PK &quot;근거로 쓴 원문: 소스와 해시&quot;
+    text reason &quot;원본이 바뀌었다는 말&quot;
+    text noticed_at &quot;처음 알아챈 때&quot;
+  }
+  schema_migration {
+    text version PK &quot;변경 번호&quot;
+    text pack &quot;어느 팩의 변경인가&quot;
+    text applied_at &quot;적용한 때&quot;
+    text sha256 &quot;변경 파일의 해시&quot;
+  }
+</pre>
+<table>
+<thead>
+<tr>
+<th><code>row_key</code>가 있는 테이블</th>
+<th>가리킬 수 있는 행</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>evidence</code></td>
+<td><code>node</code>, <code>edge</code>, <code>chunk_node</code>, <code>concept</code>, <code>concept_rel</code>, <code>term</code>, <code>node_concept</code></td>
+</tr>
+<tr>
+<td><code>review</code></td>
+<td><code>node</code>, <code>edge</code>, <code>chunk_node</code>, <code>concept</code>, <code>concept_rel</code>, <code>term</code>, <code>node_concept</code></td>
+</tr>
+<tr>
+<td><code>row_time</code></td>
+<td><code>source</code>, <code>node</code>, <code>edge</code>, <code>chunk_node</code>, <code>concept</code>, <code>concept_rel</code>, <code>term</code>, <code>node_concept</code></td>
+</tr>
+<tr>
+<td><code>deleted_row</code></td>
+<td><code>node</code>, <code>edge</code></td>
+</tr>
+</tbody>
+</table>
+<!-- /tables -->
+<ul>
+<li>모든 기본값·규격은 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/kag.yaml"><code>kag.yaml</code></a>(또는 <code>&lt;kb_dir&gt;/kag.yaml</code>)에서 수정할 수 있습니다.</li>
+<li>도메인별 타입·관계·키워드 씨앗·검토 체크리스트는 <code>packs/&lt;이름&gt;/</code>에서 무코드로 커스터마이징합니다.</li>
+<li>직접 만든 팩은 지식 베이스 옆에 두고 함께 커밋하세요. <code>uv run scripts/init.py --pack ../team-wiki/my-pack --kb ../team-wiki/kb</code>로 만들면 <code>kb.toml</code>에 <code>pack = &quot;my-pack&quot;</code>이라고 적힙니다. 저장소를 어디에 받아도 같은 팩을 찾습니다.</li>
+<li><code>kb.toml</code>의 <code>pack</code>은 AnchorWiki 폴더, KB 폴더, KB를 담은 폴더, 명령을 실행한 폴더 순서로 찾습니다. AnchorWiki에 이름이 같은 팩이 있으면 그쪽을 쓰므로, 직접 만든 팩에는 다른 이름을 붙이세요.</li>
+</ul>
+<h3 id="한-위키에-팩-여러-개-쓰기">한 위키에 팩 여러 개 쓰기</h3>
+<p>코드가 담긴 위키에 티켓과 화면도 함께 담으려면 팩을 더합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/pack.py add packs/jira-tickets --kb &lt;dir&gt;
+uv run scripts/pack.py remove jira-tickets --kb &lt;dir&gt;
+</code></pre></div>
+<ul>
+<li>더하면 <code>kb.toml</code>이 <code>pack = [&quot;packs/code-repo&quot;, &quot;packs/jira-tickets&quot;]</code>로 바뀝니다. 저장된 사실은 그대로입니다. 새 팩 때문에 확정된 사실을 다시 검토해야 하면 종류와 개수를 먼저 알려 주고 멈춥니다. 그래도 더하려면 <code>--apply</code>를 붙입니다.</li>
+<li>두 팩의 타입은 역할(<code>role</code>)이 맞을 때 이어집니다. 예를 들어 티켓은 함수를 바꾸고(<code>changes</code>), 화면은 경로를 부릅니다(<code>requests</code>). 한 팩 안에서는 그 팩이 정한 짝만 받습니다.</li>
+<li>두 팩이 같은 이름을 다르게 정하면 아무것도 쓰지 않고, 어느 팩이 무엇을 다르게 정했는지 알려 줍니다.</li>
+<li>첫 팩 다음에 더하는 작은 팩은 <code>pack.toml</code>과 <code>types.toml</code>만 있어도 됩니다. 타입에 <code>role = &quot;rule&quot;</code>처럼 역할을 적으면 다른 팩의 타입과 이어집니다.</li>
+<li>관계에도 값을 적을 수 있습니다. <code>types.toml</code>의 관계 아래에 <code>fields = { reason = &quot;text?&quot;, since = &quot;date?&quot; }</code>처럼 선언합니다. 모두 비워 둘 수 있는 값이라 <code>?</code>를 붙입니다. 형식이 <code>sqldump-5</code>인 위키에서만 저장됩니다.</li>
+<li>팩을 빼는 일은 그 팩이 필요한 사실이 하나라도 있으면 거절됩니다. 팩이 가져온 단어는 남습니다.</li>
+<li>두 사람이 서로 다른 브랜치에서 팩을 하나씩 더했다면 합칠 때 <code>kb.toml</code>과 <code>dumps/</code>에서 충돌이 납니다. 먼저 <code>kb.toml</code>에 두 팩 이름을 모두 적고, <code>dumps/</code>는 손으로 고치지 말고 <a href="guide/update.html#%EB%B3%91%ED%95%A9-%EB%B2%84%ED%8A%BC%EC%9D%B4-%EC%B6%A9%EB%8F%8C%EC%9D%B4%EB%9D%BC%EA%B3%A0-%ED%95%A0-%EB%95%8C">안내서</a>대로 <code>migrate.py --merge</code>로 합치세요. 팩 이름 하나를 빠뜨리면 어느 팩이 빠졌는지 알려 줍니다. <code>pack.py add</code>로 다시 더하면 됩니다.</li>
+</ul>
+<h2 id="figmaconfluencejira-규격">Figma·Confluence·Jira 규격</h2>
+<p>모든 외부 출처 단위(<code>.unit.md</code>)는 <strong>원본 링크(<code>origin_url</code>)가 필수</strong>이며 <code>scripts/answer.py</code> 근거 명세표에 클릭 가능한 링크로 출력됩니다.</p>
+<ul>
+<li><strong>Figma 그룹 단위 규격</strong>: <code>SECTION</code> / <code>FRAME</code> / <code>COMPONENT</code> / <code>COMPONENT_SET</code>만 허용, <strong><code>node-id=</code> 포함 <code>origin_url</code> 필수</strong>, <code>&lt;= 4096px</code>.</li>
+<li><strong>Confluence 페이지 규격</strong>: 표준 섹션(<code>개요</code> · <code>결정 및 규칙</code> · <code>연관 코드·화면</code>), <strong><code>origin_url</code> 및 라벨 필수</strong>, 리비전은 <code>connect.py confluence status</code>로 확인.</li>
+<li><strong>Jira 티켓 규격</strong>: 표준 섹션(<code>배경 및 목적</code> · <code>요구사항 및 완료 조건</code> · <code>연관 코드·문서·화면</code>), <strong><code>/browse/&lt;KEY&gt;</code> <code>origin_url</code> 필수</strong>, 상태/라벨 키워드 자동 추출.</li>
+<li><strong>서비스에 이미 있는 연결</strong>: 가져올 때 방향이 있는 관계로 저장하고, 사본의 <code>link_&lt;n&gt;:</code> 줄을 근거로 답니다. 티켓 사이의 연결, 상위 페이지와 하위 페이지, 본문의 페이지 링크와 티켓 링크, Figma 프로토타입의 화면 이동이 여기에 듭니다. 나란히 놓였을 뿐인 화면은 잇지 않습니다. 상대를 가져오지 않았으면 이름만 두고 <code>아직 가져오지 않음</code>이라고 적습니다. 티켓으로 가는 링크는 위키에 <code>jira-tickets</code> 팩도 있어야 저장됩니다.</li>
+<li><strong>원본에서 지운 연결</strong>: 그 연결이 적힌 사본을 다시 가져오면 빠집니다. 양쪽에 적히는 티켓 연결은 한쪽만 다시 가져오면 「한쪽에만 있는 연결」로 남고, 다른 쪽도 다시 가져와야 빠집니다. 페이지의 링크는 링크를 건 페이지에, 상위 페이지는 하위 페이지에 적히므로 그 페이지를 다시 가져오면 됩니다.</li>
+<li><strong>외부 캐시 전용 보관</strong>: 바이너리 이미지는 <code>~/.cache/kag-harness/design-units/</code>(<code>0700</code>/<code>0600</code>)에만 저장하고, <code>.unit.md</code> 및 <code>export-bundle</code>/<code>import-dir</code>로 이식합니다.</li>
+<li>상세 규격: <a href="conventions.html">docs/conventions.md</a></li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/design_unit.py save --kb kb --source ui-src --unit-id refund-modal \
+  --title &quot;환불 확인 모달&quot; --unit-kind component --keywords &quot;환불,모달&quot; \
+  --url &quot;https://www.figma.com/design/&lt;fileKey&gt;/App?node-id=12-34&quot; --image /tmp/modal.png --text &quot;사유 선택 후 확인 활성화&quot;
+uv run scripts/connect.py confluence sync &quot;https://docs.example.com/wiki/spaces/ENG/pages/1001&quot; --kb kb --source wiki-src
+uv run scripts/connect.py jira sync &quot;https://jira.example.com/browse/PROJ-101&quot; --kb kb --source jira-src
+</code></pre></div>
+<h2 id="에이전트별-기본-모델">에이전트별 기본 모델</h2>
+<p>설정 파일은 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/agent-src/models.toml"><code>agent-src/models.toml</code></a>입니다.</p>
+<p>아래 표는 저장소를 clone 해서 쓸 때의 모델입니다. Claude Code에 플러그인으로 설치하면 <code>kb-reader</code>, <code>kb-part-reader</code>, <code>kb-finder</code>만 표와 같은 가벼운 모델을 쓰고, <code>kb-writer</code>와 <code>kb-reviewer</code>는 메인 대화의 모델을 씁니다. <code>kb-reader</code>의 모델은 이렇게 바꿉니다.</p>
+<ul>
+<li><strong>clone:</strong> <code>agent-src/models.toml</code>의 <code>[claude]</code>에서 <code>reader_model</code>을 고치고 <code>uv run scripts/project.py</code>를 실행합니다.</li>
+<li><strong>플러그인:</strong> 환경 변수 <code>CLAUDE_CODE_SUBAGENT_MODEL</code>에 모델 이름을, <code>CLAUDE_CODE_SUBAGENT_MODEL_FORCE</code>에 <code>1</code>을 넣고 Claude Code를 다시 켭니다. 그러면 다른 플러그인의 것까지 모든 보조 에이전트가 그 모델을 씁니다. Claude Code 2.1.257 이상에서 됩니다.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>역할</th>
+<th>Claude Code</th>
+<th>Codex CLI</th>
+<th>Antigravity (<code>agy</code>)</th>
+<th>Gemini CLI</th>
+<th>로컬 무료</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>기본(리드)</td>
+<td><code>sonnet</code></td>
+<td><code>gpt-5.4</code></td>
+<td><code>Orchestrator (Neon)</code> / <code>flash</code></td>
+<td><code>gemini-2.5-pro</code></td>
+<td>-</td>
+</tr>
+<tr>
+<td>읽기 (<code>kb-reader</code>, <code>kb-part-reader</code>, <code>kb-finder</code>)</td>
+<td><strong><code>haiku</code></strong></td>
+<td><code>gpt-5.1-codex-mini</code></td>
+<td><code>flash_lite</code></td>
+<td><code>gemini-2.5-flash-lite</code></td>
+<td><strong><code>ollama</code></strong> (<code>qwen2.5:3b</code>)</td>
+</tr>
+<tr>
+<td>쓰기 (<code>kb-writer</code>)</td>
+<td><code>haiku</code></td>
+<td><code>gpt-5.1-codex-mini</code></td>
+<td><code>flash</code></td>
+<td><code>gemini-2.5-flash</code></td>
+<td><code>ollama</code></td>
+</tr>
+<tr>
+<td>독립 검토 (<code>kb-reviewer</code>)</td>
+<td><code>sonnet</code></td>
+<td><code>gpt-5.4</code></td>
+<td><code>pro</code></td>
+<td><code>gemini-2.5-pro</code></td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+<h2 id="kag에서-가져온-것">KAG에서 가져온 것</h2>
+<p>출처는 <a href="https://arxiv.org/abs/2409.13731">KAG 논문</a>입니다.</p>
+<ul>
+<li><strong>세 겹의 지식:</strong> 검토를 통과한 사실, 아직 미확인인 사실, 원문 조각을 나눠 둡니다.</li>
+<li><strong>지식과 원문 잇기:</strong> 사실에서 원문으로, 원문에서 사실로 바로 갑니다.</li>
+<li><strong>말 맞추기:</strong> 뜻이 같은 다른 말을 등록해 두면 함께 찾습니다.</li>
+<li><strong>단계로 나눠 찾기:</strong> 검색 순서를 정하면 프로그램이 그대로 실행하고, 부족하면 AI가 최대 3번 다시 계획합니다.</li>
+</ul>
+<p>벡터 검색, 계획 전용 모델, 페이지랭크 방식의 순위 매기기는 가져오지 않았습니다.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#에이전트별로-읽는-파일">에이전트별로 읽는 파일</a>
+<a class="lvl-3" href="#플러그인으로-설치하기">플러그인으로 설치하기</a>
+<a class="lvl-2" href="#다른-도구-연결하기">다른 도구 연결하기</a>
+<a class="lvl-2" href="#다섯-가지-사용-방식">다섯 가지 사용 방식</a>
+<a class="lvl-2" href="#답을-만드는-순서와-동기화">답을 만드는 순서와 동기화</a>
+<a class="lvl-3" href="#동기화-옵션-scriptssyncpy-kagyaml">동기화 옵션 (`scripts/sync.py` &amp; `kag.yaml`)</a>
+<a class="lvl-3" href="#git-서버에-묻는-횟수">git 서버에 묻는 횟수</a>
+<a class="lvl-3" href="#ingestpy와-updatepy의-종료-코드">`ingest.py`와 `update.py`의 종료 코드</a>
+<a class="lvl-2" href="#개인정보가-든-문서">개인정보가 든 문서</a>
+<a class="lvl-2" href="#처음-여는-폴더와-받은-kb">처음 여는 폴더와 받은 KB</a>
+<a class="lvl-3" href="#시험용-kb를-따로-두기">시험용 KB를 따로 두기</a>
+<a class="lvl-2" href="#어느-kb인지-정하기">어느 KB인지 정하기</a>
+<a class="lvl-3" href="#이-컴퓨터에서-본-kb">이 컴퓨터에서 본 KB</a>
+<a class="lvl-2" href="#kb의-이름과-공개-여부">KB의 이름과 공개 여부</a>
+<a class="lvl-3" href="#공개-저장소에-올라가지-않게-막기">공개 저장소에 올라가지 않게 막기</a>
+<a class="lvl-3" href="#비공개-kb의-내용이-다른-kb에-적히지-않게-막기">비공개 KB의 내용이 다른 KB에 적히지 않게 막기</a>
+<a class="lvl-3" href="#다른-kb의-항목과-잇기">다른 KB의 항목과 잇기</a>
+<a class="lvl-2" href="#많은-문단을-나눠-읽기">많은 문단을 나눠 읽기</a>
+<a class="lvl-2" href="#느릴-때-까닭-찾기">느릴 때 까닭 찾기</a>
+<a class="lvl-2" href="#날짜로-찾기">날짜로 찾기</a>
+<a class="lvl-2" href="#다른-프로그램과-주고받기">다른 프로그램과 주고받기</a>
+<a class="lvl-2" href="#함께-묶인-것-보기">함께 묶인 것 보기</a>
+<a class="lvl-2" href="#단어-사전으로-빠르게-찾기">단어 사전으로 빠르게 찾기</a>
+<a class="lvl-2" href="#넓은-주제로-찾기">넓은 주제로 찾기</a>
+<a class="lvl-2" href="#행을-지우고-되살리기">행을 지우고 되살리기</a>
+<a class="lvl-2" href="#테이블-구조와-바꿔-쓰기">테이블 구조와 바꿔 쓰기</a>
+<a class="lvl-3" href="#한-위키에-팩-여러-개-쓰기">한 위키에 팩 여러 개 쓰기</a>
+<a class="lvl-2" href="#figmaconfluencejira-규격">Figma·Confluence·Jira 규격</a>
+<a class="lvl-2" href="#에이전트별-기본-모델">에이전트별 기본 모델</a>
+<a class="lvl-2" href="#kag에서-가져온-것">KAG에서 가져온 것</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

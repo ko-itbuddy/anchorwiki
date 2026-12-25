@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="es" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AnchorWiki (Español) · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="active" href="../../index.html">소개</a><a class="" href="../guide/start-a-team-kb.html">안내서</a><a class="" href="../work-log.html">작업 일지</a><a class="" href="../reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html">한국어</option><option value="../../en/index.html">English</option><option value="README.ja.html">日本語</option><option value="README.zh-CN.html">简体中文</option><option value="README.es.html" selected>Español</option><option value="README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="../guide/install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="../guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="../guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="../guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="../guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="../guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="../guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="../work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="../guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="../guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><img src="../assets/banner.svg" alt="AnchorWiki: cada respuesta unida a su fuente" width="100%">
+<h1 id="anchorwiki">AnchorWiki</h1>
+<blockquote>
+<p><a href="../../overview.html">한국어</a> | <a href="../../en/overview.html">English</a> | <a href="README.ja.html">日本語</a> | <a href="README.zh-CN.html">简体中文</a> | <strong>Español</strong> | <a href="README.de.html">Deutsch</a></p>
+</blockquote>
+<p>«¿Qué tabla cambia cuando pulso este botón?» «¿Dónde se comprueba el plazo de reembolso?»</p>
+<p>AnchorWiki reúne en un solo lugar el código de varios repositorios y los documentos de su equipo, y responde a preguntas como estas. Cada respuesta lleva el nombre de un archivo, un número de línea y un commit, para que pueda abrirlo y comprobarlo enseguida. Todo lo que no se ha verificado se marca como <code>미확인</code> (sin verificar).</p>
+<ul>
+<li><strong>Conecta la pantalla con la tabla.</strong> Muestra a qué función de qué servidor llega una petición del código de pantalla, y qué tablas lee y escribe esa función, con la evidencia adjunta en cada paso.</li>
+<li><strong>Muestra el impacto antes de cambiar o borrar.</strong> Pregunte qué se rompe si borra una función o qué revisar antes de cambiar una tabla para rastrear pantallas, API, tareas programadas y colas a varios saltos, ver el resumen <code>CRUD</code> por tabla y seguir qué ocurre cuando una columna <code>tabla.columna</code> está vacía (NULL).</li>
+<li><strong>Une código, documentos, tickets y pantallas.</strong> Guarda enlaces entre tickets de Jira, páginas de Confluence, pantallas de Figma y el código de interfaz (incluida la búsqueda de archivos de pantalla por texto de botón o título), extrae reglas y decisiones de documentos con un modelo ligero, y distingue revisiones parciales (<code>amends</code>), ramas en producción y servicios retirados.</li>
+<li><strong>Guarda un diario de trabajo y lecciones.</strong> Registre tareas, decisiones, pendientes y lecciones de forma privada con <code>anc log</code>, consulte lecciones según los archivos que edita y genere informes semanales.</li>
+<li><strong>Si no lo sabe, deja el hueco abierto.</strong> No enlaza cosas porque sus nombres se parezcan. Los puntos que no pudo enlazar aparecen en una lista con el motivo.</li>
+<li><strong>Avisa cuando cambia el original.</strong> La evidencia cuyo contenido ha cambiado se saca de la tabla, y el contenido del momento del registro y el actual se muestran aparte, uno al lado del otro.</li>
+<li><strong>Funciona en su ordenador.</strong> No hay servidor que mantener, ni base de datos vectorial, ni clave API. El conocimiento se guarda en Git como archivos de texto SQL, así que el equipo lo comparte.</li>
+<li><strong>Qué sale al exterior:</strong> el programa AnchorWiki no envía su código a ningún sitio. Sin embargo, si pregunta a través de un agente de IA o le pide que rellene huecos, lo que el agente lee (la pregunta, la evidencia, el código que abre) se envía a esa empresa de IA, bajo las condiciones de ese producto. La red se usa para <code>git fetch</code> en los repositorios fuente, para las descargas de uv y de <code>anc install</code>, y para las conexiones con Figma, Confluence y Jira. <code>answer.py</code>, <code>query.py</code>, <code>map.py</code> y <code>check.py</code> no usan IA.</li>
+</ul>
+<p>Puede preguntar en lenguaje corriente en Claude Code, Codex CLI, Antigravity o Gemini CLI, o preguntar directamente con un comando. Si su equipo ya tiene una base de conocimiento y usted solo quiere preguntar, empiece por <a href="../guide/en/start-a-team-kb.html#join-an-existing-team-knowledge-base">Unirse a la base de conocimiento de un equipo</a>.</p>
+<h2 id="pruébelo-en-5-minutos">Pruébelo en 5 minutos</h2>
+<p>Solo necesita <a href="https://git-scm.com/">Git</a> y <a href="https://docs.astral.sh/uv/">uv</a>. Si no tiene Python 3.11, uv lo descarga.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git clone https://github.com/ko-itbuddy/anchorwiki.git
+cd anchorwiki
+uv run scripts/install.py --verify
+uv run scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간은 어디서 검사해?&quot;
+</code></pre></div>
+<p>La base de conocimiento de ejemplo está en coreano; la pregunta del último comando significa «¿Dónde se comprueba el plazo de reembolso?».</p>
+<p><code>install.py --verify</code> comprueba el entorno de ejecución, crea una wiki diminuta en una carpeta temporal, mira que la respuesta cite su fuente y la borra. Aparte del <code>.venv</code> que uv crea en esta carpeta, no instala nada, y no cambia la configuración de ningún agente.</p>
+<p>En macOS y Linux también puede instalar solo el programa, sin los ejemplos, con una sola línea y preguntar con <code>anc</code> desde cualquier carpeta. Qué comprueba, dónde escribe y cómo actualizar o desinstalar se explica en <a href="../guide/en/install.html">Instalación en una línea (en inglés)</a>. Para probar los ejemplos después, descargue <a href="https://github.com/ko-itbuddy/anchorwiki-examples">anchorwiki-examples</a>.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+</code></pre></div>
+<p>Abre también tu agente de IA en esta carpeta <code>anchorwiki</code>. Así puedes preguntar enseguida. Para usarlo en otras carpetas, <a href="../reference.html#%ED%94%8C%EB%9F%AC%EA%B7%B8%EC%9D%B8%EC%9C%BC%EB%A1%9C-%EC%84%A4%EC%B9%98%ED%95%98%EA%B8%B0">instala el plugin</a> (en coreano).</p>
+<p><code>examples/shop</code> es una tienda en línea inventada. El último comando muestra una tabla y el texto original como los siguientes. También aparecen otras filas relacionadas; aquí solo se copian las dos primeras, con menos columnas.</p>
+<table>
+<thead>
+<tr>
+<th>신뢰도</th>
+<th>위치</th>
+<th>버전·커밋 해시</th>
+<th>요약</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[confirmed:model]</code></td>
+<td><code>refund-policy.md#환불 정책 &gt; 환불 가능 기간:1</code></td>
+<td><code>sha:60920e4d2671</code></td>
+<td>환불은 결제 후 7일 이내에만 요청할 수 있다.</td>
+</tr>
+<tr>
+<td><code>[confirmed:model]</code></td>
+<td><code>refunds.py:12-14</code></td>
+<td><code>git:e50ad5b5f4f6</code></td>
+<td>Allow refunds only within 7 days after payment.</td>
+</tr>
+</tbody>
+</table>
+<p>Los encabezados de las columnas significan confianza, ubicación, versión o hash de commit, y resumen. La primera fila apunta a la sección «plazo de reembolso» de la política de reembolsos, y su resumen dice que el reembolso solo se puede solicitar dentro de los 7 días posteriores al pago.</p>
+<p>El documento que establece la regla y el código que la comprueba aparecieron juntos. <code>[confirmed:model]</code> significa que una IA lo revisó por separado y lo aprobó.</p>
+<p>Para que una IA haga la instalación, pegue la frase siguiente tal como está.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">Clona https://github.com/ko-itbuddy/anchorwiki en la carpeta actual, ejecuta `uv run scripts/install.py --verify` y dime en español el resultado de la verificación.
+</code></pre></div>
+<h2 id="preguntas-y-funciones-habituales">Preguntas y funciones habituales</h2>
+<p>Con la instalación en una línea o el plugin, ejecute <code>anc &lt;comando&gt;</code> desde cualquier carpeta (desde un clon del repositorio: <code>uv run scripts/&lt;comando&gt;.py</code>). En Claude Code, Codex CLI, Antigravity y Gemini CLI también puede pedirlo en lenguaje corriente.</p>
+<p><strong>Impacto antes de cambios o borrados, CRUD por tabla y valores vacíos</strong></p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer &quot;check_refund_window 지우면 어디가 깨져?&quot;
+anc answer &quot;orders 테이블 바꾸면 뭐 봐야 해?&quot;
+anc answer &quot;orders&quot;
+anc map --follow orders.receiver_name
+anc answer &quot;orders.receiver_name 이 비면 어디서 문제가 돼?&quot;
+</code></pre></div>
+<p><strong>Consultar varias wikis a la vez, enlazar, dividir y mover</strong></p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --every-kb &quot;환불 규정이 뭐야?&quot;
+anc answer --kb team-api --kb team-docs &quot;이 티켓을 뭐가 막고 있어?&quot;
+</code></pre></div>
+<p>Gestione la lista de wikis con <code>anc peers</code> y enlace elementos entre wikis con <code>anc link</code>. Use <code>anc split</code> para separar elementos elegidos en una nueva wiki, y <code>anc move_wiki</code> para pasar de wikis por proyecto a una sola wiki combinada.</p>
+<p><strong>Diario de trabajo privado y lecciones (<code>anc log</code>)</strong></p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add &quot;Revisar condiciones de reintento ante timeout de pago&quot;
+anc log learn &quot;Filtrar webhooks de pago duplicados primero&quot; --files src/pay/webhook.py
+anc log lessons --files src/pay/webhook.py
+anc log ask --when 7d
+anc log report --week this
+</code></pre></div>
+<p>Puede compartir lecciones en su wiki privada con <code>anc log share</code>. Los detalles están en la <a href="../work-log.html">guía del diario de trabajo (en coreano)</a>.</p>
+<p><strong>Respuestas breves, búsqueda rápida y revisión del entorno</strong></p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --max-bytes 4000 &quot;환불 가능 기간은 어디서 검사해?&quot;
+anc query --quick &quot;refund window&quot;
+anc query --global &quot;환불&quot;
+anc doctor
+</code></pre></div>
+<p>Por defecto se muestran los 5 extractos más relevantes y hasta 20 filas (<code>--all-rows</code> muestra todas). <code>--quick</code> busca ubicaciones rápido usando las tablas de palabras y <code>--global</code> amplía la búsqueda a los grupos calculados (<code>grouper</code>) de <code>kb.toml</code>. Tras instalar el plugin, descargue los paquetes de análisis una vez con <code>anc install parsers --yes</code>. Si un origen usa un lector propio fuera de los paquetes incluidos, indíquelo en <code>[own_reader]</code> dentro de <code>kb.toml</code> para que <code>check</code> no lo cuente como fallo.</p>
+<h2 id="guías-por-tarea">Guías por tarea</h2>
+<p>Las páginas de las guías están en inglés. Las páginas 1 a 5 van seguidas y usan como ejemplo una librería inventada. Si va a crear la base de conocimiento, sígalas en orden. Si solo va a preguntar, le bastan <a href="../guide/en/start-a-team-kb.html#join-an-existing-team-knowledge-base">Unirse a la base de conocimiento de un equipo</a>, <a href="../guide/en/ask.html">Hacer preguntas</a> y <a href="../guide/en/badges.html">Leer las marcas de una respuesta</a>.</p>
+<ol>
+<li><a href="../guide/en/start-a-team-kb.html">Crear la base de conocimiento de un equipo</a></li>
+<li><a href="../guide/en/connect-repositories.html">Conectar repositorios y dibujar el mapa</a></li>
+<li><a href="../guide/en/fill-gaps.html">Rellenar los huecos</a></li>
+<li><a href="../guide/en/ask.html">Hacer preguntas</a></li>
+<li><a href="../guide/en/update.html">Ponerse al día tras los cambios</a></li>
+<li><a href="../guide/en/badges.html">Leer las marcas de una respuesta</a></li>
+<li><a href="../guide/en/import-items.html">Importar la base de conocimiento de otra herramienta</a></li>
+<li><a href="../guide/en/one-wiki-or-many.html">Una wiki por proyecto o una sola para todos</a></li>
+<li><a href="../work-log.html">Llevar un diario de trabajo y lecciones (en coreano)</a></li>
+</ol>
+<h2 id="qué-necesita">Qué necesita</h2>
+<table>
+<thead>
+<tr>
+<th>Lo que quiere hacer</th>
+<th>Lo que necesita</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Reunir documentos y código y preguntar sobre ellos</td>
+<td>Git, uv, Python 3.11 o posterior</td>
+</tr>
+<tr>
+<td>Dibujar el mapa</td>
+<td>Lo anterior, más un programa de análisis (servidor de lenguaje) para cada lenguaje que use su código</td>
+</tr>
+<tr>
+<td>Rellenar los huecos</td>
+<td>Lo anterior, más un agente de IA como Claude Code</td>
+</tr>
+</tbody>
+</table>
+<p>Los servidores de lenguaje solo hacen falta para dibujar el mapa. <code>uv run scripts/anc.py install &lt;nombre de instalación&gt;</code> muestra primero el origen y el tamaño, y solo descarga cuando se añade <code>--yes</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Código que se va a leer</th>
+<th>Nombre de instalación</th>
+<th>Tamaño instalado</th>
+<th>Lo que necesita antes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TypeScript·JavaScript</td>
+<td><code>typescript</code></td>
+<td>26 MB</td>
+<td>Node 20 o posterior</td>
+</tr>
+<tr>
+<td>Java</td>
+<td><code>java</code></td>
+<td>51 MB (tamaño de descarga)</td>
+<td>Java 21 o posterior</td>
+</tr>
+<tr>
+<td>Spring</td>
+<td><code>spring</code> y <code>java</code>, ambos</td>
+<td><code>spring</code> 88 MB (tamaño de descarga)</td>
+<td>Java 21 o posterior</td>
+</tr>
+<tr>
+<td>PHP·Laravel</td>
+<td><code>php</code></td>
+<td>4.8 MB (tamaño de descarga)</td>
+<td>PHP 8.2 o posterior con las extensiones de PHP <code>mbstring</code>, <code>posix</code> y <code>tokenizer</code>. PHP para Windows no tiene <code>posix</code>, así que este servidor (Phpactor) solo funciona en macOS, Linux y WSL. En Windows, PHP se lee solo con el analizador sintáctico y las llamadas no seguras quedan marcadas como tales</td>
+</tr>
+<tr>
+<td>Vue</td>
+<td><code>vue</code></td>
+<td>48 MB</td>
+<td>Node</td>
+</tr>
+<tr>
+<td>Angular</td>
+<td><code>angular</code></td>
+<td>53 MB</td>
+<td>Node 22 en la versión 22.22.3 o posterior, 24 en la 24.15 o posterior, o 26 o posterior</td>
+</tr>
+<tr>
+<td>Python</td>
+<td><code>python</code></td>
+<td>19 MB</td>
+<td>Node</td>
+</tr>
+</tbody>
+</table>
+<p>La parte de Java es la que más memoria usa. Dibujar por primera vez el mapa de dos ejemplos públicos (un servidor Spring y una pantalla Angular, 335 archivos de código) llevó 43,5 segundos y usó hasta unos 1,7 GB de memoria. Se midió una sola vez, en un Mac con 12 núcleos y 36 GB de memoria. Sin ningún cambio, volver a dibujarlo llevó 1,4 segundos, y una pregunta, alrededor de 1 segundo.</p>
+<p>La versión 0.8.0 y todas a partir de la 1.0.0 se publican solo cuando todas las pruebas automáticas pasan en Windows, Linux y macOS. Para las demás basta con que pasen en macOS. Todavía no se ha medido cuánto tarda en un repositorio grande de empresa.</p>
+<h2 id="hasta-dónde-se-ha-comprobado">Hasta dónde se ha comprobado</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Qué lee</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Comprobado con código público real</strong></td>
+<td>Enlaces de las peticiones de pantalla (TypeScript, Angular) a servidores Spring y Laravel · rutas de API de servidores FastAPI, NestJS y Express · llamadas a funciones dentro de un repositorio (incluidas las plantillas Vue y los eventos de React) · tablas que leen y escriben Java (JDBC, JPA, Spring Data, MyBatis) y Laravel (Eloquent) · SQL dentro de código Python · definiciones de tablas de MySQL y PostgreSQL</td>
+</tr>
+<tr>
+<td><strong>Probado solo con ejemplos inventados</strong></td>
+<td>Tablas de Django, Flask-SQLAlchemy, SQLAlchemy, Prisma y TypeORM · SQL dentro de código TypeScript · peticiones HTTP de servidores Spring y Laravel a otros servidores · RabbitMQ, Kafka, Amazon SQS, colas de trabajos de Laravel · pantallas de aplicaciones React Native y lo que las abre (React Navigation, Expo Router)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Enlaces entre funciones y tablas:</strong> se encontraron 251 en los ejemplos públicos. El agente de IA que desarrolla AnchorWiki los comparó con el código, y ninguno era erróneo. Los enlaces omitidos no se contaron.</p>
+<p><strong>Huecos rellenados por IA:</strong> se entregaron a una IA 57 huecos de siete ejemplos públicos. Respondió 53 y dejó 4 abiertos porque la evidencia no bastaba. Al comparar los 53 con respuestas fijadas de antemano, 0 eran erróneos. Sin embargo, 53 son demasiado pocos para concluir que no hay errores. Los 53 podrían ser correctos aunque la tasa de error real rondara el 5,5 %. El 5,5 % no es un valor medido. Los 57 no se eligieron al azar; se tomaron del principio de la lista de cada ejemplo. Las instrucciones para la IA se mejoraron tras una primera prueba con los mismos huecos, así que no es una prueba con huecos nuevos.</p>
+<p><strong>Revisión que filtra las filas erróneas:</strong> de 10 filas erróneas introducidas a propósito, ninguna quedó confirmada. La revisión por IA rechazó 9 y dejó una sin decidir porque la evidencia no bastaba. Esa es una dirección que coincide por igual con dos servidores, y solo una persona puede confirmarla. Diez es un número pequeño, así que esto no demuestra que ninguna fila errónea pueda pasar.</p>
+<p>También hay cosas que todavía no puede leer. Hoy el mapa lee TypeScript, JavaScript, Vue, plantillas de Angular, Java, PHP y Python. Los archivos en otros lenguajes, como Kotlin, Go y C#, se cuentan como archivos no leídos. Tampoco puede leer todavía SQL ni direcciones construidos en tiempo de ejecución, ni herramientas de consulta como Knex, Sequelize y Drizzle. Por eso, que una respuesta no tenga evidencia no significa que la función no exista. Tenemos previsto ir añadiendo más lenguajes y herramientas poco a poco.</p>
+<h2 id="si-se-atasca">Si se atasca</h2>
+<ul>
+<li><strong>Código de salida <code>4</code>:</strong> no se pudo comprobar un repositorio remoto. Se detuvo en lugar de responder con contenido antiguo. Compruebe si se puede acceder al repositorio que indica el mensaje y vuelva a ejecutarlo.</li>
+<li><strong><code>check.py</code> falla con <code>empty input</code>:</strong> es normal en una base de conocimiento nueva. Le está indicando qué elementos siguen vacíos.</li>
+<li><strong>Error <code>UnknownIssuer</code>:</strong> su entorno tiene un programa de seguridad de la empresa que inspecciona el tráfico. Ponga <code>UV_SYSTEM_CERTS=1</code> delante del comando. En Windows PowerShell, ejecute primero <code>$env:UV_SYSTEM_CERTS = &quot;1&quot;</code>. Si <code>anc install parsers</code> falla por certificados, ejecute una vez <code>anc install parsers --yes --system-certificates</code>.</li>
+<li><strong><code>map.py</code> se detiene diciendo que no hay servidor de lenguaje:</strong> ejecute el <code>anc install ...</code> del mensaje como <code>uv run scripts/anc.py install ...</code>. <a href="../guide/en/connect-repositories.html">Dibujar el mapa</a> explica cómo hacerlo.</li>
+<li><strong><code>build.py</code> se detiene:</strong> alguien editó <code>kb.db</code> directamente. Revise la copia que indica el mensaje. Si su contenido se puede desechar, ejecute <code>build.py --discard-db-changes</code>.</li>
+</ul>
+<h2 id="qué-viene-incluido-y-cómo-conectar-otra-herramienta">Qué viene incluido y cómo conectar otra herramienta</h2>
+<p>Lee código, documentos, leyes y normas, artículos científicos y capturas de páginas web de repositorios Git. Incluye conectores que traen contenido de Figma, Confluence y Jira. Para saber cómo conectar otra herramienta, consulte <a href="../reference.html#%EB%8B%A4%EB%A5%B8-%EB%8F%84%EA%B5%AC-%EC%97%B0%EA%B2%B0%ED%95%98%EA%B8%B0">Configuración y especificaciones detalladas</a> (en coreano).</p>
+<h2 id="más-información">Más información</h2>
+<p>Estos documentos están en coreano.</p>
+<ul>
+<li><a href="../reference.html">Configuración y especificaciones detalladas</a>: archivos y modelos de cada agente, ajustes de sincronización, estructura de las tablas, Figma·Confluence·Jira</li>
+<li><a href="../architecture.html">Arquitectura</a> · <a href="../diagrams/kag-architecture.html">Diagrama de arquitectura</a> · <a href="../reference.html#%ED%85%8C%EC%9D%B4%EB%B8%94-%EA%B5%AC%EC%A1%B0%EC%99%80-%EB%B0%94%EA%BF%94-%EC%93%B0%EA%B8%B0">Diagrama de tablas</a> · <a href="../conventions.html">Convenciones para material externo</a> · <a href="../work-log.html">Diario de trabajo y lecciones</a></li>
+<li><a href="../../CHANGELOG.html">Registro de cambios</a> · <a href="../../CONTRIBUTING.html">Guía para contribuir</a> · <a href="../../SECURITY.html">Informar de problemas de seguridad</a></li>
+</ul>
+<p>Lo siguiente es un programa de escritorio (Rust) para ver el mapa de conocimiento, más conectores (Notion, Linear, GitLab) y más traducciones.</p>
+<h2 id="cómo-es-en-el-uso-real">Cómo es en el uso real</h2>
+<p>Este es el informe de una sesión de IA que dirige el trabajo en un proyecto privado (2026-12-25). Usa AnchorWiki desde el 22 de diciembre de 2026: primero una versión anterior y, desde el 24, la 0.8.0.</p>
+<p><strong>Lo bueno</strong></p>
+<ul>
+<li><strong>No se olvidan las decisiones.</strong> Cada vez que se resumía la conversación, la sesión solía olvidar lo decidido. Ahora pregunta al wiki antes de dar una orden. Se conservan 74 decisiones con la fecha, quién decidió y lo que dijo esa persona.</li>
+<li><strong>No se sigue por error una decisión antigua.</strong> La decisión reemplazada queda marcada y lleva a la nueva.</li>
+<li><strong>La evidencia se abre al momento.</strong> El texto de un repositorio viene con archivo, línea y commit; una decisión, con archivo y sección.</li>
+<li><strong>La búsqueda es rápida.</strong> <code>anc ask</code> tardó 1,3 segundos en una pregunta. Incluye comprobar si las fuentes han cambiado, pero no el tiempo que una IA necesita para leer el resultado y escribir la respuesta.</li>
+<li><strong>Se pueden añadir herramientas propias.</strong> La base de datos de búsqueda es un archivo SQLite, así que la sesión usa además un pequeño script de búsqueda que escribió ella misma y que lee el mismo wiki.</li>
+</ul>
+<p><strong>Lo que cuesta trabajo</strong></p>
+<ul>
+<li>Si se pregunta con palabras que no están en el texto, puede no encontrar nada. Por eso se anotan en cada entrada las palabras que la gente podría usar.</li>
+<li>Solo se lee el texto confirmado con un commit. Después de cada decisión hay que reconstruir y comprobar el wiki.</li>
+</ul>
+<h2 id="por-qué-creé-anchorwiki">Por qué creé AnchorWiki</h2>
+<p>RAG solía traer fragmentos que parecían similares e inventar con ellos algo verosímil. CAG, que mete todo el material de una vez, costaba más cuanto más material había. Tampoco me gustaba que el conocimiento reunido con esfuerzo se guardara sin un formato definido.</p>
+<p>Investigo este tema desde agosto de 2026. Mientras probaba distintos métodos, el resultado acabó pareciéndose a <a href="https://github.com/openspg/kag">KAG (generación aumentada con conocimiento)</a>. Por eso tomé las ventajas de KAG y las añadí a las funciones actuales de la wiki. La construyo reuniendo lo que ha resultado bueno en el uso real.</p>
+<p>El conocimiento solo se guarda si cumple un formato definido, y cada respuesta indica de dónde viene. Lo que no está comprobado se marca como &quot;미확인&quot; (sin verificar).</p>
+<p>El trabajo lo hacen primero las herramientas de análisis estático. Con los hashes de Git, entre otros medios, distinguen lo que cambió y buscan lo necesario; la IA lee ese resultado y lo explica.</p>
+<p>De aquí en adelante tengo previsto mejorar el rendimiento y seguir reduciendo el consumo de tokens y las alucinaciones (respuestas falsas que la IA se inventa).</p>
+<p>En qué se diferencia de RAG y CAG se explica en el <a href="../rag-vs-cag-vs-kag.html">documento comparativo</a>. Su nombre anterior es KAG Wiki Harness.</p>
+<h2 id="descargo-de-responsabilidad">Descargo de responsabilidad</h2>
+<p>AnchorWiki se ofrece tal cual. Los archivos que van a git no guardan el texto de los documentos ni del código que registras, pero sí resúmenes (que pueden ser la primera frase del original), nombres, comentarios de tablas y columnas y direcciones de servidores. El texto está en la base de datos de cada ordenador (<a href="../guide/en/start-a-team-kb.html#2-know-what-goes-into-the-repository">qué se guarda, en inglés</a>). Se omiten los fragmentos con un valor reconocido como contraseña o clave, pero no se reconocen todos, y no se filtran nombres, datos de contacto ni otra información confidencial. Quien usa AnchorWiki decide qué se guarda y quién lo ve, y responde de ello. La comprobación que detiene un push a un repositorio público reduce los errores, pero no garantiza que no haya filtraciones.</p>
+<p>En la medida en que la ley lo permita, el autor no responde de los daños derivados del uso de AnchorWiki, incluida la filtración de información confidencial. Las condiciones exactas están en &quot;No Liability&quot;, en el archivo <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/LICENSE">LICENSE</a>.</p>
+<h2 id="licencia">Licencia</h2>
+<ul>
+<li>Licencia de este repositorio: <strong><a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/LICENSE">Elastic License 2.0</a></strong>. Puede usarlo, modificarlo y distribuirlo gratis, también en el trabajo y en empresas. El código fuente está disponible, pero no es una licencia de código abierto. Los términos exactos son los del archivo <code>LICENSE</code>.
+<ul>
+<li><strong>No como servicio en la nube:</strong> para ofrecer AnchorWiki a otros como servicio alojado o gestionado se necesita una licencia de pago. Pregunte a <a href="https://github.com/ko-itbuddy">ko-itbuddy</a> en GitHub.</li>
+<li><strong>Al distribuirlo:</strong> entregue también la licencia y conserve los avisos de copyright y de licencia. Si modificó AnchorWiki, indíquelo.</li>
+<li><strong>Anthropic, PBC y sus afiliados:</strong> necesitan una licencia de pago.</li>
+</ul>
+</li>
+<li>Licencias de las herramientas que se usan con él: <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/THIRD_PARTY_LICENSES.md">THIRD_PARTY_LICENSES.md</a></li>
+</ul>
+<p><a href="https://star-history.com/#ko-itbuddy/anchorwiki&amp;Date"><img src="https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&amp;type=Date" alt="Star History Chart" /></a></p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#pruébelo-en-5-minutos">Pruébelo en 5 minutos</a>
+<a class="lvl-2" href="#preguntas-y-funciones-habituales">Preguntas y funciones habituales</a>
+<a class="lvl-2" href="#guías-por-tarea">Guías por tarea</a>
+<a class="lvl-2" href="#qué-necesita">Qué necesita</a>
+<a class="lvl-2" href="#hasta-dónde-se-ha-comprobado">Hasta dónde se ha comprobado</a>
+<a class="lvl-2" href="#si-se-atasca">Si se atasca</a>
+<a class="lvl-2" href="#qué-viene-incluido-y-cómo-conectar-otra-herramienta">Qué viene incluido y cómo conectar otra herramienta</a>
+<a class="lvl-2" href="#más-información">Más información</a>
+<a class="lvl-2" href="#cómo-es-en-el-uso-real">Cómo es en el uso real</a>
+<a class="lvl-2" href="#por-qué-creé-anchorwiki">Por qué creé AnchorWiki</a>
+<a class="lvl-2" href="#descargo-de-responsabilidad">Descargo de responsabilidad</a>
+<a class="lvl-2" href="#licencia">Licencia</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

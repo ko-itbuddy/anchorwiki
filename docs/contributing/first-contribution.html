@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ko" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>처음 기여하기 · AnchorWiki</title>
+  <meta name="description" content="AnchorWiki: Every answer pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../index.html"><img src="../assets/logo.svg" alt="AnchorWiki"></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../index.html">소개</a><a class="" href="../guide/start-a-team-kb.html">안내서</a><a class="" href="../work-log.html">작업 일지</a><a class="active" href="../reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button"><span>문서 검색...</span><kbd>/</kbd></button><select class="lang-select" id="lang-select" aria-label="Language"><option value="../../index.html" selected>한국어</option><option value="../../en/index.html">English</option><option value="../i18n/README.ja.html">日本語</option><option value="../i18n/README.zh-CN.html">简体中文</option><option value="../i18n/README.es.html">Español</option><option value="../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button">Dark</button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="../guide/install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="../guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="../guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="../guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="../guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="../guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="../guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="../work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="../guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="../guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><h1 id="처음-기여하기">처음 기여하기</h1>
+<p><a href="first-contribution.en.html">English</a></p>
+<p>fork부터 draft PR까지의 순서입니다. 명령은 macOS, Linux, Windows(PowerShell)에서 같습니다. <code>&lt;...&gt;</code>는 자기 값으로 바꿉니다.</p>
+<h2 id="1-준비">1. 준비</h2>
+<ul>
+<li><a href="https://git-scm.com/downloads">git</a>, <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>, GitHub 계정이 필요합니다. Python은 uv가 받아 옵니다.</li>
+<li><a href="https://cli.github.com/">GitHub CLI</a>(<code>gh</code>)가 있으면 PR을 명령으로 열 수 있습니다. 없으면 웹에서 엽니다.</li>
+</ul>
+<h2 id="2-이슈-고르기">2. 이슈 고르기</h2>
+<ol>
+<li><a href="https://github.com/users/ko-itbuddy/projects/7">현황판</a>의 「할 일」이나 <a href="https://github.com/ko-itbuddy/anchorwiki/issues">이슈 목록</a>에서 고릅니다. 현황판의 작업은 관련 이슈를 묶은 것이라, 처음이라면 그 안의 이슈 하나만 해도 됩니다. 다른 사람이 「하는 중」인 작업의 이슈는 그 사람에게 먼저 물어보세요. 원하는 것이 없으면 새 이슈에 무엇을 왜 바꾸고 싶은지 적습니다. 오타는 이슈 없이 해도 됩니다.</li>
+<li>시작하기 전에 이슈에 「제가 할게요」라고 댓글을 답니다. 같은 일을 두 사람이 하지 않게 하려는 것입니다. 관리자가 그 이슈의 담당자로 정하고, 이슈가 묶인 작업에도 누가 하는지 댓글로 남깁니다.</li>
+<li>이슈의 마일스톤을 봅니다. <code>vX.Y.Z</code>이면 <code>release/X.Y.Z</code>에서 작업합니다. 아래의 <code>&lt;버전&gt;</code>에는 그 <code>X.Y.Z</code>를 넣습니다. 이슈에 마일스톤이 없으면 묶인 작업의 것을 봅니다. 둘 다 없거나 그 브랜치가 아직 없으면 이슈에 물어보세요. 규칙은 <a href="../../CONTRIBUTING.html#%EC%9E%91%EC%97%85%EC%9D%80-%EC%9D%B4%EC%8A%88%EC%97%90%EC%84%9C-%EC%8B%9C%EC%9E%91%ED%95%A9%EB%8B%88%EB%8B%A4">기여 가이드</a>에 있습니다.</li>
+<li><a href="areas.html">어느 파일을 고치나</a>에서 그 일에 속한 폴더를 봅니다. 다른 폴더도 고쳐야 하면 이슈에 먼저 적습니다.</li>
+</ol>
+<h2 id="3-fork-하고-브랜치-만들기">3. fork 하고 브랜치 만들기</h2>
+<p><a href="https://github.com/ko-itbuddy/anchorwiki">저장소</a>에서 <strong>Fork</strong>를 누른 뒤 실행합니다. 저장소에 쓰기 권한이 있으면 fork 하지 않고 <code>&lt;내 계정&gt;</code> 자리에 <code>ko-itbuddy</code>를 넣습니다. 나머지는 모두 같습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git clone https://github.com/&lt;내 계정&gt;/anchorwiki.git
+cd anchorwiki
+git remote add upstream https://github.com/ko-itbuddy/anchorwiki.git
+git fetch upstream release/&lt;버전&gt;
+git switch --no-track -c feat/&lt;what-changes&gt; upstream/release/&lt;버전&gt;
+</code></pre></div>
+<p>브랜치 이름은 <code>feat/</code>, <code>fix/</code>, <code>perf/</code>, <code>docs/</code> 중 하나에 무엇이 바뀌는지를 영어 낱말 두 개에서 네 개로 붙입니다. 예: <code>feat/group-by-calls</code></p>
+<p>커밋에는 이름과 메일 주소가 들어가고 누구나 볼 수 있습니다. 쓸 값을 먼저 정합니다. 메일을 숨기려면 <a href="https://github.com/settings/emails">GitHub 이메일 설정</a>에 나오는 <code>noreply</code> 주소를 씁니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git config user.name &quot;&lt;이름&gt;&quot;
+git config user.email &quot;&lt;메일 주소&gt;&quot;
+</code></pre></div>
+<p>AI와 함께 작업한다면 이제 이 폴더에서 AI를 열고 「12번 이슈를 해 보고 싶어」처럼 말하세요. 브랜치를 만든 뒤에 여는 이유는, 막 받은 폴더는 <code>main</code>이라서 AI가 읽을 <code>contribute</code> 스킬이 아직 없을 수 있기 때문입니다. Claude Code, Codex, Gemini CLI, Antigravity가 이 스킬을 읽고 나머지 순서를 따릅니다. 푸시와 PR은 AI가 먼저 물어본 뒤에 합니다.</p>
+<h2 id="4-테스트부터-쓰고-고치기">4. 테스트부터 쓰고 고치기</h2>
+<ol>
+<li>
+<p><code>tests/test_&lt;무엇에 관한 것&gt;.py</code>에 테스트를 씁니다. 첫 부분에 <code>import tests</code>를 넣습니다. 그래야 테스트가 내 설정을 건드리지 않습니다. 자료는 지어낸 것만 쓰고 네트워크에 접속하지 않습니다.</p>
+</li>
+<li>
+<p>테스트가 예상한 이유로 실패하는지 봅니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_&lt;이름&gt;.py
+</code></pre></div>
+</li>
+<li>
+<p>테스트가 통과할 때까지 코드를 고칩니다.</p>
+</li>
+<li>
+<p>작게 나누어 커밋합니다. <code>-s</code>는 <a href="../../CONTRIBUTING.html#%EC%84%9C%EB%AA%85dco">서명</a>을 붙입니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git add &lt;고친 파일&gt;
+git commit -s -m &quot;feat(grouper): group functions by their calls&quot;
+</code></pre></div>
+</li>
+</ol>
+<p>일의 종류마다 따로 볼 문서는 <a href="areas.html">어느 파일을 고치나</a>에 있습니다. 묶음 알고리즘은 <a href="../grouper.html">묶음 알고리즘 끼우기</a>를 봅니다.</p>
+<h2 id="5-올려도-되는지-확인하기">5. 올려도 되는지 확인하기</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --extra map --extra ddl python tests/ready_for_pr.py
+</code></pre></div>
+<p>브랜치 이름, 최신 <code>release/&lt;버전&gt;</code>, 서명, 토큰과 키, 바꾼 파일과 관련된 테스트를 봅니다. 아무것도 고치거나 보내지 않습니다. 회사나 고객의 이름, 내부 주소는 찾지 못하니 <code>git diff upstream/release/&lt;버전&gt;...HEAD</code>로 직접 살펴보세요. <code>MISSING</code> 줄 아래의 <code>-&gt;</code>에 고치는 방법이 나옵니다. 마지막 줄이 <code>READY</code>가 될 때까지 고칩니다. 어느 버전의 브랜치인지 알 수 없다고 하면 명령 끝에 <code>--base release/&lt;버전&gt;</code>을 붙입니다.</p>
+<p>다 만들기 전에도 PR을 열 수 있습니다. 그때는 무엇이 남았는지 PR에 적습니다.</p>
+<h2 id="6-draft-pr-열기">6. draft PR 열기</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git push -u origin HEAD
+gh pr create --repo ko-itbuddy/anchorwiki --base release/&lt;버전&gt; --draft
+</code></pre></div>
+<p><code>gh</code>가 없으면 푸시할 때 나온 주소를 웹에서 엽니다.</p>
+<ol>
+<li><strong>base</strong>를 <code>main</code>에서 <code>release/&lt;버전&gt;</code>으로 바꿉니다.</li>
+<li>양식을 채웁니다. 사용자에게 달라지는 점을 한 문장으로 적어 주세요. 관리자가 <code>CHANGELOG.md</code>에 옮깁니다.</li>
+<li><strong>Create draft pull request</strong>를 고릅니다.</li>
+</ol>
+<h2 id="7-그다음">7. 그다음</h2>
+<ul>
+<li>
+<p><strong>검사:</strong> 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다. <code>ready</code>는 5단계와 같은 것을 보고, <code>verify</code>는 Linux에서 모든 테스트를 돌립니다. 빨간색이면 기록을 읽고 고친 뒤 다시 푸시합니다.</p>
+</li>
+<li>
+<p><strong><code>release/&lt;버전&gt;</code>이 바뀌었을 때:</strong> 브랜치에 합치고 5단계를 다시 합니다. 충돌하면 두 쪽의 뜻을 모두 살립니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git fetch upstream release/&lt;버전&gt;
+git merge --signoff FETCH_HEAD
+</code></pre></div>
+</li>
+<li>
+<p><strong>그 버전이 먼저 나왔을 때:</strong> 관리자가 PR의 base를 다음 버전으로 옮기고 PR에 알립니다. 작업한 브랜치는 그대로 있습니다. 위 명령에 새 버전을 넣어 합치고, 5단계의 명령에는 <code>--base release/&lt;새 버전&gt;</code>을 붙입니다.</p>
+</li>
+<li>
+<p><strong>다 됐을 때:</strong> PR에서 <strong>Ready for review</strong>를 누릅니다.</p>
+</li>
+</ul>
+<p>검토하는 사람은 다음을 봅니다.</p>
+<ul>
+<li>이슈에 적힌 「끝났다는 증거」가 있는지</li>
+<li>고친 것을 빼면 실패하는 테스트가 있는지</li>
+<li>맡은 폴더 밖을 고쳤다면 이슈에 이유가 있는지</li>
+<li>회사 데이터, 내부 주소, 비밀번호, 토큰이 없는지</li>
+<li>새 패키지를 더했다면 이슈에서 먼저 정했는지</li>
+</ul>
+<p>막히면 이슈나 PR에 실행한 명령과 나온 메시지를 적어 주세요. 올리기 전에 비공개 정보는 지웁니다.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#1-준비">1. 준비</a>
+<a class="lvl-2" href="#2-이슈-고르기">2. 이슈 고르기</a>
+<a class="lvl-2" href="#3-fork-하고-브랜치-만들기">3. fork 하고 브랜치 만들기</a>
+<a class="lvl-2" href="#4-테스트부터-쓰고-고치기">4. 테스트부터 쓰고 고치기</a>
+<a class="lvl-2" href="#5-올려도-되는지-확인하기">5. 올려도 되는지 확인하기</a>
+<a class="lvl-2" href="#6-draft-pr-열기">6. draft PR 열기</a>
+<a class="lvl-2" href="#7-그다음">7. 그다음</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>
