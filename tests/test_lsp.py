@@ -441,7 +441,7 @@ class TestCommands(unittest.TestCase):
 
     def test_install_needs_yes_and_list_shows_what_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as home, mock.patch.object(catalog_module, "on_path", return_value=None):
-            code, shown = self.run_main(anc.main, "install", "phpactor", home=home)
+            code, shown = self.run_main(anc.main, "install", "php", home=home)
             self.assertEqual(code, 3)
             for part in ("4.8 MB", "MIT", "https://github.com/phpactor", "sha256 1ae84e18", "--yes"):
                 self.assertIn(part, shown)
@@ -453,6 +453,21 @@ class TestCommands(unittest.TestCase):
             code, shown = self.run_main(anc.main, "doctor", "java", home=home)
             self.assertEqual((code, "FAIL java" in shown), (1, True))
             self.assertEqual(self.run_main(lsp.main, "install", "nothing", home=home)[0], 2)
+
+    def test_another_server_that_was_installed_as_php_is_not_the_pinned_one_and_goes(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            old = Path(home) / "servers" / "php" / "1.18.5"
+            (old / "node_modules" / "old").mkdir(parents=True)
+            (old / "node_modules" / "old" / "server.js").write_text("x")
+            (old / RECEIPT).write_text(json.dumps({
+                "name": "php", "version": "1.18.5", "sha256": "0" * 64, "license": "proprietary", "size": 1, "files": ["node_modules/old/server.js"]}))
+            version = load_catalog()["php"].version
+            rows = json.loads(self.run_main(lsp.main, "list", "--json", home=home)[1])["servers"]
+            self.assertEqual([(r["pinned"], r["installed"]) for r in rows if r["name"] == "php"], [(version, ""), ("", "1.18.5")])
+            code, shown = self.run_main(lsp.main, "doctor", "php", home=home)
+            self.assertEqual((code, "run `anc install php --yes`" in shown), (1, True))
+            code, shown = self.run_main(lsp.main, "uninstall", "php", home=home)
+            self.assertEqual((code, "ok removed php 1.18.5" in shown, (Path(home) / "servers" / "php").exists()), (0, True, False))
 
     def test_setup_writes_removes_and_never_overwrites_a_strangers_file(self) -> None:
         with tempfile.TemporaryDirectory() as home, mock.patch.object(anc, "on_path", return_value=None):

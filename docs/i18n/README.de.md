@@ -76,7 +76,7 @@ Language Server werden nur zum Zeichnen der Karte benötigt. `uv run scripts/anc
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 oder neuer |
 | Java | `java` | 51 MB (Downloadgröße) | Java 21 oder neuer |
 | Spring | sowohl `spring` als auch `java` | `spring` 88 MB (Downloadgröße) | Java 21 oder neuer |
-| PHP·Laravel | `php` | 117 MB | Node. Dieser Server (Intelephense) ist nicht Open Source. Die Nutzungsbedingungen stehen in der `LICENSE.txt` des Pakets |
+| PHP·Laravel | `php` | 4.8 MB (Downloadgröße) | PHP 8.2 oder neuer mit den PHP-Erweiterungen `mbstring`, `posix` und `tokenizer`. PHP für Windows hat kein `posix`, deshalb läuft dieser Server (Phpactor) nur unter macOS, Linux und in WSL. Unter Windows liest nur der Parser den PHP-Code, und unsichere Aufrufe werden so gekennzeichnet |
 | Vue | `vue` | 48 MB | Node |
 | Angular | `angular` | 53 MB | Node 22 ab 22.22.3, 24 ab 24.15 oder 26 oder neuer |
 | Python | `python` | 19 MB | Node |

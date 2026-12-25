@@ -138,9 +138,14 @@ def _said_in_script(said: str, name: str) -> tuple[list[dict[str, Any]], str] | 
     return _script(named(kind)[0]) if named(kind)[0].type == "function_type" else None
 
 
+_MARKS = "ⒸⒾⓉⒺⓘ⚠"  # Phpactor shows with them what a type or a method is
+
+
 def _said_in_php(said: str, name: str) -> tuple[list[dict[str, Any]], str] | None:
-    """`public function of(int $cents): Price { }`"""
-    root = parse("php", f"<?php class C {{ {said.removeprefix('<?php')} }}")
+    """`public function of(int $cents, Ⓒ Price $price): Price`"""
+    for mark in _MARKS:
+        said = said.replace(f"{mark} ", "")
+    root = parse("php", f"<?php class C {{ {said.removeprefix('<?php')} {{ }} }}")
     methods = [n for n in walk(root) if n.type == "method_declaration"]
     return _php(methods[0]) if len(methods) == 1 and text(child(methods[0], "name")) == name else None
 

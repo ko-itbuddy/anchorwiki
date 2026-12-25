@@ -76,7 +76,7 @@ AI 智能体也请在这个 `anchorwiki` 文件夹中打开。这样就可以直
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 或更高版本 |
 | Java | `java` | 51 MB（下载大小） | Java 21 或更高版本 |
 | Spring | `spring` 和 `java` 两者 | `spring` 88 MB（下载大小） | Java 21 或更高版本 |
-| PHP·Laravel | `php` | 117 MB | Node。该服务器（Intelephense）不是开源软件。使用条款见软件包中的 `LICENSE.txt` |
+| PHP·Laravel | `php` | 4.8 MB（下载大小） | PHP 8.2 或更高版本，以及 PHP 扩展 `mbstring`、`posix`、`tokenizer`。Windows 版 PHP 没有 `posix`，因此该服务器（Phpactor）只能在 macOS、Linux 和 WSL 中运行。在 Windows 上仅用解析器读取 PHP，无法确认的调用会如实标明 |
 | Vue | `vue` | 48 MB | Node |
 | Angular | `angular` | 53 MB | Node 22 系列需 22.22.3 或更高，24 系列需 24.15 或更高，或者 26 及更高版本 |
 | Python | `python` | 19 MB | Node |

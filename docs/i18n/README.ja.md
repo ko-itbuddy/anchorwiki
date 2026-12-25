@@ -76,7 +76,7 @@ https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone �
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 以上 |
 | Java | `java` | 51 MB（ダウンロードサイズ） | Java 21 以上 |
 | Spring | `spring` と `java` の両方 | `spring` 88 MB（ダウンロードサイズ） | Java 21 以上 |
-| PHP·Laravel | `php` | 117 MB | Node。このサーバー（Intelephense）はオープンソースではありません。利用条件はパッケージの `LICENSE.txt` を参照してください |
+| PHP·Laravel | `php` | 4.8 MB（ダウンロードサイズ） | PHP 8.2 以上と PHP 拡張 `mbstring`、`posix`、`tokenizer`。Windows 版 PHP には `posix` がないため、このサーバー（Phpactor）は macOS、Linux、WSL でのみ動作します。Windows では PHP をパーサーだけで読み、確認できない呼び出しはそのように記録します |
 | Vue | `vue` | 48 MB | Node |
 | Angular | `angular` | 53 MB | Node 22 系は 22.22.3 以上、24 系は 24.15 以上、または 26 以上 |
 | Python | `python` | 19 MB | Node |

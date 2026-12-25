@@ -107,9 +107,16 @@ class ServerTypes(unittest.TestCase):
 
     def test_where_the_two_differ_the_server_counts_and_it_is_told(self) -> None:
         found, session, _ = self.read("php")
-        self.assertEqual((found["Price.of"] or {})["params"][1], param("$currency", "?string", optional=True))
+        self.assertEqual(found["Price.like"], {"params": [param("$other", "object")], "returns": "Price"})
         self.assertEqual((found["Price.amount"] or {})["params"], [param("$day", "\\DateTime")])
-        self.assertIn("Price.of in Price.php, Price.same in Price.php", session.note)
+        self.assertTrue(session.note.endswith("and counts: Price.like in Price.php"), session.note)
+
+    def test_php_gives_the_types_of_a_comment_and_what_it_shows_otherwise_is_left_to_the_text(self) -> None:
+        found, _, _ = self.read("php")
+        self.assertEqual(found["Price.add"], {"params": [param("$other", "Price")], "returns": "Price"})
+        self.assertEqual((found["Price.of"] or {}).get("returns"), None)  # `Price[]` is no type of PHP
+        self.assertEqual((found["Price.same"] or {})["params"], [param("$other", "self|null")])
+        self.assertEqual((found["Price.make"] or {})["returns"], "static")
 
     def test_java_is_asked_once_for_each_file_and_says_what_the_text_says(self) -> None:
         found, session, _ = self.read("java")
@@ -128,8 +135,8 @@ class ServerTypes(unittest.TestCase):
 
     def test_one_question_refused_leaves_that_one_to_the_text_and_is_told(self) -> None:
         whole, _, _ = self.read("php")
-        found, session, _ = self.read("php", {2: "textDocument/hover refused with code -32603"})
-        self.assertEqual([name for name in whole if whole[name] != found[name]], ["Price.of"])
+        found, session, _ = self.read("php", {5: "textDocument/hover refused with code -32603"})
+        self.assertEqual([name for name in whole if whole[name] != found[name]], ["Price.add"])
         self.assertIn("refused to give some types", session.note)
 
     def test_of_a_server_that_stops_halfway_no_type_is_kept(self) -> None:

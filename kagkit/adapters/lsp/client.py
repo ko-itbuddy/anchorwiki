@@ -37,6 +37,7 @@ class LspClient:
         self.heard = 0  # what the server sent without being asked
         self.requests = 0
         self.relay: Callable[[str, Any], Any] | None = None  # answers what this client cannot
+        self.choose: Callable[[dict[str, Any]], Any] | None = None  # answers a question that is meant for a person; None: no answer
         self.notes: list[tuple[str, Any]] = []  # notifications the server sent
         self.errors: dict[str, list[dict[str, Any]]] | None = None  # address -> the last list it sent; None: not kept
         self._settings = dict(settings or {})
@@ -228,8 +229,10 @@ class LspClient:
             return {"result": [self._setting(item.get("section")) for item in params.get("items", [])]}
         if method == "workspace/applyEdit":
             return {"result": {"applied": False}}
+        if method == "window/showMessageRequest":
+            return {"result": self.choose(params) if self.choose is not None else None}
         if method in ("client/registerCapability", "client/unregisterCapability",
-                      "window/workDoneProgress/create", "window/showMessageRequest"):
+                      "window/workDoneProgress/create"):
             return {"result": None}
         if self.relay is not None:
             return None

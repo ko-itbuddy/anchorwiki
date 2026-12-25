@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.lsp import phpactor
 from kagkit.adapters.lsp.catalog import Ready
 from kagkit.adapters.lsp.client import LspClient
 from kagkit.adapters.lsp.patience import Patience
@@ -25,7 +26,6 @@ _JAVA_VALUES = {"java": {**_JAVA["java"], "compile": {"nullAnalysis": {
     "mode": "automatic", "nullable": [NULLABLE], "nonnull": [NON_NULL], "nonnullbydefault": []}}}}
 _SETTINGS: dict[str, dict[str, Any]] = {
     "java": _JAVA,
-    "php": {"intelephense": {"telemetry": {"enabled": False}, "files": {"maxSize": 1_000_000}}},
     "python": {"python": {"analysis": {"diagnosticMode": "workspace", "autoSearchPaths": True}}},
 }
 # What a server says when it has read the whole folder; before that it answers "nothing".
@@ -72,7 +72,7 @@ def _options(ready: Ready, data: Path, vue: str, settings: dict[str, Any]) -> di
         return {"settings": settings, "extendedClientCapabilities": {
             "classFileContentsSupport": True, "executeClientCommandSupport": True}}
     if name == "php":
-        return {"storagePath": str(data), "globalStoragePath": str(data), "clearCache": True}
+        return phpactor.options(data)
     if name == "vue":
         return {"typescript": {"tsdk": str(Path(_tsserver(ready)).parent)}}
     return {}
@@ -93,7 +93,8 @@ def start(
     if bundles:
         options["bundles"] = list(bundles)
     command = [part.replace("{data}", str(data)) for part in ready.command]
-    client = LspClient(command, str(root), settings=settings, patience=patience)
+    env = phpactor.environment(data) if ready.server.name == "php" else None
+    client = LspClient(command, str(root), env=env, settings=settings, patience=patience)
     client.relay = relay
     client.errors = {} if values else None
     client.partners = list(partners)

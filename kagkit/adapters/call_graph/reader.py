@@ -210,6 +210,13 @@ def _resolve(
     return _call(site, None, site.unsure, (found.target,) if found.target else found.among)
 
 
+def _constructor(read: _Read, found: Target) -> Target:
+    """The constructor that a class of PHP writes itself, for a server that names the class at `new`."""
+    file, name = found
+    own = f"{name}.__construct"
+    return (file, own) if any(d.symbol.qualname == own for d in read.codes[file].definitions) else found
+
+
 def _look_up(
     read: _Read, file: str, site: Site, server: LanguageServer | None,
     fallback: Fallback, receivers: Receivers | None,
@@ -234,6 +241,8 @@ def _look_up(
                     return _call(site, None, NOT_A_FUNCTION if len(places) == 1 else SEVERAL)
             if site.form == "new" and len(found) == 2:  # the class and its own constructor
                 found = {t for t in found if (t[0], around(t[1])) in found} or found
+            if site.form == "new":
+                found = {_constructor(read, one) for one in found}
             if not unknown:
                 return _call(site, next(iter(found)) if len(found) == 1 else None, SEVERAL, found)
     target = fallback(file, site)

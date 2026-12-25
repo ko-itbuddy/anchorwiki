@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.lsp import catalog, runtimes  # noqa: E402
 from kagkit.adapters.lsp.catalog import load_catalog  # noqa: E402
 from kagkit.adapters.lsp.installer import Installer  # noqa: E402
 from kagkit.adapters.lsp.runtimes import lowest, unmet  # noqa: E402
@@ -48,7 +50,8 @@ class OldRuntimesTest(unittest.TestCase):
     def test_install_and_doctor_say_found_needed_and_what_to_do(self) -> None:
         self.program("java", JAVA_17)
         self.program("node", "v12.22.0")
-        for name, needed, found in (("java", "Java 21", "17.0.2"), ("spring", "Java 25", "17.0.2"), ("python", "Node 14.0.0", "12.22.0")):
+        self.program("php", "PHP 8.1.7 (cli)")
+        for name, needed, found in (("java", "Java 21", "17.0.2"), ("spring", "Java 25", "17.0.2"), ("python", "Node 14.0.0", "12.22.0"), ("php", "PHP 8.2", "8.1.7")):
             with self.subTest(name), mock.patch.object(Installer, "home", return_value=None):
                 for args, code in ((("install", name), 3), (("install", name, "--yes"), 1)):
                     with mock.patch.object(Installer, "_fetch") as fetched:
@@ -64,6 +67,15 @@ class OldRuntimesTest(unittest.TestCase):
     def said(self, shown: str, needed: str, found: str) -> None:
         self.assertIn(f"needs {needed} or newer, but {self.home}", shown)
         self.assertIn(f"is {found}: install a newer {needed.split()[0]}, put it first on PATH", shown)
+
+    def test_a_missing_extension_of_php_is_named(self) -> None:
+        php = load_catalog()["php"]
+        said = {"--version": "PHP 8.4.1 (cli)", "-m": "[PHP Modules]\nCore\nmbstring\ntokenizer\n"}
+        with mock.patch.object(runtimes, "on_path", lambda name: f"/bin/{name}"), mock.patch.object(catalog, "on_path", lambda name: name), \
+             mock.patch.object(runtimes.subprocess, "run", lambda command, **_: subprocess.CompletedProcess(command, 0, said[command[1]], "")):
+            self.assertIn("needs the PHP extension posix, which /bin/php does not have", unmet(php))
+            said["-m"] += "posix\n"
+            self.assertEqual(unmet(php), "")
 
     def test_what_is_new_enough_or_names_no_version_is_no_problem(self) -> None:
         java = load_catalog()["java"]

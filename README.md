@@ -133,7 +133,7 @@ AI는 답할 때 이렇게 하라는 지침을 받습니다.
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 이상 |
 | Java | `java` | 51 MB(내려받는 크기) | Java 21 이상 |
 | Spring | `spring`과 `java` 둘 다 | `spring` 88 MB(내려받는 크기) | Java 21 이상 |
-| PHP·Laravel | `php` | 117 MB | Node. 이 서버(Intelephense)는 오픈소스가 아닙니다. 사용 조건은 패키지의 `LICENSE.txt`를 보세요 |
+| PHP·Laravel | `php` | 4.8 MB(내려받는 크기) | PHP 8.2 이상과 PHP 확장 `mbstring`, `posix`, `tokenizer`. Windows용 PHP에는 `posix`가 없어서 이 서버(Phpactor)는 macOS, Linux, WSL에서만 돌아갑니다. Windows에서는 PHP를 파서만으로 읽고, 확인하지 못한 호출은 그렇다고 남깁니다 |
 | Vue | `vue` | 48 MB | Node |
 | Angular | `angular` | 53 MB | Node 22.22.3 이상의 22, 24.15 이상의 24, 또는 26 이상 |
 | Python | `python` | 19 MB | Node |
