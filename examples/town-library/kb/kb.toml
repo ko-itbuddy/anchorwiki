@@ -2,3 +2,7 @@ pack = "packs/policy-docs"
 store = "sqlite"
 codec = "sqldump-5"
 cache = "sqlite-cache"
+
+[kb]
+id = "40e71b1856e542c1b9c41ee45efcb742"
+visibility = "public"
