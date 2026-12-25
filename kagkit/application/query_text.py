@@ -49,6 +49,7 @@ def lines_of_what_is_missing(so_far: SoFar, related: bool) -> list[str]:
     if out.stands:
         lines.append("no place holds all of it: " + "; ".join(f"{in_text(', '.join(one['words']))} in {in_text(', '.join(one['in']))}" for one in out.stands))
     lines += [f"{in_text(name)} is written {in_text(', '.join(found))} here" for name, found in out.spelled.items()]
+    lines += [f"no {in_text(name)} here; similar: {in_text(', '.join(found))}; calls and relations below belong to that other name" for name, found in out.similar.items()]
     for count, what in (
         (out.no_place, "match(es) for which there was no place; --limit shows more"), (out.called_left_out, "row(s) of the very name asked for; --limit shows more"),
         (so_far.edges_of_others if related else 0, "relation(s) of other rows"), (0 if related else out.edges_left_out, "relation(s)"),
