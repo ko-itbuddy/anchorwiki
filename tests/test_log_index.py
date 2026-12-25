@@ -302,6 +302,26 @@ class TestTheRows(LogCase):
         self.assertIn("build.py", out)
         self.assertIn("k3f9", self.nodes())
 
+    def test_confirm_and_share_stop_when_initial_store_rebuild_fails(self) -> None:
+        from kagkit.application.build_uc import BuildResult
+
+        self.write("## 교훈\n- [shop] 캐시가 늦다 -> 바로 맞춘다 (by: person) ^l1x1\n")
+        other = self.tmp / "other"
+        self.run_ok(init, "--pack", "packs/work-log", "--kb", str(other))
+        self.run_ok(peers, "name", "--name", "other", "--visibility", "private", "--kb", str(other))
+        with mock.patch.object(log, "build_kb", return_value=BuildResult(ok=False, errors=["diverged"])), \
+                mock.patch.object(log, "_a_person_there", return_value=True):
+            code, out = self.call(log, "confirm", "^l1x1", "--kb", str(self.kb))
+        self.assertEqual(code, 1, out)
+        self.assertIn("derived store (kb.db) could not be rebuilt", out)
+        self.write("## 교훈\n- [shop] 캐시가 늦다 -> 바로 맞춘다 (by: person) ^l1x1\n- [shop] 다시 확인 -> 로그를 본다 (by: person) ^l2x2\n")
+        with mock.patch.object(log, "build_kb", return_value=BuildResult(ok=False, errors=["diverged"])), \
+                mock.patch.object(log, "add_lines") as added:
+            code, out = self.call(log, "share", "^l1x1", "--to", str(other), "--kb", str(self.kb))
+        self.assertEqual(code, 1, out)
+        self.assertIn("derived store (kb.db) could not be rebuilt", out)
+        added.assert_not_called()
+
 
 class TestIds(LogCase):
     def test_a_line_without_an_id_gets_one_in_the_file(self) -> None:

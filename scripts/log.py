@@ -410,6 +410,13 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) 
     return 0
 
 
+def _sync_fail(ctx: KBContext, sync_error: str) -> str:
+    return as_commands_for(
+        ROOT,
+        f"derived store (kb.db) could not be rebuilt ({shown(sync_error, 200)}); run uv run scripts/build.py --kb {quoted(str(ctx.kb_dir))}",
+    )
+
+
 def _learn(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     """One lesson of an AI, written and indexed. Nobody is asked, so it is never more than unconfirmed, and nothing in it passes for another key."""
     said = " -> ".join(" ".join(part.split()) for part in (args.happened, args.next))
@@ -432,14 +439,14 @@ def _learn(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     except SaidAlready as exc:
         _, sync_error = _index(ctx)  # it may have been written by hand and be in no row yet
         if sync_error:
-            raise CannotIndex(as_commands_for(ROOT, f"derived store (kb.db) could not be rebuilt ({shown(sync_error, 200)}); run uv run scripts/build.py --kb {quoted(kb)}"))
+            raise CannotIndex(_sync_fail(ctx, sync_error))
         out = "" if _stored(ctx, exc.line.node) else ", and it was taken out or cannot be read"
         print(f"ok log learn: nothing stored, {exc}{out}: {shown(exc.line.said, 300)}")
         return 0
     line_id = row.rpartition("^")[2]
     done, sync_error = _index(ctx)
     if sync_error:
-        raise CannotIndex(as_commands_for(ROOT, f"derived store (kb.db) could not be rebuilt ({shown(sync_error, 200)}); run uv run scripts/build.py --kb {quoted(kb)}"))
+        raise CannotIndex(_sync_fail(ctx, sync_error))
     node = f"log.{doc[:10]}.{line_id}"
     if not _stored(ctx, node):
         raise CannotIndex(f"^{line_id} stands in {doc} and is not found yet: {'; '.join(done.refused) or 'see'} {_command('index')}")
@@ -460,7 +467,9 @@ def _stored(ctx: KBContext, node: str) -> bool:
 def _confirm(ctx: KBContext, ids: list[str]) -> int:
     if not _a_person_there():
         raise AskAPerson(f"only a person confirms a line. Ask the user to run this themselves in a terminal window: {_command('confirm', *ids)}")
-    _index(ctx)  # so that the rows say what the lines say now
+    _, sync_error = _index(ctx)  # so that the rows say what the lines say now
+    if sync_error:
+        raise CannotIndex(_sync_fail(ctx, sync_error))
     kb = {"kb_dir": str(ctx.kb_dir), "dump_dir": str(ctx.dump_dir)}
     asked = to_confirm(ctx.fs, ctx.codec, ctx.pack, ids=[i.removeprefix("^") for i in ids], **kb)
     left = 0
@@ -900,7 +909,9 @@ def _share(ctx: KBContext, line_id: str, to: str) -> int:
     """One lesson becomes a line of the log of another knowledge base, unconfirmed there until somebody of that one looks at it."""
     line_id = line_id.removeprefix("^")
     again = _command("share", line_id, "--to", to)
-    _index(ctx)
+    _, sync_error = _index(ctx)
+    if sync_error:
+        raise CannotIndex(_sync_fail(ctx, sync_error))
     asked = to_confirm(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), ids=[line_id])[0]
     line = asked.lines[0]
     if line.type != LESSON:
