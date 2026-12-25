@@ -176,7 +176,7 @@ class Doctor:
         if fits.state != WRONG:
             yield from _content(folder, label, name, self.anc)
             yield from _texts(folder, label, name, self.anc)
-            yield from _push_check(folder, label)
+            yield from _push_check(folder, label, LocalFS(ROOT).read_kb_config(str(folder)).team)
 
     def _fit(self, folder: Path, label: str, name: str) -> Finding:
         if linked_folders(folder):
@@ -271,14 +271,18 @@ def _content(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]
                       f'{anc} sync schedule --kb {name} --every-minutes 60 prints one; then add the line refresh = "<computer>" at the top of kb.toml')
 
 
-def _push_check(folder: Path, label: str) -> Iterator[Finding]:
+def _push_check(folder: Path, label: str, team: bool = False) -> Iterator[Finding]:
+    """A check that is not on is a note for one person and a fault for a team; one that could not be looked at is a fault."""
     if find_spec("scripts.push_check") is None:  # not a part of every version
         return
-    from scripts.push_check import missing_push_check
+    from scripts.push_check import NOT_ON, missing_push_check
 
     if said := missing_push_check(folder):
         what, _, command = said.partition(": ")[2].partition("; ")
-        yield Finding(f"push {label}", WRONG if said.startswith("WARN") else NOTE, what, command.removeprefix("run "))
+        off = said.startswith("note") or NOT_ON in said
+        if off and team:
+            what += " (kb.toml says team = true)"
+        yield Finding(f"push {label}", NOTE if off and not team else WRONG, what, command.removeprefix("run "))
     else:
         yield Finding(f"push {label}", FITS, "the push check is in place, or there is no repository")
 

@@ -46,9 +46,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="Empty an existing knowledge base and start over")
     parser.add_argument("--name", default=None, help="Name by which other knowledge bases know this one: a-z, 0-9 and -")
     parser.add_argument("--visibility", default=None, choices=VISIBILITIES, help="Who may read this knowledge base")
+    parser.add_argument("--refresh", default=None, metavar="WHERE", help="Where the automatic refresh runs, like \"office server, cron\"")
+    parser.add_argument("--team", action="store_true", help="Several people use this knowledge base; doctor.py asks more of it")
     args = parser.parse_args(argv)
     if args.name is not None and (problem := problem_with("name", args.name)):
         parser.error(f"--{problem}")
+    if args.refresh is not None and not args.refresh.isprintable():
+        parser.error("--refresh is one line")
 
     try:
         pack_abs = resolve_pack_path(args.pack)
@@ -70,12 +74,15 @@ def main(argv: list[str] | None = None) -> int:
     loader = TomlPackLoader()
     clock = SystemClock()
     before = who = Identity()
+    refresh, team = args.refresh, args.team
     if args.force and (kb_dir / "kb.toml").exists():
         try:
             before = who = read_identity(kb_dir)  # others know the KB by its id: starting over does not change it
-            if (stored := fs.read_kb_config(str(kb_dir)).codec) in OLD_FORMATS:
-                print(f"FAIL init {older_format(stored)}; nothing changed", file=sys.stderr)
+            stored = fs.read_kb_config(str(kb_dir))
+            if stored.codec in OLD_FORMATS:
+                print(f"FAIL init {older_format(stored.codec)}; nothing changed", file=sys.stderr)
                 return 1
+            refresh, team = stored.refresh if refresh is None else refresh, team or stored.team
         except (OSError, ValueError) as exc:
             print(f"FAIL init its id would be lost: {exc}; repair or delete kb.toml first; nothing changed", file=sys.stderr)
             return 1
@@ -100,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
             cache_name=args.cache,
             overwrite=args.force,
             identity=who,
+            refresh=refresh or "",
+            team=team,
         )
     except ValueError as exc:
         hint = "an existing KB of a newer format needs the newer program" if args.force else "--force empties it"

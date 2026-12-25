@@ -92,6 +92,9 @@ def _foreign(kb_dir: Path) -> str:
     )
 
 
+NOT_ON = "a push of this knowledge base to a public repository would not be stopped here"  # it was never switched on
+
+
 def _is_off(off: str, kb_dir: Path) -> str:
     """One line, for `off` as `switched_off` says it."""
     where, on = ("every knowledge base on this computer", "uv run scripts/push_check.py --on --all") if off == "all" else (
@@ -147,7 +150,7 @@ def missing_push_check(kb_dir: Path) -> str:
     except _PROBLEMS as exc:
         why = shown(exc, 200).replace("; ", ", ")  # what follows the first one is the command
         return f"WARN push check: it could not be looked at ({why}); run {_line('--status', kb_dir)}"
-    return f"WARN push check: a push of this knowledge base to a public repository would not be stopped here; run {_line('--on', kb_dir)}"
+    return f"WARN push check: {NOT_ON}; run {_line('--on', kb_dir)}"
 
 
 def already_public(kb_dir: Path) -> str:

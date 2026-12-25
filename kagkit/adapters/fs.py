@@ -158,6 +158,11 @@ class LocalFS:
         missed = data.get("missed", "off")
         if missed not in ("on", "off"):
             raise ValueError(f'{cfg_path}: missed is "on" or "off", not {missed!r}')
+        refresh, team = data.get("refresh", ""), data.get("team", False)
+        if not isinstance(refresh, str) or not refresh.isprintable():
+            raise ValueError(f'{cfg_path}: refresh is one line that says where the automatic refresh runs, like refresh = "office server, cron"')
+        if not isinstance(team, bool):
+            raise ValueError(f"{cfg_path}: team is true or false, not {team!r}")
         try:
             personal = personal_data_settings(data.get("personal_data", {}))
         except ValueError as exc:
@@ -172,7 +177,8 @@ class LocalFS:
             identity=identity_of(data.get("kb")),
             identity_problems=tuple(identity_problems(data.get("kb"))),
             missed=missed == "on",
-            refresh=str(data.get("refresh", "")).strip(),
+            refresh=refresh.strip(),
+            team=team,
             personal=personal,
             timezone=str(kb.get("timezone", "")) if isinstance(kb := data.get("kb"), dict) else "",
         )
@@ -184,6 +190,10 @@ class LocalFS:
             f'codec = "{cfg.codec}"\n'
             f'cache = "{cfg.cache}"\n'
         )
+        if cfg.refresh:  # JSON writes a line of printable characters as TOML reads it
+            content += f"refresh = {json.dumps(cfg.refresh, ensure_ascii=False)}\n"
+        if cfg.team:
+            content += "team = true\n"
         if cfg.identity.id:
             content += f"\n[kb]\n{identity_lines(cfg.identity)}"
         self.write_text(str(Path(kb_dir) / "kb.toml"), content)

@@ -187,6 +187,8 @@ def init_kb(
     cache_name: str = "sqlite-cache",
     overwrite: bool = False,
     identity: Identity = Identity(),
+    refresh: str = "",
+    team: bool = False,
 ) -> None:
     """Create an empty KB. An existing one is emptied only with `overwrite`."""
     existing = fs.join_path(kb_dir, "dumps")
@@ -225,7 +227,7 @@ def init_kb(
     if refused:
         raise ValueError("; ".join(r.format() for r in refused))
 
-    cfg = KBConfig(pack=(pack_rel,), store=store_name, codec=codec_name, cache=cache_name, identity=identity)
+    cfg = KBConfig(pack=(pack_rel,), store=store_name, codec=codec_name, cache=cache_name, identity=identity, refresh=refresh, team=team)
     fs.write_kb_config(kb_dir, cfg)
     keep_out_of_git(fs, kb_dir)
 

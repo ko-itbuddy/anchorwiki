@@ -21,9 +21,10 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.program import shim_target, starter, version_in  # noqa: E402
 from kagkit.domain.versions_fit import NOTE, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
-from scripts import add_source, anc, default, doctor, extract, fetch, lsp  # noqa: E402
+from scripts import add_source, anc, default, doctor, extract, fetch, init, lsp, push_check  # noqa: E402
 from scripts._python import python_too_old  # noqa: E402
 from test_which_kb import _Settings, run  # noqa: E402
 
@@ -186,8 +187,12 @@ class DoctorTest(_Settings):
                       ("-c", "user.name=n", "-c", "user.email=n@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "s")):
             subprocess.run(("git", *words), cwd=code, check=True)
         self.ok(add_source, "app", str(code), "--kind", "code", "--kb", str(kb))
+        toml = kb / "kb.toml"
+        toml.write_text('refresh = "this computer"\n' + toml.read_text(encoding="utf-8"), encoding="utf-8")
         status, found = self.asked()
-        self.assertEqual((status, found["read shop"]["state"]), (1, WRONG), found)
+        self.assertEqual({about: one["state"] for about, one in found.items() if about.endswith(" shop") and one["state"] != "ok"},
+                         {"read shop": WRONG}, found)
+        self.assertEqual(status, 1)
         self.assertIn("app", found["read shop"]["said"])
         self.assertIn("extract --source app --kb shop", found["read shop"]["do"])
         for command in (fetch, extract):
@@ -201,9 +206,51 @@ class DoctorTest(_Settings):
         said = self.asked()[1]["refresh shop"]
         self.assertEqual(said["state"], NOTE, said)
         self.assertIn("sync schedule --kb shop", said["do"])
+        self.assertEqual({about: state for about, (state, _) in self.told(kb).items()}, {"refresh shop": NOTE})
         toml = kb / "kb.toml"
         toml.write_text('refresh = "this computer, cron"\n' + toml.read_text(encoding="utf-8"), encoding="utf-8")
         self.assertNotIn("refresh shop", self.asked()[1])
+
+    def told(self, kb: Path) -> dict[str, tuple[str, str]]:
+        """What doctor says of this one wiki beside what fits."""
+        return {f.about: (f.state, f.do) for f in doctor.Doctor().kb(kb, "shop", "shop") if f.state != "ok"}
+
+    def test_a_push_check_that_is_not_on_is_a_note_for_one_person_and_a_fault_for_a_team(self) -> None:
+        kb = self.kb("a/kb", "shop")
+        subprocess.run(("git", "init", "-q", str(kb.parent)), check=True)  # a repository made later has no check yet
+        for line, state in (("", NOTE), ("team = false\n", NOTE), ("team = true\n", WRONG)):
+            with self.subTest(line=line):
+                toml = kb / "kb.toml"
+                toml.write_text(line + re.sub(r"(?m)^team = .*\n", "", toml.read_text(encoding="utf-8")), encoding="utf-8")
+                found = self.told(kb)
+                self.assertEqual({about: said for about, (said, _) in found.items()}, {"push shop": state}, found)
+                self.assertIn("push_check.py --on --kb", found["push shop"][1])
+        self.ok(push_check, "--on", "--kb", str(kb))
+        self.assertEqual(self.told(kb), {})
+
+    def test_one_person_or_a_team_and_where_it_is_refreshed_are_written_when_asked_for(self) -> None:
+        kb = self.top / "a" / "kb"
+        self.ok(init, "--pack", "packs/code-repo", "--kb", str(kb))
+        said = (kb / "kb.toml").read_text(encoding="utf-8")
+        self.assertNotIn("team", said)
+        self.assertNotIn("refresh", said)
+        self.ok(init, "--pack", "packs/code-repo", "--kb", str(kb), "--force", "--team", "--refresh", '서버 "one", cron')
+        self.ok(init, "--pack", "packs/code-repo", "--kb", str(kb), "--force")  # starting over keeps both
+        cfg = LocalFS(ROOT).read_kb_config(str(kb))
+        self.assertEqual((cfg.team, cfg.refresh), (True, '서버 "one", cron'))
+
+    def test_a_line_on_the_team_or_the_refresh_that_cannot_be_meant_is_named(self) -> None:
+        kb = self.kb("a/kb", "shop")
+        toml = kb / "kb.toml"
+        before = toml.read_text(encoding="utf-8")
+        for line, word in (('team = "yes"\n', "team is true or false"), ("refresh = 5\n", "refresh is one line"),
+                           ('refresh = """a\nb"""\n', "refresh is one line")):
+            with self.subTest(line=line):
+                toml.write_text(line + before, encoding="utf-8")
+                found = self.told(kb)
+                self.assertEqual(found["kb shop"][0], WRONG)
+                with self.assertRaisesRegex(ValueError, word):
+                    LocalFS(ROOT).read_kb_config(str(kb))
 
     def test_dumps_of_a_newer_version(self) -> None:
         shop = self.kb("a/kb", "shop")
