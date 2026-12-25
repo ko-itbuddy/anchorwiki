@@ -211,6 +211,15 @@ class SyncOfRows(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT created_at, updated_at, elsewhere FROM row_time WHERE uid = ?", (number,)).fetchone(), tuple(now))
             self.assertEqual(conn.execute("SELECT 1 FROM row_time WHERE uid = ?", (number,)).fetchall(), [(1,)])
 
+    def test_a_passage_gets_the_number_of_a_parent_that_comes_with_it(self) -> None:
+        dates = RowTimes("2026-01-01", {})
+        place, first = self.build("kept", dates), self.rows.table("chunk")[0]
+        below, above = ({**first, "chunk_id": f"{first['chunk_id']}-{name}", "parent_id": None} for name in ("below", "above"))
+        self.rows.set_table("chunk", [*self.rows.table("chunk"), {**below, "parent_id": above["chunk_id"]}, above])
+        self.uids = numbers_for(self.rows, self.uids)
+        self.sync(place, dates)
+        self.assertEqual(told(place), told(self.build("fresh", dates)))
+
     def test_another_type_has_to_fit_the_relations_that_stay(self) -> None:
         dates = RowTimes("2026-01-01", {})
         place = self.build("kept", dates)

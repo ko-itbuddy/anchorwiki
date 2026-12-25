@@ -173,6 +173,8 @@ def _write_rows(db: Writing, change: Change, old: Mapping[str, dict[int, Row]]) 
         for col, (kind, _) in refers.items():
             parent: Any = ITEM if kind == "item" else MODELS[kind]
             numbers[col] = _numbers(conn, parent.uid, getattr(parent, _NAME[kind]), {row[col] for row in coming.values() if row[col] is not None})
+            if kind == table:  # the one it points at may come with it
+                numbers[col] |= {row[_NAME[kind]]: uid for uid, row in coming.items()}
         put(db, MODELS[table], (
             (uid, *(numbers[c].get(row[c], 0) if c in refers and row[c] is not None else row.get(c) for c in every_column(table))) for uid, row in coming.items()))
     add(db, row_time, times)
