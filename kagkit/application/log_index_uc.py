@@ -30,6 +30,7 @@ from kagkit.domain.log_lines import (
     said_by,
     with_ids,
 )
+from kagkit.domain.log_review import is_line, why_no_ai
 from kagkit.domain.model import Change, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_values
@@ -201,6 +202,12 @@ def _wanted(
         return (
             item.row["confidence"] == "heuristic" or refuted_by_person(reviews[item.key], str(said["row_sha256"])) is not None)
 
+    def by_another_ai(item: Drawn) -> bool:
+        """That confirms the line itself. What the line ties, replaces or corrects waits for a person."""
+        said = verdicts.get(item.key)
+        return (said is not None and said["verdict"] == "pass" and is_line(item.table, item.row)
+                and not why_no_ai(rows, item.table, item.row, item.evidence))
+
     lifted: set[str] = by_itself
     refuted: set[str] = set()
     for _ in range(len(lines) + 2):  # what a confirmed line corrects says something else by that, and so on down a chain
@@ -213,8 +220,8 @@ def _wanted(
     result = []
     for item in draw(lines, name, kind, lifted=lifted, refuted=refuted, cited=cited, marks=marks):
         if same(item):
-            # The review of a model may not lift the line of a model; a person's may.
-            keep = stored[item.key]["confidence"] == "confirmed" and (item.key in by_person or item.row["confidence"] != "heuristic")
+            keep = stored[item.key]["confidence"] == "confirmed" and (
+                item.key in by_person or item.row["confidence"] != "heuristic" or by_another_ai(item))
             row = {**item.row, "confidence": "confirmed"} if keep else item.row
             item = Drawn(item.table, row, tuple(evidence.get(item.key, ())))
         result.append(item)

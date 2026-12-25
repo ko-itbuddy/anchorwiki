@@ -12,9 +12,10 @@ from kagkit.application.review_uc import add_review_verdict, promote_row
 from kagkit.application.sources import resolve_source
 from kagkit.domain.log_lessons import nearly_the_same
 from kagkit.domain.log_lines import GIT, TYPES, Line, completed, fitting, placed, read_day
+from kagkit.domain.log_review import sessions_in
 from kagkit.domain.model import TOOL_CHECKED
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import compute_row_sha256
+from kagkit.domain.row_hash import checked_by_person, compute_row_sha256
 from kagkit.ports.protocols import Clock, DumpCodec, RowChecker, WorkspaceFS
 
 _TRIES = 5
@@ -42,10 +43,12 @@ def add_lines(
     by: str,
     new_id: Callable[[], str],
     once: bool = False,
+    session: str = "",
 ) -> list[str]:
     """All of these lines go into the file of the day, or none; the lines as they stand there now.
 
     `by` is for those that do not say it. Raises `CannotIndex`. The rows come with the next index.
+    `session`: the AI session that writes them, as `who_wrote.sealed` gives it. A line of an AI keeps it, so that another one can confirm it.
     `once`: raises `SaidAlready` when a line of the same type and project says nearly the same, unless the new one corrects it.
     """
     with codec.look(dump_dir) as unit:
@@ -63,6 +66,8 @@ def add_lines(
             raise SaidAlready(there)
         rows, ids = [], []
         for line in given:
+            if sessions_in(", ".join(line.keys.get("sessions", ()))):
+                raise CannotIndex("the number of an AI session is written by the program alone; leave `session` out")
             if line.line_id in taken:
                 raise CannotIndex(f"^{line.line_id} is taken; leave the id out and the line gets one")
             line_id = line.line_id or next((i for _ in range(1000) if (i := new_id()) not in taken), "")
@@ -70,7 +75,7 @@ def add_lines(
                 raise CannotIndex("no free id was found for a new line")
             taken.add(line_id)
             ids.append(line_id)
-            rows.append(completed(line, by, line_id))
+            rows.append(completed(line, by, line_id, session))
 
         text = placed(log.texts.get(doc, ""), doc, kind, rows)
         _refuse_what_does_not_fit({**log.texts, doc: text}, doc, rows, ids, before)
@@ -107,10 +112,15 @@ class Asked:
     grade: str
     lines: tuple[Line, ...]
     sha: str
+    by_person: bool = False  # it is confirmed, and a person did that
+
+    @property
+    def by_an_ai(self) -> bool:
+        return self.grade == "confirmed" and not self.by_person
 
     @property
     def needs_nobody(self) -> bool:
-        return self.grade in (TOOL_CHECKED, "confirmed")
+        return self.grade == TOOL_CHECKED or self.by_person
 
 
 def to_confirm(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, dump_dir: str, ids: Sequence[str]) -> list[Asked]:
@@ -120,6 +130,7 @@ def to_confirm(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, du
         log = read_log(fs, resolve_source(source_of(stored, pack), kb_dir, fs).location)
         lines = fitting([read_day(doc, log.texts[doc]) for doc in sorted(log.texts)])[0]
         by_id = {line.line_id: line for line in lines}
+        by_person = checked_by_person(stored)
         asked = []
         for line_id in dict.fromkeys(ids):
             line = by_id.get(line_id)
@@ -129,7 +140,9 @@ def to_confirm(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, du
             proof = unit.find("evidence", row_key=f"node:{line.node}")
             newer = json.loads(row["attrs_json"] or "{}").get("corrected_by")
             ends = [x for x in lines if line_id in x.refs("ends") or x.node == newer] if len(proof) > 1 else []
-            asked.append(Asked(line_id, f"node:{line.node}", str(row["confidence"]), (line, *ends), compute_row_sha256("node", row, proof)))
+            name = f"node:{line.node}"
+            sure = row["confidence"] == "confirmed" and name in by_person
+            asked.append(Asked(line_id, name, str(row["confidence"]), (line, *ends), compute_row_sha256("node", row, proof), sure))
         return asked
 
 

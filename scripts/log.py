@@ -5,9 +5,9 @@
      uv run scripts/log.py confirm ID ...                           you confirm lines that an AI wrote; asks in a terminal
      uv run scripts/log.py ask [WORDS] [--type T] [--project P] [--when last-week] [--open] [--due-within N]
      uv run scripts/log.py lessons [WORDS] [--files F,F] [--project P]   what was learned about the work at hand, at most three
-     uv run scripts/log.py share ID --to KB                         one lesson goes into the log of another KB; asks in a terminal
+     uv run scripts/log.py share ID --to KB                         one lesson goes into the log of another KB; asks unless that one is private and yours
      uv run scripts/log.py collect [--day D | --since D] [--write]  your own commits as lines, from the clones of `repos`
-     uv run scripts/log.py repos add FOLDER | list | remove NAME     the clones it may look into; add asks in a terminal
+     uv run scripts/log.py repos add FOLDER | list | remove NAME     the clones it may look into; add asks unless a KB on your list reads the clone already
      uv run scripts/log.py report [--day D | --week W] [--check FILE]   the lines of a day or a week, or the check of a text about them
 
 The work log: one file per day in the folder `log` of a knowledge base with the pack work-log. See docs/work-log.md.
@@ -43,24 +43,32 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("log", packages=True)  # before an import that such a Python cannot do
 
+from kagkit.adapters.ai_session import session_here  # noqa: E402
 from kagkit.adapters.log_rows import LogRows, keep_seen, not_seen, states  # noqa: E402
 from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
+from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
+from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
+from kagkit.adapters.vcs.push_hook import GitPushHook  # noqa: E402
+from kagkit.adapters.vcs.questions import open_questions  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
 from kagkit.application.log_add_uc import SaidAlready, add_lines, confirm_line, holds_already, known_lines, to_confirm  # noqa: E402
 from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, log_folder, not_indexed, source_of  # noqa: E402
+from kagkit.application.push_check_uc import open_to_others  # noqa: E402
+from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.view_uc import open_view  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.log_lessons import Lessons, files_of, fitting, render as render_lessons, same_file  # noqa: E402
+from kagkit.domain.log_lessons import Lessons, files_of, fitting, names_a_place, render as render_lessons, same_file  # noqa: E402
 from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
 from kagkit.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
 from kagkit.domain.personal_data import find_personal, looks_like  # noqa: E402
 from kagkit.domain.row_hash import passed_by_person  # noqa: E402
+from kagkit.domain.who_wrote import sealed  # noqa: E402
 from scripts import answer as answer_script  # noqa: E402
 from scripts import init as init_script  # noqa: E402
 from scripts import peers as peers_script  # noqa: E402
@@ -229,6 +237,11 @@ def _clones() -> list[OwnClone]:
     return [OwnClone(r.name, r.folder, r.emails, r.tickets) for r in read_own_log().repos]
 
 
+def _session(ctx: KBContext) -> str:
+    """The AI session that writes now, as this knowledge base keeps it; "" where no tool says it."""
+    return sealed(ctx.cfg.identity.id, session_here())
+
+
 def _folder(ctx: KBContext) -> Path:
     return Path(log_folder(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir)))
 
@@ -348,7 +361,7 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) 
         by = PERSON
     rows = add_lines(
         ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), doc=f"{day}.md", kind=kind, given=given, by=by,
-        new_id=new_line_id)
+        new_id=new_line_id, session=_session(ctx))
     for row in rows:
         print(row)
     print(f"ok log add: {len(rows)} line(s) in {day}.md below {HEADINGS[kind]}; next: {_command('index')}")
@@ -375,7 +388,7 @@ def _learn(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     try:
         row = add_lines(
             ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), doc=doc, kind=LESSON, given=[line], by=AGENT,
-            new_id=new_line_id, once=True)[0]
+            new_id=new_line_id, once=True, session=_session(ctx))[0]
     except SaidAlready as exc:
         _index(ctx)  # it may have been written by hand and be in no row yet
         out = "" if _stored(ctx, exc.line.node) else ", and it was taken out or cannot be read"
@@ -411,6 +424,8 @@ def _confirm(ctx: KBContext, ids: list[str]) -> int:
         if one.needs_nobody:
             print(f"^{one.line_id}: nothing to confirm, it is {one.grade}")
             continue
+        if one.by_an_ai:
+            print(f"^{one.line_id}: 지금은 다른 AI가 확인한 줄입니다. So far another AI confirmed this line, no person.")
         for line in one.lines:
             print(f"{line.doc}:{line.number}: " + "\n  ".join(map(spelled, line.text.splitlines())))
         print(f"이 줄이 맞으면 {one.line_id} 를 그대로 입력하세요. Type {one.line_id} if this is right: ", end="", flush=True)
@@ -631,6 +646,23 @@ def _report(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
 # ---- the clones of the person ---------------------------------------------------------------------
 
 
+def _read_already(top: str) -> str:
+    """The wiki on the user's list that has this clone among its sources, with nothing left to accept; "" for none."""
+    for entry in read_list():
+        try:
+            ctx = load_kb_context(entry.path, sources="skip")
+            if ctx.cfg.identity.id != entry.id:
+                continue  # another wiki lies in that folder now
+            with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+                raws = own_sources(unit.find("source"))
+            places = [Path(resolve_source(raw, str(ctx.kb_dir), ctx.fs).location) for raw in raws if "://" not in str(raw["location"])]
+            if any(place.resolve() == Path(top) and not open_questions(Path(ctx.kb_dir), [place]) for place in places):
+                return entry.name
+        except (OSError, ValueError, RuntimeError, SourceUnreachableError):
+            continue  # a wiki that cannot be read, or that waits for a yes itself, accepts nothing
+    return ""
+
+
 def _repos(args: argparse.Namespace) -> int:
     own = read_own_log()
     if args.what == "list":
@@ -662,7 +694,9 @@ def _repos(args: argparse.Namespace) -> int:
         raise CannotIndex(f"{shown(bad)} is not how a ticket begins; for SHOP-12 it is SHOP")
     again = _command("repos", "add", top, *(["--name", name] if name != Path(top).name else []), *(w for e in args.email for w in ("--email", e)),
                      *(w for t in args.ticket for w in ("--ticket", t)))
-    yes = agrees(
+    # Whose commits count as the user's own, beyond the address that the clone names, no wiki was ever told.
+    known = _read_already(top) if set(emails) <= {address_in(top)} else ""
+    yes = bool(known) or agrees(
         f"{spelled(top)}\n이 폴더를 작업 일지가 {name}(으)로 읽어도 될까요? {spelled(', '.join(emails))}의 커밋 제목과 파일 이름만 보고, 서버에는 묻지 않습니다.\n"
         "May the work log look into this folder? It reads the subjects and file names of the commits by these addresses, and asks no server.")
     if not yes:
@@ -673,11 +707,15 @@ def _repos(args: argparse.Namespace) -> int:
     kept = [r for r in own.repos if r.folder != top]
     at = next((n for n, r in enumerate(own.repos) if r.folder == top), len(kept))
     write_own_log(replace(own, repos=(*kept[:at], new, *kept[at:])))
-    print(f"ok log repos: {name} is {shown(top, 1000)}")
+    print(f"ok log repos: {name} is {shown(top, 1000)}{f'; nobody was asked, because {known} reads it already' if known else ''}")
     return 0
 
 
 # ---- lessons ------------------------------------------------------------------------------------
+
+
+def _by_no_person(fact: Mapping[str, Any]) -> bool:
+    return fact.get("confidence") == "heuristic" or fact.get("confidence") == "confirmed" and fact.get("confirmed_by") != PERSON
 
 
 def _lessons_of(ctx: KBContext, kb: str, files: list[str], project: str, found: list[str] | None) -> tuple[Lessons, list[str]]:
@@ -698,7 +736,7 @@ def _lessons_of(ctx: KBContext, kb: str, files: list[str], project: str, found: 
     facts = {str(f["id"]): f for f in packet["facts"] if f["id"] in attrs}
     proposed = {
         new: old for new, old in ties
-        if new in facts and attrs.get(old, {}).get("corrected_by") != new and facts[new].get("confidence") == "heuristic"}
+        if new in facts and attrs.get(old, {}).get("corrected_by") != new and _by_no_person(facts[new])}
     changed = dict.fromkeys(i for s in packet["stale"] if (i := str(s["id"]).removeprefix("node:")) in attrs)
     return Lessons(facts, attrs, proposed, packet["unverified_badge"]), list(changed)
 
@@ -748,12 +786,25 @@ def _lessons(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     return 0
 
 
+def _is_mine_alone(other: KBContext) -> bool:
+    """A private wiki that the user listed as their own, and that no push brings to strangers. Whatever cannot be found out says no."""
+    folder, who = Path(other.kb_dir).resolve(), other.cfg.identity
+    if who.visibility != PRIVATE or not any(e.trust and e.id == who.id and Path(e.path).resolve() == folder for e in read_list()):
+        return False
+    try:
+        hook = GitPushHook(folder, ROOT)
+        if not hook.repository:
+            return True
+        return not missing_push_check(folder) and not open_to_others(
+            hook.known_push_addresses(), AnonymousQuestion(), AnswersOfThisUser(), os.name == "nt")
+    except (OSError, ValueError, RuntimeError, SourceUnreachableError):
+        return False
+
+
 def _share(ctx: KBContext, line_id: str, to: str) -> int:
     """One lesson becomes a line of the log of another knowledge base, unconfirmed there until somebody of that one looks at it."""
     line_id = line_id.removeprefix("^")
     again = _command("share", line_id, "--to", to)
-    if not somebody_there():
-        raise AskAPerson(f"only a person can say yes to this. Ask the user to run it themselves in a terminal window{in_powershell(to)}: {again}")
     _index(ctx)
     asked = to_confirm(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), ids=[line_id])[0]
     line = asked.lines[0]
@@ -774,13 +825,19 @@ def _share(ctx: KBContext, line_id: str, to: str) -> int:
     remotes = remotes_around(Path(other.kb_dir))
     who = other.cfg.identity.visibility
     readers = "누구나 읽는 KB입니다. Everybody can read it." if who == PUBLIC else "그 KB를 읽는 사람은 모두 이 줄을 읽습니다. Whoever reads that knowledge base reads this line."
-    if not agrees(
+    patterns = (*ctx.cfg.personal.patterns, *other.cfg.personal.patterns)
+    alone = not (names_a_place(text) or find_personal(text, patterns)) and _is_mine_alone(other)
+    yes = alone or agrees(
         f"{spelled(text)}\n\n{spelled(str(other.kb_dir))}{f' (git remote: {spelled(chr(44).join(remotes.names))})' if remotes.names else ''}\n"
         f"이 줄을 그대로 위 KB의 {line.doc[:10]} 파일에 넣을까요? {'' if who == PRIVATE and not remotes.names else readers}\n"
-        f"Put exactly this line into the file of {line.doc[:10]} in that knowledge base?"):
-        raise AskAPerson("nothing was shared")
+        f"Put exactly this line into the file of {line.doc[:10]} in that knowledge base?")
+    if not yes:
+        raise AskAPerson("nothing was shared" if yes is not None else (
+            f"nothing was shared: only a person can say yes to this. Ask the user to run it themselves in a terminal window{in_powershell(to)}: {again}"))
     row = add_lines(other.fs, other.codec, other.pack, kb_dir=kb_dir, dump_dir=dump_dir, doc=line.doc, kind=LESSON, given=[given], by="", new_id=new_line_id)[0]
     print(row)
+    if alone:
+        print(f"nobody was asked: {spelled(str(other.kb_dir))} is private and the user's own, and the line names no place")
     return _tell(_index(other))
 
 
@@ -849,7 +906,7 @@ def _parser() -> argparse.ArgumentParser:
     lessons.add_argument("--limit", type=_count, default=SHOWN, help=f"at most so many (default {SHOWN})")
     add_kb_option(lessons, preview=True, what=which)
     repos = verbs.add_parser("repos", help="the clones on this computer that the log may look into").add_subparsers(dest="what", required=True)
-    more = repos.add_parser("add", help="name a clone; asks a person in a terminal")
+    more = repos.add_parser("add", help="name a clone; asks a person in a terminal unless a listed knowledge base reads it already")
     more.add_argument("folder", metavar="FOLDER")
     more.add_argument("--name", default=None, help="its project in the log (default: the name of the folder)")
     more.add_argument("--email", action="append", default=[], help="another address of your own commits; may be repeated")
@@ -862,7 +919,7 @@ def _parser() -> argparse.ArgumentParser:
     period.add_argument("--since", type=_day, default=None, metavar="YYYY-MM-DD", help="from this day up to today")
     gather.add_argument("--write", action="store_true", help="write and index them; a second time changes nothing")
     add_kb_option(gather, preview=True, what=which)
-    share = verbs.add_parser("share", help="put one lesson into the log of another knowledge base; asks a person in a terminal")
+    share = verbs.add_parser("share", help="put one lesson into the log of another knowledge base; asks a person in a terminal unless that one is private and the user's own")
     share.add_argument("id", metavar="ID")
     share.add_argument("--to", required=True, metavar="KB", help="folder or listed name of a knowledge base with the pack work-log")
     add_kb_option(share, preview=True, what=which)
