@@ -4,30 +4,52 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from kagkit.application.ask_value_uc import AskedValues
+from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.findings import KeepsFindings
 from kagkit.application.index_uc import never_read
-from kagkit.application.parts_uc import waiting
-from kagkit.application.running_uc import beside_rows
-from kagkit.application.wiki_reads import CitedEvidence
-from kagkit.domain.found_rows import FOUND, NOTHING, QueryOutcome
-from kagkit.application.passage_dates_uc import passage_dates
-from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
-from kagkit.application.stated_links_uc import documents_of, stated_links
-from kagkit.application.view_uc import CheckedView, ViewQuery, dates_of, drift_detail_of, drift_of, open_view, query_view, refresh_stamp, warnings_of_rows
-from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.application.links_uc import OpenOriginals, ONLY_THERE, links_for
+from kagkit.application.links_uc import ONLY_THERE, OpenOriginals, links_for
 from kagkit.application.missed_uc import note_missed
 from kagkit.application.missing_text_uc import missing_texts
+from kagkit.application.parts_uc import waiting
+from kagkit.application.passage_dates_uc import passage_dates
+from kagkit.application.running_uc import beside_rows
+from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.sources import all_but, own_sources, resolve_source
+from kagkit.application.stated_links_uc import documents_of, stated_links
+from kagkit.application.view_uc import (
+    CheckedView,
+    ViewQuery,
+    dates_of,
+    drift_detail_of,
+    drift_of,
+    open_view,
+    query_view,
+    refresh_stamp,
+    warnings_of_rows,
+)
+from kagkit.application.wiki_reads import CitedEvidence
+from kagkit.domain.alignment import content_words
+from kagkit.domain.answer_lines import (
+    about_the_search,
+    excerpts_of,
+    graded_edges,
+    look_there,
+    result_warnings,
+)
+from kagkit.domain.answer_schema import (
+    AnswerPacket,
+    build_answer_packet,
+    not_covered,
+    shown_in_text,
+    with_ended_callers,
+    with_fields,
+)
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
-from kagkit.domain.alignment import content_words
-from kagkit.domain.answer_lines import about_the_search, excerpts_of, graded_edges, look_there, result_warnings
-from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet, not_covered, shown_in_text, with_ended_callers, with_fields
 from kagkit.domain.filters import Page, Where
+from kagkit.domain.found_rows import FOUND, NOTHING, QueryOutcome
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.links import render_links
 from kagkit.domain.logical_form import QueryPlan
@@ -38,7 +60,6 @@ from kagkit.domain.relations import edges_in, ids_on_lines
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.steps import in_step, step
 from kagkit.domain.told import span, told
-from kagkit.ports.running_branch import FilesOnBranch
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -52,6 +73,10 @@ from kagkit.ports.protocols import (
     ViewCache,
     WorkspaceFS,
 )
+from kagkit.ports.running_branch import FilesOnBranch
+
+if TYPE_CHECKING:
+    from kagkit.application.ask_value_uc import AskedValues
 
 
 @dataclass(frozen=True)
@@ -259,7 +284,7 @@ def produce_answer(
     folders: PeerKB | None = None,
     originals: OpenOriginals | None = None,
     all_warnings: bool = False,
-    values: AskedValues | None = None,
+    values: Callable[[], AskedValues] | None = None,
 ) -> AnswerOutcome:
     """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
     with step("check"):

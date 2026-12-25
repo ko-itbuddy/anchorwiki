@@ -67,7 +67,7 @@ class Following(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.kb = self.home / "kb"
-        shutil.copytree(ROOT / "examples" / "shop" / "kb", self.kb)
+        shutil.copytree(ROOT / "examples" / "shop" / "kb", self.kb, ignore=tests.AS_IN_GIT)
         (self.kb / "kb.db").unlink(missing_ok=True)
         self.codec = WikiCodec()
         self.cache = FolderViewCache(self.home / "cache" / "views", self.kb, self.kb)

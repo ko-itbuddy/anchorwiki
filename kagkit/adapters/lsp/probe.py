@@ -52,7 +52,6 @@ PROBES: dict[str, Probe] = {
         {"a.py": "def target():\n    return 1\n", "b.py": "from a import target\n\nused = target ()\n"},
         "b.py", "target ()", "a.py"),
 }
-PROBES["phpactor"] = PROBES["php"]
 
 
 def _answers(result: object) -> list[str]:

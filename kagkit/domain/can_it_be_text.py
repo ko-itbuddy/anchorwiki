@@ -56,21 +56,6 @@ def verdict_as_dict(found: Verdict, query: str, begins: Sequence[Mapping[str, An
     }))
 
 
-def check_query(schema: str, table: str, column: str, dialect: str) -> str:
-    """How many rows are in that state. It reads, and shows no value of a row."""
-    name = lambda one: quoted_name(one, dialect)  # noqa: E731
-    return f"SELECT COUNT(*) FROM {f'{name(schema)}.' if schema else ''}{name(table)} WHERE {name(column)} IS NULL;"
-
-
-def quoted_name(name: str, dialect: str) -> str:
-    if dialect in ("mysql", "mariadb"):
-        return "`" + name.replace("`", "``") + "`"
-    plain = name.isascii() and name.replace("_", "a").isalnum() and not name[:1].isdigit()
-    if plain and dialect not in ("postgres", "postgresql", "sqlite"):
-        return name  # another database may read a quoted name in other letters
-    return '"' + name.replace('"', '""') + '"'
-
-
 def _what_it_does(line: Mapping[str, Any], korean: bool) -> str:
     if line["if_empty"] == PASSED_ON and str(line["id"]).startswith(VALUE_PREFIXES):  # a definition: nothing goes on from there
         return "빈 값을 받음" if korean else "takes an empty value"
@@ -167,4 +152,4 @@ def steps_in(values: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return [step for one in values for step in one.get("steps", ())]
 
 
-__all__ = ["check_query", "lines_of_asked", "quoted_name", "steps_in", "verdict_as_dict"]
+__all__ = ["lines_of_asked", "steps_in", "verdict_as_dict"]

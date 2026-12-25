@@ -163,6 +163,30 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 - **Git에 두지 않은 지식 베이스**는 커밋할 것이 없으니 `git` 줄을 건너뜁니다. `--format`이 옛 파일을 `kb/.state/backup/`에 남기고, 옮기기 전에 지식 베이스 폴더를 통째로 복사해 두면 그것으로 충분합니다.
 - **팩을 직접 만들어 쓴다면** 이 버전이 그릴 수 있는데 그 팩에 없는 종류와 관계를 `note:` 줄이 알려 주고, 복사해 넣을 줄도 보여 줍니다. 넣지 않아도 지식 베이스는 그대로 쓸 수 있습니다.
 
+### 0.5.0에서 0.8.0으로
+
+0.5.0으로 만든 위키는 모두 이전 형식입니다. 위키를 함께 쓰는 사람이 모두 AnchorWiki를 올린 뒤, 한 사람이 위키마다 한 번 실행합니다. 첫 줄은 `git clone`으로 받았을 때이고, 플러그인은 AI 도구에서 새 버전을 받습니다.
+
+```bash
+git pull
+git -C ../team-wiki pull
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Move the wiki to AnchorWiki 0.8.0"
+git -C ../team-wiki push
+```
+
+- **`migrate.py`가 끝나면** 마지막 줄에 `all N rows moved`가 나옵니다. 그 전에는 다른 명령이 `older format (sqldump-3)`이라고 알리고 종료코드 1로 끝납니다. 바뀌는 것은 없습니다.
+- **`build.py`는** 옛 데이터베이스를 `kb.db-legacy-...`로 복사해 두었다고 한 번 알려 줍니다. 빠진 것이 없으면 그 복사본과 `kb/.state/backup/`의 폴더를 지워도 됩니다. 둘 다 원본에서 옮긴 글이 들어 있습니다.
+- **`update.py`는** 모든 소스를 한 번 다시 읽습니다. 지도가 있으면 다시 그리므로 처음처럼 오래 걸립니다.
+- **`holds personal data and was not stored`가 나오면** 휴대전화 번호나 주민등록번호처럼 보이는 값이 든 문서입니다. 저장해도 되면 메시지에 나온 네 줄을 `kb.toml`에 적고 다시 실행합니다.
+- **Confluence, Jira, Figma에서 가져온 것은** `connect.py ... sync`로 한 번 더 가져옵니다.
+- **한 컴퓨터에 두 버전을 두지 마세요.** 0.5.0은 옮긴 위키를 열지 못하고(`unknown codec adapter: 'sqldump-5'`), 내 목록에 그런 위키가 있으면 다른 위키에도 소스를 등록하지 못합니다. clone과 플러그인을 함께 올립니다.
+- **PHP 언어 서버를 받아 두었다면** `update.py` 전에 `uv run scripts/anc.py uninstall php`로 지우고 `uv run scripts/anc.py install php --yes`로 새로 받습니다.
+- **나머지 사람은** `git -C ../team-wiki pull`만 하면 됩니다. 문단의 글은 각자의 컴퓨터가 등록된 원본에서 읽으니, 원본 저장소도 제자리에 있어야 합니다.
+
 ## 자주 보는 메시지
 
 | 메시지 | 뜻 |

@@ -133,7 +133,7 @@ class LivingDatabaseTest(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.files = self.home / "kb" / "dumps"
-        shutil.copytree(ROOT / "examples" / "shop" / "kb", self.home / "kb")
+        shutil.copytree(ROOT / "examples" / "shop" / "kb", self.home / "kb", ignore=tests.AS_IN_GIT)
         self.database = LivingDatabase(self.home / "cache", PACK)
         self.codec = WikiCodec()
 

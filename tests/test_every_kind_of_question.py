@@ -72,7 +72,10 @@ READ_WHOLE = {
     "wide_uc.py search_wide > load_all": {"node", "edge", "chunk", "evidence", "concept", "concept_rel", "term", "node_concept", "chunk_node", "review", "former_name"},
 }
 # It measures the answers for the state of all rows, and tries them without the words that the wiki gave itself. Its questions read by index.
-OF_EVAL = {f"{who} > rows_in": next(iter(READ_WHOLE.values())) for who in ("eval.py main", "eval_uc.py run_eval")}
+OF_EVAL = {
+    f"{who} > rows_in": {"node", "edge", "chunk", "evidence", "concept", "concept_rel", "term", "node_concept", "chunk_node", "review", "former_name"}
+    for who in ("eval.py main", "eval_uc.py run_eval")
+}
 
 
 def options_of(command) -> set[str]:

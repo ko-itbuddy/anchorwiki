@@ -78,9 +78,6 @@ class InMemoryKnowledgeStore:
     def term_rules(self) -> list[dict[str, str]]:
         return []
 
-    def chunk_node_rules(self) -> list[dict[str, str]]:
-        return []
-
     def fingerprint(self) -> str | None:
         return self._fp
 

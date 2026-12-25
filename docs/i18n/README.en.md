@@ -137,7 +137,7 @@ Language servers are needed only to draw the map. `uv run scripts/anc.py install
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 or later |
 | Java | `java` | 51 MB (download size) | Java 21 or later |
 | Spring | both `spring` and `java` | `spring` 88 MB (download size) | Java 21 or later |
-| PHP·Laravel | `php` | 117 MB | Node. This server (Intelephense) is not open source. See the package's `LICENSE.txt` for the terms of use |
+| PHP·Laravel | `php` | 4.8 MB (download size) | PHP 8.2 or later with the PHP extensions `mbstring`, `posix` and `tokenizer`. PHP for Windows has no `posix`, so this server (Phpactor) runs only on macOS, Linux and in WSL. On Windows PHP is read by the parser alone, and calls it cannot be sure of are marked so |
 | Vue | `vue` | 48 MB | Node |
 | Angular | `angular` | 53 MB | Node 22 at 22.22.3 or later, 24 at 24.15 or later, or 26 or later |
 | Python | `python` | 19 MB | Node |

@@ -4,75 +4,181 @@
 
 [English](#080-in-english)
 
+0.6.0과 0.7.0은 내지 않았습니다. 그 버전에 넣으려던 것은 모두 0.8.0에 있습니다.
+
+### 업데이트하기 전에
+
+**0.5.0까지 만든 위키는 한 번 옮겨야 열립니다.** 위키를 함께 쓰는 사람이 모두 AnchorWiki를 올린 뒤, 한 사람이 위키마다 아래를 실행하고 커밋합니다. 옮기기 전에는 다른 명령이 `older format (sqldump-3)`이라고 알리고 종료코드 1로 멈춥니다. 자세한 순서는 [0.5.0에서 0.8.0으로](docs/guide/update.md#050에서-080으로)에 있습니다([#295](https://github.com/ko-itbuddy/anchorwiki/issues/295)).
+
+```bash
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
+```
+
+- **옮기다 멈추면:** 원본에서 똑같이 다시 읽지 못한 글이 있다는 뜻이고, 바뀐 것은 없습니다. 원본을 제자리에 두고 다시 실행하거나 `--without-text-of <소스>`를 붙이세요. 전에 커밋한 글은 git 이력에 그대로 남습니다([#295](https://github.com/ko-itbuddy/anchorwiki/issues/295)).
+- **한 컴퓨터에 두 버전을 두지 마세요:** 옮긴 위키를 0.5.0으로 열면 `unknown codec adapter: 'sqldump-5'`가 나옵니다. 내 목록에 옮긴 위키가 있으면 0.5.0은 다른 위키에도 소스를 등록하지 못합니다. clone과 플러그인을 함께 올리세요([#295](https://github.com/ko-itbuddy/anchorwiki/issues/295)).
+- **플러그인으로 쓰거나 uv가 없으면:** 문서와 코드를 읽는 패키지를 `anc install parsers --yes`로 한 번 받으세요([#6](https://github.com/ko-itbuddy/anchorwiki/issues/6)).
+- **PHP 코드를 읽는다면:** 언어 서버가 MIT 라이선스인 Phpactor로 바뀌었습니다. `anc uninstall php`로 옛 서버를 지우고 `anc install php --yes`로 새로 받으세요. PHP 8.2 이상과 확장 `mbstring`, `posix`, `tokenizer`가 있어야 합니다([#302](https://github.com/ko-itbuddy/anchorwiki/issues/302)).
+- **Confluence, Jira, Figma에서 가져온 문서:** `connect.py`의 `sync`로 한 번씩 다시 가져오세요([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
+- **개인정보가 든 문서:** 휴대전화 번호나 주민등록번호처럼 보이는 값이 있으면 이제 저장하지 않습니다. 저장해도 되는 문서는 메시지에 나온 네 줄을 `kb.toml`에 적으세요([#26](https://github.com/ko-itbuddy/anchorwiki/issues/26)).
+- **AI가 하는 검토:** 통과시키려면 읽은 내용의 해시를 `--sha256`으로 함께 적어야 합니다. `review.py next`가 명령을 그대로 보여 줍니다([#291](https://github.com/ko-itbuddy/anchorwiki/issues/291)).
+- **새로 적는 항목:** 등록한 소스를 근거로 대야 저장됩니다. 아직 어디에도 없는 내용은 git 폴더의 문서에 쓰고 커밋한 뒤 인용하세요. git 폴더에서는 커밋한 내용만 읽습니다([#258](https://github.com/ko-itbuddy/anchorwiki/issues/258)).
+
 ### 새로워진 점
 
-- **짧은 답:** `answer.py`가 가장 잘 맞는 5행을 발췌와 함께 먼저, 모두 20행까지 보여 줍니다. 나머지는 `--all-rows`로 봅니다. `--max-bytes`는 답을 정한 바이트 안에 담고 전체는 파일로 둡니다([#136](https://github.com/ko-itbuddy/anchorwiki/issues/136)).
-- **위키에 답이 없을 때:** `ask` 스킬이 원본을 한 번 찾아보고, `--place`로 원격에 올라간 커밋의 줄을 미확인으로 인용합니다([#136](https://github.com/ko-itbuddy/anchorwiki/issues/136)).
-- **느린 까닭 찾기:** 명령에 `--debug`를 붙이면 어느 단계에서 시간이 걸렸는지 이 컴퓨터에만 적습니다. `show_times.py`로 느린 순서대로 봅니다. 질문과 원문은 적지 않습니다([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
-- **기여하는 사람을 위한 검사:** `security_audit.py --include-git-history`가 커밋 메시지에 든 토큰과 키도 찾습니다. `ready_for_pr.py`는 AI가 시작할 때 읽는 글의 크기를 재고, 다른 컴퓨터에서 실행되는 파일을 바꿨으면 알려 줍니다([#60](https://github.com/ko-itbuddy/anchorwiki/issues/60), [#45](https://github.com/ko-itbuddy/anchorwiki/issues/45), [#57](https://github.com/ko-itbuddy/anchorwiki/issues/57)).
-- **버전을 내는 관리자를 위한 검사:** `check_release.py ready`가 릴리스 브랜치, 마일스톤, 고정한 이슈가 GitHub에 있는지 확인합니다. 새 명령 `check_release.py push`는 확인을 모두 통과한 커밋만 릴리스 브랜치에 올립니다([#61](https://github.com/ko-itbuddy/anchorwiki/issues/61)).
-- **오래 걸리는 파일:** 파일 하나를 읽는 데 10초가 넘으면 `ingest.py`, `extract.py`, `map.py`, `update.py`가 그 파일의 이름과 걸린 시간을 적습니다([#77](https://github.com/ko-itbuddy/anchorwiki/issues/77)).
-- **화면의 글자:** 지도를 그리면 React 화면의 버튼 글자를 그 버튼이 시작하는 요청에, 제목을 그 화면 파일에 함께 저장합니다. 제목으로 물으면 화면 파일이 나옵니다(#111).
-- **서버 주소를 기다리는 요청:** 지도를 그리면 어떤 주소를 정해야 하고 요청 몇 개가 그것을 기다리는지 알려 줍니다(#222).
+- **지우면 어디가 깨지나:** 「이 함수 지우면 어디가 깨져?」라고 물으면 이어진 화면과 API를 몇 단계 떨어져 있든 따라가 보여 줍니다. 곳마다 이어진 길과 파일, 줄이 붙습니다([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
+- **바꾸기 전에 볼 곳:** 「이 테이블 바꾸면 뭐 봐야 해?」라고 물으면 바로 이어진 코드, 규칙, 티켓을 모두 보여 줍니다. 한 단계 더 이어진 곳은 종류별로 셉니다([#190](https://github.com/ko-itbuddy/anchorwiki/issues/190)).
+- **누가 만들고 읽고 고치고 지우나:** 테이블 이름으로 물으면 코드마다 한 줄씩 표로 나옵니다. 관계는 화살표로 방향을 보여 줍니다([#171](https://github.com/ko-itbuddy/anchorwiki/issues/171), [#167](https://github.com/ko-itbuddy/anchorwiki/issues/167)).
+- **값이 비면 어떻게 되나:** `map.py --follow <테이블.열>`로 열을 지정하고 물으면, 그 값을 정하고 쓰는 SQL과 비었을 때 생기는 일을 코드 줄과 함께 답합니다. 빌 수 있는지도 판정하며, 하나라도 확인하지 못하면 「모름」입니다([#17](https://github.com/ko-itbuddy/anchorwiki/issues/17), [#18](https://github.com/ko-itbuddy/anchorwiki/issues/18)).
+- **여러 위키에 한 번에 묻기:** `--every-kb`를 붙이면 내 목록의 위키 모두에 묻습니다. 답은 위키마다 따로 나옵니다([#198](https://github.com/ko-itbuddy/anchorwiki/issues/198)).
+- **말로 위키 만들기:** 「위키 만들어 줘」라고 하면 AI가 저장소를 등록하고 테이블을 찾아 첫 답까지 이어 갑니다. 프로젝트마다 둘지 하나로 묶을지도 말로 고르고, 나중에 `move_wiki.py`로 옮길 수 있습니다([#109](https://github.com/ko-itbuddy/anchorwiki/issues/109), [#110](https://github.com/ko-itbuddy/anchorwiki/issues/110), [#197](https://github.com/ko-itbuddy/anchorwiki/issues/197)).
+- **한 줄 설치:** Mac과 Linux에서 명령 한 줄로 설치하고 `anc self update`로 올립니다. 자동 업데이트는 직접 켤 때만 합니다([#220](https://github.com/ko-itbuddy/anchorwiki/issues/220)).
+- **작업 일지:** `anc log`로 한 일, 결정, 미룬 일, 교훈을 적고 날짜와 프로젝트로 찾습니다. 일지는 비공개로 만들어지고, 지금 하는 일에 맞는 교훈도 찾아 줍니다([#13](https://github.com/ko-itbuddy/anchorwiki/issues/13), [#15](https://github.com/ko-itbuddy/anchorwiki/issues/15), [#16](https://github.com/ko-itbuddy/anchorwiki/issues/16), [#254](https://github.com/ko-itbuddy/anchorwiki/issues/254)).
+- **문서의 규칙과 결정:** 가벼운 AI 모델이 문서를 한 번 읽고 규칙, 의무, 결정을 근거가 달린 미확인 항목으로 적습니다. 문단이 바뀐 문서만 다시 읽습니다([#258](https://github.com/ko-itbuddy/anchorwiki/issues/258)).
+- **더 많은 서버:** Express, NestJS, FastAPI의 API와 MongoDB 컬렉션, Amazon SQS 메시지를 읽습니다. OWASP Noir를 설치해 두면 Gin, Rails, Flask, Fastify의 API도 미확인으로 넣습니다([#30](https://github.com/ko-itbuddy/anchorwiki/issues/30), [#31](https://github.com/ko-itbuddy/anchorwiki/issues/31), [#32](https://github.com/ko-itbuddy/anchorwiki/issues/32), [#235](https://github.com/ko-itbuddy/anchorwiki/issues/235)).
+- **화면:** 버튼 글자와 제목으로 화면 파일을 찾습니다. React Native 앱의 화면 이동과, 컴포넌트를 쓰는 곳도 지도에 나옵니다([#111](https://github.com/ko-itbuddy/anchorwiki/issues/111), [#255](https://github.com/ko-itbuddy/anchorwiki/issues/255), [#216](https://github.com/ko-itbuddy/anchorwiki/issues/216)).
+- **Figma 화면과 코드:** 저장된 사실 두 가지 이상이 서로만 맞으면 저절로 잇습니다. 나머지는 후보를 보여 주고 AI가 고른 뒤 다른 AI가 검토합니다([#113](https://github.com/ko-itbuddy/anchorwiki/issues/113)).
+- **티켓과 문서의 연결:** Jira 티켓, Confluence 페이지, Figma 화면 사이의 링크를 관계로 저장합니다. 「이 티켓을 뭐가 막고 있어?」라고 물을 수 있고, 한 위키에 티켓, 화면, 정책, 코드를 함께 담습니다([#176](https://github.com/ko-itbuddy/anchorwiki/issues/176), [#189](https://github.com/ko-itbuddy/anchorwiki/issues/189), [#174](https://github.com/ko-itbuddy/anchorwiki/issues/174)).
+- **일부만 바꾼 결정:** 새 결정이 옛 결정의 한 부분만 고쳤다고 적을 수 있고, 양쪽에서 모두 보입니다([#40](https://github.com/ko-itbuddy/anchorwiki/issues/40)).
+- **운영 중인 코드인지:** 운영 브랜치와 끝난 서비스를 적어 두면, 아직 운영에 없는 코드와 끝난 서비스를 답에 표시합니다([#23](https://github.com/ko-itbuddy/anchorwiki/issues/23)).
+- **submodule:** 따로 등록하면 바깥 저장소가 가리키는 커밋을 읽고, 바깥 코드가 부르는 함수까지 잇습니다. 전에 등록한 submodule도 이제 그렇게 읽습니다([#28](https://github.com/ko-itbuddy/anchorwiki/issues/28)).
+- **옮겨 오기와 나누기:** `import_items.py`는 다른 도구의 지식 베이스를 파일 하나로 받아 미확인으로 넣습니다. `split.py`는 고른 항목을 사람이 읽고 고친 파일을 거쳐 새 위키로 나누며, 원본의 위치를 적은 값은 넘기지 않습니다([#20](https://github.com/ko-itbuddy/anchorwiki/issues/20), [#129](https://github.com/ko-itbuddy/anchorwiki/issues/129)).
+- **충돌을 행마다 합치기:** Git이 병합을 멈추면 `migrate.py --merge`가 합치고, 양쪽이 다르게 고친 행만 어느 쪽인지 묻습니다([#25](https://github.com/ko-itbuddy/anchorwiki/issues/25)).
+- **한꺼번에 적기:** `record.py many`가 파일의 여러 줄을 한 번에 저장합니다. 틀린 줄이 있으면 아무것도 적지 않고 줄 번호와 이유를 모두 알려 줍니다([#221](https://github.com/ko-itbuddy/anchorwiki/issues/221), [#301](https://github.com/ko-itbuddy/anchorwiki/issues/301)).
+- **다른 프로그램과 함께:** `query.py --json`이 목록의 값과 다음 쪽을 JSON으로 줍니다. `anc doctor`는 skillshare, JAO, Ollama가 있는지 알려 줍니다([#138](https://github.com/ko-itbuddy/anchorwiki/issues/138)).
+
+### 더 나아진 점
+
+- **git에 올라가는 글이 줄었습니다:** 위키의 SQL 파일에 등록한 문서와 코드의 본문을 담지 않고, 각 컴퓨터가 원본에서 읽습니다. 짧은 요약과 이름, 위치는 그대로 들어갑니다. 큰 테이블은 여러 파일로 나눕니다([#295](https://github.com/ko-itbuddy/anchorwiki/issues/295), [#282](https://github.com/ko-itbuddy/anchorwiki/issues/282)).
+- **짧은 답:** 가장 잘 맞는 5행을 발췌와 함께 먼저, 모두 20행까지 보여 줍니다. 나머지는 `--all-rows`로 봅니다([#136](https://github.com/ko-itbuddy/anchorwiki/issues/136)).
+- **정확한 이름과 번호:** 이름이나 번호를 그대로 물으면 그것부터 답합니다. 없는 번호를 물었을 때 다른 번호의 글을 내지 않습니다([#139](https://github.com/ko-itbuddy/anchorwiki/issues/139), [#140](https://github.com/ko-itbuddy/anchorwiki/issues/140)).
+- **함수의 매개변수와 타입:** 함수마다 저장해 답에 보여 줍니다. 이름이 같은 Java 메서드는 매개변수로 나눕니다([#273](https://github.com/ko-itbuddy/anchorwiki/issues/273), [#38](https://github.com/ko-itbuddy/anchorwiki/issues/38)).
+- **코드 읽기:** 언어 서버와 문법 파서로 읽어, 주석이나 문자열에 적힌 코드를 API나 테이블 사용으로 세지 않습니다. Vue 언어 서버가 있으면 화면에서 쓰는 이름도 실제 정의로 잇습니다([#285](https://github.com/ko-itbuddy/anchorwiki/issues/285), [#273](https://github.com/ko-itbuddy/anchorwiki/issues/273)).
+- **Spring과 데이터베이스:** 설정 파일에 적힌 API 경로, `@Scheduled` 작업, QueryDSL, 코드에만 이름이 있는 테이블을 읽습니다. `save` 없이 저장되는 곳도 찾고, 데이터베이스가 여러 개여도 구분합니다([#33](https://github.com/ko-itbuddy/anchorwiki/issues/33), [#29](https://github.com/ko-itbuddy/anchorwiki/issues/29), [#36](https://github.com/ko-itbuddy/anchorwiki/issues/36), [#35](https://github.com/ko-itbuddy/anchorwiki/issues/35), [#168](https://github.com/ko-itbuddy/anchorwiki/issues/168), [#43](https://github.com/ko-itbuddy/anchorwiki/issues/43)).
+- **읽지 못한 것을 말합니다:** 읽지 못하는 라이브러리와 파일, 읽는 데 10초 넘게 걸린 파일의 이름을 알려 줍니다. 파일 하나 때문에 나머지가 멈추지 않습니다([#272](https://github.com/ko-itbuddy/anchorwiki/issues/272), [#77](https://github.com/ko-itbuddy/anchorwiki/issues/77), [#180](https://github.com/ko-itbuddy/anchorwiki/issues/180), [#186](https://github.com/ko-itbuddy/anchorwiki/issues/186), [#188](https://github.com/ko-itbuddy/anchorwiki/issues/188), [#219](https://github.com/ko-itbuddy/anchorwiki/issues/219)).
+- **날짜로 찾기:** 문서의 문단도 위키에 넣은 날로 찾습니다. 전에 넣은 문단은 그 날짜가 「모름」이며 `--include-unknown`으로 함께 봅니다([#128](https://github.com/ko-itbuddy/anchorwiki/issues/128)).
+- **바뀐 사실 다시 확인하기:** `review.py changed`가 옛 글과 새 글, 할 수 있는 일을 함께 보여 줍니다. `map.py --dry-run`은 지도에서 사라질 항목을 미리 보여 줍니다([#114](https://github.com/ko-itbuddy/anchorwiki/issues/114), [#24](https://github.com/ko-itbuddy/anchorwiki/issues/24)).
+- **찾는 말 붙이기:** 항목을 저장할 때 키워드를 함께 붙입니다. 확실한 것은 프로그램이 정하고 나머지만 AI가 고릅니다. 계산으로 만든 묶음에는 일상어를 붙이지 않습니다. 검색이 읽지 않는 자리이기 때문입니다([#222](https://github.com/ko-itbuddy/anchorwiki/issues/222), [#252](https://github.com/ko-itbuddy/anchorwiki/issues/252), [#51](https://github.com/ko-itbuddy/anchorwiki/issues/51)).
+- **자주 묻는 질문 확인:** `eval.py`가 근거로 나와야 할 문서가 몇 번째에 나오는지도 보여 줍니다. `--quick`이나 `--global`을 붙이면 그 검색을 채점합니다([#89](https://github.com/ko-itbuddy/anchorwiki/issues/89)).
+- **사람이 답할 일이 줄었습니다:** AI가 적은 일지 줄은 다른 AI 세션이 확인할 수 있습니다. 내 위키가 이미 읽는 저장소는 `log.py repos add`가, 내 비공개 위키로 보내는 교훈은 `log.py share`가 묻지 않고 처리하며, AI도 두 명령을 시작할 수 있습니다([#280](https://github.com/ko-itbuddy/anchorwiki/issues/280)).
+- **막혔을 때의 안내:** 필요한 패키지가 없거나 Java, Node가 낮거나 `kag.yaml`을 잘못 썼으면 무엇을 고칠지 알려 줍니다([#6](https://github.com/ko-itbuddy/anchorwiki/issues/6), [#283](https://github.com/ko-itbuddy/anchorwiki/issues/283), [#237](https://github.com/ko-itbuddy/anchorwiki/issues/237)).
+- **더 엄격한 검사:** 저장, 검토, 도우미 AI의 권한에 대한 검사를 더 엄격하게 했습니다. 도구가 읽을 수 있는 함수는 AI가 직접 적지 못하고 먼저 돌릴 명령을 안내받습니다([#22](https://github.com/ko-itbuddy/anchorwiki/issues/22), [#70](https://github.com/ko-itbuddy/anchorwiki/issues/70), [#291](https://github.com/ko-itbuddy/anchorwiki/issues/291)).
+- **느린 까닭 찾기:** 명령에 `--debug`를 붙이고 `show_times.py`로 어느 단계가 느렸는지 봅니다. 질문과 원문은 적지 않습니다([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
 
 ### 고친 점
 
-- **키워드로 찾은 결과 지키기:** `query.py --global --quick`에서 넓은 검색이 실패해도, 키워드로 찾은 곳은 그대로 보여 주고 실패한 까닭을 한 줄로 알려 줍니다([#238](https://github.com/ko-itbuddy/anchorwiki/issues/238)).
-- **나눠 읽는 도우미의 권한:** 글이 많아 나눠 읽을 때, 글을 읽는 도우미 AI는 이제 파일 하나를 여는 일만 합니다. 글 안에 누가 지시를 넣어 두어도 실행할 명령 도구가 없습니다. Codex에서는 명령 도구가 남아 있습니다([#70](https://github.com/ko-itbuddy/anchorwiki/issues/70)).
-- **단어 사전으로 찾기:** `query.py --quick`이 `news`를 `new`로 바꿔 찾는 것처럼, 복수형으로 보일 뿐인 낱말의 끝을 떼지 않습니다([#217](https://github.com/ko-itbuddy/anchorwiki/issues/217)).
-- **테이블을 읽지 않은 이유:** 등록된 테이블 정의가 없으면 `ddl.py`, `map.py`, `update.py`가 그 사실과 등록하는 방법이 적힌 문서를 한 줄로 알려 줍니다([#34](https://github.com/ko-itbuddy/anchorwiki/issues/34)).
-- **회사 네트워크에서 언어 서버 설치:** `anc install`이 인증서 때문에 실패하면 어느 환경 변수에 회사 인증서 파일을 지정할지 알려 줍니다([#37](https://github.com/ko-itbuddy/anchorwiki/issues/37)).
-- **겹이 깊은 코드 파일:** 이름 안에 이름이 100겹 넘게 든 파일은 읽지 않고 바로 넘어가며, `map.py`와 `update.py`가 그 파일의 이름을 적습니다([#58](https://github.com/ko-itbuddy/anchorwiki/issues/58)).
-- **기호가 많은 답:** `#` 같은 기호가 수천 개 이어진 답도 바로 검사합니다. `figma:`가 되풀이되는 답도 같습니다([#78](https://github.com/ko-itbuddy/anchorwiki/issues/78)).
-- **커밋만 바뀌면 확인한 사실을 지킴:** 강제로 푸시해 커밋이 바뀌어도 근거가 된 줄이 그대로면 확인됨으로 남습니다. 원래 커밋과 옮긴 날짜도 적어 둡니다([#21](https://github.com/ko-itbuddy/anchorwiki/issues/21)).
-- **지도에서 사라질 항목 미리 보기:** `map.py --dry-run`이 사라질 항목의 이름, 파일, 이유를 보여 줍니다. `--json`을 붙이면 모두 나옵니다([#24](https://github.com/ko-itbuddy/anchorwiki/issues/24)).
-- **설명을 코드와 대조하는 검토:** 이름과 주석은 근거로 보지 않고, 부르는 곳을 찾지 못한 함수는 미확인으로 남깁니다. `review.py next --sample`은 먼저 검토할 설명 50개를 고릅니다([#27](https://github.com/ko-itbuddy/anchorwiki/issues/27)).
-- **언어 서버가 받지 못하는 파일:** 그런 파일이 있어도 나머지 소스의 지도를 만들고, `map.py`와 `update.py`가 읽지 못한 파일의 이름을 적습니다([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
-- **자동으로 만든 것으로 보고 넘어간 파일:** 한 줄이 5,000자를 넘는 코드 파일처럼 읽지 않고 넘어간 파일도 `map.py`와 `update.py`가 이름을 적습니다([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
-- **고쳐 적은 내용 지키기:** 티켓, 페이지, 화면, 규정을 고쳐 적어도 다음 갱신 때 말없이 원본 값으로 돌아갔습니다. 이제 고친 내용이 남고, 그 뒤에 원본이 바뀌면 알려 줍니다([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213)).
-- **설정 파일에 적힌 API 경로:** Spring 코드의 `${shop.api}`처럼 설정 파일에 값이 있는 경로를 읽습니다. 환경마다 값이 다르면 경로를 모두 보여 주고 어느 환경의 것인지 적습니다. 비밀로 보이는 설정은 값 대신 이름을 보여 줍니다(#33).
-- **예약 작업:** Spring의 `@Scheduled` 함수를 시작점으로 보여 주고 언제 도는지 적습니다. 팩을 직접 고쳐 쓰면 `map.py`가 알려 주는 줄을 팩에 넣어야 나옵니다(#29).
-- **코드에만 이름이 있는 테이블:** 테이블을 만드는 SQL 파일이 없어도 `@Table`이나 QueryDSL 클래스에 이름이 있으면 테이블을 보여 줍니다. 정의를 보지 못했다는 표시가 붙습니다(#35).
-- **QueryDSL:** QueryDSL로 테이블을 읽고 쓰는 함수를 테이블과 연결합니다(#36).
-- **여러 데이터베이스:** 앱이 데이터베이스를 여러 개 쓰면 설정에 적힌 엔티티 패키지로 어느 데이터베이스의 테이블인지 정합니다(#43).
-- **`save` 없이 저장되는 곳:** JPA에서 읽어 온 값을 트랜잭션 안에서 바꾸는 함수도 테이블에 쓰는 곳으로 나옵니다(#168).
-- **공통 함수로 보내는 요청:** `import * as`로 가져온 공통 함수로 보내는 요청도 읽어 서버의 API와 잇습니다(#222).
+- **받은 내용이 사라지던 문제:** 0.5.0에서는 명령이 도는 동안 pull이나 merge로 들어온 행이 없어질 수 있었습니다. 0.5.0을 아직 쓴다면 명령이 끝난 뒤에 받으세요([#297](https://github.com/ko-itbuddy/anchorwiki/issues/297), [#289](https://github.com/ko-itbuddy/anchorwiki/issues/289)).
+- **없어진 SQL 파일:** 빈 테이블로 보고 넘어가지 않고 멈춥니다([#290](https://github.com/ko-itbuddy/anchorwiki/issues/290)).
+- **고쳐 적은 내용:** 티켓, 페이지, 화면, 규정을 고쳐 적으면 다음 갱신 뒤에도 남습니다. 커밋만 바뀌고 줄이 그대로면 확인된 사실도 그대로입니다([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213), [#21](https://github.com/ko-itbuddy/anchorwiki/issues/21)).
+- **다른 파일의 글을 근거로 읽던 문제:** 한 소스에 웹 페이지나 논문이 여럿이어도 자기 파일에서만 읽습니다([#298](https://github.com/ko-itbuddy/anchorwiki/issues/298)).
+- **함께 쓸 때:** 다른 명령이 같은 위키에 저장해도 `update.py`가 실패로 끝나지 않습니다. 다른 위키가 가리키는 항목도 고칠 수 있습니다([#299](https://github.com/ko-itbuddy/anchorwiki/issues/299), [#121](https://github.com/ko-itbuddy/anchorwiki/issues/121)).
+- **빠지거나 겹친 코드:** 클래스와 함수의 글이 검색에서 빠지거나, 같은 Java 함수가 두 이름으로 저장되던 문제를 고쳤습니다([#270](https://github.com/ko-itbuddy/anchorwiki/issues/270), [#269](https://github.com/ko-itbuddy/anchorwiki/issues/269)).
+- **NestJS 지도:** `children`에 모듈 이름만 적은 앱에서 멈추던 문제를 고쳤습니다([#293](https://github.com/ko-itbuddy/anchorwiki/issues/293)).
+- **빠른 검색:** 문서만 있는 위키에서도 답하고, `news`처럼 복수형으로 보일 뿐인 낱말을 자르지 않습니다. 넓은 검색이 실패해도 키워드로 찾은 곳은 보여 줍니다([#257](https://github.com/ko-itbuddy/anchorwiki/issues/257), [#217](https://github.com/ko-itbuddy/anchorwiki/issues/217), [#238](https://github.com/ko-itbuddy/anchorwiki/issues/238)).
+- **작은 위키의 검사:** 직접 적은 항목만 있거나, git이 아닌 폴더를 읽거나, 읽을 코드가 없는 소스가 있어도 `check.py`가 끝없이 실패하지 않습니다([#256](https://github.com/ko-itbuddy/anchorwiki/issues/256), [#260](https://github.com/ko-itbuddy/anchorwiki/issues/260), [#259](https://github.com/ko-itbuddy/anchorwiki/issues/259)).
+- **놓치던 요청과 SQL:** `import * as`로 가져온 공통 함수의 요청과, `--` 주석 다음 줄에 쓴 SQL도 읽습니다([#222](https://github.com/ko-itbuddy/anchorwiki/issues/222), [#181](https://github.com/ko-itbuddy/anchorwiki/issues/181)).
+- **Windows:** 안내하는 명령의 경로가 Git Bash에서 깨지지 않고, 한국어 Windows에서 도움말이 제대로 나옵니다([#292](https://github.com/ko-itbuddy/anchorwiki/issues/292), [#264](https://github.com/ko-itbuddy/anchorwiki/issues/264)).
+- **설치 파일:** 버전 태그로 받아도 설치 확인이 됩니다. 설치 파일에서 예제를 빼고 [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples)로 옮겼습니다([#253](https://github.com/ko-itbuddy/anchorwiki/issues/253), [#271](https://github.com/ko-itbuddy/anchorwiki/issues/271)).
+
+### 0.8.0의 알려진 한계
+
+- **깨질 곳을 놓칠 수 있습니다:** Express에서 `app.post(주소, async (req, res) => ...)`처럼 이름 없는 함수로 처리하면, 그 안에서 부른 함수를 물었을 때 API와 화면이 나오지 않고 빠졌다는 말도 없습니다. 문서끼리의 연결도 따라가지 않습니다([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
+- **값이 비는지에는 「모름」이 자주 나옵니다:** 코드에 그대로 적힌 SQL만 판정하고, 함수 안에서 값이 어떻게 흐르는지와 JPA는 따라가지 못합니다([#17](https://github.com/ko-itbuddy/anchorwiki/issues/17), [#18](https://github.com/ko-itbuddy/anchorwiki/issues/18)).
+- **느려진 것이 있습니다:** 문단 25,000개를 처음 읽어 넣는 데 0.5.0은 12.7초, 0.8.0은 20.6초였습니다. 문서 하나가 바뀐 뒤 맞추기는 6.2초에서 3.6초로 줄었지만, 문단 300개쯤의 작은 위키에서는 0.4초에서 0.7초로 늘었습니다. Linux에서 잰 값입니다([#233](https://github.com/ko-itbuddy/anchorwiki/issues/233)).
+- **PHP와 Windows:** Windows용 PHP에는 `posix`가 없어 언어 서버를 쓰지 못하고, 파서만으로 읽어 확인하지 못한 호출이 더 남습니다. 다른 곳에서도 PHP 읽기는 느려졌습니다. 파일 153개에 2.5초 걸리던 것이 36초 걸립니다([#302](https://github.com/ko-itbuddy/anchorwiki/issues/302)).
+- **Confluence, Jira, Figma:** 모든 종류의 실제 계정으로 시험하지는 못했습니다. 문서를 가져오려면 아직 토큰이 필요합니다([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149), [#183](https://github.com/ko-itbuddy/anchorwiki/issues/183), [#184](https://github.com/ko-itbuddy/anchorwiki/issues/184)).
+- **AI와 Noir가 읽은 것:** 가벼운 모델이 문서를 얼마나 정확히 읽는지는 재지 않았습니다. Noir는 지어낸 예제로만 시험했습니다. 그래서 둘 다 미확인으로 들어갑니다([#258](https://github.com/ko-itbuddy/anchorwiki/issues/258), [#235](https://github.com/ko-itbuddy/anchorwiki/issues/235)).
+- **아직 안 되는 것:** `migrate.py --merge`는 rebase와 cherry-pick을 다루지 않습니다. 번역 키로 쓴 화면 글자와 입력칸 이름은 읽지 않습니다. Windows에는 한 줄 설치가 없습니다([#25](https://github.com/ko-itbuddy/anchorwiki/issues/25), [#111](https://github.com/ko-itbuddy/anchorwiki/issues/111), [#220](https://github.com/ko-itbuddy/anchorwiki/issues/220)).
 
 ### 0.8.0 in English
 
+0.6.0 and 0.7.0 were never published. All that was meant for them is in 0.8.0.
+
+#### Before you update
+
+**A wiki made with 0.5.0 or earlier has to be moved once before it opens.** When everybody who shares the wiki has updated AnchorWiki, one person runs this for each wiki and commits the result. Until then the other commands say `older format (sqldump-3)` and stop with exit code 1. All steps are in [From 0.5.0 to 0.8.0](docs/guide/en/update.md#from-050-to-080) ([#295](https://github.com/ko-itbuddy/anchorwiki/issues/295)).
+
+```bash
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
+```
+
+- **If the move stops:** a text did not come back equal from its original, and nothing was changed. Put the original back and run it again, or add `--without-text-of <source>`. Text that you committed before stays in the git history ([#295](https://github.com/ko-itbuddy/anchorwiki/issues/295)).
+- **Do not keep two versions on one computer:** 0.5.0 answers `unknown codec adapter: 'sqldump-5'` when it opens a wiki that was moved. With such a wiki on your list, 0.5.0 cannot register a source in any other wiki either. Update a clone and a plugin together ([#295](https://github.com/ko-itbuddy/anchorwiki/issues/295)).
+- **With the plugin, or without uv:** get the packages that read documents and code once with `anc install parsers --yes` ([#6](https://github.com/ko-itbuddy/anchorwiki/issues/6)).
+- **If you read PHP code:** the language server is now Phpactor, under the MIT licence. Take out the old one with `anc uninstall php` and get the new one with `anc install php --yes`. It needs PHP 8.2 or later with the extensions `mbstring`, `posix` and `tokenizer` ([#302](https://github.com/ko-itbuddy/anchorwiki/issues/302)).
+- **Documents from Confluence, Jira and Figma:** fetch each once more with `sync` of `connect.py` ([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149)).
+- **Documents with personal data:** a document with a value that looks like a mobile number or a resident registration number, for example, is no longer stored. If it may be stored, write the four lines from the message into `kb.toml` ([#26](https://github.com/ko-itbuddy/anchorwiki/issues/26)).
+- **Reviews by an AI:** to pass a row, it now has to give the hash of what it read with `--sha256`. `review.py next` prints the whole command ([#291](https://github.com/ko-itbuddy/anchorwiki/issues/291)).
+- **New items:** they are stored only with evidence in a registered source. Write what stands nowhere yet into a document in a git folder, commit it and cite it. From a git folder only committed content is read ([#258](https://github.com/ko-itbuddy/anchorwiki/issues/258)).
+
 #### New
 
-- **Shorter answers:** `answer.py` shows the five best rows with their excerpts first, 20 rows in all, and the rest with `--all-rows`. `--max-bytes` keeps an answer below a number of bytes and puts the whole one into a file ([#136](https://github.com/ko-itbuddy/anchorwiki/issues/136)).
-- **When the wiki has no answer:** the `ask` skill looks once in the originals and cites their lines from the pushed commit with `--place`, marked as unverified ([#136](https://github.com/ko-itbuddy/anchorwiki/issues/136)).
-- **Finding out why it is slow:** with `--debug` a command writes down, on this computer only, in which step its time went. `show_times.py` lists the slowest calls. No question and no text is written down ([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
-- **Checks for contributors:** `security_audit.py --include-git-history` also finds tokens and keys in commit messages. `ready_for_pr.py` measures what an AI program reads at each start, and names changed files that run on other computers ([#60](https://github.com/ko-itbuddy/anchorwiki/issues/60), [#45](https://github.com/ko-itbuddy/anchorwiki/issues/45), [#57](https://github.com/ko-itbuddy/anchorwiki/issues/57)).
-- **Checks for maintainers who release:** `check_release.py ready` looks whether the release branch, the milestone and the pinned issue are on GitHub. The new command `check_release.py push` brings only commits that pass every check to the release branch ([#61](https://github.com/ko-itbuddy/anchorwiki/issues/61)).
-- **Files that take long:** when one file takes more than 10 seconds to read, `ingest.py`, `extract.py`, `map.py` and `update.py` print its name and the time ([#77](https://github.com/ko-itbuddy/anchorwiki/issues/77)).
-- **Words on a screen:** Drawing the map now keeps the text of a button in a React screen with the request it starts, and the titles of the screen with its file. Asking for a title finds the file (#111).
-- **Calls that wait for an address:** Drawing the map now says which server address is missing and how many calls wait for it (#222).
+- **What breaks if I remove this:** ask "what breaks if I remove this function?" and the answer follows the links to screens and APIs, however many steps away. Each place comes with its chain, file and line ([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
+- **What to look at before a change:** ask about a table you want to change, and the answer lists all code, rules and tickets linked directly to it. What is one step further is counted by kind ([#190](https://github.com/ko-itbuddy/anchorwiki/issues/190)).
+- **Who creates, reads, updates and deletes:** ask for a table by name and get a table with one line for each place in the code. Arrows show which way a relation goes ([#171](https://github.com/ko-itbuddy/anchorwiki/issues/171), [#167](https://github.com/ko-itbuddy/anchorwiki/issues/167)).
+- **What if this value is empty:** name a column with `map.py --follow <table.column>`, then ask. The answer shows the SQL that sets and uses the value and what happens when it is empty, with the lines of code. It also judges whether the value can be empty, and says "unknown" when one fact is not proved ([#17](https://github.com/ko-itbuddy/anchorwiki/issues/17), [#18](https://github.com/ko-itbuddy/anchorwiki/issues/18)).
+- **Ask several wikis at once:** `--every-kb` asks every wiki on your list. Each wiki answers on its own ([#198](https://github.com/ko-itbuddy/anchorwiki/issues/198)).
+- **Start a wiki by talking:** say "make a wiki", and the AI registers the repository, finds its tables and goes on to a first answer. You also choose by talking between a wiki in each project and one for all, and `move_wiki.py` moves it later ([#109](https://github.com/ko-itbuddy/anchorwiki/issues/109), [#110](https://github.com/ko-itbuddy/anchorwiki/issues/110), [#197](https://github.com/ko-itbuddy/anchorwiki/issues/197)).
+- **Install with one line:** on Mac and Linux one command installs AnchorWiki, and `anc self update` updates it. It updates by itself only if you turn that on ([#220](https://github.com/ko-itbuddy/anchorwiki/issues/220)).
+- **Work log:** `anc log` keeps what you did, decided, put off and learned, and finds it by day and project. The log is made private, and it also finds the lessons that fit the work at hand ([#13](https://github.com/ko-itbuddy/anchorwiki/issues/13), [#15](https://github.com/ko-itbuddy/anchorwiki/issues/15), [#16](https://github.com/ko-itbuddy/anchorwiki/issues/16), [#254](https://github.com/ko-itbuddy/anchorwiki/issues/254)).
+- **Rules and decisions in documents:** a light AI model reads a document once and writes its rules, duties and decisions down as unverified items with their evidence. Only documents whose passages changed are read again ([#258](https://github.com/ko-itbuddy/anchorwiki/issues/258)).
+- **More servers:** the map reads the APIs of Express, NestJS and FastAPI, MongoDB collections and Amazon SQS messages. With OWASP Noir installed it also takes in the APIs of Gin, Rails, Flask and Fastify, as unverified ([#30](https://github.com/ko-itbuddy/anchorwiki/issues/30), [#31](https://github.com/ko-itbuddy/anchorwiki/issues/31), [#32](https://github.com/ko-itbuddy/anchorwiki/issues/32), [#235](https://github.com/ko-itbuddy/anchorwiki/issues/235)).
+- **Screens:** the words on buttons and titles lead to the file of the screen. The map also shows how screens of React Native apps open each other, and where a component is used ([#111](https://github.com/ko-itbuddy/anchorwiki/issues/111), [#255](https://github.com/ko-itbuddy/anchorwiki/issues/255), [#216](https://github.com/ko-itbuddy/anchorwiki/issues/216)).
+- **Figma screens and code:** they are joined by themselves when at least two stored facts match only each other. For the rest you see candidates; an AI chooses and another one reviews ([#113](https://github.com/ko-itbuddy/anchorwiki/issues/113)).
+- **Links between tickets and pages:** links among Jira tickets, Confluence pages and Figma screens are stored as relations. You can ask what blocks a ticket, and one wiki can hold tickets, screens, policies and code together ([#176](https://github.com/ko-itbuddy/anchorwiki/issues/176), [#189](https://github.com/ko-itbuddy/anchorwiki/issues/189), [#174](https://github.com/ko-itbuddy/anchorwiki/issues/174)).
+- **Decisions changed in part:** a new decision can say that it changes only a part of an older one, and both show it ([#40](https://github.com/ko-itbuddy/anchorwiki/issues/40)).
+- **Is this code in use:** name the branch that runs and the services that ended, and answers mark code that is not running yet and services that are gone ([#23](https://github.com/ko-itbuddy/anchorwiki/issues/23)).
+- **Submodules:** register one on its own, and it is read at the commit that the outer repository points to, with links from the outer code to its functions. Submodules that you registered before are now read this way too ([#28](https://github.com/ko-itbuddy/anchorwiki/issues/28)).
+- **Bring in and split off:** `import_items.py` takes the knowledge base of another tool from one file, as unverified. `split.py` puts chosen items into a new wiki, through a file that a person reads and corrects first; values that say where the original lies do not go along ([#20](https://github.com/ko-itbuddy/anchorwiki/issues/20), [#129](https://github.com/ko-itbuddy/anchorwiki/issues/129)).
+- **Conflicts joined row by row:** when Git stops a merge, `migrate.py --merge` finishes it and asks only about rows that both sides changed differently ([#25](https://github.com/ko-itbuddy/anchorwiki/issues/25)).
+- **Many facts at once:** `record.py many` stores all lines of a file in one go. If a line is wrong, nothing is written, and every wrong line is named with its number and reason ([#221](https://github.com/ko-itbuddy/anchorwiki/issues/221), [#301](https://github.com/ko-itbuddy/anchorwiki/issues/301)).
+- **With other programs:** `query.py --json` gives the values of a list and its next page as JSON. `anc doctor` says whether skillshare, JAO and Ollama are there ([#138](https://github.com/ko-itbuddy/anchorwiki/issues/138)).
+
+#### Better
+
+- **Less text goes into git:** the SQL files of a wiki no longer hold the text of the documents and code you register; each computer reads it from the originals. Short summaries, names and places still go in. A large table is divided into several files ([#295](https://github.com/ko-itbuddy/anchorwiki/issues/295), [#282](https://github.com/ko-itbuddy/anchorwiki/issues/282)).
+- **Shorter answers:** the five best rows come first with their excerpts, 20 rows in all. `--all-rows` shows the rest ([#136](https://github.com/ko-itbuddy/anchorwiki/issues/136)).
+- **Exact names and numbers:** what you ask for by its exact name or number is answered first. A number that does not exist no longer brings the text of another number ([#139](https://github.com/ko-itbuddy/anchorwiki/issues/139), [#140](https://github.com/ko-itbuddy/anchorwiki/issues/140)).
+- **Parameters and types of functions:** they are stored with each function and shown in answers. Java methods with the same name are told apart by their parameters ([#273](https://github.com/ko-itbuddy/anchorwiki/issues/273), [#38](https://github.com/ko-itbuddy/anchorwiki/issues/38)).
+- **Reading code:** language servers and parsers do it now, so code written in comments or strings no longer counts as an API or a use of a table. With the Vue language server, names used in a template lead to their real definitions ([#285](https://github.com/ko-itbuddy/anchorwiki/issues/285), [#273](https://github.com/ko-itbuddy/anchorwiki/issues/273)).
+- **Spring and databases:** API paths in settings files, `@Scheduled` jobs, QueryDSL and tables that only the code names are read. Writes without `save` are found, and several databases in one app are kept apart ([#33](https://github.com/ko-itbuddy/anchorwiki/issues/33), [#29](https://github.com/ko-itbuddy/anchorwiki/issues/29), [#36](https://github.com/ko-itbuddy/anchorwiki/issues/36), [#35](https://github.com/ko-itbuddy/anchorwiki/issues/35), [#168](https://github.com/ko-itbuddy/anchorwiki/issues/168), [#43](https://github.com/ko-itbuddy/anchorwiki/issues/43)).
+- **It says what it could not read:** libraries and files that it cannot read are named, and files that take more than 10 seconds. One such file no longer stops the rest ([#272](https://github.com/ko-itbuddy/anchorwiki/issues/272), [#77](https://github.com/ko-itbuddy/anchorwiki/issues/77), [#180](https://github.com/ko-itbuddy/anchorwiki/issues/180), [#186](https://github.com/ko-itbuddy/anchorwiki/issues/186), [#188](https://github.com/ko-itbuddy/anchorwiki/issues/188), [#219](https://github.com/ko-itbuddy/anchorwiki/issues/219)).
+- **Search by date:** passages of documents are now found by the day they were put into the wiki too. For passages stored before, that day is "unknown"; `--include-unknown` shows them as well ([#128](https://github.com/ko-itbuddy/anchorwiki/issues/128)).
+- **Checking changed facts again:** `review.py changed` shows the old text, the new one and what you can do. `map.py --dry-run` shows beforehand which items would vanish from the map ([#114](https://github.com/ko-itbuddy/anchorwiki/issues/114), [#24](https://github.com/ko-itbuddy/anchorwiki/issues/24)).
+- **Words to search by:** an item gets its keywords when it is stored. The program settles the certain ones, and an AI chooses only the rest. Calculated groups take no everyday words, because no search reads them there ([#222](https://github.com/ko-itbuddy/anchorwiki/issues/222), [#252](https://github.com/ko-itbuddy/anchorwiki/issues/252), [#51](https://github.com/ko-itbuddy/anchorwiki/issues/51)).
+- **Checking the usual questions:** `eval.py` also shows in which place the document appears that an answer should cite. With `--quick` or `--global` it scores that search ([#89](https://github.com/ko-itbuddy/anchorwiki/issues/89)).
+- **Fewer questions to a person:** another AI session can confirm a work log line that an AI wrote. `log.py repos add` no longer asks about a repository that one of your wikis already reads, nor `log.py share` about a lesson for a private wiki of your own, and an AI may start both commands ([#280](https://github.com/ko-itbuddy/anchorwiki/issues/280)).
+- **Help when you are stuck:** when a package is missing, Java or Node is too old, or a line of `kag.yaml` is wrong, the message says what to do ([#6](https://github.com/ko-itbuddy/anchorwiki/issues/6), [#283](https://github.com/ko-itbuddy/anchorwiki/issues/283), [#237](https://github.com/ko-itbuddy/anchorwiki/issues/237)).
+- **Stricter checks:** the checks on storing, on reviews and on what helper AIs may do are stricter. An AI can no longer write down a function that a tool can read, and is told which command to run first ([#22](https://github.com/ko-itbuddy/anchorwiki/issues/22), [#70](https://github.com/ko-itbuddy/anchorwiki/issues/70), [#291](https://github.com/ko-itbuddy/anchorwiki/issues/291)).
+- **Finding out why it is slow:** add `--debug` to a command, and `show_times.py` shows which step took long. Neither the question nor any text is written down ([#143](https://github.com/ko-itbuddy/anchorwiki/issues/143)).
 
 #### Fixed
 
-- **What the keywords found stays:** when the wide search of `query.py --global --quick` fails, the places found by the word tables are still shown, and one line says why the other half gave nothing ([#238](https://github.com/ko-itbuddy/anchorwiki/issues/238)).
-- **What the reader of a part may do:** when a long text is read in parts, the AI that reads it can now only open files. An order hidden in the text finds no tool to run a command with. In Codex the tool for commands stays ([#70](https://github.com/ko-itbuddy/anchorwiki/issues/70)).
-- **The word tables:** `query.py --quick` no longer cuts the ending of a word that only looks like a plural, as in `news` and `new` ([#217](https://github.com/ko-itbuddy/anchorwiki/issues/217)).
-- **Why no table was read:** when no table definitions are registered, `ddl.py`, `map.py` and `update.py` say so in one line, with the page that tells how to register them ([#34](https://github.com/ko-itbuddy/anchorwiki/issues/34)).
-- **Language servers on a company network:** when `anc install` fails because of a certificate, it says which environment variable has to name your company's certificate file ([#37](https://github.com/ko-itbuddy/anchorwiki/issues/37)).
-- **Deeply nested code files:** a file with more than 100 names within names is passed over at once, and `map.py` and `update.py` name it ([#58](https://github.com/ko-itbuddy/anchorwiki/issues/58)).
-- **Answers with many signs:** an answer with thousands of signs such as `#` in a row is checked at once. So is one that repeats `figma:` ([#78](https://github.com/ko-itbuddy/anchorwiki/issues/78)).
-- **Checked facts survive rewritten commits:** when a forced push only changes the commits and the cited lines are the same, a fact stays confirmed. The original commit and the day of the move are kept ([#21](https://github.com/ko-itbuddy/anchorwiki/issues/21)).
-- **See what would vanish from the map:** `map.py --dry-run` lists each item with its file and the reason; `--json` gives the whole list ([#24](https://github.com/ko-itbuddy/anchorwiki/issues/24)).
-- **Descriptions are checked against the code:** names and comments are no evidence, and a function without a known caller stays unconfirmed. `review.py next --sample` draws 50 descriptions to review first ([#27](https://github.com/ko-itbuddy/anchorwiki/issues/27)).
-- **Files a language server cannot take:** the rest of the source is still mapped, and `map.py` and `update.py` name the files that were not read ([#186](https://github.com/ko-itbuddy/anchorwiki/issues/186)).
-- **Files taken for generated ones:** `map.py` and `update.py` also name the code files they pass over, such as one with a line over 5,000 characters ([#188](https://github.com/ko-itbuddy/anchorwiki/issues/188)).
-- **Corrections stay:** the next update undid a correction of a ticket, page, screen or regulation without a word. The correction now stays, and you are told when its original changes afterwards ([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213)).
-- **API paths in settings files:** Paths such as `${shop.api}` in Spring code are now read from the settings files. When environments have different values, every path is shown with its environment. A setting that looks private is shown by its name, not its value (#33).
-- **Scheduled jobs:** Functions with Spring's `@Scheduled` are shown as starting points, with their time. With a pack of your own, add the lines that `map.py` prints (#29).
-- **Tables that only the code names:** A table named in `@Table` or in a QueryDSL class is shown even without the SQL file that creates it, marked as not seen (#35).
-- **QueryDSL:** Functions that read or write tables through QueryDSL are linked to those tables (#36).
-- **Several databases:** When an app uses more than one database, the entity packages in its settings decide whose table is meant (#43).
-- **Writes without `save`:** A function that changes a loaded JPA entity inside a transaction is now shown as writing to the table (#168).
-- **Requests of a common function:** A request sent through a common function imported with `import * as` is now read and linked to the API of the server (#222).
+- **Rows that came in were lost:** in 0.5.0, rows that a pull or merge brought in while a command was running could disappear. If you still use 0.5.0, pull only after the command has ended ([#297](https://github.com/ko-itbuddy/anchorwiki/issues/297), [#289](https://github.com/ko-itbuddy/anchorwiki/issues/289)).
+- **A missing SQL file:** it is no longer taken for an empty table; the command stops ([#290](https://github.com/ko-itbuddy/anchorwiki/issues/290)).
+- **Corrections stay:** what you corrected in a ticket, page, screen or regulation is still there after the next update. When only the commit changes and the lines are the same, a confirmed fact stays confirmed ([#213](https://github.com/ko-itbuddy/anchorwiki/issues/213), [#21](https://github.com/ko-itbuddy/anchorwiki/issues/21)).
+- **Evidence from the wrong file:** with several web pages or papers in one source, each is now read only from its own file ([#298](https://github.com/ko-itbuddy/anchorwiki/issues/298)).
+- **Working side by side:** `update.py` no longer ends as failed when another command stores something in the same wiki. An item that another wiki points to can be changed ([#299](https://github.com/ko-itbuddy/anchorwiki/issues/299), [#121](https://github.com/ko-itbuddy/anchorwiki/issues/121)).
+- **Missing or doubled code:** classes and functions no longer drop out of the search, and a Java function is no longer stored under two names ([#270](https://github.com/ko-itbuddy/anchorwiki/issues/270), [#269](https://github.com/ko-itbuddy/anchorwiki/issues/269)).
+- **Mapping NestJS:** it no longer stops at an app whose `children` list names a module alone ([#293](https://github.com/ko-itbuddy/anchorwiki/issues/293)).
+- **Quick search:** it answers in a wiki of documents alone and no longer cuts words such as `news` that only look like a plural. When the wide search fails, the places found by keywords are still shown ([#257](https://github.com/ko-itbuddy/anchorwiki/issues/257), [#217](https://github.com/ko-itbuddy/anchorwiki/issues/217), [#238](https://github.com/ko-itbuddy/anchorwiki/issues/238)).
+- **Checks of small wikis:** `check.py` no longer fails for good when a wiki holds only items written by hand, reads a folder without git, or has a source without code to read ([#256](https://github.com/ko-itbuddy/anchorwiki/issues/256), [#260](https://github.com/ko-itbuddy/anchorwiki/issues/260), [#259](https://github.com/ko-itbuddy/anchorwiki/issues/259)).
+- **Requests and SQL that were missed:** requests through a common function imported with `import * as` are read, and so is SQL on the line after a `--` comment ([#222](https://github.com/ko-itbuddy/anchorwiki/issues/222), [#181](https://github.com/ko-itbuddy/anchorwiki/issues/181)).
+- **Windows:** paths in the commands it prints no longer break in Git Bash, and the help is shown correctly on a Korean Windows ([#292](https://github.com/ko-itbuddy/anchorwiki/issues/292), [#264](https://github.com/ko-itbuddy/anchorwiki/issues/264)).
+- **The install archive:** the check after installing works for a version tag too. The examples are no longer in the archive but in [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples) ([#253](https://github.com/ko-itbuddy/anchorwiki/issues/253), [#271](https://github.com/ko-itbuddy/anchorwiki/issues/271)).
+
+#### Known limits of 0.8.0
+
+- **It can miss what breaks:** when Express handles a request with a function without a name, as in `app.post(address, async (req, res) => ...)`, asking about a function called inside shows neither the API nor the screen, and does not say that they are missing. Links between documents are not followed either ([#300](https://github.com/ko-itbuddy/anchorwiki/issues/300)).
+- **"Unknown" is a common answer about empty values:** only SQL written out in the code is judged. How a value moves inside a function, and JPA, cannot be followed ([#17](https://github.com/ko-itbuddy/anchorwiki/issues/17), [#18](https://github.com/ko-itbuddy/anchorwiki/issues/18)).
+- **Some things are slower:** storing 25,000 passages for the first time took 12.7 seconds with 0.5.0 and takes 20.6 seconds with 0.8.0. Updating after one changed document went from 6.2 to 3.6 seconds, but in a small wiki of about 300 passages it went from 0.4 to 0.7 seconds. This was measured on Linux ([#233](https://github.com/ko-itbuddy/anchorwiki/issues/233)).
+- **PHP and Windows:** PHP for Windows has no `posix`, so the language server does not run there. The parser alone reads PHP, and more calls stay unconfirmed. Elsewhere reading PHP is slower too: 153 files took 2.5 seconds before and take 36 seconds now ([#302](https://github.com/ko-itbuddy/anchorwiki/issues/302)).
+- **Confluence, Jira and Figma:** not every kind of real account has been tried. Fetching documents still needs a token ([#149](https://github.com/ko-itbuddy/anchorwiki/issues/149), [#183](https://github.com/ko-itbuddy/anchorwiki/issues/183), [#184](https://github.com/ko-itbuddy/anchorwiki/issues/184)).
+- **What an AI or Noir has read:** how exactly a light model reads documents has not been measured, and Noir was tried only on made-up examples. That is why both arrive as unverified ([#258](https://github.com/ko-itbuddy/anchorwiki/issues/258), [#235](https://github.com/ko-itbuddy/anchorwiki/issues/235)).
+- **Not possible yet:** `migrate.py --merge` does not handle a rebase or cherry-pick. Words of a screen behind a translation key and the names of input fields are not read. There is no one-line install for Windows ([#25](https://github.com/ko-itbuddy/anchorwiki/issues/25), [#111](https://github.com/ko-itbuddy/anchorwiki/issues/111), [#220](https://github.com/ko-itbuddy/anchorwiki/issues/220)).
 
 ## 0.5.0
 

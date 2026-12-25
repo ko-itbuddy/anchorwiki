@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from kagkit.adapters.ddl.check_query import check_query
 from kagkit.adapters.vcs.trust import quoted
-from kagkit.application.ask_value_uc import AskedValues
-from kagkit.application.can_it_be_uc import SqlReading
 from scripts._wiring import KBContext, make_vcs_by_kind
 
 if TYPE_CHECKING:
+    from kagkit.application.ask_value_uc import AskedValues
     from kagkit.ports.ddl import DdlReader
 
 
@@ -21,7 +21,10 @@ def _definition_reader() -> DdlReader:
 
 
 def asked_values(ctx: KBContext) -> AskedValues:
+    """Called only for a question about an empty value: it brings the readers of definitions with it."""
     from kagkit.adapters.route_map.commit_tree import CommitSourceTree
+    from kagkit.application.ask_value_uc import AskedValues
+    from kagkit.application.can_it_be_uc import SqlReading
 
     kb, code = str(ctx.kb_dir), make_vcs_by_kind()["code"]
     return AskedValues(
@@ -31,4 +34,5 @@ def asked_values(ctx: KBContext) -> AskedValues:
         to_read=f"uv run --extra map --extra ddl scripts/map.py --kb {quoted(kb)}",
         to_close=f"uv run scripts/map.py --kb {quoted(kb)} --gaps --fillable",
         to_judge=lambda question: f"uv run --extra ddl scripts/answer.py --kb {quoted(kb)} {quoted(question)}",
+        to_check=check_query,
     )

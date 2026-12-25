@@ -29,6 +29,7 @@ from kagkit.application.group_uc import clear_groups, run_grouping  # noqa: E402
 from kagkit.application.misread import drop_misread  # noqa: E402
 from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, count_review_items, promote_row  # noqa: E402
+from kagkit.domain import checks  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.grouping import Group, GroupingFailed, UnknownGrouper, grouping_input, look  # noqa: E402
 from kagkit.domain.model import canonical_json, Change  # noqa: E402
@@ -42,6 +43,7 @@ from scripts import group as group_cli  # noqa: E402
 from scripts import query as query_cli  # noqa: E402
 from scripts import restore as restore_cli  # noqa: E402
 from scripts import review as review_cli  # noqa: E402
+from scripts import words as words_cli  # noqa: E402
 from tests.test_map_write import ANY_FN, CART_FN, CART_ID, ONE, MapCase  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -352,6 +354,15 @@ class TestItIsNoFact(GroupCase):
                 self.assertIn("calculated", done.error)
         self.assertEqual(self.files(), before)
 
+    def test_a_group_gets_no_everyday_words(self) -> None:
+        before = self.files()
+        for row in (ORDERS, STATE):
+            code, said = self.cli(words_cli, "--row", row, "--add", "주문 일")
+            self.assertEqual(code, 1, said)
+            self.assertIn("calculated", said)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.cli(words_cli, "--row", A, "--add", "주문 읽기")[0], 0)
+
     def test_delete_leaves_groups_to_the_tool(self) -> None:
         done = delete_rows(self.codec, self.dumps, PACK, CLOCK, [f"node:{ORDERS}"], reason="no", apply=True)
         self.assertFalse(done.ok)
@@ -569,6 +580,56 @@ class TestTheCommand(GroupCase):
         self.assertEqual(self.files(), before)
         self.assertEqual(self.cli(group_cli, "--clear")[0], 0)
         self.assertFalse(self.look().stored)
+
+    def words_on_a_group(self) -> None:
+        """As `words.py` wrote them while it took a group for a row; a review has looked at one."""
+        self.group()
+        grade, told = {"evidence": "", "confidence": "heuristic"}, []
+        for row, word in ((ORDERS, "주문 일"), (A, "주문 읽기")):
+            told += [Change("upsert", "concept", {"key": f"say.{row}", "phrase": "orders", "confidence": "heuristic"}),
+                     Change("upsert", "node_concept", {"node_id": row, "concept": f"say.{row}", **grade}),
+                     Change("upsert", "term", {"term": word, "concept": f"say.{row}", "origin": "agent", **grade})]
+        self.tool(*told)
+        self.assertTrue(add_review_verdict(
+            self.codec, CLOCK, self.dumps, PACK, faults_of, row_key=f"term:주문 일|say.{ORDERS}", verdict="refuted", reason="no").ok)
+
+    def left(self) -> tuple[set[str], int]:
+        return {t["term"] for t in self.rows().table("term") if t["concept"].startswith("say.")}, len(self.rows().table("review"))
+
+    def test_words_that_stand_on_a_group_are_told(self) -> None:
+        self.words_on_a_group()
+        found = checks.groups(self.rows(), PACK, "by-file", True)
+        self.assertEqual((found.ok, found.warning), (True, True))
+        self.assertIn("1 everyday word(s) stand on groups", found.detail)
+        self.assertIn("scripts/group.py", found.detail)
+
+    def test_clear_takes_out_the_words_that_stand_on_a_group(self) -> None:
+        self.words_on_a_group()
+        said = StringIO()
+        with redirect_stdout(said):
+            code = group_cli._tell("", clear_groups(self.codec, self.dumps, PACK, faults_of), False, False)
+        self.assertEqual(code, 0)
+        self.assertIn("1 everyday word(s) stood on calculated groups, where no search reads them, and were taken out: 주문 일", said.getvalue())
+        self.assertEqual(self.left(), ({"주문 읽기"}, 0))
+
+    def test_the_preview_names_the_words_and_leaves_them(self) -> None:
+        self.words_on_a_group()
+        before = self.files()
+        done = clear_groups(self.codec, self.dumps, PACK, faults_of, dry_run=True)
+        self.assertEqual((done.words, done.written, self.files()), ((f"주문 일 ({ORDERS})",), False, before))
+
+    def takes_them_out(self, run) -> None:
+        self.words_on_a_group()
+        done = self.group(run)
+        self.assertTrue(done.ok, done.error)
+        self.assertEqual((done.words, done.written), ((f"주문 일 ({ORDERS})",), True))
+        self.assertEqual(self.left(), ({"주문 읽기"}, 0))
+
+    def test_a_run_takes_out_the_words_of_a_group_that_stays(self) -> None:
+        self.takes_them_out(by_file)
+
+    def test_a_run_takes_out_the_words_of_a_group_that_goes(self) -> None:
+        self.takes_them_out(lambda nodes, edges, seed=0: ("by-file", "1", [Group("all", "all", (A, B, C, D))]))
 
     def test_wrong_use(self) -> None:
         for args in (["--status", "--clear"], ["--timeout", "0"], ["--timeout", "soon"]):

@@ -1367,6 +1367,19 @@ class TestMapIntoKb(KbCase):
         with mock.patch.object(check, "pinned_versions", lambda: {**PINNED, "java": "2.1"}):
             self.assertRegex(self.c15(), r"^FAIL .*api: read by lsp\.java@2\.0, pinned 2\.1")
 
+    def test_with_another_server_of_php_only_php_is_read_anew_and_once(self) -> None:
+        self.states.clear()
+        self.map()
+        self.versions["php"] = "5.0"
+        with mock.patch.object(map_cli, "pinned_versions", lambda: {**PINNED, "php": "5.0"}):
+            self.started.clear()
+            self.map()
+            self.assertEqual({use.source for server in self.started for use in server.account}, {"shop"})
+            self.assertIn("lsp.php@5.0", self.index("shop")["analyzers"].split())
+            self.started.clear()
+            self.map()
+            self.assertEqual([use.source for server in self.started for use in server.account], [])
+
     def test_the_preview_fails_when_a_server_is_missing(self) -> None:
         source = f"--source=api={self.root / 'api'}"
         code, out, _ = run(map_cli.main, source, "--json")

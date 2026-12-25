@@ -41,7 +41,7 @@ class ImportFilesTest(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.kb, self.files = self.home / "kb", self.home / "kb" / "dumps"
-        shutil.copytree(ROOT / "examples" / "shop" / "kb", self.kb)
+        shutil.copytree(ROOT / "examples" / "shop" / "kb", self.kb, ignore=tests.AS_IN_GIT)
         self.codec, self.ticks = WikiCodec(), 0
         rows = self.codec.load(str(self.files)).rows
         linked(rows, "fn.shop-code/coupons.py::apply_coupon", "rule.one", "a rule elsewhere")

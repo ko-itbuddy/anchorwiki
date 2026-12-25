@@ -24,12 +24,18 @@ from kagkit.adapters.fs import LocalFS, is_here  # noqa: E402
 from kagkit.adapters.program import program_line  # noqa: E402
 from kagkit.adapters.vcs.running_branch import files_on  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
-from kagkit.application.answer_uc import AnswerOutcome, about_others, completed, produce_answer  # noqa: E402
+from kagkit.application.answer_uc import (  # noqa: E402
+    AnswerOutcome,
+    about_others,
+    completed,
+    produce_answer,
+)
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
 from kagkit.application.places_uc import MOST_LINES, look_up  # noqa: E402
-from kagkit.domain.answer_lines import LOOK  # noqa: E402, F401 - said by the command
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
+from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
+from kagkit.domain.answer_lines import LOOK  # noqa: E402, F401 - said by the command
 from kagkit.domain.answer_schema import (  # noqa: E402
     render_answer_markdown,
     validate_ai_response_against_packet,
@@ -37,18 +43,40 @@ from kagkit.domain.answer_schema import (  # noqa: E402
 )
 from kagkit.domain.filters import FilterError, Page, Where  # noqa: E402
 from kagkit.domain.freshness import sync_mode_of  # noqa: E402
-from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.logical_form import QueryPlan  # noqa: E402
-from kagkit.domain.shown_groups import list_table  # noqa: E402
 from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
 from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
+from kagkit.domain.shown_groups import list_table  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
 from kagkit.domain.told import one_line, quotation, told  # noqa: E402
-from scripts._filters import add_filter_options, as_of_today, deleted_of, deleted_table, groups_of, plan_of, search_of, wants_deleted  # noqa: E402
-from scripts._several import Kept, answer_several, names_of  # noqa: E402
+from scripts._filters import (  # noqa: E402
+    add_filter_options,
+    as_of_today,
+    deleted_of,
+    deleted_table,
+    groups_of,
+    plan_of,
+    search_of,
+    wants_deleted,
+)
 from scripts._parts import add_part_options, check_part_options, in_parts  # noqa: E402
+from scripts._several import Kept, answer_several, names_of  # noqa: E402
 from scripts._values import asked_values  # noqa: E402
-from scripts._wiring import KBContext, add_kb_option, cache_or_none, closes_snapshots, kb_or_exit, load_kb_context, make_evidence_adapters, make_history, make_vcs_by_kind, make_view, originals_of, with_fetch_line  # noqa: E402
+from scripts._wiring import (  # noqa: E402
+    KBContext,
+    add_kb_option,
+    cache_or_none,
+    closes_snapshots,
+    kb_or_exit,
+    load_kb_context,
+    make_evidence_adapters,
+    make_history,
+    make_vcs_by_kind,
+    make_view,
+    originals_of,
+    with_fetch_line,
+)
+
 
 def _folders(ctx: KBContext) -> dict[str, Path]:
     """Where the originals lie on this computer, for somebody who looks there."""
@@ -332,7 +360,7 @@ def _produced(
         where=where,
         page=page,
         grouper=ctx.cfg.grouper,
-        values=asked_values(ctx),
+        values=lambda: asked_values(ctx),
         include_refuted=args.include_refuted or "refuted" in where.reviewed,  # otherwise no refuted row is in the view
         all_warnings=args.all_warnings,
         peers=ctx.peers,

@@ -76,14 +76,14 @@ https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone �
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 以上 |
 | Java | `java` | 51 MB（ダウンロードサイズ） | Java 21 以上 |
 | Spring | `spring` と `java` の両方 | `spring` 88 MB（ダウンロードサイズ） | Java 21 以上 |
-| PHP·Laravel | `php` | 117 MB | Node。このサーバー（Intelephense）はオープンソースではありません。利用条件はパッケージの `LICENSE.txt` を参照してください |
+| PHP·Laravel | `php` | 4.8 MB（ダウンロードサイズ） | PHP 8.2 以上と PHP 拡張 `mbstring`、`posix`、`tokenizer`。Windows 版 PHP には `posix` がないため、このサーバー（Phpactor）は macOS、Linux、WSL でのみ動作します。Windows では PHP をパーサーだけで読み、確認できない呼び出しはそのように記録します |
 | Vue | `vue` | 48 MB | Node |
 | Angular | `angular` | 53 MB | Node 22 系は 22.22.3 以上、24 系は 24.15 以上、または 26 以上 |
 | Python | `python` | 19 MB | Node |
 
 メモリーを最も多く使うのは Java 側です。公開されているサンプル 2 つ（Spring のサーバーと Angular の画面、コードファイル 335 個）の地図を初めて描いたときは、43.5 秒かかり、メモリーを最大で約 1.7 GB 使いました。これは 12 コア、メモリー 36 GB の Mac で一度だけ測った値です。何も変わっていない状態では、描き直しに 1.4 秒、質問 1 件に約 1 秒かかりました。
 
-新しいバージョンは、Windows、Linux、macOS のすべてで自動テストに合格してから公開します。その間の変更は、いずれか一つの OS で全テストを実行します。会社の大きなリポジトリでどのくらい時間がかかるかは、まだ測っていません。
+0.8.0と1.0.0以降のすべてのバージョンは、Windows、Linux、macOS のすべてで自動テストに合格してから公開します。それ以外のバージョンは、macOS で合格すれば公開します。会社の大きなリポジトリでどのくらい時間がかかるかは、まだ測っていません。
 
 ## どこまで確認したか
 

@@ -11,6 +11,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.model import TOOL_CHECKED, Rows, canonical_json
 from kagkit.domain.documents import is_mention
 from kagkit.domain.node_id import NODE_REFERENCES, new_id
@@ -134,6 +135,16 @@ def hand_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any]) -> 
         if there is not None and is_calculated(pack, of, there):
             return f"{row_key_for_row(of, there)} is a calculated group, not a fact: it is not cited, reviewed or linked"
     return ""
+
+
+def words_on_groups(rows: Rows, pack: Pack) -> dict[str, str]:
+    """The rows of everyday words that stand on a calculated group, where no search reads them: row key -> the word and
+    its group, "" for a row that only joins the two."""
+    groups = {OWN_WORDS + str(r["id"]): str(r["id"]) for t, r in stored_rows(rows, pack).values() if t == "node"}
+    return {
+        row_key_for_row(table, r): f"{r['term']} ({groups[str(r[column])]})" if table == "term" else ""
+        for table, column in (("concept", "key"), ("node_concept", "concept"), ("term", "concept")) if groups
+        for r in rows.table(table) if str(r[column]) in groups}
 
 
 # ---- input and result -----------------------------------------------------------------------------

@@ -162,7 +162,7 @@ class SupersededTest(unittest.TestCase):
     def test_replaced_regulations_are_marked_the_same_from_a_kept_view(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             library = Path(tmp) / "town-library"
-            shutil.copytree(ROOT / "examples" / "town-library", library)
+            shutil.copytree(ROOT / "examples" / "town-library", library, ignore=tests.AS_IN_GIT)
             env = {"KAG_CACHE_DIR": str(Path(tmp) / "machine")}
             toml = library / "kb" / "kb.toml"
             text = toml.read_text(encoding="utf-8")

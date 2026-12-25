@@ -10,7 +10,7 @@ from typing import Any
 
 from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.decision import OPEN, REPLACED
-from kagkit.domain.log_lines import HEADINGS
+from kagkit.domain.log_lines import HEADINGS, PERSON
 
 NO_RECORD = "기록 없음"
 _ID = re.compile(r"(?<![\w.])log\.\d{4}-\d{2}-\d{2}\.[a-z0-9]{2,12}(?![\w])")
@@ -117,6 +117,8 @@ def problems_of(text: str, report: Reported) -> list[str]:
             found.append(f"line {number}: rests on a line that nobody confirmed; write {report.badge} there")
         if grades == {"heuristic"} and _SURE.search(said):
             found.append(f"line {number}: gives a better grade than the log")
+        if "confirmed:person" in said and not any(known[i].get("confirmed_by") == PERSON for i in cited):
+            found.append(f"line {number}: says that a person confirmed it, and no person did")
     return found
 
 

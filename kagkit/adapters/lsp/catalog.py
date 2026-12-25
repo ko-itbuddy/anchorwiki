@@ -22,7 +22,7 @@ LOCKS = Path(__file__).resolve().parent / "locks"
 _KINDS = ("npm", "file", "zip", "tar")
 _KEYS = {
     "title", "languages", "version", "license", "source", "kind", "sha256", "size", "command",
-    "needs", "java", "packages", "lock", "on_path", "version_flag", "version_from",
+    "needs", "java", "php", "php_extensions", "packages", "lock", "on_path", "version_flag", "version_from",
 }
 
 
@@ -40,6 +40,8 @@ class Pinned:
     command: tuple[str, ...]
     needs: tuple[str, ...] = ()
     java: int = 0  # the oldest Java it runs on
+    php: str = ""  # the oldest PHP it runs on
+    php_extensions: tuple[str, ...] = ()  # that PHP must have loaded
     packages: tuple[str, ...] = ()
     lock: str = ""
     on_path: tuple[str, ...] = ()

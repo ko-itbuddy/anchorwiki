@@ -1,7 +1,7 @@
 {
- "server": "php@1.18.5",
+ "server": "php@2026.11.22.0",
  "files": {
-  "Price.php": "<?php\nnamespace App;\nclass Price {\n    public function __construct(private ?int $cents = null) {}\n    /** @return Price[] */\n    public static function of(int $cents, string $currency = null, string ...$more) { return []; }\n    public function amount(\\DateTime $day): int { return 1; }\n    public function same(self|null $other): ?string { return null; }\n}\nfunction twice(int|float $n): int|float { return $n * 2; }\n"
+  "Price.php": "<?php\nnamespace App;\nclass Price {\n    public function __construct(private ?int $cents = null) {}\n    /** @return Price[] */\n    public static function of(int $cents, string $currency = null, string ...$more) { return []; }\n    public function amount(\\DateTime $day): int { return 1; }\n    public function same(self|null $other): ?string { return null; }\n    /** @param Price $other\n     * @return Price */\n    public function add($other) { return $this; }\n    /** @return Price */\n    public function like(object $other): object { return $this; }\n    public static function make(): static { return new static(); }\n}\nfunction twice(int|float $n): int|float { return $n * 2; }\n"
  },
  "answers": [
   [
@@ -14,7 +14,7 @@
    {
     "contents": {
      "kind": "markdown",
-     "value": "__App\\\\Price::\\_\\_construct__\n\n```php\n<?php\npublic function __construct(?int $cents = null) { }\n```\n\n_@param_ `null|int $cents`\n\n_@return_ `void`"
+     "value": "### Price # __construct\n\n```php\n<?php public function __construct(?int $cents)\n```"
     },
     "range": {
      "start": {
@@ -38,7 +38,7 @@
    {
     "contents": {
      "kind": "markdown",
-     "value": "__App\\\\Price::of__\n\n```php\n<?php\npublic static function of(int $cents, ?string $currency = null, string ...$more) { }\n```\n\n_@param_ `int $cents`\n\n_@param_ `string|null $currency`\n\n_@param_ `string ...$more`\n\n_@return_ `Price[]`"
+     "value": "### Price # of\n\n**Return** *Price[]*:\n\n```php\n<?php public static function of(int $cents, string $currency, string ...$more): Price[]\n```"
     },
     "range": {
      "start": {
@@ -62,7 +62,7 @@
    {
     "contents": {
      "kind": "markdown",
-     "value": "__App\\\\Price::amount__\n\n```php\n<?php\npublic function amount(DateTime $day): int { }\n```\n\n_@param_ `\\DateTime $day`\n\n_@return_ `int`"
+     "value": "### Price # amount\n\n```php\n<?php public function amount(Ⓒ DateTime $day): int\n```"
     },
     "range": {
      "start": {
@@ -86,7 +86,7 @@
    {
     "contents": {
      "kind": "markdown",
-     "value": "__App\\\\Price::same__\n\n```php\n<?php\npublic function same(?Price $other): ?string { }\n```\n\n_@param_ `\\App\\Price|null $other`\n\n_@return_ `null|string`"
+     "value": "### Price # same\n\n```php\n<?php public function same(?self(App\\Price) $other): ?string\n```"
     },
     "range": {
      "start": {
@@ -104,22 +104,70 @@
    "textDocument/hover",
    "Price.php",
    [
-    9,
-    9
+    10,
+    20
    ],
    {
     "contents": {
      "kind": "markdown",
-     "value": "__App\\\\twice__\n\n```php\n<?php\nfunction twice(int|float $n): int|float { }\n```\n\n_@param_ `int|float $n`\n\n_@return_ `int|float`"
+     "value": "### Price # add\n\n- **$other**: *Price*\n\n**Return** *Price*:\n\n```php\n<?php public function add(Ⓒ Price $other): Ⓒ Price\n```"
     },
     "range": {
      "start": {
-      "line": 9,
-      "character": 9
+      "line": 10,
+      "character": 20
      },
      "end": {
-      "line": 9,
-      "character": 14
+      "line": 10,
+      "character": 23
+     }
+    }
+   }
+  ],
+  [
+   "textDocument/hover",
+   "Price.php",
+   [
+    12,
+    20
+   ],
+   {
+    "contents": {
+     "kind": "markdown",
+     "value": "### Price # like\n\n**Return** *Price*:\n\n```php\n<?php public function like(object $other): Ⓒ Price\n```"
+    },
+    "range": {
+     "start": {
+      "line": 12,
+      "character": 20
+     },
+     "end": {
+      "line": 12,
+      "character": 24
+     }
+    }
+   }
+  ],
+  [
+   "textDocument/hover",
+   "Price.php",
+   [
+    13,
+    27
+   ],
+   {
+    "contents": {
+     "kind": "markdown",
+     "value": "### Price # make\n\n```php\n<?php public static function make(): Ⓒ Price\n```"
+    },
+    "range": {
+     "start": {
+      "line": 13,
+      "character": 27
+     },
+     "end": {
+      "line": 13,
+      "character": 31
      }
     }
    }

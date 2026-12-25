@@ -247,7 +247,7 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             lib_copy = Path(tmp) / "town-library"
-            shutil.copytree(ROOT / "examples" / "town-library", lib_copy)
+            shutil.copytree(ROOT / "examples" / "town-library", lib_copy, ignore=tests.AS_IN_GIT)
             lib_kb = lib_copy / "kb"
             fs = LocalFS(ROOT)
             codec = WikiCodec()

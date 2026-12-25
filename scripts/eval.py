@@ -1,8 +1,10 @@
-"""CLI: uv run scripts/eval.py [--kb DIR] [--eval PATH ...] [--show]
+"""CLI: uv run scripts/eval.py [--kb DIR] [--eval PATH ...] [--quick | --global] [--show]
 
 Without --eval it runs `eval.json` beside the KB folder and every `eval.*.json` there.
 Exit 1 when a set scores below its floor; stderr then names the questions that the floor does not count.
 Of a blind set it gives their number only, unless --show is set.
+With --quick or --global that search of query.py is scored: a rank is then the number of the place that shows
+the row, and the floors, which are written for the usual search, are left out.
 """
 
 from __future__ import annotations
@@ -22,7 +24,9 @@ stop_if_too_old("eval", packages=True)  # before an import that such a Python ca
 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.cache.view_cache import program_id  # noqa: E402
+from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.application.eval_searches import GLOBAL, QUICK, USUAL  # noqa: E402
 from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, named_row  # noqa: E402
@@ -63,6 +67,9 @@ def main(argv: list[str] | None = None) -> int:
     add_kb_option(parser)
     parser.add_argument("--eval", dest="eval_paths", action="append", default=None, help="Path to a question set; can be repeated")
     parser.add_argument("--show", action="store_true", help="Print the questions of a blind set too: it is not blind for you after that")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument("--quick", dest="search", action="store_const", const=QUICK, default=USUAL, help="Score `query.py --quick` instead of the usual search")
+    which.add_argument("--global", dest="search", action="store_const", const=GLOBAL, help="Score `query.py --global`; the KB needs calculated groups")
     args = parser.parse_args(argv)
 
     try:
@@ -83,6 +90,7 @@ def main(argv: list[str] | None = None) -> int:
             scores = run_eval(
                 fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, stores=lambda name: SqliteStore(str(Path(folder) / f"{name}.db")),
                 evidence_adapters=make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), sets=sets,
+                search=args.search, match=match_expr, grouper=ctx.cfg.grouper,
             )
         with ctx.codec.look(str(ctx.dump_dir)) as unit:
             version = search_version(unit.everything(), program_id())
@@ -94,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     for score in scores:
         if score.name not in met or args.show:
             print("\n".join(score.details))
-        kind = " blind" if score.name in met else ""
+        kind = (" blind" if score.name in met else "") + (f" --{args.search}" if args.search != USUAL else "")
         print(f"{'FAIL' if score.below else 'ok'} eval {score.name}{kind} {_line(score, score.aligned)}")
         print(f"  if a review passed every unreviewed everyday word: {_line(score, score.passed)}")
         print(f"  without everyday words: {_line(score, score.bare)}")

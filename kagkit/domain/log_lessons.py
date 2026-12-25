@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.answer_schema import grade_badge
+from kagkit.domain.git_address import on_a_drive
+from kagkit.domain.signs import is_number
 
 Fact = Mapping[str, Any]
 
@@ -19,7 +21,7 @@ class Lessons:
 
     facts: Mapping[str, Fact]
     attrs: Mapping[str, Mapping[str, Any]]
-    proposed: Mapping[str, str]  # a lesson that nobody confirmed yet -> the one that it wants to correct
+    proposed: Mapping[str, str]  # a lesson that no person confirmed yet -> the one that it wants to correct
     badge: str = "미확인"
 
     def holds_for(self, one: str) -> str:
@@ -80,6 +82,28 @@ def nearly_the_same(one: str, other: str) -> bool:
     return 2 * len(pairs[0] & pairs[1]) >= _ALIKE * (len(pairs[0]) + len(pairs[1])) > 0
 
 
+_INSIDE = (".internal", ".local", ".corp", ".lan", ".intranet", ".home.arpa")  # how names of servers end that only one network knows
+
+
+def names_a_place(text: str) -> bool:
+    """Whether a text names a folder of a computer or a server. The path of a file inside its repository is none."""
+    for given in text.replace("->", " ").split():
+        word = given.strip("\"'`()[]{}<>,;")
+        if "://" in word or "@" in word.strip("@") or on_a_drive(word) or word.startswith("\\\\"):
+            return True
+        for part in word.replace("=", ":").split(":"):
+            if len(part) > 1 and part.startswith(("/", "~/", "../")) or _is_a_number_of_a_server(part):
+                return True
+            if any(f"{end}/" in f"{part.casefold()}/" for end in _INSIDE):
+                return True
+    return False
+
+
+def _is_a_number_of_a_server(word: str) -> bool:
+    parts = word.split("/")[0].split(".")
+    return len(parts) == 4 and all(is_number(part) and int(part) < 256 for part in parts)
+
+
 def _words(text: object) -> str:
     return " ".join(str(text or "").split())
 
@@ -97,6 +121,8 @@ def render(lessons: Lessons, chosen: Collection[str], notes: Mapping[str, Sequen
         lines += [f"  {_words(note)}" for note in notes.get(one, ())]
         for other in lessons.facts:
             if other != one and lessons.holds_for(other) == one:
-                said = f"고치자는 제안, {lessons.badge}" if other in lessons.proposed else "바로잡기 전"
+                by_an_ai = lessons.facts[other].get("confidence") == "confirmed"
+                grade = grade_badge(lessons.facts[other], lessons.badge) if by_an_ai else lessons.badge
+                said = f"고치자는 제안, {grade}" if other in lessons.proposed else "바로잡기 전"
                 lines.append(f"  {said}: {_words(lessons.attrs[other].get('next_time'))} `{other}`")
     return lines

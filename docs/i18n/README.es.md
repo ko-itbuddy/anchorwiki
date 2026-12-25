@@ -76,14 +76,14 @@ Los servidores de lenguaje solo hacen falta para dibujar el mapa. `uv run script
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 o posterior |
 | Java | `java` | 51 MB (tamaño de descarga) | Java 21 o posterior |
 | Spring | `spring` y `java`, ambos | `spring` 88 MB (tamaño de descarga) | Java 21 o posterior |
-| PHP·Laravel | `php` | 117 MB | Node. Este servidor (Intelephense) no es de código abierto. Consulte las condiciones de uso en el `LICENSE.txt` del paquete |
+| PHP·Laravel | `php` | 4.8 MB (tamaño de descarga) | PHP 8.2 o posterior con las extensiones de PHP `mbstring`, `posix` y `tokenizer`. PHP para Windows no tiene `posix`, así que este servidor (Phpactor) solo funciona en macOS, Linux y WSL. En Windows, PHP se lee solo con el analizador sintáctico y las llamadas no seguras quedan marcadas como tales |
 | Vue | `vue` | 48 MB | Node |
 | Angular | `angular` | 53 MB | Node 22 en la versión 22.22.3 o posterior, 24 en la 24.15 o posterior, o 26 o posterior |
 | Python | `python` | 19 MB | Node |
 
 La parte de Java es la que más memoria usa. Dibujar por primera vez el mapa de dos ejemplos públicos (un servidor Spring y una pantalla Angular, 335 archivos de código) llevó 43,5 segundos y usó hasta unos 1,7 GB de memoria. Se midió una sola vez, en un Mac con 12 núcleos y 36 GB de memoria. Sin ningún cambio, volver a dibujarlo llevó 1,4 segundos, y una pregunta, alrededor de 1 segundo.
 
-Una versión nueva se publica solo cuando las pruebas automáticas pasan en Windows, Linux y macOS. Los cambios intermedios pasan todas las pruebas en uno de estos sistemas. Todavía no se ha medido cuánto tarda en un repositorio grande de empresa.
+La versión 0.8.0 y todas a partir de la 1.0.0 se publican solo cuando todas las pruebas automáticas pasan en Windows, Linux y macOS. Para las demás basta con que pasen en macOS. Todavía no se ha medido cuánto tarda en un repositorio grande de empresa.
 
 ## Hasta dónde se ha comprobado
 

@@ -1,5 +1,5 @@
 {
-"read whole": {"chunk_node_rules": ["chunk_node_rule"], "list_nodes": ["node"], "load_all": ["chunk", "chunk_node", "concept", "concept_rel", "edge", "evidence", "former_name", "node", "node_concept", "review", "term"], "matching": ["node"], "search_chunks": ["chunk_node", "chunk_node_rule", "node"], "term_rules": ["term_rule"]},
+"read whole": {"list_nodes": ["node"], "load_all": ["chunk", "chunk_node", "concept", "concept_rel", "edge", "evidence", "former_name", "node", "node_concept", "review", "term"], "matching": ["node"], "search_chunks": ["chunk_node", "chunk_node_rule", "node"], "term_rules": ["term_rule"]},
 "nothing there": [
 ["search_nodes", []],
 ["search_said", []],
@@ -24,7 +24,6 @@
 ["sources_read", []],
 ["links_of", []],
 ["term_rules", []],
-["chunk_node_rules", []],
 ["fingerprint", null],
 ["integrity_check", ["store db missing"]]
 ],
@@ -329,7 +328,6 @@
 ["term_rules", "8265 characters, sha256 3e2b29a2c002a39cf5701ed86423f77d4cc8d7e6a51a8feab2cbec817b74f24c"],
 ["term_rules", "1077 characters, sha256 6083879f777760b60a5c9dcb4a897b47d8ac4f3ce0c40ecfbf4ef80d9cac2867"],
 ["term_rules", []],
-["chunk_node_rules", "2858 characters, sha256 44874c88693adcb6e96449278dfe50f8614accbdbc84c2182562be8a759a21e6"],
 ["row_times", "886 characters, sha256 997cffe725ec8206ec6f94219fc2134236db9ae7cc7bea6c27a75d3637ab7d38"],
 ["row_times", {"since": null, "rows": {}}],
 ["fingerprint", "state of shop"],
@@ -591,7 +589,6 @@
 ["term_rules", "1930 characters, sha256 6bf8236c54717a598e88d23bcd03b69f6362d14958619b0c8d2b95ce8bd942e5"],
 ["term_rules", "647 characters, sha256 53858cd498cd77a9762946f33ff9791dd48c232317509428336681d3dafc71b6"],
 ["term_rules", []],
-["chunk_node_rules", []],
 ["row_times", {"since": null, "rows": {"node:art.개정_2025.제4조": null, "node:art.이용규칙.제1조": null, "node:art.이용규칙.제3조": null, "node:art.이용규칙.제4조": null, "node:art.이용규칙.제7조": null, "node:reg.개정_2025": null, "node:reg.이용규칙": null}}],
 ["row_times", {"since": null, "rows": {}}],
 ["fingerprint", "state of town-library"],
@@ -898,7 +895,6 @@
 ["term_rules", "1372 characters, sha256 cf6c752c6b1375551658fefc3fadf10c192c668e0827f65e2f68b226a55a9b71"],
 ["term_rules", [{"term": "back", "node_id": "fn.app/pay.py::pay_back", "rule_kind": "field_value"}, {"term": "back", "node_id": "fn.app/pay.py::pay_back", "rule_kind": "identifier_split"}, {"term": "order", "node_id": "fn.app/pay.py::payOrder", "rule_kind": "field_value"}, {"term": "order", "node_id": "fn.app/pay.py::payOrder", "rule_kind": "identifier_split"}]],
 ["term_rules", []],
-["chunk_node_rules", [{"chunk_id": "c.pay", "node_id": "fn.app/pay.py::payOrder", "matched_literal": "payOrder"}, {"chunk_id": "c.pay", "node_id": "fn.app/pay.py::pay_back", "matched_literal": "pay_back"}, {"chunk_id": "c.pay.2", "node_id": "tb.orders", "matched_literal": "orders"}]],
 ["row_times", "445 characters, sha256 d4535d9d97c5be7999bc52ada874e47d24ea943a0984ad1c55ed54f1199c8c4d"],
 ["row_times", {"since": "2026-11-30T00:00:00Z", "rows": {}}],
 ["fingerprint", "state of invented"],

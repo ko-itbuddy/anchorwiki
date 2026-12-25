@@ -9,11 +9,12 @@ from pathlib import Path
 from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
+from kagkit.adapters.ddl.check_query import check_query
 from kagkit.application.ask_value_uc import AskedValues, values_asked, ways_back, writers_in
 from kagkit.domain.answer_schema import AnswerPacket, grade_badge, render_answer_markdown, validate_ai_response_against_packet
 from kagkit.domain.asked_value import asks_can_be_empty, asks_if_empty
 from kagkit.domain.can_it_be import CAN, CANNOT, CONDITIONS, NOT_NAMED, UNKNOWN, Line, Missing, Verdict
-from kagkit.domain.can_it_be_text import check_query, lines_of_asked, verdict_as_dict
+from kagkit.domain.can_it_be_text import lines_of_asked, verdict_as_dict
 from kagkit.domain.short_answer import fit
 from kagkit.domain.value_use import PASSED_ON, ROW_LEFT_OUT, UNCONFIRMED
 from scripts import add_source, answer, init, query
@@ -28,7 +29,7 @@ from tests.test_look_before_a_change import PACK
 from tests.test_lookups_use_an_index import ROOT, Watch
 
 NAMES = ("column.shop/main/orders::receiver_name", "orders.receiver_name", "receiver_name")
-COMMANDS = AskedValues((), None, lambda column: f"FOLLOW {column}", "READ", "CLOSE", lambda question: f"JUDGE {question}")
+COMMANDS = AskedValues((), None, lambda column: f"FOLLOW {column}", "READ", "CLOSE", lambda question: f"JUDGE {question}", check_query)
 
 
 class TheWords(unittest.TestCase):
@@ -115,7 +116,7 @@ def asked(question: str, follow: tuple[str, ...] = told.ALL, start: str = told.O
 
     sources = [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in told.NAMES]
     fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}")
-    asks = AskedValues(follow, None, COMMANDS.to_follow, "READ", "CLOSE", COMMANDS.to_judge)
+    asks = AskedValues(follow, None, COMMANDS.to_follow, "READ", "CLOSE", COMMANDS.to_judge, check_query)
     named = [{"id": start, "type": start.partition(".")[0], "label": "orders.name"}, {"id": told.FILL, "type": "function", "label": "fill"}]
     return values_asked(told.view_of(told.STORY), PACK, named, question, asks, sources, told.Git(), fs, "kb")
 
@@ -216,6 +217,8 @@ class InAWiki(unittest.TestCase):
         self.assertEqual(done[0], 0, done)
 
     def said(self, question: str) -> dict[str, Any]:
+        # The first question after a change makes the view from all rows, whatever it asks; this one is looked at.
+        self.assertEqual(run(answer.main, "--kb", str(self.kb), "score.receiver_name")[0], 0)
         watch = Watch()
         with watch.on():
             code, text, errors = run(answer.main, "--kb", str(self.kb), "--format", "json", question)

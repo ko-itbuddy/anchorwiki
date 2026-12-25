@@ -76,14 +76,14 @@ AI 智能体也请在这个 `anchorwiki` 文件夹中打开。这样就可以直
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 或更高版本 |
 | Java | `java` | 51 MB（下载大小） | Java 21 或更高版本 |
 | Spring | `spring` 和 `java` 两者 | `spring` 88 MB（下载大小） | Java 21 或更高版本 |
-| PHP·Laravel | `php` | 117 MB | Node。该服务器（Intelephense）不是开源软件。使用条款见软件包中的 `LICENSE.txt` |
+| PHP·Laravel | `php` | 4.8 MB（下载大小） | PHP 8.2 或更高版本，以及 PHP 扩展 `mbstring`、`posix`、`tokenizer`。Windows 版 PHP 没有 `posix`，因此该服务器（Phpactor）只能在 macOS、Linux 和 WSL 中运行。在 Windows 上仅用解析器读取 PHP，无法确认的调用会如实标明 |
 | Vue | `vue` | 48 MB | Node |
 | Angular | `angular` | 53 MB | Node 22 系列需 22.22.3 或更高，24 系列需 24.15 或更高，或者 26 及更高版本 |
 | Python | `python` | 19 MB | Node |
 
 Java 部分占用的内存最多。首次为两个公开示例（一个 Spring 服务器和一个 Angular 界面，共 335 个代码文件）绘制地图，用时 43.5 秒，内存最多用到约 1.7 GB。这是在一台 12 核、36 GB 内存的 Mac 上测得的一次结果。没有任何改动时，重新绘制用时 1.4 秒，一个问题约 1 秒。
 
-新版本只有在 Windows、Linux 和 macOS 上都通过自动化测试后才会发布。两个版本之间的改动只在其中一个系统上运行全部测试。在公司的大型仓库上要花多长时间，目前还没有测过。
+0.8.0 以及从 1.0.0 起的所有版本，只有在 Windows、Linux 和 macOS 上都通过全部自动化测试后才会发布。其他版本只要在 macOS 上通过即可发布。在公司的大型仓库上要花多长时间，目前还没有测过。
 
 ## 验证到了什么程度
 

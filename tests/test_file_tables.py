@@ -51,7 +51,7 @@ class FileTablesTest(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.kb, self.cache = self.home / "kb", self.home / "cache"
-        shutil.copytree(ROOT / "examples" / "shop" / "kb", self.kb)
+        shutil.copytree(ROOT / "examples" / "shop" / "kb", self.kb, ignore=tests.AS_IN_GIT)
         (self.kb / "kb.db").unlink(missing_ok=True)
         self.files = str(self.kb / "dumps")
         self.database = LivingDatabase(self.cache, PACK)

@@ -17,6 +17,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.review_uc import add_review_verdict, promote_row, review_items
 from kagkit.domain.alignment import OWN_WORDS, letter_pairs, squeeze
 from kagkit.domain.derived import is_searchable, row_words
+from kagkit.domain.grouping import hand_problem
 from kagkit.domain.model import VERDICT_VALUES, Change, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import refuted_rows
@@ -117,6 +118,9 @@ def _add_in(
     rows = unit.everything()
     nodes = {n["id"]: n for n in rows.table("node")}
     errors = [f"no such row: {node}" for node in given if node not in nodes]
+    errors += [
+        f"{node}: {problem}" for node in given
+        if node in nodes and (problem := hand_problem(rows, pack, "node_concept", {"node_id": node, "concept": OWN_WORDS + node}))]
     errors += [f"{node}: no words" for node, words in given.items() if not [w for w in words if squeeze(w)]]
     # Compared as a search compares them: written with other spaces it is the same word.
     gone = refuted_rows(rows)

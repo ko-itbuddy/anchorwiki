@@ -347,12 +347,14 @@ def shared(line: Line) -> str:
     return f"[{line.project}] {line.said}" + (f" ({', '.join(keys)})" if keys else "")
 
 
-def completed(line: Line, by: str, line_id: str) -> str:
-    """The line as it goes into the file: with who wrote it, if that is known, and with its id."""
+def completed(line: Line, by: str, line_id: str, session: str = "") -> str:
+    """The line as it goes into the file: with who wrote it, if that is known, and with its id. `session`: of the AI that writes it."""
     found = _ID.search(line.text)
     text = line.text[: found.start()].rstrip() if found else line.text
-    if by and not line.by:
-        text = f"{text[:-1].rstrip()}, by: {by})" if line.keys else f"{text} (by: {by})"
+    who = [f"by: {by}"] if by and not line.by else []
+    who += [f"session: {session}"] if session and (line.by or by) == AGENT else []
+    if who:
+        text = f"{text[:-1].rstrip()}, {', '.join(who)})" if line.keys else f"{text} ({', '.join(who)})"
     return f"{text} ^{line_id}"
 
 

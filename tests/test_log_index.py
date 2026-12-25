@@ -125,15 +125,16 @@ class TestTheGrade(LogCase):
             [(found[t]["status"], found[t]["ended_on"], found[t]["confidence"]) for t in ("t1", "t2")],
             [("ended", "2026-12-15", "heuristic"), ("ended", "2026-12-15", "tool-checked")])
 
-    def test_only_a_person_can_lift_a_line_of_a_model(self) -> None:
+    def test_only_a_person_can_lift_a_line_of_an_unknown_model(self) -> None:
         self.write("## 한 일\n- [shop] 고침 (by: agent) ^a1\n")
         self.index()
         ctx = load_kb_context(str(self.kb), sources="skip")
         place, key = str(ctx.dump_dir), "node:log.2026-12-14.a1"
-        for by_person, expected in ((False, "heuristic"), (True, "confirmed")):
-            self.assertTrue(add_review_verdict(
-                ctx.codec, ctx.clock, place, ctx.pack, faults_of, row_key=key, expected_sha256=sha_of(place, key), verdict="pass", reason="x", by_person=by_person).ok)
-            self.assertTrue(promote_row(ctx.codec, place, ctx.pack, faults_of, key).ok)
+        for by_person, expected in ((False, "heuristic"), (True, "confirmed")):  # which AI wrote it is not known: tests/test_log_checked_by_an_ai.py
+            done = add_review_verdict(
+                ctx.codec, ctx.clock, place, ctx.pack, faults_of, row_key=key, expected_sha256=sha_of(place, key), verdict="pass", reason="x", by_person=by_person)
+            self.assertEqual(done.ok, by_person, done.error)
+            self.assertEqual(promote_row(ctx.codec, place, ctx.pack, faults_of, key).ok, by_person)
             self.index()
             self.assertEqual(self.nodes()["a1"]["confidence"], expected)
         self.write("## 한 일\n- [shop] 다르게 고침 (by: agent) ^a1\n")
