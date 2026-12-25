@@ -2,7 +2,7 @@
 
 The lines come from other people by git. Nothing that stands in a file is ever run: the values are read by hand, SQLite writes
 the line for them, and a line is taken only if it is that one, letter by letter. So there is one way to write a row, and whatever
-else a statement can say (`OR REPLACE`, a second row, a comment, a SELECT) is no line. No command uses this module yet.
+else a statement can say (`OR REPLACE`, a second row, a comment, a SELECT) is no line.
 """
 
 from __future__ import annotations
@@ -91,6 +91,7 @@ class _Writer:
     def __init__(self, conn: sqlite3.Connection, table: str, columns: tuple[str, ...]) -> None:
         self._conn, self._table, self.columns = conn, table, columns
         self._head = _head(table, self.columns)
+        # By hand: it reads no table, and each value is named three times by its number, where Peewee would hand it over three times.
         # quote() ends a text at its first NUL without a word, replace() does not.
         said = (f"CASE typeof(?{n}) WHEN 'text' THEN '''' || replace(?{n}, '''', '''''') || '''' ELSE quote(?{n}) END"
                 for n in range(1, len(self.columns) + 1))

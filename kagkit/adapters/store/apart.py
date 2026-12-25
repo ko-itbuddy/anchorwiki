@@ -16,6 +16,7 @@ from kagkit.adapters.codec.deletions import TABLE as DELETED
 from kagkit.adapters.codec.journal import _journal_dir
 from kagkit.adapters.codec.sqldump import Apart, files_apart
 from kagkit.adapters.store.living import NAME, fits, made_here, rows_in, says_same
+from kagkit.adapters.store.opened import told
 from kagkit.adapters.store.stamps import blob_of, kept, migrations, state_of, still
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.domain.table_files import path_of, table_of
@@ -28,8 +29,8 @@ def _of_these_files(folder: Path, dumps: Path) -> Iterator[sqlite3.Connection | 
     """The database in `folder`, where it holds what these files say, each row of them, and nothing of a write waits to be moved."""
     with closing(sqlite3.connect(f"{(folder / NAME).resolve().as_uri()}?mode=rw", uri=True, timeout=1.0, isolation_level=None)) as conn:
         conn.execute("BEGIN")
-        said = conn.execute("SELECT value FROM build_info WHERE key = 'made_by'").fetchone()
-        known = kept(conn) if said and str(said[0]).startswith(made_here()) else {}
+        [made_by] = told(conn, "made_by")
+        known = kept(conn) if made_by and made_by.startswith(made_here()) else {}
         same = bool(known) and says_same(conn) and all(stamp.trusted for stamp in known.values())
         yield conn if same and not _journal_dir(dumps).exists() and still(dumps, known, migrations(dumps)) and fits(conn.serialize()) else None
 

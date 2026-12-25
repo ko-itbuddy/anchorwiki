@@ -1,5 +1,7 @@
 """The rules and the views of the store in SQLite that Peewee has no words for: triggers and views. The tables themselves are models
-(`models.py` for the stored rows, `built_tables.py` for what a build makes of them)."""
+(`models.py` for the stored rows, `built_tables.py` for what a build makes of them).
+
+A `SELECT RAISE(…)` here is no read: it is the body of a trigger, DDL that SQLite keeps as text and runs with NEW and OLD."""
 
 from __future__ import annotations
 

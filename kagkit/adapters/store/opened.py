@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,7 @@ from kagkit.domain.relation_values import COLUMN as VALUES
 _SPELLING = pw.SqliteDatabase(None)  # of no file: it only puts a query into the words of SQLite
 
 
-def among(values: Collection[Any]) -> Any:
+def among(values: Iterable[Any]) -> Any:
     """For `column.in_(…)`: the values as one bound value, however many they are; a statement holds only so many. SQLite may look them up
     in the order in which they are given, so a set is sorted before."""
     return pw.Select([pw.fn.json_each(json.dumps(list(values)))], [pw.SQL("value")])

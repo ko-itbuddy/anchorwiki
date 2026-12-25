@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,7 +35,6 @@ from kagkit.domain.stored_tables import REFERENCES
 Row = dict[str, Any]
 PARENTS_FIRST = ("source", "node", "concept", "schema_migration", "chunk", "edge", "concept_rel", "term", "node_concept", "chunk_node", "evidence", "review", "former_name")
 LINES = {model._meta.table_name: model for model in (built.TERM_RULE, built.NODE_NAME, built.NODE_ATTR, built.NODE_SOURCE, built.NODE_REVIEW, built.CONCEPT_NAME)}
-IN = "IN (SELECT value FROM json_each(?))"
 _NAME = {"source": "name", "node": "id", "chunk": "chunk_id", "concept": "key", "item": "row_key"}
 
 
@@ -72,10 +71,6 @@ def difference(held: Callable[[str], Mapping[int, Row]], rows: Rows, uids: Mappi
         change.rows[table] = {uid: row for uid, row in now.items() if had.get(uid) != row}
         change.takes_out = change.takes_out or bool(change.gone[table]) or not had.keys().isdisjoint(change.rows[table])
     return change
-
-
-def js(values: Iterable[Any]) -> str:
-    return json.dumps(list(values), ensure_ascii=False)
 
 
 def _by_number(conn: sqlite3.Connection, table: str, numbers: Collection[int]) -> dict[int, Row]:
@@ -173,6 +168,8 @@ def _write_rows(db: Writing, change: Change, old: Mapping[str, dict[int, Row]]) 
         for col, (kind, _) in refers.items():
             parent: Any = ITEM if kind == "item" else MODELS[kind]
             numbers[col] = _numbers(conn, parent.uid, getattr(parent, _NAME[kind]), {row[col] for row in coming.values() if row[col] is not None})
+            if kind == table:  # the one it points at may come with it
+                numbers[col] |= {row[_NAME[kind]]: uid for uid, row in coming.items()}
         put(db, MODELS[table], (
             (uid, *(numbers[c].get(row[c], 0) if c in refers and row[c] is not None else row.get(c) for c in every_column(table))) for uid, row in coming.items()))
     add(db, row_time, times)

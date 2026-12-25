@@ -8,6 +8,7 @@ refuses files, and it reads them as the codec does, so there is one place that s
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -24,14 +25,16 @@ from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
 from kagkit.adapters.store.living import FORM_ERRORS, SAME, BeingChanged, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum, says_same
 from kagkit.adapters.store.local_text import TABLE as PASSAGES, held_texts, with_text
 from kagkit.adapters.store.models import MODELS
+from kagkit.adapters.store.opened import among, ask, numbered
+from kagkit.adapters.store.read_models import ITEM, VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing, add, note, take
 from kagkit.adapters.store.stamps import EMPTY, Found, Stamp, clock_at, kept, look, migrations, state_of, still
 from kagkit.adapters.store.stored_text import unquoted
-from kagkit.adapters.store.sync import IN, Change, apply, js
+from kagkit.adapters.store.sync import Change, apply
 from kagkit.domain import tsid
 from kagkit.domain.derived import compute_fingerprint
-from kagkit.domain.model import OPTIONAL_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, every_column, normalize_row, row_pk_tuple, without_empty
+from kagkit.domain.model import OPTIONAL_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, normalize_row, row_pk_tuple, without_empty
 from kagkit.domain.record_date import RowTimes, all_times
 from kagkit.domain.removal import Deletions, take_out
 from kagkit.domain.row_hash import format_row_key, parse_row_key
@@ -43,7 +46,7 @@ from kagkit.domain.table_parts import divided
 
 Row = dict[str, Any]
 ORDER = {**{t: TABLE_SPECS[t][1] for t in TABLE_ORDER}, "note": SIDE_SPECS["note"][1], "row_time": ("row_key", "rowid")}
-STORED_AS = {"row_time": "time_line"}  # the lines of this file stand in a table of their own; `row_time` holds what they come to
+READ_FROM: dict[str, Any] = {**VIEW, "note": MODELS["note"], "row_time": TIME_LINE}  # the table `row_time` holds what the lines of its file come to
 _REFUSED = (sqlite3.IntegrityError, OverflowError, ValueError)  # by SQLite, or by who reads the JSON of a row
 
 
@@ -119,7 +122,7 @@ class FileImport:
                     for table, names in by_table(files).items() if table in ORDER
                     for name, lines in files_in_database(db.connection(), table, digits_of(names[0]), self.dump_format).items()))
                 if state.format_errors not in ([], ["empty input"]):  # that one the rows tell
-                    note(db, {FORM_ERRORS: js(state.format_errors)})
+                    note(db, {FORM_ERRORS: json.dumps(state.format_errors, ensure_ascii=False)})
 
             transaction = self.become(state, last, True)
         except ValueError:
@@ -298,8 +301,9 @@ def _had_rows(known: Mapping[str, Stamp], found: Found) -> set[str]:
 
 def numbers_there(conn: sqlite3.Connection, uids: Iterable[int], but: str = "") -> bool:
     """Whether a row has one of these numbers, in any table `but` this one."""
-    wanted = (js(uids),)
-    return any(conn.execute(f"SELECT 1 FROM {t} WHERE uid {IN} LIMIT 1", wanted).fetchone() for t in TABLE_ORDER if t != but)
+    wanted = among(uids)
+    stored: list[Any] = [MODELS[t] for t in TABLE_ORDER if t != but]
+    return any(ask(conn, m.select(m.uid).where(m.uid.in_(wanted)).limit(1)).fetchone() for m in stored)
 
 
 def _as_stored(data: bytes) -> bytes:
@@ -310,7 +314,7 @@ def _as_stored(data: bytes) -> bytes:
 def deletions_in(conn: sqlite3.Connection) -> Deletions:
     """What is deleted, by the names it has now, without the text of any row."""
     held = GONE._meta.sorted_field_names
-    lines = [dict(zip(held, r)) for r in conn.execute(f"SELECT {', '.join(held)} FROM gone")]
+    lines = [dict(zip(held, r)) for r in ask(conn, GONE.select())]
     return Deletions({**dict.fromkeys(SIDE_SPECS["deleted_row"][0]), **line, UID: tsid.to_text(line[UID])} for line in lines)
 
 
@@ -344,8 +348,8 @@ def settle(db: Writing, model: type[pw.Model], lines: Iterable[tuple[Any, ...]],
             held.setdefault(line[at], []).append(line)
         return held
 
-    where, given = ("", ()) if only is None else (f"WHERE {by} {IN} ", (js(only),))
-    was = grouped(db.connection().execute(f"SELECT {', '.join(names)} FROM {model._meta.table_name} {where}ORDER BY rowid", given))
+    query: Any = model.select().order_by(pw.SQL("rowid"))
+    was = grouped(ask(db.connection(), query if only is None else query.where(getattr(model, by).in_(among(only)))))
     now = grouped(lines)
     other = {key for key in was.keys() | now.keys() if was.get(key) != now.get(key)}
     take(db, model, other & was.keys(), by)
@@ -355,17 +359,19 @@ def settle(db: Writing, model: type[pw.Model], lines: Iterable[tuple[Any, ...]],
 
 def _lines_of_times(conn: sqlite3.Connection, keys: Iterable[str]) -> list[Row]:
     columns = SIDE_SPECS["row_time"][0]
-    return [dict(zip(columns, r)) for r in conn.execute(f"SELECT {', '.join(columns)} FROM time_line WHERE row_key {IN}", (js(keys),))]
+    line: Any = TIME_LINE
+    return [dict(zip(columns, r)) for r in ask(conn, line.select(*(getattr(line, c) for c in columns)).where(line.row_key.in_(among(keys))))]
 
 
 def _rows_with_evidence(conn: sqlite3.Connection, keys: Iterable[str]) -> tuple[Rows, dict[str, int]]:
     """The rows of these keys that have times, with their evidence, and the numbers of the rows by key."""
-    rows, wanted = Rows.empty(), js(keys)
-    numbers = {key: uid for key, uid in conn.execute(f"SELECT row_key, uid FROM item WHERE row_key {IN}", (wanted,)) if parse_row_key(key)[0] in TIMED_TABLES}
+    rows, wanted = Rows.empty(), among(keys)
+    named = ask(conn, ITEM.select(ITEM.row_key, ITEM.uid).where(ITEM.row_key.in_(wanted)))
+    numbers = {key: uid for key, uid in named if parse_row_key(key)[0] in TIMED_TABLES}
     for table in (*TIMED_TABLES, "evidence"):
-        columns = every_column(table)
-        at, given = ("row_key", wanted) if table == "evidence" else ("uid", js(uid for key, uid in numbers.items() if parse_row_key(key)[0] == table))
-        rows.set_table(table, [without_empty(table, dict(zip(columns, r))) for r in conn.execute(f"SELECT {', '.join(columns)} FROM {table} WHERE {at} {IN}", (given,))])
+        view = VIEW[table]
+        these = view.row_key.in_(wanted) if table == "evidence" else view.uid.in_(among(uid for key, uid in numbers.items() if parse_row_key(key)[0] == table))
+        rows.set_table(table, [without_empty(table, row) for row in numbered(conn, table, these).values()])
     return rows, numbers
 
 
@@ -378,7 +384,9 @@ def rows_with_lines(conn: sqlite3.Connection, table: str, dump_format: str) -> l
     """In the order of the table, each with the line that SQLite writes for it. A row that is refused stands at its place among them."""
     more = OPTIONAL_COLUMNS.get(table, ())
     columns = (*more, *dump_lines.columns_of(table, dump_format))
-    found = conn.execute(f"SELECT {', '.join(columns)} FROM {STORED_AS.get(table, table)} ORDER BY {', '.join(ORDER[table])}")
+    kept_in = READ_FROM[table]
+    order = [pw.SQL(c) if c == "rowid" else getattr(kept_in, c) for c in ORDER[table]]
+    found = ask(conn, kept_in.select(*(getattr(kept_in, c) for c in columns)).order_by(*order))
     rows = [{c: v for c, v in zip(columns, r) if v is not None or c not in more} for r in found]
     if columns[-1] == UID:
         rows = [{**row, UID: tsid.to_text(row[UID])} for row in rows]

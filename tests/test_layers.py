@@ -37,7 +37,6 @@ STATEMENTS = {
 # Texts that show or name the SQL of others. None of them is run by us.
 SQL_OF_OTHERS = {
     ("kagkit/application/db_schema_uc.py", "CREATE TABLE"),  # a gap in a file of definitions is called by it
-    ("scripts/ddl.py", "CREATE TABLE read {}, in the text {}"),  # how many statements of a file were read
 }
 
 

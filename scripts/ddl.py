@@ -123,7 +123,7 @@ def as_text(found: DbSchema) -> str:
     lines += [
         "coverage",
         f"  files {found.files_read}, undo files left out {len(found.undo_files)}",
-        f"  CREATE TABLE read {found.create_tables_read}, in the text {found.create_tables_in_text}",
+        f"  table definitions read {found.create_tables_read}, CREATE TABLE in the text {found.create_tables_in_text}",
         f"  statements that define no table: {skipped}",
     ]
     return "\n".join(told(one_line(line)) for line in lines)
