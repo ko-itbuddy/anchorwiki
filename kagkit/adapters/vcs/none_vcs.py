@@ -90,6 +90,12 @@ class NoneVersionControl:
     def is_misread(self, src: Source, sha: str, rel_path: str, blob: str) -> bool:
         return False
 
+    def prefix(self, src: Source) -> str:
+        return ""
+
+    def submodules(self, src: Source, sha: str) -> dict[str, str]:
+        return {}
+
     def last_changes(self, src: Source, sha: str, blobs: dict[str, str]) -> dict[str, str]:
         return {}
 

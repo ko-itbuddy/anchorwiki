@@ -13,7 +13,7 @@ syntax tree gives what a server does not: literals, call arguments and line rang
 from __future__ import annotations
 
 import posixpath
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.react import names_around, wrapped
@@ -383,14 +383,19 @@ class Project:
                     local = child(item, "name")
                     exports[text(child(item, "alias") or local)] = text(local)
 
+    @staticmethod
+    def _stem(importer: str, specifier: str) -> str:
+        """The path that a relative or `@/` import names; "" for any other."""
+        if specifier.startswith("."):
+            return posixpath.normpath(posixpath.join(posixpath.dirname(importer), specifier))
+        if specifier.startswith(("@/", "~/")):
+            head = importer[: importer.index("src/") + 4] if "src/" in importer else "src/"
+            return head + specifier[2:]
+        return ""
+
     def module_of(self, importer: str, specifier: str) -> str | None:
         """A file of the same repository named by a relative or `@/` import."""
-        if specifier.startswith("."):
-            stem = posixpath.normpath(posixpath.join(posixpath.dirname(importer), specifier))
-        elif specifier.startswith(("@/", "~/")):
-            head = importer[: importer.index("src/") + 4] if "src/" in importer else "src/"
-            stem = head + specifier[2:]
-        else:
+        if not (stem := self._stem(importer, specifier)):
             return None
         if stem in self.modules:
             return stem
@@ -400,20 +405,29 @@ class Project:
         found = {c for c in candidates if c in self.modules}
         return found.pop() if len(found) == 1 else None
 
+    def _import_sources(self) -> Iterator[tuple[str, Node, Node]]:
+        """(file, statement, what it names) of each import, and of each export from another file."""
+        for name, module in self.modules.items():
+            for node in named(module.root.node):
+                if node.type in ("import_statement", "export_statement") and (source := child(node, "source")) is not None:
+                    yield name, node, source
+
+    def imports_below(self, folders: Collection[str]) -> Iterator[tuple[str, int, str]]:
+        """(file, line, folder) of imports that name something below one of `folders`."""
+        for name, node, source in self._import_sources():
+            stem = self._stem(name, _string(source))
+            yield from ((name, line(node), folder) for folder in folders if f"{stem}/".startswith(f"{folder}/"))
+
     def unresolved_imports(self) -> Iterator[tuple[str, int, str]]:
         """(file, line, specifier) of imports that name repository code this run did not find."""
         roots = {name.split("src/", 1)[1].split("/", 1)[0] for name in self.modules if "src/" in name}
-        for name, module in self.modules.items():
-            for node in named(module.root.node):
-                if node.type not in ("import_statement", "export_statement"):
-                    continue
-                source = child(node, "source")
-                if source is None or (where := _string(source)).endswith(_ASSETS) or where.partition("?")[0].endswith(_ASSETS):
-                    continue
-                local = where.startswith((".", "@/", "~/", "src/")) or (
-                    "/" in where and where.split("/", 1)[0] in roots)
-                if local and self.module_of(name, where) is None and not self._ask(self.modules[name].root.at(source)):
-                    yield name, line(node), where
+        for name, node, source in self._import_sources():
+            if (where := _string(source)).endswith(_ASSETS) or where.partition("?")[0].endswith(_ASSETS):
+                continue
+            local = where.startswith((".", "@/", "~/", "src/")) or (
+                "/" in where and where.split("/", 1)[0] in roots)
+            if local and self.module_of(name, where) is None and not self._ask(self.modules[name].root.at(source)):
+                yield name, line(node), where
 
     def lookup(self, name: str, at: Ref) -> Symbol | None:
         node = at.node

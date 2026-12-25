@@ -68,6 +68,7 @@ class Outside(Enum):
 class _Read:
     codes: dict[str, FileCode] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
+    beside: frozenset[str] = frozenset()  # files that only may be called: nothing written in them is asked about
 
     def __post_init__(self) -> None:
         self.places: dict[tuple[str, int, int], Definition] = {}
@@ -254,7 +255,7 @@ def _implementations(read: _Read, server: LanguageServer) -> dict[str, list[RefF
             for place in server.implementations(file, item.row, item.column):
                 origin = place.file
                 body = read.places.get((origin, place.row, place.column))
-                if body is not None and body is not item:
+                if body is not None and body is not item and origin not in read.beside:
                     found.setdefault(origin, []).append(RefFact(
                         "implements", body.symbol.qualname, (file, item.symbol.qualname),
                         body.symbol.line, body.symbol.signature_end or body.symbol.line))
@@ -287,8 +288,11 @@ class _Reader:
     def __init__(self, servers: Servers | None = None) -> None:
         self._servers = servers
 
-    def read(self, source: str, files: dict[str, str]) -> list[FileFacts]:
+    def read(self, source: str, files: dict[str, str], beside: frozenset[str] = frozenset()) -> list[FileFacts]:
         read = self._parse(files)
+        read.beside = beside
+        for name in read.beside & read.codes.keys():
+            read.codes[name].sites, read.codes[name].tags = [], []
         server = self._servers.open(source, self.server, self._given(files)) if self._servers is not None else None
         if self._servers is None or server is None:
             return self._answer(read, files, None)
@@ -301,6 +305,9 @@ class _Reader:
 
     def declared(self, files: dict[str, str]) -> list[FileFacts]:
         return [FileFacts(name, tuple(d.symbol for d in code.definitions)) for name, code in self._parse(files).codes.items()]
+
+    def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:
+        return []  # an import of this language names no folder
 
     def _given(self, files: dict[str, str]) -> dict[str, str]:
         """The files as the server gets them."""
@@ -361,7 +368,7 @@ class _Reader:
         symbols = {file: tuple(d.symbol for d in code.definitions) for file, code in read.codes.items()}
         if server is not None and self.asks_types:
             differ: dict[str, list[str]] = {}
-            for file, code in read.codes.items():
+            for file, code in ((f, c) for f, c in read.codes.items() if f not in read.beside):
                 symbols[file], differ[file] = typed(server, file, code.definitions, self._grammar(file))
             if said := difference(differ):
                 server.tell(said)
@@ -430,6 +437,9 @@ class TsFunctionCallReader(_Reader):
                 source, grammar = ts_calls.script_of(source)
             project.load(name, parse(grammar, source))
         return project
+
+    def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:
+        return list(self._project(self._parse(files), files).imports_below(folders))
 
     def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers:
         project = self._project(read, files)
@@ -506,6 +516,9 @@ class TsFunctionCallReader(_Reader):
         return judge
 
 
+_NO_SOURCE = Source(name="", kind="", location="")  # for the analyzer on `ast`, whose files are at hand
+
+
 class PythonCallReader(_Reader):
     name = "python-calls"
     version = "3"
@@ -519,7 +532,8 @@ class PythonCallReader(_Reader):
         from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
 
         certain: dict[tuple[str, str, int, int], set[Target]] = {}
-        for facts in PythonAstAnalyzer(_Given(files)).analyze(Source(name="", kind="", location=""), "", list(read.codes)):
+        own = [name for name in read.codes if name not in read.beside]
+        for facts in PythonAstAnalyzer(_Given(files)).analyze(_NO_SOURCE, "", own):
             for ref in facts.refs:
                 if ref.rel == "calls" and ref.target is not None:
                     certain.setdefault((facts.path, ref.from_qualname, ref.line, ref.line_end), set()).add(ref.target)
@@ -536,6 +550,12 @@ class PythonCallReader(_Reader):
             return next(iter(found)) if len(found) == 1 and names.count(site.name) == 1 else None
 
         return answer
+
+    def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:
+        from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
+
+        own = [name for name in files if self.language(name)]
+        return list(PythonAstAnalyzer(_Given(files)).imports_below(_NO_SOURCE, "", own, folders))
 
     def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers:
         return PythonReceivers(read.codes, lambda name: ast.parse(files[name]), files)
@@ -568,10 +588,10 @@ class AngularTemplateReader(_Reader):
             return "html"
         return "typescript" if rel_path.endswith(".ts") and not rel_path.endswith((".d.ts", ".spec.ts")) else None
 
-    def read(self, source: str, files: dict[str, str]) -> list[FileFacts]:
-        if not any("@Component" in text for name, text in files.items() if name.endswith(".ts")):
+    def read(self, source: str, files: dict[str, str], beside: frozenset[str] = frozenset()) -> list[FileFacts]:
+        if not any("@Component" in text for name, text in files.items() if name.endswith(".ts") and name not in beside):
             return []
-        return super().read(source, files)
+        return super().read(source, files, beside)
 
     def _given(self, files: dict[str, str]) -> dict[str, str]:
         given = {}

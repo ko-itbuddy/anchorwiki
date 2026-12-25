@@ -560,6 +560,14 @@ class _Merge:
             if row.get("type") == GAP and (attrs := attrs_of(row))["kind"] in _OTHER_GAPS
         }
 
+    def _called_from_unread(self) -> set[str]:
+        """Definitions of this reading that a relation of a source leads to whose calls were not read this time."""
+        return {
+            str(row["dst"]) for key, (table, row) in self.stored.items()
+            if table == "edge" and row["rel"] in _CALL_RELS and row["dst"] in self.said and (cited := self.evidence.get(key))
+            and self.called.get(cited[0]["source"]) is None
+        }
+
     def clear(self, gone: set[str]) -> None:
         """Delete tool rows that were not found again, unless a review or another row needs them."""
         old = {
@@ -582,7 +590,7 @@ class _Merge:
                 if key not in old - kept and (key in self.reviewed or not holds_nothing(self.pack, table, row)):
                     used.update(str(row[c]) for c in columns)
         kept |= {key for key in old if self.stored[key][0] == "node" and self.stored[key][1]["id"] in used}
-        others = self._used_by_others()
+        others = self._used_by_others() | self._called_from_unread()
         for key in sorted(kept):
             # A definition that calls use which were not read this time was not looked for either.
             if self.stored[key][0] == "node" and self.stored[key][1]["id"] in others:

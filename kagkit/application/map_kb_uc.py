@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 
 from kagkit.application.base_uc import Requests, save_requests
 from kagkit.application.gap_uc import OpenCalls, save_open_calls
 from kagkit.application.index_uc import SERVER, indexed_tree, up_to_date
-from kagkit.application.map_uc import RouteMap, build_route_map, server_problem
+from kagkit.application.map_uc import RouteMap, Submodules, build_route_map, server_problem
 from kagkit.application.readings_uc import Shelf
 from kagkit.application.map_write_uc import MapOutcome, holds_components, holds_schedules, stored_counts, write_map
 from kagkit.application.sources import own_sources, resolve_source
@@ -45,11 +46,13 @@ _KIND_OF_SIDE = {"call": "requests", "route": "routes"}
 # What a library does -> the relation or node type that its open place stands for.
 _REL_OF_LIBRARY = {"routes": "route", "http": "requests", "db": EITHER, "queue": "publishes", "schedule": "schedule"}
 _CALLS = "calls"
+SUBMODULE = "submodule"  # the kind of the gap of a submodule that is used and not read
 _COMPONENTS = "components"  # the kind of the gap of the open uses of components
 _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a library's call, not a missing one
 # No definition can be offered for these: a parameter or a field was found, or the class of the
 # receiver is known and shows no such member.
 _NOTHING_TO_OFFER = ("not a function of this source", "its class shows no such member")
+_LEADS_OUT = ("requests", _CALLS, "overrides", USES_COMPONENT)
 _REL_OF_FACT = {"calls": "calls", "implements": "overrides", USES_COMPONENT: USES_COMPONENT}
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
 NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name", "generated_file"})
@@ -68,6 +71,7 @@ class MapPlan:
     config: MapConfig
     reviewed: frozenset[tuple[str, str]]  # (client, base) of the bindings that passed review
     failed: dict[str, str]  # source -> why it cannot be read
+    submodules: dict[str, Submodules] = field(default_factory=dict)  # only of sources that have one
 
 
 @dataclass
@@ -127,8 +131,8 @@ def plan_map(
 ) -> MapPlan:
     """The code sources to read, each at one commit, and the bindings stored in the KB.
 
-    `only` limits the run to these sources and the servers their bindings name; those in `leave` fail
-    with the reason given there.
+    `only` limits the run to these sources, the servers their bindings name and the submodules in them; those
+    in `leave` fail with the reason given there.
     """
     registered: dict[str, Source] = {}
     for raw in own_sources(rows.table("source")):
@@ -172,7 +176,25 @@ def plan_map(
             sources[name] = (src, vcs.head(src))
         except (RuntimeError, OSError) as exc:
             failed[name] = f"cannot read its latest commit ({exc})"
-    return MapPlan(sources, MapConfig(sources=configs), frozenset(reviewed), failed)
+    pinned = {name: found for name, at in sources.items() if (found := vcs.submodules(*at))}
+    commits = {commit for found in pinned.values() for commit in found.values()}
+    for name in sorted(set(registered) - set(sources) - set(failed) - set(leave or {})) if commits else ():
+        with suppress(RuntimeError, OSError):  # `only` did not ask for it
+            if (commit := vcs.head(registered[name])) in commits:
+                sources[name], configs[name] = (registered[name], commit), _source_config(registered[name], bindings.get(name, {}))
+    submodules = {name: _submodules(found, sources, vcs) for name, found in pinned.items()}
+    return MapPlan(sources, MapConfig(sources=configs), frozenset(reviewed), failed, submodules)
+
+
+def _submodules(pinned: Mapping[str, str], sources: Pinned, vcs: VersionControl) -> Submodules:
+    """`pinned`: folder -> commit. A source is the submodule when it is read at that very commit, whatever its name."""
+    read: dict[str, str] = {}
+    for folder, commit in sorted(pinned.items()):
+        for name, (src, at) in sorted(sources.items()):
+            if at == commit:
+                read.setdefault("/".join(filter(None, (folder, vcs.prefix(src)))), name)
+    here = {at for _, at in sources.values()}
+    return Submodules(read, tuple(sorted(folder for folder, commit in pinned.items() if commit not in here)))
 
 
 class _Translator:
@@ -299,11 +321,25 @@ class _Translator:
         into.update({(name, path): tuple(found) for path, found in by_file.items()})
         return places
 
+    def _file(self, name: str, path: str) -> tuple[str, str]:
+        """(source, path in it) of a file as the source `name` finds it: in a submodule it is a file of another source."""
+        read = self.plan.submodules.get(name, Submodules()).read
+        folder = max((f for f in read if path.startswith(f"{f}/")), key=len, default="")
+        return (read[folder], path[len(folder) + 1:]) if folder else (name, path)
+
+    def _in_submodules(self, name: str) -> dict[tuple[str, str], CodePlace]:
+        """The definitions that the source finds in its submodules, by (path in this source, name)."""
+        found = {}
+        for at, place in self._define(name, [f for f in self.found.beside.get(name, ()) if not f.error], {}).items():
+            source, path = self._file(name, place.path)
+            found[at] = replace(place, source=source, path=path)
+        return found
+
     def _inside(self, name: str) -> tuple[list[MapCall], list[MapGap]]:
         """The certain calls and implementations of one source, and one gap for the uncertain ones."""
         count = self.inside[name] = CallCount()
         facts = [f for files in self.found.facts[name].values() for f in files if not f.error]
-        places = self._define(name, facts, self.defined)
+        places = self._define(name, facts, self.defined) | self._in_submodules(name)
 
         named: dict[str, list[CodePlace]] = {}
         for (_, qualname), place in sorted(places.items()):
@@ -330,7 +366,7 @@ class _Translator:
                 target = places.get(ref.target) if ref.target else None
                 component = ref.rel == USES_COMPONENT
                 if component and ref.target and not ref.target[1]:  # a component that is a whole file
-                    target = self._place(name, ref.target[0])
+                    target = self._place(*self._file(name, ref.target[0]))
                 if component and target is None:
                     if ref.target is None and ref.reason == _OTHER_PLACE:
                         count.components_outside += 1
@@ -350,6 +386,8 @@ class _Translator:
                                 p for p in named.get(ref.name, ()) if reader.language(p.path) is not None]
                             if not is_test_file(item.path):
                                 among = [p for p in among if not is_test_file(p.path)]
+                            if any(p.source != name for p in among):
+                                among = []  # a relation into another source is drawn when it is certain, never by choice
                             choices.setdefault((at, ref.line, ref.line_end, ref.name), []).append(OpenCall(
                                 at, ref.line, ref.line_end, ref.name, tuple(p for p in among if p != at),
                                 tool=f"{reader.name}@{reader.version}"))
@@ -581,6 +619,19 @@ class _Translator:
                         raw=f"{use.server} {use.state}", tool=self._tool(file, reader.side), per_source=True,
                     )
 
+    def _into_submodules(self) -> Iterable[MapGap]:
+        """One gap per source and submodule that it uses and that is not here: no source reads it, or that source failed."""
+        waiting = {(name, folder): sorted(at) for name, found in self.found.into_unread.items() for folder, at in found.items()}
+        for name, (calls, _) in self.called.items():
+            for folder, source in self.plan.submodules.get(name, Submodules()).read.items():
+                if source in self.failed and (lost := sorted((c.src.path, c.line) for c in calls if c.dst.source == source)):
+                    waiting[name, folder] = lost
+        for (name, folder), at in waiting.items():
+            if name not in self.failed:
+                path, line = at[0]
+                yield MapGap(self._place(name, path), line, line, SUBMODULE, "target-not-indexed", _CALLS, raw=folder,
+                             waits=len(at), per_source=True)
+
     def _libraries(self) -> Iterable[MapGap]:
         """One gap per source and library that it uses and no reader reads."""
         for name, libraries in self.found.libraries.items():
@@ -609,7 +660,7 @@ class _Translator:
             self._define(name, facts, self.declared)
         links, call_gaps = self._calls()
         routes, route_gaps = self._routes()
-        gaps = [*call_gaps, *route_gaps, *self._files(), *self._servers(), *self._libraries()]
+        gaps = [*call_gaps, *route_gaps, *self._files(), *self._servers(), *self._libraries(), *self._into_submodules()]
         gaps += [g for name, (_, found) in self.called.items() if name not in self.failed for g in found]
         gaps.sort(key=lambda g: (g.at.source, g.at.path, g.line, g.kind, g.reason, g.key.method, g.key.path))
         read = [name for name in self.plan.sources if name not in self.failed]
@@ -638,7 +689,8 @@ class _Translator:
         )
         calls = sum(self.found.calls.get(name, 0) for name in read)
         accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message", "screen", "native"))
-        inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
+        inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed
+                       for c in found if c.dst.source not in self.failed)
         # The rows of a source that failed stay as they are, so nothing read of it is handed on.
         defined, declared = ({at: found for at, found in places.items() if at[0] not in self.failed} for places in (self.defined, self.declared))
         return Translated(
@@ -664,12 +716,12 @@ def translate(
 
 
 def stored_targets(rows: Rows) -> dict[str, set[str]]:
-    """source -> the other sources that its stored requests lead to."""
+    """source -> the other sources that its stored requests, and its calls into submodules, lead to."""
     first = {str(e["row_key"]): str(e["source"]) for e in rows.table("evidence") if int(e["seq"]) == 1}
     found: dict[str, set[str]] = {}
     for edge in rows.table("edge"):
         ends = first.get(row_key_for_row("edge", edge)), first.get(f"node:{edge['dst']}")
-        if edge["rel"] == "requests" and all(ends) and ends[0] != ends[1]:
+        if edge["rel"] in _LEADS_OUT and all(ends) and ends[0] != ends[1]:
             found.setdefault(str(ends[0]), set()).add(str(ends[1]))
     return found
 
@@ -681,7 +733,8 @@ def _inputs(
     """For each source a hash of everything besides its own files that its rows depend on.
 
     Requests and routes: the readers and servers, the content of every source of the run (a call
-    is joined to another source's route), all bindings and settings. Calls: readers and servers.
+    is joined to another source's route), all bindings and settings. Calls: readers and servers, and
+    the submodules of the source.
     """
 
     def digest(*parts: object) -> str:
@@ -696,9 +749,14 @@ def _inputs(
     }
     routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]),
                     *([scan.version] if scan else []))
-    calls = digest(tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]),
-                   *(["signatures"] if stores(pack) else []))
-    return {name: {"map": routes, **({_CALLS: calls} if callers else {})} for name in plan.sources}
+    calls = [tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]),
+             *(["signatures"] if stores(pack) else [])]
+
+    def of_submodules(name: str) -> list[object]:
+        parts = plan.submodules.get(name)
+        return [[[folder, part, trees.get(part, "")] for folder, part in parts.read.items()], parts.unread] if parts else []
+
+    return {name: {"map": routes, **({_CALLS: digest(*calls, *of_submodules(name))} if callers else {})} for name in plan.sources}
 
 
 def draw_map(
@@ -746,7 +804,7 @@ def draw_map(
         [(name, "") for name in plan.sources], tree_at(plan.sources), readers, plan.config, servers,
         callers, set(trees) - kept,
         Shelf(readings, pinned or {}, full) if readings is not None and servers is not None else None,
-        scan,
+        scan, plan.submodules,
     )
     drawn = translate(found, plan, readers, fallback_ok or {}, pinned, callers, inputs, stored_targets(rows))
     if not drawn.balanced:

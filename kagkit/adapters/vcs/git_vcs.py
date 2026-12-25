@@ -15,6 +15,7 @@ from kagkit.adapters.fs import is_closed, within_reach
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
+from kagkit.adapters.vcs.submodules import pins
 from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.model import Source, SourceUnreachableError, unsafe_relpath
 from kagkit.domain.shell_words import quoted
@@ -306,6 +307,12 @@ class GitVersionControl:
     def prefix(self, src: Source) -> str:
         """The path of the source from the root of its repository, "" for the root itself."""
         return self._repo_and_prefix(src)[1]
+
+    def submodules(self, src: Source, sha: str) -> dict[str, str]:
+        repo_root, prefix = self._repo_and_prefix(src)
+        listed = self._listing(repo_root, self._ref(repo_root, src, sha), prefix).decode("utf-8", "replace")
+        below = f"{prefix}/" if prefix else ""
+        return {path.removeprefix(below): commit for path, commit in pins(listed).items() if path.startswith(below)}
 
     def tracked(self, folder: str) -> bool:
         """Whether git keeps any file of this folder. False outside a repository."""
