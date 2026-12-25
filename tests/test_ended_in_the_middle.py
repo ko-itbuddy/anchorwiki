@@ -216,7 +216,7 @@ class TestEndedOverTheDatabase(EndedInTheMiddle, unittest.TestCase):
         return LivingCodec(cache)
 
     def stop(self, step: str) -> AbstractContextManager[None]:
-        names = {"the rows are in SQLite": "side_files", "the files are looked at again": "untouched", "the stamps are taken": "placed"}
+        names = {"the rows are in SQLite": "side_rows", "the files are looked at again": "untouched", "the stamps are taken": "placed"}
         return stopped_at(unit, names[step], lambda *_: True) if step in names else super().stop(step)
 
     def at_the_commit(self, after: bool) -> AbstractContextManager[None]:

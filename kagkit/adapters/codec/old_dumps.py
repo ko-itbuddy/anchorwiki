@@ -16,16 +16,20 @@ from typing import Any
 
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _replace
+from kagkit.adapters.codec.on_disk import staged_in
 from kagkit.adapters.codec.with_git import refuse_gone, refuse_while_git_writes
 from kagkit.adapters.codec.sqldump import (
     SqlDumpCodec, _encoded, _files, _look_at_text, _parse_files, _parse_time, _parse_values_expr, parse_line, refuse_newer,
 )
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.state_folder import STATE, ignored
+from kagkit.domain import table_parts
 from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, DumpLine, local_columns, normalize_row
 from kagkit.domain.row_time import line_problem
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.stale_note import note_problem
+from kagkit.domain.table_files import by_table, digits_of, in_git, name_of, path_of, staged_as
+from kagkit.domain.table_parts import laid_out
 
 _TWELVE: tuple[str, ...] = (
     "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review", "schema_migration",
@@ -114,14 +118,15 @@ def read_lines(files: Mapping[str, bytes], tables: tuple[str, ...], repair: bool
     the lines are taken as they stand: so the new files are read, which nobody may have to put right. `form`: the format of the files.
     """
     found: list[DumpLine] = []
-    for table in (t for t in tables if t in files):
-        data = files[table].removeprefix(_BOM) if repair else files[table]
+    names = by_table(sorted(files))
+    for table, name in ((table, name) for table in tables for name in names.get(table, ())):
+        data = files[name].removeprefix(_BOM) if repair else files[name]
         raws = data.splitlines(keepends=True)
         bodies = [raw.rstrip(b"\r\n") for raw in raws]
         empty, open_ = _set_aside(bodies) if repair else ({}, {})
         first: dict[bytes, int] = {}
         for at, body in enumerate(bodies):
-            put_right = ["a byte order mark"] if not at and data != files[table] else []
+            put_right = ["a byte order mark"] if not at and data != files[name] else []
             put_right += ["a line end of Windows"] if raws[at].endswith((b"\r", b"\r\n")) else []
             row, uid, problem, nothing = None, None, open_.get(at, ""), empty.get(at, "")
             if repair and not nothing and not body.strip():
@@ -137,7 +142,7 @@ def read_lines(files: Mapping[str, bytes], tables: tuple[str, ...], repair: bool
                 except ValueError as exc:
                     problem = str(exc)
             said = "" if problem or not repair else nothing or " and ".join(put_right)
-            found.append(DumpLine(table, at + 1, row, uid, problem, said, body.decode("utf-8", "replace")))
+            found.append(DumpLine(table, at + 1, row, uid, problem, said, body.decode("utf-8", "replace"), name))
     return found
 
 
@@ -158,11 +163,18 @@ class OldWiki:
         return self._codec.locked(str(self.dumps))
 
     def strangers(self, old: str) -> list[str]:
-        """What lies in dumps/ and is no file of this format: a link or a folder too."""
+        """What lies in dumps/ and is no file of this format: a link or a folder too. Parts are none: a run that was stopped before kb.toml
+        leaves them."""
         if not self.dumps.is_dir():
             return []
-        known = {*(f"{table}.sql" for table in TABLES[old]), _ATTRIBUTES}
-        return sorted(path.name for path in self.dumps.iterdir() if path.name not in known or path.is_symlink() or not path.is_file())
+        known = {*map(path_of, TABLES[old]), _ATTRIBUTES}
+        found = []
+        for path in self.dumps.iterdir():
+            parts = path.name in TABLES[old] and path.is_dir() and not path.is_symlink() and all(
+                name_of(f"{path.name}/{part.name}") and part.is_file() and not part.is_symlink() for part in path.iterdir())
+            if not parts and (path.name not in known or path.is_symlink() or not path.is_file()):
+                found.append(path.name)
+        return sorted(found)
 
     def files(self) -> dict[str, bytes]:
         refuse_gone(self.dumps, (*TABLE_SPECS, *SIDE_SPECS))  # else what is gone would be moved as an empty table
@@ -184,20 +196,38 @@ class OldWiki:
             columns = (*columns, UID)
         return "".join(f"{line}\n" for line in _encoded(table, columns, rows)).encode("utf-8")
 
-    def exchange(self, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None:
-        """Stage the files of `changed` (name -> content), hand `check` all of them as they read from the disk, then exchange.
+    def exchange(self, form: str, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None:
+        """Stage the new files of `changed` (place of the one file of a table -> content), hand `check` all of them as they read from the disk,
+        then exchange. `form`: their format; where it has parts, a large table is laid out in them, also one that did not change.
 
         `check` gets the files as they will be and the names among the staged ones that nobody wrote here. When it raises,
         the staged files are thrown away.
         """
-        def looked_at(journal: Path) -> None:
-            strange = sorted(path.name for path in journal.iterdir() if path.name not in changed or path.is_symlink())
-            staged = {path.stem: path.read_bytes() for path in journal.glob("*.sql") if path.name not in strange}
-            refuse_while_git_writes(self.dumps)
-            check({**self.files(), **staged}, strange)
-
         self.dumps.mkdir(parents=True, exist_ok=True)
-        _replace(self.dumps, self._codec.tables, changed, looked_at)
+        new: dict[str, bytes | None] = dict(changed)
+        for path, data in {**{path_of(name): data for name, data in self.files().items()}, **changed}.items():
+            new |= self._in_parts(form, path, data)
+        ours = {staged_as(path) for path, content in new.items() if content is not None}
+
+        def looked_at(journal: Path) -> None:
+            strange = sorted(path.name for path in journal.iterdir() if path.name not in ours or path.is_symlink())
+            staged = {name: path.read_bytes() for name, path in staged_in(journal).items() if path.name not in strange}
+            refuse_while_git_writes(self.dumps)
+            stay = {name: data for name, data in self.files().items() if new.get(path_of(name), b"") is not None}
+            check({**stay, **staged}, strange)
+
+        _replace(self.dumps, self._codec.tables, new, looked_at)
+
+    def _in_parts(self, form: str, path: str, data: bytes) -> dict[str, bytes | None]:
+        """The files that take the place of this one, None for itself; {} where it stays as it is."""
+        table = str(name_of(path))
+        if digits_of(table) or len(data) <= table_parts.LIMIT:
+            return {}
+        lines = data.decode("utf-8").removesuffix("\n").split("\n")
+        files = laid_out(table, ((parse_line(line, table), line) for line in lines), 0, form)
+        if table in files:
+            return {}
+        return {path: None, **{path_of(name): "".join(f"{line}\n" for line in some).encode("utf-8") for name, some in files.items()}}
 
     def leading_values(self, table: str, text: str) -> list[Any]:
         """The values, from the first column on, that a line written by this program still says whole, however it ends."""
@@ -255,8 +285,8 @@ class OldWiki:
         return fits[0] if len(fits) == 1 else None
 
     def _last_readable(self, table: str) -> list[DumpLine]:
-        name = f"dumps/{table}.sql"
-        told = run_git(self.kb_dir, ["log", "-n30", "--format=%H", "--", name])
+        name = f"dumps/{path_of(table)}"
+        told = run_git(self.kb_dir, ["log", "-n30", "--format=%H", "--", *(f"dumps/{place}" for place in in_git(table))])
         for commit in told.stdout.decode().split() if told.returncode == 0 else []:
             held = run_git(self.kb_dir, ["cat-file", "blob", f"{commit}:./{name}"])
             if held.returncode:

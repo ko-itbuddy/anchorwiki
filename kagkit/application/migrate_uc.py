@@ -25,6 +25,7 @@ from kagkit.domain.removal import LIVE, Deletions, take_out
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import TIMED_TABLES
+from kagkit.domain.table_files import DEEPEST, names_of, path_of
 from kagkit.ports.protocols import (
     Clock,
     CodeAnalyzer,
@@ -485,7 +486,8 @@ class _SourceHistory:
         return self._missing
 
     def _read_missing_sources(self) -> list[str]:
-        kb, name = Source(name="knowledge base", kind="code", location=self.kb_dir), "dumps/source.sql"
+        kb = Source(name="knowledge base", kind="code", location=self.kb_dir)
+        names = [f"dumps/{path_of(name)}" for digits in range(DEEPEST) for name in names_of("source", digits)]
         try:
             shallow = self.archive.is_shallow(kb)
         except RuntimeError:
@@ -495,7 +497,7 @@ class _SourceHistory:
         if not self.archive.has_commit(kb, "HEAD"):
             return []
         missing: set[str] = set()
-        for commit in self.archive.commits_of(kb, name):
+        for name, commit in ((name, commit) for name in names for commit in self.archive.commits_of(kb, name)):
             for row in self.codec.parse_table("source", self.vcs.show(kb, commit, name)):
                 if self.pack.adapter_of(row["kind"]) != "code":
                     continue

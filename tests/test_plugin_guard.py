@@ -68,6 +68,10 @@ class KnowledgeBaseTest(_Folders):
             f"dd if=/dev/zero of={kb}/kb.db", f"sqlite3 {kb}/kb.db 'DELETE FROM node'", f"cat > {kb}/dumps/node.sql <<'EOF'\nx\nEOF", f"rm {kb}/dumps/{{node,edge}}.sql",
             f"bash <<EOF\nrm {kb}/kb.db\nEOF", f"echo {{}} > {kb}/.state/jsonstore.json", f"ln -sf /dev/null {kb}/kb.db", "rm ../team/wiki/kb.db", f"rm {kb.parent}/*/kb.db",
         )
+        (kb / "dumps/edge").mkdir()
+        self.refused(f"echo x >> {kb}/dumps/edge/0a.sql", f"rm -r {kb}/dumps/edge", f"cd {kb}/dumps/edge && rm 0a.sql", f"cp notes.md {kb}/dumps/edge/")
+        self.refused("rm 0a.sql", "echo x > 0a.sql", cwd=kb / "dumps/edge")
+        self.assertTrue(plugin_guard.judge("Edit", {"file_path": f"{kb}/dumps/edge/0a.sql", "old_string": "a", "new_string": "b"}, str(self.work)))
         self.refused("rm kb.db", "echo x > dumps/node.sql", 'rm "$(pwd)/kb.db"', cwd=kb)
 
     def test_a_star_takes_the_store_along(self) -> None:

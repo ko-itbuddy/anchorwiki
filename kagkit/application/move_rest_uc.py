@@ -279,10 +279,10 @@ class _Answers:
         for mark in self.open():
             line = self.lines[mark]
             entry: dict[str, Any] = {
-                "number": self.number[mark], "table": line.table, "file": f"dumps/{line.table}.sql", "line": line.number,
+                "number": self.number[mark], "table": line.table, "file": line.file, "line": line.number,
                 "why": self.why[mark], "columns": list(columns_of(line.table)), "text": mask_values(line.text),
             }
-            said.append(f"dumps/{line.table}.sql line {line.number}: {self.why[mark]}")
+            said.append(f"{line.file} line {line.number}: {self.why[mark]}")
             if proposal := self.proposals.get(mark):
                 entry["proposal"] = mask_tree(proposal)
             if mark in self.refused:
@@ -290,7 +290,7 @@ class _Answers:
                 said.append(f"the answer for line {entry['number']} of the list was refused: {entry['refused']}")
             if mark in self.asked:
                 entry["ask"] = self.asked[mark]
-                said.append(f"ask the person about dumps/{line.table}.sql line {line.number}: {mask_values(self.asked[mark])}")
+                said.append(f"ask the person about {line.file} line {line.number}: {mask_values(self.asked[mark])}")
             entries.append(entry)
         path = self.rest.note_of_move(LIST, {"how": HOW, "lines": entries})
         return LinesLeft(said, len(entries), path, total)

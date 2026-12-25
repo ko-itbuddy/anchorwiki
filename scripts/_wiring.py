@@ -67,6 +67,7 @@ from kagkit.domain.repository import repository_in
 from kagkit.domain.source_state import ended_mark, said_of_source
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.steps import count, in_step, listening, step, works_on
+from kagkit.domain.table_files import path_of
 from kagkit.domain.told import one_line
 from scripts._output import plain_output
 from kagkit.ports.protocols import Clock, RowChecker
@@ -748,7 +749,7 @@ def pack_as_written(pack: Path, kb_dir: Path) -> str:
 
 def _old_sources(kb_dir: Path) -> list[dict[str, Any]]:
     """The sources of a KB of an older format, as far as its file can be read: trust.py has to ask before the KB can be moved."""
-    path = kb_dir / "dumps" / "source.sql"
+    path = kb_dir / "dumps" / path_of("source")
     found: list[dict[str, Any]] = []
     for line in path.read_text(encoding="utf-8", errors="replace").split("\n") if path.is_file() and not path.is_symlink() else ():
         with suppress(ValueError):

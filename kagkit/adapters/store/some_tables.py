@@ -21,6 +21,7 @@ from kagkit.adapters.store.stamps import look as look_at, migrations
 from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_uids import key_of
+from kagkit.domain.table_files import table_of
 from kagkit.ports.protocols import Clock
 
 KNOWN = tuple(COLUMNS)
@@ -28,11 +29,11 @@ KNOWN = tuple(COLUMNS)
 
 def _state(folder: Path, files: dict[str, bytes], tables: tuple[str, ...], dump_format: str) -> DumpState:
     """Where a line of a deletion may hide one of the rows, as after two branches were joined, all files are read. It never hides a source."""
-    if files.get(deletions.TABLE) and set(tables) != {"source"}:
+    if any(data for name, data in files.items() if table_of(name) == deletions.TABLE) and set(tables) != {"source"}:
         return state_in(folder, files, KNOWN, dump_format)
     # A table this program does not know must not go unnoticed; its content is not needed.
     read = (*tables, deletions.TABLE)
-    wanted = {t: data if t in read else b"" for t, data in files.items() if t in read or t not in KNOWN}
+    wanted = {name: data if table_of(name) in read else b"" for name, data in files.items() if table_of(name) in read or table_of(name) not in KNOWN}
     numbers: dict[str, list[int]] = {}
     found = _parse_files(wanted, KNOWN, strict=True, uids=numbers, dump_format=dump_format)[0]
     uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(found[table], items, strict=True)}

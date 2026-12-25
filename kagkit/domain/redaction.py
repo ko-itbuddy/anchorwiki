@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
+from kagkit.domain.table_files import path_of
+from kagkit.domain.table_parts import file_of_row
 
 MASK = "[masked]"
 
@@ -391,7 +394,7 @@ def describe(rows: Rows, table: str, row: dict[str, Any], line: int, kind: str) 
         start = locator.get("line")
         where = f"{path}:{start + line - 1 if isinstance(start, int) else line}"
     else:
-        where = f"dumps/{table}.sql"
+        where = f"dumps/{path_of(table)}"
     return Refusal(table, item, source, where, kind)
 
 
@@ -483,22 +486,28 @@ def refuse_rows(
     return Rows({t: list(after[t].values()) for t in TABLE_ORDER}), tuple(refusals)
 
 
-def stored_values(rows: Rows, held: Iterable[tuple[str, dict[str, list[dict[str, Any]]]]] = ()) -> list[str]:
-    """Locations (never values) of sensitive values already present in dump rows. `held`: rows in deletions."""
+def stored_values(
+    rows: Rows, held: Iterable[tuple[str, dict[str, list[dict[str, Any]]]]] = (), digits: Mapping[str, int] | None = None,
+) -> list[str]:
+    """Locations (never values) of sensitive values already present in dump rows. `held`: rows in deletions. `digits`: how finely the files
+    of a table are divided, where they are."""
+    digits = digits or {}
     places = [
-        f"dumps/deleted_row.sql, deletion of {mask_values(key)}: {table}.{column} ({hits[0][1]})"
+        f"dumps/{path_of(file_of_row('deleted_row', {'row_key': key}, digits.get('deleted_row', 0)))}, deletion of {mask_values(key)}: {table}.{column} ({hits[0][1]})"
         for key, tables in held for table, items in tables.items() for row in items
         for column in TABLE_SPECS[table][0] if (hits := column_values(row, column))
     ]
     for table in TABLE_ORDER:
-        for number, row in enumerate(rows.table(table), start=1):
+        lines: Counter[str] = Counter()
+        for row in rows.table(table):
+            lines[file := path_of(file_of_row(table, row, digits.get(table, 0)))] += 1
             for column in TABLE_SPECS[table][0]:
                 hits = column_values(row, column)
                 if hits:
                     _, kind, line = hits[0]
                     found = describe(rows, table, row, line, kind)
                     places.append(
-                        f"dumps/{table}.sql:{number} {column} ({kind}) source={found.source} at {found.where}"
+                        f"dumps/{file}:{lines[file]} {column} ({kind}) source={found.source} at {found.where}"
                     )
                     break
     return places

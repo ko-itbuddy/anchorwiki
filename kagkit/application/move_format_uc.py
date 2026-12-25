@@ -25,10 +25,11 @@ from kagkit.domain import tsid
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.model import TABLE_ORDER, DumpLine, Rows, canonical_json, local_columns, normalize_row
 from kagkit.domain.row_hash import latest_verdicts
-from kagkit.domain.row_time import MERGE_ATTRIBUTES, with_merge_attributes
+from kagkit.domain.row_time import merge_lines, with_merge_attributes
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.row_uids import Maker, first_key, key_of
 from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.table_files import digits_of, path_of
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Clock, WorkspaceFS
 
@@ -47,7 +48,7 @@ class MovableWiki(Rest, Protocol):
     def lines(self, form: str, files: Mapping[str, bytes], repair: bool = True) -> list[DumpLine]: ...
     def rows(self, form: str, files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]: ...
     def encode(self, form: str, table: str, rows: list[dict[str, Any]]) -> bytes: ...
-    def exchange(self, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None: ...
+    def exchange(self, form: str, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None: ...
     def back_up(self, old: str, now: datetime) -> object: ...
     def last_backup(self, old: str) -> tuple[object, dict[str, bytes]] | None: ...
 
@@ -115,7 +116,7 @@ def _content(line: DumpLine) -> str:
 
 def _differences(old: list[DumpLine], new: list[DumpLine]) -> list[str]:
     """What the new files do not hold exactly as the old ones: each row, each column, as often as it stands there."""
-    said = [f"dumps/{line.table}.sql line {line.number} of the new file: {line.problem}" for line in new if line.problem]
+    said = [f"{line.file} line {line.number} of the new file: {line.problem}" for line in new if line.problem]
     for table in _ALL:
         had, has = (Counter(_content(x) for x in lines if x.table == table and x.row is not None) for lines in (old, new))
         if gone := sum((had - has).values()):
@@ -137,18 +138,18 @@ def _misnumbered(new: list[DumpLine]) -> list[str]:
         try:
             tsid.from_text(uid)
         except ValueError:
-            said.append(f"dumps/{line.table}.sql line {line.number} of the new file has no number")
+            said.append(f"{line.file} line {line.number} of the new file has no number")
             continue
         key = _key(line)
         if number.setdefault(key, uid) != uid or owner.setdefault(uid, key) != key:
-            said.append(f"dumps/{line.table}.sql line {line.number} of the new file: two rows share a number, or one row has two")
+            said.append(f"{line.file} line {line.number} of the new file: two rows share a number, or one row has two")
     return said
 
 
 def _renumbered(old: list[DumpLine], new: list[DumpLine]) -> list[str]:
     """Where a row of the new files has another number than in the old ones, which had numbers."""
     had, has = (Counter((x.table, x.uid, _content(x)) for x in lines if x.row is not None) for lines in (old, new))
-    return [f"dumps/{table}.sql: a row has another number than before" for table in sorted({table for table, _, _ in (had - has) + (has - had)})]
+    return [f"dumps/{path_of(table)}: a row has another number than before" for table in sorted({table for table, _, _ in (had - has) + (has - had)})]
 
 
 def _faults(stored_as: str, old: list[DumpLine], new: list[DumpLine]) -> list[str]:
@@ -160,15 +161,15 @@ def _are_numbered(lines: list[DumpLine]) -> bool:
     return bool(numbered) and all(line.uid is not None and not line.problem for line in numbered)
 
 
-def _are_new(stored_as: str, stand: list[DumpLine]) -> bool:
+def _are_new(stored_as: str, stand: list[DumpLine], files: Collection[str]) -> bool:
     """Whether the files are those of the new format already, as after a run that was stopped before kb.toml. `stand`: their lines, read as
-    such. Only the lines of passages tell the new format from the one with numbers."""
-    return _are_numbered(stand) and (stored_as != NUMBERED or any(line.table == _PASSAGES for line in stand))
+    such. Only the lines of passages, and tables in parts, tell the new format from the one with numbers."""
+    return _are_numbered(stand) and (stored_as != NUMBERED or any(map(digits_of, files)) or any(line.table == _PASSAGES for line in stand))
 
 
 def _refuse_broken(wiki: MovableWiki, files: dict[str, bytes], lines: list[DumpLine]) -> None:
     """Files with numbers are read by every command, so what is wrong with them is put right there and not here."""
-    said = [f"dumps/{x.table}.sql line {x.number}: {x.problem or 'it has no number'}" for x in lines
+    said = [f"{x.file} line {x.number}: {x.problem or 'it has no number'}" for x in lines
             if x.problem or (x.uid is None and x.table != _TIMES)]
     if not said:
         try:
@@ -184,11 +185,11 @@ def _repairs(lines: list[DumpLine]) -> list[str]:
     """One line of output for each repair; lines of one file that follow each other with the same repair are named together."""
     runs: list[tuple[str, str, int, int]] = []
     for line in (x for x in lines if x.repair):
-        if runs and runs[-1][:2] == (line.table, line.repair) and runs[-1][3] + 1 == line.number:
-            runs[-1] = (line.table, line.repair, runs[-1][2], line.number)
+        if runs and runs[-1][:2] == (line.file, line.repair) and runs[-1][3] + 1 == line.number:
+            runs[-1] = (line.file, line.repair, runs[-1][2], line.number)
         else:
-            runs.append((line.table, line.repair, line.number, line.number))
-    return [f"repaired dumps/{table}.sql {f'line {a}' if a == b else f'lines {a}-{b}'}: {what}" for table, what, a, b in runs]
+            runs.append((line.file, line.repair, line.number, line.number))
+    return [f"repaired {file} {f'line {a}' if a == b else f'lines {a}-{b}'}: {what}" for file, what, a, b in runs]
 
 
 def _accounted(old: list[DumpLine], answers: int, out: int) -> str:
@@ -238,13 +239,13 @@ def _moved(
     ]
 
 
-def fill_in_merge_lines(fs: WorkspaceFS, kb_dir: str) -> bool:
+def fill_in_merge_lines(fs: WorkspaceFS, kb_dir: str, dump_format: str) -> bool:
     """Without them git stops at these files in every merge. Whether one was missing."""
     path = fs.join_path(kb_dir, "dumps", ".gitattributes")
     there = fs.read_text(path) if fs.exists(path) else ""
-    missing = not set(MERGE_ATTRIBUTES.splitlines()) <= set(there.splitlines())
+    missing = not set(merge_lines(dump_format)) <= set(there.splitlines())
     if missing:
-        fs.write_text(path, with_merge_attributes(there))
+        fs.write_text(path, with_merge_attributes(there, dump_format))
     return missing
 
 
@@ -260,11 +261,11 @@ def move_format(
 
     if stored_as == NEW_FORMAT:
         with wiki.locked():
-            filled = fill_in_merge_lines(fs, kb_dir)
+            filled = fill_in_merge_lines(fs, kb_dir, NEW_FORMAT)
         return ["ok migrate --format filled in dumps/.gitattributes: commit it" if filled else "ok migrate --format nothing to do"]
 
     def switch() -> None:
-        fill_in_merge_lines(fs, kb_dir)
+        fill_in_merge_lines(fs, kb_dir, NEW_FORMAT)
         set_codec(fs, kb_dir, NEW_FORMAT)  # last: until here every other command says that the KB has to be moved
 
     with wiki.locked():
@@ -275,7 +276,7 @@ def move_format(
             )
         files = wiki.files()
         stand = wiki.lines(NEW_FORMAT, files, repair=False)
-        if _are_new(stored_as, stand):
+        if _are_new(stored_as, stand, files):
             found = wiki.last_backup(stored_as)  # an earlier run was stopped after the exchange
             was = wiki.lines(stored_as, found[1], repair=stored_as != NUMBERED) if found else []
             try:
@@ -340,7 +341,7 @@ def _new_files(
     changed = {table: wiki.encode(NEW_FORMAT, table, items) for table, items in rows.items()}
     passages, new = rows.get(_PASSAGES, []), {**files, **changed}
     texts = settle_texts(originals, passages, {**new, _PASSAGES: wiki.encode(NUMBERED, _PASSAGES, passages)}, new, named)
-    return {f"{table}.sql": data for table, data in changed.items()}, texts
+    return {path_of(table): data for table, data in changed.items()}, texts
 
 
 def _exchange(
@@ -377,5 +378,5 @@ def _exchange(
                 f"Run the command again. If it says the same, stay with your version of AnchorWiki and report it; a copy is in {backup}.",
             ]))
 
-    wiki.exchange(changed, check)
+    wiki.exchange(NEW_FORMAT, changed, check)
     return new

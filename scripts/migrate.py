@@ -219,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ctx = load_kb_context(args.kb, sources="read" if args.ids else "skip")
         if args.merge_lines:
-            filled = fill_in_merge_lines(ctx.fs, str(ctx.kb_dir))
+            filled = fill_in_merge_lines(ctx.fs, str(ctx.kb_dir), ctx.cfg.codec)
             print("ok migrate --merge-lines filled in dumps/.gitattributes: commit it" if filled else "ok migrate --merge-lines nothing to do")
             return 0
         if args.apply:

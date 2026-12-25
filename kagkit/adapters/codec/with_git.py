@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from pathlib import Path
 
+from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.vcs.state_folder import tracked_once
 from kagkit.domain.model import SIDE_SPECS, SourceUnreachableError
 from kagkit.domain.stored_tables import REFERENCES
+from kagkit.domain.table_files import by_table, name_of, path_of, table_of
 
 # Table -> the tables that each of its rows names, by a column that is never empty.
 _NAMES = {table: {kind for kind, _ in columns.values() if kind not in ("item", table)} for table, columns in REFERENCES.items()}
@@ -36,7 +38,7 @@ def refuse_while_git_writes(base: Path) -> None:
 
 
 def _held_by_git(base: Path) -> set[str]:
-    """The names of the dump files that git's index holds. None of them outside a repository that git may be asked about."""
+    """The tables of which git's index holds a file. None of them outside a repository that git may be asked about."""
     if not base.parent.is_dir():
         return set()
     try:
@@ -45,7 +47,7 @@ def _held_by_git(base: Path) -> set[str]:
         return set()
     prefix = f"{base.name}/"
     found = (name.removeprefix(prefix) for name in names if name.startswith(prefix))
-    return {name for name in found if "/" not in name and name.endswith(".sql")}
+    return {table_of(file) for name in found if (file := name_of(name)) is not None}
 
 
 class RowsGone(ValueError):
@@ -56,30 +58,31 @@ def refuse_gone(base: Path, tables: Collection[str], files: Mapping[str, bytes] 
     """ValueError for a file of a table that is not there and should be: an empty table is an empty file, or none from the start.
 
     `files` are the files that were read already; `had_rows`, the tables whose files had rows when they were read last. Git is asked only when a file is missing. Where git holds no dump file, the other files have to tell."""
-    there = ({table: base / f"{table}.sql" for table in tables if (base / f"{table}.sql").is_file()} if files is None
-             else {table: base / f"{table}.sql" for table in tables if table in files})
+    names = by_table(files if files is not None else [name for name, path in files_in(base).items() if path.is_file()])
+    there = {table: names[table] for table in tables if table in names}
     missing = [table for table in tables if table not in there]
     if not missing:
         return
     if held := _held_by_git(base):
         for table in missing:
-            if f"{table}.sql" in held:
+            if table in held:
                 refuse_while_git_writes(base)  # git takes a file away for a moment while it writes it anew
-                raise ValueError(f"{base / f'{table}.sql'} is not there although git holds it, so nothing was read or written: "
+                raise ValueError(f"{base / path_of(table)} is not there although git holds it, so nothing was read or written: "
                                  "bring it back with git restore, or take it out with git rm if that was meant")
         return
     read = dict(files or {})
     for table in (t for t in missing if t not in SIDE_SPECS):
         key = f"VALUES ('{table}:".encode()
-        for other, path in there.items():
+        for other, name in ((other, name) for other, some in there.items() for name in some):
+            path = base / path_of(name)
             names_it = table in _NAMES.get(other, ()) and path.stat().st_size > 0
             if not names_it and other in _BY_KEY:
-                names_it = key in (read[other] if other in read else read.setdefault(other, path.read_bytes()))
+                names_it = key in (read[name] if name in read else read.setdefault(name, path.read_bytes()))
             if names_it:
                 refuse_while_git_writes(base)
-                raise ValueError(f"{base / f'{table}.sql'} is not there although {path.name} names rows of it, "
+                raise ValueError(f"{base / path_of(table)} is not there although {path_of(name)} names rows of it, "
                                  "so nothing was read or written: put the file back")
     for table in (t for t in missing if t in had_rows):
         refuse_while_git_writes(base)
-        raise RowsGone(f"{base / f'{table}.sql'} is not there although it had rows when it was read last, so nothing was read or written: "
+        raise RowsGone(f"{base / path_of(table)} is not there although it had rows when it was read last, so nothing was read or written: "
                        "put the file back, or make an empty one if its rows are meant to be gone")

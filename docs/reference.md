@@ -515,6 +515,7 @@ uv run scripts/restore.py 'node:<id>' --apply
 - 두 사람이 따로 고친 KB를 합쳐도 지운 행이 슬그머니 돌아오지 않습니다. 지운 행을 다른 사람이 고쳤다면 git이 충돌로 멈추므로 사람이 고릅니다.
 - 브랜치를 합치다가 git이 `dumps/`의 파일에서 멈추면 양쪽 줄을 모두 남기세요. `sqldump-4` 형식의 KB에서는 프로그램이 줄을 순서대로 놓고 두 검토와 두 근거를 모두 남깁니다. 사람만 정할 수 있는 것은 두 줄의 번호로 알려 줍니다. 순서는 다음에 저장하는 명령이 파일에 적습니다.
 - GitHub 같은 서버의 합치기 단추가 `row_time.sql`, `deleted_row.sql`, `note.sql`, `review.sql`에서 멈추면 내 컴퓨터에서 `git merge`로 합치세요. 서버는 `dumps/.gitattributes`의 `merge=union`을 쓰지 않습니다. 웹 편집기에서 한쪽만 고르면 안 됩니다.
+- 한 브랜치에서는 테이블이 여러 파일로 나뉘었고 다른 브랜치에서는 한 파일 그대로 고쳤다면, git이 `CONFLICT (modify/delete)`로 멈추고 두 가지가 함께 남습니다. 어느 쪽도 지우지 마세요. 한쪽에만 있는 행이 사라질 수 있습니다. `git merge --abort`로 되돌린 뒤, 고친 것이 적은 쪽의 내용을 다른 브랜치에서 다시 고치세요.
 - 지운 것을 되돌릴 때는 `git revert`가 아니라 `restore.py`를 씁니다.
 
 내용까지 없애려면 지운 뒤에 `uv run scripts/delete.py --purge 'node:<id>' --apply`를 실행합니다. 그 행은 다시 되살릴 수 없습니다. 이미 되살린 행에 쓰면 행은 그대로 두고 예전에 지웠을 때의 글만 없앱니다. 이 컴퓨터의 검색 DB와 저장해 둔 답에서도 글을 지웁니다. **git 이력과 이미 받아 간 복사본에는 글이 그대로 남습니다.** 이력에서까지 지우려면 모든 복사본의 이력을 다시 써야 하고, AnchorWiki는 그 일을 하지 않습니다.
@@ -523,7 +524,7 @@ uv run scripts/restore.py 'node:<id>' --apply
 
 저장하는 테이블은 모두 15개입니다. 처음 보는 분은 [README의 작은 그림](../README.md#어떻게-저장되나)부터 보세요.
 
-- **원본은 SQL 텍스트 파일입니다.** 테이블마다 `dumps/<테이블>.sql` 파일이 하나씩 있습니다. 검색에 쓰는 SQLite 파일(`kb.db`)은 여기서 만들어 내며, 지워도 `build.py`로 다시 만듭니다. `row_time`, `note`, `deleted_row`는 텍스트 파일에만 있습니다. 형식은 `sqldump-4` 하나이며, `row_time`을 뺀 모든 줄의 마지막 값은 그 행만의 번호(`uid`)입니다. 이전 형식의 KB는 `migrate.py --format`으로 한 번 옮깁니다. 백업을 `.state/backup/`에 만들고, 새 파일이 옛 파일과 같은지 줄마다 비교한 뒤에만 바꿉니다.
+- **원본은 SQL 텍스트 파일입니다.** 테이블마다 `dumps/<테이블>.sql` 파일이 하나씩 있습니다. `sqldump-5`에서 8 MiB보다 큰 테이블은 `dumps/<테이블>/` 폴더에 여러 파일로 나뉩니다. 검색에 쓰는 SQLite 파일(`kb.db`)은 여기서 만들어 내며, 지워도 `build.py`로 다시 만듭니다. `row_time`, `note`, `deleted_row`는 텍스트 파일에만 있습니다. 새 KB의 형식은 `sqldump-4`이고 `migrate.py --format`은 `sqldump-5`로 옮깁니다. 두 형식 모두 `row_time`을 뺀 모든 줄의 마지막 값은 그 행만의 번호(`uid`)입니다. 이전 형식의 KB는 `migrate.py --format`으로 한 번 옮깁니다. 백업을 `.state/backup/`에 만들고, 새 파일이 옛 파일과 같은지 줄마다 비교한 뒤에만 바꿉니다.
 - **실선**은 데이터베이스가 지키는 외래 키입니다. 선에 적힌 말은 그 열의 이름입니다.
 - **점선**은 외래 키가 아닙니다. `row_key` 열에 `node:<id>`처럼 테이블 이름과 기본 키를 함께 적어 여러 테이블의 행을 가리킵니다. 있는 행을 가리키는지는 AnchorWiki가 검사합니다. `deleted_row`는 지워서 이제 없는 행을 가리킵니다.
 - `PK`는 기본 키, `FK`는 외래 키입니다.

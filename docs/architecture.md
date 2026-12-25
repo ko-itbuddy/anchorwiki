@@ -84,6 +84,7 @@ flowchart TB
 - id는 소스 이름·파일 경로·전체 이름만으로 정합니다: `mod.<source>/<path>`, `fn.<source>/<path>::<qualname>`, `cla.<source>/<path>::<qualname>`. 소스를 더하거나 나눠 추출해도 바뀌지 않고, 파일을 옮기면 바뀝니다.
 - 호출 연결은 분석기(`CodeAnalyzer` 포트)가 대상을 확인한 것만 만듭니다. Python은 표준 라이브러리 `ast`로 같은 파일의 정의, `self.m()`, 파일 하나로 정해지는 import를 확인합니다. 팩의 정규식 `call` 규칙은 연결을 만들지 않습니다.
 - `sqldump-5`의 SQL 파일에는 문단이 있는 자리와 해시만 남고 글은 없습니다(요약은 항목에 있습니다). 글은 각 컴퓨터의 데이터베이스에만 있습니다. 소스를 읽는 명령이 원본에서 다시 읽어, 해시나 id로 같다고 확인될 때만 둡니다. 읽지 못하면 답과 검사가 소스와 이유를 말합니다. `sqldump-4`의 파일에는 글도 들어 있습니다. 한 번 커밋한 글은 git 이력에 남습니다.
+- `sqldump-5`에서는 테이블이 8 MiB보다 크면 `dumps/<테이블>/` 폴더에 파일 16개로 나누어 씁니다. 나눈 파일 하나가 다시 8 MiB를 넘으면 256개로 나눕니다. 어느 파일에 들어갈지는 행의 키로 정하므로, 한 행을 고치면 테이블마다 파일 하나만 바뀝니다. 전체가 2 MiB보다 작아지면 다시 파일 하나로 합칩니다. 나눈 파일이 하나라도 없거나, 한 파일과 나눈 파일이 함께 있으면 읽기를 멈추고 이름을 알려 줍니다. `sqldump-4`는 나누지 않습니다.
 - `dumps/.gitattributes`의 병합 줄만 빠졌으면 `uv run scripts/migrate.py --merge-lines --kb <dir>`가 그 줄만 채웁니다. 형식은 그대로입니다.
 - 이전 형식의 KB는 `uv run scripts/migrate.py --format --kb <dir>`로 한 번 옮깁니다. 백업을 먼저 만들고, 새 파일을 옛 파일과 줄마다 비교한 뒤에만 바꿉니다. 새 형식 `sqldump-5`의 파일에는 원본에서 옮긴 글이 없으므로, 그 글이 원본에서 모두 같게 돌아올 때만 옮깁니다. 돌아오지 않는 소스는 사용자가 `--without-text-of <소스>`로 이름을 대야 합니다. 0.2.0 전의 KB는 먼저 AnchorWiki 0.5.0의 `uv run --extra map scripts/migrate.py --ids --apply --kb <dir>`로 옮기고, 이어서 지금 버전에서 `--format`을 실행합니다. Git 밖에 둔 KB는 커밋할 필요가 없습니다. 옛 파일이 `<kb>/.state/backup`에 남고, 미리 폴더를 통째로 복사해 두면 충분합니다.
 - 원본 파일의 이름이 바뀌면 `uv run scripts/migrate.py --ids --resolve-path '<소스>:<옛 경로>=<새 경로>' --kb <dir>`로 미리 보고 `--apply`로 행을 따라 옮깁니다.

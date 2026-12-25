@@ -38,6 +38,8 @@ from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key, since_of
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.stale_note import note_lines, note_number
+from kagkit.domain.table_files import by_table, digits_of, path_of, table_of
+from kagkit.domain.table_parts import divided
 
 Row = dict[str, Any]
 ORDER = {**{t: TABLE_SPECS[t][1] for t in TABLE_ORDER}, "note": SIDE_SPECS["note"][1], "row_time": ("row_key", "rowid")}
@@ -113,7 +115,9 @@ class FileImport:
 
             def last(db: Writing) -> None:
                 self._end(db, found, all(
-                    _as_stored(data) == dump_lines.file_of(lines_in_database(db.connection(), table, self.dump_format)) for table, data in files.items() if table in ORDER))
+                    _as_stored(files[name]) == dump_lines.file_of(lines)
+                    for table, names in by_table(files).items() if table in ORDER
+                    for name, lines in files_in_database(db.connection(), table, digits_of(names[0]), self.dump_format).items()))
                 if state.format_errors not in ([], ["empty input"]):  # that one the rows tell
                     note(db, {FORM_ERRORS: js(state.format_errors)})
 
@@ -154,7 +158,7 @@ class FileImport:
 
     def _read(self, name: str) -> bytes:
         try:
-            return (self._files / f"{name}.sql").read_bytes()
+            return (self._files / path_of(name)).read_bytes()
         except FileNotFoundError:
             raise _Changed from None
 
@@ -193,22 +197,30 @@ class ShortWay:
             raise Aside("a file is gone")
         if any_refused(conn):
             raise Aside("a row that is refused may be taken now")
-        if odd := [name for name in found.contents if name not in ORDER]:
+        if odd := [name for name in found.contents if table_of(name) not in ORDER]:
             raise Aside(f"it says what other files mean: {odd[0]}")
-        files, new, gone = {}, {}, {}
-        for table, data in found.contents.items():
-            if data and not data.endswith((b"\n", b"\r")):
-                raise Aside(f"{table}.sql: the end of the last line is missing")
-            try:
-                files[table] = dump_lines.lines_in(table, data)
-                was = lines_in_database(conn, table, self._format)
-                changed = dump_lines.changed(files[table], was)
-                new[table] = list(dump_lines.take(table, changed.new, dump_format=self._format))
-                gone[table] = list(dump_lines.take(table, enumerate(changed.gone, 1), dump_format=self._format))
-            except ValueError as exc:
-                raise Aside(str(exc)) from exc
+        known = kept(conn)
+        if odd := [name for name in found.contents if name not in known and ("/" in name or table_of(name) in map(table_of, known))]:
+            raise Aside(f"the table is divided otherwise than before: {odd[0]}")
+        files: dict[str, list[str]] = {}
+        new: dict[str, list[dump_lines.Taken]] = {}
+        gone: dict[str, list[dump_lines.Taken]] = {}
+        for table, names in by_table(found.contents).items():
+            was = files_in_database(conn, table, digits_of(names[0]), self._format)
+            new[table], gone[table] = [], []
+            for name in names:
+                data = found.contents[name]
+                if data and not data.endswith((b"\n", b"\r")):
+                    raise Aside(f"{path_of(name)}: the end of the last line is missing")
+                try:
+                    files[name] = dump_lines.lines_in(table, data)
+                    changed = dump_lines.changed(files[name], was[name])
+                    new[table] += dump_lines.take(table, changed.new, dump_format=self._format)
+                    gone[table] += dump_lines.take(table, enumerate(changed.gone, 1), dump_format=self._format)
+                except ValueError as exc:
+                    raise Aside(str(exc)) from exc
             if table in TABLE_SPECS and any(normalize_row(table, t.row) != t.row for t in new[table]):
-                raise Aside(f"{table}.sql: a value that is written otherwise")
+                raise Aside(f"{path_of(table)}: a value that is written otherwise")
         self._look_at_names(new)
         self._look_at_numbers(new, gone)
         change = Change(takes_out=any(gone.values()))
@@ -222,9 +234,10 @@ class ShortWay:
             apply(self._db, self._pack, change)
         self._put_notes(new.get("note", []), gone.get("note", []))
         self._put_times(new, gone)
-        for table, lines in files.items():
-            if lines != lines_in_database(conn, table, self._format):
-                raise Aside(f"the lines of {table} are in another order, or one stands there twice")
+        for table, names in by_table(files).items():
+            stands = files_in_database(conn, table, digits_of(names[0]), self._format)
+            if odd := [name for name in names if files[name] != stands[name]]:
+                raise Aside(f"the lines of {odd[0]} are in another order, one stands there twice, or one belongs in another part")
         end_rows(self._db, change.takes_out)
 
     def _look_at_names(self, new: Mapping[str, list[dump_lines.Taken]]) -> None:
@@ -278,9 +291,9 @@ def settle_times(db: Writing, keys: Iterable[str]) -> None:
 
 
 def _had_rows(known: Mapping[str, Stamp], found: Found) -> set[str]:
-    """The files that are gone and had rows. Where no other file with rows is as it was, another wiki stands there now: none."""
+    """The tables of the files that are gone and had rows. Where no other file with rows is as it was, another wiki stands there now: none."""
     same = any(stamp.blob == found.stamps[name].blob for name, stamp in known.items() if name in found.stamps and stamp.blob != EMPTY)
-    return {name for name in found.gone if known[name].blob != EMPTY} if same else set()
+    return {table_of(name) for name in found.gone if known[name].blob != EMPTY} if same else set()
 
 
 def numbers_there(conn: sqlite3.Connection, uids: Iterable[int], but: str = "") -> bool:
@@ -356,16 +369,20 @@ def _rows_with_evidence(conn: sqlite3.Connection, keys: Iterable[str]) -> tuple[
     return rows, numbers
 
 
-def lines_in_database(conn: sqlite3.Connection, table: str, dump_format: str = dump_lines.PRESENT) -> list[str]:
-    """The lines of a file as SQLite writes them for what it holds. A row that is refused stands at its place among them."""
+def files_in_database(conn: sqlite3.Connection, table: str, digits: int, dump_format: str = dump_lines.PRESENT) -> dict[str, list[str]]:
+    """Name -> the lines of that file, for all files of a table that is divided so."""
+    return divided(table, rows_with_lines(conn, table, dump_format), digits)
+
+
+def rows_with_lines(conn: sqlite3.Connection, table: str, dump_format: str) -> list[tuple[Row, str]]:
+    """In the order of the table, each with the line that SQLite writes for it. A row that is refused stands at its place among them."""
     columns = dump_lines.columns_of(table, dump_format)
     found = conn.execute(f"SELECT {', '.join(columns)} FROM {STORED_AS.get(table, table)} ORDER BY {', '.join(ORDER[table])}")
-    if columns[-1] != UID:
-        return dump_lines.lines_of(table, (dict(zip(columns, r)) for r in found), dump_format)
-    rows = [{**dict(zip(columns, r)), UID: tsid.to_text(r[-1])} for r in found]
-    lines = dump_lines.lines_of(table, rows, dump_format)
+    rows = [dict(zip(columns, r)) for r in found]
+    if columns[-1] == UID:
+        rows = [{**row, UID: tsid.to_text(row[UID])} for row in rows]
+    lines = list(zip(rows, dump_lines.lines_of(table, rows, dump_format), strict=True))
     if table not in TABLE_SPECS or not (refused := refused_in(conn, [table])):
         return lines
     beside = _encoded(table, columns, [{**r.row, UID: tsid.to_text(r.uid)} for r in refused])
-    placed = [(row_pk_tuple(table, row), line) for row, line in zip([*rows, *(r.row for r in refused)], [*lines, *beside], strict=True)]
-    return [line for _, line in sorted(placed)]
+    return sorted([*lines, *zip((r.row for r in refused), beside, strict=True)], key=lambda x: (row_pk_tuple(table, x[0]), x[1]))

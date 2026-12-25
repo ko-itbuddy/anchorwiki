@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.removal import LIVE, PURGED
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row
-from kagkit.domain.row_time import MERGE_ATTRIBUTES, TIMED_TABLES, as_text, times_of
+from kagkit.domain.row_time import TIMED_TABLES, as_text, merge_lines, times_of
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.ports.protocols import DumpCodec, WorkspaceFS
 
@@ -76,7 +76,7 @@ def times_and_deletions(
     wrong = _wrong(state)
     path = fs.join_path(dump_dir, ".gitattributes")
     lines = fs.read_text(path).splitlines() if fs.exists(path) else []
-    if missing := [line for line in MERGE_ATTRIBUTES.splitlines() if line not in lines]:
+    if missing := [line for line in merge_lines(codec.dump_format) if line not in lines]:
         wrong.append(f"dumps/.gitattributes lacks {'; '.join(missing)}: without it every merge stops at these files; "
                      "uv run scripts/migrate.py --merge-lines with --kb of this knowledge base fills them in and changes nothing else")
     if wrong:
