@@ -341,12 +341,12 @@ between = [["decision", "decision"], ["rule", "rule"], ["text", "text"]]
 
 [amends]
 purpose = "change"
-means = "src changes a part of the regulation dst; the rest of dst still holds"
+means = "src changes a part of the regulation or decision dst; the rest of dst still holds"
 asked = { ko = ["개정하", "개정한", "개정했", "개정되", "개정됐"], en = ["amends", "amending"], done = ["amended"] }
 way = "one"
-at_src = { ko = "이 개정이 고친 규정", en = "amends" }
-at_dst = { ko = "이 규정을 고친 개정", en = "amended by" }
-between = [["rule", "rule"]]
+at_src = { ko = "이것이 일부를 고친 대상", en = "amends" }
+at_dst = { ko = "이것의 일부를 고친 것", en = "amended by" }
+between = [["rule", "rule"], ["decision", "decision"]]
 
 [changes]
 purpose = "change"

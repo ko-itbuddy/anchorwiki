@@ -19,9 +19,10 @@ fields = { doc_id = "text", section = "text?" }
 
 # A decision is `open` or `valid`; that it was replaced follows from `replaces`. `owner` and
 # `decided_by` are roles, not names. `default` is what is used until it is decided, or "none".
+# `changed` says in one sentence which part of an older decision this one changes (`amends`).
 [types.decision]
 label_ko = "결정"
-fields = { state = "text?", question = "text?", owner = "text?", default = "text?", decided_on = "date?", decided_by = "text?" }
+fields = { state = "text?", question = "text?", owner = "text?", default = "text?", decided_on = "date?", decided_by = "text?", changed = "text?" }
 role = "decision"
 
 [types.option]
@@ -220,6 +221,12 @@ label_ko = "대체"
 src = ["decision"]
 dst = ["decision"]
 role = "replaces"
+
+[rels.amends]
+label_ko = "일부 바꿈"
+src = ["decision"]
+dst = ["decision"]
+role = "amends"
 
 [rels.same_subject]
 label_ko = "같은 주제"
