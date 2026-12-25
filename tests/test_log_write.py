@@ -25,6 +25,7 @@ from kagkit.adapters.which_kb import read_defaults  # noqa: E402
 from kagkit.domain.log_lines import placed  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from scripts import init, log, peers  # noqa: E402
+from kagkit.adapters.ai_session import NAMES  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.test_peers import run  # noqa: E402
 from tests.living_codec import read_rows  # noqa: E402
@@ -45,6 +46,8 @@ class WriteCase(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, {
             "HOME": str(self.home), "USERPROFILE": str(self.home), "KAG_CONFIG_DIR": str(self.tmp / "settings"), "KAG_CACHE_DIR": str(self.tmp / "cache"),
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}))
+        for mark in NAMES:  # an AI tool may have started the tests
+            os.environ.pop(mark, None)
         self.kb = self.home / "anchorwiki" / "work"
         self.day = self.kb / "log" / f"{DAY}.md"
 
