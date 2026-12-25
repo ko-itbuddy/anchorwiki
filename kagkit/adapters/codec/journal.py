@@ -146,7 +146,8 @@ def _insist(target: Path, act: Callable[[], None]) -> None:
             return act()
         except PermissionError as exc:
             if not left:
-                raise ValueError(f"{target} cannot be replaced, most often because another program holds it open ({exc.strerror}); "
+                why = "most often because another program holds it open" if os.name == "nt" else f"you have no right to write into {target.parent}"
+                raise ValueError(f"{target} cannot be replaced, {why} ({exc.strerror}); "
                                  "the write is kept and the next command finishes it") from None
             time.sleep(0.05)
 

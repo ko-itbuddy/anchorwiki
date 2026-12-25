@@ -18,6 +18,7 @@ from unittest import mock
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec, of_the_format_before, pack_that_takes, plant_rows, read_rows, write_rows
+from kagkit.adapters import peers as of_peers, state_lock
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.own_source import _whole
@@ -142,6 +143,27 @@ class TestIdentity(PeersCase):
         before = (kb / "kb.toml").read_bytes()
         self.ok(peers, "name", "--kb", str(kb))
         self.assertEqual((kb / "kb.toml").read_bytes(), before)
+
+    def test_a_name_is_written_alone_and_over_nothing_newer(self) -> None:
+        kb = self.new_kb("one")
+        file, write, alone = kb / "kb.toml", of_peers.replace_file, []
+
+        def seen(path: Path, text: str) -> None:
+            alone.append(not state_lock._held()[kb / ".state" / "dumps.lock"].shared)
+            write(path, text)
+
+        with mock.patch.object(of_peers, "replace_file", seen):
+            self.ok(peers, "name", "--name", "shop", "--kb", str(kb))
+        self.assertEqual(alone, [True])  # so no pack comes or goes between the reading and the writing
+
+        def edited(identity: Identity) -> str:
+            file.write_text(f"team = true\n{file.read_text(encoding='utf-8')}", encoding="utf-8")
+            return lines(identity)
+
+        lines = of_peers.identity_lines
+        with mock.patch.object(of_peers, "identity_lines", edited):  # an editor takes no lock
+            self.assertIn("run this again", self.refused(peers, "name", "--name", "store", "--kb", str(kb)))
+        self.assertEqual((tomllib.loads(file.read_text(encoding="utf-8"))["team"], read_identity(kb).name), (True, "shop"))
 
     def test_a_table_in_the_middle_keeps_its_own_lines(self) -> None:
         kb = self.new_kb("one")

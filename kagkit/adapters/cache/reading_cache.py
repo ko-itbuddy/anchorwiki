@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.cache._paths import kept_name
 from kagkit.adapters.cache.view_cache import _private, program_id
 
 _KB = "kb.path"
@@ -19,7 +20,7 @@ _KB = "kb.path"
 class FolderReadings:
     def __init__(self, base: Path, kb_dir: Path, program: str = "") -> None:
         self.base, self.kb_dir = base, kb_dir.resolve()
-        self.kept = base / hashlib.sha256(str(self.kb_dir).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+        self.kept = base / kept_name(self.kb_dir)
         self.program = program or program_id()
 
     def _file(self, source: str, reader: str) -> Path:

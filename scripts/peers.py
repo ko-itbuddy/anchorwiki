@@ -27,7 +27,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("peers", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.peer_folder import EMPTY, read_folder  # noqa: E402
-from kagkit.adapters.peers import list_file, read_identity, read_list, write_identity, write_list  # noqa: E402
+from kagkit.adapters.peers import change_identity, list_file, read_identity, read_list, write_list  # noqa: E402
 from kagkit.adapters.seen_kbs import (  # noqa: E402
     changed_at,
     commit_of,
@@ -51,14 +51,10 @@ from scripts.push_check import may_declare_public, refused_public  # noqa: E402
 
 def _name(args: argparse.Namespace) -> str:
     kb = Path(args.kb).resolve()
-    now = read_identity(kb)
     if args.name is not None and (problem := problem_with("name", args.name)):
         raise ValueError(problem)
-    new = replace(
-        now, id=now.id or uuid.uuid4().hex, name=args.name or now.name, visibility=args.visibility or now.visibility
-    )
-    if new != now:
-        write_identity(kb, new)
+    new = change_identity(kb, lambda now: replace(
+        now, id=now.id or uuid.uuid4().hex, name=args.name or now.name, visibility=args.visibility or now.visibility))
     return f"{kb} id={new.id} name={new.name or 'not stated'} visibility={new.visibility or 'not stated'}"
 
 

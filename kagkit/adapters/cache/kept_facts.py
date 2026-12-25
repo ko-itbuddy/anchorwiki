@@ -16,6 +16,7 @@ import time
 from collections.abc import Collection
 from pathlib import Path
 
+from kagkit.adapters.cache._paths import kept_name
 from kagkit.adapters.cache.view_cache import files_id
 from kagkit.domain.redaction import find_values
 from kagkit.domain.telling import Facts
@@ -42,7 +43,7 @@ class KeptFacts:
         self.folder = base / "others"
 
     def _place(self, kb_dir: Path) -> Path:
-        return self.folder / hashlib.sha256(str(kb_dir.resolve()).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+        return self.folder / kept_name(kb_dir)
 
     def _key(self, content: str) -> str:
         return hashlib.sha256(f"{files_id(_TAKES_OUT)}\0{content}".encode()).hexdigest()
