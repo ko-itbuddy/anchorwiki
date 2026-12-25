@@ -15,8 +15,9 @@ from typing import Any
 
 import peewee as pw
 
-from kagkit.adapters.store.read_models import BUILD_INFO
+from kagkit.adapters.store.read_models import BUILD_INFO, SCHEMA, VIEW, cols
 from kagkit.adapters.store.stored_text import unquoted
+from kagkit.domain.model import TABLE_SPECS
 
 _SPELLING = pw.SqliteDatabase(None)  # of no file: it only puts a query into the words of SQLite
 
@@ -38,6 +39,18 @@ def told(conn: sqlite3.Connection, *names: str) -> list[str | None]:
     """What the database says of itself under these names, None where it says nothing."""
     held = dict(ask(conn, BUILD_INFO.select(BUILD_INFO.key, BUILD_INFO.value).where(BUILD_INFO.key.in_(names))).fetchall())
     return [held.get(name) for name in names]
+
+
+def things(conn: sqlite3.Connection, kind: str, *more: Any) -> list[str]:
+    """The names of all tables, views or triggers of a file, or of those that fit."""
+    return [name for (name,) in ask(conn, SCHEMA.select(SCHEMA.name).where(SCHEMA.type == kind, *more))]
+
+
+def numbered(conn: sqlite3.Connection, table: str, *where: Any, in_order: bool = False) -> dict[int, dict[str, Any]]:
+    """Number -> row, of all rows of a table or of those that fit. `in_order`: that of the key."""
+    view, (names, key) = VIEW[table], TABLE_SPECS[table]
+    query = view.select(view.uid, *cols(table)).order_by(*(getattr(view, c) for c in key if in_order))
+    return {uid: dict(zip(names, line)) for uid, *line in ask(conn, query.where(*where) if where else query)}
 
 
 class Opened:

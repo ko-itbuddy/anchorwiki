@@ -10,13 +10,13 @@ from typing import Any
 from kagkit.adapters.store.file_tables import RefusedRow, TextTried
 from kagkit.adapters.store.import_files import FileImport
 from kagkit.adapters.store.living import end_rows, put_sum
-from kagkit.adapters.store.opened import ask
-from kagkit.adapters.store.read_models import CHUNK, cols
+from kagkit.adapters.store.opened import ask, numbered
+from kagkit.adapters.store.read_models import CHUNK
 from kagkit.adapters.store.refused import refused_in
 from kagkit.adapters.store.rows import Writing, put, take
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import Change, apply
-from kagkit.domain.model import TABLE_SPECS, row_pk_tuple
+from kagkit.domain.model import row_pk_tuple
 from kagkit.ports.rows import Tried
 
 
@@ -37,8 +37,7 @@ def keep(way: FileImport, texts: Mapping[str, str], tried: Collection[Tried]) ->
 
 
 def _put_texts(db: Writing, way: FileImport, texts: Mapping[str, str]) -> int:
-    missing = ask(db.connection(), CHUNK.select(CHUNK.uid, *cols("chunk")).where(CHUNK.text.is_null())).fetchall()
-    rows = {uid: dict(zip(TABLE_SPECS["chunk"][0], line)) for uid, *line in missing}
+    rows = numbered(db.connection(), "chunk", CHUNK.text.is_null())
     change = Change(rows={"chunk": {uid: {**row, "text": texts[row["chunk_id"]]} for uid, row in rows.items() if row["chunk_id"] in texts}})
     if len(change):
         apply(db, way.database.pack, change)
