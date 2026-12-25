@@ -78,3 +78,16 @@ Do "One for all" above. What is read from code is read again. Facts written by h
 ### From one for all to one in each project
 
 Do "One in each project" for each repository. What is read from code is read again. To take decisions or rules written by hand with you, say "split this part off". The chosen items go into a new wiki of their own, and you read the texts that go over before it is made. Evidence and reviews do not go along, so every item is unconfirmed there. Items read from code cannot be moved this way.
+
+## Link items across separate wikis
+
+Separate per-project wikis do not stay isolated. You can link an item in your wiki to an item in any peer wiki listed by `anc peers list`:
+
+- `anc link find <peer-wiki> "<words>"`: find the target item ID in the peer wiki.
+- `anc link add <local-item> <peer-wiki> <peer-item> --rel refers_to`: record a one-way reference (`refers_to`) or identity (`same_as`). The link lives only in your wiki; raw content from the peer wiki is never copied.
+- `anc link scan <peer-wiki>` / `--apply`: propose links by unique shared external keys (Jira ticket key, Confluence page ID, or Figma frame key).
+- `anc link list`: report each link's live state (`same`, `changed`, `gone`, or `unchecked`). When a linked item changes or disappears, `anc check` (`C20_links`) flags it.
+
+Links work across GitHub, GitLab, and self-hosted Git hosts using your local `anc peers` list and each wiki's unique `kb.id`. Two different wikis sharing the same name are distinguished with `--as <alias>`, and renames keep existing links intact.
+
+Full details are in [Linking items across KBs](../../reference.md#다른-kb의-항목과-잇기) (Korean).

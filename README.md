@@ -141,14 +141,23 @@ anc map --follow orders.receiver_name
 anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
 ```
 
-**여러 위키에 한 번에 묻고 나누기·옮기기**
+**여러 위키에 한 번에 묻고 서로 잇기 · 나누기 · 옮기기**
 
 ```bash
 anc answer --every-kb "환불 규정이 뭐야?"
-anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
+anc link find team-docs "환불"
+anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
+anc link scan team-docs --apply
+anc link list
 ```
 
-내 목록의 위키는 `anc peers`로 관리하고, 다른 위키의 항목과 이을 때는 `anc link`를 씁니다. 고른 항목만 새 위키로 떼어 내려면 `anc split`, 프로젝트별 위키와 통합 위키 사이에서 구조를 바꾸려면 `anc move_wiki`를 씁니다.
+- **단방향 참조(`refers_to`) · 동일 항목(`same_as`)**: 연결은 내 위키에만 저장하고 상대 위키는 읽기만 합니다. 상대 위키의 원문이나 비공개 내용을 내 위키에 복사하지 않습니다.
+- **키 기반 자동 매칭(`anc link scan`)**: 같은 사이트의 Jira 티켓 번호, Confluence 페이지 ID, Figma 프레임 키를 양쪽에서 하나씩만 가진 항목을 찾아 제안합니다. 이름이 비슷하다는 이유만으로 추측 연결하지 않습니다.
+- **변경·삭제 자동 감지(`C20_links`)**: 답과 `anc link list`에 상대 항목 상태(`same` 그대로 · `changed` 바뀜 · `gone` 없어짐 · `unchecked` 확인 불가)가 바로 표시되고, 바뀌거나 없어지면 `anc check`가 알려 줍니다.
+- **일괄 조회(`--every-kb`)**: 어느 위키에 있는지 모르면 내 목록(`anc peers`)의 모든 위키에 한 번에 묻고 근거마다 출처 위키 이름을 붙입니다.
+- **GitHub·GitLab·사내 Git 무관 & 중복 이름 구분**: 위키 간 연결은 로컬 등록 목록(`anc peers`)과 각 위키의 고유 `kb.id`로 동작하므로 GitHub 위키와 GitLab 위키도 그대로 잇습니다. 이름이 같은 다른 위키는 `kb.id`로 구별해 충돌을 막고 `--as <별칭>`으로 나눠 부르며, 상대 위키 이름이 바뀌어도 연결이 유지됩니다.
+
+고른 항목만 새 위키로 떼어 내려면 `anc split`, 프로젝트별 위키와 통합 위키 사이에서 구조를 바꾸려면 `anc move_wiki`를 씁니다. 자세한 규칙은 [다른 KB의 항목과 잇기](docs/reference.md#다른-kb의-항목과-잇기)에 있습니다.
 
 **비공개 작업 일지와 교훈 (`anc log`)**
 

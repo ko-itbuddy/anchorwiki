@@ -145,14 +145,23 @@ anc map --follow orders.receiver_name
 anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
 ```
 
-**Ask across wikis, link, split, and move**
+**Ask across wikis, link items between wikis, split, and move**
 
 ```bash
 anc answer --every-kb "환불 규정이 뭐야?"
-anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
+anc link find team-docs "환불"
+anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
+anc link scan team-docs --apply
+anc link list
 ```
 
-Manage your wiki list with `anc peers` and link items across wikis with `anc link`. Use `anc split` to extract selected items into a new wiki, and `anc move_wiki` to switch between per-project wikis and a single combined wiki.
+- **One-way links (`refers_to`) and identity (`same_as`)**: links are stored only in your wiki while the target wiki is read-only. Raw content and private data from the other wiki are never copied into yours.
+- **Key-based auto matching (`anc link scan`)**: matches only items sharing a unique external key on the same site (Jira ticket key, Confluence page ID, or Figma frame key)—never guessing from similar names.
+- **Automatic drift detection (`C20_links`)**: answers and `anc link list` show each target's live state (`same`, `changed`, `gone`, or `unchecked`), and `anc check` flags changed or removed targets.
+- **Multi-wiki query (`--every-kb`)**: ask every wiki on your `anc peers` list at once, with the source wiki name attached to each piece of evidence.
+- **Works across GitHub, GitLab & self-hosted Git, with duplicate-name safety**: links track each peer's unique `kb.id` rather than host or display name, so GitHub and GitLab wikis link seamlessly. Two different wikis sharing a name are refused until you pick an alias (`--as <alias>`), and renames stay tracked.
+
+Use `anc split` to extract selected items into a new wiki, and `anc move_wiki` to switch between per-project wikis and a single combined wiki. Full details are in [Linking items across KBs](../reference.md#다른-kb의-항목과-잇기) (Korean).
 
 **Private work log and lessons (`anc log`)**
 
