@@ -73,6 +73,8 @@ anc log learn '<what happened>' '<what to do next time>' --project '<project>' -
 - No row: say that the log holds nothing on it. Do not fill the gap from memory or from git.
 - Before you change code, ask once what was learned about those files: `anc log lessons --files <file>[,<file>]`.
 - The log is private: never carry its text into another knowledge base, a commit or a message to others unless the user says so for that text.
+- A clone that a listed wiki reads already is added without a question: `anc log repos add '<folder>'`.
+- When that is refused, a person has to say yes: show the user the command.
 
 ## Report
 

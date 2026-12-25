@@ -7,7 +7,7 @@
      uv run scripts/log.py lessons [WORDS] [--files F,F] [--project P]   what was learned about the work at hand, at most three
      uv run scripts/log.py share ID --to KB                         one lesson goes into the log of another KB; asks in a terminal
      uv run scripts/log.py collect [--day D | --since D] [--write]  your own commits as lines, from the clones of `repos`
-     uv run scripts/log.py repos add FOLDER | list | remove NAME     the clones it may look into; add asks in a terminal
+     uv run scripts/log.py repos add FOLDER | list | remove NAME     the clones it may look into; add asks unless a KB on your list reads the clone already
      uv run scripts/log.py report [--day D | --week W] [--check FILE]   the lines of a day or a week, or the check of a text about them
 
 The work log: one file per day in the folder `log` of a knowledge base with the pack work-log. See docs/work-log.md.
@@ -49,10 +49,12 @@ from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remo
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
+from kagkit.adapters.vcs.questions import open_questions  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
 from kagkit.application.log_add_uc import SaidAlready, add_lines, confirm_line, holds_already, known_lines, to_confirm  # noqa: E402
 from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, log_folder, not_indexed, source_of  # noqa: E402
+from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.view_uc import open_view  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.log_lessons import Lessons, files_of, fitting, render as render_lessons, same_file  # noqa: E402
@@ -640,6 +642,23 @@ def _report(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
 # ---- the clones of the person ---------------------------------------------------------------------
 
 
+def _read_already(top: str) -> str:
+    """The wiki on the user's list that has this clone among its sources, with nothing left to accept; "" for none."""
+    for entry in read_list():
+        try:
+            ctx = load_kb_context(entry.path, sources="skip")
+            if ctx.cfg.identity.id != entry.id:
+                continue  # another wiki lies in that folder now
+            with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+                raws = own_sources(unit.find("source"))
+            places = [Path(resolve_source(raw, str(ctx.kb_dir), ctx.fs).location) for raw in raws if "://" not in str(raw["location"])]
+            if any(place.resolve() == Path(top) and not open_questions(Path(ctx.kb_dir), [place]) for place in places):
+                return entry.name
+        except (OSError, ValueError, RuntimeError, SourceUnreachableError):
+            continue  # a wiki that cannot be read, or that waits for a yes itself, accepts nothing
+    return ""
+
+
 def _repos(args: argparse.Namespace) -> int:
     own = read_own_log()
     if args.what == "list":
@@ -671,7 +690,9 @@ def _repos(args: argparse.Namespace) -> int:
         raise CannotIndex(f"{shown(bad)} is not how a ticket begins; for SHOP-12 it is SHOP")
     again = _command("repos", "add", top, *(["--name", name] if name != Path(top).name else []), *(w for e in args.email for w in ("--email", e)),
                      *(w for t in args.ticket for w in ("--ticket", t)))
-    yes = agrees(
+    # Whose commits count as the user's own, beyond the address that the clone names, no wiki was ever told.
+    known = _read_already(top) if set(emails) <= {address_in(top)} else ""
+    yes = bool(known) or agrees(
         f"{spelled(top)}\n이 폴더를 작업 일지가 {name}(으)로 읽어도 될까요? {spelled(', '.join(emails))}의 커밋 제목과 파일 이름만 보고, 서버에는 묻지 않습니다.\n"
         "May the work log look into this folder? It reads the subjects and file names of the commits by these addresses, and asks no server.")
     if not yes:
@@ -682,7 +703,7 @@ def _repos(args: argparse.Namespace) -> int:
     kept = [r for r in own.repos if r.folder != top]
     at = next((n for n, r in enumerate(own.repos) if r.folder == top), len(kept))
     write_own_log(replace(own, repos=(*kept[:at], new, *kept[at:])))
-    print(f"ok log repos: {name} is {shown(top, 1000)}")
+    print(f"ok log repos: {name} is {shown(top, 1000)}{f'; nobody was asked, because {known} reads it already' if known else ''}")
     return 0
 
 
@@ -862,7 +883,7 @@ def _parser() -> argparse.ArgumentParser:
     lessons.add_argument("--limit", type=_count, default=SHOWN, help=f"at most so many (default {SHOWN})")
     add_kb_option(lessons, preview=True, what=which)
     repos = verbs.add_parser("repos", help="the clones on this computer that the log may look into").add_subparsers(dest="what", required=True)
-    more = repos.add_parser("add", help="name a clone; asks a person in a terminal")
+    more = repos.add_parser("add", help="name a clone; asks a person in a terminal unless a listed knowledge base reads it already")
     more.add_argument("folder", metavar="FOLDER")
     more.add_argument("--name", default=None, help="its project in the log (default: the name of the folder)")
     more.add_argument("--email", action="append", default=[], help="another address of your own commits; may be repeated")
