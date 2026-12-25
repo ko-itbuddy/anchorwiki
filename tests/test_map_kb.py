@@ -424,7 +424,7 @@ class TestCallsInsideASource(KbCase):
         self.map()
         call = {("fn.web/tools.py::pack", "cla.web/tools.py::Pack"): "tool-checked"}
         self.assertEqual({k: v for k, v in self.edges("calls").items() if "tools.py" in k[0]}, call)
-        self.assertEqual([g["at"] for g in self.gaps("parse-error")], ["web:bad.py:1"])
+        self.assertEqual(sorted((g["rel"], g["at"]) for g in self.gaps("parse-error")), [("calls", "web:bad.py:1"), ("requests", "web:bad.py:1")])
         self.extract()
         self.assertEqual({k: v for k, v in self.edges("calls").items() if "tools.py" in k[0]}, call)
         self.map("--full")
@@ -433,13 +433,13 @@ class TestCallsInsideASource(KbCase):
         self.map("--full")
         self.assertEqual(self.bytes(), before)
 
-    def test_a_file_that_several_readers_want_is_told_once(self) -> None:
+    def test_a_file_that_several_readers_want_is_told_once_beside_its_calls(self) -> None:
         commit(self.root / "web", {"main.py": "import httpx\nfrom fastapi import FastAPI\napp = FastAPI()\n\n\n"
                                               '@app.get("/x")\ndef x():\n    return httpx.get("http://one.example/y")\n', "bad.py": "def (\n"})
         self.map()
         read = build_route_map([("web", str(self.root / "web"))], LocalSourceTree(), map_cli.make_readers(), MapConfig())
         self.assertEqual([u.file for u in read.unread if u.file.endswith(".py")], ["bad.py"])
-        self.assertEqual([(g["at"], g["waits"]) for g in self.gaps("parse-error")], [("web:bad.py:1", 1)])
+        self.assertEqual(sorted((g["rel"], g["at"], g["waits"]) for g in self.gaps("parse-error")), [("calls", "web:bad.py:1", 1), ("requests", "web:bad.py:1", 1)])
 
     def test_a_hand_cannot_write_these_relations(self) -> None:
         self.map()
@@ -1411,7 +1411,8 @@ class TestMapIntoKb(KbCase):
         commit(self.root / "web", {"src/orders.ts": "export function ( {\n", "src/x.ts": "export const x = 1;\n"})
         self.map()
         self.assertEqual(self.edges("requests"), links)
-        self.assertEqual([(g["waits"], g["at"], g["closed_by"]) for g in self.gaps("parse-error")], [(1, "web:src/orders.ts:1", "tool")])
+        self.assertEqual(sorted((g["rel"], g["waits"], g["at"], g["closed_by"]) for g in self.gaps("parse-error")),
+                         [(rel, 1, "web:src/orders.ts:1", "tool") for rel in ("calls", "requests")])
         self.assertIn("coverage calls=partial requests=partial", self.map("--status")[0])
 
     def test_a_named_source_brings_the_servers_it_is_bound_to(self) -> None:
@@ -1548,6 +1549,11 @@ class TestTranslate(unittest.TestCase):
         self.assertEqual(sorted(g.reason for g in done.map.gaps), ["parse-error", "target-not-indexed"], "a file is told once")
         coverage = {i.source: dict(i.coverage) for i in done.map.indexes}
         self.assertEqual(coverage["api"], {"requests": "partial", "routes": "partial"}, "and still counts for both kinds")
+
+    def test_a_file_that_was_not_read_may_hold_a_caller(self) -> None:
+        found = RouteMap(unread=[Unread("api", "P.java", "parse_error: syntax error"), Unread("api", "Q.java", "sensitive_name")], read_by={"api": {"spring-routes": 1}})
+        done = translate(found, self.plan(), map_cli.make_readers(), {}, callers=map_cli.make_callers())
+        self.assertEqual([(g.rel, g.waits) for g in done.map.gaps if g.reason == "parse-error"], [("requests", 1), ("calls", 1)], "a caller may stand in it")
 
     def test_a_route_declared_twice_is_a_gap(self) -> None:
         done = self.translate(links=[], calls={}, routes=[self.ROUTE, replace(self.ROUTE, line=9, lines=(9, 9))])
