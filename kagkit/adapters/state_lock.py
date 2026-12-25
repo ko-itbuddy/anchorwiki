@@ -34,6 +34,7 @@ class _Held(NamedTuple):
 
 _HELD = threading.local()
 _LOOKS, _PAUSE = 20, 0.01  # seconds. A folder is gone sooner than that
+_CLOSED: set[Path] = set()  # the KBs whose folder refused this process a write in every look
 
 
 def _held() -> dict[Path, _Held]:
@@ -71,18 +72,24 @@ def _opened(home: Path, path: Path, turn_path: Path) -> tuple[IO[Any], IO[Any]]:
         raise
 
 
-def _opened_when_settled(home: Path, path: Path, turn_path: Path) -> tuple[IO[Any], IO[Any]]:
+def _opened_when_settled(home: Path, path: Path, turn_path: Path, shared: bool) -> tuple[IO[Any], IO[Any]]:
     """While a folder is being deleted, Windows opens nothing in it and says that it lies elsewhere. So a refusal counts when it stays;
-    elsewhere a missing right is one at once."""
+    elsewhere a missing right is one at once. A command asks for the lock many times: where a refusal stayed once, a reader does not wait
+    for it again, as it can go without the lock."""
     looks = 0
     while True:
         try:
-            return _opened(home, path, turn_path)
+            files = _opened(home, path, turn_path)
+            _CLOSED.discard(home)
+            return files
         except FileNotFoundError:
             continue
         except (PermissionError, FileExistsError, ValueError) as exc:
             looks += 1
-            if looks == _LOOKS or os.name != "nt" and isinstance(exc, OSError) and exc.errno in NO_WRITING:
+            no_right = isinstance(exc, OSError) and exc.errno in NO_WRITING
+            if looks == _LOOKS or no_right and (os.name != "nt" or shared and home in _CLOSED):
+                if no_right:
+                    _CLOSED.add(home)
                 raise
             time.sleep(_PAUSE)
 
@@ -154,7 +161,7 @@ def state_lock(home: Path, *, shared: bool = False) -> Iterator[bool]:
         return
     while True:
         try:
-            turn, handle = _opened_when_settled(home, path, turn_path)
+            turn, handle = _opened_when_settled(home, path, turn_path, shared)
         except OSError as exc:
             if exc.errno not in NO_WRITING:
                 raise

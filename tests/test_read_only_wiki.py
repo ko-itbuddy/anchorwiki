@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -23,16 +24,25 @@ from test_fresh_read import GitKBCase  # noqa: E402
 CONCEPT = {"key": "k", "phrase": "p", "confidence": "heuristic"}
 
 
-@unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "the rights of a folder are not taken away like this here")
+@unittest.skipIf(os.name != "nt" and os.geteuid() == 0, "the rights of a folder are not taken away like this here")
 class ReadOnlyWiki(GitKBCase):
     def close(self) -> dict[str, bytes]:
         """The folder of the KB can only be read from now on."""
         places = [self.kb, *self.kb.rglob("*")]
-        self.addCleanup(lambda: [place.chmod(0o700) for place in places if place.exists()])
         held = {str(place): place.read_bytes() for place in places if place.is_file()}
+        if os.name == "nt":  # there the mode of a folder takes no right away
+            everyone = "*S-1-1-0"
+            self.addCleanup(self.rights, "/remove:d", everyone)
+            self.rights("/deny", f"{everyone}:(OI)(CI)(WD,AD,WEA,WA,DE,DC)")
+            return held
+        self.addCleanup(lambda: [place.chmod(0o700) for place in places if place.exists()])
         for place in places:
             place.chmod(0o500 if place.is_dir() else 0o400)
         return held
+
+    def rights(self, *change: str) -> None:
+        done = subprocess.run(["icacls", str(self.kb), *change], capture_output=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def assertAsked(self) -> None:  # noqa: N802 - as those of unittest
         before = self.close()
@@ -77,6 +87,18 @@ class WithoutALock(unittest.TestCase):
             self.assertEqual((taken, again), (True, False))
         with self.assertRaisesRegex(ChangedMeanwhile, "run this again"), locks.state_lock(self.home, shared=True):
             self.file.write_text("one and two\n", encoding="utf-8")
+
+    def test_a_reader_waits_only_once_for_a_right_that_is_missing(self) -> None:
+        """Windows refuses a folder that is just being deleted too, so there the first refusal is looked at again."""
+        locks._opened.side_effect = PermissionError(errno.EACCES, "refused")
+        with locks.state_lock(self.home, shared=True):
+            pass
+        locks._opened.reset_mock()
+        with locks.state_lock(self.home, shared=True):
+            pass
+        self.assertEqual(locks._opened.call_count, 1)
+        with self.assertRaisesRegex(PermissionError, "is read-only for you"), locks.state_lock(self.home):
+            self.fail("nobody holds this lock")
 
     def test_a_write_needs_the_right(self) -> None:
         with self.assertRaisesRegex(PermissionError, "is read-only for you"), locks.state_lock(self.home):
