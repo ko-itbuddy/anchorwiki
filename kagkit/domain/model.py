@@ -118,6 +118,7 @@ DUMP_FORMATS: dict[str, tuple[str, ...]] = dict.fromkeys(("sqldump-4", "sqldump-
 # What stands in the database of one computer alone: the files name the place in the original, and a line that has it is refused.
 LOCAL_COLUMNS: dict[str, tuple[str, ...]] = {"chunk": ("text",)}
 _LOCAL_IN = frozenset({"sqldump-5"})
+DEFAULT_FORMAT = "sqldump-5"  # what a new wiki gets, what `migrate.py --format` moves to, and what is meant where none is named
 # No command reads these; `migrate.py --format` moves a wiki of them. `sqldump` is also the one of a kb.toml that names none.
 # In DUMP_FORMATS every stored row but those of `row_time` has a number of its own, `uid`, the last column of its line. It is no
 # column of TABLE_SPECS: `Rows` never hold it (`domain/row_uids.py`).
@@ -251,7 +252,7 @@ class CachePolicy:
 class KBConfig:
     pack: tuple[str, ...]  # one or several; `kb.toml` writes one as a plain string
     store: str = "sqlite"
-    codec: str = "sqldump-4"
+    codec: str = DEFAULT_FORMAT
     cache: str = "sqlite-cache"
     grouper: str = "none"
     # source -> why it may be read by parsing alone, without a language server

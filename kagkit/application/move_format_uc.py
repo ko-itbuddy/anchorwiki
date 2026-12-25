@@ -23,7 +23,7 @@ from kagkit.application.move_texts_uc import HISTORY, Originals, Texts, as_note,
 from kagkit.application.move_texts_uc import NOTE as TEXTS
 from kagkit.domain import tsid
 from kagkit.domain.redaction import mask_values
-from kagkit.domain.model import TABLE_ORDER, DumpLine, Rows, canonical_json, local_columns, normalize_row
+from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER, DumpLine, Rows, canonical_json, local_columns, normalize_row
 from kagkit.domain.row_hash import latest_verdicts
 from kagkit.domain.row_time import merge_lines, with_merge_attributes
 from kagkit.domain.row_uids import COLUMN as UID
@@ -33,7 +33,7 @@ from kagkit.domain.table_files import digits_of, path_of
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Clock, WorkspaceFS
 
-NEW_FORMAT = "sqldump-5"
+NEW_FORMAT = DEFAULT_FORMAT
 NUMBERED = "sqldump-4"  # the older format whose rows have numbers and whose files hold the texts
 _TIMES, _NOTE, _DELETED, _PASSAGES = "row_time", "note", "deleted_row", "chunk"
 _ALL = (*TABLE_ORDER, _TIMES, _NOTE, _DELETED)

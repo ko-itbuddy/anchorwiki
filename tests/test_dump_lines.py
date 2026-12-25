@@ -18,7 +18,7 @@ from kagkit.domain import tsid  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, DumpFormatError  # noqa: E402
 
 EXAMPLES = sorted(path for path in (ROOT / "examples").rglob("*.sql") if path.parent.name == "dumps")
-TABLES = DUMP_FORMATS["sqldump-4"]
+TABLES = DUMP_FORMATS[dump_lines.WITH_TEXT]
 A, B = tsid.to_text(1), tsid.to_text(2)
 HEAD = 'INSERT INTO "former_name" ("name", "node", "uid") VALUES ('
 GOOD = f"{HEAD}'a', 'x', '{A}');"
@@ -124,7 +124,7 @@ TAKEN_BY_SQLDUMP: dict[str, tuple[str, str]] = {
 
 def _old(table: str, data: bytes, strict: bool = True) -> tuple[list[dict[str, Any]], list[int], list[str]]:
     uids: dict[str, list[int]] = {}
-    tables, errors = sqldump._parse_files({table: data}, TABLES, strict=strict, uids=uids)
+    tables, errors = sqldump._parse_files({table: data}, TABLES, strict=strict, uids=uids, dump_format=dump_lines.WITH_TEXT)
     return tables[table], uids.get(table, []), [] if errors == ["empty input"] else errors
 
 

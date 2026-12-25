@@ -9,6 +9,7 @@ from typing import Any
 from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.grouping import drop_memberships, hand_problem
 from kagkit.domain.model import (
+    DEFAULT_FORMAT,
     REVIEWABLE_TABLES,
     TABLE_SPECS,
     TOOL_CHECKED,
@@ -183,7 +184,7 @@ def init_kb(
     pack_rel: str,
     pack_abs: str,
     store_name: str = "sqlite",
-    codec_name: str = "sqldump-4",
+    codec_name: str = DEFAULT_FORMAT,
     cache_name: str = "sqlite-cache",
     overwrite: bool = False,
     identity: Identity = Identity(),

@@ -830,6 +830,9 @@ def bring_missing_texts(ctx: KBContext, again: bool = False) -> None:
         _warn(f"texts that are missing on this computer were not read again: {one_line(mask_values(str(exc)))}")
 
 
+_READ_WHILE_MOVED = "sqldump-4"  # its rows have numbers and its files the texts: how an older wiki is read until its files are exchanged
+
+
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
@@ -841,7 +844,7 @@ def load_kb_context(
     "verify" only fetches them (commands that write into the source folder);
     "skip" is for commands that never open a source.
     With `unreached` a source whose origin fails is put there and the others go on; the caller leaves it out.
-    `moving` is for `migrate.py --format` alone: a KB of an older format gets the codec of the format that it moves to.
+    `moving` is for `migrate.py --format` alone: a KB of an older format gets the codec of `_READ_WHILE_MOVED`.
     """
     forget()  # `sync.py watch` loads the KB again on every run: read its files again too
     kb_dir = Path(kb_arg).resolve()
@@ -863,7 +866,7 @@ def load_kb_context(
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
     moves = moving and cfg.codec in OLD_FORMATS and cfg.codec != "sqldump"  # that one is moved with an older program first
-    codec = make_codec("sqldump-4" if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack))
+    codec = make_codec(_READ_WHILE_MOVED if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack))
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_kept_store(cfg, kb_dir, codec)
     if sources != "skip" and (questions := open_questions(kb_dir, _places_in(kb_dir, codec.look))):

@@ -59,7 +59,7 @@ class FileImport:
     """`reading`: holds the files as one write left them, shared with other readers."""
 
     def __init__(
-        self, database: LivingDatabase, files: Path, reading: Callable[[], AbstractContextManager[Any]], dump_format: str = dump_lines.PRESENT,
+        self, database: LivingDatabase, files: Path, reading: Callable[[], AbstractContextManager[Any]], dump_format: str = dump_lines.WITH_TEXT,
     ) -> None:
         self.database, self._files, self._reading, self.dump_format = database, files, reading, dump_format
         self.clock = clock_at(files.parent / ".state" / "dumps.lock")
@@ -180,7 +180,7 @@ class FileImport:
 class ShortWay:
     """The changed files alone. `Aside`, and the caller takes everything back."""
 
-    def __init__(self, db: Writing, database: LivingDatabase, dump_format: str = dump_lines.PRESENT) -> None:
+    def __init__(self, db: Writing, database: LivingDatabase, dump_format: str = dump_lines.WITH_TEXT) -> None:
         self._db, self._conn, self._pack, self._format = db, db.connection(), database.pack, dump_format
 
     def go(self, found: Found) -> None:
@@ -369,7 +369,7 @@ def _rows_with_evidence(conn: sqlite3.Connection, keys: Iterable[str]) -> tuple[
     return rows, numbers
 
 
-def files_in_database(conn: sqlite3.Connection, table: str, digits: int, dump_format: str = dump_lines.PRESENT) -> dict[str, list[str]]:
+def files_in_database(conn: sqlite3.Connection, table: str, digits: int, dump_format: str = dump_lines.WITH_TEXT) -> dict[str, list[str]]:
     """Name -> the lines of that file, for all files of a table that is divided so."""
     return divided(table, rows_with_lines(conn, table, dump_format), digits)
 
