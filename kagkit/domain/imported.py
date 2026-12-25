@@ -14,6 +14,7 @@ from kagkit.domain.qualified_name import last, last_with_types, types_of, withou
 from kagkit.domain.read_from import branch_in, taken_over_in, with_branch
 
 _MARK = "imported from "
+Span = tuple[int, int]  # first and last line
 
 
 def marked(anchor: Mapping[str, Any], tool: str) -> dict[str, Any]:
@@ -107,21 +108,22 @@ def passage_lines(passage: str) -> list[str]:
     return lines_of(passage.replace("\r\n", "\n").rstrip("\n"))
 
 
-def find_lines(lines: Sequence[str], at: Place, starts: Collection[int] = ()) -> int:
-    """The line on which the passage begins now: where it was, else where alone it stands in the file. `starts`: where the
-    function that it belongs to begins; of several places the one that holds such a line is meant."""
+def find_lines(lines: Sequence[str], at: Place, owner: str = "", spans: Collection[Span] = ()) -> int:
+    """The line on which the passage begins now: where it was, else where alone it stands in the file. `spans`: the lines of the
+    function or class `owner` that it is said to show. Lines that neither lie in one nor hold its beginning show something else."""
     wanted = passage_lines(at.passage)
-
-    def stands(first: int) -> bool:
-        return first > 0 and list(lines[first - 1:first - 1 + len(wanted)]) == wanted
-
-    if stands(at.line):
-        return at.line
-    found = [first for first in range(1, len(lines) - len(wanted) + 2) if stands(first)]
-    if len(found) > 1:
-        found = [first for first in found if any(first <= start < first + len(wanted) for start in starts)] or found
+    size = len(wanted)
+    found = [first for first in range(1, len(lines) - size + 2) if lines[first - 1] == wanted[0] and list(lines[first - 1:first - 1 + size]) == wanted]
     if not found:
         raise NotTaken(f"its lines are no longer in {at.file}")
+    if spans:
+        elsewhere, found = found, [
+            n for n in found if any(n <= first < n + size or first <= n and n + size - 1 <= last for first, last in spans)]
+        if not found:
+            raise NotTaken(f"its lines, which begin at line {at.line if at.line in elsewhere else elsewhere[0]}, are no part of {owner}: that is at "
+                           + " and at ".join(f"{first} to {last}" for first, last in spans))
+    if at.line in found:
+        return at.line
     if len(found) > 1:
         raise NotTaken(f"its lines stand {len(found)} times in {at.file}" + (f", none of them at line {at.line}" if at.line else ""))
     return found[0]
