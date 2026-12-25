@@ -29,6 +29,7 @@ ALWAYS_OWN_PROCESS = frozenset({"anc", "doctor", "push_check"})
 # tests/test_in_program.py looks for one that is missing here. The `functools` caches are found by themselves.
 CONTAINERS = (
     "kagkit.adapters.cache.passing_folder._held",
+    "kagkit.adapters.state_lock._CLOSED",
     "kagkit.adapters.vcs.git_env._PROGRAMS_OF_GIT",
     "kagkit.adapters.vcs.inside._TOLD",
     "kagkit.adapters.vcs.server_turns._said",
