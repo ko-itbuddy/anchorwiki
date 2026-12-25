@@ -38,7 +38,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("record", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
-from kagkit.domain.decision import decision_types, named_by_mail  # noqa: E402
+from kagkit.domain.alignment import content_words  # noqa: E402
+from kagkit.domain.decision import decision_types, named_by_mail, older_notes  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.fitting_relations import fitting  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
@@ -331,10 +332,11 @@ def _add(ctx: KBContext, seen: Look, batch: Batch, table: str, row: dict[str, An
     except (ValueError, KeyError, TypeError) as exc:
         raise _Refused(f"invalid --evidence: {exc}") from exc
     ready = _ready(ctx, seen.everything(), table, row, cited, **options)
+    older = _older(ctx, seen.everything(), table, row, ready)
     done = batch.add(ctx.pack, ctx.check_rows, table, row, ready.evidence, gap_id=ready.gap, found=ready.found, also=ready.also)
     if not done.ok:
         raise _Refused(_with_hints(ctx, seen, done.error, table, row))
-    return done.applied, _notes(ctx, seen.everything(), table, row, ready)
+    return done.applied, older + _notes(ctx, seen.everything(), table, row, ready)
 
 
 def _round(ctx: KBContext, lines: list[Line], write: bool) -> _Round:
@@ -684,6 +686,21 @@ def _notes(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], rea
     return notes + _copied(ctx, rows, table, row_data)
 
 
+def _older(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], ready: _Ready) -> list[str]:
+    """Older decisions that a new one may concern, found by the search of the built KB."""
+    types = decision_types(ctx.pack)
+    if table != "node" or ready.before or row_data.get("type") not in types:
+        return []
+    words = content_words(f"{row_data.get('label') or ''} {row_data.get('summary') or ''}")
+    found = [str(r["id"]) for r in ctx.store.search_nodes(words, types=sorted(types), limit=20)]
+    said = older_notes(rows, ctx.pack, str(row_data.get("id")), found)
+    ids = [str(n["id"]) for n in rows.table("node") if n["type"] in types and str(n["id"]) != str(row_data.get("id"))]
+    if unsearched := len(ids) - len(ctx.store.neighbours(ids, depth=0)[0]) if ids else 0:
+        said.append(f"{unsearched} decision(s) recorded since the last build were not searched; "
+                    f"to have them searched next time: uv run scripts/build.py --kb {quoted(str(ctx.kb_dir))}")
+    return said
+
+
 def _copied(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any]) -> list[str]:
     """What of the row repeats an original that it cites. It is warned of, not refused."""
     from kagkit.adapters.vcs.inside import in_same_repository
@@ -714,10 +731,13 @@ def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[st
     try:
         with codec.look(dump_dir) as seen:
             ready = _ready(ctx, seen.everything(), table, row_data, cited, **options)
+            older = _older(ctx, seen.everything(), table, row_data, ready)
     except _Refused as exc:
         for said in exc.args:
             print(f"FAIL record {said}", file=sys.stderr)
         return exc.code
+    for note in older:
+        print(f"note record {note}")
     try:
         res = record_row(
             codec, dump_dir, ctx.pack, ctx.check_rows, table, row_data, ready.evidence, gap_id=ready.gap, found=ready.found, also=ready.also)

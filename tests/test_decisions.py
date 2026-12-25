@@ -22,7 +22,7 @@ from kagkit.application import seed_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.alignment import judge_each  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.decision import arranged, back_in_force, describe, doubts, is_open, standing, stored_problems  # noqa: E402
+from kagkit.domain.decision import arranged, back_in_force, describe, doubts, is_open, older_notes, standing, stored_problems  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review, words  # noqa: E402
@@ -140,6 +140,16 @@ class StandingTest(unittest.TestCase):
         ):
             with self.subTest(problem):
                 self.assertTrue(any(problem in p for p in stored_problems(rows, PACK)[0]), stored_problems(rows, PACK))
+
+    def test_older_decisions_that_a_new_one_may_concern_are_shown_five_at_most(self) -> None:
+        many = [f"decision.d{n}" for n in range(7)]
+        rows = self.rows(valid(OLD, "2026-01-05", label="seven"), valid(NEW, "2026-02-05"), *(valid(i, "2026-01-01") for i in many),
+                         edges=(link(NEW, OLD),))
+        said = older_notes(rows, PACK, OTHER, [OTHER, OLD, "module.x", *many])
+        self.assertEqual([i for i in (OTHER, OLD, "module.x", *many) if any(line.startswith(f"  {i} ") for line in said)], many[:5])
+        for word in ("may concern", '"rel": "replaces"', '"rel": "amends"', '"changed"', "Nothing is linked by itself"):
+            self.assertIn(word, "\n".join(said))
+        self.assertEqual(older_notes(rows, PACK, OTHER, [OTHER, OLD]), [])
 
     def test_where_the_ways_part_every_end_is_named(self) -> None:
         nodes = (valid(OLD, "2026-01-05"), valid(NEW, "2026-02-01"), valid(OTHER, "2026-01-15"), valid(NEWEST, "2026-04-01"))
@@ -277,6 +287,14 @@ class DecisionKbTest(unittest.TestCase):
         facts = {f["id"]: f for f in self.packet("refund window seven days")["facts"]}
         self.assertEqual(facts[OLD]["decision"]["amended_by"], [{"by": NEW, "changed": "the number of days", "problem": ""}])
         self.assertIn(f"partly changed by {NEW}: the number of days", self.ok(query, "refund window seven days"))
+
+    def test_a_new_decision_is_saved_with_the_older_ones_it_may_concern_shown_first(self) -> None:
+        self.window(OLD, "seven", "2026-01-05")
+        self.ok(build)
+        said = self.add(valid(NEW, "2026-02-05", label="refund window fourteen days"), "fourteen")
+        self.assertLess(said.index(f"  {OLD} "), said.index("ok record node"))
+        edges = WikiCodec().read(str(self.kb / "dumps")).table("edge")
+        self.assertEqual([e for e in edges if e["rel"] in ("replaces", "amends")], [])  # nothing is linked by itself
 
     def replaced(self) -> None:
         self.window(OLD, "seven", "2026-01-05")

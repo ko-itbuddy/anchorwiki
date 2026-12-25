@@ -185,6 +185,37 @@ def stored_problems(rows: Rows, pack: Pack) -> tuple[list[str], list[str], int]:
     return problems, warnings, len(states)
 
 
+# ---- what a writer is shown ---------------------------------------------------------------------
+
+MOST_OLDER = 5
+
+
+def older_notes(rows: Rows, pack: Pack, new: str, found: Iterable[str]) -> list[str]:
+    """What is said before the decision `new` is saved: up to MOST_OLDER of `found` that it may concern.
+
+    `found` are ids in the order of the search. What was replaced, or what `new` is linked to
+    already, is left out. It only shows: a relation is recorded by whoever writes, with its evidence.
+    """
+    known = standing(rows, pack, refuted=refuted_directly(rows))
+    replaces, amends = sorted(_rels(pack, REPLACES)), sorted(_rels(pack, AMENDS))
+    linked = {str(e["dst"]) for e in rows.table("edge") if str(e["src"]) == new and e["rel"] in (*replaces, *amends)}
+    older = [
+        one for one in found
+        if one != new and one not in linked and one in known and known[one]["state"] != REPLACED and known[one]["problem"] != REFUTED
+    ][:MOST_OLDER]
+    if not older:
+        return []
+    said = [f"before {told(new)} is saved: it may concern these older decisions."]
+    for one in older:
+        label = str((rows.get("node", (one,)) or {}).get("label") or "")
+        said.append(f"  {told(one)} {told(mask_values(label))}{describe(known[one])}")
+    how = [f'where it decides one of them anew, record an edge {{"src": "{told(new)}", "rel": "{rel}", "dst": "<that one>"}}' for rel in replaces[:1]]
+    how += [f'where it changes only a part, say that part in one sentence as "changed" in its attrs_json and record the edge with "rel": "{rel}"' for rel in amends[:1]]
+    if how:
+        said.append(f"  Nothing is linked by itself: {'; '.join(how)}; otherwise record nothing. An edge takes evidence like any other row.")
+    return said
+
+
 # ---- what a reader is told ----------------------------------------------------------------------
 
 
