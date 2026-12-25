@@ -32,10 +32,14 @@ class TestRowsInMemory(RowsContract, unittest.TestCase):
 
     def new_kb(self) -> str:
         """Its files hold the texts, so that a database made from them alone has the same rows."""
+        dumps = self.empty_kb()
+        of_the_format_before(Path(dumps).parent)
+        return dumps
+
+    def empty_kb(self) -> str:
         kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
         pack = "packs/code-repo"
         init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec(), CLOCK, kb_dir=str(kb), pack_rel=pack, pack_abs=str(ROOT / pack))
-        of_the_format_before(kb)
         for path in (kb / "dumps").glob("*.sql"):  # what a pack brings along: the contract begins with nothing
             path.unlink()
         return str(kb / "dumps")

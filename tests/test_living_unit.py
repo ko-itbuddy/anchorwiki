@@ -33,7 +33,7 @@ THEN = 1_700_000_000_000_000_000  # long before a test runs, so a stamp of such 
 
 class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
     today = TestRowsInMemory.today
-    new_kb = TestRowsInMemory.new_kb
+    new_kb, empty_kb = TestRowsInMemory.new_kb, TestRowsInMemory.empty_kb
     stored = TestRowsInMemory.stored
     test_a_fault_of_the_form_is_told = TestRowsInMemory.test_a_fault_of_the_form_is_told
 
