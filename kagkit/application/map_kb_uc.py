@@ -15,11 +15,12 @@ from dataclasses import dataclass, field, replace
 from kagkit.application.base_uc import Requests, save_requests
 from kagkit.application.gap_uc import OpenCalls, save_open_calls
 from kagkit.application.index_uc import SERVER, indexed_tree, up_to_date
+from kagkit.application.left_rows import routes_before, rows_of_program
 from kagkit.application.map_uc import RouteMap, Submodules, build_route_map, server_problem
 from kagkit.application.readings_uc import Shelf
 from kagkit.application.map_write_uc import MapOutcome, holds_components, holds_schedules, stored_counts, write_map
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.code_files import language_without_reader
+from kagkit.domain.code_files import NOT_READ, language_without_reader
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts
 from kagkit.domain.code_map import (
     CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
@@ -38,7 +39,7 @@ from kagkit.domain.writer_rules import MAX_CANDIDATES, attrs_of
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
-from kagkit.ports.route_map import LibraryScan, Readings, RouteMapReader, SourceTree
+from kagkit.ports.route_map import NOIR, LibraryScan, Readings, RouteMapReader, RouteProgram, SourceTree
 
 Pinned = Mapping[str, tuple[Source, str]]  # source name -> (source, the one commit this run reads)
 
@@ -54,8 +55,6 @@ _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a li
 _NOTHING_TO_OFFER = ("not a function of this source", "its class shows no such member")
 _LEADS_OUT = ("requests", _CALLS, "overrides", USES_COMPONENT)
 _REL_OF_FACT = {"calls": "calls", "implements": "overrides", USES_COMPONENT: USES_COMPONENT}
-# Files a reader wanted and could not have; other skipped files are left out on purpose.
-NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name", "generated_file"})
 # Reader reason -> gap reason of the pack. Every other call reason is `url-dynamic`, every other
 # route reason `path-not-literal`.
 _ROUTE_REASONS = {
@@ -270,6 +269,7 @@ class _Translator:
         missed = {m.does for m in self.found.libraries.get(name, Libraries()).missing}
         incomplete["call"] |= {"call"} if "http" in missed else set()
         incomplete["route"] |= {"route"} if "routes" in missed else set()
+        incomplete["route"] |= {"route"} if name in self.found.programs or name in self.found.left else set()
         # The screens of an app say nothing of a server in the same source.
         incomplete["route"] |= set() if any(r.repo == name and r.verb != SCREEN for r in self.found.routes) else {"route"}
         self.coverage[name], self.methods[name] = {}, {}
@@ -417,7 +417,8 @@ class _Translator:
         return calls, gaps
 
     def _found_any(self, name: str, reader: RouteMapReader) -> bool:
-        places = [(r.repo, r.file) for r in self.found.routes] + [(g.repo, g.file) for g in self.found.gaps if g.side == "route"]
+        places = [(r.repo, r.file) for r in self.found.routes if not r.read_by]
+        places += [(g.repo, g.file) for g in self.found.gaps if g.side == "route" and not g.read_by]
         return reader.side == "call" or any(repo == name and reader.language(file) for repo, file in places)
 
     def _tool(self, file: str, side: str) -> str:
@@ -496,7 +497,7 @@ class _Translator:
                 server=route.repo,
                 method=route.verb,
                 template=show_path(route.path),
-                exact=route.verb == SCREEN or (call.repo, call.base) in self.plan.reviewed,
+                exact=route.verb == SCREEN or (not route.read_by and (call.repo, call.base) in self.plan.reviewed),
                 said=call.said,
             ))
         for gap in self.found.gaps:
@@ -536,42 +537,42 @@ class _Translator:
 
     def _route_gap(
         self, repo: str, file: str, line: int, reason: str, *, key: CallKey, line_end: int | None = None,
-        candidates: tuple[str, ...] = (), raw: str = "", rel: str = "route", route: str = "",
+        candidates: tuple[str, ...] = (), raw: str = "", rel: str = "route", route: str = "", read_by: str = "",
     ) -> MapGap:
         return MapGap(
             at=self._place(repo, file), line=line, line_end=line if line_end is None else line_end, kind="route", reason=reason,
-            rel=rel, key=key, raw=raw, candidates=candidates, route=route, tool=self._tool(file, "route"))
+            rel=rel, key=key, raw=raw, candidates=candidates, route=route, tool=read_by or self._tool(file, "route"))
 
     def _routes(self) -> tuple[list[MapRoute], list[MapGap]]:
         routes: list[MapRoute] = []
         gaps: list[MapGap] = []
         same: dict[tuple[str, str, str], list[Route]] = {}
         for route in self.found.routes:
-            if route.repo not in self.failed:
+            if route.repo not in self.failed and not route.left:
                 same.setdefault((route.repo, route.verb, show_path(route.path)), []).append(route)
         for (repo, verb, template), declared in same.items():
             first, key = declared[0], CallKey(verb, template)
             start, end = first.lines if first.lines[0] else (first.line, first.line)
             if len(declared) > 1:
                 where = tuple(f"{r.repo}:{r.file}:{r.line}" for r in declared[:MAX_CANDIDATES])
-                gaps.append(self._route_gap(repo, first.file, start, "route-ambiguous", line_end=end, key=key, candidates=where))
+                gaps.append(self._route_gap(repo, first.file, start, "route-ambiguous", line_end=end, key=key, candidates=where, read_by=first.read_by))
                 continue
             handler = None
             if first.handler_file:
                 handler = self._definition(repo, first.handler_file, first.handler, first.handler_lines)
             routes.append(MapRoute(repo, verb, template, first.file, start, end, handler,
-                                   environment=first.environment, settings=first.settings))
+                                   exact=not first.read_by, environment=first.environment, settings=first.settings, read_by=first.read_by))
             if handler is None and first.handler != "closure":
                 gaps.append(self._route_gap(
                     repo, first.file, start, "handler-unresolved", line_end=end, key=key, raw=first.handler,
-                    rel="routes", route=f"{verb} {template}",
+                    rel="routes", route=f"{verb} {template}", read_by=first.read_by,
                 ))
         for gap in self.found.gaps:
             if gap.side != "route" or gap.repo in self.failed:
                 continue
             reason = _ROUTE_REASONS.get(gap.reason, "path-not-literal")
             key = CallKey(gap.verb, gap.path)
-            gaps.append(self._route_gap(gap.repo, gap.file, gap.line, reason, key=key, raw=gap.detail))
+            gaps.append(self._route_gap(gap.repo, gap.file, gap.line, reason, key=key, raw=gap.detail, read_by=gap.read_by))
         return routes, gaps
 
     def _files(self) -> Iterable[MapGap]:
@@ -641,9 +642,17 @@ class _Translator:
                     _REL_OF_LIBRARY[item.does], raw=item.name, waits=max(item.files, 1), per_source=True,
                 )
 
+    def _programs(self) -> Iterable[MapGap]:
+        """One gap per source that a program which is not ours could not read to the end."""
+        for name, read in self.found.programs.items():
+            if read.not_read and name not in self.failed:
+                yield MapGap(self._place(name, read.file), 1, 1, "program", "parse-error", "route", raw=read.program, tool=read.program, per_source=True)
+
     def _analyzers(self, name: str) -> dict[str, str]:
         read = self.found.read_by.get(name, {})
         found = {r.name: r.version if read.get(r.name) else "" for r in self.readers}
+        by = {r.read_by.rpartition(" ")[2] for r in self.found.routes if r.repo == name and r.left}  # its version then
+        found[NOIR] = self.found.programs[name].version if name in self.found.programs else max(by, default="")
         if name in self.found.facts:  # else what read the calls earlier stays listed, its servers too
             found |= {r.name: r.version if read.get(r.name) else "" for r in self.callers}
             found |= {f"{SERVER}{server}": "" for r in self.readers for server in r.servers}
@@ -660,7 +669,7 @@ class _Translator:
             self._define(name, facts, self.declared)
         links, call_gaps = self._calls()
         routes, route_gaps = self._routes()
-        gaps = [*call_gaps, *route_gaps, *self._files(), *self._servers(), *self._libraries(), *self._into_submodules()]
+        gaps = [*call_gaps, *route_gaps, *self._files(), *self._servers(), *self._libraries(), *self._programs(), *self._into_submodules()]
         gaps += [g for name, (_, found) in self.called.items() if name not in self.failed for g in found]
         gaps.sort(key=lambda g: (g.at.source, g.at.path, g.line, g.kind, g.reason, g.key.method, g.key.path))
         read = [name for name in self.plan.sources if name not in self.failed]
@@ -694,7 +703,8 @@ class _Translator:
         # The rows of a source that failed stay as they are, so nothing read of it is handed on.
         defined, declared = ({at: found for at, found in places.items() if at[0] not in self.failed} for places in (self.defined, self.declared))
         return Translated(
-            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, defined, tuple(sorted(self.unplaced)), declared),
+            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, defined, tuple(sorted(self.unplaced)), declared,
+                    {name: files for name, files in self.found.left.items() if name not in self.failed}),
             self.failed, calls, accounted,
             self.inside,
         )
@@ -728,7 +738,7 @@ def stored_targets(rows: Rows) -> dict[str, set[str]]:
 
 def _inputs(
     plan: MapPlan, trees: Mapping[str, str], readers: Sequence[RouteMapReader], callers: Sequence[CallReader],
-    pinned: Mapping[str, str], pack: Pack, scan: LibraryScan | None = None,
+    pinned: Mapping[str, str], pack: Pack, scan: LibraryScan | None = None, program: RouteProgram | None = None,
 ) -> dict[str, dict[str, str]]:
     """For each source a hash of everything besides its own files that its rows depend on.
 
@@ -748,7 +758,7 @@ def _inputs(
         for name, c in plan.config.sources.items()
     }
     routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]),
-                    *([scan.version] if scan else []))
+                    *([scan.version] if scan else []), *([[program.name, program.version]] if program else []))
     calls = [tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]),
              *(["signatures"] if stores(pack) else [])]
 
@@ -780,6 +790,7 @@ def draw_map(
     readings: Readings | None = None,
     leave: Mapping[str, str] | None = None,
     scan: LibraryScan | None = None,
+    program: RouteProgram | None = None,
 ) -> DrawOutcome:
     """Read the sources and store their map. What is stored already and would come out the same is
     not read again: a source's calls, and everything when no source of the run changed (`full` reads all).
@@ -791,11 +802,11 @@ def draw_map(
     except ValueError as exc:
         return DrawOutcome(MapOutcome(ok=False, errors=(str(exc),)))
     trees = {name: vcs.blob_sha(src, commit, "") for name, (src, commit) in plan.sources.items()}
-    inputs = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan)
+    inputs = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan, program)
     nested = {name: vcs.has_nested(src, commit) for name, (src, commit) in plan.sources.items()}
     # A source that cannot be read now is no change for the others: they were joined to what it held last.
     last = {n: tree for n in plan.failed if (tree := indexed_tree(rows, n))}
-    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}, pack, scan) if last else inputs
+    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}, pack, scan, program) if last else inputs
     same = {n for n in trees if not full and any(up_to_date(rows, n, trees[n], i[n], nested[n]) for i in (inputs, before))}
     if trees and same == set(trees):
         return DrawOutcome(stored_counts(rows), plan.failed, unchanged=tuple(sorted(same)))
@@ -804,8 +815,11 @@ def draw_map(
         [(name, "") for name in plan.sources], tree_at(plan.sources), readers, plan.config, servers,
         callers, set(trees) - kept,
         Shelf(readings, pinned or {}, full) if readings is not None and servers is not None else None,
-        scan, plan.submodules,
+        scan, plan.submodules, program, routes_before(rows_of_program(rows, {n: vcs.list_files(*plan.sources[n]) for n in trees})),
     )
+    if program and any(read.problem for read in found.programs.values()):  # the next run is to ask it again
+        without = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan)
+        inputs = {n: without[n] if n in found.programs and found.programs[n].problem else given for n, given in inputs.items()}
     drawn = translate(found, plan, readers, fallback_ok or {}, pinned, callers, inputs, stored_targets(rows))
     if not drawn.balanced:
         error = f"{drawn.calls} calls were read, but {drawn.accounted} are linked or listed as gaps; nothing was written"

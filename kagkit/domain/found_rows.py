@@ -10,6 +10,7 @@ from typing import Any
 from kagkit.domain.addresses import Address, rests_on
 from kagkit.domain.alignment import OWN_WORDS, Named, telling
 from kagkit.domain.decision import is_open
+from kagkit.domain.definition_text import program_behind
 from kagkit.domain.filters import Filtered
 from kagkit.domain.model import MODEL, PERSON, REFUTED, Rows
 from kagkit.domain.passages import two_sides
@@ -111,6 +112,8 @@ def marks_of(item: Mapping[str, Any], said: set[str] | None = None) -> str:
     out = " [undecided]" if is_open(item.get("decision")) else ""
     if item.get("no_source"):
         out += " [no source given: a person said so]" if item.get("confirmed_by") == PERSON else " [no source given: a model's review alone confirms nothing]"
+    if program := program_behind(item):
+        out += f" [read by {told(program)}: the server may never register it, and a prefix from the environment may be missing]"
     if item.get("undecided"):  # it goes to such a row
         out += f" [undecided: {told(', '.join(item['undecided']))}]"
     if item.get("found_by"):

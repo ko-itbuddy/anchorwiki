@@ -20,5 +20,6 @@ _own = Path(tempfile.mkdtemp(prefix="anchorwiki-tests-")).resolve()
 atexit.register(shutil.rmtree, _own, ignore_errors=True)
 os.environ["KAG_CONFIG_DIR"] = str(_own / "settings")
 os.environ["KAG_CACHE_DIR"] = str(_own / "cache")
+os.environ["KAG_NOIR"] = "off"  # what a test finds does not hang on a program of this machine
 for _name in NAMES:  # an AI tool that runs the tests hands its session over: what they write must not hang on that
     os.environ.pop(_name, None)
