@@ -42,6 +42,8 @@ def _kind(own: str, said: str, grammar: str) -> tuple[str, bool]:
     """(the type that counts, whether the two differ)."""
     if not own:
         return (said if said and (grammar in ("java", "php") or is_known(said)) else ""), False
+    if own == "static" and grammar == "php":
+        return own, False  # the server names the class it stands in, which says less
     if not said or own.endswith("…") or _meaning(own) == _meaning(said):
         return own, False
     return said, True
@@ -98,6 +100,8 @@ def _said(server: LanguageServer, file: str, item: Definition, grammar: str) -> 
     name = last(without_types(item.symbol.qualname))
     if grammar == "java":
         return _said_by_java(server.symbols(file), item, name)
+    if grammar == "php" and not item.symbol.qualname.count("."):
+        return None  # Phpactor refuses the question at the declaration of a function outside a class
     said = server.declaration(file, item.row, item.column)
     return said_of(said, name, grammar) if said else None
 

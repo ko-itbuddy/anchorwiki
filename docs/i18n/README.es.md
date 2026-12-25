@@ -76,7 +76,7 @@ Los servidores de lenguaje solo hacen falta para dibujar el mapa. `uv run script
 | TypeScript·JavaScript | `typescript` | 26 MB | Node 20 o posterior |
 | Java | `java` | 51 MB (tamaño de descarga) | Java 21 o posterior |
 | Spring | `spring` y `java`, ambos | `spring` 88 MB (tamaño de descarga) | Java 21 o posterior |
-| PHP·Laravel | `php` | 117 MB | Node. Este servidor (Intelephense) no es de código abierto. Consulte las condiciones de uso en el `LICENSE.txt` del paquete |
+| PHP·Laravel | `php` | 4.8 MB (tamaño de descarga) | PHP 8.2 o posterior con las extensiones de PHP `mbstring`, `posix` y `tokenizer`. PHP para Windows no tiene `posix`, así que este servidor (Phpactor) solo funciona en macOS, Linux y WSL. En Windows, PHP se lee solo con el analizador sintáctico y las llamadas no seguras quedan marcadas como tales |
 | Vue | `vue` | 48 MB | Node |
 | Angular | `angular` | 53 MB | Node 22 en la versión 22.22.3 o posterior, 24 en la 24.15 o posterior, o 26 o posterior |
 | Python | `python` | 19 MB | Node |

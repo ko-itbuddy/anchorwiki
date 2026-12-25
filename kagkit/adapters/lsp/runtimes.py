@@ -1,8 +1,9 @@
-"""Whether the Java or the Node on PATH is new enough for a server, and what to do when it is not."""
+"""Whether the Java, the PHP or the Node on PATH is new enough for a server, and what to do when it is not."""
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 
 from kagkit.adapters.lsp.catalog import Pinned, missing_programs
@@ -47,12 +48,32 @@ def _said(program: str, flag: str) -> Version | None:
     return found[1:] if found[:1] == (1,) else found  # Java 8 calls itself 1.8
 
 
+def _without_extensions(server: Pinned) -> str:
+    """Which extensions of PHP are not loaded, and what to do; "" when all are there or PHP does not tell."""
+    at = on_path("php") if server.php_extensions else None
+    if at is None:
+        return ""
+    try:
+        done = subprocess.run([at, "-m"], capture_output=True, encoding="utf-8", errors="replace", timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    loaded = done.stdout.lower().split()
+    lacking = [name for name in server.php_extensions if name not in loaded]
+    if done.returncode or "[php" not in loaded or not lacking:
+        return ""
+    needs = f"needs the PHP extension {', '.join(lacking)}, which {at} does not have"
+    if os.name == "nt" and "posix" in lacking:
+        return f"{needs}: PHP for Windows comes without posix, so {server.title} runs on macOS, Linux and in WSL, and PHP is read by the parser alone here"
+    return f"{needs}: install or enable it and try again"
+
+
 def unmet(server: Pinned) -> str:
     """What keeps the server from running on this machine, in one sentence; "" when nothing does."""
     if lacking := missing_programs(server):
         return f"needs {', '.join(lacking)} on PATH"
     for name, program, flag, needed in (
         ("Java", "java", "-version", (server.java,) if server.java else ()),
+        ("PHP", "php", "--version", _numbers(server.php)),
         ("Node", "node", "--version", _node_for(server) if server.kind == "npm" else ()),
     ):
         at = on_path(program) if needed and program in server.needs else None
@@ -63,4 +84,4 @@ def unmet(server: Pinned) -> str:
             has = f"is {'.'.join(map(str, found))}" if found else "does not start"
             return (f"needs {name} {'.'.join(map(str, needed))} or newer, but {at} {has}: "
                     f"install a newer {name}, put it first on PATH and try again")
-    return ""
+    return _without_extensions(server)

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from markdown_it import MarkdownIt
 
+from kagkit.adapters.lsp import phpactor
 from kagkit.adapters.lsp.catalog import Pinned, Ready, find, load_catalog
 from kagkit.adapters.lsp.client import LspClient
 from kagkit.adapters.lsp.installer import Installer
@@ -91,6 +92,7 @@ _UNREAD_TEMPLATES = "templates of .vue files were read by the parser alone"
 ReadErrors = Callable[["ServerSession", str, "Edit | None"], list[Finding]]
 Question = tuple[str, str, int, int]  # what is asked, file, row, column
 _MOST_BLAMED = 3  # files of one source and language left out because of a question about them; each needs new servers
+_MOST_TYPES = 8  # of one value, of which each is asked
 _ALONE_SECONDS = 60.0  # for the servers that get one file alone
 _REFUSED = "refused with code"
 _NOT_KNOWN = "code -32601"  # the server does not know the question itself
@@ -118,6 +120,7 @@ class ServerSession:
         self._opened: set[str] = set()
         self._known: dict[tuple[str, str, int, int], list[Place]] = {}
         self._symbols: dict[str, tuple[Symbol, ...]] = {}
+        self._listed: dict[str, list[dict[str, Any]]] = {}  # file -> what it declares, as the server writes it
         self.values = values
         self._versions: dict[str, int] = {}
         self.marks = 0  # how many texts were marked, so that no mark comes twice
@@ -251,11 +254,13 @@ class ServerSession:
             raise ServerFailed(self.failure)
         try:
             self._open(file)
-            result = self.client.request(f"textDocument/{question}", {
+            asked = {
                 "textDocument": {"uri": self.space.uri(file)},
                 "position": self.space.to_server(file, row, column),
                 **({"context": {"includeDeclaration": True}} if question == "references" else {}),
-            })
+            }
+            method = f"textDocument/{question}"
+            result = self._of_each_type(method, asked) if self.language == "php" else self.client.request(method, asked)
         except ServerFailed as error:
             self.failed_at = key
             self.failure = str(error)  # after one failure nothing of this server is believed
@@ -267,6 +272,37 @@ class ServerSession:
         self.answered += bool(found)
         self._known[key] = found
         return found
+
+    def _of_each_type(self, method: str, asked: dict[str, Any]) -> list[Any]:
+        """Every place, for a server that names one and asks back which is meant when a value may be of several types."""
+        found: list[Any] = []
+        offered: list[Any] = [None]
+        for index in range(_MOST_TYPES):
+            def choose(question: dict[str, Any], index: int = index) -> Any:
+                if question.get("message") != phpactor.WHICH_TYPE:
+                    return None
+                offered[:] = question.get("actions") or [None]
+                return offered[index]
+
+            self.client.choose = choose
+            try:
+                result = self.client.request(method, asked)
+            finally:
+                self.client.choose = None
+            found += result if isinstance(result, list) else [result] if result else []
+            if index + 1 >= len(offered):
+                break
+        return [{**item, "range": self._name_span(item)} for item in found]
+
+    def _name_span(self, item: dict[str, Any]) -> dict[str, Any]:
+        """Where the name stands in the declaration that the server gives as a whole."""
+        name = self.space.name_of(item["uri"])
+        if name is None or not (self.space.root / name).is_file():
+            return item["range"]
+        if name not in self._listed:
+            self._open(name)
+            self._listed[name] = self.client.request("textDocument/documentSymbol", {"textDocument": {"uri": item["uri"]}}) or []
+        return phpactor.name_span(self._listed[name], item["range"])
 
     def _open(self, file: str) -> None:
         if file in self._opened:
