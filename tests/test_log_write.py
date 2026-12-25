@@ -78,7 +78,9 @@ class WriteCase(unittest.TestCase):
         return {n["id"].rpartition(".")[2]: n["confidence"] for n in self.rows().table("node") if n["id"].startswith("log.")}
 
     def everything(self) -> dict[str, bytes]:
-        return {str(p.relative_to(self.tmp)): p.read_bytes() for p in sorted(self.tmp.rglob("*")) if p.is_file() and p.name != "dumps.lock"}
+        """All files but the lock and the cache, which a question may write."""
+        return {str(p.relative_to(self.tmp)): p.read_bytes() for p in sorted(self.tmp.rglob("*"))
+                if p.is_file() and p.name != "dumps.lock" and p.relative_to(self.tmp).parts[0] != "cache"}
 
 
 class TestInit(WriteCase):
