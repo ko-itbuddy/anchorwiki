@@ -29,6 +29,7 @@ from kagkit.domain.row_time import MERGE_ATTRIBUTES, with_merge_attributes
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.row_uids import Maker, first_key, key_of
 from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.table_files import path_of
 from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Clock, WorkspaceFS
 
@@ -115,7 +116,7 @@ def _content(line: DumpLine) -> str:
 
 def _differences(old: list[DumpLine], new: list[DumpLine]) -> list[str]:
     """What the new files do not hold exactly as the old ones: each row, each column, as often as it stands there."""
-    said = [f"dumps/{line.table}.sql line {line.number} of the new file: {line.problem}" for line in new if line.problem]
+    said = [f"{line.file} line {line.number} of the new file: {line.problem}" for line in new if line.problem]
     for table in _ALL:
         had, has = (Counter(_content(x) for x in lines if x.table == table and x.row is not None) for lines in (old, new))
         if gone := sum((had - has).values()):
@@ -137,18 +138,18 @@ def _misnumbered(new: list[DumpLine]) -> list[str]:
         try:
             tsid.from_text(uid)
         except ValueError:
-            said.append(f"dumps/{line.table}.sql line {line.number} of the new file has no number")
+            said.append(f"{line.file} line {line.number} of the new file has no number")
             continue
         key = _key(line)
         if number.setdefault(key, uid) != uid or owner.setdefault(uid, key) != key:
-            said.append(f"dumps/{line.table}.sql line {line.number} of the new file: two rows share a number, or one row has two")
+            said.append(f"{line.file} line {line.number} of the new file: two rows share a number, or one row has two")
     return said
 
 
 def _renumbered(old: list[DumpLine], new: list[DumpLine]) -> list[str]:
     """Where a row of the new files has another number than in the old ones, which had numbers."""
     had, has = (Counter((x.table, x.uid, _content(x)) for x in lines if x.row is not None) for lines in (old, new))
-    return [f"dumps/{table}.sql: a row has another number than before" for table in sorted({table for table, _, _ in (had - has) + (has - had)})]
+    return [f"dumps/{path_of(table)}: a row has another number than before" for table in sorted({table for table, _, _ in (had - has) + (has - had)})]
 
 
 def _faults(stored_as: str, old: list[DumpLine], new: list[DumpLine]) -> list[str]:
@@ -168,7 +169,7 @@ def _are_new(stored_as: str, stand: list[DumpLine]) -> bool:
 
 def _refuse_broken(wiki: MovableWiki, files: dict[str, bytes], lines: list[DumpLine]) -> None:
     """Files with numbers are read by every command, so what is wrong with them is put right there and not here."""
-    said = [f"dumps/{x.table}.sql line {x.number}: {x.problem or 'it has no number'}" for x in lines
+    said = [f"{x.file} line {x.number}: {x.problem or 'it has no number'}" for x in lines
             if x.problem or (x.uid is None and x.table != _TIMES)]
     if not said:
         try:
@@ -184,11 +185,11 @@ def _repairs(lines: list[DumpLine]) -> list[str]:
     """One line of output for each repair; lines of one file that follow each other with the same repair are named together."""
     runs: list[tuple[str, str, int, int]] = []
     for line in (x for x in lines if x.repair):
-        if runs and runs[-1][:2] == (line.table, line.repair) and runs[-1][3] + 1 == line.number:
-            runs[-1] = (line.table, line.repair, runs[-1][2], line.number)
+        if runs and runs[-1][:2] == (line.file, line.repair) and runs[-1][3] + 1 == line.number:
+            runs[-1] = (line.file, line.repair, runs[-1][2], line.number)
         else:
-            runs.append((line.table, line.repair, line.number, line.number))
-    return [f"repaired dumps/{table}.sql {f'line {a}' if a == b else f'lines {a}-{b}'}: {what}" for table, what, a, b in runs]
+            runs.append((line.file, line.repair, line.number, line.number))
+    return [f"repaired {file} {f'line {a}' if a == b else f'lines {a}-{b}'}: {what}" for file, what, a, b in runs]
 
 
 def _accounted(old: list[DumpLine], answers: int, out: int) -> str:
@@ -340,7 +341,7 @@ def _new_files(
     changed = {table: wiki.encode(NEW_FORMAT, table, items) for table, items in rows.items()}
     passages, new = rows.get(_PASSAGES, []), {**files, **changed}
     texts = settle_texts(originals, passages, {**new, _PASSAGES: wiki.encode(NUMBERED, _PASSAGES, passages)}, new, named)
-    return {f"{table}.sql": data for table, data in changed.items()}, texts
+    return {path_of(table): data for table, data in changed.items()}, texts
 
 
 def _exchange(

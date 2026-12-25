@@ -12,6 +12,7 @@ from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, Rows
 from kagkit.domain.row_hash import content_key, key_as_said, row_key_for_row
 from kagkit.domain.signs import is_hex, is_number
 from kagkit.domain.source_date import EXACT, UNKNOWN
+from kagkit.domain.table_files import path_of
 
 _FORMAT = "%Y-%m-%dT%H:%M:%SZ"  # UTC, whole seconds: the order of the texts is the order of the times
 
@@ -25,7 +26,7 @@ def _is_said(value: str) -> bool:
 # Git keeps the lines of both sides of a merge. A bare repository, as a server has, does not read this file.
 # Reviews are only ever added, so git may keep the lines of both sides by itself. Not those of evidence: a line that a person has
 # taken out would come back.
-MERGE_ATTRIBUTES = "".join(f"{table}.sql merge=union\n" for table in (*SIDE_SPECS, "review"))
+MERGE_ATTRIBUTES = "".join(f"{path_of(table)} merge=union\n" for table in (*SIDE_SPECS, "review"))
 
 
 # Not the key of a row. That this line is there says that git has nothing more to tell about the rows: their

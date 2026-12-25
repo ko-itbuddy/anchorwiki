@@ -40,6 +40,7 @@ from kagkit.domain.removal import Deletions
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row
 from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key
 from kagkit.domain.row_uids import NUMBERED, key_of
+from kagkit.domain.table_files import name_of, path_of
 from kagkit.ports.protocols import Clock
 from kagkit.ports.rows import Change, Key, Row, Why
 
@@ -264,7 +265,7 @@ class LivingChange(Ending, LivingUnit):
         """The file of this table as SQLite writes it, unless it stands there already. No file of former names until there is one."""
         data, known = file_of(lines_in_database(self._db.connection(), table, self._way.dump_format)), self._known.get(table)
         other = known.blob != blob_of(data) if known else bool(data) or table != former_names.TABLE
-        return {f"{table}.sql": data} if other else {}
+        return {path_of(table): data} if other else {}
 
     def _write(self, files: dict[str, bytes], restores: bool) -> None:
         """From the mark in the journal on the write holds. What fails after it is no error of the write: the next command reads the files."""
@@ -272,7 +273,7 @@ class LivingChange(Ending, LivingUnit):
         stamps: dict[str, Stamp] = {}
 
         def look_again(journal: Path) -> None:
-            stamps.update(staged(journal, {name.removesuffix(".sql"): blob_of(data) for name, data in files.items()}, way.clock))
+            stamps.update(staged(journal, {str(name_of(path)): blob_of(data) for path, data in files.items()}, way.clock))
             refuse_while_git_writes(folder)
             if not untouched(folder, known, migrations(folder)):
                 raise ChangedMeanwhile(f"the files in {folder} changed while this was written; nothing was written, run this again")
@@ -283,7 +284,7 @@ class LivingChange(Ending, LivingUnit):
         try:
             with unit:
                 folder.mkdir(parents=True, exist_ok=True)
-                _replace(folder, self._codec.tables, files, look_again, {f"{name}.sql": stamp.blob for name, stamp in known.items()}, restores=restores)
+                _replace(folder, self._codec.tables, files, look_again, {path_of(name): stamp.blob for name, stamp in known.items()}, restores=restores)
                 written = True
                 now, others = placed(folder, stamps)
                 way.say(db, {**known, **now}, WRITTEN)
@@ -292,7 +293,7 @@ class LivingChange(Ending, LivingUnit):
             if not written:
                 raise
         if others:
-            raise ValueError(f"{', '.join(f'{name}.sql' for name in others)} in {folder}: another program replaced this file just after it was "
+            raise ValueError(f"{', '.join(map(path_of, others))} in {folder}: another program replaced this file just after it was "
                              "written, so its new rows may be missing there; look at the file, then make the change again")
 
 

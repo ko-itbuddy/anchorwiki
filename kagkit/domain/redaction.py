@@ -14,6 +14,7 @@ from typing import Any
 
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
+from kagkit.domain.table_files import path_of
 
 MASK = "[masked]"
 
@@ -391,7 +392,7 @@ def describe(rows: Rows, table: str, row: dict[str, Any], line: int, kind: str) 
         start = locator.get("line")
         where = f"{path}:{start + line - 1 if isinstance(start, int) else line}"
     else:
-        where = f"dumps/{table}.sql"
+        where = f"dumps/{path_of(table)}"
     return Refusal(table, item, source, where, kind)
 
 
@@ -486,7 +487,7 @@ def refuse_rows(
 def stored_values(rows: Rows, held: Iterable[tuple[str, dict[str, list[dict[str, Any]]]]] = ()) -> list[str]:
     """Locations (never values) of sensitive values already present in dump rows. `held`: rows in deletions."""
     places = [
-        f"dumps/deleted_row.sql, deletion of {mask_values(key)}: {table}.{column} ({hits[0][1]})"
+        f"dumps/{path_of('deleted_row')}, deletion of {mask_values(key)}: {table}.{column} ({hits[0][1]})"
         for key, tables in held for table, items in tables.items() for row in items
         for column in TABLE_SPECS[table][0] if (hits := column_values(row, column))
     ]
@@ -498,7 +499,7 @@ def stored_values(rows: Rows, held: Iterable[tuple[str, dict[str, list[dict[str,
                     _, kind, line = hits[0]
                     found = describe(rows, table, row, line, kind)
                     places.append(
-                        f"dumps/{table}.sql:{number} {column} ({kind}) source={found.source} at {found.where}"
+                        f"dumps/{path_of(table)}:{number} {column} ({kind}) source={found.source} at {found.where}"
                     )
                     break
     return places

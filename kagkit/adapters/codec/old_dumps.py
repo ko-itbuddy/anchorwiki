@@ -16,6 +16,7 @@ from typing import Any
 
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _replace
+from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.codec.with_git import refuse_gone, refuse_while_git_writes
 from kagkit.adapters.codec.sqldump import (
     SqlDumpCodec, _encoded, _files, _look_at_text, _parse_files, _parse_time, _parse_values_expr, parse_line, refuse_newer,
@@ -26,6 +27,7 @@ from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, DumpLine, local_columns
 from kagkit.domain.row_time import line_problem
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.stale_note import note_problem
+from kagkit.domain.table_files import in_git, path_of
 
 _TWELVE: tuple[str, ...] = (
     "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review", "schema_migration",
@@ -161,7 +163,7 @@ class OldWiki:
         """What lies in dumps/ and is no file of this format: a link or a folder too."""
         if not self.dumps.is_dir():
             return []
-        known = {*(f"{table}.sql" for table in TABLES[old]), _ATTRIBUTES}
+        known = {*map(path_of, TABLES[old]), _ATTRIBUTES}
         return sorted(path.name for path in self.dumps.iterdir() if path.name not in known or path.is_symlink() or not path.is_file())
 
     def files(self) -> dict[str, bytes]:
@@ -192,7 +194,7 @@ class OldWiki:
         """
         def looked_at(journal: Path) -> None:
             strange = sorted(path.name for path in journal.iterdir() if path.name not in changed or path.is_symlink())
-            staged = {path.stem: path.read_bytes() for path in journal.glob("*.sql") if path.name not in strange}
+            staged = {name: path.read_bytes() for name, path in files_in(journal).items() if path.name not in strange}
             refuse_while_git_writes(self.dumps)
             check({**self.files(), **staged}, strange)
 
@@ -255,8 +257,8 @@ class OldWiki:
         return fits[0] if len(fits) == 1 else None
 
     def _last_readable(self, table: str) -> list[DumpLine]:
-        name = f"dumps/{table}.sql"
-        told = run_git(self.kb_dir, ["log", "-n30", "--format=%H", "--", name])
+        name = f"dumps/{path_of(table)}"
+        told = run_git(self.kb_dir, ["log", "-n30", "--format=%H", "--", *(f"dumps/{place}" for place in in_git(table))])
         for commit in told.stdout.decode().split() if told.returncode == 0 else []:
             held = run_git(self.kb_dir, ["cat-file", "blob", f"{commit}:./{name}"])
             if held.returncode:

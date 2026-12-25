@@ -14,6 +14,7 @@ from kagkit.adapters.state_lock import refuse_lost_lock
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
 from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
 from kagkit.domain.faults import ChangedMeanwhile
+from kagkit.domain.table_files import path_of
 
 
 def _fsync_write(path: Path, data: bytes) -> None:
@@ -88,7 +89,7 @@ def _is_plain(path: Path) -> bool:
 
 
 _TRIES = 40
-_DELETED = "deleted_row.sql"
+_DELETED = path_of("deleted_row")
 _IDS = "IDS"  # beside COMMIT: the table of moved ids that belongs to this write
 _NONE = "-"  # in COMMIT: there was no file
 
@@ -147,7 +148,7 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
     """Finish a committed write, or throw away one that never committed. Caller holds the lock.
 
     `own` is for the write that this process has just staged; any other has to be from this machine."""
-    dump_files = {f"{table}.sql" for table in tables}
+    dump_files = {path_of(table) for table in tables}
     journal = _journal_dir(base)
     if not journal.is_dir():
         if own:

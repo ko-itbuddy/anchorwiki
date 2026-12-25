@@ -24,6 +24,7 @@ from typing import TextIO
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.peers import replace_file
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir
+from kagkit.adapters.codec.on_disk import files_in
 from kagkit.domain.links import stored_address
 from kagkit.domain.peers import Identity, identity_of
 from kagkit.domain.signs import is_commit
@@ -336,6 +337,6 @@ def _first_line(file: Path) -> str:
 def changed_at(kb: Path) -> float | None:
     """When the newest dump file was written here."""
     try:
-        return max((entry.stat().st_mtime for entry in os.scandir(kb / "dumps") if entry.name.endswith(".sql")), default=None)
+        return max((path.stat().st_mtime for path in files_in(kb / "dumps").values()), default=None)
     except OSError:
         return None

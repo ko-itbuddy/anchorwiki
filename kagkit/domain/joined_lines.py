@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from kagkit.domain.model import row_pk_tuple
+from kagkit.domain.table_files import path_of
 
 _NUMBERED = {"evidence": "seq", "review": "round"}
 
@@ -17,7 +18,7 @@ def say_differently(table: str, what: str, before: int, at: int, *, count: str =
     """`before`, `at`: two lines, counted from 0."""
     both = f", or give one of them another number ({count}) to keep both" if count else ""
     return (
-        f"{table}.sql: lines {before + 1} and {at + 1} are both {what} and say different things, "
+        f"{path_of(table)}: lines {before + 1} and {at + 1} are both {what} and say different things, "
         f"as after a merge that kept both sides. Take out the wrong one{both}")
 
 

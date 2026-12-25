@@ -28,6 +28,7 @@ from kagkit.domain.peer_items import PeerReading, items_of
 from kagkit.domain.peers import Identity, ListedKB, identity_of, identity_problems
 from kagkit.domain.removal import Deletions, Move, NewId, follow, in_order, take_out
 from kagkit.domain.row_time import as_text, newest_of
+from kagkit.domain.table_files import name_of, path_of, table_of
 
 TABLES = ("node", "evidence", "review", "source")  # what an item is made of, and where its evidence lies
 TIMES = "row_time"
@@ -158,7 +159,7 @@ def _tables(kb: Path, known: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]
 def _settled(kb: Path, known: tuple[str, ...]) -> dict[str, bytes]:
     """The files of one moment. A write replaces them one after another."""
     dumps = _folder_of(kb, "dumps")
-    if any(path.suffix == ".sql" and path.stem not in known for path in _listed(dumps)):
+    if any((name := name_of(path.name)) is not None and table_of(name) not in known for path in _listed(dumps)):
         raise _NotRead(_NEWER)
     wanted = [*TABLES, *(table for table in (TIMES, DELETIONS) if table in known)]
     waits = False
@@ -170,9 +171,9 @@ def _settled(kb: Path, known: tuple[str, ...]) -> dict[str, bytes]:
             continue
         files, left = {}, MAX_DUMPS
         for table in wanted:
-            if table == DELETIONS and not os.path.lexists(dumps / f"{table}.sql"):
+            if table == DELETIONS and not os.path.lexists(dumps / path_of(table)):
                 continue  # the first deletion makes it
-            files[table] = _bytes_of(dumps, f"{table}.sql", left)
+            files[table] = _bytes_of(dumps, path_of(table), left)
             left -= len(files[table])
         if _marks(dumps, wanted) == before and not _write_waits(kb):
             return files
@@ -197,7 +198,7 @@ def _marks(folder: Path, tables: list[str]) -> list[tuple[int, int, int] | None]
     found: list[tuple[int, int, int] | None] = []
     for table in tables:
         try:
-            now = os.lstat(folder / f"{table}.sql")
+            now = os.lstat(folder / path_of(table))
             found.append((now.st_ino, now.st_size, now.st_mtime_ns))
         except OSError:
             found.append(None)

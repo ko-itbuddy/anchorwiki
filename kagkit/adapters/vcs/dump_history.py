@@ -8,11 +8,13 @@ from collections import Counter
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
+from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.vcs.commit_date import from_printed
 from kagkit.adapters.vcs.git_env import stream_git
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.model import Source
 from kagkit.domain.signs import is_commit
+from kagkit.domain.table_files import path_of, table_of
 from kagkit.ports.record_history import DumpChange, DumpLine
 
 _NAME = re.compile(rb"(?:\+\+\+ b|--- a)/([^/]+)\.[a-z]+\s*")  # not in a folder below
@@ -65,19 +67,19 @@ class GitDumpHistory:
 
     def now(self) -> Iterator[DumpLine]:
         """See `RecordHistory`."""
-        for path in sorted(self.dump_dir.glob("*.sql")):
+        for name, path in files_in(self.dump_dir).items():
             if path.is_symlink():
                 raise ValueError(f"{path.name} is a link; a dump must be a file of its own")
             for raw in path.read_bytes().split(b"\n"):
                 if raw.strip():
-                    yield DumpLine(path.stem, _plain(raw).decode("utf-8", "replace"))
+                    yield DumpLine(table_of(name), _plain(raw).decode("utf-8", "replace"))
 
     def authors(self, table: str) -> dict[str, str]:
         """See `RecordHistory`."""
         found, commit = {}, ""
         names: dict[str, str] = {}
         try:
-            with stream_git(self.dump_dir, ["blame", "--", f"{table}.sql"]) as answer:
+            with stream_git(self.dump_dir, ["blame", "--", path_of(table)]) as answer:
                 for raw in answer.out:  # what is known of a commit stands only where it is named first
                     text = raw.decode("utf-8", "replace").rstrip("\n")
                     if text.startswith("\t"):

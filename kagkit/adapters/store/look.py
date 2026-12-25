@@ -31,6 +31,7 @@ from kagkit.domain.row_time import by_key
 from kagkit.domain.row_uids import key_of
 from kagkit.domain.stale_note import noticed
 from kagkit.domain.stored_tables import walk
+from kagkit.domain.table_files import path_of, table_of
 from kagkit.ports.protocols import Clock
 from kagkit.ports.rows import Key, Row, Tried
 
@@ -113,7 +114,7 @@ class LivingUnit(Asked):
         return [] if there or not says_same(self._conn) else ["empty input"]  # not the same: all rows there are are hidden
 
     def refused(self) -> list[tuple[str, str, str]]:
-        return [(f"{r.table}.sql", "|".join(map(str, row_pk_tuple(r.table, r.row))), r.reason) for r in refused_in(self._conn)]
+        return [(path_of(r.table), "|".join(map(str, row_pk_tuple(r.table, r.row))), r.reason) for r in refused_in(self._conn)]
 
     def missing_texts(self) -> list[Row]:
         self._named("chunk")
@@ -154,8 +155,8 @@ class LivingUnit(Asked):
         from kagkit.adapters.store.dump_lines import COLUMNS
 
         known = kept(self._conn)
-        names = [name for name in known if name in COLUMNS and (name == DELETED or not says_same(self._conn))]
-        paths = {name: self._files / f"{name}.sql" for name in names}
+        names = [name for name in known if (table := table_of(name)) in COLUMNS and (table == DELETED or not says_same(self._conn))]
+        paths = {name: self._files / path_of(name) for name in names}
         state = None
         with suppress(FileNotFoundError):
             files = {name: path.read_bytes() for name, path in paths.items()}

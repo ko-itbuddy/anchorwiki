@@ -15,6 +15,7 @@ from typing import Any
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover
+from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
@@ -40,6 +41,7 @@ from kagkit.domain.removal import Content, Deletions, not_deleted
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
 from kagkit.domain.row_time import as_text, by_key, line_problem, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_number, note_problem, noticed, notes_after
+from kagkit.domain.table_files import path_of, table_of
 from kagkit.ports.protocols import Attach, Clock, RowsFirst
 
 _INSERT_RE = re.compile(
@@ -202,12 +204,12 @@ def _new_or_changed(stored: Rows, rows: Rows) -> frozenset[RowKey]:
 
 
 def _files(base: Path) -> dict[str, bytes]:
-    return {path.stem: _read_dump(path) for path in sorted(base.glob("*.sql")) if path.is_file()}
+    return {name: _read_dump(path) for name, path in files_in(base).items() if path.is_file()}
 
 
 def _fingerprint(files: dict[str, bytes], tables: tuple[str, ...]) -> str:
     """What the living database says of the same files (`stamps.state_of`)."""
-    return state_of_blobs({table: blob_of(files[table]) for table in tables if table in files})
+    return state_of_blobs({name: blob_of(data) for name, data in files.items() if table_of(name) in tables})
 
 
 def _parse_time(line: str) -> dict[str, Any]:
@@ -234,7 +236,7 @@ _MARK = f"'{RESERVED}"  # the line of such a row holds it in any case
 def refuse_newer(table: str, row: dict[str, Any]) -> None:
     if needs_newer(table, row):
         raise ValueError(
-            f"{table}.sql holds a link to another knowledge base, which needs a newer version of AnchorWiki. "
+            f"{path_of(table)} holds a link to another knowledge base, which needs a newer version of AnchorWiki. "
             "Nothing was changed; update AnchorWiki, then run this again"
         )
 
@@ -293,7 +295,7 @@ def _parse_files(
     errors: list[str] = []
     for table, data in files.items():
         if table not in known:
-            errors.append(f"unknown dump table file: {table}.sql")
+            errors.append(f"unknown dump table file: {path_of(table)}")
             if strict:
                 if table in SIDE_SPECS:
                     raise ValueError(
@@ -304,7 +306,7 @@ def _parse_files(
             continue
         text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         if text and not text.endswith("\n"):
-            errors.append(f"{table}.sql: missing trailing newline")
+            errors.append(f"{path_of(table)}: missing trailing newline")
         rows = tables[table] = []
         local = local_columns(dump_format, table)
         numbers: dict[int, int] = {}  # id() of a row -> its number: a row keeps it when the lines are put in order
@@ -330,8 +332,8 @@ def _parse_files(
                     numbers[id(row)] = number
             except ValueError as exc:
                 if strict:
-                    raise DumpFormatError(f"{table}.sql:{lineno}: {exc}") from exc
-                errors.append(f"{table}.sql:{lineno}: {exc}")
+                    raise DumpFormatError(f"{path_of(table)}:{lineno}: {exc}") from exc
+                errors.append(f"{path_of(table)}:{lineno}: {exc}")
                 continue
             if not apart:
                 refuse_newer(table, row)
@@ -340,7 +342,7 @@ def _parse_files(
                 continue  # git may have joined the lines of two sides
             key = row_pk_tuple(table, row)
             if previous is not None and key <= previous:
-                errors.append(f"{table}.sql:{lineno}: rows not strictly sorted by PK; the next command that writes puts them in order")
+                errors.append(f"{path_of(table)}:{lineno}: rows not strictly sorted by PK; the next command that writes puts them in order")
                 unsorted = True
             previous = key
         if strict and unsorted and not apart:  # sorted lines cannot hold a row twice
@@ -389,9 +391,9 @@ def side_files(beside: Beside, state: DumpState) -> dict[str, bytes]:
     """The files of deletions and notes, where this write changes them."""
     files = {}
     if beside.gone is not None:
-        files[f"{deleted.TABLE}.sql"] = _lines_file(deleted.TABLE, beside.gone, UID)
+        files[path_of(deleted.TABLE)] = _lines_file(deleted.TABLE, beside.gone, UID)
     if beside.notes != state.notes:
-        files["note.sql"] = _lines_file("note", [{**n, UID: tsid.to_text(note_number(n))} for n in note_lines(beside.notes)], UID)
+        files[path_of("note")] = _lines_file("note", [{**n, UID: tsid.to_text(note_number(n))} for n in note_lines(beside.notes)], UID)
     return files
 
 

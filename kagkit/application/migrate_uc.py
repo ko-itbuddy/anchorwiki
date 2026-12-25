@@ -25,6 +25,7 @@ from kagkit.domain.removal import LIVE, Deletions, take_out
 from kagkit.domain.rekey import History, Rekey, ResolveError, UnaccountedError, move_path
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import TIMED_TABLES
+from kagkit.domain.table_files import path_of
 from kagkit.ports.protocols import (
     Clock,
     CodeAnalyzer,
@@ -485,7 +486,7 @@ class _SourceHistory:
         return self._missing
 
     def _read_missing_sources(self) -> list[str]:
-        kb, name = Source(name="knowledge base", kind="code", location=self.kb_dir), "dumps/source.sql"
+        kb, name = Source(name="knowledge base", kind="code", location=self.kb_dir), f"dumps/{path_of('source')}"
         try:
             shallow = self.archive.is_shallow(kb)
         except RuntimeError:

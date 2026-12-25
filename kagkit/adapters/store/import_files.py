@@ -38,6 +38,7 @@ from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key, since_of
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.stale_note import note_lines, note_number
+from kagkit.domain.table_files import path_of, table_of
 
 Row = dict[str, Any]
 ORDER = {**{t: TABLE_SPECS[t][1] for t in TABLE_ORDER}, "note": SIDE_SPECS["note"][1], "row_time": ("row_key", "rowid")}
@@ -154,7 +155,7 @@ class FileImport:
 
     def _read(self, name: str) -> bytes:
         try:
-            return (self._files / f"{name}.sql").read_bytes()
+            return (self._files / path_of(name)).read_bytes()
         except FileNotFoundError:
             raise _Changed from None
 
@@ -198,7 +199,7 @@ class ShortWay:
         files, new, gone = {}, {}, {}
         for table, data in found.contents.items():
             if data and not data.endswith((b"\n", b"\r")):
-                raise Aside(f"{table}.sql: the end of the last line is missing")
+                raise Aside(f"{path_of(table)}: the end of the last line is missing")
             try:
                 files[table] = dump_lines.lines_in(table, data)
                 was = lines_in_database(conn, table, self._format)
@@ -208,7 +209,7 @@ class ShortWay:
             except ValueError as exc:
                 raise Aside(str(exc)) from exc
             if table in TABLE_SPECS and any(normalize_row(table, t.row) != t.row for t in new[table]):
-                raise Aside(f"{table}.sql: a value that is written otherwise")
+                raise Aside(f"{path_of(table)}: a value that is written otherwise")
         self._look_at_names(new)
         self._look_at_numbers(new, gone)
         change = Change(takes_out=any(gone.values()))
@@ -278,9 +279,9 @@ def settle_times(db: Writing, keys: Iterable[str]) -> None:
 
 
 def _had_rows(known: Mapping[str, Stamp], found: Found) -> set[str]:
-    """The files that are gone and had rows. Where no other file with rows is as it was, another wiki stands there now: none."""
+    """The tables of the files that are gone and had rows. Where no other file with rows is as it was, another wiki stands there now: none."""
     same = any(stamp.blob == found.stamps[name].blob for name, stamp in known.items() if name in found.stamps and stamp.blob != EMPTY)
-    return {name for name in found.gone if known[name].blob != EMPTY} if same else set()
+    return {table_of(name) for name in found.gone if known[name].blob != EMPTY} if same else set()
 
 
 def numbers_there(conn: sqlite3.Connection, uids: Iterable[int], but: str = "") -> bool:

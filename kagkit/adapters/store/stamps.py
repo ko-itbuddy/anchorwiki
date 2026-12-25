@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 from kagkit.adapters.change_time import changed_ns
+from kagkit.adapters.codec.on_disk import files_in
+from kagkit.domain.table_files import path_of
 
 _SECOND = 1_000_000_000
 _STEP = 20_000_000  # no file system in use that has fractions of a second counts in larger steps
@@ -96,7 +98,7 @@ def _look_at(path: Path, seen_ns: int) -> Stamp | None:
 
 
 def _files(folder: Path, beside: Iterable[Path]) -> dict[str, Path]:
-    return {path.stem: path for path in sorted(folder.glob("*.sql"))} | {path.name: path for path in sorted(beside)}
+    return files_in(folder) | {path.name: path for path in sorted(beside)}
 
 
 def migrations(folder: Path) -> list[Path]:
@@ -125,7 +127,7 @@ def untouched(folder: Path, known: Mapping[str, Stamp], beside: Iterable[Path]) 
 def staged(folder: Path, blobs: Mapping[str, str], now: Callable[[], int]) -> dict[str, Stamp]:
     """The stamps of files that we have just written there. Waits until a change after this must show in their times, where the times
     are fine enough for that to be soon."""
-    seen_ns, found = now(), {name: here for name in blobs if (here := _look_at(folder / f"{name}.sql", 0)) is not None}
+    seen_ns, found = now(), {name: here for name in blobs if (here := _look_at(folder / path_of(name), 0)) is not None}
     newest = max((here.mtime_ns for here in found.values()), default=0)
     if newest % _SECOND and 0 < (left := newest + _STEP - seen_ns) <= _STEP and seen_ns:
         time.sleep(left / _SECOND)
@@ -138,7 +140,7 @@ def placed(folder: Path, staged: Mapping[str, Stamp]) -> tuple[dict[str, Stamp],
     stamp of ours, which no longer fits it: whoever looks next reads it."""
     stamps, others = {}, []
     for name, ours in staged.items():
-        here = _look_at(folder / f"{name}.sql", ours.seen_ns)
+        here = _look_at(folder / path_of(name), ours.seen_ns)
         same = here is not None and (here.size, here.mtime_ns, here.inode) == (ours.size, ours.mtime_ns, ours.inode)
         stamps[name] = ours._replace(ctime_ns=here.ctime_ns) if same and here is not None else ours._replace(seen_ns=0)
         if not same:
@@ -147,7 +149,7 @@ def placed(folder: Path, staged: Mapping[str, Stamp]) -> tuple[dict[str, Stamp],
 
 
 def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int], beside: Iterable[Path] = ()) -> Found:
-    """The files of the dumps beside what is known of them, by the names of their tables. `beside`: other files that say what the
+    """The files of the dumps beside what is known of them, by their names (`domain/table_files.py`). `beside`: other files that say what the
     rows are, by their whole names; they are no part of `state_of`.
 
     The clock is read before the files, and the stamp of a file before its content: a change in between shows the next time."""

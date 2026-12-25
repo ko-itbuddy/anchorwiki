@@ -44,6 +44,7 @@ from kagkit.domain.redaction import Refusal, describe
 from kagkit.domain.removal import Deletions, Held
 from kagkit.domain.repository import not_known_public, repository_in
 from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.table_files import in_git
 from kagkit.domain.telling import Facts, facts_of, texts_of, told, written_by_hand
 
 if TYPE_CHECKING:
@@ -280,7 +281,7 @@ class PeersOfThisMachine:
         tells: dict[str, str] = {}
         kept: dict[str, str] = {}  # source with an address that was not known to be public -> the latest commit
         earlier: dict[str, set[tuple[str, str]]] = {}
-        files = [f"dumps/{table}.sql" for table in (*TABLE_ORDER, DELETIONS)]
+        files = [f"dumps/{place}" for table in (*TABLE_ORDER, DELETIONS) for place in in_git(table)]
         commit = ""
         with stream_git(self._kb_dir, ["log", "-p", "--cc", "--no-color", "--no-renames", "--format=%x01%H", "HEAD", "--", *files]) as log:
             for line in log.out:
