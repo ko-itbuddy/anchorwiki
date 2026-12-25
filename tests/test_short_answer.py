@@ -179,6 +179,10 @@ class TestFile(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("or more, and JSON is never shortened", said)
             self.assertNotIn("Traceback", said)
+        gone = self.kb.parent / "must-not-be-opened"
+        code, said = run(answer, "--kb", str(gone), "등불", "--max-bytes", "1500")
+        self.assertEqual(code, 2)
+        self.assertIn("or more, and JSON is never shortened", said)
 
 
 if __name__ == "__main__":

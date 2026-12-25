@@ -78,6 +78,7 @@ class TestAsk(AskCase):
             (("--type", "decision", "--open"), {"d3"}),
             (("--type", "lesson", "--project", "shop"), {"l1"}),
             (("--since", "7d", "--until", "2026-12-17"), {"a3", "d2", "d3"}),
+            (("--when", "7d"), {"a3", "d2", "d3"}),
             (("--when", "this-week"), set()),
         ):
             with self.subTest(args=args):

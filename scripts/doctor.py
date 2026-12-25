@@ -212,7 +212,7 @@ class Doctor:
             return judge_kb(label, name, shown(cfg.codec, 40), {}, (), self.anc, self.update)
         if _open(folder, cfg, False):
             return self._not_accepted(folder, label)
-        folders = resolve_packs(cfg)
+        folders = resolve_packs(cfg, folder)
         if missing := [ref for ref, place in zip(cfg.pack, folders) if not place.is_dir()]:
             return Finding(f"kb {label}", WRONG, f"{label} uses the pack {shown(', '.join(missing))}, which is not here", f"{self.update}, or put that pack in its place")
         pack = open_packs(TomlPackLoader(), folders)

@@ -27,6 +27,11 @@ def _months_ago(day: date, months: int) -> date:
     return first + timedelta(days=min(day.day, (_month_after(first, 1) - first).days) - 1)
 
 
+def is_lookback(text: str) -> bool:
+    """True for a relative lookback such as `7d`, `2w`, `3m` or `1y`."""
+    return bool(_AGO.fullmatch(text.strip().lower()))
+
+
 def days_of(text: str, today: date) -> tuple[date, date] | None:
     """The first and the last day of what is written; None when it is no date."""
     text = text.strip().lower()

@@ -167,6 +167,13 @@ def main(argv: list[str] | None = None) -> int:
     if verb == "setup":
         return _setup(rest)
     if versions:
+        if not python_too_old(sys.version_info[:3]) and (
+            found := parser_packages.start_plain(ROOT, on_path("uv") or "", str(ROOT / "scripts" / "doctor.py"))
+        ):
+            (doc_cmd, doc_env), doc_uv = found, on_path("uv")
+            if (code := subprocess.run([*doc_cmd, *rest], env=doc_env, check=False).returncode) and doc_cmd[0] == doc_uv:
+                _tell_of_certificates(doc_uv, False)
+            return code
         from scripts.doctor import main as doctor
 
         return doctor(rest)

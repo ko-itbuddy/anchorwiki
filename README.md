@@ -161,7 +161,7 @@ AI는 답할 때 이렇게 하라는 지침을 받습니다.
 
 - **종료코드 `4`:** 원격 저장소를 확인하지 못했습니다. 오래된 내용으로 답하는 대신 멈춘 것입니다. 메시지에 나온 저장소에 접속되는지 보고 다시 실행하세요. `git was not started`나 `names places outside its own repository`가 나오면 [처음 여는 폴더](docs/reference.md#처음-여는-폴더와-받은-kb)를 보세요.
 - **`check.py`가 `empty input`으로 실패:** 새 지식 베이스에서는 정상입니다. 아직 비어 있는 항목을 알려 주는 것입니다.
-- **`UnknownIssuer` 오류:** 회사 보안 프로그램이 통신을 검사하는 환경입니다. 명령 앞에 `UV_SYSTEM_CERTS=1`을 붙이세요. Windows PowerShell에서는 먼저 `$env:UV_SYSTEM_CERTS = "1"`을 실행합니다. 이 설정은 `uv`에만 통합니다. `anc install`이 언어 서버를 받다가 인증서 때문에 실패하면, 메시지에 나온 환경 변수에 회사 인증서 파일(PEM 형식)의 경로를 지정하세요. 파일을 직접 받는 언어 서버는 `SSL_CERT_FILE`, `npm`으로 받는 언어 서버는 `NODE_EXTRA_CA_CERTS`입니다. PowerShell에서는 `$env:SSL_CERT_FILE = "C:\certs\company.crt"`처럼 지정합니다.
+- **`UnknownIssuer` 오류:** 회사 보안 프로그램이 통신을 검사하는 환경입니다. 명령 앞에 `UV_SYSTEM_CERTS=1`을 붙이세요. Windows PowerShell에서는 먼저 `$env:UV_SYSTEM_CERTS = "1"`을 실행합니다. 이 설정은 `uv`에만 통합니다. `anc install parsers`가 인증서 때문에 실패하면 `anc install parsers --yes --system-certificates`를 한 번 실행하세요. `anc install`이 언어 서버를 받다가 인증서 때문에 실패하면, 메시지에 나온 환경 변수에 회사 인증서 파일(PEM 형식)의 경로를 지정하세요. 파일을 직접 받는 언어 서버는 `SSL_CERT_FILE`, `npm`으로 받는 언어 서버는 `NODE_EXTRA_CA_CERTS`입니다. PowerShell에서는 `$env:SSL_CERT_FILE = "C:\certs\company.crt"`처럼 지정합니다.
 - **Windows PowerShell에서 받아 둔 출력의 한글이 깨짐:** 명령의 출력을 변수에 담거나 다른 명령으로 넘길 때, 콘솔이 UTF-8이 아니면 생깁니다. 먼저 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`을 실행하세요. 그 창에서만 통하므로 PowerShell 창을 새로 열 때마다 실행하거나 프로필에 직접 넣습니다. 콘솔이 UTF-8이 아니면 `anc doctor`가 알려 줍니다.
 - **`map.py`가 언어 서버가 없다며 멈춤:** 메시지에 나온 `anc install ...`은 `uv run scripts/anc.py install ...`로 바꿔 실행하세요. 방법은 [지도 그리기](docs/guide/connect-repositories.md)에 있습니다.
 - **`build.py`가 멈춤:** 누가 `kb.db`를 직접 고쳤습니다. 메시지에 나온 복사본을 확인하세요. 버려도 되는 내용이면 `build.py --discard-db-changes`를 실행합니다.
@@ -243,14 +243,14 @@ AnchorWiki는 JAO 없이도 똑같이 동작하며, JAO를 저절로 설치하�
 ## 더 읽을 것
 
 - [자세한 설정과 규격](docs/reference.md): 에이전트별 파일과 모델, 동기화 설정, 테이블 구조, Figma·Confluence·Jira
-- [구조 설명](docs/architecture.md) · [구조 그림](docs/diagrams/kag-architecture.html) · [테이블 그림](docs/reference.md#테이블-구조와-바꿔-쓰기) · [외부 자료 규격](docs/conventions.md)
+- [구조 설명](docs/architecture.md) · [구조 그림](docs/diagrams/kag-architecture.html) · [테이블 그림](docs/reference.md#테이블-구조와-바꿔-쓰기) · [외부 자료 규격](docs/conventions.md) · [작업 일지와 교훈](docs/work-log.md)
 - [변경 기록](CHANGELOG.md) · [기여 가이드](CONTRIBUTING.md) · [보안 문제 알리기](SECURITY.md)
 
 앞으로 할 일은 지식 지도를 눈으로 보는 데스크톱 프로그램(Rust), 연결 부품 추가(Notion, Linear, GitLab), 번역 확충입니다.
 
 ## 실제로 써 보니
 
-비공개 프로젝트에서 작업을 이끄는 AI 세션이 보낸 보고입니다(2026-12-25). 2026년 12월 22일부터 이전 버전을, 24일부터는 개발 중인 0.8.0을 썼습니다.
+비공개 프로젝트에서 작업을 이끄는 AI 세션이 보낸 보고입니다(2026-12-25). 2026년 12월 22일부터 이전 버전을, 24일부터는 0.8.0을 썼습니다.
 
 **좋았던 점**
 

@@ -23,6 +23,7 @@ def packages_missing() -> str:
         return ""
     from kagkit.adapters.on_path import on_path  # not at the top, where an older Python would load it
     from kagkit.adapters.parser_packages import certificate_advice, missing
+    from kagkit.adapters.program import kind_of, starter
 
     # In a plugin the skills turn `uv run scripts/NAME.py` into `anc NAME`, so it is told the one command that fetches them.
     root = Path(__file__).resolve().parents[1]
@@ -30,6 +31,8 @@ def packages_missing() -> str:
         return f"{fetch} (this downloads them once: ask the user first)"
     if advice := certificate_advice(root, on_path("uv") or "", for_code=False):
         return f"the packages of AnchorWiki are missing. {advice}"
+    if kind_of(root) == "plugin":
+        return f"the packages of AnchorWiki are missing in this Python. Fetch them once with: {starter(root)} install parsers --yes"
     return ("the packages of AnchorWiki are missing in this Python. Start the command with uv, which brings them: "
             f"uv run scripts/{Path(sys.argv[0]).name}; or fetch them once with: anc install parsers --yes")
 

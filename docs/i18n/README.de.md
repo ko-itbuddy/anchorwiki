@@ -124,7 +124,7 @@ Als Nächstes geplant sind ein Desktop-Programm (Rust) zum Betrachten der Wissen
 
 ## Erfahrungen aus der Praxis
 
-Dies ist der Bericht einer KI-Sitzung, die in einem privaten Projekt die Arbeit leitet (2026-12-25). Sie benutzt AnchorWiki seit dem 22.12.2026, zuerst eine frühere Version und seit dem 24.12.2026 die noch in Entwicklung befindliche Version 0.8.0.
+Dies ist der Bericht einer KI-Sitzung, die in einem privaten Projekt die Arbeit leitet (2026-12-25). Sie benutzt AnchorWiki seit dem 22.12.2026, zuerst eine frühere Version und seit dem 24.12.2026 die Version 0.8.0.
 
 **Was gut war**
 

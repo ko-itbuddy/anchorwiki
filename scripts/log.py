@@ -61,6 +61,7 @@ from kagkit.application.push_check_uc import open_to_others  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.view_uc import open_view  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
+from kagkit.domain.asked_dates import is_lookback  # noqa: E402
 from kagkit.domain.log_lessons import Lessons, files_of, fitting, names_a_place, render as render_lessons, same_file  # noqa: E402
 from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
@@ -495,7 +496,11 @@ def _conditions(args: argparse.Namespace, today_is: date, status: str = "open") 
     if args.project:
         wheres.append(f"project = {unicodedata.normalize('NFC', args.project)}")
     if args.when:
-        wheres.append(f"day = {args.when}")
+        if is_lookback(args.when):
+            wheres.append(f"day >= {args.when}")
+            wheres.append(f"day <= {today_is.isoformat()}")
+        else:
+            wheres.append(f"day = {args.when}")
     if args.since:
         wheres.append(f"day >= {args.since}")
     if args.until:
@@ -900,7 +905,7 @@ def _parser() -> argparse.ArgumentParser:
     ask.add_argument("words", nargs="?", default=None, metavar="WORDS")
     ask.add_argument("--type", type=_types, default=None, metavar="T[,T]", help=f"{', '.join(HEADINGS)}, or the Korean headings; without it all but lessons")
     ask.add_argument("--project", default=None, help="the name in the brackets of a line")
-    ask.add_argument("--when", default=None, metavar="PERIOD", help="2026-12-14, 2026-12, yesterday, this-week, last-week, last-month, ...")
+    ask.add_argument("--when", default=None, metavar="PERIOD", help="2026-12-14, 2026-12, yesterday, 7d, this-week, last-week, last-month, ...")
     ask.add_argument("--since", default=None, metavar="D", help="from this day on; 7d is seven days ago")
     ask.add_argument("--until", default=None, metavar="D", help="up to this day")
     ask.add_argument("--open", action="store_true", help="only what has not ended; open decisions: with --type decision")

@@ -157,6 +157,10 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         args.question = unicodedata.normalize("NFC", args.question)
         count("question", len(args.question))
 
+    if args.max_bytes is not None and (args.fmt == "json" or args.max_bytes < LEAST):
+        print(f"FAIL answer the limit has to be {LEAST} bytes or more, and JSON is never shortened", file=sys.stderr)
+        return 2
+
     try:
         names = names_of(args)
         if names is not None:

@@ -201,6 +201,17 @@ class DoctorTest(_Settings):
         self.assertEqual((said["ok"], said["wrong"] == 0), (code == 0, code == 0), err)
         return code, {one["about"]: one for one in said["findings"]}
 
+    def test_a_pack_inside_the_kb_folder_is_found(self) -> None:
+        kb = self.kb("a/kb", "shop")
+        pack = kb / "pack"
+        shutil.copytree(ROOT / "packs" / "code-repo", pack)
+        toml = kb / "kb.toml"
+        text = toml.read_text(encoding="utf-8")
+        toml.write_text(re.sub(r'pack = \[[^\]]+\]', 'pack = ["pack"]', text), encoding="utf-8")
+        found = doctor.Doctor()._fit(kb, "shop", "shop")
+        self.assertEqual(found.state, "ok", found)
+        self.assertIn("fits this program", found.said)
+
     def test_all_fits(self) -> None:
         self.enterContext(mock.patch.object(doctor, "_code_page", lambda: 0))  # that of this computer tells nothing here
         self.kb("a/kb", "shop")
@@ -447,6 +458,33 @@ class DoctorTest(_Settings):
         with mock.patch.object(lsp, "_doctor", return_value=0) as asked:
             self.assertEqual(run(anc, "doctor", "java")[0], 0)
             self.assertEqual([server.name for server in asked.call_args[0][0]], ["java"])
+
+    def test_anc_doctor_uses_the_package_environment_when_available(self) -> None:
+        fake = (["/fake/venv/python", "-I", str(ROOT / "scripts" / "doctor.py")], {"A": "1"})
+        done = subprocess.CompletedProcess(fake[0], 0)
+        with (
+            mock.patch.object(anc.parser_packages, "start_plain", return_value=fake),
+            mock.patch.object(anc.subprocess, "run", return_value=done) as started,
+        ):
+            self.assertEqual(anc.main(["doctor", "--json"]), 0)
+        self.assertEqual(started.call_args[0][0], [*fake[0], "--json"])
+        self.assertEqual(started.call_args[1]["env"], fake[1])
+
+    def test_packages_missing_in_plugin_mode_does_not_suggest_uv_run(self) -> None:
+        from kagkit.adapters import parser_packages
+        from kagkit.adapters import program
+        from scripts import _python
+
+        with (
+            mock.patch.object(_python, "find_spec", return_value=None),
+            mock.patch.object(parser_packages, "missing", return_value=""),
+            mock.patch.object(parser_packages, "certificate_advice", return_value=""),
+            mock.patch.object(program, "kind_of", return_value="plugin"),
+            mock.patch.object(program, "starter", return_value="anc"),
+        ):
+            said = _python.packages_missing()
+        self.assertNotIn("uv run scripts/", said)
+        self.assertIn("anc install parsers --yes", said)
 
 
 class ServersTest(_Settings):

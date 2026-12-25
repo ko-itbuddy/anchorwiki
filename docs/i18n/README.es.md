@@ -124,7 +124,7 @@ Lo siguiente es un programa de escritorio (Rust) para ver el mapa de conocimient
 
 ## Cómo es en el uso real
 
-Este es el informe de una sesión de IA que dirige el trabajo en un proyecto privado (2026-12-25). Usa AnchorWiki desde el 22 de diciembre de 2026: primero una versión anterior y, desde el 24, la 0.8.0, todavía en desarrollo.
+Este es el informe de una sesión de IA que dirige el trabajo en un proyecto privado (2026-12-25). Usa AnchorWiki desde el 22 de diciembre de 2026: primero una versión anterior y, desde el 24, la 0.8.0.
 
 **Lo bueno**
 

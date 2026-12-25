@@ -256,7 +256,7 @@ Coming next are a desktop program (Rust) for viewing the knowledge map, more con
 
 ## What It Is Like in Real Use
 
-This is a report from an AI session that leads the work in a private project (2026-12-25). It has used AnchorWiki since 2026-12-22, first an earlier version and since 2026-12-24 version 0.8.0, still in development.
+This is a report from an AI session that leads the work in a private project (2026-12-25). It has used AnchorWiki since 2026-12-22, first an earlier version and since 2026-12-24 version 0.8.0.
 
 **What was good**
 
