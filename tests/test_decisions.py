@@ -22,7 +22,7 @@ from kagkit.application import seed_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.alignment import judge_each  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.decision import arranged, back_in_force, describe, doubts, is_open, lost_originals, older_notes, standing, stored_problems  # noqa: E402
+from kagkit.domain.decision import arranged, back_in_force, describe, doubts, is_open, lost_originals, older_notes, standing, stored_problems, write_problem  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review, words  # noqa: E402
@@ -140,6 +140,16 @@ class StandingTest(unittest.TestCase):
         ):
             with self.subTest(problem):
                 self.assertTrue(any(problem in p for p in stored_problems(rows, PACK)[0]), stored_problems(rows, PACK))
+
+    def test_a_write_that_would_change_a_part_wrongly_is_refused(self) -> None:
+        silent = self.rows(valid(OLD, "2026-01-05"), valid(NEW, "2026-02-05"))
+        self.assertIn('"changed"', write_problem(silent, PACK, "edge", link(NEW, OLD, "amends"), True))
+        said = self.part()
+        self.assertEqual(write_problem(said, PACK, "edge", link(NEW, OLD, "amends"), True), "")
+        both = self.rows(valid(OLD, "2026-01-05", changed="y"), valid(NEW, "2026-02-05", changed="x"), edges=(link(NEW, OLD, "amends"),))
+        self.assertIn("circle", write_problem(both, PACK, "edge", link(OLD, NEW, "amends"), True))
+        self.assertIn("whole or a part", write_problem(said, PACK, "edge", link(NEW, OLD), True))
+        self.assertIn('"changed"', write_problem(said, PACK, "node", valid(NEW, "2026-02-05"), True))
 
     def test_older_decisions_that_a_new_one_may_concern_are_shown_five_at_most(self) -> None:
         many = [f"decision.d{n}" for n in range(7)]
