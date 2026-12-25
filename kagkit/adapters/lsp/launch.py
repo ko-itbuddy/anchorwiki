@@ -34,7 +34,8 @@ _CAPABILITIES = {
     "textDocument": {
         "synchronization": {},
         "definition": {"linkSupport": True}, "implementation": {"linkSupport": True},
-        "references": {}, "documentSymbol": {"hierarchicalDocumentSymbolSupport": True},
+        "references": {}, "typeDefinition": {"linkSupport": True},
+        "documentSymbol": {"hierarchicalDocumentSymbolSupport": True},
     },
     # The Spring server does not start for an editor without `executeCommand`.
     "workspace": {"configuration": True, "workspaceFolders": True, "executeCommand": {}},

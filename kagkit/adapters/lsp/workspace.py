@@ -110,11 +110,13 @@ class Workspace:
     """`files` maps a path in the source to its text; paths and texts of answers come back the same way."""
 
     def __init__(
-        self, root: Path, language: str, files: dict[str, str], libraries: Sequence[Path] = ()
+        self, root: Path, language: str, files: dict[str, str], libraries: Sequence[Path] = (), values: bool = False,
     ) -> None:
+        """`values`: the server checks for null, whatever the project itself has set."""
         self.root = root
         self._libraries = libraries  # jars that take the place of the Java stubs for Spring
         self.files = files
+        self._values = values
         self._lines: dict[str, list[str]] = {}
         root.mkdir(parents=True)
         for name, content in files.items():
@@ -172,7 +174,7 @@ class Workspace:
             options: dict[str, Any] = {
                 "allowJs": True, "noEmit": True, "jsx": "preserve", "target": "esnext", "module": "esnext",
                 "moduleResolution": "bundler", "experimentalDecorators": True, "esModuleInterop": True,
-                "resolveJsonModule": True, "skipLibCheck": True, "types": [], "strict": False,
+                "resolveJsonModule": True, "skipLibCheck": True, "types": [], "strict": False, "strictNullChecks": self._values,
             }
             if not stubs:
                 options["lib"] = ["esnext", "dom"]

@@ -6,7 +6,7 @@ import hashlib
 import shutil
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -21,11 +21,12 @@ from kagkit.adapters.lsp.launch import start
 from kagkit.adapters.lsp.patience import Patience
 from kagkit.adapters.lsp.refused_files import NotFound, find_refused
 from kagkit.adapters.lsp.spring import CANARY, SpringServer, bundles, libraries
-from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace
+from kagkit.adapters.lsp.values import Asking, Edit, Finding
+from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace, is_ts_config
 from kagkit.adapters.route_map.ts_calls import script_of
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.signs import is_word
-from kagkit.ports.lsp import FrameworkRoute, LanguageServer, Place, ServerFailed, ServerUse, Symbol
+from kagkit.ports.lsp import FieldUse, FrameworkRoute, LanguageServer, Place, ServerFailed, ServerUse, Symbol
 from kagkit.ports.route_map import Readings
 
 _SUFFIXES = {
@@ -87,6 +88,7 @@ _VUE_CANARY = {"anchorwiki-canary/c.vue": "<script setup lang=\"ts\">\nimport { 
 _PLUGIN = "node_modules/@vue/typescript-plugin/package.json"
 _UNREAD_TEMPLATES = "templates of .vue files were read by the parser alone"
 
+ReadErrors = Callable[["ServerSession", str, "Edit | None"], list[Finding]]
 Question = tuple[str, str, int, int]  # what is asked, file, row, column
 _MOST_BLAMED = 3  # files of one source and language left out because of a question about them; each needs new servers
 _ALONE_SECONDS = 60.0  # for the servers that get one file alone
@@ -101,9 +103,9 @@ class ServerSession:
 
     def __init__(
         self, client: LspClient, space: Workspace, language: str, can: dict[str, Any] | None = None,
-        shown: dict[str, str] | None = None, note: str = "",
+        shown: dict[str, str] | None = None, note: str = "", values: bool = False,
     ) -> None:
-        """`can`: what the server said of itself when it started. `shown`: file of the source -> its name in the copy,
+        """`values`: it checks for null and may be asked what happens without a value. `can`: what the server said of itself when it started. `shown`: file of the source -> its name in the copy,
         where only the script of a .vue file is there. `note`: what this server does not read."""
         self.client, self.space, self.language, self.can = client, space, language, can or {}
         self._shown, self.note = shown or {}, note
@@ -116,12 +118,74 @@ class ServerSession:
         self._opened: set[str] = set()
         self._known: dict[tuple[str, str, int, int], list[Place]] = {}
         self._symbols: dict[str, tuple[Symbol, ...]] = {}
+        self.values = values
+        self._versions: dict[str, int] = {}
+        self._errors: dict[str, list[Finding]] = {}  # of the files as they are
 
     def definition(self, file: str, row: int, column: int) -> list[Place]:
         return self._ask("definition", file, row, column)
 
     def implementations(self, file: str, row: int, column: int) -> list[Place]:
         return self._ask("implementation", file, row, column)
+
+    def references(self, file: str, row: int, column: int) -> list[Place]:
+        return self._ask("references", file, row, column)
+
+    def type_of(self, file: str, row: int, column: int) -> list[Place]:
+        """Where the type of what is named there is declared; of a list, also the type of its members."""
+        return self._ask("typeDefinition", file, row, column)
+
+    def if_empty(self, file: str, row: int, column: int) -> FieldUse:
+        return Asking(self).ask(file, row, column)
+
+    # ---- for the questions about a value: names here are those of the copy ----
+
+    def copy_name(self, file: str) -> str:
+        return self._shown.get(file, file)
+
+    def real_name(self, file: str) -> str:
+        return self._real.get(file, file)
+
+    def source_files(self) -> list[str]:
+        return [n for n in self.space.files if n.endswith(_SUFFIXES[self.language]) and not n.startswith("anchorwiki-canary/")]
+
+    def first_files(self) -> list[str]:
+        """One file of each project of its own."""
+        folders = [n.rpartition("/")[0] for n in self.space.files if is_ts_config(n)] if self.language == "typescript" else []
+        files = self.source_files()
+        return list(dict.fromkeys(f for one in ["", *folders] for f in [next((n for n in files if n.startswith(f"{one}/" if one else "")), "")] if f))
+
+    def open_file(self, file: str) -> None:
+        self._open(file)
+
+    def change(self, file: str, text: str) -> None:
+        """Another text of the file, in the memory of the server only."""
+        if self.failure:
+            raise ServerFailed(self.failure)
+        self._versions[file] = self._versions.get(file, 1) + 1
+        try:
+            self._open(file)
+            self.client.notify("textDocument/didChange", {
+                "textDocument": {"uri": self.space.uri(file), "version": self._versions[file]}, "contentChanges": [{"text": text}]})
+        except ServerFailed as error:
+            self.failure = str(error)
+            raise
+
+    def errors(self, files: Iterable[str], read: ReadErrors, edit: tuple[str, Edit] | None = None) -> list[Finding]:
+        """The errors of the files, with one of them edited or all as they are; the latter are asked once."""
+        found: list[Finding] = []
+        for file in files:
+            known = self._errors.get(file) if edit is None else None
+            if known is None:
+                try:
+                    known = read(self, file, edit[1] if edit is not None and edit[0] == file else None)
+                except ServerFailed as error:
+                    self.failure = str(error)  # what it holds in memory is not known any more
+                    raise
+                if edit is None:
+                    self._errors[file] = known
+            found += known
+        return found
 
     def ask(self, question: Question) -> list[Place]:
         return self._ask(*question)
@@ -189,6 +253,7 @@ class ServerSession:
             result = self.client.request(f"textDocument/{question}", {
                 "textDocument": {"uri": self.space.uri(file)},
                 "position": self.space.to_server(file, row, column),
+                **({"context": {"includeDeclaration": True}} if question == "references" else {}),
             })
         except ServerFailed as error:
             self.failed_at = key
@@ -331,12 +396,14 @@ class LocalServers:
         ready = find(server, self._installer.home(server))
         return start(ready, space.root, folder / "data", self._patience, vue=vue, **more)
 
-    def open(self, source: str, language: str, files: dict[str, str], *, routes: bool = True) -> ServerSession | None:
+    def open(
+        self, source: str, language: str, files: dict[str, str], *, routes: bool = True, values: bool = False,
+    ) -> ServerSession | None:
         wanted = {n: t for n, t in files.items() if n.endswith(_SUFFIXES[language])}
         shown: dict[str, str] = {}
         note = ""
         if language == "typescript" and any(n.endswith(".vue") for n in wanted):
-            plugin, note = self._vue_plugin()
+            plugin, note = self._vue_plugin() if not values else ("", _UNREAD_TEMPLATES)
             if not plugin:  # only the script, with every line where it was
                 for name in [n for n in wanted if n.endswith(".vue")]:
                     script, grammar = script_of(wanted.pop(name))
@@ -350,7 +417,7 @@ class LocalServers:
         if (source, language) in self._lost:
             return None  # it would only fail again; its account is written down already
         for item in list(self._idle):
-            if item[:3] == (source, language, wanted):
+            if item[:3] == (source, language, wanted) and item[3].values == values:
                 self._idle.remove(item)
                 return item[3]
             if item[0] != source:
@@ -368,9 +435,9 @@ class LocalServers:
             if self._remember(source, ready, language, wanted):
                 shutil.rmtree(folder, ignore_errors=True)
                 return None  # the reader is asked again without them
-            space = self._space(folder, language, wanted, libraries(framework) if framework else ())
+            space = self._space(folder, language, wanted, libraries(framework) if framework else (), values)
             client, can = self._start(server, space, folder, bundles=bundles(framework) if framework else ())
-            session = ServerSession(client, space, language, can, shown, note)
+            session = ServerSession(client, space, language, can, shown, note, values)
             _ask_the_known(session)
             if framework is not None:
                 session.routes = self._list_routes(source, framework, session, folder)
@@ -380,7 +447,7 @@ class LocalServers:
             shutil.rmtree(folder, ignore_errors=True)
             if client is not None and any(n.endswith(".vue") for n in wanted) and not self._plugin_failed:
                 self._plugin_failed = f"{_UNREAD_TEMPLATES}: with the Vue plugin the server failed ({error})"
-                return self.open(source, language, files, routes=routes)  # once more, the scripts alone
+                return self.open(source, language, files, routes=routes, values=values)  # once more, the scripts alone
             if client is not None and self._leave_out(source, language, wanted):
                 return None  # the reader is asked again without them
             self._lost.add((source, language))
@@ -394,9 +461,9 @@ class LocalServers:
         self._uses.append(replace(use, state="used"))
         return session
 
-    def _space(self, folder: Path, language: str, files: dict[str, str], extra: Sequence[Path] = ()) -> Workspace:
+    def _space(self, folder: Path, language: str, files: dict[str, str], extra: Sequence[Path] = (), values: bool = False) -> Workspace:
         (folder / "data").mkdir()
-        return Workspace(folder / "source", language, {**files, **_known_files(language, files)}, extra)
+        return Workspace(folder / "source", language, {**files, **_known_files(language, files)}, extra, values)
 
     def _leave_out(self, source: str, language: str, files: dict[str, str]) -> bool:
         """Look for the files that keep the server from answering; False when it is the server itself."""
