@@ -79,6 +79,10 @@ def merge(ctx: _wiring.KBContext, take: Sequence[str], apply: bool) -> int:
             print(mask_values(one_line(line)), file=sys.stderr)
         return 1
     stopped.refuse_written(files)
+    if joined.left:
+        print(f"{len(joined.left)} rows that one side wrote are not among the joined ones:")
+        for line in joined.left:
+            print(f"  {mask_values(one_line(line))}")
     for table, count, new, changed, gone in differences(ours, joined):
         print(f"{table}: {count} rows, {new} new, {changed} changed, {gone} gone against {OURS}")
     if stopped.stands(files):

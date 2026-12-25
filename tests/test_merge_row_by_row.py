@@ -254,6 +254,24 @@ class RowByRow(TwoClones):
         self.assertEqual(run(restore, F, "--apply", "--kb", str(self.two))[0], 0)
         self.assertEqual(self.summaries(said_by_files(str(self.two / "dumps")))[F], "of two")
 
+    def test_a_new_relation_to_a_row_that_a_command_deleted(self) -> None:
+        call = f"edge:{H[5:]}|calls|{G[5:]}"
+        self.assertEqual(run(delete, G, "--reason", "gone", "--apply", "--kb", str(self.one))[0], 0)
+        self.store(self.one, summary(F, "of one"))
+        self.store(self.two, plus("edge", edge(H, G)), plus("evidence", proof(call, "c.py")), summary(F, "of two"))
+        self.meet()
+        self.assertOpen(f"open: {F}", f"open: {G}", f"{call}, which names it")
+        answers, dumps, kept = ("--take", f"{F}=ours", "--take"), self.two / "dumps", self.two.parent / "kept"
+        shutil.copytree(dumps, kept)
+        self.assertIn(f"{call}, which ours wrote: it stays with the deletion of {G}", self.merge(*answers, f"{G}=theirs")[1])
+        state = self.joined(*answers, f"{G}=theirs")
+        self.assertEqual((sorted(self.summaries(state)), state.rows.table("edge")), ([F, H], []))
+        self.assertEqual(run(restore, G, "--apply", "--kb", str(self.two))[0], 0)
+        self.assertIn(edge(H, G), said_by_files(str(self.two / "dumps")).rows.table("edge"))
+        shutil.rmtree(dumps)
+        shutil.copytree(kept, dumps)
+        self.assertEqual(len(self.joined(*answers, f"{G}=ours").rows.table("edge")), 2)
+
     def test_a_deletion_by_command_that_does_not_hold(self) -> None:
         self.assertEqual(run(delete, F, "--reason", "gone", "--apply", "--kb", str(self.one))[0], 0)
         self.store(self.two, summary(F, "of two"))

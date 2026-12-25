@@ -19,6 +19,7 @@ from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key, settle, times_of
 from kagkit.domain.row_uids import NUMBERED, key_of, older, settle_lines, told_as
 from kagkit.domain.stale_note import note_lines
 from kagkit.domain.stored_tables import NAMED, REFERENCES
+from kagkit.domain.writer_rules import GAP
 
 OURS, THEIRS = "ours", "theirs"
 SIDES = (OURS, THEIRS)
@@ -27,6 +28,7 @@ _BESIDE = {GONE: "the deletion of", NOTE: "the note about", TIME: "the time of"}
 
 Row = dict[str, Any]
 Ident = tuple[Any, ...]
+Pk = tuple[Any, ...]
 Held = tuple[Row, int]  # a row and its number
 Table = dict[Ident, Held]
 
@@ -58,12 +60,14 @@ class Part:
 
 @dataclass(frozen=True)
 class Joined:
-    """`rows` and `lines` are whole only where nothing is `open`. `asked`: every key that a question was about, answered or not."""
+    """`rows` and `lines` are whole only where nothing is `open`. `asked`: every key that a question was about, answered or not.
+    `left`: what one side wrote and no reader sees now, because of an answer or beside a deletion."""
 
     rows: dict[str, list[Held]]
     lines: dict[str, list[Row]]
     open: dict[str, list[Part]]
     asked: frozenset[str]
+    left: list[str]
 
 
 def side_of(state: DumpState, dump_format: str) -> Side:
@@ -169,26 +173,53 @@ class _Join:
         return [(table, row, key) for table, items in visible.items() for row in items for key in _named_by(table, row) if key in gone]
 
     def settle_missing(self) -> None:
-        """A row that is new or changed on one side names one that the other side has taken away: that is a question about the second."""
+        """A row that is new or changed on one side names one that the other side has taken away: that is a question about the second.
+        All that a row names is asked before the row goes, or an answer about the others would be one to no question."""
         done, brought = True, set[str]()
         while done:
-            done = False
+            done, answers = False, []
             for table, row, key in self.missing():
-                ident = next((ident for ident, (held, _) in self.rows[table].items() if held == row), None)
-                if ident is None:  # it has gone in this round
-                    continue
+                ident = next(ident for ident, (held, _) in self.rows[table].items() if held == row)
                 alive, other = (OURS, THEIRS) if key in self.known[OURS] else (THEIRS, OURS)
                 along = (table, ident) in self.back or key in self.left
-                side = other if along else self.ask(key, _part_of_missing(alive, table, row))
-                if side == alive:
-                    if key in brought:
-                        continue
+                answers.append((table, ident, key, alive, other if along else self.ask(key, _part_of_missing(alive, table, row))))
+            for table, ident, key, alive, side in answers:
+                if side == alive and key not in brought:
+                    done = True
                     brought.add(key)
                     self.bring_back(key, alive)
-                elif side:
-                    del self.rows[table][ident]
-                    self.left.add(_owner(table, row))
-                done = done or side is not None
+                elif side and side != alive and ident in self.rows[table]:
+                    done = True
+                    self.left.add(_owner(table, self.rows[table].pop(ident)[0]))
+
+    # What a line of the other side tells is deleted
+
+    def wrote(self, side: str) -> dict[str, dict[Pk, tuple[Ident, Row]]]:
+        """Table -> the rows that are new or changed on this side: primary key -> (its place in the side, the row)."""
+        def fresh(table: str, ident: Ident, held: Held) -> bool:
+            return any(_decided(table, base, held, None) != [] for base in [base.rows[table].get(ident) for base in self.bases] or [None])
+
+        return {table: {row_pk_tuple(table, held[0]): (ident, held[0]) for ident, held in items.items() if fresh(table, ident, held)}
+                for table, items in self.sides[side].rows.items()}
+
+    def ask_deleted(self, dead: Collection[str]) -> None:
+        """A row that is new or changed on one side is or hangs on one of `dead`, which the other side alone has deleted: a question about
+        that one, as above. A review by itself is none: it stays with the deletion, and a restore brings it back."""
+        for alive in SIDES:
+            wrote, gaps = self.wrote(alive), [row for row in _rows_in(self.sides[alive].rows["node"]) if row["type"] == GAP]
+            keys = frozenset(dead) - self.sides[alive].deletions.keys()
+            for key, table, row in _hanging({table: [row for _, row in items.values()] for table, items in wrote.items()}, gaps, keys):
+                if table != "review":
+                    self.ask_about_deleted(key, alive, table, row)
+
+    def ask_about_deleted(self, key: str, alive: str, table: str, row: Row) -> None:
+        own = table not in NUMBERED and _owner(table, row) == key
+        if own and key in self.asked:
+            return
+        if key not in self.chosen and self.chosen.get(_owner(table, row), alive) != alive:  # it goes itself, so nothing is open about the other one
+            self.asked.add(key)
+        elif self.ask(key, _part(alive, table, row) if own else _part_of_missing(alive, table, row)) == alive:
+            self.again.append((key, alive))
 
     def bring_back(self, key: str, alive: str) -> None:
         """The row with all that hung on it on the side that still has it, as far as the join lacks it."""
@@ -200,7 +231,7 @@ class _Join:
                 for held in items.values():
                     own, ident = _owner(table, held[0]), _place(table, held)
                     wanted = table not in NUMBERED and own in keys or not keys.isdisjoint(_named_by(table, held[0]))
-                    if not wanted or ident in self.rows[table]:
+                    if not wanted or ident in self.rows[table] or self.chosen.get(own, alive) != alive:  # or it was answered by itself
                         continue
                     more, self.rows[table][ident] = True, held
                     if table in NUMBERED or own != key:
@@ -212,14 +243,53 @@ def _rows_in(held: Table) -> list[Row]:
     return [row for row, _ in held.values()]
 
 
+def _hanging(rows: Mapping[str, list[Row]], gaps: list[Row], keys: Collection[str]) -> Iterator[tuple[str, str, Row]]:
+    """(key, table, row) for every one of `keys` that a row is or hangs on: a relation has two ends. `gaps`: what hangs on such a node hangs
+    on the one that it starts from."""
+    if not keys or not any(rows.values()):
+        return
+    own = {table: {row_pk_tuple(table, row) for row in items} for table, items in rows.items()}
+    more = [gap for gap in gaps if row_pk_tuple("node", gap) not in own.get("node", ())]
+    for key, content in take_out(Rows({**rows, "node": [*rows.get("node", ()), *more]}), keys)[1].items():
+        found = {table: [row for row in some if row_pk_tuple(table, row) in own.get(table, ())] for table, some in content.rows.items()}
+        yield from ((key, table, row) for table, some in found.items() for row in some)
+        yield from _hanging(found, gaps, frozenset(keys) - {key})
+
+
 def _place(table: str, held: Held) -> Ident:
     """Where a row stands in the join: one number can be there twice while a renamed row and its older self are both there."""
     return (str(held[0]["row_key"]), held[1]) if table in NUMBERED else row_pk_tuple(table, held[0])
 
 
-def _part_of_missing(alive: str, table: str, row: Row) -> Part:
-    what = f"{table} {row[NUMBERED[table]]}, which hangs on it" if table in NUMBERED else f"{key_as_said(table, row)}, which names it"
+def _part(alive: str, what: str, row: Row) -> Part:
     return Part(what, row if alive == OURS else None, row if alive == THEIRS else None)
+
+
+def _part_of_missing(alive: str, table: str, row: Row) -> Part:
+    return _part(alive, f"{table} {row[NUMBERED[table]]}, which hangs on it" if table in NUMBERED else f"{key_as_said(table, row)}, which names it", row)
+
+
+def _says(table: str, row: Row) -> Ident:
+    """The same for one row in two places: evidence and reviews go by what they say, for their count and number can change."""
+    if table == "evidence":
+        return str(row["row_key"]), content_key(table, row)
+    return (canonical_json({**row, "round": 0}),) if table == "review" else row_pk_tuple(table, row)
+
+
+def _left_out(work: _Join, rows: Mapping[str, Sequence[Held]], hidden: Collection[str]) -> list[str]:
+    """What one side wrote and nobody sees in the joined rows."""
+    joined = Rows({table: [row for row, _ in held] for table, held in rows.items()})
+    seen, kept = take_out(joined, hidden)
+    shown = {table: {_says(table, row) for row in seen.table(table)} for table in TABLE_ORDER}
+    with_key = {(table, _says(table, row)): key for key, content in kept.items() for table, some in content.rows.items() for row in some}
+    found = []
+    for side in SIDES:
+        for table, wrote in work.wrote(side).items():
+            for _, row in wrote.values():
+                if (says := _says(table, row)) not in shown[table]:
+                    key = with_key.get((table, says))
+                    found.append(f"{name_in(table, row)}, which {side} wrote" + (f": it stays with the deletion of {key}" if key else ""))
+    return found
 
 
 def _decided(table: str, base: Held | None, one: Held | None, two: Held | None) -> list[Held] | None:
@@ -276,11 +346,12 @@ def _times(lines: list[Row], rows: Mapping[str, Sequence[Held]]) -> list[Row]:
 def join(bases: Sequence[Side], ours: Side, theirs: Side, chosen: Mapping[str, str]) -> Joined:
     """`bases`: the commits that both sides come from. Where two of them disagree about a row, it is asked. `chosen`: the key of a row ->
     the side that holds for what is open about it."""
-    sides = {OURS: ours, THEIRS: theirs}
+    sides, moves = {OURS: ours, THEIRS: theirs}, ours.deletions.moves
     lines = {GONE: _lines_of_deletions(bases, sides, chosen), NOTE: _three_way(bases, ours, theirs, NOTE)}
-    work = _Join(bases, sides, chosen, hidden=Deletions(lines[GONE], ours.deletions.moves).keys())
+    work = _Join(bases, sides, chosen, hidden=Deletions(lines[GONE], moves).keys())
     for table in TABLE_ORDER:
         work.table(table)
+    work.ask_deleted(Deletions(_three_way(bases, ours, theirs, GONE), moves).keys())
     for key, side in work.again:
         work.bring_back(key, side)
     work.settle_missing()
@@ -289,7 +360,8 @@ def join(bases: Sequence[Side], ours: Side, theirs: Side, chosen: Mapping[str, s
         settled = settle_lines(table, [row for row, _ in held.values()], [uid for _, uid in held.values()])
         rows[table] = sorted(zip(*settled, strict=True), key=lambda x: row_pk_tuple(table, x[0]))
     lines[TIME] = _times([line for side in (ours, theirs) for line in side.lines[TIME]], rows)
-    return Joined(rows, lines, dict(sorted(work.open.items())), frozenset(work.asked))
+    left = [] if work.open else _left_out(work, rows, work.hidden)
+    return Joined(rows, lines, dict(sorted(work.open.items())), frozenset(work.asked), left)
 
 
 def differences(ours: Side, joined: Joined) -> Iterator[tuple[str, int, int, int, int]]:
