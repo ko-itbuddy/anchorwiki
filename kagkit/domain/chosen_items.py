@@ -62,7 +62,7 @@ IGNORABLE = (
     (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3),
     (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF),
 )
-_HIDDEN = frozenset(chr(n) for first, last in IGNORABLE for n in range(first, last + 1)) | {"\u2800"}  # and the Braille sign without a dot
+_HIDDEN = frozenset(chr(n) for first, last in IGNORABLE for n in range(first, last + 1)) | {"\u2800", "\ufffc"}  # and the Braille sign without a dot, and the place of an object that is not there
 _LINE_ENDS = dict.fromkeys(map(ord, "\u2028\u2029\u0085\v\f"), "\n")
 
 

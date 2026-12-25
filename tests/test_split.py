@@ -13,7 +13,7 @@ from unittest import mock
 
 import kagkit.adapters  # noqa: F401  the reader of Markdown
 from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.peers import read_list
+from kagkit.adapters.peers import read_identity, read_list
 from kagkit.application import split_uc
 from kagkit.domain.chosen_items import FILE, Chosen, Item, Relation, read
 from kagkit.domain.chunking import chunk_markdown_sections
@@ -370,9 +370,10 @@ class WayTest(SplitCase):
         with mock.patch.object(split, "write_list", side_effect=OSError("stopped")):
             self.assertEqual(self.apply(old, file)[0], 1)
         self.assertEqual(read_list(), ())
-        code, said = self.apply(old, file, "new", "--visibility", "public")
+        code, said = self.apply(old, file, "new", "--visibility", "public", "--name", "partner")
+        self.assertIn("made of this file already; private;", said)
         self.assertIn("it stays private", said)
-        self.assertEqual((code, [kb.name for kb in read_list()]), (0, ["new"]), said)
+        self.assertEqual((code, [kb.name for kb in read_list()], read_identity(self.tmp / "new").name), (0, ["partner"], "partner"), said)
         self.assertIn("in use", self.apply(old, file, "new", "--name", "again")[1])
 
     def test_the_same_items_go_to_another_place_too(self) -> None:

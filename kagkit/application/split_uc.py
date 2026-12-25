@@ -161,7 +161,7 @@ def chosen_from(
 
 def problems_in(chosen: Chosen, pack: Pack, own: tuple[tuple[str, str], ...] = ()) -> list[str]:
     """What a person has to repair in the file before it can become a wiki. `own` as in `chosen_from`."""
-    problems = [f"{item.id} ({item.label}): the item that replaces it was taken out of the file, and alone it would look valid; take it out too, or "
+    problems = [f"{item.id} ({item.label}): the item that replaces it was taken out, or its heading was changed, and alone it would look valid; take it out too, or "
                 "bring the other one back" for item in without_the_newer(chosen, pack, REPLACES)]
     for item in chosen.items:
         spec = pack.node_types.get(item.type)

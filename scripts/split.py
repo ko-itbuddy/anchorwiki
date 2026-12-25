@@ -25,6 +25,7 @@ import uuid
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +40,7 @@ from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.peers import PeersOfThisMachine, read_identity, read_list, write_list  # noqa: E402
+from kagkit.adapters.peers import PeersOfThisMachine, read_identity, read_list, write_identity, write_list  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.vcs.push_hook import shared_git_folder  # noqa: E402
@@ -342,10 +343,12 @@ def _apply(args: argparse.Namespace) -> int:
     chosen, cut = numbered_anew(given)
     if before := _made_before(new, chosen):
         name = _listed_as(args.name or before.name)
+        if name != before.name:
+            write_identity(new, replace(before, name=name))
         _keep(new, before, name, ctx.kb_dir)
-        _said(f"ok split {new} was made of this file already; it stands on your list as {name} now")
+        _said(f"ok split {new} was made of this file already; {before.visibility}; it stands on your list as {name} now")
         if args.visibility == PUBLIC != before.visibility:
-            print(f"note split it stays private. A person makes it public in a terminal{in_powershell(str(new))}:\n"
+            print(f"note split it stays {before.visibility}. A person makes it public in a terminal{in_powershell(str(new))}:\n"
                   f"  uv run scripts/peers.py name --visibility public --kb {quoted(str(new))}")
         return 0
     if new.exists() and (not new.is_dir() or any(new.iterdir())):

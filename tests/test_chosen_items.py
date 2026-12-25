@@ -29,7 +29,7 @@ class ChosenItemsTest(unittest.TestCase):
     def test_a_sign_without_a_shape_does_not_go(self) -> None:
         table = [chr(n) for first, last in IGNORABLE for n in range(first, last + 1)]
         self.assertEqual(len(table), 4174)
-        others = ["\x07", "\u200e", "\ue000", "\ud800", "\u0378", "\U000e0200", "\uffff", "\u2800"]  # Cc, Cf, Co, Cs and Cn, and one without a dot
+        others = ["\x07", "\u200e", "\ue000", "\ud800", "\u0378", "\U000e0200", "\uffff", "\u2800", "\ufffc"]  # Cc, Cf, Co, Cs and Cn, and two more
         self.assertEqual({visible(f"a{sign}b") for sign in [*table, *others]}, {"ab"})
         for text in ("\ud55c\uae00", "\u1112\u1161\u11ab", "\u0e17\u0e35\u0e48", "\u0939\u093f\u0928\u094d\u0926\u0940", "e\u0301 \xe9", "a\tb\nc", "\u4f8b, 100 \u20a9"):
             self.assertEqual(visible(text), text)
