@@ -40,6 +40,15 @@ class Wiki(Store):
             one = f"gap.{gap.pop('source', 'web')}/{n}"
             self.nodes[one] = {"id": one, "type": "gap", "label": "", "attrs_json": json.dumps({"state": "open", "waits": 1, "kind": "call", **gap})}
 
+    confirmed: dict[str, bool] = {}  # a relation that review confirmed -> whether it cites something
+
+    def neighbours(self, ids: Any, rel: Any = None, direction: str = "both", depth: int = 1) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        nodes, edges = super().neighbours(ids, rel, direction, depth)
+        return nodes, [{**e, "confidence": "confirmed"} if "|".join((e["src"], e["rel"], e["dst"])) in self.confirmed else e for e in edges]
+
+    def evidence(self, key: str) -> list[dict[str, Any]]:
+        return super().evidence(key) if self.confirmed.get(key.removeprefix("edge:"), True) else []
+
     def matching(self, where: Any) -> set[str]:
         def holds(node: dict[str, Any]) -> bool:
             attrs = json.loads(node["attrs_json"])
@@ -67,11 +76,13 @@ class Git:
 
 
 def look(start: str = "table.main/orders", *, read: dict[str, dict[str, str]] | None = None, gaps: list[dict[str, Any]] | None = None, git: Git | None = None,
-         stale: dict[str, Any] | None = None, refuted: tuple[str, ...] = (), links: tuple[str, ...] = (), names: tuple[str, ...] = ("shop", "web"), **more: int) -> Reach | None:
+         stale: dict[str, Any] | None = None, refuted: tuple[str, ...] = (), links: tuple[str, ...] = (), by_person: tuple[str, ...] = (), confirmed: dict[str, bool] | None = None, names: tuple[str, ...] = ("shop", "web"), **more: int) -> Reach | None:
     store = Wiki({"shop": {}, "web": {}} if read is None else read, gaps or [])
+    store.confirmed = confirmed or {}
     current = Wiki({}, [])
     current.edges = [e for e in LINKS if "edge:" + "|".join(e) not in (stale or {})]
-    view = SimpleNamespace(full=store, current=current, stale=Known(stale or {}), refuted=Known(dict.fromkeys(refuted, True)), links=[SimpleNamespace(kb=kb) for kb in links])
+    view = SimpleNamespace(full=store, current=current, stale=Known(stale or {}), refuted=Known(dict.fromkeys(refuted, True)), links=[SimpleNamespace(kb=kb) for kb in links],
+                           by_person=Known(dict.fromkeys(by_person, True)), addresses=[])
     sources = [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in names]
     fs = SimpleNamespace(resolve_path=lambda base, path: f"{base}/{path}")
     return breaks_of(view, PACK, {"id": start, "type": NODES[start]}, sources, git or Git(), fs, "kb", **more)
@@ -164,6 +175,15 @@ class HowFar(unittest.TestCase):
         found = look("column.main/orders.day")
         assert found is not None
         self.assertEqual((found.starts, found.farthest), (("column.main/orders.day", "table.main/orders"), 5))
+
+    def test_who_confirmed_a_chain_and_whether_it_cites_something(self) -> None:
+        start, rows = f"{WEB}client", (f"{WEB}Page|uses_component|{WEB}client",)
+        for cites, person, told in ((True, False, ("confirmed", "model")), (True, True, ("confirmed", "person")), (False, True, ("confirmed", "person")),
+                                    (False, False, ("heuristic", ""))):
+            with self.subTest(cites=cites, person=person):
+                found = look(start, confirmed=dict.fromkeys(rows, cites), by_person=tuple(f"edge:{row}" for row in rows if person))
+                assert found is not None
+                self.assertEqual([(end.grade, end.by) for end in found.ends], [told])
 
     def test_a_refuted_link_stops_the_walk_and_a_changed_one_is_marked(self) -> None:
         close = f"edge:{SHOP}close|calls|{SHOP}save"

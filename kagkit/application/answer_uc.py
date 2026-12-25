@@ -302,7 +302,7 @@ def produce_answer(
     warnings[at:at] = _of_rows(view, result, packet, said, all_warnings)
     packet = replace(
         packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered),
-        relations=tuple(result.relations), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near),
+        relations=tuple(result.relations), breaks=tuple(result.breaks), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near),
         left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out,
         about=(*about_the_search(qres, passages), *about()), warnings=tuple(dict.fromkeys(warnings)),
         missing_text=missing_texts(codec, dump_dir, where.sources),

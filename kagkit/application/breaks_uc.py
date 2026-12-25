@@ -11,7 +11,8 @@ from kagkit.application.index_uc import MAP_KINDS, USE_KIND, states_now
 from kagkit.application.look_uc import starts_of
 from kagkit.application.open_ends_uc import left_open
 from kagkit.application.relations_uc import edge_key, where_of, why_left_out
-from kagkit.domain.model import REFUTED
+from kagkit.domain.addresses import address_note, rests_on
+from kagkit.domain.model import MODEL, PERSON, REFUTED
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.reach import (
     BEHIND, LIMIT, NEVER_READ, NO_READER, NOT_ASKED, OPEN_PLACE, READ_FAILED, UNRESOLVED, UNTIED, Link, Reach, Short, Thing, can_break, what_breaks,
@@ -46,13 +47,24 @@ def _near(view: CheckedView, ring: Sequence[str]) -> tuple[list[Thing], list[Lin
     view.stale.read(row for one, e in away.items() for row in (one, f"node:{e['src']}", f"node:{e['dst']}"))
     view.refuted.read([*(edge_key(e) for e in edges), *(f"node:{n['id']}" for n in nodes)])  # a view may have been opened with them
 
+    confirmed = [edge_key(e) for e in edges if e["confidence"] == "confirmed"]
+    view.by_person.read(confirmed)
+    # A model had nothing to check against what cites nothing: that counts as unconfirmed, as in `grade_badge`.
+    bare = {row for row, proofs in view.full.evidence_of([row for row in confirmed if row not in view.by_person]).items() if not proofs} if confirmed else set()
+
+    def link(edge: Mapping[str, Any]) -> Link:
+        row, grade = edge_key(edge), str(edge["confidence"])
+        by = "" if grade != "confirmed" else PERSON if row in view.by_person else MODEL
+        return Link(str(edge["src"]), str(edge["rel"]), str(edge["dst"]), "heuristic" if row in bare else grade, why(edge), "" if row in bare else by,
+                    address_note({"rests_on": rests_on(edge, view.addresses)}).strip())
+
     def why(edge: Mapping[str, Any]) -> str:
         if any(row in view.refuted for row in (edge_key(edge), f"node:{edge['src']}", f"node:{edge['dst']}")):
             return REFUTED
         return why_left_out(view, edge) if edge_key(edge) in away else ""
 
     return ([Thing(str(n["id"]), str(n["type"]), str(n["label"])) for n in nodes],
-            [Link(str(e["src"]), str(e["rel"]), str(e["dst"]), str(e["confidence"]), why(e)) for e in edges])
+            [link(e) for e in edges])
 
 
 def _said(reason: str, names: Collection[str], total: int = 0) -> list[Short]:

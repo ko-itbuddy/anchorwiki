@@ -41,6 +41,8 @@ class Link:
     dst: str
     confidence: str = ""
     why: str = ""  # "" when it holds, else as in LEFT_OUT of domain/relations.py
+    by: str = ""  # who confirmed it
+    note: str = ""  # what else a reader has to know of it
 
     @property
     def row(self) -> str:
@@ -54,7 +56,9 @@ class End:
     id: str
     steps: int
     chain: tuple[Link, ...]  # from what was asked about to here, one of the shortest
-    grade: str  # of the weakest link in it
+    grade: str  # of the weakest link in it; one whose original has changed is not verified either
+    by: str = ""  # who confirmed it, when every link is confirmed: PERSON only when a person confirmed all of them
+    surer: int = 0  # the steps of a longer chain without an unverified link, when this one has one; 0: there is none
     circle: tuple[str, ...] = ()  # the others of a circle that nothing outside it follows
 
 
@@ -102,6 +106,7 @@ class Rings:
     came: Mapping[State, tuple[State, Link] | None]
     after: Mapping[str, frozenset[str]]  # thing -> what follows it, without itself and the starts
     unfollowed: frozenset[str]  # nobody knows what follows these: the limit was hit
+    onward: Mapping[State, Sequence[tuple[Link, State]]]  # every step that leads on, also to what was entered before
 
     def chain(self, one: str) -> tuple[Link, ...]:
         links, at = list[Link](), self.came[self.entered[one]]
@@ -112,7 +117,8 @@ class Rings:
 
 
 def _doubt(link: Link) -> tuple[int, bool]:
-    return (-CONFIDENCE_VALUES.index(link.confidence) if link.confidence in CONFIDENCE_VALUES else 1), bool(link.why)
+    """0 for a link that is not verified, and the less the surer it is."""
+    return (-CONFIDENCE_VALUES.index(link.confidence) if link.confidence in CONFIDENCE_VALUES and not link.why else 0), bool(link.why)
 
 
 def _worse(a: tuple[int, bool], b: tuple[int, bool]) -> tuple[int, bool]:
@@ -127,7 +133,7 @@ def rings(starts: Iterable[str], near: Near, leads: Leads, limit: int = LIMIT) -
     came: dict[State, tuple[State, Link] | None] = {(one, ""): None for one in begin}
     doubt = dict.fromkeys(came, (-len(CONFIDENCE_VALUES), False))
     entered, steps = {state[0]: state for state in came}, dict.fromkeys(begin, 0)
-    ring, unfollowed, depth = list(came), set[str](), 0
+    ring, unfollowed, depth, onward = list(came), set[str](), 0, dict[State, list[tuple[Link, State]]]()
     while ring:
         at: dict[str, list[State]] = {}
         for state in ring:
@@ -151,6 +157,7 @@ def rings(starts: Iterable[str], near: Near, leads: Leads, limit: int = LIMIT) -
                 continue
             walked.setdefault(link.row, link)
             after.setdefault(state[0], set()).add(new[0])
+            onward.setdefault(state, []).append((link, new))
             if new not in came and (new[0], "") not in came:
                 came[new], doubt[new] = (state, link), sure
                 entered.setdefault(new[0], new)
@@ -160,7 +167,7 @@ def rings(starts: Iterable[str], near: Near, leads: Leads, limit: int = LIMIT) -
             unfollowed |= {one for one, _ in ring}
             break
     return Rings({one: replace(things.get(one) or Thing(one), steps=steps[one]) for one in entered}, tuple(walked.values()), entered, came,
-                 {one: frozenset(those) for one, those in after.items()}, frozenset(unfollowed))
+                 {one: frozenset(those) for one, those in after.items()}, frozenset(unfollowed), onward)
 
 
 def _all_from(some: Iterable[str], along: Mapping[str, Collection[str]]) -> set[str]:
@@ -185,6 +192,25 @@ def _circles(lost: Collection[str], after: Mapping[str, Collection[str]], before
     return out
 
 
+def _sure_ways(found: Rings) -> dict[str, int]:
+    """Thing -> the steps of a shortest chain to it in which every link is verified. Nothing is read for it."""
+    steps: dict[str, int] = {}
+    ring = [state for state, way in found.came.items() if way is None]
+    seen, depth = set(ring), 0
+    while ring:
+        further = []
+        for one, kept in ring:
+            steps.setdefault(one, depth)
+            ways = found.onward.get((one, kept), ()) if (one, kept) in found.came else [  # it was entered by another way, which may be left by all
+                (link, new) for link, new in found.onward.get((one, ""), ()) if link.rel != kept or link.dst != one]
+            for link, new in ways:
+                if _doubt(link)[0] < 0 and seen.isdisjoint((new, (new[0], ""))):
+                    seen.add(new)
+                    further.append(new)
+        ring, depth = further, depth + 1
+    return steps
+
+
 def _ends(found: Rings, starts: Collection[str]) -> list[End]:
     reached = found.entered.keys() - {*starts}
     before: dict[str, set[str]] = {}
@@ -194,12 +220,14 @@ def _ends(found: Rings, starts: Collection[str]) -> list[End]:
     last = {one for one in reached if found.things[one].role in COUNTED or one not in found.after and one not in found.unfollowed}
     circles = {min(ring, key=lambda one: (found.things[one].steps, one)): ring
                for ring in _circles(reached - _all_from(last | found.unfollowed, before), found.after, before)}
-    out = []
-    for one in last | circles.keys():
-        chain = found.chain(one)
-        sure = max((_doubt(link)[0] for link in chain), default=1)
-        grade = CONFIDENCE_VALUES[-sure] if sure <= 0 else CONFIDENCE_VALUES[0]
-        out.append(End(one, found.things[one].steps, chain, grade, tuple(sorted(circles.get(one, {one}) - {one}))))
+    out, chains = [], {one: found.chain(one) for one in last | circles.keys()}
+    sure = {one: max(_doubt(link)[0] for link in chain) for one, chain in chains.items()}
+    surer = _sure_ways(found) if 0 in sure.values() else {}
+    for one, chain in chains.items():
+        by = {link.by for link in chain}
+        out.append(End(
+            one, found.things[one].steps, chain, CONFIDENCE_VALUES[-sure[one]], by.pop() if len(by) == 1 else "",
+            0 if sure[one] else surer.get(one, 0), tuple(sorted(circles.get(one, {one}) - {one}))))
     return sorted(out, key=lambda end: (end.steps, end.id))
 
 
