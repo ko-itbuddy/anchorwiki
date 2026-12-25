@@ -20,6 +20,8 @@ from collections.abc import Callable, Iterable
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
+
+from kagkit.adapters.cache._paths import as_on_disk, is_same, kept_name
 from kagkit.adapters.store.living import holds_only
 
 _META = "view.json"
@@ -74,8 +76,8 @@ class FolderViewCache:
 
     def __init__(self, base: Path, kb_dir: Path, work: Path, now: Callable[[], float] = time.time) -> None:
         self.base = base
-        self.kb_dir = kb_dir.resolve()
-        self.kept = base / hashlib.sha256(str(self.kb_dir).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+        self.kb_dir = as_on_disk(kb_dir)
+        self.kept = base / kept_name(self.kb_dir)
         self.work, self._now = work, now
         self.program = program_id()
 
@@ -169,6 +171,21 @@ class FolderViewCache:
 
         `rows`: the living database may stay when it holds this state and nothing older. `building`: the build that takes the old
         text out of it follows at once."""
+        others = self._under_other_names()
+        for other in others:
+            shutil.rmtree(other, ignore_errors=True)
+        return self._forget_own(rows, building) and not any(other.exists() for other in others)
+
+    def _under_other_names(self) -> list[Path]:
+        """Copies of this KB that a program made which named them by the path as it was typed."""
+        found = []
+        for other in self.base.iterdir() if self.base.is_dir() else ():
+            with suppress(OSError, UnicodeError):
+                if other != self.kept and is_same(Path((other / _KB).read_text(encoding="utf-8")), self.kb_dir):
+                    found.append(other)
+        return found
+
+    def _forget_own(self, rows: str | None, building: bool) -> bool:
         if not building and (rows is None or not holds_only(self.kept / _ROWS, rows)):
             shutil.rmtree(self.kept, ignore_errors=True)
             return not self.kept.exists()

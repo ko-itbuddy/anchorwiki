@@ -9,11 +9,13 @@ import shutil
 import tempfile
 import threading
 import tomllib
+from contextlib import suppress
 from collections.abc import Callable, Sequence
 from os.path import exists, isdir, isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.cache._paths import NO_WRITING, default_cache_dir, kept_name
 from kagkit.adapters.file_lock import take_lock
 from kagkit.adapters.peers import identity_lines
 from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
@@ -170,6 +172,29 @@ class LocalFS:
     def write_json(self, path: str, data: Any) -> None:
         text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         self.replace_text(path, text)
+
+    def write_note(self, kb_dir: str, name: str, data: Any) -> None:
+        """A file in `.state` of the KB, or in the cache folder of the user where the KB can only be read."""
+        try:
+            self.write_json(str(Path(kb_dir) / ".state" / name), data)
+        except OSError as exc:
+            if exc.errno not in NO_WRITING:
+                raise
+            own = self._own_note(kb_dir, name)
+            own.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self.write_json(str(own), data)
+
+    def read_notes(self, kb_dir: str, name: str) -> list[Any]:
+        """What both places hold of it. One that is not there, or is no JSON, is left out."""
+        found = []
+        for path in (Path(kb_dir) / ".state" / name, self._own_note(kb_dir, name)):
+            with suppress(OSError, ValueError):
+                found.append(self.read_json(str(path)))
+        return found
+
+    @staticmethod
+    def _own_note(kb_dir: str, name: str) -> Path:
+        return default_cache_dir() / "notes" / kept_name(Path(kb_dir)) / name
 
     def replace_text(self, path: str, text: str) -> None:
         """Write through a temporary file and a rename: the old content or the new, never half."""

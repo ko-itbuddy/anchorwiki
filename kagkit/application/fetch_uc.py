@@ -15,7 +15,8 @@ from kagkit.domain.not_seen import FOLDER_EMPTY
 from kagkit.domain.writer_rules import SOURCE_FIRST
 from kagkit.ports.protocols import Clock, DumpCodec, VersionControl, WorkspaceFS
 
-STAMP_REL = ".state/fetch-stamp.json"
+STAMP = "fetch-stamp.json"
+STAMP_REL = f".state/{STAMP}"
 _CLOCKS_DIFFER = timedelta(minutes=5)  # the file can come from another computer
 
 
@@ -72,16 +73,7 @@ def fetch_sources(
     if not sources:
         return FetchOutcome(ok=False, fetched={}, errors=[f"empty input: zero sources registered; {SOURCE_FIRST}"])
 
-    stamp_path = fs.join_path(kb_dir, STAMP_REL)
-    stamp: dict[str, str] = {}
-    if fs.exists(stamp_path):
-        try:
-            loaded = fs.read_json(stamp_path)
-            if isinstance(loaded, dict):
-                stamp = _times(loaded, clock.now())
-        except Exception:  # noqa: BLE001
-            stamp = {}
-
+    stamp = load_fetch_stamp(fs, kb_dir, clock.now()) or {}
     now_iso = clock.now().isoformat()
     fetched: dict[str, str] = {}
     failed: dict[str, str] = {}
@@ -118,19 +110,13 @@ def fetch_sources(
     if errors and not go_on:
         return FetchOutcome(ok=False, fetched=fetched, errors=errors, failed=failed)
 
-    fs.mkdir(fs.join_path(kb_dir, ".state"))
-    fs.write_json(stamp_path, stamp)
+    fs.write_note(kb_dir, STAMP, stamp)
     return FetchOutcome(ok=not errors, fetched=fetched, errors=errors, failed=failed)
 
 
 def load_fetch_stamp(fs: WorkspaceFS, kb_dir: str, now: datetime) -> dict[str, str] | None:
-    stamp_path = fs.join_path(kb_dir, STAMP_REL)
-    if not fs.exists(stamp_path):
+    """Source -> when it was last fetched. None: no file says it."""
+    found = [_times(note, now) for note in fs.read_notes(kb_dir, STAMP) if isinstance(note, dict)]
+    if not found:
         return None
-    try:
-        loaded = fs.read_json(stamp_path)
-        if isinstance(loaded, dict):
-            return _times(loaded, now)
-    except Exception:  # noqa: BLE001
-        return None
-    return None
+    return {name: max((times[name] for times in found if name in times), key=datetime.fromisoformat) for times in found for name in times}

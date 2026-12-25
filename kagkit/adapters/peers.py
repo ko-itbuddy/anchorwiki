@@ -23,6 +23,7 @@ from kagkit.adapters.codec.deletions import TABLE as DELETIONS
 from kagkit.adapters.codec.sqldump import Apart, parse_line
 from kagkit.adapters.file_lock import take_lock
 from kagkit.adapters.own_source import OwnSource, address_marks, addresses_of, folders_of
+from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir, shown
@@ -40,6 +41,7 @@ from kagkit.domain.disclosure import (
     refuse_closed,
     why_closed,
 )
+from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import PRIVATE, PUBLIC, Identity, ListedKB, identity_of, identity_problems, problem_with
 from kagkit.domain.redaction import Refusal, describe
@@ -79,8 +81,23 @@ def identity_lines(identity: Identity) -> str:
     return "".join(f'{key} = "{value}"\n' for key, value in stated if value)
 
 
+def change_identity(kb_dir: Path, change: Callable[[Identity], Identity]) -> Identity:
+    """Reads who the KB is and writes what `change` makes of it, with no other write of this KB in between. Returns what it says now."""
+    if change(now := read_identity(kb_dir)) == now:
+        return now  # so it can be asked where nothing can be written
+    with state_lock(kb_dir.resolve()):
+        new = change(read_identity(kb_dir))
+        write_identity(kb_dir, new)
+        return new
+
+
 def write_identity(kb_dir: Path, identity: Identity) -> None:
     """Change the table `[kb]` and nothing else of kb.toml: comments and other settings stay."""
+    with state_lock(kb_dir.resolve()):
+        _write_identity(kb_dir, identity)
+
+
+def _write_identity(kb_dir: Path, identity: Identity) -> None:
     text, before = _parsed(kb_dir)
     lines = identity_lines(identity)
     if found := _TABLE.search(text):
@@ -98,6 +115,8 @@ def write_identity(kb_dir: Path, identity: Identity) -> None:
     wanted = {**before, "kb": {**others, **tomllib.loads(lines)}}
     if said != wanted:
         raise ValueError(f"{shown(kb_dir / 'kb.toml', 400)}: [kb] is written in a form this command does not change; edit it by hand")
+    if _parsed(kb_dir)[0] != text:  # an editor takes no lock
+        raise ChangedMeanwhile(f"{shown(kb_dir / 'kb.toml', 400)} was changed while this ran; nothing was written, run this again")
     replace_file(kb_dir / "kb.toml", new)
 
 

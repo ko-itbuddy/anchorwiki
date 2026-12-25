@@ -149,8 +149,10 @@ def refused_as_is(reviews: Iterable[Mapping[str, Any]], row_sha256: str) -> Mapp
 
 
 def deciding(reviews: Collection[Mapping[str, Any]], row_sha256: str) -> Mapping[str, Any] | None:
-    """Which review of one row counts: the latest, but what a person refuted stays refuted while the row says the same."""
-    return refuted_by_person(reviews, row_sha256) or max(reviews, key=lambda r: int(r["round"]), default=None)
+    """Which review of one row counts: the latest, but what did not pass stays so while the row says the same (`refused_as_is`). The rounds
+    of two clones are only put in a row by a merge, so a pass with a higher number may never have seen the refusal."""
+    return (refuted_by_person(reviews, row_sha256) or refused_as_is(reviews, row_sha256)
+            or max(reviews, key=lambda r: int(r["round"]), default=None))
 
 
 def checked_by_person(rows: Rows) -> frozenset[str]:
@@ -240,7 +242,8 @@ def confirmed_problems(rows: Rows) -> dict[str, str]:
             elif refuted_by_person(reviews[key], now):
                 problems[key] = "a person refuted it: record it again as 'heuristic', or that person passes it with review.py add --by-person"
             elif last["verdict"] != "pass":
-                problems[key] = f"latest verdict is {last['verdict']!r}"
+                problems[key] = (f"the verdict {last['verdict']!r} of round {last['round']} stands: record new evidence or correct the row and have it "
+                                 "reviewed anew, or a person decides with review.py add --by-person")
             elif last["row_sha256"] != now:
                 problems[key] = "row_sha256 mismatch"
     return problems

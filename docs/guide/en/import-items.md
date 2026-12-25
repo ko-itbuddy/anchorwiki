@@ -99,7 +99,7 @@ To take what was checked over there as confirmed here, run this yourself in a te
 uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
 ```
 
-It shows how many reviews there are and who gave them, and asks once. Only `y` stores them. An AI cannot run this command. It also works after step 3, for items that have not changed since.
+It shows how many reviews there are, who gave them, and the rows that become confirmed with the file and lines they cite, and asks once. Of many rows it shows the first 20 and how many are left; `--all` shows each. Only `y` stores them. An AI cannot run this command. It also works after step 3, for items that have not changed since.
 
 ## What becomes confirmed
 
@@ -107,10 +107,12 @@ It shows how many reviews there are and who gave them, and asks once. Only `y` s
 - No AI can confirm a function call that came over by reviewing it. When `map.py` finds the same call in the code, it becomes one that the tool found. Otherwise a person confirms it.
 - An item without a line of code says `only in the imported list` in its summary and always stays unconfirmed.
 - A function call is confirmed only when the line it cites shows that call.
+- A function or class in a language that this tool has no parser for stays unconfirmed: nobody can say whether the lines are its own.
 
 ## What is not taken over
 
 - An item whose code is gone from the file. When its lines only moved, it gets the new line numbers.
+- An item whose lines are not those of that function or class, and a call that cites a line outside of its caller
 - An item whose lines stand in several places, so that nobody knows which one is meant
 - Functions of one name that `signature` does not tell apart
 - A type or relation that this wiki does not have, and a relation with an item that was not taken over

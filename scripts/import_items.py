@@ -59,12 +59,13 @@ def _own_place(ctx: KBContext, code: CodeNow, path: Path, text: str) -> tuple[st
             f"then run{in_powershell(str(path.parent), str(ctx.kb_dir))}: uv run scripts/add_source.py <name> {quoted(str(path.parent))} --kind code --kb {quoted(str(ctx.kb_dir))}")
 
 
+def _named(left: list[Left], every: bool) -> list[str]:
+    lines = [f"  line {one.line}: {mask_values(one_line(one.what))}: {mask_values(one_line(one.why))}" for one in (left if every else left[:SHOWN])]
+    return lines if len(lines) == len(left) else [*lines, f"  and {len(left) - SHOWN} more; --all names each"]
+
+
 def _list(title: str, left: list[Left], every: bool) -> None:
-    print(f"{title}: {len(left)}")
-    for one in left if every else left[:SHOWN]:
-        print(f"  line {one.line}: {mask_values(one_line(one.what))}: {mask_values(one_line(one.why))}")
-    if len(left) > SHOWN and not every:
-        print(f"  and {len(left) - SHOWN} more; --all names each")
+    print("\n".join([f"{title}: {len(left)}", *_named(left, every)]))
 
 
 def _tell(done: Outcome, every: bool, applied: bool) -> None:
@@ -82,14 +83,15 @@ def _reviewers(done: Outcome) -> str:
     return ", ".join(f"{number} by {mask_values(one_line(name))}" for name, number in done.reviewers.most_common())
 
 
-def _agreed(path: Path, done: Outcome) -> bool:
-    """The one yes of a person for all reviews of the file."""
+def _agreed(path: Path, done: Outcome, every: bool) -> bool:
+    """The one yes of a person for all reviews of the file. They see each row that gets confirmed, and the lines it cites."""
     from scripts.push_check import agrees
 
-    count = done.reviewers.total()
+    count, rows = done.reviewers.total(), "\n".join(_named(done.passed, every))
     return bool(agrees(
         f"{path}\n이 파일에 적힌 검토 {count}개를 그대로 받아 확인된 것으로 저장합니까? 다시 확인하지 않습니다.\n"
-        f"Take the {count} review(s) of this file on its word, so that what passed is confirmed? Nobody checks it again.\n{_reviewers(done)}\n"))
+        f"Take the {count} review(s) of this file on its word, so that what passed is confirmed? Nobody checks it again.\n{_reviewers(done)}\n"
+        f"확인된 것이 되는 행과 그 근거 줄 / rows that become confirmed, and the lines they cite: {len(done.passed)}\n{rows}\n"))
 
 
 @closes_snapshots("import_items")
@@ -127,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         store = partial(import_items, ctx.codec, dump_dir, ctx.pack, ctx.check_rows, code, given, _own_place(ctx, code, path, text))
         done = store(write=args.apply and not args.with_reviews)
         if args.with_reviews:
-            if done.reviewers and not _agreed(path, done):
+            if done.reviewers and not _agreed(path, done, args.all):
                 print("FAIL import_items nothing was written: it was not agreed to", file=sys.stderr)
                 return ONLY_A_PERSON
             done = store(write=True, with_reviews=True)

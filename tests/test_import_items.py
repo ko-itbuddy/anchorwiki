@@ -18,8 +18,10 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402,F401
 from kagkit.adapters.store.foreign_items import read_import_file  # noqa: E402
+from kagkit.application.import_items_uc import CodeNow, Outcome, import_items as store_items  # noqa: E402
 from kagkit.domain.imported import Item, NotTaken, Place, find_lines, marked, told_apart, unmarked  # noqa: E402
 from scripts import import_items  # noqa: E402
+from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from test_changed_evidence import read_of  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 from test_peers import run  # noqa: E402
@@ -70,6 +72,14 @@ class FileTest(unittest.TestCase):
         for lines, why in ((["x"], "no longer"), (["a", "x", "a"], "2 times")):
             with self.subTest(why), self.assertRaisesRegex(NotTaken, why):
                 find_lines(lines, Place(file="f", line=2, passage="a"))
+
+    def test_the_lines_have_to_be_those_of_the_owner(self) -> None:
+        lines = ["def a():", "    return 1", "", "def b():", "    return 1"]
+        spans = [(4, 5)]
+        self.assertEqual(find_lines(lines, Place(file="f", line=2, passage="    return 1"), "b", spans), 5)  # the same text stands in `a` too
+        self.assertEqual(find_lines(lines, Place(file="f", line=1, passage="\n".join(lines)), "b", spans), 1)  # holds its beginning
+        with self.assertRaisesRegex(NotTaken, "begin at line 1, are no part of b: that is at 4 to 5"):
+            find_lines(lines, Place(file="f", line=1, passage="def a():"), "b", spans)
 
     def test_the_mark_is_taken_off_and_the_branch_stays(self) -> None:
         anchor = {"commit": "c", "revision": "branch main"}
@@ -155,6 +165,55 @@ class ImportItemsTest(GitKBCase):
         self.assertEqual([rows[f"node:fn.app/pay.py::{name}"]["confidence"] for name in ("total", "charge")], ["confirmed", "heuristic"])
         self.assertEqual(rows["review:node:fn.app/pay.py::total"]["reviewer_checklist_version"], "imported:backend lead")
 
+    def test_lines_of_another_function_are_not_taken(self) -> None:
+        """Nor a relation that needs the item, nor a call that is cited outside of its caller; and no review confirms one."""
+        given = {"format": 1, "tool": "old", "items": [
+            method("total", "total", "pay.py", 1, TOTAL, review=looked(TOTAL)), method("charge", "charge", "pay.py", 1, "def total(prices):", review=looked("def total(prices):")),
+            method("refund", "refund", "pay.py", 10, "    return charge(order)")], "relations": [
+            {"from": "charge", "kind": "calls", "to": "total", "repository": "app", "file": "pay.py", "line": 6, "passage": "    amount = total(order.prices)"},
+            {"from": "refund", "kind": "calls", "to": "total", "repository": "app", "file": "pay.py", "line": 6, "passage": "    amount = total(order.prices)",
+             "review": looked("    amount = total(order.prices)")}]}
+        file = self.start_with({"pay.py": PAY + "\n\ndef refund(order):\n    return charge(order)\n"}, given)
+        for said in (self.ok("import_items", file), self.ok("import_items", file, "--apply")):
+            self.assertIn("not taken over: 3", said)
+            self.assertIn("function charge: its lines, which begin at line 1, are no part of charge: that is at 5 to 7", said)
+            self.assertIn("charge calls total: the item 'charge' was not taken over", said)
+            self.assertIn("refund calls total: its lines, which begin at line 6, are no part of refund", said)
+        done = self.taken_with_reviews(file)
+        self.assertEqual([one.why for one in done.passed], ["app:pay.py:1-2"])
+        self.assertEqual({key for key, row in self.rows().items() if row.get("confidence") == "confirmed"}, {"node:fn.app/pay.py::total"})
+
+    def test_a_review_of_what_no_parser_reads_confirms_nothing(self) -> None:
+        text = "func charge() {\n}\n"
+        file = self.start_with({"pay.go": text}, {"format": 1, "tool": "old", "items": [method("a", "charge", "pay.go", 1, "func charge() {", review=looked("func charge() {"))]})
+        done = self.taken_with_reviews(file)
+        self.assertEqual((done.confirmed, done.passed, [one.why for one in done.unconfirmed]),
+                         (0, [], ["no parser reads pay.go, so nobody can say that these lines are its own"]))
+        self.assertEqual(self.rows()["node:fn.app/pay.go::charge"]["confidence"], "heuristic")
+
+    def taken_with_reviews(self, file: str) -> Outcome:
+        """What is stored once a person has said yes: below the question, so without a terminal."""
+        ctx = load_kb_context(str(self.kb), sources="read")
+        with ctx.codec.look(str(ctx.dump_dir)) as seen:
+            code = CodeNow(ctx.fs, seen.everything(), ctx.pack, make_vcs_by_kind()["code"], make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
+        return store_items(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, code, read_import_file(Path(file))[0], "no place", write=True, with_reviews=True)
+
+    def test_the_question_names_what_gets_confirmed(self) -> None:
+        names = [f"part{n:02d}" for n in range(23)]
+        code = "".join(f"def {name}():\n    return {name!r}\n\n" for name in names)
+        given = {"format": 1, "tool": "old", "items": [
+            method(name, name, "parts.py", 3 * n + 1, f"def {name}():", review=looked(f"def {name}():")) for n, name in enumerate(names)]}
+        file = self.start_with({"parts.py": code}, given)
+        with mock.patch.object(sys, "stdin", Typed("n\n")):
+            said = run(import_items, file, "--apply", "--with-reviews", "--kb", str(self.kb))[1]
+            every = run(import_items, file, "--apply", "--with-reviews", "--all", "--kb", str(self.kb))[1]
+        self.assertIn("the lines they cite: 23", said)
+        self.assertIn("function part00: app:parts.py:1-1", said)
+        self.assertIn("function part19: app:parts.py:58-58", said)
+        self.assertNotIn("part20", said)
+        self.assertIn("and 3 more; --all names each", said)
+        self.assertIn("function part22: app:parts.py:67-67", every)
+
     def test_a_file_cannot_speak_for_a_person(self) -> None:
         """Its review holds and names a person: alone it counts for nothing."""
         forged = {**looked(TOTAL), "by": "person"}
@@ -177,7 +236,8 @@ class ImportItemsTest(GitKBCase):
         """Neither a verdict nor new evidence, on the relation or in place of the marked one, opens it."""
         self.ok("import_items", self.start_with({"pay.py": PAY}, CALLS), "--apply")
         edge = {"src": "fn.app/pay.py::charge", "rel": "calls", "dst": "fn.app/pay.py::total", "origin": "agent", "confidence": "heuristic"}
-        proof = {**self.rows()[f"evidence:{CALL}"], "anchor_json": self.rows()["evidence:node:fn.app/pay.py::total"]["anchor_json"]}
+        marked_one = self.rows()[f"evidence:{CALL}"]
+        proof = {**marked_one, "anchor_json": json.dumps(unmarked(json.loads(marked_one["anchor_json"])))}
         for args in (("record", "edge", "--json", json.dumps(edge), "--evidence", "app:pay.py:6-6"), ("record", "evidence", "--json", json.dumps(proof)),
                      ("review", "add", "--row-key", CALL, *read_of(self.kb, CALL), "--verdict", "pass", "--reason", "read"), ("promote", CALL)):
             with self.subTest(args[:2]):

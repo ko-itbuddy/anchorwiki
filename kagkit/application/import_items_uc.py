@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -17,12 +17,13 @@ from kagkit.application.proof_uc import CitedCode, kept_without_call
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.faults import in_words
-from kagkit.domain.imported import ImportFile, Item, NotTaken, Place, Relation, Review, find_lines, imported_from, lines_of, marked, passage_lines, told_apart
+from kagkit.domain.imported import ImportFile, Item, NotTaken, Place, Relation, Review, Span, find_lines, imported_from, lines_of, marked, passage_lines, told_apart
 from kagkit.domain.model import Change, Locator, Rows, Source, canonical_json, normalize_row, row_pk_tuple, unsafe_relpath
 from kagkit.domain.node_id import evidence_by_key, new_id
 from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.proof import plain_path
+from kagkit.domain.qualified_name import inside_file
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
 from kagkit.domain.signatures import hand_problem as signature_problem
@@ -38,7 +39,7 @@ _BY_TOOL = "tool-only"
 
 @dataclass(frozen=True)
 class Left:
-    """An item or a relation of the file, and why it is not taken over, or not as confirmed."""
+    """An item or a relation of the file, and why it is not taken over, or not as confirmed; or the lines that it is confirmed with."""
 
     line: int
     what: str
@@ -54,6 +55,7 @@ class Outcome:
     not_taken: list[Left] = field(default_factory=list)
     unconfirmed: list[Left] = field(default_factory=list)  # a review came with it and does not hold
     reviewers: Counter[str] = field(default_factory=Counter)  # who gave the reviews that hold -> how many
+    passed: list[Left] = field(default_factory=list)  # what is confirmed when a person takes the reviews, and the lines it cites
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,7 @@ class CodeNow:
             for raw in own_sources(rows.table("source")) if pack.adapter_of(str(raw["kind"])) == "code"}
         self._vcs, self._adapter = vcs, adapter
         self._files: dict[tuple[str, str], _File | str] = {}
+        self._spans: dict[tuple[str, str], dict[str, list[Span]]] = {}
 
     def read(self, places: Iterable[tuple[str, str]]) -> None:
         """Reads these files in one go. What is wrong with one is said by `file`."""
@@ -111,6 +114,18 @@ class CodeNow:
         return found
 
 
+    def spans(self, source: str, path: str, name: str) -> list[Span]:
+        """The lines of each definition of this name, with its decorators and the comment above it. None: no parser reads the file."""
+        if (at := (source, path)) not in self._spans:
+            here = self._spans.setdefault(at, {})
+            try:
+                for one in of_code(self._adapter).defined(path, "\n".join(self.file(source, path).lines)):
+                    here.setdefault(one.name, []).append((one.line, one.line_end))
+            except RuntimeError:  # a parser is missing
+                pass
+        return self._spans[at].get(name, [])
+
+
 class _ByKey(Rows):
     """Nodes and relations that are asked for one by one, some thousand times."""
 
@@ -132,6 +147,8 @@ class _Row:
     said: Item | Relation
     review: dict[str, Any] | None = None
     stored: bool = False  # it is there as the file says it, unconfirmed: only its review can be new
+    unread: bool = False  # a function or class of a file that no parser reads: nobody can say whose lines it cites
+    passed: bool = False  # its review holds and passed it
 
     def changes(self) -> list[Change]:
         if self.stored and not self.review:
@@ -142,6 +159,12 @@ class _Row:
 
 def _what(said: Item | Relation) -> str:
     return f"{said.kind} {said.name}" if isinstance(said, Item) else f"{said.start} {said.kind} {said.end}"
+
+
+def _where(evidence: Mapping[str, Any]) -> str:
+    """`app:pay.py:5-7`"""
+    at = json.loads(evidence["locator_json"])
+    return f"{evidence['source']}:{at['path']}:{at['line']}-{at['line_end']}"
 
 
 class _Import:
@@ -180,10 +203,19 @@ class _Import:
         return {"seq": 1, "kind": self.code.sources[source].kind, "source": source, "locator_json": canonical_json(where),
                 "anchor_json": canonical_json(marked({**anchor, "sha256": sha}, self.given.tool))}
 
-    def _cites_lines(self, place: tuple[str, str], at: Place, starts: Collection[int] = (), symbol: str = "") -> dict[str, Any]:
+    def _cites_lines(self, place: tuple[str, str], at: Place, owner: str = "", symbol: str = "") -> dict[str, Any]:
+        """`owner`: the function or class of that file whose lines they have to be."""
         file = self.code.file(*place)
-        first, text = find_lines(file.lines, at, starts), passage_lines(at.passage)
+        first, text = find_lines(file.lines, at, owner, self.code.spans(*place, owner) if owner else ()), passage_lines(at.passage)
         return self._evidence(*place, (first, first + len(text) - 1), file.anchor, text, symbol)
+
+    def _cites_call(self, place: tuple[str, str], at: Place, caller: str) -> dict[str, Any]:
+        """The line of a call lies in the caller, as `record.py` has it too."""
+        head, name = inside_file(caller)
+        source, _, path = head.partition(".")[2].partition("/")
+        if name and place != (source, path):
+            raise NotTaken(f"its lines are in {place[1]} of {place[0]}, and the caller {name} is in {path} of {source}")
+        return self._cites_lines(place, at, name)
 
     def _cites_list(self, said: Item | Relation) -> dict[str, Any]:
         if isinstance(self.own, str):
@@ -193,13 +225,14 @@ class _Import:
 
     # -- items --------------------------------------------------------------------------------------------------------
 
-    def _named(self, item: Item, kind: str, file: _File) -> tuple[str, tuple[int, ...]]:
-        """The name of a function or class in its file, and the lines it begins at."""
+    def _named(self, item: Item, kind: str, file: _File) -> str:
+        """The name of a function or class in its file."""
         if file.defined is None:
             raise NotTaken(f"no parser read {item.at.file}, so nobody knows what it defines; run the command with uv run --extra map")
-        known = {name: starts for (of, name), starts in file.defined.items() if of == kind}
-        name = told_apart(item, known if file.defined else ())
-        return name, known.get(name, ())
+        known = [name for of, name in file.defined if of == kind]
+        if file.defined and not known:
+            raise NotTaken(f"{item.at.file} defines no {kind}")
+        return told_apart(item, known)
 
     def _node(self, item: Item) -> _Row | str:
         """The row, or the id of one that is there already."""
@@ -210,10 +243,10 @@ class _Import:
             raise NotTaken(f"rows of the type {kind!r} are written by tools only")
         attrs = {names.values.get(name, name): value for name, value in item.values.items()}
         name, place = item.name, self._in_code(item.at)
-        starts: tuple[int, ...] = ()
+        symbol = ""
         if place is not None:
             if kind in self.symbols:
-                name, starts = self._named(item, kind, self.code.file(*place))
+                name = symbol = self._named(item, kind, self.code.file(*place))
             attrs = {**{key: value for key, value in (("path", place[1]), ("symbol", name)) if key in spec.fields and kind != "route"}, **attrs}
         holder = place or (self.own if not isinstance(self.own, str) else None)
         if holder is None:
@@ -228,10 +261,11 @@ class _Import:
         row = normalize_row("node", {
             "id": node_id, "type": kind, "label": item.title or item.name, "summary": summary, "attrs_json": canonical_json(attrs),
             "origin": "agent", "confidence": "heuristic"})
-        cited = self._cites_lines(place, item.at, starts, name if kind in self.symbols else "") if place else self._cites_list(item)
+        cited = self._cites_lines(place, item.at, symbol, symbol) if place else self._cites_list(item)
         if problem := signature_problem(row, None) or decision_problem(self.before, self.pack, "node", row, True):
             raise NotTaken(problem)
-        return self._row("node", row, cited, item) if there is None else self._again(there, self._row("node", row, cited, item)) or node_id
+        new = replace(self._row("node", row, cited, item), unread=bool(place and symbol and not self.code.spans(*place, symbol)))
+        return new if there is None else self._again(there, new) or node_id
 
     def _open_for(self, key: str, there: Mapping[str, Any], said: Item | Relation) -> bool:
         """A stored row came by import, nobody has judged it, and the file holds a whole review of it."""
@@ -294,7 +328,8 @@ class _Import:
         if key in self.taken or there is not None and not self._open_for(key, there, said):
             return key
         place = self._in_code(said.at)
-        new = self._row("edge", row, self._cites_lines(place, said.at) if place else self._cites_list(said), said)
+        cited = self._cites_list(said) if not place else self._cites_call(place, said.at, str(row["src"])) if name == "calls" else self._cites_lines(place, said.at)
+        new = self._row("edge", row, cited, said)
         return new if there is None else self._again(there, new) or key
 
     def relations(self) -> None:
@@ -324,6 +359,8 @@ class _Import:
             return self._unsure(new, f"its review lacks {', '.join(missing)}")
         if not new.said.at.file:
             return self._unsure(new, f"no line of code shows it: {ONLY_LISTED}")
+        if new.unread:
+            return self._unsure(new, f"no parser reads {new.said.at.file}, so nobody can say that these lines are its own")
         if passage_lines(review.saw) != passage_lines(new.said.at.passage):  # these are the lines whose hash is stored
             return self._unsure(new, "the lines that its review looked at are not those that stand there now")
         new.review = normalize_row("review", {
@@ -345,6 +382,7 @@ class _Import:
         for new in self.taken.values():
             if new.review and new.said.review:
                 self.done.reviewers[new.said.review.by] += 1
+                new.passed = new.row["confidence"] == "confirmed"
                 if not take:
                     new.review, new.row = None, {**new.row, "confidence": "heuristic"}
 
@@ -394,6 +432,7 @@ class _Import:
             confirmed=sum(new.row["confidence"] == "confirmed" for new in self.taken.values()),
             listed_only=sum(not new.said.at.file for new in self.taken.values()),
             not_taken=sorted(self.done.not_taken, key=lambda one: one.line),
+            passed=sorted((Left(new.said.lines[0], _what(new.said), _where(new.evidence)) for new in self.taken.values() if new.passed), key=lambda one: one.line),
             unconfirmed=sorted((one for one in self.done.unconfirmed if (one.line, one.what) not in left), key=lambda one: one.line))
 
 
