@@ -20,7 +20,7 @@ from kagkit.domain.table_access import asks_for, direction
 
 GAP = "gap"
 CALLER_UNKNOWN = "caller-unknown"  # the reason of an open place: a call in a function without a name, and nobody knows what runs that
-NAMELESS = "nameless"  # in the evidence of `routes`: the code is called in a function without a name that is given to the route
+BEFORE = "before"  # in the evidence of `routes`: this code takes the request before the handler does
 MAX_CANDIDATES = 20  # as many are stored with a gap
 OPEN, FILLED, CONTRADICTED, VOID = "open", "filled", "contradicted", "void"
 FILLS_NO_GAP = "no gap was filled by it"

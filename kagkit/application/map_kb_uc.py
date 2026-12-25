@@ -34,7 +34,7 @@ from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.signatures import one_per_name, stores
 from kagkit.domain.table_access import EITHER
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.route_map import SCREEN, Binding, Gap, MapConfig, Route, SourceConfig, show_path
+from kagkit.domain.route_map import SCREEN, Binding, Gap, MapConfig, Nameless, Route, SourceConfig, show_path
 from kagkit.domain.writer_rules import CALLER_UNKNOWN, MAX_CANDIDATES, attrs_of
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
@@ -216,7 +216,7 @@ class _Translator:
         self.unplaced: set[str] = set()
         self.declared: dict[tuple[str, str], tuple[CodePlace, ...]] = {}
         self.called: dict[str, tuple[list[MapCall], list[MapGap]]] = {}
-        self.of_route: dict[tuple[str, str, str], list[MapCall]] = {}  # (source, verb, path) -> calls in functions without a name given to it
+        self.nameless = {(one.repo, *one.at): one for one in found.nameless}
         self.open_calls: dict[str, list[OpenCall]] = {}
         self.failed = dict(plan.failed)
         self.coverage: dict[str, dict[str, str]] = {}
@@ -337,42 +337,19 @@ class _Translator:
             found[at] = replace(place, source=source, path=path)
         return found
 
-    def _routes_of(self, name: str = "") -> dict[tuple[str, str, str], list[Route]]:
-        """(source, verb, path) -> its declarations, of one source or of all."""
-        same: dict[tuple[str, str, str], list[Route]] = {}
-        for route in self.found.routes:
-            if not route.left and name in ("", route.repo):
-                same.setdefault((route.repo, route.verb, show_path(route.path)), []).append(route)
-        return same
+    def _place_of(self, one: Nameless) -> CodePlace | None:
+        """The function without a name as a definition."""
+        return self._definition(one.repo, one.file, one.name, one.lines) if one.named else CodePlace(one.repo, one.file, one.name, *one.lines)
 
-    def _given(self, name: str) -> dict[tuple[str, int, int], tuple[list[tuple[str, str, str]], list[CodePlace]]]:
-        """Where a function without a name begins -> the routes that it is given to, and the handlers that it is."""
-        given: dict[tuple[str, int, int], tuple[list[tuple[str, str, str]], list[CodePlace]]] = {}
-        for key, declared in self._routes_of(name).items():
-            for route in declared:
-                for at in route.nameless if len(declared) == 1 else ():
-                    given.setdefault(at, ([], []))[0].append(key)
-                for at in route.handler_nameless:
-                    place = self._definition(name, route.handler_file, route.handler, route.handler_lines)
-                    if place is not None and place not in given.setdefault(at, ([], []))[1]:
-                        given[at][1].append(place)
-        return given
+    def _handler_around(self, name: str, path: str, ref: RefFact) -> CodePlace | None:
+        """The innermost function around a call that is given to a route and has no name in the code."""
+        found = next((one for at in reversed(ref.nameless) if (one := self.nameless.get((name, path, *at)))), None)
+        return self._place_of(found) if found else None
 
-    def _belongs(self, given: Mapping[tuple[str, int, int], tuple[list[tuple[str, str, str]], list[CodePlace]]], path: str, ref: RefFact, call: MapCall,
-                 tool: str) -> tuple[list[MapCall], list[MapGap]]:
-        """A certain call as relations of what starts it. In a function without a name that is what the function is given to; when that is
-        not known, the call stays with its file and an open place says so."""
-        routes, handlers = next((given[at] for row, column in reversed(ref.nameless) if (at := (path, row, column)) in given), ([], []))
-        routes = routes if call.dst.kind == "function" else []  # `routes` leads to nothing else
-        for key in routes:
-            self.of_route.setdefault(key, []).append(call)
-        if call.src.qualname:
-            return [call], []
-        if routes or handlers:
-            return [replace(call, src=place) for place in handlers if place != call.dst], []
-        if not ref.nameless or is_test_file(path):  # a test is started by whoever runs the tests
-            return [call], []
-        return [call], [MapGap(call.src, call.line, call.line_end, _CALLER, CALLER_UNKNOWN, _CALLS, raw=call.name, candidates=(call.dst.node_id,), tool=tool)]
+    def _written_in(self, repo: str, file: str, function: str, function_lines: tuple[int, int], first: int, last: int) -> CodePlace:
+        """The definition around a request or a message; outside all of them the only handler without a name that holds its lines."""
+        holds = [one for one in self.found.nameless if not function and (one.repo, one.file) == (repo, file) and one.lines[0] <= first and last <= one.lines[1]]
+        return (self._place_of(holds[0]) if len(holds) == 1 else None) or self._place(repo, file, function, function_lines)
 
     def _inside(self, name: str) -> tuple[list[MapCall], list[MapGap]]:
         """The certain calls and implementations of one source, and one gap for the uncertain ones."""
@@ -392,7 +369,6 @@ class _Translator:
 
         calls: list[MapCall] = []
         gaps: list[MapGap] = []
-        given = self._given(name)
         unsure: list[tuple[str, int, int]] = []
         choices: dict[tuple[CodePlace, int, int, str], list[OpenCall]] = {}
         lost: list[tuple[str, int, int]] = []  # open uses of components
@@ -422,7 +398,7 @@ class _Translator:
                         count.uncertain += 1
                         unsure.append((item.path, ref.line, ref.line_end))
                         if ref.reason not in _NOTHING_TO_OFFER:
-                            at = around(item.path, ref.from_qualname)
+                            at = self._handler_around(name, item.path, ref) or around(item.path, ref.from_qualname)
                             among = [places[t] for t in ref.among if t in places] if ref.among else [
                                 p for p in named.get(ref.name, ()) if reader.language(p.path) is not None]
                             if not is_test_file(item.path):
@@ -433,16 +409,17 @@ class _Translator:
                                 at, ref.line, ref.line_end, ref.name, tuple(p for p in among if p != at),
                                 tool=f"{reader.name}@{reader.version}"))
                     continue
-                source = around(item.path, ref.from_qualname)
+                handler = self._handler_around(name, item.path, ref)
+                source = handler or around(item.path, ref.from_qualname)
                 count.certain += ref.rel == _CALLS
                 count.components_linked += component
                 if source == target:  # a component that shows itself is repeated in the same way
                     count.repeated += not component
                     continue
-                call = MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end, ref.name)
-                drawn, unknown = self._belongs(given, item.path, ref, call, f"{reader.name}@{reader.version}") if ref.rel == _CALLS else ([call], [])
-                calls += drawn
-                gaps += unknown
+                calls.append(MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end, ref.name))
+                if ref.rel == _CALLS and ref.nameless and not source.qualname and not is_test_file(item.path):  # who runs the tests starts a test
+                    gaps.append(MapGap(source, ref.line, ref.line_end, _CALLER, CALLER_UNKNOWN, _CALLS, raw=ref.name, candidates=(target.node_id,),
+                                       tool=f"{reader.name}@{reader.version}"))
         # Two calls of one name in one statement cannot be told apart later: nobody is asked about them.
         self.open_calls[name] = [c[0] for c in choices.values() if len(c) == 1 and c[0].candidates]
         count.choice = len(self.open_calls[name])
@@ -506,7 +483,7 @@ class _Translator:
 
     def _call_gap(self, gap: Gap, reason: str, raw: str = "") -> MapGap:
         return MapGap(
-            at=self._place(gap.repo, gap.file, gap.function, gap.function_lines),
+            at=self._written_in(gap.repo, gap.file, gap.function, gap.function_lines, gap.line, max(gap.line, gap.line_end)),
             line=gap.line,
             line_end=max(gap.line, gap.line_end),
             kind="message" if gap.rel else "screen" if gap.verb == SCREEN else "http",
@@ -534,7 +511,7 @@ class _Translator:
                 gaps.append(self._call_gap(missing, "target-not-indexed", route.repo))
                 continue
             links.append(MapLink(
-                caller=self._place(call.repo, call.file, call.function, call.function_lines),
+                caller=self._written_in(call.repo, call.file, call.function, call.function_lines, call.line, max(call.line, call.line_end)),
                 line=call.line,
                 line_end=max(call.line, call.line_end),
                 server=route.repo,
@@ -589,9 +566,11 @@ class _Translator:
     def _routes(self) -> tuple[list[MapRoute], list[MapGap]]:
         routes: list[MapRoute] = []
         gaps: list[MapGap] = []
-        for (repo, verb, template), declared in self._routes_of().items():
-            if repo in self.failed:
-                continue
+        same: dict[tuple[str, str, str], list[Route]] = {}
+        for route in self.found.routes:
+            if route.repo not in self.failed and not route.left:
+                same.setdefault((route.repo, route.verb, show_path(route.path)), []).append(route)
+        for (repo, verb, template), declared in same.items():
             first, key = declared[0], CallKey(verb, template)
             start, end = first.lines if first.lines[0] else (first.line, first.line)
             if len(declared) > 1:
@@ -601,9 +580,12 @@ class _Translator:
             handler = None
             if first.handler_file:
                 handler = self._definition(repo, first.handler_file, first.handler, first.handler_lines)
+            before = [self._place_of(self.nameless[repo, *at]) for at in first.nameless]
+            if first.handler == "closure" and before:
+                handler = before.pop()
             routes.append(MapRoute(repo, verb, template, first.file, start, end, handler,
                                    exact=not first.read_by, environment=first.environment, settings=first.settings, read_by=first.read_by,
-                                   calls=tuple(c for c in self.of_route.get((repo, verb, template), ()) if c.dst.source not in self.failed)))
+                                   before=tuple(place for place in before if place is not None and place != handler)))
             if handler is None and first.handler != "closure":
                 gaps.append(self._route_gap(
                     repo, first.file, start, "handler-unresolved", line_end=end, key=key, raw=first.handler,
@@ -731,7 +713,7 @@ class _Translator:
         )
         open_calls = tuple(c for name, found in self.open_calls.items() if name not in self.failed for c in found)
         uses = tuple(
-            MapUse(u.rel, self._place(u.repo, u.file, u.function, u.function_lines), u.line, max(u.line, u.line_end),
+            MapUse(u.rel, self._written_in(u.repo, u.file, u.function, u.function_lines, u.line, max(u.line, u.line_end)), u.line, max(u.line, u.line_end),
                    u.type, u.owner, u.name, u.attrs)
             for u in self.found.uses if u.repo not in self.failed
         )

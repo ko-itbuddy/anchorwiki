@@ -10,7 +10,7 @@ from kagkit.application.readings_uc import Shelf
 from kagkit.domain.code_facts import FileFacts
 from kagkit.domain.code_files import NOT_READ, first_code
 from kagkit.domain.libraries import Libraries
-from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Prefix, Route, Screen, Unread, Use, join
+from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Nameless, Prefix, Route, Screen, Unread, Use, join
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.route_map import LibraryScan, ProgramRead, RouteMapReader, RouteProgram, SourceTree
@@ -53,6 +53,7 @@ class RouteMap:
     requests: list[Call] = field(default_factory=list)  # every call with a readable path, joined or not
     prefixes: list[Prefix] = field(default_factory=list)
     screens: list[Screen] = field(default_factory=list)
+    nameless: list[Nameless] = field(default_factory=list)
     calls: dict[str, int] = field(default_factory=dict)  # repo -> calls read, joined or not
     read_by: dict[str, dict[str, int]] = field(default_factory=dict)  # repo -> reader -> code files read
     first_file: dict[str, dict[str, str]] = field(default_factory=dict)  # repo -> reader -> one of them
@@ -261,6 +262,7 @@ def build_route_map(
             result.uses += read.uses
             result.prefixes += read.prefixes
             result.screens += read.screens
+            result.nameless += read.nameless
             registered |= {(r.file, r.line, r.verb, r.holder) for r in read.registered}
             lost = {u.file for u in read.unread}
             code = sorted(f for f in wanted if f not in lost and not str(reader.language(f)).endswith("-config"))
@@ -278,10 +280,6 @@ def build_route_map(
             facts = read.calls if reader.side == "call" else read.routes
             found[reader.side] += len({(x.file, x.line) for x in facts})
             found[reader.side] += sum(g.side == reader.side for g in read.gaps)
-        if not inside and callers and any(x.repo == repo and (x.nameless or isinstance(x, Route) and x.handler_nameless) for x in (*routes, *result.gaps)):
-            inside = callers  # what a function without a name calls hangs on the routes, which were just read again
-            loaded = tree.load(repo, root, (*readers, *inside))
-            result.unread += [u for u in loaded.unread if u not in result.unread]
         if registered:  # what one reader knows to be a route is no request whose client another one misses
             requests = [g for g in result.gaps if not (
                 g.repo == repo and g.reason == "unknown_client" and (g.file, g.line, g.verb, g.detail) in registered)]
@@ -290,7 +288,7 @@ def build_route_map(
         if program:
             routes += _read_by_program(result, tree, program, repo, root, routes)
         routes += _left_from_before(result, repo, before or {}, routes)
-        if not inside:  # what a reading names there is called as its file says
+        if repo not in call_sources:  # what a reading names there is called as its file says
             named = _named_files(repo, calls, routes, result.gaps, result.uses)
             for caller in callers:
                 wanted = {f: t for f, t in loaded.files.items() if f in named and caller.language(f) is not None}

@@ -7,10 +7,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.backend import with_server
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, outermost, parse, parse_loosely, point, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, outermost, parse, parse_loosely, point, registration, text, walk
 from kagkit.adapters.route_map.syntax import field as child
+from kagkit.domain.nameless import name_of, numbered
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Prefix, Route, Unread, split_path
+from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Nameless, Prefix, Route, Unread, split_path
 from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
@@ -309,9 +310,9 @@ class _Walker:
         self.mounts, self.bootstrap = mounts, bootstrap
         self.controllers = controllers or _Controllers({})
 
-    def gap(self, reason: str, number: int, detail: str = "", nameless: bool = False) -> None:
+    def gap(self, reason: str, number: int, detail: str = "") -> None:
         if self.result is not None:
-            self.result.gaps.append(Gap("route", reason, self.repo, self.file, number, "", "", detail, nameless=nameless))
+            self.result.gaps.append(Gap("route", reason, self.repo, self.file, number, "", "", detail))
 
     def walk(self, node: Node, context: _Context) -> None:
         kind = node.type
@@ -384,10 +385,13 @@ class _Walker:
                 if self.bootstrap:
                     self.walk(part, context)
             return
+        functions = [found for arg in terminal[1] for found in outermost(arg, _BODIES)]
+        if self.result is not None:
+            self.result.nameless += [Nameless(self.repo, self.file, *point(one), name_of(registration(node, one, _BODIES)), lines(one)) for one in functions]
         try:
-            self.register(chain, terminal, context)
+            self.register(chain, terminal, context, tuple((self.file, *point(one)) for one in functions))
         except _Unreadable as reason:
-            self.gap(str(reason), terminal[2], f"Route::{terminal[0]}", any(arg.type in _BODIES for arg in terminal[1]))
+            self.gap(str(reason), terminal[2], f"Route::{terminal[0]}")
 
     def attributes(self, chain: list[_Link], context: _Context) -> _Context:
         """Prefix and controller set by the chain (or by a group's attribute array)."""
@@ -427,7 +431,7 @@ class _Walker:
         joined = None if value is None or context.namespace is None else f"{context.namespace}\\{value}".strip("\\")
         return replace(context, namespace=joined)
 
-    def register(self, chain: list[_Link], terminal: _Link, context: _Context) -> None:
+    def register(self, chain: list[_Link], terminal: _Link, context: _Context, nameless: tuple[tuple[str, int, int], ...] = ()) -> None:
         name, args, number = terminal
         if context.broken:
             raise _Unreadable(context.broken)
@@ -440,7 +444,6 @@ class _Walker:
             handler = _handler(args[offset + 1], context) if len(args) > offset + 1 else "?"
             written = _handler_class(args[offset + 1], context) if len(args) > offset + 1 else ""
             named_by = _class_node(args[offset + 1], context) if len(args) > offset + 1 else None
-            nameless = tuple((self.file, *point(found)) for arg in args[offset + 1:] for found in outermost(arg, _BODIES))
             for segments in _variants(path):
                 for verb in verbs:
                     self.add((number, lines(args[-1])[1]), verb, segments, handler, written, named_by, nameless)
@@ -563,4 +566,5 @@ class LaravelRouteReader:
         for name in trees:
             if _is_route_file(name) and name not in walked:
                 read_file(name, _Context(broken="unmapped_route_prefix"))
+        result.nameless = numbered(result.nameless)
         return result

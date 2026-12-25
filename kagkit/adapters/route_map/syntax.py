@@ -93,6 +93,20 @@ def outermost(node: Node, kinds: Collection[str]) -> Iterator[Node]:
         yield from outermost(part, kinds)
 
 
+def registration(call: Node, function: Node | None, kinds: Collection[str]) -> str:
+    """The code of `call` up to the body of `function`, else to its end, without the bodies of the functions (`kinds`) before that."""
+    whole, start, at, out = call.text, call.start_byte, 0, []
+    for one in outermost(call, kinds):
+        if (body := field(one, "body")) is None:
+            continue
+        out.append(whole[at:body.start_byte - start])
+        if one == function:
+            return b"".join(out).decode("utf-8")
+        out.append(b"{}")
+        at = body.end_byte - start
+    return b"".join([*out, whole[at:]]).decode("utf-8")
+
+
 def lines(node: Node) -> tuple[int, int]:
     return node.start_point.row + 1, node.end_point.row + 1
 
