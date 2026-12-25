@@ -57,7 +57,7 @@ def filled(rest: str, **marks: str) -> list[str]:
     rest = rest.replace("[--branch main]", "--branch main")
     while (shorter := re.sub(r" \[[^\[\]]*\](?= |$)", "", rest)) != rest:
         rest = shorter
-    for mark, value in {**FILLED, **{f"<{name}>": value for name, value in marks.items()}}.items():
+    for mark, value in {**FILLED, "<new dir>": marks.get("dir", "kb"), **{f"<{name}>": value for name, value in marks.items()}}.items():
         rest = rest.replace(mark, value)
     return shlex.split(rest)
 
