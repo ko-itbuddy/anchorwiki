@@ -21,7 +21,7 @@ stop_if_too_old("answer", packages=True)  # before an import that such a Python 
 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS, is_here  # noqa: E402
-from kagkit.adapters.program import program_line  # noqa: E402
+from kagkit.adapters.program import as_commands_for, program_line  # noqa: E402
 from kagkit.adapters.vcs.running_branch import files_on  # noqa: E402
 from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
 from kagkit.application.answer_uc import (  # noqa: E402
@@ -131,7 +131,7 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
 
 
 @closes_snapshots("answer")
-def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
+def main(argv: list[str] | None = None, *, asked: bool = False, show_program: bool = True) -> int:
     parser = argparse.ArgumentParser(
         description="Emit a standardized DB-first AnswerPacket (Markdown table with origin links or JSON)."
     )
@@ -157,15 +157,18 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         args.question = unicodedata.normalize("NFC", args.question)
         count("question", len(args.question))
 
-    if args.max_bytes is not None and (args.fmt == "json" or args.max_bytes < LEAST):
-        print(f"FAIL answer the limit has to be {LEAST} bytes or more, and JSON is never shortened", file=sys.stderr)
+    if args.max_bytes is not None and args.max_bytes < LEAST:
+        print(f"FAIL answer the byte limit has to be {LEAST} bytes or more", file=sys.stderr)
+        return 2
+    if args.max_bytes is not None and args.fmt == "json":
+        print("FAIL answer --max-bytes cannot be used with --format json: JSON is never shortened", file=sys.stderr)
         return 2
 
     try:
         names = names_of(args)
         if names is not None:
             code = answer_several(args, names, _answer, _fitted)
-            if asked:
+            if asked and show_program:
                 print(program_line(ROOT), file=sys.stderr if args.fmt == "json" else sys.stdout)
             return code
     except (FilterError, ValueError) as exc:
@@ -178,7 +181,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         return _validate_file(args)
 
     kb = args.kb if isinstance(args.kb, ChosenKB) else kb_or_exit("answer", None, may_default=True)
-    return _answer(args, kb, asked=asked)
+    return _answer(args, kb, asked=asked, show_program=show_program)
 
 
 def _validate_file(args: argparse.Namespace) -> int:
@@ -238,7 +241,7 @@ def _validate_file(args: argparse.Namespace) -> int:
     return 0
 
 
-def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *, asked: bool = False) -> int:
+def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *, asked: bool = False, show_program: bool = True) -> int:
     """The answer of one KB: printed, or left in `kept` for an answer of several."""
     try:
         ctx = load_kb_context(kb)
@@ -260,8 +263,11 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
     if asked or kb.why not in ("", "--kb"):
         print(f"KB: {kb.label}{f' ({kb.why})' if kb.why else ''}", file=beside)
 
-    if kept is None and args.max_bytes is not None and (as_json or args.max_bytes < LEAST):
-        print(f"FAIL answer the limit has to be {LEAST} bytes or more, and JSON is never shortened", file=sys.stderr)
+    if kept is None and args.max_bytes is not None and args.max_bytes < LEAST:
+        print(f"FAIL answer the byte limit has to be {LEAST} bytes or more", file=sys.stderr)
+        return 2
+    if kept is None and args.max_bytes is not None and as_json:
+        print("FAIL answer --max-bytes cannot be used with --format json: JSON is never shortened", file=sys.stderr)
         return 2
 
     if args.place:
@@ -272,7 +278,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
         if wants_deleted(args):
             gone = deleted_of(args, ctx)
             print(json.dumps({"deleted": gone.to_dict()}, ensure_ascii=False, indent=2) if as_json else deleted_table(gone, args, ctx))
-            if asked:
+            if asked and show_program:
                 print(program_line(ROOT), file=beside)
             return 0
         listing, _, where, page = search_of(args, ctx)
@@ -293,7 +299,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
     with passing_folder("kag-view-") as view_dir:
         made = make_view(ctx.cfg, ctx.kb_dir, view_dir)
         if listing or args.in_parts:
-            return _without_answer(args, ctx, cfg, kb.label, where, mode, made, beside, as_json, asked)
+            return _without_answer(args, ctx, cfg, kb.label, where, mode, made, beside, as_json, asked, show_program)
         res = _produced(args, ctx, cfg, kb.label, where, page, plan, mode, made)
 
     if not res.ok or res.packet is None:
@@ -312,16 +318,16 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
     if as_json:
         print(json.dumps(packet.to_dict(), ensure_ascii=False, indent=2))
     else:
-        whole = render_answer_markdown(packet, args.all_rows)
+        whole = as_commands_for(ROOT, render_answer_markdown(packet, args.all_rows))
         print(_fitted(whole, args.max_bytes, ctx) if args.max_bytes else whole, end="")
-    if asked:
+    if asked and show_program:
         print(program_line(ROOT), file=beside)
     return 0
 
 
 def _without_answer(
     args: argparse.Namespace, ctx: KBContext, cfg: Any, label: str, where: Where, mode: str, made: tuple[Any, Any, Any],
-    beside: TextIO, as_json: bool, asked: bool,
+    beside: TextIO, as_json: bool, asked: bool, show_program: bool = True,
 ) -> int:
     """A calculated group, or the passages in parts: printed from the view."""
     stores, view_cache, notes = made
@@ -348,7 +354,7 @@ def _without_answer(
                 print(said.text)
             if said.error:
                 print(f"FAIL answer {mask_values(said.error)}", file=sys.stderr)
-            if asked:
+            if asked and show_program:
                 print(program_line(ROOT), file=beside)
             return said.code
         members = groups_of(args, ctx, view)
@@ -356,7 +362,7 @@ def _without_answer(
         print(f"FAIL answer {mask_values(str(exc))}", file=sys.stderr)
         return 2
     print(json.dumps({"group_of": members.to_dict()}, ensure_ascii=False, indent=2) if as_json else list_table(members))
-    if asked:
+    if asked and show_program:
         print(program_line(ROOT), file=beside)
     return 0
 

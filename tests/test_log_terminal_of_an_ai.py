@@ -40,6 +40,13 @@ class TestTheTerminalOfAnAI(RepoCase):
             self.add("done", "[shop] 고침 ^a1", typed="y\n")
         self.assertIn("by: agent", self.day.read_text(encoding="utf-8"))
 
+    def test_uninitialized_read_does_not_print_ai_terminal_warning(self) -> None:
+        own_log_file().unlink(missing_ok=True)
+        with mock.patch.dict(os.environ, {"ANTIGRAVITY_CONVERSATION_ID": "1"}):
+            out = self.run_as(4, "lessons", "--files", "x.py", typed="n\n")
+        self.assertNotIn("this terminal was started by an AI tool", out)
+        self.assertIn("there is no work log yet", out)
+
     @unittest.skipUnless(sys.platform != "win32", "needs a terminal of its own")
     def test_in_a_real_pseudo_terminal(self) -> None:
         import pty

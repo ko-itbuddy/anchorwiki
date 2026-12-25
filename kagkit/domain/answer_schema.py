@@ -888,7 +888,7 @@ class _Page:
                 return plain(line)
             return f"{NEXT_PAGE} {to_copy('--after', after, 'JSON 답의 filter 에 있는 next 값 다음부터')}"
 
-        out = [f"# AnchorWiki 응답: {packet.question}", ""]
+        out = [f"# AnchorWiki 응답: {packet.question}" if packet.question else "# AnchorWiki 응답", ""]
         if packet.missing_text:
             out += [f"> {packet.missing_text.in_korean(packet.kb)}", ""]
         out += _not_running(packet)

@@ -58,6 +58,7 @@ class TestRepos(RepoCase):
         repo = read_own_log().repos[0]
         self.assertEqual((repo.name, repo.folder, repo.emails, repo.tickets), ("shop", str(self.shop), (MAIL, "me@web.invalid"), ("SHOP",)))
         self.assertIn(str(self.shop), self.run_as(0, "repos", "list"))
+        self.assertIn(str(self.shop), self.run_as(0, "repos"))
         self.run_as(1, "repos", "remove", "library")
         self.run_as(0, "repos", "remove", "shop")
         self.assertEqual(read_own_log().repos, ())
@@ -117,7 +118,9 @@ class TestStillHolds(RepoCase):
         """Named, not named, and named but away: silence would read as "still holds"."""
         self.assertIn(SAME, self.lesson("files: refund.py"))
         self.run_as(0, "repos", "remove", "shop")
-        self.assertIn("  파일: 비교 안 함 (이 컴퓨터에 shop 폴더가 등록되지 않음)\n", self.run_as(0, "lessons", "--project", "shop"))
+        missing_repo_out = self.run_as(0, "lessons", "--project", "shop")
+        self.assertIn("  파일: 비교 안 함 (이 컴퓨터에 shop 폴더가 등록되지 않음)\n", missing_repo_out)
+        self.assertIn("repos add", missing_repo_out)
         self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
         self.shop.rename(self.tmp / "away")
         self.assertIn(AWAY, self.run_as(0, "lessons", "--project", "shop"))

@@ -16,6 +16,15 @@ _PLUGINS = (
     ("CLAUDE_CONFIG_DIR", ".claude", "plugins"), ("CODEX_HOME", ".codex", "plugins"),
     ("GEMINI_CLI_HOME", "", ".gemini/extensions"), ("", "", ".gemini/config/plugins"),
 )
+_PLUGIN_TOOLS = (
+    ("Claude Code", "CLAUDE_CONFIG_DIR", ".claude", "plugins"),
+    ("Codex", "CODEX_HOME", ".codex", "plugins"),
+    ("Gemini CLI", "GEMINI_CLI_HOME", "", ".gemini/extensions"),
+    ("Antigravity", "", "", ".gemini/config/plugins"),
+)
+_SKIP_PLUGIN_DIRS = frozenset({".git", ".venv", "__pycache__", "node_modules", "marketplaces"})
+_CLONE_SCRIPT = re.compile(r"\buv run (?:--extra (?:map|ddl) )*scripts/([a-z][a-z_]*)\.py\b")
+_PLACE_HINT = re.compile(r"(?<![/\w])answer\.py --place\b")
 
 SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
 SHIM_IS_SAFE = "looks for uv in full folders of PATH only"  # a start file without this line may start a `uv` of the open folder
@@ -35,6 +44,48 @@ def starter(root: Path) -> str:
     that lies in the folder of whoever pastes the line, and that one may be a stranger's."""
     windows = os.name == "nt"
     return f"{'&' if windows else 'sh'} {quoted(str(root / 'scripts' / ('anc.cmd' if windows else 'anc')), windows)}"
+
+
+def as_commands_for(root: Path, text: str) -> str:
+    """Rewrites clone-only `uv run scripts/<name>.py` and `answer.py --place` hints to `anc <name>` outside a clone."""
+    if kind_of(root) == "clone":
+        return text
+    return _PLACE_HINT.sub("anc answer --place", _CLONE_SCRIPT.sub(r"anc \1", text))
+
+
+def installed_plugins() -> list[tuple[str, Path, str]]:
+    """Installed AnchorWiki plugin folders on this computer: `(tool, resolved_dir, version)`."""
+    seen: set[tuple[str, Path]] = set()
+    found: list[tuple[str, Path, str]] = []
+    for tool, env_name, folder, place in _PLUGIN_TOOLS:
+        roots = [Path.home() / folder / place]
+        if env_name and os.environ.get(env_name):
+            roots.append(Path(os.environ[env_name]) / place)
+        for root in roots:
+            if not root.is_dir():
+                continue
+            pending: list[tuple[Path, int]] = [(root, 0)]
+            while pending:
+                current, depth = pending.pop()
+                if current.is_symlink():
+                    continue
+                if depth > 0 and (ver := version_in(current)):
+                    resolved = current.resolve()
+                    key = (tool, resolved)
+                    if key not in seen:
+                        seen.add(key)
+                        found.append((tool, resolved, ver))
+                    continue
+                if depth >= 5:
+                    continue
+                try:
+                    children = sorted(current.iterdir())
+                except OSError:
+                    continue
+                for child in children:
+                    if child.is_dir() and not child.is_symlink() and child.name not in _SKIP_PLUGIN_DIRS:
+                        pending.append((child, depth + 1))
+    return sorted(found, key=lambda item: (item[0], str(item[1])))
 
 
 def program_line(root: Path) -> str:

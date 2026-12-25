@@ -508,7 +508,10 @@ def said_by(line: Line, end: Line | None = None, mark: Row | None = None) -> tup
         if end:
             attrs["corrected_by"] = end.node
         corrected = f"[corrected by {end.node}] " if end else ""
-        label, more = both[1], [f"{corrected}{both[0]} -> {both[1]}", line.keys.get("when", ("",))[0]]
+        when = line.keys.get("when", ("",))[0]
+        if when and any(when in part for part in both):
+            when = ""
+        label, more = both[1], [f"{corrected}{both[0]} -> {both[1]}", when]
     if line.type == DECISION and line.by != PERSON and line.refs("replaces"):
         # The same before and after a person confirms it: their yes is to these words.
         more.append(f"[says that it replaces {', '.join('^' + x for x in line.refs('replaces'))}]")

@@ -174,15 +174,20 @@ class TestFile(unittest.TestCase):
         self.assertIn("## 5a. ", said)
 
     def test_what_makes_no_sense_is_refused(self) -> None:
-        for more in (("--max-bytes", "20"), ("--max-bytes", "3000", "--format", "json")):
-            code, said = run(answer, "--kb", str(self.kb), "등불", *more)
-            self.assertEqual(code, 2)
-            self.assertIn("or more, and JSON is never shortened", said)
-            self.assertNotIn("Traceback", said)
+        code, said = run(answer, "--kb", str(self.kb), "등불", "--max-bytes", "20")
+        self.assertEqual(code, 2)
+        self.assertIn("3000 bytes or more", said)
+        self.assertNotIn("JSON is never shortened", said)
+        self.assertNotIn("Traceback", said)
+        code, said = run(answer, "--kb", str(self.kb), "등불", "--max-bytes", "3000", "--format", "json")
+        self.assertEqual(code, 2)
+        self.assertIn("JSON is never shortened", said)
+        self.assertNotIn("3000 bytes or more", said)
+        self.assertNotIn("Traceback", said)
         gone = self.kb.parent / "must-not-be-opened"
         code, said = run(answer, "--kb", str(gone), "등불", "--max-bytes", "1500")
         self.assertEqual(code, 2)
-        self.assertIn("or more, and JSON is never shortened", said)
+        self.assertIn("3000 bytes or more", said)
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import tempfile
 import time
@@ -33,10 +34,12 @@ stop_if_too_old("lsp")  # before an import that such a Python cannot do
 
 import tomllib  # noqa: E402
 
+from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.lsp.catalog import Pinned, find, load_catalog  # noqa: E402
 from kagkit.adapters.lsp.installer import Installer  # noqa: E402
 from kagkit.adapters.lsp.probe import check  # noqa: E402
 from kagkit.adapters.lsp.runtimes import unmet  # noqa: E402
+from kagkit.adapters.program import kind_of  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from kagkit.ports.lsp import ServerFailed  # noqa: E402
 
@@ -45,8 +48,30 @@ def _size(count: int) -> str:
     return f"{count / 1_000_000:.1f} MB"
 
 
+def _norm_pkg(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _cached_parsers() -> dict[str, str]:
+    try:
+        place = parser_packages.environment(ROOT)
+    except OSError:
+        return {}
+    if place is None or not (place / "complete").is_file():
+        return {}
+    sites = [str(s) for s in (*place.glob("lib/python*/site-packages"), place / "Lib" / "site-packages") if s.is_dir()]
+    if not sites:
+        return {}
+    found: dict[str, str] = {}
+    for dist in metadata.distributions(path=sites):
+        if raw := dist.metadata["Name"]:
+            found[_norm_pkg(raw)] = dist.version
+    return found
+
+
 def _parsers() -> list[dict[str, str]]:
     extras = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+    cached = _cached_parsers()
     found = []
     for extra, packages in extras.items():
         for package in packages:
@@ -54,7 +79,7 @@ def _parsers() -> list[dict[str, str]]:
             try:
                 version = metadata.version(name)
             except metadata.PackageNotFoundError:
-                version = ""
+                version = cached.get(_norm_pkg(name), "")
             found.append({"name": name, "extra": extra, "pinned": pinned, "installed": version})
     return found
 
@@ -102,8 +127,10 @@ def _list(catalog: dict[str, Pinned], installer: Installer, as_json: bool) -> in
         if row["problem"]:
             print(f"  {'':<11} ! {row['problem']}")
     print("parser packages")
+    clone = kind_of(ROOT) == "clone"
     for parser in parsers:
-        state = parser["installed"] or f"missing; run with `uv run --extra {parser['extra']}`"
+        how = f"run with `uv run --extra {parser['extra']}`" if clone else "run `anc install parsers --yes`"
+        state = parser["installed"] or f"missing; {how}"
         print(f"  {parser['name']:<23} {state}, pinned {parser['pinned']}")
     return 0
 

@@ -27,6 +27,7 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.inside import in_same_repository, is_inside  # noqa: E402
 from kagkit.adapters.vcs.trust import shown  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
+from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
 from kagkit.application.check_uc import CheckResult, copied_originals, files_not_in_git, run_checks, stored_personal  # noqa: E402
 from kagkit.application.missing_text_uc import missing_in  # noqa: E402
@@ -102,7 +103,7 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
         rows, times, refused, missing = unit.everything(), unit.times(), unit.refused(), missing_in(unit)
     waits = not_begun(rows, results, records, times)
     for r in results:
-        print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
+        print(as_commands_for(ROOT, f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format()))
     if any(r.empty and not r.ok and r.name not in waits for r in results) and (why := why_unread(records)):
         print(f"WARN the history of this knowledge base could not be read, so what is empty counts as lost: {one_line(why)}")
     try:
@@ -117,8 +118,8 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
     for said in ctx.cfg.unread:
         print(f"WARN {one_line(mask_values(f'{ctx.kb_dir}{os.sep}kb.toml: {said}'))}")
     if not local_columns(ctx.cfg.codec, "chunk"):
-        print(f"NOTE the SQL files of this wiki hold the text of its passages ({ctx.cfg.codec}). It works on as it is; to take the text out: "
-              f"uv run scripts/migrate.py --format --kb {quoted(str(ctx.kb_dir))}")
+        print(as_commands_for(ROOT, f"NOTE the SQL files of this wiki hold the text of its passages ({ctx.cfg.codec}). It works on as it is; to take the text out: "
+              f"uv run scripts/migrate.py --format --kb {quoted(str(ctx.kb_dir))}"))
     for path, names in idle.items():
         print(f"WARN {one_line(path)} holds settings that change nothing: {one_line(', '.join(names))}. Take them out; the models of the agents "
               "stand in agent-src/models.toml")
@@ -186,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
 
     code = check_kb(ctx, args.gate)
     if said := missing_push_check(ctx.kb_dir):
-        print(said)
+        print(as_commands_for(ROOT, said))
     return code
 
 

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from kagkit.adapters.peers import read_identity, read_list
+from kagkit.adapters.program import as_commands_for
 from kagkit.adapters.which_kb import ChosenKB, WhichKBError
 from kagkit.domain.answer_schema import AnswerPacket, render_answer_markdown
 from kagkit.domain.answer_set import Asked, as_json, in_brief, overview, section
@@ -26,6 +27,7 @@ from kagkit.domain.told import one_line
 from scripts._filters import wants_deleted, wants_groups
 from scripts._wiring import NOT_TRUSTED, SOURCE_NOT_READ, KBContext, close_snapshots, exit_4, resolve_kb
 
+ROOT = Path(__file__).resolve().parents[1]
 ONE_ONLY = ("validate_file", "plan", "place", "in_parts", "as_files", "part", "of", "read", "every_passage", "after", "group")
 
 
@@ -49,7 +51,7 @@ def names_of(args: argparse.Namespace) -> list[str] | None:
     if named:
         raise FilterError("--every-kb asks every KB of your list, so --kb does not go with it")
     if not (listed := [f"@{entry.name}" for entry in read_list()]):
-        raise FilterError("no KB is on your list; put one on it: uv run scripts/peers.py add <its folder>")
+        raise FilterError(as_commands_for(ROOT, "no KB is on your list; put one on it: uv run scripts/peers.py add <its folder>"))
     return listed
 
 
@@ -61,8 +63,10 @@ def _check(args: argparse.Namespace) -> None:
         given.append("--group-of")
     if given:
         raise FilterError(f"{', '.join(given)} is for one KB: name it alone with --kb")
-    if args.max_bytes is not None and (args.fmt == "json" or args.max_bytes < LEAST):
-        raise FilterError(f"the limit has to be {LEAST} bytes or more, and JSON is never shortened")
+    if args.max_bytes is not None and args.max_bytes < LEAST:
+        raise FilterError(f"the byte limit has to be {LEAST} bytes or more")
+    if args.max_bytes is not None and args.fmt == "json":
+        raise FilterError("--max-bytes cannot be used with --format json: JSON is never shortened")
 
 
 def _chosen(names: list[str]) -> list[tuple[ChosenKB | None, Asked]]:
@@ -145,7 +149,7 @@ def _text(question: str, asked: list[Asked], contexts: dict[str, KBContext], arg
     full = [one for one in asked if one.has_rows]
     if not full:
         return head
-    whole = {one.name: render_answer_markdown(one.packet, args.all_rows) for one in full if one.packet}
+    whole = {one.name: as_commands_for(ROOT, render_answer_markdown(one.packet, args.all_rows)) for one in full if one.packet}
     said = head + "".join(section(one, whole[one.name]) for one in full)
     size = lambda text: len(text.encode("utf-8", "surrogateescape"))  # noqa: E731
     if args.max_bytes is None or size(said) <= args.max_bytes:

@@ -32,9 +32,10 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("self")  # before an import that such a Python cannot do
 
+from kagkit import __version__  # noqa: E402
 from kagkit.adapters import installation  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
-from kagkit.adapters.program import program_line, shim_target  # noqa: E402
+from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._terminal import somebody_sees, somebody_there  # noqa: E402
@@ -76,6 +77,11 @@ def _delete_version(folder: Path) -> str:
     return ""
 
 
+def _drifted_plugins(target_version: str) -> list[str]:
+    here = ROOT.resolve()
+    return [f"{tool} ({ver} in {path})" for tool, path, ver in installed_plugins() if path != here and ver != target_version]
+
+
 def _update(home: Path, automatic: bool) -> str:
     with installation.only_one_update(home) as alone:
         if not alone:
@@ -102,7 +108,10 @@ def _update(home: Path, automatic: bool) -> str:
             kept = [ROOT.name, latest]
             left = [_delete_version(f) for f in sorted((home / "versions").iterdir()) if f.name not in kept and installation.number(f.name)]
         said = f"AnchorWiki was updated from {ROOT.name} to {latest}. What is new: {REPO_URL}/releases/tag/v{latest}"
-        return "\n".join([said, *filter(None, left)])
+        extra = []
+        if not automatic and (drifted := _drifted_plugins(latest)):
+            extra.append(f"note plugins on other versions: {', '.join(drifted)} (update each plugin in its AI tool)")
+        return "\n".join([said, *extra, *filter(None, left)])
 
 
 def _update_by_itself(home: Path) -> int:
@@ -154,9 +163,12 @@ def _uninstall(home: Path) -> int:
 
 def _status(home: Path) -> int:
     print(program_line(ROOT))
+    print(f"folder: {ROOT.resolve()}")
     print(f"updates by itself: {'on   (stop it: anc self auto off)' if installation.auto_is_on(home) else 'off   (turn it on: anc self auto on)'}")
     if last := installation.last_update(home):
         print(f"last time it did something by itself: {last}")
+    if drifted := _drifted_plugins(__version__):
+        print(f"note plugins on other versions: {', '.join(drifted)} (update each plugin in its AI tool)")
     return 0
 
 
@@ -170,9 +182,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     home = installation.home_of(ROOT)
     if home is None:
+        here = ROOT.resolve()
         print(program_line(ROOT))
-        print("It was not installed with install.sh, so it is not changed here. A clone gets a new version with `git pull`,", file=sys.stderr)
-        print("a plugin through the AI tool that it is installed in.", file=sys.stderr)
+        print(f"folder: {here}")
+        if kind_of(ROOT) == "plugin":
+            print(f"It was not installed with install.sh, so it is not changed here. Update this plugin through the AI tool that installed {here}.", file=sys.stderr)
+        else:
+            print(f"It was not installed with install.sh, so it is not changed here. A clone gets a new version with `git pull` in {here},", file=sys.stderr)
+            print("a plugin through the AI tool that it is installed in.", file=sys.stderr)
         return 1 if args.verb else 0
     try:
         if args.verb == "update":

@@ -31,6 +31,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("push_check", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.peers import read_identity  # noqa: E402
+from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, by_id, kbs_here, kbs_in_checkout, pushed_repository, shared_git_folder  # noqa: E402
@@ -81,7 +82,7 @@ def refused_public(command: str, answer: bool | None) -> int:
 
 
 def _line(option: str, kb_dir: Path) -> str:
-    return f"uv run scripts/push_check.py {option} --kb {quoted(str(kb_dir))}"
+    return as_commands_for(ROOT, f"uv run scripts/push_check.py {option} --kb {quoted(str(kb_dir))}")
 
 
 def _foreign(kb_dir: Path) -> str:
@@ -97,7 +98,7 @@ NOT_ON = "a push of this knowledge base to a public repository would not be stop
 
 def _is_off(off: str, kb_dir: Path) -> str:
     """One line, for `off` as `switched_off` says it."""
-    where, on = ("every knowledge base on this computer", "uv run scripts/push_check.py --on --all") if off == "all" else (
+    where, on = ("every knowledge base on this computer", as_commands_for(ROOT, "uv run scripts/push_check.py --on --all")) if off == "all" else (
         "this repository on this computer", _line("--on", kb_dir))
     return f"note push check: it is off for {where}, so a push to a public repository is not stopped; to switch it on: {on}"
 
@@ -143,10 +144,10 @@ def missing_push_check(kb_dir: Path) -> str:
         if hook.state() == "there":
             return ""
     except NotAccepted:
-        return (
+        return as_commands_for(ROOT, (
             "WARN push check: it could not be looked at, because the settings of this repository are not accepted yet and git was not started; "
             f"run uv run scripts/trust.py --kb {quoted(str(kb_dir))}"
-        )
+        ))
     except _PROBLEMS as exc:
         why = shown(exc, 200).replace("; ", ", ")  # what follows the first one is the command
         return f"WARN push check: it could not be looked at ({why}); run {_line('--status', kb_dir)}"
@@ -172,11 +173,11 @@ def already_public(kb_dir: Path) -> str:
         return ""
     if not found:
         return ""
-    return (
+    return as_commands_for(ROOT, (
         f"WARN push check: {', '.join(found)} is a public repository and this knowledge base is not declared public. Anyone can read "
         "what was pushed there. Make the repository private on the service, or, if anyone may read it, declare it yourself in a "
         f"terminal: uv run scripts/peers.py name --visibility public --kb {quoted(str(kb_dir))}"
-    )
+    ))
 
 
 def _commands(folders: Sequence[str], address: Address) -> Commands:
@@ -245,7 +246,7 @@ def _switch(off: bool, kb_dir: Path | None) -> int:
         print(f"FAIL push_check {kb_dir} lies in no git repository", file=sys.stderr)
         return 1
     if hook and not off and answers.is_off():
-        print("FAIL push_check it is off for every knowledge base on this computer; first: uv run scripts/push_check.py --on --all", file=sys.stderr)
+        print(as_commands_for(ROOT, "FAIL push_check it is off for every knowledge base on this computer; first: uv run scripts/push_check.py --on --all"), file=sys.stderr)
         return 1
     where = f"every knowledge base on this computer ({answers_file()})" if hook is None else f"the repository {hook.repository}"
     before = bool(switched_off(hook.repository, hook.kbs, answers)) if hook else answers.is_off()
@@ -261,7 +262,7 @@ def _switch(off: bool, kb_dir: Path | None) -> int:
     if off:
         if hook:
             hook.take_out()
-        print(f"ok push_check is off for {where}; to switch it on: {_line('--on', kb_dir) if kb_dir else 'uv run scripts/push_check.py --on --all'}")
+        print(f"ok push_check is off for {where}; to switch it on: {_line('--on', kb_dir) if kb_dir else as_commands_for(ROOT, 'uv run scripts/push_check.py --on --all')}")
         return 0
     if kb_dir and hook and keep_hook(hook, answers) == "foreign":
         print(_foreign(kb_dir), file=sys.stderr)

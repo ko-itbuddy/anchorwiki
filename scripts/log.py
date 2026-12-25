@@ -47,6 +47,7 @@ from kagkit.adapters.ai_session import NAMES, session_here  # noqa: E402
 from kagkit.adapters.log_rows import LogRows, keep_seen, not_seen, states  # noqa: E402
 from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
+from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
@@ -54,6 +55,7 @@ from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.push_hook import GitPushHook  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
+from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.log_add_uc import SaidAlready, add_lines, confirm_line, holds_already, known_lines, to_confirm  # noqa: E402
 from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, log_folder, not_indexed, source_of  # noqa: E402
@@ -62,10 +64,11 @@ from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.view_uc import open_view  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.asked_dates import is_lookback  # noqa: E402
+from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.log_lessons import Lessons, files_of, fitting, names_a_place, render as render_lessons, same_file  # noqa: E402
 from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
-from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
+from kagkit.domain.model import Rows, SourceUnreachableError, StoreDivergedError, StoreUnreadableError  # noqa: E402
 from kagkit.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
 from kagkit.domain.personal_data import find_personal, looks_like  # noqa: E402
 from kagkit.domain.row_hash import passed_by_person  # noqa: E402
@@ -94,10 +97,15 @@ PACK, NAME = "packs/work-log", "work"
 _FACTS = tuple(kind for kind in HEADINGS if kind != LESSON)  # a lesson says how to work; it comes when lessons are asked for
 _ANSWER_LEFT_OUT = "- 맞지만 자리가 없어 뺀 것:"  # how the answer begins its own count
 _LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"  # without those that look alike
+_GENERIC_STEMS = frozenset({"init", "__init__", "main", "index", "test", "tests", "utils", "common", "config", "types", "models", "app", "cli"})
 
 
 class AskAPerson(Exception):
-    """Only a person in a terminal can go on from here."""
+    """Only a person in a terminal can go on from here, unless `needs_terminal` is False."""
+
+    def __init__(self, message: str, *, needs_terminal: bool = True) -> None:
+        super().__init__(message)
+        self.needs_terminal = needs_terminal
 
 
 def new_line_id() -> str:
@@ -115,7 +123,7 @@ def _for_me_alone() -> Iterator[None]:
 
 
 def _command(*words: str) -> str:
-    said = "uv run scripts/log.py"
+    said = as_commands_for(ROOT, "uv run scripts/log.py")
     for word in words:
         said += f" {quoted(word)}"
     return said
@@ -130,9 +138,9 @@ def _there(folder: Path, name: str | None) -> str:
     ctx = load_kb_context(str(folder), sources="skip")
     source_of(Rows.empty(), ctx.pack)
     if who.visibility != PRIVATE or not (who.id and who.name):
-        raise CannotIndex(
+        raise CannotIndex(as_commands_for(ROOT, (
             f"{folder} does not say that it is private, or has no name: uv run scripts/peers.py name --name <name> --visibility private --kb "
-            f"{quoted(str(folder))}")
+            f"{quoted(str(folder))}")))
     if name not in (None, who.name):
         raise CannotIndex(f"the knowledge base in {folder} is called {who.name}; leave --name out")
     return who.name
@@ -210,12 +218,15 @@ def _open(kb: str | None, asks: bool = False, makes: bool = False) -> KBContext:
         own = read_own_log()
     if kb is None:
         if not own.kb:
-            raise AskAPerson(f"there is no work log yet; the first line makes it: {_command('add', 'done', '[project] what you did')}")
+            raise AskAPerson(
+                f"there is no work log yet; the first line makes it: {_command('add', 'done', '[project] what you did')}",
+                needs_terminal=False,
+            )
         kb = kb_or_exit("log", f"@{own.kb}")
     ctx = load_kb_context(kb, sources="skip")
     if ctx.cfg.identity.visibility != PRIVATE:
-        raise CannotIndex(
-            "a work log goes only into a knowledge base that says it is private: uv run scripts/peers.py name --visibility private --kb <dir>")
+        raise CannotIndex(as_commands_for(ROOT, (
+            "a work log goes only into a knowledge base that says it is private: uv run scripts/peers.py name --visibility private --kb <dir>")))
     remotes = remotes_around(Path(ctx.kb_dir))
     if remotes.repository:  # which may have been made after the log, and before anybody is asked about its remote
         _look_at_pushes(Path(ctx.kb_dir), asks)
@@ -257,6 +268,22 @@ def _folder(ctx: KBContext) -> Path:
     return Path(log_folder(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir)))
 
 
+def _sync_store(ctx: KBContext) -> bool:
+    """Keep persistent kb.db aligned with dumps after indexing so C4_store_fresh passes."""
+    try:
+        stored = ctx.store.fingerprint()
+    except StoreUnreadableError:
+        stored = None
+    with ctx.codec.look(str(ctx.dump_dir)) as seen:
+        expected = compute_fingerprint(ctx.pack.raw_fingerprint, seen.mark())
+    if stored == expected:
+        return True
+    try:
+        return build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack).ok
+    except StoreDivergedError:
+        return False
+
+
 def _index(ctx: KBContext) -> Indexed:
     folder = _folder(ctx)
     before = states(folder)
@@ -268,6 +295,7 @@ def _index(ctx: KBContext) -> Indexed:
     for wrong in done.wrong:
         left_out.setdefault(wrong.doc, []).append(wrong.line)
     keep_seen(ctx.kb_dir, folder, {} if done.refused else before, ctx.dump_dir, left_out)
+    _sync_store(ctx)
     return done
 
 
@@ -332,16 +360,14 @@ def _tell(done: Indexed) -> int:
         print(f"note {name} is no day like 2026-12-14.md; skipped")
     for node in done.gone:
         key = f"node:{node}"
-        print(
+        print(as_commands_for(ROOT, (
             f"note {node}: its line is not in the log any more. The row stays and is not shown as current; "
-            f"to take it out{in_powershell(key)}: uv run scripts/delete.py {quoted(key)} --reason TEXT --apply")
+            f"to take it out{in_powershell(key)}: uv run scripts/delete.py {quoted(key)} --reason TEXT --apply")))
     for key in done.kept:
         print(f"note {key}: its line does not say this any more; the row stays, because it was reviewed")
     left = len(done.wrong) + len(done.unread) + len(done.refused)
     changed = f"{done.rows} row(s) written, {done.removed} removed" if done.rows or done.removed else "nothing to change"
     print(f"{'ok' if done.whole else 'PARTLY'} log index: {done.lines} line(s) in, {left} left out; {changed}")
-    if done.rows or done.removed:
-        print("next: uv run scripts/build.py --kb <dir>")
     return 0 if done.whole else PARTLY
 
 
@@ -413,9 +439,9 @@ def _learn(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     left = len(done.wrong) + len(done.unread)
     more = f"; {left} other line(s) of the log are left out, see {_command('index')}" if left else ""
     key = f"node:{node}"
-    print(
+    print(as_commands_for(ROOT, (
         f"ok log learn: ^{line_id} stored in {doc}, 미확인{more}; to take it out{in_powershell(key)}: "
-        f"uv run scripts/delete.py {quoted(key)} --reason TEXT --apply --kb {quoted(kb)}")
+        f"uv run scripts/delete.py {quoted(key)} --reason TEXT --apply --kb {quoted(kb)}")))
     return 0
 
 
@@ -562,6 +588,23 @@ def _say_what_open_leaves_out(ctx: KBContext, kb: str, args: argparse.Namespace)
     say("line(s) of a person were ended by a line that nobody confirmed and are not in this answer", left, _command("confirm", *(str(x["attrs"]["line_id"]) for x in left[:5])))
 
 
+def _empty_ask_notes(ctx: KBContext, kb: str, args: argparse.Namespace) -> None:
+    if args.project:
+        with _rows(ctx) as rows:
+            projects = sorted({p for p in rows.holding("project").values() if p})
+        wanted = unicodedata.normalize("NFC", args.project)
+        if projects and wanted not in projects:
+            print(f"note log ask: no entry for project {shown(wanted)}; recorded projects: {', '.join(map(shown, projects))}")
+    if not args.type:
+        lesson_args = argparse.Namespace(**{**vars(args), "type": (LESSON,)})
+        lesson_given = _conditions(lesson_args, _today(ctx))
+        ctx_plan = _only_with(args.words, ctx.pack.max_rows) if args.words else contextlib.nullcontext([])
+        with ctx_plan as plan:
+            lesson_facts = _page(kb, [*lesson_given, *plan])["facts"]
+        if lesson_facts:
+            print(f"note log ask: {len(lesson_facts)} lesson(s) match these filters; add --type lesson to include them")
+
+
 def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     given = _conditions(args, _today(ctx))
     if not args.words and not given:
@@ -581,7 +624,7 @@ def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
         left = max(len(fits) - limit, 0)
         out = io.StringIO()
         with _only_with(args.words, limit) as plan, contextlib.redirect_stdout(out):
-            code = answer_script.main([*given, *plan, *more, "--", args.words], asked=True)
+            code = answer_script.main([*given, *plan, *more, "--", args.words], asked=True, show_program=False)
         said = out.getvalue()
         if args.json and not code:
             packet = json.loads(said)
@@ -592,10 +635,21 @@ def _ask(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
         print(said, end="")
         if left:
             print(f"{left} more: --limit {len(fits)}", file=sys.stderr if args.json else sys.stdout)
+        if not args.json and code == 0 and not fits:
+            _empty_ask_notes(ctx, kb, args)
         return code
     if "--type" not in given:
         given += ["--type", ",".join(_FACTS)]
-    return answer_script.main([*given, *(["--limit", str(args.limit)] if args.limit else []), *more], asked=True)
+    if args.json:
+        return answer_script.main([*given, *(["--limit", str(args.limit)] if args.limit else []), *more], asked=True, show_program=False)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = answer_script.main([*given, *(["--limit", str(args.limit)] if args.limit else []), *more], asked=True, show_program=False)
+    said = out.getvalue()
+    print(said, end="")
+    if code == 0 and "근거 사실 **0건**" in said:
+        _empty_ask_notes(ctx, kb, args)
+    return code
 
 
 def _page(kb: str, given: list[str]) -> dict:
@@ -680,7 +734,7 @@ def _read_already(top: str) -> str:
 
 def _repos(args: argparse.Namespace) -> int:
     own = read_own_log()
-    if args.what == "list":
+    if args.what in (None, "list"):
         for repo in own.repos:
             tickets = f"; tickets {', '.join(repo.tickets)}" if repo.tickets else ""
             print(f"{shown(repo.name)}: {shown(repo.folder, 1000)}; commits by {shown(', '.join(repo.emails), 1000)}{tickets}")
@@ -765,7 +819,11 @@ def _look_again(attrs: Mapping[str, Any], own: OwnLog, now: str) -> list[str]:
     if not files:
         return [*notes, "파일: 비교 안 함 (적힌 파일 없음)"]
     if repo is None:
-        return [*notes, f"파일: 비교 안 함 (이 컴퓨터에 {name} 폴더가 등록되지 않음)"]
+        return [
+            *notes,
+            f"파일: 비교 안 함 (이 컴퓨터에 {name} 폴더가 등록되지 않음)",
+            f"등록: {_command('repos', 'add', '<folder>')}",
+        ]
     try:
         since = changed_since(repo.folder, files, str(attrs["day"]), _comma(str(attrs.get("commits") or "")))
     except (OSError, RuntimeError, SourceUnreachableError):
@@ -774,8 +832,8 @@ def _look_again(attrs: Mapping[str, Any], own: OwnLog, now: str) -> list[str]:
     return [*notes, f"파일: {'; '.join(found)}. {check}" if found else "파일: 적은 뒤 바뀐 커밋 없음"]
 
 
-def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words: str | None, limit: int) -> int:
-    """Prints them and returns how many fit."""
+def _lessons_with_status(ctx: KBContext, kb: str, files: list[str], project: str, words: str | None, limit: int) -> tuple[int, bool]:
+    """Prints them and returns `(how many fit, whether any matching lesson was stale/changed)`."""
     found = None
     if words:
         with _only_with(words, ctx.pack.max_rows) as plan:
@@ -789,14 +847,28 @@ def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words
         print(line)
     if len(chosen) > limit:
         print(f"{len(chosen) - limit} more: --limit {len(chosen)}")
-    return len(chosen)
+    return len(chosen), bool(changed)
+
+
+def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words: str | None, limit: int) -> int:
+    """Prints them and returns how many fit."""
+    return _lessons_with_status(ctx, kb, files, project, words, limit)[0]
 
 
 def _lessons(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     if not (args.words or args.files or args.project):
         raise CannotIndex("say what the work is about: words, --files or --project")
     _say_not_indexed(ctx)
-    if not _show_lessons(ctx, kb, args.files, unicodedata.normalize("NFC", args.project or ""), args.words, args.limit):
+    project = unicodedata.normalize("NFC", args.project or "")
+    count, had_changed = _lessons_with_status(ctx, kb, args.files, project, args.words, args.limit)
+    if not count and not had_changed and args.files and not args.words:
+        stems = list(dict.fromkeys(
+            s for f in args.files
+            if len(s := Path(f.replace("\\", "/")).stem) >= 4 and s.casefold() not in _GENERIC_STEMS
+        ))
+        if stems and _show_lessons(ctx, kb, [], project, " ".join(stems), args.limit) > 0:
+            return 0
+    if not count:
         print("no lesson fits")
     return 0
 
@@ -920,7 +992,9 @@ def _parser() -> argparse.ArgumentParser:
     lessons.add_argument("--project", default=None, help="only lessons of this project")
     lessons.add_argument("--limit", type=_count, default=SHOWN, help=f"at most so many (default {SHOWN})")
     add_kb_option(lessons, preview=True, what=which)
-    repos = verbs.add_parser("repos", help="the clones on this computer that the log may look into").add_subparsers(dest="what", required=True)
+    repos_parser = verbs.add_parser("repos", help="the clones on this computer that the log may look into")
+    repos_parser.set_defaults(what="list")
+    repos = repos_parser.add_subparsers(dest="what", required=False)
     more = repos.add_parser("add", help="name a clone; asks a person in a terminal unless a listed knowledge base reads it already")
     more.add_argument("folder", metavar="FOLDER")
     more.add_argument("--name", default=None, help="its project in the log (default: the name of the folder)")
@@ -980,7 +1054,7 @@ def main(argv: list[str] | None = None) -> int:
             return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(_index(ctx))
     except AskAPerson as exc:
         print(f"FAIL log {args.verb}: {exc}", file=sys.stderr)
-        if somebody_there() and (marks := [name for name in NAMES if os.environ.get(name)]):
+        if exc.needs_terminal and somebody_there() and (marks := [name for name in NAMES if os.environ.get(name)]):
             print(f"this terminal was started by an AI tool ({', '.join(marks)} is set), so its answer does not count; a person opens a new terminal window", file=sys.stderr)
         return ONLY_A_PERSON
     except (OSError, ValueError, KeyError, RuntimeError) as exc:

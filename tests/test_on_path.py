@@ -113,6 +113,37 @@ class OpenFolderTest(unittest.TestCase):
         with mock.patch.dict(os.environ, PATH=str(self.top)):
             self.assertIsNone(on_path("npm"))
 
+    def test_annex_filter_is_disabled_in_git_commands(self) -> None:
+        from kagkit.adapters.vcs import git_env, trust
+
+        repo, wt, ran = self.top / "annex-repo", self.top / "annex-wt", self.top / "annex-ran"
+        repo.mkdir()
+        git = on_path("git")
+        assert git is not None
+        for args in (
+            ("init", "-q", "-b", "main"),
+            ("config", "user.name", "t"),
+            ("config", "user.email", "t@example.invalid"),
+            ("config", "filter.annex.process", f"touch '{ran}'"),
+            ("config", "filter.annex.smudge", f"touch '{ran}'"),
+            ("config", "filter.annex.clean", f"touch '{ran}'"),
+            ("config", "filter.annex.required", "true"),
+        ):
+            subprocess.run([git, "-C", str(repo), *args], check=True)
+        (repo / ".gitattributes").write_text("* filter=annex\n", encoding="utf-8")
+        (repo / "a.bin").write_text("ptr\n", encoding="utf-8")
+        quiet = ("-c", "filter.annex.process=", "-c", "filter.annex.clean=", "-c", "filter.annex.smudge=", "-c", "filter.annex.required=false")
+        subprocess.run([git, "-C", str(repo), *quiet, "add", "."], check=True)
+        subprocess.run([git, "-C", str(repo), *quiet, "commit", "-qm", "init"], check=True)
+        with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "cfg")}):
+            q = git_env.question_about(repo)
+            assert q is not None
+            trust.remember(q.folder, q.facts)
+            done = git_env.run_git(repo, ["worktree", "add", "--quiet", "--detach", str(wt), "HEAD"], text=True, encoding="utf-8")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertFalse(ran.exists())
+            self.assertTrue((wt / ".git").is_file() and not (wt / ".git").is_symlink())
+
 
 class RuleTest(unittest.TestCase):
     """What the program starts is this Python or was found by `on_path`."""

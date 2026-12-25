@@ -274,6 +274,23 @@ class TestTheRows(LogCase):
         self.assertIn("w8c4", self.nodes())
         self.assertIn("delete.py node:log.2026-12-14.w8c4 --reason", out)
 
+    def test_index_and_learn_keep_store_fresh(self) -> None:
+        self.write(FULL)
+        self.index()
+        code, checked = self.call(check, "--kb", str(self.kb))
+        self.assertEqual(code, 0, checked)
+        self.assertIn("ok C4_store_fresh", checked)
+        code, out = self.call(log, "learn", "캐시가 늦게 갱신됐다", "색인 직후 저장소를 맞춘다", "--project", "shop", "--when", "색인할 때", "--kb", str(self.kb))
+        self.assertEqual(code, 0, out)
+        code, checked = self.call(check, "--kb", str(self.kb))
+        self.assertEqual(code, 0, checked)
+        self.assertIn("ok C4_store_fresh", checked)
+
+    def test_lesson_summary_does_not_repeat_when_already_in_text(self) -> None:
+        self.write("## 교훈\n- [shop] 설정이 낡았다 -> 배포 전 설정을 확인한다 (when: 배포 전 설정을 확인한다, by: person) ^l9x1\n")
+        self.index()
+        self.assertEqual(self.nodes()["l9x1"]["summary"], "설정이 낡았다 -> 배포 전 설정을 확인한다")
+
 
 class TestIds(LogCase):
     def test_a_line_without_an_id_gets_one_in_the_file(self) -> None:

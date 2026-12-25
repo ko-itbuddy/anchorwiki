@@ -18,6 +18,7 @@ stop_if_too_old("review", packages=True)  # before an import that such a Python 
 
 from kagkit.adapters.ai_session import session_here  # noqa: E402
 from kagkit.adapters.call_graph.plain_code import without_comments  # noqa: E402
+from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.redaction import is_code_path, mask_tree, mask_values  # noqa: E402
@@ -114,8 +115,8 @@ def _changed_in(ctx: KBContext, rows: Rows, only: set[str] | None, limit: int | 
 
 
 def _see_changed(kb: str, row_key: str) -> str:
-    return (f"see the old and the new text and what can be done{in_powershell(kb, row_key)}: "
-            f"uv run scripts/review.py changed --row-key {quoted(row_key)} --kb {quoted(kb)}")
+    return as_commands_for(ROOT, (f"see the old and the new text and what can be done{in_powershell(kb, row_key)}: "
+            f"uv run scripts/review.py changed --row-key {quoted(row_key)} --kb {quoted(kb)}"))
 
 
 def _text(value: str, piece: Piece) -> str:
@@ -142,8 +143,8 @@ def _shell() -> dict[str, str]:
 def _ways(row: ChangedRow, kb: str) -> dict[str, list[str]]:
     """What can be done with this row, as commands. A word in angle brackets is for whoever runs them to fill in."""
     key, folder = quoted(row.row_key), quoted(kb)
-    show = f"uv run scripts/record.py show --row {key} --kb {folder}"
-    write = f"uv run scripts/record.py {quoted(row.table)} --kb {folder} --json"
+    show = as_commands_for(ROOT, f"uv run scripts/record.py show --row {key} --kb {folder}")
+    write = as_commands_for(ROOT, f"uv run scripts/record.py {quoted(row.table)} --kb {folder} --json")
     ways: dict[str, list[str]] = {}
     if all(piece.cite for piece in row.pieces):
         values = [piece.cite for piece in row.pieces]
@@ -154,7 +155,7 @@ def _ways(row: ChangedRow, kb: str) -> dict[str, list[str]]:
     if row.table in ("node", "edge"):
         old = "".join(f" --instead-of {quoted(str(piece.seq))}" for piece in row.pieces)
         ways["stands_elsewhere"] = [show, f"{write} '<that row>' --evidence '<new place>'{old}"]
-    ways["no_longer_true"] = [f"uv run scripts/delete.py {key} --reason '<why>' --kb {folder}"]
+    ways["no_longer_true"] = [as_commands_for(ROOT, f"uv run scripts/delete.py {key} --reason '<why>' --kb {folder}")]
     return ways
 
 
@@ -192,8 +193,8 @@ def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows, cut: frozenset[s
     if item is None:
         print("ok review next none")
         if waiting := len(cut if only is None else cut.intersection(only)):
-            print(f"{waiting} row(s) wait: a part of their evidence tells of another knowledge base and is not shown, and a verdict counts for all of it. "
-                  f"Repair what C18_other_kbs says first: uv run scripts/check.py --kb {quoted(args.kb)}{in_powershell(args.kb)}")
+            print(as_commands_for(ROOT, f"{waiting} row(s) wait: a part of their evidence tells of another knowledge base and is not shown, and a verdict counts for all of it. "
+                  f"Repair what C18_other_kbs says first: uv run scripts/check.py --kb {quoted(args.kb)}{in_powershell(args.kb)}"))
             if args.row_key:
                 return 0
         if args.row_key and (why := why_not_offered(rows, args.row_key)):
@@ -206,8 +207,8 @@ def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows, cut: frozenset[s
         "row_key": item.row_key,
         "table": item.table,
         "ways": {
-            "verdict": f"uv run scripts/review.py add --kb {folder} --row-key {key} --sha256 {quoted(item.row_sha256)} --verdict '<pass|refuted|unresolved>' --reason '<reason>'",
-            "after_pass": f"uv run scripts/promote.py {key} --kb {folder}",
+            "verdict": as_commands_for(ROOT, f"uv run scripts/review.py add --kb {folder} --row-key {key} --sha256 {quoted(item.row_sha256)} --verdict '<pass|refuted|unresolved>' --reason '<reason>'"),
+            "after_pass": as_commands_for(ROOT, f"uv run scripts/promote.py {key} --kb {folder}"),
         },
         **_shell(),
         "next_round": item.next_round,

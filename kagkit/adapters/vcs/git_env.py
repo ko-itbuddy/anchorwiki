@@ -52,6 +52,10 @@ _SAFE_CONFIG = {
     "core.hooksPath": os.devnull,
     "core.fsmonitor": "false",
     "core.sparseCheckout": "false",
+    "filter.annex.process": "",  # snapshot worktrees must not let git-annex turn .git into a symlink
+    "filter.annex.smudge": "",
+    "filter.annex.clean": "",
+    "filter.annex.required": "false",
     "gc.auto": "0",  # it also prunes worktrees
     "maintenance.auto": "false",
     "log.showSignature": "false",  # starts gpg

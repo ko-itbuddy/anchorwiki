@@ -162,6 +162,25 @@ class TestAsk(AskCase):
         self.assertIn("2026-12-14.md#2026-12-14 > 한 일:4", out)
         self.assertIn("[tool-checked]", out)
         self.assertIn("미확인", out)
+        self.assertIn("# AnchorWiki 응답\n", out)
+        self.assertNotIn("# AnchorWiki 응답: \n", out)
+        self.assertFalse(out.strip().splitlines()[-1].startswith("AnchorWiki "), out)
+
+    def test_empty_ask_prints_project_and_lesson_hints(self) -> None:
+        out = self.said("ask", "--project", "unknown")
+        self.assertIn("recorded projects: library, shop", out)
+        out = self.said("ask", "--when", "2026-12-14", "--project", "shop", "공휴일을")
+        self.assertIn("1 lesson(s) match these filters; add --type lesson", out)
+
+    def test_as_commands_for_rewrites_hints_outside_clone(self) -> None:
+        from kagkit.adapters import program
+
+        sample = "run uv run scripts/delete.py node:x and uv run --extra map scripts/map.py or answer.py --place 'a:b:1'"
+        with mock.patch.object(program, "kind_of", return_value="plugin"):
+            got = program.as_commands_for(self.tmp, sample)
+        self.assertEqual(got, "run anc delete node:x and anc map or anc answer --place 'a:b:1'")
+        with mock.patch.object(program, "kind_of", return_value="clone"):
+            self.assertEqual(program.as_commands_for(self.tmp, sample), sample)
 
     def test_asking_writes_nothing_and_says_what_is_not_in_yet(self) -> None:
         self.write(OLD + "\n## 한 일\n- [shop] 새 줄\n- 프로젝트 없음\n")

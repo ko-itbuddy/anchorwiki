@@ -51,7 +51,7 @@ from kagkit.adapters.lsp.runtimes import remedy  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
-from kagkit.adapters.program import kind_of, program_line, shim_is_safe, shim_target, starter, version_in  # noqa: E402
+from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_is_safe, shim_target, starter, version_in  # noqa: E402
 from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
 from kagkit.adapters.vcs.questions import linked_folders  # noqa: E402
 from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
@@ -78,7 +78,7 @@ from scripts import lsp  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from kagkit.adapters.store.apart import look_apart  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from scripts._wiring import _open, make_codec, open_packs, resolve_packs  # noqa: E402
+from scripts._wiring import _open, add_kb_option, make_codec, open_packs, resolve_packs  # noqa: E402
 
 _MANIFESTS = (
     ".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "gemini-extension.json",
@@ -164,7 +164,25 @@ class Doctor:
         code, said = _started([self.uv, "--version"])
         yield Finding("uv", WRONG, f"{self.uv} does not start: {said}", f"install it again: {_UV}") if code else Finding("uv", FITS, f"{said} ({self.uv})")
 
-    def kbs(self) -> Iterator[Finding]:
+    def plugins(self) -> Iterator[Finding]:
+        here = ROOT.resolve()
+        drifted = [(tool, path, ver) for tool, path, ver in installed_plugins() if path != here and ver != __version__]
+        if drifted:
+            said = "other AnchorWiki plugin versions on this computer: " + ", ".join(f"{tool} is {ver} ({path})" for tool, path, ver in drifted)
+            yield Finding("plugins", NOTE, said, "update each plugin in its AI tool so every session runs the same version")
+
+    def kbs(self, only: str | None = None) -> Iterator[Finding]:
+        if only is not None:
+            folder = Path(only).resolve()
+            listed: dict[Path, str] = {}
+            try:
+                listed = {Path(kb.path).resolve(): kb.name for kb in read_list()}
+            except ValueError:
+                pass
+            label = listed.get(folder) or getattr(only, "label", "") or folder.name
+            name = label if listed.get(folder) == label else quoted(str(folder))
+            yield from self.kb(folder, label, name)
+            return
         listed: dict[Path, str] = {}
         try:
             listed = {Path(kb.path).resolve(): kb.name for kb in read_list()}
@@ -237,13 +255,21 @@ class Doctor:
         """Asks the guard about writes that are never made."""
         if not self.uv and not plugin:
             return "uv is not on PATH, and uv starts it"
-        kb = ROOT / "examples" / "shop" / "kb"
-        rows = (kb / "dumps" / "node.sql", kb / "dumps" / "node" / "0a.sql")
-        for path, stops in (*((str(file), True) for file in rows), (str(ROOT / "notes.md"), False)):
-            asked = json.dumps({"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}})
-            code, said = _started([sys.executable, "-I", str(ROOT / _GUARD), "--agent", "claude", *(["--plugin"] if plugin else [])], asked)
-            if (code, '"deny"' in said) != (0, stops) if plugin else code != (2 if stops else 0):
-                return f"asked about a write to {path} it ended with {code} {said}".rstrip()
+        use_temp = plugin or not (ROOT / "examples" / "shop" / "kb" / "kb.toml").is_file()
+        with tempfile.TemporaryDirectory() if use_temp else nullcontext() as aside:
+            if use_temp and aside is not None:
+                kb = Path(aside) / "kb"
+                (kb / "dumps" / "node").mkdir(parents=True)
+                (kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-5"\n', encoding="utf-8")
+                note = Path(aside) / "notes.md"
+            else:
+                kb, note = ROOT / "examples" / "shop" / "kb", ROOT / "notes.md"
+            rows = (kb / "dumps" / "node.sql", kb / "dumps" / "node" / "0a.sql")
+            for path, stops in (*((str(file), True) for file in rows), (str(note), False)):
+                asked = json.dumps({"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}})
+                code, said = _started([sys.executable, "-I", str(ROOT / _GUARD), "--agent", "claude", *(["--plugin"] if plugin else [])], asked)
+                if (code, '"deny"' in said) != (0, stops) if plugin else code != (2 if stops else 0):
+                    return f"asked about a write to {path} it ended with {code} {said}".rstrip()
         return ""
 
     @staticmethod
@@ -284,7 +310,7 @@ def _content(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]
     """A code repository that no tool has read, and sources without a word on where they are refreshed."""
     try:
         cfg = LocalFS(ROOT).read_kb_config(str(folder))
-        pack = open_packs(TomlPackLoader(), resolve_packs(cfg))
+        pack = open_packs(TomlPackLoader(), resolve_packs(cfg, folder))
         with tempfile.TemporaryDirectory() as aside:  # a look leaves its lock beside what it reads; here nothing is left
             copy = shutil.copytree(folder / "dumps", Path(aside) / "dumps")
             with make_codec(cfg.codec, first=RowsFirst(lambda: None, pack)).look(str(copy), "source", "node") as seen:
@@ -350,15 +376,16 @@ def _console() -> Iterator[Finding]:
             "run this in each new PowerShell window, or put it into your profile: [Console]::OutputEncoding = [Text.Encoding]::UTF8")
 
 
-def examine() -> Iterator[Finding]:
+def examine(kb: str | None = None) -> Iterator[Finding]:
     doctor = Doctor()
     yield Finding("program", FITS, f"{program_line(ROOT)}{'' if doctor.kind == 'copy' else f' in {ROOT}'}")
     yield judge_shim(doctor.shim, __version__, str(ROOT), doctor.anc, doctor.update)
     yield doctor.manifests()
+    yield from doctor.plugins()
     yield from doctor.branch()
     yield from doctor.tools()
     yield from _console()
-    yield from doctor.kbs()
+    yield from doctor.kbs(kb)
     yield from _recording()
     yield doctor.guard()
     yield from companions(ROOT, on_path)
@@ -368,10 +395,11 @@ def examine() -> Iterator[Finding]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="anc doctor", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--json", action="store_true", help="one JSON object, for a run without a person")
+    add_kb_option(parser, preview=True, what="check only this KB (folder or listed name)")
     args = parser.parse_args(argv)
     found = []
     with plain_output():
-        for one in examine():
+        for one in examine(args.kb):
             found.append(one)
             if not args.json:
                 print(f"{one.state:<5} {one.about}: {one.said}" + (f"\n      do: {one.do}" if one.do else ""), flush=True)

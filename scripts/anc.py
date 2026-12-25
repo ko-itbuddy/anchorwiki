@@ -47,6 +47,24 @@ from kagkit.adapters.program import program_line, shim_target  # noqa: E402
 
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
 _WITH_PARSERS = ("map", "ddl")  # these scripts cannot start without them; update.py asks for them itself
+_USER_BINS = (
+    'case $0 in (/*/*) _d=${0%/*}; case :$PATH: in (*:"$_d":*) ;; (*) PATH=$PATH:$_d ;; esac ;; esac\n'
+    'case ${HOME-} in (/*) for _d in "$HOME/.local/bin" "$HOME/.cargo/bin"; do '
+    'if [ -d "$_d" ]; then case :$PATH: in (*:"$_d":*) ;; (*) PATH=$PATH:$_d ;; esac; fi; done ;; esac\n'
+)
+
+
+def _is_full_doctor(rest: list[str]) -> bool:
+    takes_value = ("--kb",)
+    skip = False
+    for word in rest:
+        if skip:
+            skip = False
+        elif word in takes_value:
+            skip = True
+        elif not word.startswith("-"):
+            return False
+    return True
 
 
 
@@ -57,16 +75,27 @@ def _scripts() -> list[str]:
 def _shim_text(windows: bool) -> str:
     """`kagkit.adapters.program.shim_target` reads the folder out of it again."""
     script, first = ROOT / "scripts" / "anc.py", f"{_MARK}; {SHIM_IS_SAFE}"
+    try:
+        place = parser_packages.environment(ROOT)
+    except OSError:
+        place = None
     if windows:
         # As in scripts/anc.cmd: uv is looked up from the folder of this file and never from the open one.
-        return "\r\n".join([
+        lines = [
             f"@rem {first}", "@setlocal", '@set "NoDefaultCurrentDirectoryInExePath=1"', '@set "uv="', '@pushd "%~dp0"',
             '@for %%P in (uv.exe) do @set "uv=%%~$PATH:P"', "@popd",
             "@if not defined uv (echo anc needs uv on PATH: https://docs.astral.sh/uv/ 1>&2 & exit /b 1)",
-            f'@"%uv%" run --project "{ROOT}" "{script}" %*', "",
-        ])
+        ]
+        if place is not None:
+            lines.append(
+                f'@if not defined UV_PROJECT_ENVIRONMENT if defined KAG_CACHE_DIR (set "UV_PROJECT_ENVIRONMENT=%KAG_CACHE_DIR%\\{place.name}") '
+                f'else (set "UV_PROJECT_ENVIRONMENT=%USERPROFILE%\\.cache\\kag-harness\\{place.name}")'
+            )
+        lines.extend([f'@"%uv%" run --project "{ROOT}" "{script}" %*', ""])
+        return "\r\n".join(lines)
     quoted = [str(p).replace("'", "'\\''") for p in (ROOT, script)]
-    return f"#!/bin/sh\n# {first}\n{FULL_FOLDERS}exec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
+    venv = f'export UV_PROJECT_ENVIRONMENT="${{UV_PROJECT_ENVIRONMENT:-${{KAG_CACHE_DIR:-$HOME/.cache/kag-harness}}/{place.name}}}"\n' if place is not None else ""
+    return f"#!/bin/sh\n# {first}\n{FULL_FOLDERS}{_USER_BINS}{venv}exec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
 
 
 def _shim() -> tuple[Path, str]:
@@ -160,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         print(program_line(ROOT))
         return 0
     verb, rest = args[0], args[1:]
-    versions = verb == "doctor" and all(word.startswith("-") for word in rest)  # it tells an older Python by itself
+    versions = verb == "doctor" and _is_full_doctor(rest)  # it tells an older Python by itself
     if (old := python_too_old(sys.version_info[:3])) and not versions:
         print(old, file=sys.stderr)
         return 1

@@ -486,6 +486,68 @@ class DoctorTest(_Settings):
         self.assertNotIn("uv run scripts/", said)
         self.assertIn("anc install parsers --yes", said)
 
+    def test_guard_probe_works_without_examples_folder(self) -> None:
+        with mock.patch.object(doctor, "ROOT", self.top / "no-examples"):
+            target = self.top / "no-examples"
+            shutil.copytree(ROOT / "agent-src" / "hooks", target / "agent-src" / "hooks")
+            shutil.copytree(ROOT / "kagkit", target / "kagkit", ignore=shutil.ignore_patterns("__pycache__"))
+            self.assertEqual(doctor.Doctor()._tried(True), "")
+
+    def test_content_resolves_pack_relative_to_kb_folder(self) -> None:
+        kb = self.kb("proj/kb", "proj")
+        pack = kb.parent / "packs" / "custom"
+        shutil.copytree(ROOT / "packs" / "code-repo", pack)
+        toml = kb / "kb.toml"
+        toml.write_text(re.sub(r'pack = \[[^\]]+\]', 'pack = ["packs/custom"]', toml.read_text(encoding="utf-8")), encoding="utf-8")
+        found = list(doctor._content(kb, "proj", "proj", "anc"))
+        self.assertEqual(found, [], found)
+
+    def test_doctor_kb_option_checks_only_named_kb_and_routes_via_anc(self) -> None:
+        shop = self.kb("a/kb", "shop")
+        self.kb("b/kb", "other")
+        fake = (["/fake/venv/python", "-I", str(ROOT / "scripts" / "doctor.py")], {"A": "1"})
+        done = subprocess.CompletedProcess(fake[0], 0)
+        with (
+            mock.patch.object(anc.parser_packages, "start_plain", return_value=fake),
+            mock.patch.object(anc.subprocess, "run", return_value=done) as started,
+        ):
+            self.assertEqual(anc.main(["doctor", "--kb", "shop", "--json"]), 0)
+        self.assertEqual(started.call_args[0][0], [*fake[0], "--kb", "shop", "--json"])
+        code, out, err = run(anc, "doctor", "--kb", str(shop), "--json")
+        self.assertEqual(code, 0, err)
+        abouts = {f["about"] for f in json.loads(out)["findings"]}
+        self.assertIn("kb shop", abouts)
+        self.assertNotIn("kb other", abouts)
+
+    def test_shim_sets_venv_outside_clone_and_adds_user_bin_fallback(self) -> None:
+        non_clone = self.top / "ver" / "0.8.3"
+        non_clone.mkdir(parents=True)
+        (non_clone / "uv.lock").write_text("lock", encoding="utf-8")
+        with mock.patch.object(anc, "ROOT", non_clone), mock.patch.object(anc.parser_packages, "kind_of", return_value="copy"):
+            posix = anc._shim_text(False)
+            win = anc._shim_text(True)
+        self.assertIn("$HOME/.local/bin", posix)
+        self.assertIn("UV_PROJECT_ENVIRONMENT=", posix)
+        self.assertIn("UV_PROJECT_ENVIRONMENT=", win)
+        clone = self.top / "clone"
+        (clone / ".git").mkdir(parents=True)
+        (clone / "uv.lock").write_text("lock", encoding="utf-8")
+        with mock.patch.object(anc, "ROOT", clone), mock.patch.object(anc.parser_packages, "kind_of", return_value="clone"):
+            self.assertNotIn("UV_PROJECT_ENVIRONMENT=", anc._shim_text(False))
+
+    def test_plugins_finding_reports_drifted_versions_and_self_prints_folder(self) -> None:
+        from scripts import self as self_script
+
+        fake_plugins = [("Claude Code", Path("/tmp/fake-claude"), "0.8.1")]
+        with mock.patch.object(doctor, "installed_plugins", return_value=fake_plugins):
+            found = list(doctor.Doctor().plugins())
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].state, NOTE)
+        self.assertIn("Claude Code is 0.8.1", found[0].said)
+        code, out, _ = run(self_script)
+        self.assertEqual(code, 0)
+        self.assertIn(f"folder: {ROOT.resolve()}", out)
+
 
 class ServersTest(_Settings):
     def test_one_that_is_not_installed_is_no_fault_and_one_that_fails_is(self) -> None:

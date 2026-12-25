@@ -513,6 +513,30 @@ class TestCommands(unittest.TestCase):
             capture_output=True, check=False)
         self.assertEqual(done.returncode, 0)
 
+    def test_parsers_checks_cached_venv_and_uses_anc_hint_in_plugin_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "parsers-test"
+            site = cache / "lib" / "python3.12" / "site-packages"
+            dist = site / "tree_sitter_java-0.23.4.dist-info"
+            dist.mkdir(parents=True)
+            (cache / "complete").write_text("", encoding="utf-8")
+            (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: tree-sitter-java\nVersion: 0.23.4\n", encoding="utf-8")
+            with (
+                mock.patch.object(lsp.parser_packages, "environment", return_value=cache),
+                mock.patch.object(lsp.metadata, "version", side_effect=lsp.metadata.PackageNotFoundError),
+            ):
+                parsers = {row["name"]: row["installed"] for row in lsp._parsers()}
+            self.assertEqual(parsers["tree-sitter-java"], "0.23.4")
+        with (
+            mock.patch.object(lsp, "kind_of", return_value="plugin"),
+            mock.patch.object(lsp, "_servers", return_value=[]),
+            mock.patch.object(lsp, "_parsers", return_value=[{"name": "tree-sitter-java", "extra": "map", "pinned": "0.23.4", "installed": ""}]),
+            contextlib.redirect_stdout(buf := io.StringIO()),
+        ):
+            self.assertEqual(lsp._list({}, mock.Mock(), False), 0)
+        self.assertIn("anc install parsers --yes", buf.getvalue())
+        self.assertNotIn("uv run --extra", buf.getvalue())
+
 
 @unittest.skipUnless(HAS_PARSERS, "parsers missing")
 class TestMissingServerIsShown(unittest.TestCase):
