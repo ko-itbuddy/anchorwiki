@@ -124,7 +124,7 @@ class GuidesTest(PeersCase):
                 self.assertIn("kb/.gitignore", tracked)
                 self.assertEqual(self.git("status", "--porcelain"), "")
                 self.assertTrue((kb / ".state" / "fetch.json").exists())
-                self.assertIn("sqldump-4", (kb / "kb.toml").read_text(encoding="utf-8"))
+                self.assertIn("sqldump-5", (kb / "kb.toml").read_text(encoding="utf-8"))
 
     def test_migrate_takes_what_one_machine_needs_out_of_git(self) -> None:
         (self.tmp / "team-wiki").mkdir()

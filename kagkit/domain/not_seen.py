@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.told import cell_code, in_text, one_line, plain
+from kagkit.domain.told import cell_code, in_text, one_line, plain, to_copy
 
 FOLDER_AWAY = "its folder is not on this computer"
 FOLDER_CLOSED = "this computer does not allow opening its folder; check the permissions of the folder"
@@ -89,7 +89,7 @@ class MissingTexts:
         """For Markdown, with the English in short."""
         parts = [f"`{cell_code(one.source)}` {one.passages}개{f' ({plain(one_line(reason_in_korean(one.reason)))})' if one.reason else ''}" for one in self.of[:SOURCES_SHOWN]]
         parts += [f"그 밖의 소스 {more}개" for more in [len(self.of) - SOURCES_SHOWN] if more > 0]
-        again = "`uv run scripts/ingest.py`" if "`" in kb or not kb.isprintable() else f"`uv run scripts/ingest.py --kb {quoted(kb)}`{in_powershell(kb)}"
+        again = to_copy("uv run scripts/ingest.py --kb", kb, "`uv run scripts/ingest.py`")
         return (f"**빠진 것이 있을 수 있습니다: 이 컴퓨터에 원문이 없는 구절 {self.passages}개는 찾지 못했습니다 "
                 f"({self.passages} passages have no text here and were not searched).** {', '.join(parts)}. 원본 다시 읽기: {again}")
 
