@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from kagkit.adapters.codec import journal  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from tests.rows_contract import CLOCK, SEED, evidence, node  # noqa: E402
 
 NEW = "fn.app/ended.py::run"
@@ -32,7 +32,7 @@ class _Wiki(unittest.TestCase):
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "kb"
         self.files, self.journal = self.kb / "dumps", self.kb / ".state" / "dumps-journal"
         self.files.mkdir(parents=True)
-        self.codec = SqlDumpCodec("sqldump-4", clock=CLOCK)
+        self.codec = WikiCodec(clock=CLOCK)
         with self.codec.change(str(self.files)) as unit:
             for table, rows in SEED.items():
                 unit.put(table, rows)
@@ -154,7 +154,9 @@ class AFileThatIsGoneTest(_Wiki):
         for path in self.files.glob("*.sql"):
             if path.name != "node.sql":
                 path.unlink()
-        self.assertEqual(len(self.read()), 3)
+        self.assertEqual(len(WikiCodec(clock=CLOCK).read(str(self.files)).table("node")), 3)
+        with self.assertRaisesRegex(ValueError, "had rows when it was read last"):  # a database that read them knows better
+            self.read()
 
     def test_no_write_while_git_writes(self) -> None:
         self.committed()

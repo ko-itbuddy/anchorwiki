@@ -20,7 +20,7 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from tests import sourced  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec, write_rows  # noqa: E402
 from kagkit.adapters.table_access.java import JavaTableReader  # noqa: E402
 from kagkit.adapters.table_access.java_types import JavaType  # noqa: E402
 from kagkit.application import db_write_uc  # noqa: E402
@@ -129,7 +129,7 @@ class TestTablesInKb(unittest.TestCase):
         return done[1] + done[2]
 
     def rows(self):
-        return SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
+        return WikiCodec().read(str(self.kb / "dumps"))
 
     def bytes(self) -> dict[str, bytes]:
         return {p.name: p.read_bytes() for p in (self.kb / "dumps").iterdir()}
@@ -212,7 +212,7 @@ class TestTablesInKb(unittest.TestCase):
 
     def test_a_group_keeps_no_table_that_is_gone(self) -> None:
         self.ddl()
-        codec, pack = SqlDumpCodec("sqldump-4"), map_cli.load_kb_context(str(self.kb)).pack
+        codec, pack = WikiCodec(), map_cli.load_kb_context(str(self.kb)).pack
         done = run_grouping(codec, str(self.kb / "dumps"), pack, faults_of, "one", lambda nodes, edges, seed=0: ("one", "1", [Group("all", "all", tuple(n.id for n in nodes))]))
         self.assertTrue(done.ok, done.error)
         self.assertIn("table.db/shop/order_item", {dst for _, _, dst in self.edges("groups")})
@@ -538,7 +538,7 @@ COMMENT ON TABLE orders IS 'what was sold';
 
     def confirm(self, binding: str) -> None:
         """As the gateway stores it after a review by a model that found the lines."""
-        codec, dumps = SqlDumpCodec("sqldump-4"), str(self.kb / "dumps")
+        codec, dumps = WikiCodec(), str(self.kb / "dumps")
         ctx = map_cli.load_kb_context(str(self.kb))
         rows = codec.read(dumps)
         if not any(e["row_key"] == f"node:{binding}" for e in rows.table("evidence")):
@@ -606,7 +606,7 @@ COMMENT ON TABLE orders IS 'what was sold';
                 "row_key": k, "seq": 1, "kind": "code", "source": "api", "locator_json": json.dumps(where), "anchor_json": anchor}) for k in keys]
         updated, result = apply_gateway_changes(rows, changes, ctx.pack, faults_of, by_tool=True)
         self.assertTrue(result.ok, result.error)
-        ctx.codec.write(str(ctx.dump_dir), updated)
+        write_rows(ctx.codec, str(ctx.dump_dir), updated)
         return controller, load
 
     def test_a_screen_reaches_its_table_with_a_citation_at_each_step(self) -> None:

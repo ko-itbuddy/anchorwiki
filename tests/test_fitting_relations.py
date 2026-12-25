@@ -17,6 +17,7 @@ from scripts._wiring import load_kb_context
 from tests import sourced  # noqa: E402
 from tests.test_files_opened import reading
 from tests.test_map_kb import run as run_script
+from tests.living_codec import read_rows
 
 SOME = {"origin": "agent", "confidence": "heuristic"}
 
@@ -38,7 +39,7 @@ class FittingRelations(unittest.TestCase):
             assert code == 0, out + err
         code, out, err = run_script(build.main, "--kb", cls.kb)
         assert code == 0, out + err
-        cls.ticket = ctx.codec.read(str(ctx.dump_dir)).get("node", ("ticket.a",))
+        cls.ticket = read_rows(ctx.codec, str(ctx.dump_dir)).get("node", ("ticket.a",))
 
     @classmethod
     def write(cls, table: str, row: dict) -> tuple[int, str, str]:

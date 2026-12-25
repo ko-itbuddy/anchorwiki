@@ -6,16 +6,15 @@ import copy
 import re
 import time
 from collections.abc import Collection, Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager, suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.codec import deletions as deleted, units
-from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover, _replace
+from kagkit.adapters.codec import deletions as deleted
+from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
@@ -36,23 +35,19 @@ from kagkit.domain.model import (
     local_columns,
     row_pk_tuple,
 )
-from kagkit.domain.record_date import RecordDate, record_dates
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions, not_deleted
-from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
-from kagkit.domain.row_time import SINCE, as_text, by_key, line_problem, stamp
+from kagkit.domain.row_time import as_text, by_key, line_problem, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_number, note_problem, noticed, notes_after
-from kagkit.domain.validator import check_referential_integrity
 from kagkit.ports.protocols import Attach, Clock, RowsFirst
-from kagkit.ports.rows import Change, Look
 
 _INSERT_RE = re.compile(
     r'^INSERT INTO "([a-z_]+)" \(([^)]+)\) VALUES \((.*)\);$'
 )
 
 
-# A line of `row_time` as `write` makes most of them: read at once, for there is one for every row.
+# A line of `row_time` as a write makes most of them: read at once, for there is one for every row.
 _TIME_LINE = re.compile(
     r"""INSERT INTO "row_time" \(%s\) VALUES \('((?:[^']|'')+)'%s\);"""
     % (", ".join(f'"{c}"' for c in SIDE_SPECS["row_time"][0]), r", (?:NULL|'([^']*)')" * 3)
@@ -231,10 +226,6 @@ def _encoded(table: str, columns: tuple[str, ...], items: list[dict[str, Any]]) 
 def _lines_file(table: str, items: list[dict[str, Any]], *more: str) -> bytes:
     """`more`: columns after those of the table."""
     return "".join(f"{line}\n" for line in _encoded(table, (*SIDE_SPECS[table][0], *more), items)).encode("utf-8")
-
-
-def _times_file(times: Mapping[str, dict[str, Any]]) -> bytes:
-    return _lines_file("row_time", [times[key] for key in sorted(times)])
 
 
 _MARK = f"'{RESERVED}"  # the line of such a row holds it in any case
@@ -530,83 +521,13 @@ class SqlDumpCodec:
         rows = [parse_line(line, table) for line in _lines(files.get(table, b"").decode("utf-8")) if line]
         return {str(r["version"]): str(r["sha256"]) for r in rows}
 
-    def read(self, dump_dir: str) -> Rows:
-        return self.load(dump_dir).rows
-
-    def load(self, dump_dir: str) -> DumpState:
-        base = Path(dump_dir)
-        if not base.is_dir():
-            refuse_gone(base, self.tables)
-            return DumpState(Rows.empty(), _fingerprint({}, self.tables), ["empty input"], deletions=Deletions([]))
-        with self.reading(dump_dir):
-            files = _files(base)
-            refuse_gone(base, self.tables, files)
-        return state_in(base, files, self.tables, self.dump_format)
-
-    def state(self, dump_dir: str) -> DumpState:
-        return self.load(dump_dir)
-
-    def part(self, dump_dir: str, tables: Collection[str]) -> DumpState:
-        """The rows of these tables alone, from one state of the files, with the fingerprint of the whole state.
-
-        Where a line of a deletion may hide one of them, as after two branches were joined, this is `load`. It never hides a source.
-        """
-        base = Path(dump_dir)
-        if not base.is_dir():
-            return self.load(dump_dir)
-        with self.reading(dump_dir):
-            files = _files(base)
-            refuse_gone(base, self.tables, files)
-            if files.get(deleted.TABLE) and set(tables) != {"source"}:
-                return self.load(dump_dir)
-        # A table this program does not know must not go unnoticed; its content is not needed.
-        read = (*tables, deleted.TABLE)
-        wanted = {t: data if t in read else b"" for t, data in files.items() if t in read or t not in self.tables}
-        found = _parse_files(wanted, self.tables, strict=True, uids={}, dump_format=self.dump_format)[0]
-        lines = found.pop(deleted.TABLE, ())
-        rows, hidden = deleted.without_deleted(base, Rows(found), lines)
-        return DumpState(rows, _fingerprint(files, self.tables), [], **hidden)
-
-    def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:
-        return units.look(self, dump_dir, tables)
-
-    def change(self, dump_dir: str) -> AbstractContextManager[Change]:
-        return units.change(self, dump_dir)
-
-    def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
-        """Row key -> since when the row exists and says what it says."""
-        with self.look(dump_dir) as unit:
-            return record_dates(keys, unit.about([parse_row_key(key) for key in keys]), unit.times({*keys, SINCE}), now)
-
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]:
         """Rows of one table file's content, such as an earlier version from git."""
         rows = [parse_line(line, table) for line in _lines(text) if line]
-        if table != deleted.TABLE:  # a line of a deletion is compared whole with what `load` gives, its number included
+        if table != deleted.TABLE:  # a line of a deletion is compared whole with what `state_in` gives, its number included
             for row in rows:
                 row.pop(UID, None)
         return rows
-
-    def write(
-        self, dump_dir: str, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
-        restored: Mapping[str, tuple[str | None, str | None]] | None = None, deletions: Deletions | None = None,
-        seen: Seen = Seen(), whole: bool = False,
-    ) -> tuple[Refusal, ...]:
-        """Validate, then atomically replace only the table files whose content changed.
-
-        Every dump write passes here: rows bringing in a sensitive value, or telling of another KB
-        what this one may not say, are left out and returned. `by_hand` are rows that a person or
-        a model wrote, whatever origin they give. `moved`: the key of a row -> the keys it had before;
-        `restored`: the key of a row that comes back -> when it was created and last changed;
-        `seen`: which cited texts were compared with their originals just now;
-        `deletions`: the lines as `removal_uc` alone changes them, else the stored ones stay;
-        `whole`: one refused row stops the whole write, for the call of a person or a model.
-        """
-        with self.locked(dump_dir):
-            state = self.load(dump_dir)
-            rows, refused, deletions = self.ruled(state, rows, by_hand, moved, deletions)
-            if not (refused and whole):
-                self._write_locked(Path(dump_dir), rows, state, moved, restored, deletions, seen)
-        return refused
 
     def ruled(
         self, state: DumpState, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
@@ -655,53 +576,8 @@ class SqlDumpCodec:
         return deleted.moved_in(state, self._clock, more)
 
     def screen(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> tuple[Rows, tuple[Refusal, ...]]:
-        """What `write` would keep of `rows`, and what it would refuse."""
+        """What a write would keep of `rows`, and what it would refuse."""
         return refuse_rows(rows, stored, self._guard(rows, stored, by_hand) if self._guard else None)
-
-    def _write_locked(
-        self, base: Path, rows: Rows, state: DumpState | None = None, moved: Mapping[str, Collection[str]] | None = None,
-        restored: Mapping[str, tuple[str | None, str | None]] | None = None, deletions: Deletions | None = None,
-        seen: Seen = Seen(),
-    ) -> None:
-        state = state or self.load(str(base))
-        deletions = deletions if deletions is not None else self.settled(state)
-        beside = self.beside(state, rows, deletions, moved, restored, seen)
-        base.mkdir(parents=True, exist_ok=True)
-        contents: dict[str, bytes] = {}
-        for table in (t for t in self.tables if t not in SIDE_SPECS):
-            cols = tuple(c for c in TABLE_SPECS[table][0] if c not in local_columns(self.dump_format, table))
-            items = sorted(rows.table(table), key=lambda r: row_pk_tuple(table, r))
-            cols, items = (*cols, UID), [{**r, UID: tsid.to_text(beside.uids[key_of(table, r)])} for r in items]
-            lines = _encoded(table, cols, items)
-            content = ("\n".join(lines) + "\n") if lines else ""
-            for line, row in zip(_lines(content), items, strict=True):
-                refuse_newer(table, row)
-                parsed = parse_line(line, table)
-                if any(isinstance(row[c], str) and parsed[c] != row[c] for c in cols):
-                    raise ValueError(f"{table}: row does not survive a dump round trip")
-            contents[table] = content.encode("utf-8")
-
-        if self._first is not None:
-            self._first(state.rows, rows)
-        else:
-            before = set(check_referential_integrity(state.rows))
-            if broken := [e for e in check_referential_integrity(rows) if e not in before]:
-                raise ValueError(f"refusing to write inconsistent dumps: {'; '.join(broken[:3])}")
-
-        def differs(table: str) -> bool:
-            path = base / f"{table}.sql"
-            if not path.is_file():  # no file of former names until there is one: a branch that renames nothing adds none
-                return table != former_names.TABLE or bool(contents[table])
-            return path.read_bytes().replace(b"\r\n", b"\n") != contents[table]
-
-        changed = {f"{table}.sql": data for table, data in contents.items() if differs(table)}
-        changed |= side_files(beside, state)
-        if not changed:
-            return  # also when lines of times wait to be settled: only a write that says something new does that
-        contents["row_time"] = _times_file(beside.times)
-        if differs("row_time"):
-            changed["row_time.sql"] = contents["row_time"]
-        _replace(base, self.tables, changed)
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)

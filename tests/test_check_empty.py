@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
@@ -29,7 +29,7 @@ class TestCheckEmpty(unittest.TestCase):
             fs = LocalFS(ROOT)
             results = run_checks(
                 fs=fs,
-                codec=SqlDumpCodec(),
+                codec=WikiCodec(),
                 store=None,
                 pack=None,
                 check_rows=faults_of,
@@ -49,7 +49,7 @@ class TestCheckEmpty(unittest.TestCase):
             fs = LocalFS(ROOT)
             results = run_checks(
                 fs=fs,
-                codec=SqlDumpCodec(),
+                codec=WikiCodec(),
                 store=SqliteStore(str(Path(tmp) / "kb.db")),
                 pack=pack,
                 check_rows=faults_of,

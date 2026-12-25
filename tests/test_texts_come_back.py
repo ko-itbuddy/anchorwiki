@@ -38,6 +38,7 @@ from kagkit.application.texts_uc import TextsOutcome, bring_texts  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.pack_schema import ChunkerRule, EvidenceKindSpec  # noqa: E402
 from kagkit.domain.not_seen import FILE_GONE, FOLDER_AWAY, NOT_HELD, OTHER_KIND, OTHER_TEXT, SENSITIVE  # noqa: E402
+from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
 from tests.test_living_codec import CLOCK  # noqa: E402
 from tests.test_local_text import without_texts  # noqa: E402
@@ -98,8 +99,8 @@ class TextsComeBackCase(unittest.TestCase):
         """The wiki as another computer has it that took its files: every place, and no text."""
         self.known = {str(c["chunk_id"]): str(c["text"]) for c in rows.table("chunk")}
         dumps = str(self.kb / "dumps")
-        SqlDumpCodec().write(dumps, rows)
-        way, state = self.codec.way(self.database, dumps), SqlDumpCodec().load(dumps)
+        WikiCodec().write(dumps, rows)
+        way, state = self.codec.way(self.database, dumps), said_by_files(dumps)
         found = stamps.look(Path(dumps), {}, way.clock, stamps.migrations(Path(dumps)))
         with self.database.become(without_texts(rows), state.uids, None, lambda db: way.say(db, found.stamps, "1"))[0]:
             pass

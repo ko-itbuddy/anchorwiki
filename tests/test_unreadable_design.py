@@ -19,6 +19,7 @@ from kagkit.domain.design_unit import DesignUnitSpec, render_unit_markdown  # no
 from scripts import add_source, check, extract, fetch, ingest, init  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from test_peers import run  # noqa: E402
+from tests.living_codec import read_rows  # noqa: E402
 
 
 def unit(name: str) -> str:
@@ -52,7 +53,7 @@ class UnreadableDesignTest(unittest.TestCase):
 
     def stored(self) -> set[str]:
         ctx = load_kb_context(self.kb, sources="skip")
-        return {str(row["id"]) for row in ctx.codec.read(str(ctx.dump_dir)).table("node")}
+        return {str(row["id"]) for row in read_rows(ctx.codec, str(ctx.dump_dir)).table("node")}
 
     def test_extract_names_the_file_and_stores_the_others(self) -> None:
         self.write("b", "cp949")

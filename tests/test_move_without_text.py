@@ -22,7 +22,6 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402,F401 - settings of its own
 from kagkit.adapters.codec import journal  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.application import move_format_uc, move_texts_uc  # noqa: E402
 from kagkit.application.move_texts_uc import HISTORY  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER  # noqa: E402
@@ -30,6 +29,7 @@ from kagkit.domain.not_seen import OTHER_TEXT  # noqa: E402
 from kagkit.domain.pack_schema import EvidenceKindSpec  # noqa: E402
 from scripts import _move_texts, _wiring, migrate  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
+from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from tests.test_texts_come_back import RULES, TextsComeBackCase  # noqa: E402
 
 SETTINGS = 'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "{}"\ncache = "sqlite-cache"\n'
@@ -48,7 +48,7 @@ class _Wiki(TextsComeBackCase):
         self.known = self.read_first("doc", beside=OTHER)
         self.wiki = self.repo / "wiki"
         self.dumps = self.wiki / "dumps"
-        SqlDumpCodec("sqldump-4").write(str(self.dumps), self.known)
+        WikiCodec(dump_format="sqldump-4").write(str(self.dumps), self.known)
         self.as_format(self.form)
         self.write({".gitignore": ".state/\n"})
         self.enterContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.home / "cache")}))
@@ -86,7 +86,7 @@ class _Wiki(TextsComeBackCase):
 
     def is_moved(self) -> None:
         """Every row says what it said, value by value, and no file says a word of a text."""
-        rows = SqlDumpCodec("sqldump-5").read(str(self.dumps))
+        rows = WikiCodec(dump_format="sqldump-5").read(str(self.dumps))
         for table in TABLE_ORDER:
             said = [{**row, "text": None} for row in self.known.table("chunk")] if table == "chunk" else self.known.table(table)
             self.assertEqual(sorted(map(str, rows.table(table))), sorted(map(str, said)), table)
@@ -107,7 +107,7 @@ class MoveTest(_Wiki):
         self.is_moved()
         after = self.files()
         self.assertEqual({name for name in before if after[name] != before[name]}, {"chunk.sql", "kb.toml"})
-        ids, had = (SqlDumpCodec(form).load(folder).uids for form, folder in (("sqldump-5", str(self.dumps)), ("sqldump-4", str(self.backup() / "dumps"))))
+        ids, had = (said_by_files(folder, form).uids for form, folder in (("sqldump-5", str(self.dumps)), ("sqldump-4", str(self.backup() / "dumps"))))
         self.assertEqual(ids, had)
         self.assertIn(f"\ntexts: {len(self.texts_of())} passage(s) read again from their originals, each equal to the old one\n", out)
         self.assertEqual(self.held(), self.texts_of())
@@ -132,7 +132,7 @@ class SavedCopiesMoveTest(_Wiki):
 
     def move_of(self, kind: str) -> None:
         self.known = self.read_first(kind)
-        SqlDumpCodec("sqldump-4").write(str(self.dumps), self.known)
+        WikiCodec(dump_format="sqldump-4").write(str(self.dumps), self.known)
         if kind == "web":  # the saved pages lie in the wiki
             shutil.rmtree(self.wiki / "snapshots", ignore_errors=True)
             shutil.copytree(self.repo / "web", self.wiki / "snapshots")

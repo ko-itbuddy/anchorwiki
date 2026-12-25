@@ -26,6 +26,7 @@ from scripts import add_source, answer, build, check, delete, fetch, link, peers
 from scripts._wiring import load_kb_context
 from tests.test_peers import NamingCase, a_node, run
 from tests.hashes import read_of  # noqa: E402
+from tests.living_codec import read_rows, whole_state, write_rows  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 API, POLICY = "rule.refund_api", "rule.refund_policy"
@@ -217,10 +218,10 @@ class TestLinks(LinkCase):
     def test_the_place_is_asked_by_id_and_what_else_the_row_says_stays(self) -> None:
         self.link()
         ctx = load_kb_context(str(self.plan), sources="skip")
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         row = rows.get("source", ("kb.shop",))
         rows.upsert("source", {**row, "settings_json": json.dumps({**json.loads(row["settings_json"]), "later": ["x"]})})
-        self.assertEqual(ctx.codec.write(str(ctx.dump_dir), rows), ())
+        self.assertEqual(write_rows(ctx.codec, str(ctx.dump_dir), rows), ())
         self.ok(peers, "remove", "shop")
         self.ok(peers, "name", "--name", "store", "--kb", str(self.shop))
         self.assertEqual(self.one()["status"], "unchecked")
@@ -232,7 +233,7 @@ class TestLinks(LinkCase):
         self.ok(peers, "add", str(self.shop))
         self.put(self.shop, API, "환불 API v2", "POST /v2/refunds")
         self.link()
-        settings = json.loads(load_kb_context(str(self.plan), sources="skip").codec.read(str(self.plan / "dumps")).get("source", ("kb.shop",))["settings_json"])
+        settings = json.loads(read_rows(load_kb_context(str(self.plan), sources="skip").codec, str(self.plan / "dumps")).get("source", ("kb.shop",))["settings_json"])
         self.assertEqual((settings["later"], settings["id"]), (["x"], read_identity(self.shop).id))
 
     def test_a_question_that_only_a_link_fits(self) -> None:
@@ -308,7 +309,7 @@ class TestLinks(LinkCase):
 
         def state() -> dict:
             ctx = load_kb_context(str(self.plan), sources="skip")
-            now = ctx.codec.load(str(ctx.dump_dir))
+            now = whole_state(ctx.codec, str(ctx.dump_dir))
             return times_of(now.rows, now.times)
 
         first = state()

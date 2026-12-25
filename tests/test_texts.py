@@ -21,6 +21,7 @@ from kagkit.adapters.store.opened import ask  # noqa: E402
 from kagkit.adapters.store.read_models import CHUNK, cols  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.ports.rows import Tried  # noqa: E402
+from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from tests.test_living_codec import CLOCK  # noqa: E402
 from tests.test_living_database import PACK, invented, one_file  # noqa: E402
 from tests.test_local_text import NODES, PASSAGES, without_texts  # noqa: E402
@@ -36,7 +37,7 @@ class TextsTest(unittest.TestCase):
         self.files = self.home / "kb" / "dumps"
         self.files.mkdir(parents=True)
         self.rows = invented(NODES, PASSAGES)
-        SqlDumpCodec().write(str(self.files), self.rows)
+        WikiCodec().write(str(self.files), self.rows)
         self.codec, self.database = self.made("cache")
         self.hold(without_texts(self.rows))
 
@@ -46,7 +47,7 @@ class TextsTest(unittest.TestCase):
 
     def hold(self, rows: Rows, keep_refused: bool = False) -> None:
         """The database has these rows and says that they are those of the files."""
-        way, state = self.codec.way(self.database, str(self.files)), SqlDumpCodec().load(str(self.files))
+        way, state = self.codec.way(self.database, str(self.files)), said_by_files(str(self.files))
         found = stamps.look(self.files, {}, way.clock, stamps.migrations(self.files))
         with self.database.become(rows, state.uids, None, lambda db: way.say(db, found.stamps, "1"), keep_refused=keep_refused)[0]:
             pass

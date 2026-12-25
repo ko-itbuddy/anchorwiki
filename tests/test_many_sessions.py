@@ -18,7 +18,8 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters import state_lock as lock  # noqa: E402
 from kagkit.adapters.codec import sqldump  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, files_apart  # noqa: E402
+from kagkit.adapters.codec.sqldump import files_apart  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
@@ -41,7 +42,7 @@ class Case(unittest.TestCase):
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "kb"
         self.dumps, self.journal = self.kb / "dumps", self.kb / ".state" / "dumps-journal"
         self.dumps.mkdir(parents=True)
-        self.codec = SqlDumpCodec()
+        self.codec = WikiCodec()
         self.codec.write(str(self.dumps), rows("old"))
 
     def stage(self) -> None:
@@ -202,7 +203,7 @@ class TestTheLock(Case):
 
     def test_an_add_that_comes_during_another_is_stored_too(self) -> None:
         def add(number: int, meanwhile: threading.Thread | None = None) -> None:
-            codec = SqlDumpCodec()
+            codec = WikiCodec()
             self.assertIsNone(journal_question(self.kb))
             with codec.locked(str(self.dumps)):
                 now = codec.read(str(self.dumps))

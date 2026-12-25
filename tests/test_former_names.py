@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from scripts import build, delete, query, record, restore, review  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from tests.living_codec import LivingCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain.former_names import Found, find, find_in_key, settled  # noqa: E402
@@ -34,11 +34,11 @@ class FormerNames(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.files = str(self.home / "kb" / "dumps")
-        rows = SqlDumpCodec().read(str(SHOP))
+        rows = WikiCodec().read(str(SHOP))
         for one in (OLD, CALLER):
             rows.upsert("node", node(one))
         rows.upsert("edge", {"src": CALLER, "rel": "calls", "dst": OLD, "origin": "extract", "confidence": "heuristic"})
-        SqlDumpCodec("sqldump-4").write(self.files, rows)
+        WikiCodec().write(self.files, rows)
         self.codec = LivingCodec(self.home / "rows")
 
     def rename(self, old: str, new: str) -> None:
@@ -113,17 +113,17 @@ class OldNamesInCommands(unittest.TestCase):
     def setUp(self) -> None:
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
         self.files = str(self.kb / "dumps")
-        rows = SqlDumpCodec().read(str(SHOP))
+        rows = WikiCodec().read(str(SHOP))
         for one in (OLD, CALLER, OTHER):
             rows.upsert("node", node(one))
         rows.upsert("edge", {"src": CALLER, "rel": "calls", "dst": OLD, "origin": "extract", "confidence": "heuristic"})
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         codec.write(self.files, rows)
         (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "sqlite-cache"\n', encoding="utf-8")
         self.rename(OLD, NEW)
 
     def rename(self, old: str, new: str) -> None:
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         rows, moved = take_along(codec.load(self.files).rows, Renames({old: new}))
         codec.write(self.files, rows, moved=moved)
 
@@ -147,9 +147,9 @@ class OldNamesInCommands(unittest.TestCase):
         self.assertIn(f"{OLD} is called {NEW} now", err)
 
     def test_a_name_that_two_rows_have_had_lists_them(self) -> None:
-        rows = SqlDumpCodec("sqldump-4").load(self.files).rows
+        rows = WikiCodec().load(self.files).rows
         rows.upsert("node", node(OLD))
-        SqlDumpCodec("sqldump-4").write(self.files, rows)
+        WikiCodec().write(self.files, rows)
         self.rename(OLD, NEWEST)
         code, out, err = self.ran(record, "show", "--row", f"node:{OLD}")
         self.assertEqual(code, 0, out + err)
@@ -158,7 +158,7 @@ class OldNamesInCommands(unittest.TestCase):
         self.assertIn(f"  node:{NEWEST}", err)
 
     def test_a_former_name_that_another_row_bears_today_is_said(self) -> None:
-        rows = SqlDumpCodec("sqldump-4").load(self.files).rows
+        rows = WikiCodec().load(self.files).rows
         self.assertEqual(find(rows, "fn.s/P.java::P.of"), Found((NEW,), True, (OTHER,)))
         code, out, err = self.ran(record, "show", "--row", f"node:{OLD}")
         self.assertEqual(code, 0, out + err)
@@ -168,7 +168,7 @@ class OldNamesInCommands(unittest.TestCase):
         code, out, err = self.ran(delete, f"edge:{CALLER}|calls|{OLD}", "--reason", "gone", "--apply")
         self.assertEqual(code, 0, out + err)
         self.assertIn(f"is called edge:{CALLER}|calls|{NEW} now", err)
-        self.assertEqual(SqlDumpCodec("sqldump-4").load(self.files).rows.table("edge").count(
+        self.assertEqual(WikiCodec().load(self.files).rows.table("edge").count(
             {"src": CALLER, "rel": "calls", "dst": NEW, "origin": "extract", "confidence": "heuristic"}), 0)
         code, out, err = self.ran(restore, f"edge:{CALLER}|calls|{NEW}", "--apply")
         self.assertEqual(code, 0, out + err)
@@ -183,9 +183,9 @@ class OldNamesInCommands(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in Path(self.files).glob("*.sql")}, before)
 
     def test_a_deleted_key_is_meant_as_it_is_written(self) -> None:
-        rows = SqlDumpCodec("sqldump-4").load(self.files).rows
+        rows = WikiCodec().load(self.files).rows
         rows.upsert("node", node(OLD))
-        SqlDumpCodec("sqldump-4").write(self.files, rows)
+        WikiCodec().write(self.files, rows)
         self.assertEqual(self.ran(delete, f"node:{OLD}", "--reason", "gone", "--apply")[0], 0)
         code, out, err = self.ran(restore, f"node:{OLD}", "--apply")
         self.assertEqual(code, 0, out + err)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Collection, Iterable, Mapping, Protocol
 
-from kagkit.domain.model import Rows
+from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Deletions
 from kagkit.domain.stale_note import Seen
@@ -24,8 +24,12 @@ FINDABLE: Mapping[str, tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class Why:
-    """What rows cannot say themselves; the arguments of `DumpCodec.write`, with the same meaning.
+    """What rows cannot say themselves. The times of the rows are set by the write, nobody can hand them in.
 
+    `by_hand`: rows that a person or a model wrote, whatever origin they give. `moved`: the key of a row -> the keys it had before.
+    `restored`: the key of a row that comes back -> when it was created and last changed. `deletions`: the lines as `removal_uc` alone
+    changes them, else the stored ones stay. `seen`: which cited texts were compared with their originals just now. `whole`: one refused
+    row stops the whole write, for the call of a person or a model.
     `ids`: the name and the text of a table of moved ids. It stands beside the dumps if these rows arrive, and only then."""
 
     by_hand: Collection[tuple[str, Key]] = ()
@@ -84,6 +88,10 @@ class Look(Protocol):
 
     def format_errors(self) -> list[str]:
         """What is wrong with the form of what is stored; ["empty input"] where there is no row."""
+        ...
+
+    def whole(self) -> DumpState:
+        """All of it at once, for a check or a move: what a merge has brought beside a deletion is told, and not settled yet."""
         ...
 
 

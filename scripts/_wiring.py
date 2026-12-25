@@ -60,7 +60,7 @@ from kagkit.domain.freshness import RUN_FETCH
 from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, DumpState, Source, SourceUnreachableError, UntrustedRepositoryError, Rows, older_format
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
 from kagkit.domain.pack_merge import merge_packs
-from kagkit.domain.pack_schema import Pack
+from kagkit.domain.pack_schema import NO_PACK, Pack
 from kagkit.domain.personal_data import looks_like
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.repository import repository_in
@@ -433,7 +433,7 @@ def add_kb_option(
 
 
 def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None) -> Any:
-    """With `first` the rows are found and changed in the living database. Without a pack to make one with, the files are only read or moved."""
+    """With `first` the rows are found and changed in the living database. Without it the files are only moved, or looked at for their form."""
     if name in DUMP_FORMATS:
         files = SqlDumpCodec(name, guard, clock, first)
         return files if first is None else LivingCodec(files, first, clock or SystemClock())
@@ -762,8 +762,8 @@ def _local_sources(kb_dir: Path, rows: Sequence[dict[str, Any]]) -> list[Path]:
     return [kb_dir / place for place in places if not place.startswith(("http://", "https://"))]
 
 
-def _places_in(kb_dir: Path, codec: Any) -> list[Path]:
-    with codec.look(str(kb_dir / "dumps"), "source") as unit:
+def _places_in(kb_dir: Path, look: Callable[..., Any]) -> list[Path]:
+    with look(str(kb_dir / "dumps"), "source") as unit:
         return _local_sources(kb_dir, unit.find("source"))
 
 
@@ -772,9 +772,13 @@ def _packs_outside(kb_dir: Path, cfg: KBConfig) -> list[Path]:
 
 
 def _open(kb_dir: Path, cfg: KBConfig, sources: bool, old_too: bool = False) -> list[Question]:
-    """From the files: a database is made with the pack, and that is among what is asked about."""
-    old = old_too and cfg.codec in OLD_FORMATS
-    places = [] if not sources else _local_sources(kb_dir, _old_sources(kb_dir)) if old else _places_in(kb_dir, make_codec(cfg.codec))
+    """The pack is among what is asked about, so the sources are looked at without it."""
+    if not sources:
+        places = []
+    elif old_too and cfg.codec in OLD_FORMATS:
+        places = _local_sources(kb_dir, _old_sources(kb_dir))
+    else:
+        places = _places_in(kb_dir, make_codec(cfg.codec, first=RowsFirst(lambda: None, NO_PACK)).look_at_some)
     return open_questions(kb_dir, places, _packs_outside(kb_dir, cfg), git=sources)
 
 
@@ -860,9 +864,9 @@ def load_kb_context(
     moves = moving and cfg.codec in OLD_FORMATS and cfg.codec != "sqldump"  # that one is moved with an older program first
     codec = make_codec("sqldump-4" if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack))
     codec.refuse_newer(str(kb_dir / "dumps"))
-    if sources != "skip" and (questions := open_questions(kb_dir, _places_in(kb_dir, codec))):
-        raise UntrustedRepositoryError(refusal(kb_dir, questions))
     store = make_kept_store(cfg, kb_dir, codec)
+    if sources != "skip" and (questions := open_questions(kb_dir, _places_in(kb_dir, codec.look))):
+        raise UntrustedRepositoryError(refusal(kb_dir, questions))
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()

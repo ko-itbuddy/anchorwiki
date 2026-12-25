@@ -11,7 +11,7 @@ import unittest
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.adapters.peers import read_identity
 from kagkit.adapters.seen_kbs import _LARGEST, _MOST_REFS, commit_of, repository_of
 from kagkit.domain.model import Rows
@@ -36,7 +36,7 @@ class StrangerHoldsLinksTest(LinkCase):
     """`plan` is the stranger's now, and its rows were written past our commands."""
 
     def forge(self, change: Callable[[Rows], None]) -> None:
-        codec, place = SqlDumpCodec("sqldump-4"), str(self.plan / "dumps")
+        codec, place = WikiCodec(), str(self.plan / "dumps")
         rows = codec.read(place)
         change(rows)
         codec.write(place, rows)
@@ -66,7 +66,7 @@ class StrangerHoldsLinksTest(LinkCase):
 
     def each_field(self) -> Iterator[tuple[str, dict[str, tuple[int, str]]]]:
         self.link()
-        codec, place = SqlDumpCodec("sqldump-4"), str(self.plan / "dumps")
+        codec, place = WikiCodec(), str(self.plan / "dumps")
         first = codec.read(place)
         for name, change in (
             ("kb", self.attrs(kb=BAD)), ("item", self.attrs(item=BAD)), ("item_type", self.attrs(item_type=BAD)), ("url", self.attrs(url="javascript:alert(1)//" + BAD)),
@@ -98,13 +98,13 @@ class StrangerHoldsLinksTest(LinkCase):
 
     def test_what_is_no_json_or_too_deep_ends_no_command_in_a_long_error(self) -> None:
         self.link()
-        first = SqlDumpCodec("sqldump-4").read(str(self.plan / "dumps"))
+        first = WikiCodec().read(str(self.plan / "dumps"))
         deep = "[" * 100_000 + "]" * 100_000
         for name, change in (
             ("deep settings", self.source(deep)), ("no object", self.source("[1]")),
             ("deep item", lambda rows: rows.upsert("node", {**(rows.get("node", (THERE,)) or {}), "attrs_json": deep})),
         ):
-            SqlDumpCodec("sqldump-4").write(str(self.plan / "dumps"), first)
+            WikiCodec().write(str(self.plan / "dumps"), first)
             try:
                 self.forge(change)
             except (ValueError, RecursionError):

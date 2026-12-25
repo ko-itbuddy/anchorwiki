@@ -23,9 +23,10 @@ from old_form import commit, git, old_extract  # noqa: E402
 
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec, write_rows  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
@@ -60,7 +61,7 @@ class _KB:
 
     def __init__(self, root: Path, pack_name: str = "code-repo") -> None:
         self.root, self.dir = root, root / "kb"
-        self.fs, self.codec = LocalFS(ROOT), SqlDumpCodec()
+        self.fs, self.codec = LocalFS(ROOT), WikiCodec()
         self.pack = TomlPackLoader().load(str(ROOT / "packs" / pack_name))
         self.clock = FixedClock(datetime(2026, 12, 1, tzinfo=timezone.utc))
         init_kb(
@@ -297,9 +298,9 @@ class MigrationTest(_Case):
     def test_a_write_that_differs_from_the_plan_fails_and_names_the_rows(self) -> None:
         kb, _ = self.name_only_call()
         before = kb.rows()
-        write = kb.codec.write
+        become = LivingChange.become
 
-        def refusing(dump_dir: str, rows, *_, **__):
+        def refusing(unit: LivingChange, rows: Rows, *, of: str) -> None:
             planned = Rows({t: list(rows.table(t)) for t in TABLE_ORDER})
             # The gateway leaves a new node out and keeps the row that was to be deleted.
             gone = "one/b.py::purge"
@@ -310,9 +311,9 @@ class MigrationTest(_Case):
             for node in before.table("node"):
                 if node["id"] in ("fn.a.go", "fn.b.purge"):
                     planned.upsert("node", node)
-            return write(dump_dir, planned)
+            become(unit, planned, of=of)
 
-        with mock.patch.object(kb.codec, "write", side_effect=refusing):
+        with mock.patch.object(LivingChange, "become", refusing):
             result = kb.migrate()
         self.assertEqual((result.ok, result.exit_code), (False, 1))
         self.assertIn("node:fn.one/b.py::purge", result.errors[0])
@@ -353,7 +354,7 @@ class MigrationTest(_Case):
         git(self.tmp, "clone", "-q", "--depth", "1", f"{HOST}one", str(shallow))
         rows = kb.rows()
         rows.upsert("source", dict(rows.get("source", ("one",)), location=str(shallow)))
-        kb.codec.write(kb.dumps, rows)
+        write_rows(kb.codec, kb.dumps, rows)
         files = kb.files()
         result = kb.migrate()
         self.assertEqual((result.ok, result.exit_code), (False, 4))
@@ -367,7 +368,7 @@ class MigrationTest(_Case):
             anchor = json.loads(item["anchor_json"])
             if item["source"] == "one":
                 rows.upsert("evidence", dict(item, anchor_json=json.dumps(dict(anchor, commit="0" * 40))))
-        kb.codec.write(kb.dumps, rows)
+        write_rows(kb.codec, kb.dumps, rows)
         self.assertEqual(kb.migrate().exit_code, 4)
         result = self.applied(kb, hold_unreadable=frozenset({"one"}))
         self.assertEqual(result.held["node:fn.tools.purge"], "commit-unreadable")
@@ -384,7 +385,7 @@ class MigrationTest(_Case):
         good = next(e for e in rows.table("evidence") if e["row_key"] == key)
         locator = json.loads(good["locator_json"])
         rows.upsert("evidence", dict(good, locator_json=json.dumps(dict(locator, line=2))))
-        kb.codec.write(kb.dumps, rows)
+        write_rows(kb.codec, kb.dumps, rows)
         before = reviews(kb.rows(), key)
         result = self.applied(kb)
         self.assertEqual(
@@ -393,7 +394,7 @@ class MigrationTest(_Case):
         self.assertEqual(reviews(kb.rows(), key), before)
         rows = kb.rows()
         rows.upsert("evidence", good)
-        kb.codec.write(kb.dumps, rows)
+        write_rows(kb.codec, kb.dumps, rows)
         self.assertEqual(self.applied(kb).held, {})
         self.assertEqual(reviews(kb.rows(), PURGE), reviews(want.rows(), PURGE))
 
@@ -458,7 +459,7 @@ class MigrationTest(_Case):
         rows = kb.rows()
         for node_id, summary in (("fn.tools.purge", "first edit"), ("fn.one.tools.purge", "second edit")):
             rows.upsert("node", dict(rows.get("node", (node_id,)), summary=summary, origin="agent", confidence="heuristic"))
-        kb.codec.write(kb.dumps, rows)
+        write_rows(kb.codec, kb.dumps, rows)
         result = self.applied(kb)
         self.assertEqual(result.held["node:fn.tools.purge"], "conflicting hand edits")
         self.assertEqual(result.held["node:fn.one.tools.purge"], "conflicting hand edits")
@@ -470,7 +471,7 @@ class MigrationTest(_Case):
         rows = kb.rows()
         kb.source("gone", self.tmp / "gone")
         commit(kb.dir, {})
-        kb.codec.write(kb.dumps, rows.__class__({t: [r for r in kb.rows().table(t) if not (t == "source" and r["name"] == "gone")] for t in TABLE_ORDER}))
+        write_rows(kb.codec, kb.dumps, rows.__class__({t: [r for r in kb.rows().table(t) if not (t == "source" and r["name"] == "gone")] for t in TABLE_ORDER}))
         commit(kb.dir, {})
         result = self.applied(kb)
         self.assertIn("a source this KB used before cannot be read: gone", result.held["node:fn.tools.purge"])
@@ -478,7 +479,7 @@ class MigrationTest(_Case):
     def test_an_interrupted_apply_is_finished_by_running_it_again(self) -> None:
         kb = self.two_copies("refuted")
         files = kb.files()
-        with mock.patch.object(kb.codec, "write", side_effect=OSError("disk full")):
+        with mock.patch("kagkit.adapters.store.unit._replace", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 kb.migrate()
         self.assertEqual(kb.files(), files)
@@ -552,7 +553,7 @@ class MigrationTest(_Case):
         rows = kb.rows()
         for item in rows.table("review"):
             rows.upsert("review", dict(item, reviewed_at="2026-12-01T00:00:00+00:00"))
-        kb.codec.write(kb.dumps, rows)
+        write_rows(kb.codec, kb.dumps, rows)
         self.applied(kb)
         self.assertEqual([r[:2] for r in reviews(kb.rows(), PURGE)], [(1, "pass"), (2, "refuted")])
 

@@ -8,7 +8,7 @@ from pathlib import Path
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.clock import SystemClock
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, latest_verdicts
-from scripts._wiring import make_codec
+from tests.living_codec import WikiCodec
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 PROOF = {
@@ -33,7 +33,7 @@ class ReviewsStayValid(unittest.TestCase):
     def test_every_review_of_the_examples_counts(self) -> None:
         for name in ("shop", "town-library"):
             with self.subTest(name):
-                rows = make_codec("sqldump-4", clock=SystemClock()).read(str(EXAMPLES / name / "kb" / "dumps"))
+                rows = WikiCodec(clock=SystemClock()).read(str(EXAMPLES / name / "kb" / "dumps"))
                 reviewed = {str(r["row_key"]) for r in rows.table("review")}
                 self.assertGreater(len(reviewed), 50)
                 self.assertEqual(reviewed - set(latest_verdicts(rows)), set())

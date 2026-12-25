@@ -32,7 +32,7 @@ from kagkit.domain.faults import RowsRefused  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
 from kagkit.ports.protocols import Attach  # noqa: E402
 from scripts import record  # noqa: E402
-from tests.living_codec import LivingCodec  # noqa: E402
+from tests.living_codec import LivingCodec, WikiCodec  # noqa: E402
 from tests.test_living_database import node  # noqa: E402
 from tests.test_peers import run  # noqa: E402
 from tests.test_sync_of_rows import SHOP, told  # noqa: E402
@@ -50,12 +50,12 @@ class RowsFirstTest(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.files = self.home / "kb" / "dumps"
-        SqlDumpCodec(FORMAT).write(str(self.files), SqlDumpCodec().read(str(SHOP)))
+        WikiCodec().write(str(self.files), WikiCodec().read(str(SHOP)))
         self.codec = LivingCodec(self.home / "rows")
         self.database = LivingDatabase(self.home / "rows", PACK)
         self.add(node("fn.new::first"))
 
-    def add(self, *nodes: dict, codec: LivingCodec | SqlDumpCodec | None = None) -> None:
+    def add(self, *nodes: dict, codec: LivingCodec | None = None) -> None:
         codec = codec or self.codec
         rows = codec.load(str(self.files)).rows
         for one in nodes:
@@ -106,7 +106,7 @@ class RowsFirstTest(unittest.TestCase):
         self.assertEqual((self.bytes(), told(self.database.path)), (files, rows))
 
     def test_a_unit_looks_at_new_and_changed_rows_alone(self) -> None:
-        self.add({**node("fn.old::a"), "type": "oldfault"}, codec=SqlDumpCodec(FORMAT))
+        self.add({**node("fn.old::a"), "type": "oldfault"}, codec=WikiCodec())
         with self.codec.change(str(self.files)) as unit:
             unit.put("node", [node("fn.new::a")])
             self.assertEqual(unit.keep(), ())
@@ -132,7 +132,7 @@ class RowsFirstTest(unittest.TestCase):
         self.assertEqual(self.bytes(), files)
 
     def test_a_fault_of_before_stops_no_repair_but_a_new_one_is_told_alone(self) -> None:
-        self.add({**node("fn.old::a"), "type": "oldfault"}, codec=SqlDumpCodec(FORMAT))
+        self.add({**node("fn.old::a"), "type": "oldfault"}, codec=WikiCodec())
         self.add(node("fn.new::a"))
         with self.assertRaises(RowsRefused) as told_:
             self.add({**node("fn.new::b"), "type": "newfault"})

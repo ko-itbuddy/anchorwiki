@@ -13,6 +13,7 @@ import tests  # noqa: F401 - settings of its own
 from scripts import add_source, init, record, update
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
+from tests.living_codec import read_rows
 
 CODE = "def pay(x):\n    return x\n\n\nclass Till:\n    def open(self):\n        return 1\n"
 CLASS, METHOD, PAY = "cla.code/a.py::Till", "fn.code/a.py::Till.open", "fn.code/a.py::pay"
@@ -47,7 +48,7 @@ class HandRows(unittest.TestCase):
 
     def stored(self, table: str, key: tuple[str, ...]) -> dict:
         ctx = load_kb_context(self.kb, sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir)).get(table, key)
+        return read_rows(ctx.codec, str(ctx.dump_dir)).get(table, key)
 
     def test_a_new_row_is_never_stored_as_a_tools(self) -> None:
         place = ("--evidence", "code:a.rb:1")  # no tool reads this file: what one reads is the tool's to add

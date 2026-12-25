@@ -20,7 +20,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec, whole_state  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.model import TABLE_SPECS  # noqa: E402
@@ -68,7 +68,7 @@ class _DatedCase(GitKBCase):
 class DatesFromTheStoreTest(_DatedCase):
     def setUp(self) -> None:
         super().setUp()
-        codec, dumps = SqlDumpCodec(self.codec_name), str(self.kb / "dumps")
+        codec, dumps = WikiCodec(), str(self.kb / "dumps")
         rows = codec.read(dumps)
         edge = rows.table("edge")[0]
         others = {edge["src"], edge["dst"]}
@@ -102,7 +102,7 @@ class DatesFromTheStoreTest(_DatedCase):
 
     def test_the_kept_view_holds_no_date(self) -> None:
         with self.view() as (ctx, _):
-            lines = ctx.codec.load(str(ctx.dump_dir)).times
+            lines = whole_state(ctx.codec, str(ctx.dump_dir)).times
         written = {line[at] for of_row in lines.values() for line in of_row for at in ("created_at", "updated_at") if line[at]}
         self.assertTrue(written)
         [kept] = (self.tmp / "machine").rglob("view.json")

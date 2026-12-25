@@ -18,7 +18,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.application.documents_uc import follow_documents  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations  # noqa: E402
@@ -64,7 +64,7 @@ class WhileTheOriginalsAreAsked(Wiki):
 
     def rows(self, table: str) -> list[dict[str, Any]]:
         """Read by a codec that knows nothing of the one that wrote."""
-        return SqlDumpCodec().read(str(Path(self.kb) / "dumps")).table(table)
+        return WikiCodec().read(str(Path(self.kb) / "dumps")).table(table)
 
     def nodes(self) -> set[str]:
         return {str(n["id"]) for n in self.rows("node")}
@@ -139,7 +139,7 @@ class ChangesOfPacks(unittest.TestCase):
         kb = str(top / "wiki" / "kb")
 
         def recorded() -> set[str]:
-            return {str(r["pack"]) for r in SqlDumpCodec().read(str(Path(kb) / "dumps")).table("schema_migration")}
+            return {str(r["pack"]) for r in WikiCodec().read(str(Path(kb) / "dumps")).table("schema_migration")}
 
         self.assertEqual(run_script(init.main, "--pack", "packs/code-repo", "--kb", kb)[0], 0)
         ctx = load_kb_context(kb, sources="skip")

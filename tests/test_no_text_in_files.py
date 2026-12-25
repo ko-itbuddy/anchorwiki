@@ -20,9 +20,10 @@ from kagkit.adapters.store import dump_lines, living  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
 from kagkit.domain.model import DumpFormatError, Rows  # noqa: E402
+from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from tests.rows_contract import CLOCK  # noqa: E402
 from tests.test_living_database import PACK, invented, one_file, with_a_changed_letter  # noqa: E402
-from tests.test_local_text import NODES, PASSAGES, without_texts  # noqa: E402
+from tests.test_local_text import NODES, PASSAGES  # noqa: E402
 from tests.test_sync_of_rows import SHOP, Changes  # noqa: E402
 
 FORM = "sqldump-5"
@@ -80,19 +81,19 @@ class NoTextInFilesTest(_Files):
         self.assertEqual(SqlDumpCodec(FORM).check_format(str(self.files)), [])
         self.assertEqual(self.here.texts(), KNOWN)
 
-    def test_both_writers_write_the_same_line(self) -> None:
+    def test_a_change_and_a_first_write_write_the_same_line(self) -> None:
         data = self.chunk.read_bytes()
         other = self.home / "other"
-        rows, uids = self.here.rows(), SqlDumpCodec(FORM).load(str(self.files)).uids
+        rows, uids = self.here.rows(), said_by_files(str(self.files), FORM).uids
         with mock.patch("kagkit.adapters.codec.sqldump.assign", return_value=uids):
-            SqlDumpCodec(FORM, clock=CLOCK).write(str(other), rows)
+            WikiCodec(clock=CLOCK, dump_format=FORM).write(str(other), rows)
         self.assertEqual((other / "chunk.sql").read_bytes(), data)
 
     def test_a_file_with_text_is_refused(self) -> None:
         shutil.rmtree(self.files)
         Computer(self.home / "old", self.files, "sqldump-4").become(invented(NODES, PASSAGES))
         before = self.chunk.read_bytes()
-        for read in (self.there.rows, lambda: SqlDumpCodec(FORM).read(str(self.files)), lambda: dump_lines.read("chunk", before, dump_format=FORM)):
+        for read in (self.there.rows, lambda: said_by_files(str(self.files), FORM), lambda: dump_lines.read("chunk", before, dump_format=FORM)):
             with self.assertRaisesRegex(DumpFormatError, "chunk.sql:1: the line holds the text of a passage") as told:
                 read()
             self.assertNotIn("apply_coupon", str(told.exception))
@@ -100,9 +101,21 @@ class NoTextInFilesTest(_Files):
         self.assertEqual(self.chunk.read_bytes(), before)
 
     def test_the_present_format_refuses_a_file_without_text(self) -> None:
-        for read in (lambda: SqlDumpCodec().read(str(self.files)), lambda: dump_lines.read("chunk", self.chunk.read_bytes())):
+        for read in (lambda: said_by_files(str(self.files), "sqldump-4"), lambda: dump_lines.read("chunk", self.chunk.read_bytes())):
             with self.assertRaises(ValueError):
                 read()
+
+    def test_beside_a_broken_file_the_passages_are_read_by_their_format(self) -> None:
+        other, line = self.home / "old", "no line of ours\n"
+        Computer(other, other, "sqldump-4").become(invented(NODES, PASSAGES))
+        for folder in (self.files, other):
+            (folder / "node.sql").write_text(line, encoding="utf-8")
+        for folder, form, texts in ((self.files, FORM, dict.fromkeys(KNOWN)), (other, "sqldump-4", KNOWN)):
+            with self.subTest(form), WikiCodec(dump_format=form).look(str(folder), "chunk") as unit:
+                self.assertEqual({row["chunk_id"]: row["text"] for row in unit.find("chunk")}, texts)
+        for folder, form, says in ((self.files, "sqldump-4", "text of the passage is missing"), (other, FORM, "holds the text of a passage")):
+            with self.subTest(form, wrong=True), self.assertRaisesRegex(ValueError, f"chunk.sql:1: .*{says}"):
+                WikiCodec(dump_format=form).look(str(folder), "chunk").__enter__()
 
     def test_a_clone_misses_the_texts_and_gets_them_without_a_file(self) -> None:
         before = self.chunk.read_bytes()
@@ -134,7 +147,7 @@ class RandomFiles(_Files):
     """Two computers change one wiki. Each has the text of every passage that it had it of, for as long as the row stands."""
 
     def any_changes(self, seed: int) -> None:
-        r, rows = random.Random(seed), SqlDumpCodec().read(str(SHOP))
+        r, rows = random.Random(seed), said_by_files(str(SHOP)).rows
         self.here.become(rows)
         known: list[dict[str, str | None]] = [{c["chunk_id"]: c["text"] for c in rows.table("chunk")}, dict.fromkeys(c["chunk_id"] for c in rows.table("chunk"))]
         computers, version = [self.here, self.there], 0

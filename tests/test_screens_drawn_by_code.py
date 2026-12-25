@@ -18,6 +18,7 @@ from scripts import add_source, extract, fetch, ingest, init, map as map_script,
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run
 from tests.hashes import read_of  # noqa: E402
+from tests.living_codec import read_rows  # noqa: E402
 
 FILE = "AbCdEf123456"
 IMPORT = 'import figma from "@figma/code-connect";\n'
@@ -143,7 +144,7 @@ class InAWiki(unittest.TestCase):
 
     def rows(self):
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir))
+        return read_rows(ctx.codec, str(ctx.dump_dir))
 
     def drawn(self) -> dict[tuple[str, str], tuple[str, str]]:
         return {(e["src"], e["dst"]): (e["origin"], e["confidence"]) for e in self.rows().table("edge") if e["rel"] == "draws"}

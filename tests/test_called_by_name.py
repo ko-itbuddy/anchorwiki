@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.domain.names import is_called, keys_of_name, keys_of_row
 from scripts import answer, build, init, query, review
 from tests.test_peers import run
@@ -45,7 +45,7 @@ class CalledByNameTest(unittest.TestCase):
         assert "max_rows = 200" in settings
         (top / "pack" / "pack.toml").write_text(settings.replace("max_rows = 200", "max_rows = 24"), encoding="utf-8")
         cls.do(init, "--pack", str(top / "pack"))
-        codec, dumps = SqlDumpCodec(), str(top / "kb" / "dumps")
+        codec, dumps = WikiCodec(), str(top / "kb" / "dumps")
         rows = codec.read(dumps)
 
         def node(key: str, kind: str, label: str, summary: str, **attrs: str) -> None:

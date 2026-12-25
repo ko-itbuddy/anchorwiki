@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests.asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
@@ -72,7 +72,7 @@ def ask(folder: str, rows: Rows, questions: tuple[str, ...], plan: QueryPlan | N
     for question in questions:
         done = execute_query(
             decisions=decisions_in(store, PACK),
-            fs=LocalFS(ROOT), codec=SqlDumpCodec(), store=store, clock=FixedClock(NOW), pack=PACK, evidence_adapters={},
+            fs=LocalFS(ROOT), codec=WikiCodec(), store=store, clock=FixedClock(NOW), pack=PACK, evidence_adapters={},
             kb_dir=folder, dump_dir=folder, question=question, plan=plan, check_store_fresh=False,
         )
         assert done.ok, done.errors

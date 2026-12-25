@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.store import dump_lines, import_files, living, stamps  # noqa: E402
 from kagkit.adapters.store.import_files import Aside, FileImport, ShortWay  # noqa: E402
@@ -42,7 +42,7 @@ class ImportFilesTest(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.kb, self.files = self.home / "kb", self.home / "kb" / "dumps"
         shutil.copytree(ROOT / "examples" / "shop" / "kb", self.kb)
-        self.codec, self.ticks = SqlDumpCodec(), 0
+        self.codec, self.ticks = WikiCodec(), 0
         rows = self.codec.load(str(self.files)).rows
         linked(rows, "fn.shop-code/coupons.py::apply_coupon", "rule.one", "a rule elsewhere")
         self.codec.write(str(self.files), rows)

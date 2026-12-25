@@ -18,13 +18,13 @@ class RowsFirst:
     """`folder` gives the place of the living database, None where nothing may be kept."""
 
     def __init__(self, folder: Callable[[], Path | None], pack: Pack) -> None:
-        self._folder, self._pack = folder, pack
+        self._folder, self.pack = folder, pack
         self._memory: LivingDatabase | None = None
 
     def __call__(self, stored: Rows, rows: Rows) -> None:
         """RowsRefused: a new fault. One of before does not stop a write: it may be the one that repairs another."""
-        if faults := faults_of(rows, self._pack):
-            before = set(faults_of(stored, self._pack))
+        if faults := faults_of(rows, self.pack):
+            before = set(faults_of(stored, self.pack))
             if new := [f for f in faults if f not in before]:
                 raise RowsRefused(new)
 
@@ -39,7 +39,7 @@ class RowsFirst:
             return
         from kagkit.adapters.store.checks import RowChecks  # with Pydantic: a write that changes nothing needs none
 
-        with closing(RowChecks(self._pack)) as checks:
+        with closing(RowChecks(self.pack)) as checks:
             if faults := checks.look(changed)[1]:
                 raise RowsRefused([fault.reason for fault in faults])
 
@@ -49,5 +49,5 @@ class RowsFirst:
         from kagkit.adapters.store.in_memory import InMemory
 
         folder = None if in_change else self._folder()
-        self._memory = self._memory or InMemory(self._pack)
-        return [*([] if folder is None else [LivingDatabase(folder, self._pack)]), self._memory]
+        self._memory = self._memory or InMemory(self.pack)
+        return [*([] if folder is None else [LivingDatabase(folder, self.pack)]), self._memory]

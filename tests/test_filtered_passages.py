@@ -21,7 +21,7 @@ import test_leads  # noqa: E402
 import test_search_filters as filters_of  # noqa: E402
 from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application import wiki_reads  # noqa: E402
@@ -158,7 +158,7 @@ class MixedTest(unittest.TestCase):
         plan = QueryPlan(text, (PlanStep("Seed", {}, "s1"), PlanStep("Output", {"vars": ["s1"]}, "o")))
         done = execute_query(
             decisions=decisions_in(store, filters_of.WORK),
-            fs=LocalFS(), codec=SqlDumpCodec("sqldump-4"), store=store, clock=SystemClock(), pack=filters_of.WORK, evidence_adapters={adapter: Dates(**dates)}, kb_dir=str(self.folder),
+            fs=LocalFS(), codec=WikiCodec(), store=store, clock=SystemClock(), pack=filters_of.WORK, evidence_adapters={adapter: Dates(**dates)}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, plan=plan, where=where,
         )
         self.assertTrue(done.ok, done.errors)

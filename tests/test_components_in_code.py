@@ -21,7 +21,7 @@ for place in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.call_graph.reader import TsFunctionCallReader  # noqa: E402
 from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain.pack_merge import merge_packs  # noqa: E402
@@ -271,7 +271,7 @@ class InAKnowledgeBase(unittest.TestCase):
         return done[1] + done[2]
 
     def rows(self):
-        return SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
+        return WikiCodec().read(str(self.kb / "dumps"))
 
     def edges(self, rel: str) -> set[tuple[str, str]]:
         return {(e["src"], e["dst"]) for e in self.rows().table("edge") if e["rel"] == rel}

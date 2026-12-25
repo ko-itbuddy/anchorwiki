@@ -12,7 +12,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.living import NotLiving
@@ -38,6 +37,10 @@ class OriginalsHere:
 
     def __init__(self, ctx: _wiring.KBContext) -> None:
         self._ctx = ctx
+
+    def _codec(self) -> Any:
+        """The codec of the new files, whose database lies in memory alone."""
+        return _wiring.make_codec(NEW_FORMAT, None, self._ctx.clock, RowsFirst(lambda: None, self._ctx.pack))
 
     @contextmanager
     def _apart(self, files: Mapping[str, bytes]) -> Iterator[Path]:
@@ -77,8 +80,7 @@ class OriginalsHere:
 
     def read_again(self, files: Mapping[str, bytes], named: Collection[str]) -> tuple[dict[str, str | None], dict[str, str]]:
         ctx, kb_dir = self._ctx, self._ctx.kb_dir
-        first = RowsFirst(lambda: None, ctx.pack)
-        codec = _wiring.make_codec(NEW_FORMAT, None, ctx.clock, first)
+        codec = self._codec()
         with self._apart(files) as dumps:
             with codec.look(str(dumps)) as look:
                 cited = {str(row["source"]) for row in look.find("chunk")}
@@ -105,7 +107,7 @@ class OriginalsHere:
     def _snapshots(self, dumps: Path, wanted: Collection[str]) -> tuple[dict[str, Any], dict[str, str]]:
         """What a command that reads originals reads them by, and the sources whose origin did not answer, with the reason."""
         lines = (dumps / "source.sql").read_bytes().splitlines(keepends=True) if wanted else []
-        codec, unreached = SqlDumpCodec(), dict[str, str]()
+        codec, unreached = self._codec(), dict[str, str]()
         asked = self._laid_out(dumps.parent / "asked", {
             "source": b"".join(line for line in lines if codec.parse_table("source", line.decode("utf-8"))[0]["name"] in wanted)})
         snapshotter = GitWorktreeSnapshotter(_wiring._warn)

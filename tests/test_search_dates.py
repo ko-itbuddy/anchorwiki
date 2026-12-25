@@ -21,7 +21,6 @@ import tests  # noqa: E402, F401 - settings of its own
 import test_leads  # noqa: E402
 from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
@@ -34,9 +33,9 @@ from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from scripts import answer, build, query  # noqa: E402
 from scripts._filters import calendar_of  # noqa: E402
-from scripts._wiring import make_codec  # noqa: E402
 from test_leads import small_kb  # noqa: E402
 from test_search_filters import WORK, work  # noqa: E402
+from tests.living_codec import WikiCodec, read_rows, write_rows  # noqa: E402
 
 THURSDAY = date(2026, 12, 31)
 NOW = datetime(2026, 12, 23, 1, 2, tzinfo=timezone.utc)
@@ -108,7 +107,7 @@ class SearchDatesTest(unittest.TestCase):
         wanted = {"sort": None, "desc": False, "limit": None, "after": None, **(page or {})}
         return execute_query(
             decisions=decisions_in(self.store, WORK),
-            fs=LocalFS(), codec=make_codec(codec), store=self.store, clock=FixedClock(NOW), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
+            fs=LocalFS(), codec=WikiCodec(), store=self.store, clock=FixedClock(NOW), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, question=text or None, where=where, page=read_page(WORK, where, **wanted) if page else None,
         )
 
@@ -148,7 +147,7 @@ class SearchDatesTest(unittest.TestCase):
         steps = (PlanStep("Seed", {"types": ["option"]}, "s1"), PlanStep(args.pop("do", "Filter"), {"var": "s1", **args}, "s2"), PlanStep("Output", {"vars": ["s2"]}, "out"))
         return execute_query(
             decisions=decisions_in(self.store, WORK),
-            fs=LocalFS(), codec=make_codec(codec), store=self.store, clock=FixedClock(NOW), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
+            fs=LocalFS(), codec=WikiCodec(), store=self.store, clock=FixedClock(NOW), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
             dump_dir=str(self.folder), check_store_fresh=False, question="gizmo", where=read_where(WORK, calendar=calendar_of("+00:00", "", NOW)),
             plan=QueryPlan(question="gizmo", steps=steps))
 
@@ -176,12 +175,12 @@ class DateCommandsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "kb"
         clock, codec = FixedClock(datetime(2026, 11, 3, tzinfo=timezone.utc)), "sqldump-4"
-        init_kb(LocalFS(ROOT), TomlPackLoader(), make_codec(codec), clock, kb_dir=str(self.kb), pack_rel="packs/code-repo",
+        init_kb(LocalFS(ROOT), TomlPackLoader(), WikiCodec(), clock, kb_dir=str(self.kb), pack_rel="packs/code-repo",
                 pack_abs=str(ROOT / "packs" / "code-repo"), codec_name=codec)
         rows = small_kb([("fn.old", "gizmo", "gizmo old"), ("fn.changed", "gizmo", "gizmo before")])
         for at, summary in ((datetime(2026, 11, 3, tzinfo=timezone.utc), "gizmo before"), (datetime(2026, 12, 20, tzinfo=timezone.utc), "gizmo after")):
             rows.upsert("node", {**rows.get("node", ("fn.changed",)), "summary": summary})
-            make_codec(codec, clock=FixedClock(at)).write(str(self.kb / "dumps"), rows)
+            WikiCodec(clock=FixedClock(at)).write(str(self.kb / "dumps"), rows)
         self.enterContext(mock.patch("scripts._wiring.SystemClock", lambda: FixedClock(NOW)))
         self.enterContext(mock.patch.dict("os.environ", KAG_CACHE_DIR=str(self.kb.parent / "cache")))
         self.assertEqual(self.run_command(build)[0], 0)
@@ -206,14 +205,14 @@ class DateCommandsTest(unittest.TestCase):
         self.assertIn("updated >= 2026-12-16T00:00:00+09:00 (asked 7d); now 2026-12-23T10:02:00+09:00", out)
 
     def test_deletions_are_a_list_of_their_own(self) -> None:
-        codec, pack = make_codec("sqldump-4", clock=FixedClock(datetime(2026, 11, 3, tzinfo=timezone.utc))), TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+        codec, pack = WikiCodec(clock=FixedClock(datetime(2026, 11, 3, tzinfo=timezone.utc))), TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
         dumps = str(self.kb / "dumps")
-        rows = codec.read(dumps)
+        rows = read_rows(codec, dumps)
         rows.upsert("node", {**rows.get("node", ("fn.old",)), "id": "fn.gone", "label": "gone gizmo"})
-        codec.write(dumps, rows)
+        write_rows(codec, dumps, rows)
         for name, day, why in (("fn.old", 20, "no longer | used\n- fn.fake"), ("fn.gone", 2, "copied twice")):
             at = FixedClock(datetime(2026, 12, day, tzinfo=timezone.utc))
-            done = delete_rows(make_codec("sqldump-4", clock=at), dumps, pack, at, [f"node:{name}"], reason=why, apply=True)
+            done = delete_rows(WikiCodec(clock=at), dumps, pack, at, [f"node:{name}"], reason=why, apply=True)
             self.assertTrue(done.ok, done.error)
         for args, wanted in (
             (("--deleted",), ["node:fn.old", "node:fn.gone"]), (("--deleted-since", "7d"), ["node:fn.old"]),

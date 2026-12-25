@@ -18,6 +18,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
 from kagkit.domain.model import canonical_json  # noqa: E402
 from kagkit.domain.read_from import branch_in, read_from, repository_names, with_branch  # noqa: E402
@@ -118,7 +119,7 @@ class ReadFromTest(unittest.TestCase):
         return self.top / folder
 
     def rows(self, table: str) -> list[dict]:
-        return SqlDumpCodec().read(str(self.kb / "dumps")).table(table)
+        return WikiCodec().read(str(self.kb / "dumps")).table(table)
 
     def branches(self) -> set[str]:
         return {branch_in(json.loads(r["anchor_json"])) for t in ("evidence", "chunk") for r in self.rows(t)}
@@ -128,7 +129,7 @@ class ReadFromTest(unittest.TestCase):
 
     def forget(self, old_commit: bool = False) -> None:
         """The KB as it was before anybody wrote down a branch."""
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         rows = codec.read(str(self.kb / "dumps"))
         for table in ("evidence", "chunk"):
             rows.set_table(table, [{**r, "anchor_json": canonical_json(with_branch(json.loads(r["anchor_json"]), ""))} for r in rows.table(table)])

@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.application.deleted_list_uc import DeletedList
@@ -404,7 +404,7 @@ class TestAStrangersId(PeersCase):
         self.dumps = self.kb / "dumps"
 
     def forge(self, *nodes: dict, edges: tuple[dict, ...] = (), source: str = "") -> None:
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         rows = codec.read(str(self.dumps))
         for table, given in (("node", nodes), ("edge", edges)):
             for row in given:

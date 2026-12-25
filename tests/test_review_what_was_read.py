@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
@@ -35,7 +35,7 @@ KEY = "node:x"
 class TestWhatWasRead(unittest.TestCase):
     def setUp(self) -> None:
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
-        self.codec, self.dumps = SqlDumpCodec("sqldump-4", clock=CLOCK), str(self.kb / "dumps")
+        self.codec, self.dumps = WikiCodec(clock=CLOCK), str(self.kb / "dumps")
         init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec, CLOCK, kb_dir=str(self.kb), pack_rel="packs/code-repo",
                 pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
         self.record("source", rows_of().table("source")[0])

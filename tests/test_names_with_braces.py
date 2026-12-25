@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.domain.names import exact_names, is_called  # noqa: E402
 from scripts import add_source, answer, build, extract, fetch, ingest, init, query  # noqa: E402
 
@@ -81,7 +81,7 @@ class AnswerTest(unittest.TestCase):
             subprocess.run(["git", *git], cwd=top / "shop", check=True, capture_output=True)
         for command, *args in ((init, "--pack", str(ROOT / "packs/code-repo")), (add_source, "shop", str(top / "shop"), "--kind", "code"), (fetch,), (ingest,), (extract,)):
             cls.do(command, *args)
-        codec, dumps = SqlDumpCodec("sqldump-4"), str(top / "kb" / "dumps")
+        codec, dumps = WikiCodec(), str(top / "kb" / "dumps")
         rows = codec.read(dumps)
         ids = {str(n["label"]): str(n["id"]) for n in rows.table("node") if n["type"] == "function"}
         proof = {str(e["row_key"]): e for e in rows.table("evidence")}

@@ -188,7 +188,8 @@ def _copied(kb: Path, folder: str) -> str:
     """What the KB still holds of its originals, as it lies here now. It is only said: it never stops a push."""
     try:
         ctx = load_kb_context(str(kb), sources="skip")
-        rows = ctx.codec.load(str(ctx.dump_dir)).rows
+        with ctx.codec.look(str(ctx.dump_dir)) as unit:
+            rows = unit.everything()
         looked = copied_originals(ctx.fs, rows, ctx.pack, str(ctx.kb_dir), partial(in_same_repository, ctx.kb_dir))
         said = copied_said(folder, passages_in_files(rows.table("chunk"), ctx.cfg.codec), looked,
                            f"{_start()}migrate.py --format --kb {quoted(str(kb))}", f"{_start()}check.py --kb {quoted(str(kb))}")

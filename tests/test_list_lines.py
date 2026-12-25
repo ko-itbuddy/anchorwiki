@@ -23,6 +23,7 @@ from kagkit.domain.chunking import chunk_list_lines, chunk_markdown_sections  # 
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from tests.living_codec import read_rows  # noqa: E402
 
 PACKS = ROOT / "packs"
 DAY = "2026-12-14.md"
@@ -130,7 +131,7 @@ class TestNothingElseMoves(unittest.TestCase):
         looked_at = 0
         for name in ("shop", "town-library"):
             ctx = load_kb_context(ROOT / "examples" / name / "kb")
-            rows = ctx.codec.read(str(ctx.dump_dir))
+            rows = read_rows(ctx.codec, str(ctx.dump_dir))
             for source in rows.table("source"):
                 if ctx.pack.evidence_kinds[source["kind"]].adapter == "code":
                     continue

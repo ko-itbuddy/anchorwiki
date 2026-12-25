@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.adapters.store.sqlite_store import faults_of
 from kagkit.application.draws_uc import _Writer
 from kagkit.application.gateway import apply_gateway_changes, record_none
@@ -74,7 +74,7 @@ class Written(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.dumps, self.codec = str(Path(folder.name) / "dumps"), SqlDumpCodec()
+        self.dumps, self.codec = str(Path(folder.name) / "dumps"), WikiCodec()
         shop = Invented()
         shop.code("Refund.tsx", "환불 신청", buttons=(("환불하기", "/api/refunds"),))
         shop.screen("refund", "환불", "환불 신청")

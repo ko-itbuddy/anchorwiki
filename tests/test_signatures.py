@@ -19,7 +19,7 @@ from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer  # noqa: E402
 from kagkit.adapters.call_graph.reader import _Given  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
 from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import map_kb_uc  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
@@ -174,7 +174,7 @@ class Stored(KbCase):
         self.assertEqual(done[0], 0, done)
 
     def rows(self):
-        return SqlDumpCodec().read(self.dumps)
+        return WikiCodec().read(self.dumps)
 
     def stored(self, node_id: str) -> dict[str, object] | None:
         said = json.loads(self.rows().get("node", (node_id,))["attrs_json"]).get("signature")
@@ -228,7 +228,7 @@ class Stored(KbCase):
 
     def test_a_hand_cannot_write_it(self) -> None:
         self.map()
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         row = dict(self.rows().get("node", (self.OF,)), origin="agent", confidence="heuristic", summary="The price in cents")
         row.pop("uid", None)
         had = json.loads(row["attrs_json"])

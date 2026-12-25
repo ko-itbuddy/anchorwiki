@@ -14,6 +14,7 @@ from kagkit.adapters.connectors.jira import JiraConnector
 from scripts import add_source, answer, build, extract, fetch, ingest, init, query
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
+from tests.living_codec import read_rows
 
 SITE = "https://example.atlassian.net"
 BLOCKS = {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"}
@@ -67,7 +68,7 @@ class Wiki(unittest.TestCase):
 
     def rows(self):
         ctx = load_kb_context(self.kb, sources="skip")
-        return ctx.codec.read(str(ctx.dump_dir))
+        return read_rows(ctx.codec, str(ctx.dump_dir))
 
     def relations(self) -> list[tuple[str, str, str]]:
         short = lambda node: node.removeprefix("ticket.jira-").upper()  # noqa: E731

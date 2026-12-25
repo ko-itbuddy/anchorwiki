@@ -22,7 +22,7 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from built_once import copy_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
@@ -96,7 +96,7 @@ def _sources_and_kb(template: Path) -> None:
     (template / "notes").mkdir()
     (template / "notes" / "said.md").write_text("# Said\n\nloadAny opens the cart.\n", encoding="utf-8")
     kb = template / "kb"
-    codec = SqlDumpCodec()
+    codec = WikiCodec()
     init_kb(
         LocalFS(ROOT), TomlPackLoader(), codec, CLOCK, kb_dir=str(kb),
         pack_rel="packs/code-repo", pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4",
@@ -117,7 +117,7 @@ class MapCase(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copytree(self.template, self.root, dirs_exist_ok=True)
         self.kb, self.dumps = self.root / "kb", str(self.root / "kb" / "dumps")
-        self.fs, self.codec = LocalFS(ROOT), SqlDumpCodec()
+        self.fs, self.codec = LocalFS(ROOT), WikiCodec()
         self.vcs = make_vcs_by_kind()["code"]
 
     def rows(self):

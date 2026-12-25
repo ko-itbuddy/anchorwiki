@@ -24,7 +24,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.domain.row_time import as_text  # noqa: E402
 from kagkit.ports.rows import Why  # noqa: E402
 from scripts import build, delete, fetch, migrate, query, restore, sync  # noqa: E402
@@ -234,9 +233,9 @@ class TestFilesOpenedByCommands(_KB):
         self.assertEqual(set(self.opened(delete, X, "--purge", "--apply")), {"deleted_row.sql"})
         self.assertNotIn("'x'", "".join(data.decode() for name, data in self.files().items() if name != "deleted_row.sql"))
 
-    def test_ids_are_moved_by_reading_the_files_and_the_database_follows(self) -> None:
+    def test_a_move_of_ids_opens_no_file_and_the_database_follows(self) -> None:
         self.assertEqual(self.opened(migrate, "--apply"), {})
-        self.assertEqual(set(self.opened(migrate, "--ids", "--apply")), set(self.files()) & {f"{t}.sql" for t in SqlDumpCodec().tables})
+        self.assertEqual(self.opened(migrate, "--ids", "--apply"), {})
         self.assertEqual(self.opened(query, "x"), {})
 
     def test_after_a_pull_a_question_opens_the_changed_file(self) -> None:

@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
@@ -199,7 +199,7 @@ class TestWritePaths(unittest.TestCase):
             {"id": "where", "type": "module", "label": "order db", "summary": "",
              "attrs_json": json.dumps(attrs), "origin": "agent", "confidence": "heuristic"},
         )
-        self.assertEqual(SqlDumpCodec().write(str(self.kb / "dumps"), rows), ())
+        self.assertEqual(WikiCodec().write(str(self.kb / "dumps"), rows), ())
         self.assertIn("kv/order/live/db", self._dumps())
         self.assertEqual(mask_tree(attrs), attrs)
 
@@ -266,7 +266,7 @@ class TestWritePaths(unittest.TestCase):
         self.assertNotIn(VALUE, done.stdout + done.stderr)
 
     def test_migration_and_check_of_stored_values(self) -> None:
-        codec = SqlDumpCodec()
+        codec = WikiCodec()
         dump = self.kb / "dumps"
         rows = Rows.empty()
         node = {

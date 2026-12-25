@@ -8,15 +8,16 @@ from pathlib import Path
 from scripts import migrate
 from scripts._wiring import load_kb_context
 from tests.test_peers import PeersCase, run
+from tests.living_codec import read_rows, write_rows
 
 
 class MigrateOneLineTest(PeersCase):
     def test_a_stored_step_writes_no_line_of_its_own(self) -> None:
         kb = self.new_kb("home")
         ctx = load_kb_context(str(kb), sources="skip")
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         rows.upsert("schema_migration", {"version": "9 forged", "pack": "x", "applied_at": "z", "sha256": "0"})
-        ctx.codec.write(str(ctx.dump_dir), rows)
+        write_rows(ctx.codec, str(ctx.dump_dir), rows)
         steps = Path(ctx.dump_dir) / "schema_migration.sql"  # as a merge or an editor may leave it: a write refuses such a name
         text = steps.read_text(encoding="utf-8")
         self.assertIn("'9 forged'", text)

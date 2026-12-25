@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store import following  # noqa: E402
 from kagkit.adapters.store.following import seeded_view  # noqa: E402
@@ -48,7 +48,7 @@ def without_clock(answered: str) -> dict:
 class SeededView(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.state = SqlDumpCodec().load(str(SHOP))
+        self.state = WikiCodec().load(str(SHOP))
         self.living = LivingDatabase(self.home / "rows", PACK)
         self.living.bring_up(self.state.fingerprint, lambda: (self.state.rows, self.state.fingerprint, self.state.uids, RowTimes(None, {})))
         (self.home / "work").mkdir()

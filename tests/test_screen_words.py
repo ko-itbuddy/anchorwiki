@@ -28,6 +28,7 @@ from kagkit.domain.screen_titles import with_titles  # noqa: E402
 from scripts._wiring import make_evidence_adapters  # noqa: E402
 from test_map_write import LINK, ONE, ONE_ID, PACK, WEB_FN, MapCase  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
+from tests.living_codec import write_rows  # noqa: E402
 
 FILE = "src/Member.jsx"
 API = """export function removeMember(id) { return fetch("/api/members/" + id, { method: "DELETE" }); }
@@ -201,7 +202,7 @@ class TestStored(MapCase):
                 "locator_json": '{"line":1,"line_end":1,"path":"src/orders.ts"}', "anchor_json": "{}"}),
         ], PACK, faults_of, by_tool=True)
         assert done.ok, done.error
-        self.codec.write(self.dumps, rows)
+        write_rows(self.codec, self.dumps, rows)
 
 
 if __name__ == "__main__":

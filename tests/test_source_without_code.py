@@ -19,7 +19,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from folders import remove_tree  # noqa: E402
 from old_form import commit  # noqa: E402
 from scripts import add_source, check, extract, fetch, init, update  # noqa: E402
@@ -51,7 +51,7 @@ class TestSourceWithoutCode(unittest.TestCase):
         return next(line for line in (out + err).splitlines() if "C15_sources_indexed" in line)
 
     def index(self, name: str) -> dict[str, str]:
-        row = SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).get("node", (f"idx.{name}/",))
+        row = WikiCodec().read(str(self.kb / "dumps")).get("node", (f"idx.{name}/",))
         return json.loads(row["attrs_json"]) if row else {}
 
     def test_it_counts_as_read_and_the_command_says_so(self) -> None:

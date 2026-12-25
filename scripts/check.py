@@ -21,9 +21,6 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("check", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.vcs.git_env import NotAccepted  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.inside import in_same_repository, is_inside  # noqa: E402
@@ -34,6 +31,7 @@ from kagkit.application.check_uc import CheckResult, copied_originals, files_not
 from kagkit.application.missing_text_uc import missing_in  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
+from kagkit.domain.checks import pack_valid  # noqa: E402
 from kagkit.domain.model import Rows, local_columns  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
@@ -96,8 +94,10 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
 
 def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool, int]:
     """Prints each check: (whether one failed, how many had nothing to look at so far)."""
-    state, records = ctx.codec.load(str(ctx.dump_dir)), make_records(ctx.dump_dir)
-    waits = not_begun(state.rows, results, records, state.times)
+    records = make_records(ctx.dump_dir)
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        rows, times, refused, missing = unit.everything(), unit.times(), unit.refused(), missing_in(unit)
+    waits = not_begun(rows, results, records, times)
     for r in results:
         print(f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format())
     if any(r.empty and not r.ok and r.name not in waits for r in results) and (why := why_unread(records)):
@@ -107,18 +107,17 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
     except (OSError, ValueError) as exc:
         idle = {}
         print(f"WARN kag.yaml could not be read: {one_line(str(exc))}")
-    with ctx.codec.look(str(ctx.dump_dir)) as unit:
-        for file, key, reason in unit.refused():
-            print(f"REFUSED {one_line(mask_values(f'{file} {key}: {reason}'))}")
-        if missing := missing_in(unit):
-            print(f"WARN {missing.sentence(str(ctx.kb_dir))}")
+    for file, key, reason in refused:
+        print(f"REFUSED {one_line(mask_values(f'{file} {key}: {reason}'))}")
+    if missing:
+        print(f"WARN {missing.sentence(str(ctx.kb_dir))}")
     for path, names in idle.items():
         print(f"WARN {one_line(path)} holds settings that change nothing: {one_line(', '.join(names))}. Take them out; the models of the agents "
               "stand in agent-src/models.toml")
-    for source, document, kind, count in stored_personal(state.rows.table("chunk"), ctx.cfg.personal):
+    for source, document, kind, count in stored_personal(rows.table("chunk"), ctx.cfg.personal):
         print(f"NOTE personal data in source {source!r}: {one_line(document)}: {looks_like(kind)}, {count} found")
-    _print_copies(ctx, state.rows)
-    _print_not_in_git(ctx, state.rows)
+    _print_copies(ctx, rows)
+    _print_not_in_git(ctx, rows)
     unseen = ctx.unseen()
     for name, place in ctx.away().items():
         print(f"WARN {ctx.not_checked(name, unseen[name], place)}")
@@ -168,22 +167,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source")
     args = parser.parse_args(argv)
 
-    kb_path = Path(args.kb).resolve()
-    fs = LocalFS(ROOT)
     try:
         ctx = load_kb_context(args.kb)
     except FileNotFoundError:
-        results = run_checks(
-            fs=fs,
-            codec=SqlDumpCodec(),
-            store=None,
-            pack=None,
-            check_rows=faults_of,
-            kb_dir=str(kb_path),
-            dump_dir=str(kb_path / "dumps"),
-        )
-        for r in results:
-            print(r.format())
+        print(pack_valid(None).format())
         return 1
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL C1_pack_valid {exc}")

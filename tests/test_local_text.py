@@ -16,10 +16,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.store import living  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
 from kagkit.domain.model import DumpFormatError, Rows  # noqa: E402
+from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from tests.test_living_database import PACK, invented, one_file, parts_of, with_a_changed_letter  # noqa: E402
 from tests.test_sync_of_rows import SHOP, Changes, told  # noqa: E402
 
@@ -134,7 +134,7 @@ class RandomChanges(LocalTextCase):
         done = set()
         for seed in seeds:
             self.database = LivingDatabase(self.home / f"cache{seed}", PACK)
-            rows, r = SqlDumpCodec().read(str(SHOP)), random.Random(seed)
+            rows, r = said_by_files(str(SHOP)).rows, random.Random(seed)
             changes, version = Changes(rows, seed), 0
             self.bring(rows)
             known: dict[str, str | None] = {c["chunk_id"]: c["text"] for c in rows.table("chunk")}
@@ -170,7 +170,7 @@ class PresentFormatTest(unittest.TestCase):
         from kagkit.adapters.store import dump_lines
 
         with tempfile.TemporaryDirectory() as home:
-            codec, rows = SqlDumpCodec(), invented(NODES, PASSAGES)
+            codec, rows = WikiCodec(), invented(NODES, PASSAGES)
             codec.write(home, rows)
             place = Path(home) / "chunk.sql"
             place.write_text(place.read_text(encoding="utf-8").replace("'elephantine apply_coupon'", "NULL"), encoding="utf-8")

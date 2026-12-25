@@ -18,6 +18,7 @@ from scripts import add_source, peers, record
 from scripts._wiring import load_kb_context
 from tests.test_peers import PeersCase, run
 from tests import sourced  # noqa: E402
+from tests.living_codec import read_rows  # noqa: E402
 
 SHOWN = Seen(200, "application/x-git-upload-pack-advertisement")
 URL = "https://git.example.org/shop/app"
@@ -73,7 +74,7 @@ class TestSource(PeersCase):
 
     def settings(self, kb: Path, name: str = "app") -> dict:
         ctx = load_kb_context(str(kb), sources="skip")
-        rows: Rows = ctx.codec.read(str(ctx.dump_dir))
+        rows: Rows = read_rows(ctx.codec, str(ctx.dump_dir))
         return next(json.loads(s["settings_json"]) for s in rows.table("source") if s["name"] == name)
 
     def add(self, kb: Path, folder: Path, *more: str) -> str:
@@ -146,7 +147,7 @@ class TestSource(PeersCase):
 
         def told() -> list[str]:
             ctx = load_kb_context(str(kb), sources="skip")  # what C18 of check.py says; that one would ask the server for the source
-            said = "\n".join(ctx.peers.check(ctx.codec.read(str(ctx.dump_dir)))[0])
+            said = "\n".join(ctx.peers.check(read_rows(ctx.codec, str(ctx.dump_dir)))[0])
             return [part for part in ("--address", "in the git history keeps the address") if part in said]
 
         self.assertEqual(told(), ["--address", "in the git history keeps the address"])

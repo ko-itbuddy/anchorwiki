@@ -17,7 +17,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
@@ -27,6 +26,7 @@ from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa
 from kagkit.domain.model import Change, Rows  # noqa: E402
 from tests.test_removal import gap, node, proof, rows_of  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 CLOCK = FixedClock(datetime(2026, 12, 2, 3, 4, 5, tzinfo=timezone.utc))
@@ -47,7 +47,7 @@ class _Kept:
         return getattr(self._unit, name)
 
 
-class _Codec(SqlDumpCodec):
+class _Codec(WikiCodec):
     """Refuses a change inside an open look."""
 
     looks = 0
@@ -72,7 +72,7 @@ class _Codec(SqlDumpCodec):
 class TestRowsReachTheFiles(unittest.TestCase):
     def setUp(self) -> None:
         kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
-        self.codec, self.dumps = _Codec("sqldump-4", clock=CLOCK), str(kb / "dumps")
+        self.codec, self.dumps = _Codec(clock=CLOCK), str(kb / "dumps")
         init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec, CLOCK, kb_dir=str(kb), pack_rel="packs/code-repo",
                 pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
         self.record("source", rows_of().table("source")[0])

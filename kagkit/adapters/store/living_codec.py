@@ -31,8 +31,8 @@ if TYPE_CHECKING:  # a question whose database is up to date imports no more tha
 
 
 class LivingCodec:
-    """`files`: the codec over the files. It has the rules of a write, and does what is asked of the files themselves: the check,
-    a move of ids, the history. `first` knows the places of the database and the pack whose rules it keeps."""
+    """`files`: the codec of the SQL files. It has their lock and the rules of a write, and says what is asked of the files
+    themselves. `first` knows the places of the database and the pack whose rules it keeps."""
 
     def __init__(self, files: SqlDumpCodec, first: RowsFirst, clock: Clock) -> None:
         self._files, self._first, self._clock = files, first, clock
@@ -54,34 +54,38 @@ class LivingCodec:
     def _up_to_date(self, database: LivingDatabase, dump_dir: str) -> AbstractContextManager[sqlite3.Connection]:
         return database.up_to_date(Path(dump_dir), lambda: self._files.reading(dump_dir), lambda: self.way(database, dump_dir).bring_up())
 
-    @contextmanager
-    def _living(self, dump_dir: str, tables: tuple[str, ...] = ()) -> Iterator[LivingUnit | None]:
-        """None where there is no folder of files, or one that is no SQL file of ours: its own reader says so, and still gives the tables
-        whose files are whole."""
-        with ExitStack() as held:
-            unit = None
-            places = self._first.databases(units.is_changing(dump_dir)) if Path(dump_dir).is_dir() else []
-            for database in places:
-                try:
-                    unit = held.enter_context(look(self._up_to_date(database, dump_dir), Path(dump_dir), self._clock, tables, self._files.dump_format))
-                    break
-                except (BeingChanged, RowsGone):
+    def look_at_some(self, dump_dir: str, *tables: str) -> AbstractContextManager[LivingUnit]:
+        """These tables alone, whatever is wrong with the files of others. Nothing is kept on the disk."""
+        from kagkit.adapters.store.some_tables import look_at_some
+
+        return look_at_some(Path(dump_dir), lambda: self._files.reading(dump_dir), self._first.pack, self._clock, tables, self._files.dump_format)
+
+    def _entered(self, held: ExitStack[bool | None], dump_dir: str, tables: tuple[str, ...]) -> LivingUnit:
+        """ValueError for a file that is no SQL file of ours. The tables that were asked for are still given where their files are whole."""
+        if not Path(dump_dir).is_dir():
+            return held.enter_context(self.look_at_some(dump_dir, *tables))
+        places = self._first.databases(units.is_changing(dump_dir))
+        for database in places:
+            try:
+                return held.enter_context(look(self._up_to_date(database, dump_dir), Path(dump_dir), self._clock, tables, self._files.dump_format))
+            except (BeingChanged, RowsGone):
+                raise
+            except (NotLiving, sqlite3.Error):
+                if database is places[-1]:
                     raise
-                except (NotLiving, sqlite3.Error):
-                    if database is places[-1]:
-                        raise
-                except ValueError:
-                    break
-            yield unit
+            except ValueError:
+                if not tables:
+                    raise
+                break
+        return held.enter_context(self.look_at_some(dump_dir, *tables))
 
     @contextmanager
-    def look(self, dump_dir: str, *tables: str) -> Iterator[Look]:
-        with self._living(dump_dir, tables) as unit:
-            if unit is not None:
-                yield unit
-                return
-        with self._files.look(dump_dir, *tables) as over_files:
-            yield over_files
+    def _living(self, dump_dir: str, tables: tuple[str, ...] = ()) -> Iterator[LivingUnit]:
+        with ExitStack() as held:
+            yield self._entered(held, dump_dir, tables)
+
+    def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:
+        return self._living(dump_dir, tables)
 
     def change(self, dump_dir: str) -> AbstractContextManager[Change]:
         from kagkit.adapters.store.unit import change
@@ -105,16 +109,25 @@ class LivingCodec:
 
     def state(self, dump_dir: str) -> DumpState:
         with self._living(dump_dir) as unit:
-            return self._files.state(dump_dir) if unit is None else unit.state()
+            return unit.state()
 
     def fingerprint(self, dump_dir: str) -> str:
-        with self._living(dump_dir) as unit:
-            return self._files.fingerprint(dump_dir) if unit is None else unit.mark()
+        try:
+            with self._living(dump_dir) as unit:
+                return unit.mark()
+        except (BeingChanged, RowsGone):
+            raise
+        except ValueError:  # the bytes of the files say it, whatever stands in them
+            return str(self._files.fingerprint(dump_dir))
 
     def refuse_newer(self, dump_dir: str) -> None:
-        with self._living(dump_dir) as unit:
-            if unit is None:  # the database takes no such row
-                self._files.refuse_newer(dump_dir)
+        try:
+            with self._living(dump_dir):
+                pass
+        except (BeingChanged, RowsGone):
+            raise
+        except ValueError:  # the database takes no such row
+            self._files.refuse_newer(dump_dir)
 
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
         with self.look(dump_dir) as unit:

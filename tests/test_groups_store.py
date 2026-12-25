@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.grouper.child import ChildRun  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
@@ -75,7 +75,7 @@ class GroupCase(unittest.TestCase):
     def setUp(self) -> None:
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
         self.dumps = str(self.kb / "dumps")
-        self.codec = SqlDumpCodec("sqldump-4", clock=CLOCK)
+        self.codec = WikiCodec(clock=CLOCK)
         pack = "packs/code-repo"
         init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec, CLOCK, kb_dir=str(self.kb), pack_rel=pack, pack_abs=str(ROOT / pack), codec_name="sqldump-4")
         self.name_it("by-file")
@@ -601,7 +601,7 @@ class TestTheCommand(GroupCase):
         self.codec.write(self.dumps, rows)
         line = {"kind": "code", "source": "app", "locator_json": {"path": "a.py", "line": 1, "line_end": 1},
                 "anchor_json": {"commit": "0" * 40, "sha256": "0" * 64}}
-        done = record_row(self.codec, self.dumps, pack, faults_of, "node", row, [line])
+        done = record_row(WikiCodec(clock=CLOCK, pack=pack), self.dumps, pack, faults_of, "node", row, [line])
         self.assertTrue(done.ok, done.error)
 
     def test_by_table_from_the_setting_to_the_stored_groups(self) -> None:

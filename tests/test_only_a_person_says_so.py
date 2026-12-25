@@ -27,6 +27,7 @@ from tests.test_links import API, POLICY, LinkCase
 from tests.test_peers import ROOT, a_node, run
 from kagkit.domain.model import normalize_row  # noqa: E402
 from tests.hashes import read_of, sha_of  # noqa: E402
+from tests.living_codec import read_rows, write_rows  # noqa: E402
 
 BARE = "node:rule.bare"
 SPELLED = ("person", "Person", " person", "person\n", "PERSON ", "\uff50erson", "per\u200bson")
@@ -51,10 +52,10 @@ class OnlyAPersonTest(LinkCase):
         self.dumps = str(self.ctx.dump_dir)
         rows = self.rows()  # a row that cites nothing can only be one stored earlier
         rows.upsert("node", normalize_row("node", row))
-        self.assertFalse(self.ctx.codec.write(self.dumps, rows))
+        self.assertFalse(write_rows(self.ctx.codec, self.dumps, rows))
 
     def rows(self):  # noqa: ANN201
-        return self.ctx.codec.read(self.dumps)
+        return read_rows(self.ctx.codec, self.dumps)
 
     def reviews(self) -> list[tuple[str, int, str]]:
         return [(r["row_key"], int(r["round"]), r["reviewer_checklist_version"]) for r in self.rows().table("review")]
@@ -175,7 +176,7 @@ class OnlyAPersonTest(LinkCase):
         rows.upsert("review", {"row_key": key, "round": 2, "verdict": "pass", "row_sha256": sha, "reason": "x",
                                "reviewer_checklist_version": "1", "reviewed_at": "2026-02-01T00:00:00+00:00"})
         rows.upsert("node", {**row, "confidence": "confirmed"})
-        self.ctx.codec.write(self.dumps, rows)
+        write_rows(self.ctx.codec, self.dumps, rows)
         files = {p.name: p.read_bytes() for p in Path(self.dumps).glob("*.sql")}
         packet = json.loads(self.ok(answer, "refund", "--format", "json", *self.at))
         self.assertNotIn(POLICY, {f["id"] for f in packet["facts"] if f["confidence"] == "confirmed"})
@@ -249,12 +250,12 @@ class AddressByHandTest(LinkCase):
             self.assertIn("it is read from the folder", said)
             self.assertIn("add_source.py docs --address", said)
             self.assertNotIn("customer", said)
-            self.assertEqual(load_kb_context(str(kb), sources="skip").codec.read(str(kb / "dumps")).table("source"), [])
+            self.assertEqual(read_rows(load_kb_context(str(kb), sources="skip").codec, str(kb / "dumps")).table("source"), [])
 
     def test_what_is_there_can_be_given_back(self) -> None:
         ctx = load_kb_context(str(self.plan), sources="skip")
         place = {"address": "https://git.example.org/a/b", "folder": "", "public": True}
-        kept = next(s for s in ctx.codec.read(str(ctx.dump_dir)).table("source") if s["name"] == "docs")
+        kept = next(s for s in read_rows(ctx.codec, str(ctx.dump_dir)).table("source") if s["name"] == "docs")
         kept = {**kept, "settings_json": json.dumps({"repository": place})}
         self.assertTrue(record_row(ctx.codec, str(ctx.dump_dir), ctx.pack, faults_of, "source", kept).ok)  # as add_source.py --address does
         changed = {**kept, "settings_json": json.dumps({"repository": place, "note": "x"})}

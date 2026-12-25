@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key
 
 
-def sha_of(dump_dir: str | Path, row_key: str, dump_format: str = "sqldump-4") -> str:
+def sha_of(dump_dir: str | Path, row_key: str, dump_format: str | None = None) -> str:
     """Empty for a row that is not there."""
-    rows = SqlDumpCodec(dump_format).read(str(dump_dir))
+    rows = WikiCodec(dump_format=dump_format).read(str(dump_dir))
     table, pk = parse_row_key(row_key)
     row = rows.get(table, pk)
     return "" if row is None else compute_row_sha256(table, row, [e for e in rows.table("evidence") if e["row_key"] == row_key])

@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,15 +19,21 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests.folders import keep_dumps_in_git  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from kagkit.adapters.codec.sqldump import state_in  # noqa: E402
+from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from kagkit.domain import model, redaction, row_uids  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows, local_columns  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
 
 
-def _make_codecs() -> list[object]:
+def _codec() -> WikiCodec:
     """With a clock that stands still: every row is kept with the time of its write."""
-    return [make_codec(name, clock=FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc))) for name in DUMP_FORMATS]
+    return WikiCodec(clock=FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc)))
+
+
+def rows_of(dumps: Path, form: str) -> dict[str, list[dict[str, Any]]]:
+    """What a program that has this format reads there."""
+    return state_in(dumps, {path.stem: path.read_bytes() for path in dumps.glob("*.sql")}, DUMP_FORMATS[form]).rows.to_dict()
 
 
 def fingerprint_of(files: dict[str, bytes]) -> str:
@@ -87,7 +94,7 @@ class TestCodecContract(unittest.TestCase):
             },
         )
 
-        for codec in _make_codecs():
+        for codec in (_codec(),):
             with self.subTest(codec=codec.name), tempfile.TemporaryDirectory() as tmp:
                 d1 = Path(tmp) / "w1"
                 d2 = Path(tmp) / "w2"
@@ -115,6 +122,7 @@ class TestCodecContract(unittest.TestCase):
 
 # What a program that knows only this format reads and writes. It never changes.
 SQLDUMP_2 = ("source node edge evidence chunk chunk_node concept concept_rel term node_concept review schema_migration").split()
+MEMO = """INSERT INTO "memo" ("subject", "reason", "uid") VALUES ('a', 'b', '0000000000001');\n"""
 TABLES = [*SQLDUMP_2, "row_time", "note", "deleted_row"]
 
 
@@ -125,7 +133,7 @@ class TestTablesOfAFormat(unittest.TestCase):
         self.dumps = Path(self.enterContext(tempfile.TemporaryDirectory())) / "dumps"
         self.rows = Rows.empty()
         self.rows.upsert("source", {"name": "s1", "kind": "doc", "location": "../docs", "main_branch": None, "settings_json": "{}"})
-        make_codec("sqldump-4").write(str(self.dumps), self.rows)
+        WikiCodec().write(str(self.dumps), self.rows)
 
     def content(self) -> dict[str, bytes]:
         return {path.name: path.read_bytes() for path in self.dumps.iterdir()}
@@ -145,7 +153,7 @@ class TestTablesOfAFormat(unittest.TestCase):
         self.assertEqual(set(before), {f"{table}.sql" for table in (*SQLDUMP_2, "row_time")})
         said = fingerprint_of(before)
         self.with_a_newer_format()
-        codec = make_codec("sqldump-4")
+        codec = WikiCodec()
         self.assertEqual(codec.fingerprint(str(self.dumps)), said)
         self.assertEqual(codec.load(str(self.dumps)).fingerprint, said)
         codec.write(str(self.dumps), codec.read(str(self.dumps)))
@@ -154,32 +162,34 @@ class TestTablesOfAFormat(unittest.TestCase):
     def test_a_format_refuses_what_it_has_no_table_for(self) -> None:
         before = self.content()
         self.with_a_newer_format()
-        self.rows = make_codec("sqldump-new").read(str(self.dumps))
-        self.rows.upsert("memo", {"subject": "a", "reason": "private words"})
+        state = said_by_files(str(self.dumps))
+        rows = Rows({**state.rows.to_dict(), "memo": [{"subject": "a", "reason": "private words"}]})
         with self.assertRaisesRegex(ValueError, "no table for memo") as caught:
-            make_codec("sqldump-4").write(str(self.dumps), self.rows)
+            make_codec("sqldump-4").beside(state, rows, state.deletions)
         self.assertNotIn("private words", str(caught.exception))
         self.assertEqual(self.content(), before)
-        make_codec("sqldump-new").write(str(self.dumps), self.rows)
-        self.assertIn("memo.sql", self.content())
+        (self.dumps / "memo.sql").write_text(MEMO, encoding="utf-8")
         for read in (lambda c: c.read(str(self.dumps)), lambda c: c.look(str(self.dumps), "node").__enter__()):
             with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki") as caught:
-                read(make_codec("sqldump-4"))
+                read(WikiCodec())
             self.assertNotRegex(str(caught.exception), "away|delete|remove")  # its rows are nowhere else
-        self.assertEqual(make_codec("sqldump-new").read(str(self.dumps)).table("memo"), self.rows.table("memo"))
+        with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki"), WikiCodec().change(str(self.dumps)):
+            pass
+        self.assertEqual(rows_of(self.dumps, "sqldump-new")["memo"], [{"subject": "a", "reason": "b"}])
 
     def test_an_interrupted_write_is_finished_by_its_own_format_only(self) -> None:
         self.with_a_newer_format()
-        text = """INSERT INTO "memo" ("subject", "reason", "uid") VALUES ('a', 'b', '0000000000001');\n"""
         keep_dumps_in_git(self.dumps.parent)
         journal = self.dumps.parent / ".state" / "dumps-journal"
         journal.mkdir()
-        (journal / "memo.sql").write_text(text, encoding="utf-8")
+        (journal / "memo.sql").write_text(MEMO, encoding="utf-8")
         (journal / "COMMIT").write_text("memo.sql", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "not what this program writes"):
-            make_codec("sqldump-4").read(str(self.dumps))
+            WikiCodec().read(str(self.dumps))
         self.assertTrue((journal / "memo.sql").exists())
-        self.assertEqual(make_codec("sqldump-new").read(str(self.dumps)).table("memo"), [{"subject": "a", "reason": "b"}])
+        with make_codec("sqldump-new").locked(str(self.dumps)):
+            pass
+        self.assertEqual(rows_of(self.dumps, "sqldump-new")["memo"], [{"subject": "a", "reason": "b"}])
         self.assertFalse(journal.exists())
 
 
@@ -195,7 +205,7 @@ class ExampleKBsStayAsTheyAre(unittest.TestCase):
                     return {p.name: p.read_bytes().replace(b"\r\n", b"\n") for p in dumps.iterdir() if p.name != "row_time.sql"}
 
                 before = content()
-                codec = SqlDumpCodec()
+                codec = WikiCodec()
                 rows = codec.read(str(dumps))
                 codec.write(str(dumps), rows)
                 self.assertFalse((dumps / "row_time.sql").exists(), "a write of what was read writes nothing")

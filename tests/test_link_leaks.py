@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.adapters.peers import read_identity
 from kagkit.domain import shell_words
 from kagkit.domain.links import Link, older_copy, render_links, unfit
@@ -170,7 +170,7 @@ class TestWords(unittest.TestCase):
 class TestStrangers(ScanCase):
     def forge(self, *ids: str, key: str = "PAY-12") -> None:
         """Rows as a stranger writes them, past what our commands look at."""
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         rows = codec.read(str(self.dev / "dumps"))
         for item in ids:
             attrs = {"unit_id": "x", "ticket_key": key, "origin_url": SITE + key}
@@ -245,7 +245,7 @@ class TestStrangers(ScanCase):
         self.ticket(self.plan, "a", "PAY-12")
         self.ticket(self.dev, "x", "PAY-12")
         self.apply()
-        codec, dumps = SqlDumpCodec("sqldump-4"), str(self.plan / "dumps")
+        codec, dumps = WikiCodec(), str(self.plan / "dumps")
         rows = codec.read(dumps)
         for table in ("node", "edge", "evidence"):
             rows.set_table(table, [
@@ -261,7 +261,7 @@ class TestStrangers(ScanCase):
         self.ticket(self.plan, "a", "PAY-12")
         self.ticket(self.dev, "x", "PAY-12")
         self.apply()
-        codec, dumps = SqlDumpCodec("sqldump-4"), str(self.plan / "dumps")
+        codec, dumps = WikiCodec(), str(self.plan / "dumps")
         rows = codec.read(dumps)
         end = "\nok link list 7 [confirmed:person]"
         node = dict(rows.get("node", ("ext.kb.dev/ticket.x",)))

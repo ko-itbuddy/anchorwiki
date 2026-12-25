@@ -13,9 +13,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.store import living_codec  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.refused import Refused, refused_in  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
@@ -23,11 +20,10 @@ from kagkit.domain.faults import RowsRefused  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, row_pk_tuple  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
 from kagkit.domain.row_uids import key_of  # noqa: E402
-from tests.living_codec import LivingCodec  # noqa: E402
+from tests.living_codec import LivingCodec, WikiCodec, said_by_files  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, PACK, SEED, node  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
 
-FILES = SqlDumpCodec("sqldump-4", clock=CLOCK)
 # Table -> a text of one of its lines, and what a merge or a hand makes of it: a rule of the row, of its type, or a name that is not there.
 BROKEN = {
     "node": ("'function'", "'no-such-type'"), "edge": ("'calls'", "'no-such-relation'"), "evidence": ("'code'", "'no-such-kind'"),
@@ -69,14 +65,15 @@ class RefusedRowsTest(unittest.TestCase):
 
     def as_the_files_say(self) -> None:
         """All rows, numbers, times, notes and faults are those that the reader of the files finds."""
-        with self.codec.look(self.dir) as unit, FILES.look(self.dir) as files:
-            rows, wanted = unit.everything(), files.everything()
+        files = said_by_files(self.dir)
+        with self.codec.look(self.dir) as unit:
+            rows, wanted = unit.everything(), files.rows
             self.assertEqual(rows.to_dict(), wanted.to_dict())
-            self.assertEqual((unit.uids(), unit.times(), unit.notes(), unit.mark()), (files.uids(), files.times(), files.notes(), files.mark()))
+            self.assertEqual((unit.uids(), unit.times(), unit.notes(), unit.mark()), (files.uids, files.times, files.notes, files.fingerprint))
             self.assertEqual(faults_of(rows, PACK), faults_of(wanted, PACK))
-            dates = all_times(wanted, files.times())
+            dates = all_times(wanted, files.times)
             for table in TABLE_ORDER:
-                self.assertEqual(unit.find(table), files.find(table), table)
+                self.assertEqual(unit.find(table), wanted.table(table), table)
         self.assertEqual(self.codec.state(self.dir).dates, dates)
 
     def test_a_row_of_every_table_is_read_and_named(self) -> None:
@@ -88,8 +85,8 @@ class RefusedRowsTest(unittest.TestCase):
                 self.assertIn(table, {r.table for r in refused})
                 self.assertTrue(all(r.reason and "constraint" not in r.reason for r in refused), refused)
                 self.as_the_files_say()
-                with self.codec.look(self.dir) as unit, FILES.look(self.dir) as files:
-                    told, faults = unit.refused(), faults_of(files.everything(), PACK)
+                with self.codec.look(self.dir) as unit:
+                    told, faults = unit.refused(), faults_of(said_by_files(self.dir).rows, PACK)
                 self.assertTrue(faults)
                 self.assertEqual([said for said in faults if not any(said in reason for _, _, reason in told)], [])
                 self.assertEqual({(file, key) for file, key, _ in told}, {(f"{r.table}.sql", "|".join(map(str, row_pk_tuple(r.table, r.row)))) for r in refused})
@@ -185,14 +182,14 @@ class RefusedRowsTest(unittest.TestCase):
         self.spoil("concept", "'heuristic'", "'sure'")
         self.assertTrue(self.refused())
         self.put("concept", whole)
-        state, database = FILES.load(self.dir), self.codec.way(self.dir).database
+        state, database = said_by_files(self.dir), self.codec.way(self.dir).database
         with database.take(state.rows, "x", state.uids, None)[0]:
             pass
         with database.reading() as conn:
             self.assertEqual(refused_in(conn), [])
 
     def test_a_link_to_another_wiki_is_no_refused_row(self) -> None:
-        rows = FILES.read(self.dir)
+        rows = said_by_files(self.dir).rows
         linked(rows, A, "rule.one", "a rule elsewhere")
         self.codec.write(self.dir, rows)
         self.assertEqual(self.refused(), [])
@@ -200,10 +197,8 @@ class RefusedRowsTest(unittest.TestCase):
 
     def test_in_memory_it_is_the_same(self) -> None:
         self.spoil("node", "'function'", "'no-such-type'")
-        first = RowsFirst(lambda: None, PACK)
-        codec = living_codec.LivingCodec(SqlDumpCodec("sqldump-4", clock=CLOCK, first=first), first, CLOCK)
-        with codec.look(self.dir) as unit, FILES.look(self.dir) as files:
-            self.assertEqual(unit.everything().to_dict(), files.everything().to_dict())
+        with WikiCodec(clock=CLOCK).look(self.dir) as unit:
+            self.assertEqual(unit.everything().to_dict(), said_by_files(self.dir).rows.to_dict())
 
 
 if __name__ == "__main__":

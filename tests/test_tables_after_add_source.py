@@ -17,7 +17,7 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import sourced  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.application.definition_files_uc import definition_files  # noqa: E402
 from kagkit.application.gap_uc import offered_places  # noqa: E402
 from scripts import add_source, ddl, init, record  # noqa: E402
@@ -165,7 +165,7 @@ class TestBinding(KbCase):
         return json.loads(self.ok(map_cli.main, "--kb", str(self.kb), "--gaps", "--fillable", *args))["gaps"]
 
     def rows(self):  # noqa: ANN201
-        return SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps"))
+        return WikiCodec().read(str(self.kb / "dumps"))
 
     def updated(self) -> list[str]:
         return [e["dst"] for e in self.rows().table("edge") if e["rel"] == "updates"]

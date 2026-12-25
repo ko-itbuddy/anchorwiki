@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.application import wiki_reads  # noqa: E402
 from kagkit.domain.model import REVIEWABLE_TABLES, Rows  # noqa: E402
 from kagkit.domain.refuted import refuted_rows, without_refuted  # noqa: E402
@@ -31,7 +31,7 @@ CANCEL = FN + "orders.py::cancel_order"
 
 
 def stored(kb: Path) -> Rows:
-    return SqlDumpCodec().read(str(kb / "dumps"))
+    return WikiCodec().read(str(kb / "dumps"))
 
 
 class TestRefutedRows(unittest.TestCase):
@@ -52,7 +52,7 @@ class TestRefutedRows(unittest.TestCase):
         rows = stored(cls.template / "kb")
         rows.set_table("review", [r for r in rows.table("review") if "|say." not in r["row_key"]])
         rows.set_table("term", [{**t, "confidence": "heuristic"} if t["concept"].startswith("say.") else t for t in rows.table("term")])
-        SqlDumpCodec().write(str(cls.template / "kb" / "dumps"), rows)
+        WikiCodec().write(str(cls.template / "kb" / "dumps"), rows)
 
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -23,11 +23,12 @@ from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, SourceIndex
 from kagkit.domain.qualified_name import without_types
 from kagkit.domain.row_hash import latest_verdicts
 from kagkit.domain.row_time import times_of
-from scripts._wiring import make_codec, make_evidence_adapters, make_vcs_by_kind
+from scripts._wiring import make_evidence_adapters, make_vcs_by_kind
 from tests.test_lsp import HAS_PARSERS
 from tests.test_map_write import PACK, commit, git
 from tests.test_renamed_definitions import EARLY, LATE, ROOT
 from tests.hashes import sha_of  # noqa: E402
+from tests.living_codec import WikiCodec, read_rows, whole_state, write_rows  # noqa: E402
 
 FILE = "src/P.java"
 
@@ -70,7 +71,7 @@ class JavaRows(unittest.TestCase):
         self.web.mkdir()
         git(self.web, "init", "-b", "main")
         self.fs, self.clock = LocalFS(ROOT), FixedClock(EARLY)
-        self.codec = make_codec("sqldump-4", clock=self.clock)
+        self.codec = WikiCodec(clock=self.clock)
         init_kb(self.fs, TomlPackLoader(), self.codec, self.clock, kb_dir=str(self.kb), pack_rel="packs/code-repo",
                 pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
         source = {"name": "web", "kind": "code", "location": "../web", "main_branch": "main", "settings_json": "{}"}
@@ -98,11 +99,11 @@ class JavaRows(unittest.TestCase):
         self.assertTrue(done.ok, done.error)
 
     def grade(self, name: str) -> str | None:
-        row = self.codec.read(self.dumps).get("node", (node(name),))
+        row = read_rows(self.codec, self.dumps).get("node", (node(name),))
         return row["confidence"] if row else None
 
     def made(self, name: str) -> str:
-        state = self.codec.load(self.dumps)
+        state = whole_state(self.codec, self.dumps)
         return times_of(state.rows, state.times)[f"node:{node(name)}"]["created_at"][:10]
 
     def later(self) -> None:
@@ -125,27 +126,27 @@ class JavaRows(unittest.TestCase):
         self.write(both)
         self.assertEqual((self.made("P.of(String)"), self.made("P.of(int)")), ("2026-12-01", "2026-12-09"))
         self.assertNotEqual(self.grade("P.of(String)"), "confirmed")
-        review = latest_verdicts(self.codec.read(self.dumps))
+        review = latest_verdicts(read_rows(self.codec, self.dumps))
         self.assertNotIn(f"node:{node('P.of(String)')}", {k for k, v in review.items() if self._counts(k, v)})
-        self.assertTrue([r for r in self.codec.read(self.dumps).table("review") if r["row_key"] == f"node:{node('P.of(String)')}"])
+        self.assertTrue([r for r in read_rows(self.codec, self.dumps).table("review") if r["row_key"] == f"node:{node('P.of(String)')}"])
 
     def _counts(self, key: str, review: dict) -> bool:
         from kagkit.domain.row_hash import compute_row_sha256
-        rows = self.codec.read(self.dumps)
+        rows = read_rows(self.codec, self.dumps)
         table, _, name = key.partition(":")
         cited = [e for e in rows.table("evidence") if e["row_key"] == key]
         return compute_row_sha256(table, rows.get(table, (name,)), cited) == review["row_sha256"]
 
     def beside(self, name: str, other: str) -> None:
         """The row of `name` once more, under the name `other`."""
-        rows = self.codec.read(self.dumps)
+        rows = read_rows(self.codec, self.dumps)
         row = rows.get("node", (node(name),))
         words = {k: row[k].replace(name, other) for k in ("label", "summary", "attrs_json")}
         rows.upsert("node", {**row, **words, "id": node(other), "confidence": "tool-checked"})
         cited = next(e for e in rows.table("evidence") if e["row_key"] == f"node:{node(name)}")
         where = cited["locator_json"].replace(name, other)
         rows.upsert("evidence", {**cited, "row_key": f"node:{node(other)}", "locator_json": where})
-        self.codec.write(self.dumps, rows)
+        write_rows(self.codec, self.dumps, rows)
 
     def test_what_was_refuted_with_types_is_not_covered_by_a_confirmation_without(self) -> None:
         self.write(java(CENTS), typed=False)
@@ -155,7 +156,7 @@ class JavaRows(unittest.TestCase):
         done = add_review_verdict(self.codec, self.clock, self.dumps, PACK, faults_of, row_key=key, verdict="refuted", reason="read it")
         self.assertTrue(done.ok, done.error)
         self.write(java(CENTS))
-        rows = self.codec.read(self.dumps)
+        rows = read_rows(self.codec, self.dumps)
         self.assertIsNone(self.grade("P.of"))
         self.assertEqual(latest_verdicts(rows)[key]["verdict"], "refuted")
         self.assertEqual([(r["round"], r["verdict"]) for r in rows.table("review") if r["row_key"] == key], [(1, "pass"), (2, "refuted")])

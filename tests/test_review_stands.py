@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
 from kagkit.application.review_uc import count_review_items, next_review_item  # noqa: E402
@@ -41,8 +41,8 @@ class Shop(unittest.TestCase):
     def dumps(self) -> dict[str, bytes]:
         return {p.name: p.read_bytes() for p in sorted((self.kb / "dumps").iterdir()) if p.is_file()}
 
-    def codec(self, guard=None) -> SqlDumpCodec:
-        return SqlDumpCodec(guard=guard)
+    def codec(self, guard=None) -> WikiCodec:
+        return WikiCodec(guard=guard)
 
     def write(self, rows: Rows) -> None:
         self.assertEqual(self.codec().write(str(self.kb / "dumps"), rows), ())

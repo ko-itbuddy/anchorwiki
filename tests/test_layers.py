@@ -24,15 +24,9 @@ LONG = 100
 # The functions that are still longer. A line leaves this list, or its number goes down; none is added.
 LEFT_LONG: dict[str, int] = {}
 
-# The calls that still read or write the whole knowledge base through the codec, outside the adapters. A file takes rows from
-# `codec.look` and `codec.change` instead. No file has more than its number here, and a file that is not here has none; who joins
-# the work of several hands writes the lower numbers in, and takes a line out at 0.
+# The calls that would read or write the whole knowledge base through the codec, outside the adapters. A file takes rows from
+# `codec.look` and `codec.change` instead.
 WHOLE_CALLS = ("read", "load", "write")
-LEFT_WHOLE = {
-    "kagkit/application/check_uc.py": 1,
-    "kagkit/application/migrate_uc.py": 1,
-    "scripts/check.py": 1,
-}
 
 # How a statement begins. The words of a statement stand in a string; a message that only names one does not begin with it, or stands below.
 STATEMENTS = {
@@ -144,14 +138,13 @@ class TestLayers(unittest.TestCase):
         self.assertEqual(grown, {}, f"take these apart: a function has at most {LONG} lines")
         self.assertEqual(sorted(set(LEFT_LONG) - set(found)), [], "these are short now: take them off LEFT_LONG")
 
-    def test_whole_reads_and_writes_only_become_fewer(self) -> None:
+    def test_no_command_reads_or_writes_all_rows_over_the_codec(self) -> None:
         shown = "codec.read(d); ctx.codec.checked_by(x).write(d, r); self.codec.load(d); make_codec(n).read(d)"
         self.assertEqual(_whole_calls(shown + "; codec.look(d); loader.load(p); handle.write(b)"), 4)
         paths = (path for folder in ("kagkit", "scripts") for path in sorted((ROOT / folder).rglob("*.py")))
         found = {path.relative_to(ROOT).as_posix(): count for path in paths
                  if not path.is_relative_to(ROOT / "kagkit" / "adapters") and (count := _whole_calls(path.read_text(encoding="utf-8")))}
-        self.assertEqual({name: count for name, count in found.items() if count > LEFT_WHOLE.get(name, 0)}, {},
-                         "a new call takes `codec.look` or `codec.change`")
+        self.assertEqual(found, {}, "a call takes `codec.look` or `codec.change`")
 
     def test_rows_are_written_many_at_once(self) -> None:
         self.assertEqual(_row_by_row("import peewee as pw\n\n\ndef keep(row):\n    row.save()\n    Item.create(a=1)\n"), ["create", "save"])

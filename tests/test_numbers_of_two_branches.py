@@ -11,6 +11,7 @@ from kagkit.domain.row_uids import first_key
 from scripts import build, check, delete, migrate, restore
 from scripts._wiring import load_kb_context
 from tests import test_rows_of_two_branches as base
+from tests.living_codec import read_rows, whole_state, write_rows
 
 F, G, H = (f"node:function.shop/a.py#{name}" for name in "fgh")
 
@@ -35,9 +36,9 @@ class NumbersOfTwoBranches(unittest.TestCase):
 
     def write(self, node: list, evidence: list, reviews: list, moved: dict | None = None) -> None:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        rows = ctx.codec.read(str(ctx.dump_dir))
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
         shop = {"name": "shop", "kind": "code", "location": "https://example.com/shop", "main_branch": "main", "settings_json": "{}"}
-        ctx.codec.write(str(ctx.dump_dir), Rows({
+        write_rows(ctx.codec, str(ctx.dump_dir), Rows({
             **{t: rows.table(t) for t in rows.to_dict()}, "source": [shop], "node": node, "evidence": evidence, "review": reviews}), moved=moved)
 
     def join(self, into: str, other: str) -> None:
@@ -50,7 +51,7 @@ class NumbersOfTwoBranches(unittest.TestCase):
 
     def state(self):
         ctx = load_kb_context(str(self.kb), sources="skip")
-        return ctx.codec.load(str(ctx.dump_dir))
+        return whole_state(ctx.codec, str(ctx.dump_dir))
 
     def two_branches(self, one: dict, two: dict) -> None:
         """Each writes on a branch of its own what `write` takes."""
@@ -94,7 +95,7 @@ class NumbersOfTwoBranches(unittest.TestCase):
             code, out = base.run(build, "--kb", str(self.kb))
             self.assertEqual(code, 0, out)
             ctx = load_kb_context(str(self.kb), sources="skip")
-            ctx.codec.write(str(ctx.dump_dir), now.rows)  # the next command that writes stores the order
+            write_rows(ctx.codec, str(ctx.dump_dir), now.rows)  # the next command that writes stores the order
             after = self.state()
             self.assertEqual((after.format_errors, after.rows.to_dict(), after.uids), ([], *ends[-1]))
             self.git("checkout", "-q", "--", ".")
@@ -160,7 +161,7 @@ class NumbersOfTwoBranches(unittest.TestCase):
 
     def store(self, rows: Rows) -> None:
         ctx = load_kb_context(str(self.kb), sources="skip")
-        ctx.codec.write(str(ctx.dump_dir), rows)
+        write_rows(ctx.codec, str(ctx.dump_dir), rows)
 
     def reviews(self, state) -> list[tuple[str, str]]:
         return sorted((r["row_key"], r["reason"]) for r in state.rows.table("review"))

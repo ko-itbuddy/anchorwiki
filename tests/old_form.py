@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.vcs.git_facts import command_scope
 from kagkit.domain.extraction import _first_doc_line, _symbol_block_end
@@ -35,7 +35,7 @@ def commit(repo: Path, files: dict[str, str]) -> None:
 @command_scope()  # one command: git is asked once for each file
 def old_extract(dump_dir: str, repos: dict[str, Path]) -> None:
     """Run the old rules over `repos`: ids depend on how many sources are extracted at once."""
-    codec, adapter = SqlDumpCodec(), CodeEvidenceAdapter()
+    codec, adapter = WikiCodec(), CodeEvidenceAdapter()
     rows = codec.read(dump_dir)
     for source, repo in repos.items():
         src = Source(source, "code", str(repo), "main")

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.adapters.own_source import folders_of
 from scripts import add_source, answer, check, fetch, ingest, init, query, sync, update
 from tests import in_program
@@ -48,7 +48,7 @@ class OutOfReachTest(unittest.TestCase):
 
     def passages(self) -> dict[str, int]:
         found: dict[str, int] = {}
-        for piece in SqlDumpCodec("sqldump-4").read(str(self.kb / "dumps")).table("chunk"):
+        for piece in WikiCodec().read(str(self.kb / "dumps")).table("chunk"):
             found[piece["source"]] = found.get(piece["source"], 0) + 1
         return found
 

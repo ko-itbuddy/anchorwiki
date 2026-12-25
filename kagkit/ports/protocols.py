@@ -26,7 +26,6 @@ from kagkit.domain.peer_items import PeerReading
 from kagkit.domain.record_date import RecordDate, RowTimes
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Content, Deletions, Held
-from kagkit.domain.stale_note import Seen
 from kagkit.domain.disclosure import RowKey
 from kagkit.ports.rows import Change, Look
 
@@ -54,25 +53,8 @@ class DumpCodec(Protocol):
         """One unit of work, alone with the knowledge base; nothing is written without `keep`."""
         ...
 
-    def load(self, dump_dir: str) -> DumpState:
-        """Everything that the files themselves say, from a single read of them, with what is wrong with their form: for a check or a move."""
-        ...
-
     def state(self, dump_dir: str) -> DumpState:
         """The rows, their numbers, notes and times and the fingerprint, all of one state. It may say nothing of deletions and of the form."""
-        ...
-
-    def write(
-        self, dump_dir: str, rows: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = (),
-        moved: Mapping[str, Collection[str]] | None = None,
-        restored: Mapping[str, tuple[str | None, str | None]] | None = None,
-        deletions: Deletions | None = None, seen: Seen = Seen(), whole: bool = False,
-    ) -> tuple[Refusal, ...]:
-        """Also sets the times of the rows, which nobody can hand in. `by_hand` are rows that a person or a
-        model wrote, whatever origin they give; `moved`: the key of a row -> the keys it had before;
-        `restored`: the key of a row that comes back -> when it was created and last changed;
-        `seen`: which cited texts were compared with their originals just now.
-        `deletions` comes from `removal_uc` alone; without it the stored ones stay."""
         ...
 
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
@@ -84,7 +66,7 @@ class DumpCodec(Protocol):
         ...
 
     def screen(self, rows: Rows, stored: Rows, by_hand: Collection[tuple[str, tuple[Any, ...]]] = ()) -> tuple[Rows, tuple[Refusal, ...]]:
-        """What `write` would keep of `rows`, and what it would refuse."""
+        """What a write would keep of `rows`, and what it would refuse."""
         ...
 
     def check_format(self, dump_dir: str) -> list[str]: ...

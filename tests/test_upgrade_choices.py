@@ -31,11 +31,11 @@ from kagkit.domain.row_time import evidence_by_key, said_by, times_of  # noqa: E
 from scripts import migrate as migrate_cli  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     make_code_analyzers,
-    make_codec,
     make_definition_reader,
     make_evidence_adapters,
     make_vcs_by_kind,
 )
+from tests.living_codec import WikiCodec, plant_rows, whole_state, write_rows  # noqa: E402
 
 SERVICE = (
     "package order;\npublic class OrderService {\n    @Deprecated\n    public void place(String id) {\n"
@@ -69,7 +69,7 @@ class _Java(_KB):
             "locator_json": json.dumps({"line": line, "line_end": line, "path": path}, sort_keys=True, separators=(",", ":")),
             "anchor_json": json.dumps({"commit": sha, "sha256": "0" * 64}, sort_keys=True, separators=(",", ":")),
         })
-        self.codec.write(self.dumps, rows)
+        write_rows(self.codec, self.dumps, rows)
 
     def function(self, node_id: str, path: str, line: int, source: str = "api") -> None:
         name = node_id.rsplit(".", 1)[-1]
@@ -150,7 +150,7 @@ class TestUpgradeChoices(_Case):
         kb.migrate(resolve={f"node:{PLACE}": [NEW_PLACE]})
         rows = kb.rows()
         rows.upsert("node", dict(rows.get("node", (PLACE,)), summary="a person wrote more"))
-        kb.codec.write(kb.dumps, rows)
+        write_rows(kb.codec, kb.dumps, rows)
         self.assertIn(f"node:{PLACE}", kb.migrate(apply=False).held)
 
     def test_a_relation_recorded_anew_and_confirmed_keeps_its_standing(self) -> None:
@@ -195,7 +195,7 @@ class TestUpgradeChoices(_Case):
                              "origin": "agent", "confidence": "heuristic"})
         for key in ("node:rule.keep", "edge:rule.keep|calls|fn.tools.purge"):
             rows.upsert("evidence", dict(first, row_key=key))
-        kb.codec.write(kb.dumps, rows)
+        write_rows(kb.codec, kb.dumps, rows)
         key = "edge:rule.keep|calls|fn.tools.purge"
         held = kb.migrate(apply=False).held
         self.assertNotIn("node:fn.tools.purge", held)
@@ -287,7 +287,7 @@ class TestTimesGoAlong(_Case):
 
     def kb(self) -> _Java:
         kb = TestUpgradeChoices.java(self)  # type: ignore[arg-type]
-        kb.codec = make_codec("sqldump-4", clock=FixedClock(datetime(2026, 5, 1, tzinfo=timezone.utc)))
+        kb.codec = WikiCodec(clock=FixedClock(datetime(2026, 5, 1, tzinfo=timezone.utc)))
         return kb
 
     def stamped(self, kb: _Java, at: dict[str, str]) -> None:
@@ -300,7 +300,7 @@ class TestTimesGoAlong(_Case):
         ), encoding="utf-8")
 
     def times(self, kb: _Java) -> dict[str, tuple[str, str]]:
-        state = kb.codec.load(kb.dumps)
+        state = whole_state(kb.codec, kb.dumps)
         found = times_of(state.rows, state.times)
         return {k: (t["created_at"], t["updated_at"]) for k, t in found.items() if k.startswith(("node:fn", "edge:fn"))}
 
@@ -316,8 +316,7 @@ class TestTimesGoAlong(_Case):
         rows = kb.rows()  # another branch still has the call under its old name
         rows.set_table("edge", [dict(e, src=PLACE) for e in rows.table("edge")])
         rows.set_table("evidence", [dict(e, row_key=e["row_key"].replace(NEW_CALL, f"edge:{PLACE}|calls|{NEW_SEND}")) for e in rows.table("evidence")])
-        with mock.patch("kagkit.adapters.codec.sqldump.check_referential_integrity", lambda _: []):
-            kb.codec.write(kb.dumps, rows)
+        plant_rows(kb.dumps, rows)
         self.stamped(kb, {f"node:{NEW_PLACE}": self.EARLY, f"node:{NEW_SEND}": self.EARLY, f"edge:{PLACE}|calls|{NEW_SEND}": self.LATE})
         done = kb.migrate()
         self.assertTrue(done.ok, done.errors)

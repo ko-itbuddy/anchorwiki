@@ -25,7 +25,8 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock, SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
+from tests.test_files_opened import reading  # noqa: E402
 from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
@@ -277,17 +278,19 @@ class ReadOnceTest(_TempCase):
         self.assertIsNone(store._shared)
 
     def test_a_build_reads_each_dump_file_once(self) -> None:
-        codec, folder = SqlDumpCodec(), str(self.tmp / "tables")
+        codec, folder = WikiCodec(), str(self.tmp / "tables")
         codec.write(folder, _rows({"c1": ("root", "환불 안내")}, nodes=3))
         store = SqliteStore(str(self.tmp / "test.db"))
         self.assertTrue(build_kb(codec, store, SystemClock(), folder, self.pack).applied_migrations)
         self.assertEqual(
             store.fingerprint(), derived.compute_fingerprint(self.pack.raw_fingerprint, codec.fingerprint(folder))
         )
-        reads = self.count_reads()
-        self.assertTrue(build_kb(codec, store, SystemClock(), folder, self.pack).ok)
-        tables = {name: count for name, count in reads.items() if name.endswith(".sql")}
-        self.assertEqual(set(tables.values()), {1}, tables)
+        with reading(Path(folder)) as known:
+            self.assertTrue(build_kb(codec, store, SystemClock(), folder, self.pack).ok)
+        self.assertEqual(known, {}, "the database has them")
+        with reading(Path(folder)) as anew:
+            self.assertTrue(build_kb(WikiCodec(), store, SystemClock(), folder, self.pack).ok)
+        self.assertEqual(anew, dict.fromkeys((path.name for path in Path(folder).glob("*.sql")), 1))
 
     def test_evidence_checks_read_each_source_file_once(self) -> None:
         documents = {
@@ -361,7 +364,7 @@ class ReadOnceTest(_TempCase):
 
 class DumpStateTest(_TempCase):
     def test_load_agrees_with_the_single_purpose_reads(self) -> None:
-        codec, folder = SqlDumpCodec(), self.tmp / "tables"
+        codec, folder = WikiCodec(), self.tmp / "tables"
         rows = _rows({"c1": ("root", "it's ''quoted''\r\n둘째 줄 || char(10)\u2028끝'")}, nodes=3)
         codec.write(str(folder), rows)
         state = codec.load(str(folder))
@@ -375,7 +378,7 @@ class DumpStateTest(_TempCase):
         self.assertEqual(windows.fingerprint, state.fingerprint)
 
     def test_broken_dumps_are_reported(self) -> None:
-        codec, folder = SqlDumpCodec(), self.tmp / "tables"
+        codec, folder = WikiCodec(), self.tmp / "tables"
         codec.write(str(folder), _rows({}, nodes=3))
         table = folder / "node.sql"
         lines = table.read_text(encoding="utf-8").splitlines()

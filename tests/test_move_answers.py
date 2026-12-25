@@ -17,7 +17,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.peers import PeersOfThisMachine  # noqa: E402
 from kagkit.domain.disclosure import KnownPeers, Peer  # noqa: E402
 from kagkit.domain.row_hash import checked_by_person, latest_verdicts  # noqa: E402
@@ -48,7 +48,7 @@ class _Answered(_Left):
         return code, out.getvalue() + err.getvalue()
 
     def rows(self):  # noqa: ANN201
-        return SqlDumpCodec("sqldump-5").read(str(self.kb / "dumps"))
+        return WikiCodec().read(str(self.kb / "dumps"))
 
     def node(self, key: str) -> dict[str, Any]:
         return self.rows().by_key("node")[(key,)]

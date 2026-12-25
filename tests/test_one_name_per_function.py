@@ -9,7 +9,7 @@ from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.call_graph.sites import parse_code
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
+from tests.living_codec import WikiCodec
 from kagkit.domain.node_id import place_of
 from kagkit.domain.qualified_name import named_twice
 from kagkit.domain.writer_rules import attrs_of
@@ -72,7 +72,7 @@ class OneName(unittest.TestCase):
             self.assertEqual(done[0], 0, done)
 
     def functions(self) -> set[str]:
-        self.stored = SqlDumpCodec("sqldump-4").read(str(Path(self.kb) / "dumps"))
+        self.stored = WikiCodec().read(str(Path(self.kb) / "dumps"))
         ids = [n["id"] for n in self.stored.table("node") if n["type"] == "function"]
         self.assertEqual(named_twice(ids), [])
         for source, path, name in (place_of(i)[1:] for i in ids):

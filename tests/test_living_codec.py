@@ -1,4 +1,4 @@
-"""The codec of a command: where its database cannot serve, the files give the same answer; other wikis are only looked at. All names are invented."""
+"""The codec of a command: where its database cannot serve, one that is made anew gives the same answer; other wikis are only looked at. All names are invented."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import tempfile
 import threading
 import unittest
 from collections.abc import Callable
-from contextlib import AbstractContextManager, closing
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -33,7 +33,10 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.follow_renames_uc import write_renamed  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER  # noqa: E402
+from kagkit.domain.record_date import record_dates  # noqa: E402
+from kagkit.domain.pack_schema import NO_PACK  # noqa: E402
 from kagkit.domain.peers import Identity, ListedKB  # noqa: E402
+from tests.living_codec import said_by_files  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, D, PACK, SEED, node  # noqa: E402
 from tests.test_files_opened import reading  # noqa: E402
 
@@ -59,20 +62,21 @@ class _Wiki(unittest.TestCase):
 
 class TestWithoutItsDatabase(_Wiki):
     def the_same(self, folder: Path | None) -> None:
-        """What the codec says and does with this folder is what the one over the files does."""
-        files, codec = SqlDumpCodec("sqldump-4", clock=CLOCK), self.codec(folder)
+        """What the codec says with this folder is what the parser of the files reads, after each of its changes."""
+        codec = self.codec(folder)
         for label in ("one", "two"):
             with codec.change(self.dir) as unit:
                 unit.put("node", [node(A, label=label)])
                 self.assertEqual(unit.keep(), ())
-            with codec.look(self.dir) as unit, files.look(self.dir) as wanted:
+            wanted = said_by_files(self.dir)
+            with codec.look(self.dir) as unit:
                 self.assertEqual(unit.get("node", (A,))["label"], label)
                 self.assertEqual(
                     (unit.everything().to_dict(), unit.mark(), unit.uids(), unit.times(), unit.notes(), unit.format_errors()),
-                    (wanted.everything().to_dict(), wanted.mark(), wanted.uids(), wanted.times(), wanted.notes(), wanted.format_errors()))
+                    (wanted.rows.to_dict(), wanted.fingerprint, wanted.uids, wanted.times, wanted.notes, wanted.format_errors))
             keys = [f"node:{A}", f"node:{B}"]
-            self.assertEqual(codec.fingerprint(self.dir), files.fingerprint(self.dir))
-            self.assertEqual(codec.record_dates(self.dir, keys, CLOCK.now()), files.record_dates(self.dir, keys, CLOCK.now()))
+            self.assertEqual(codec.fingerprint(self.dir), wanted.fingerprint)
+            self.assertEqual(codec.record_dates(self.dir, keys, CLOCK.now()), record_dates(keys, wanted.rows, wanted.times, CLOCK.now()))
 
     def test_with_it(self) -> None:
         self.the_same(self.cache)
@@ -106,14 +110,13 @@ class TestWithoutItsDatabase(_Wiki):
             conn.execute("UPDATE build_info SET value = 'another' WHERE key = 'made_by'")
         self.the_same(self.cache)
 
-    def test_files_that_go_back_after_a_write_over_the_files(self) -> None:
+    def test_files_that_go_back_after_a_write_of_another_place(self) -> None:
         with self.codec(self.cache).look(self.dir) as unit:
             label = unit.get("node", (A,))["label"]
         before = {path: path.read_bytes() for path in Path(self.dir).glob("*.sql")}
-        over_files = SqlDumpCodec("sqldump-4", clock=CLOCK, first=RowsFirst(lambda: self.cache, PACK))
-        rows = over_files.read(self.dir)
-        rows.upsert("node", node(A, label="other"))
-        self.assertEqual(over_files.write(self.dir, rows), ())
+        with self.codec(None).change(self.dir) as unit:
+            unit.put("node", [node(A, label="other")])
+            self.assertEqual(unit.keep(), ())
         for path, data in before.items():
             path.write_bytes(data)
         with self.codec(self.cache).look(self.dir) as unit:
@@ -122,12 +125,31 @@ class TestWithoutItsDatabase(_Wiki):
     def test_a_fault_of_one_table_does_not_hide_another(self) -> None:
         path = Path(self.dir) / "node.sql"
         path.write_bytes(path.read_bytes() + b"no line of ours\n")
-        for codec in (self.codec(self.cache), SqlDumpCodec("sqldump-4", clock=CLOCK)):
+        for codec in (self.codec(self.cache), self.codec(None)):
             with codec.look(self.dir, "source") as unit:
                 self.assertEqual(len(unit.find("source")), len(SEED["source"]))
             with self.assertRaisesRegex(ValueError, "node.sql:"), codec.look(self.dir):
                 pass
 
+    def test_the_sources_are_told_before_anybody_accepted_the_pack(self) -> None:
+        delete_rows(self.codec(self.cache), self.dir, PACK, CLOCK, [f"node:{D}"], reason="nothing calls it", apply=True)
+        with self.codec(self.cache).look(self.dir) as unit:
+            sources, mark = unit.find("source"), unit.mark()
+        before, first = self.trace(), RowsFirst(lambda: None, NO_PACK)
+        with LivingCodec(SqlDumpCodec("sqldump-4", clock=CLOCK), first, CLOCK).look_at_some(self.dir, "source") as unit:
+            self.assertEqual((unit.find("source"), unit.mark(), unit.deletions().keys()), (sources, mark, {f"node:{D}"}))
+            with self.assertRaises(ValueError):
+                unit.find("node")
+        self.assertEqual(self.trace(), before)
+
+    def test_a_folder_that_is_not_there_has_no_rows_and_is_not_made(self) -> None:
+        nowhere = self.home / "nowhere" / "dumps"
+        for tables in ((), ("source",)):
+            with self.codec(self.cache).look(str(nowhere), *tables) as unit:
+                self.assertEqual(unit.find("source"), [])
+        with self.codec(self.cache).look(str(nowhere)) as unit:
+            self.assertEqual((unit.format_errors(), unit.mark()), (["empty input"], self.codec(self.cache).fingerprint(str(nowhere))))
+        self.assertFalse(nowhere.parent.exists())
 
     def test_a_file_with_rows_that_is_gone_is_told_without_git(self) -> None:
         for name in ("evidence", "review", "row_time"):
@@ -170,12 +192,7 @@ class TestWithoutItsDatabase(_Wiki):
 
 
 class TestInMemory(_Wiki):
-    """Where the cache does not serve, the same database is made in memory: the codec over the files answers nothing."""
-
-    def not_over_the_files(self) -> AbstractContextManager[Any]:
-        used = AssertionError("the rows went over the files")
-        return mock.patch.multiple(SqlDumpCodec, load=mock.Mock(side_effect=used), look=mock.Mock(side_effect=used), change=mock.Mock(side_effect=used),
-                                   write=mock.Mock(side_effect=used))
+    """Where the cache does not serve, the same database is made in memory."""
 
     def labels(self, codec: LivingCodec) -> list[Any]:
         with codec.look(self.dir) as unit:
@@ -183,13 +200,12 @@ class TestInMemory(_Wiki):
 
     def test_nothing_may_be_kept(self) -> None:
         shutil.rmtree(self.cache)
-        with self.not_over_the_files():
-            one = self.codec(None)
-            for label, codec in (("one", one), ("two", one), ("three", one), ("four", self.codec(None))):
-                with codec.change(self.dir) as unit:
-                    unit.put("node", [node(A, label=label)])
-                    self.assertEqual(unit.keep(), ())
-                self.assertEqual(self.labels(codec)[0], label)
+        one = self.codec(None)
+        for label, codec in (("one", one), ("two", one), ("three", one), ("four", self.codec(None))):
+            with codec.change(self.dir) as unit:
+                unit.put("node", [node(A, label=label)])
+                self.assertEqual(unit.keep(), ())
+            self.assertEqual(self.labels(codec)[0], label)
         self.assertEqual([path for path in self.home.rglob("*") if path.name.startswith(NAME) or path.name == ":memory:"], [])
 
     def test_two_that_write_in_turn_or_at_once_lose_no_row(self) -> None:
@@ -215,19 +231,18 @@ class TestInMemory(_Wiki):
             thread.join()
         self.assertEqual(failed, [])
         wanted = {f"fn.app/{name}.py::run" for name in ("a1", "a2", "a3", "a4", "b1", "b2")}
-        for codec in (one, two, SqlDumpCodec("sqldump-4", clock=CLOCK)):
+        for codec in (one, two, self.codec(None)):
             with codec.look(self.dir) as unit:
                 self.assertLessEqual(wanted, {row["id"] for row in unit.find("node")})
 
     def looked_at_during_a_change(self, folder: Path | None) -> None:
-        with self.not_over_the_files():
-            codec = self.codec(folder)
-            before = self.labels(codec)
-            with codec.change(self.dir) as unit:
-                unit.put("node", [node(A, label="new")])
-                self.assertEqual(self.labels(codec), before)
-                self.assertEqual(unit.keep(), ())
-            self.assertEqual(self.labels(codec), ["new", before[1]])
+        codec = self.codec(folder)
+        before = self.labels(codec)
+        with codec.change(self.dir) as unit:
+            unit.put("node", [node(A, label="new")])
+            self.assertEqual(self.labels(codec), before)
+            self.assertEqual(unit.keep(), ())
+        self.assertEqual(self.labels(codec), ["new", before[1]])
 
     def test_a_look_during_a_change_gives_the_stored_rows(self) -> None:
         self.looked_at_during_a_change(self.cache)
@@ -244,12 +259,12 @@ class TestInMemory(_Wiki):
                 raise sqlite3.OperationalError("database or disk is full")
             real(db, *more)
 
-        with self.not_over_the_files(), mock.patch.object(unit_, "apply", full), self.codec(self.cache).change(self.dir) as unit:
+        with mock.patch.object(unit_, "apply", full), self.codec(self.cache).change(self.dir) as unit:
             unit.put("node", [node(A, label="kept")])
             unit.take("edge", [(row["src"], row["rel"], row["dst"]) for row in unit.find("edge", src=B)])
             self.assertEqual(unit.keep(), ())
         self.assertEqual(len(failed), 1)
-        for codec in (self.codec(self.cache), self.codec(None), SqlDumpCodec("sqldump-4", clock=CLOCK)):
+        for codec in (self.codec(self.cache), self.codec(None)):
             with codec.look(self.dir) as seen:
                 self.assertEqual((seen.get("node", (A,))["label"], seen.find("edge", src=B)), ("kept", []))
 
@@ -268,7 +283,7 @@ class TestMovedIds(_Wiki):
             self.renamed("fn.app/first.py::run", attrs_json='{"no_field": "x"}')
         self.renamed("fn.app/moved.py::run")
         said = []
-        for codec in (self.codec(self.cache), SqlDumpCodec("sqldump-4", clock=CLOCK)):
+        for codec in (self.codec(self.cache), self.codec(None)):
             with codec.look(self.dir) as unit:
                 said.append((unit.find("node"), unit.mark(), unit.deletions().keys(), unit.deletions().moves))
         self.assertEqual(*said)

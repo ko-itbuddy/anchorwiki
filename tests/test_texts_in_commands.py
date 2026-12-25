@@ -19,7 +19,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.vcs.git_facts import forget  # noqa: E402
 from kagkit.application import texts_uc, view_uc  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
@@ -30,6 +29,7 @@ from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
 from kagkit.domain.personal_data import Settings  # noqa: E402
 from scripts import _wiring, answer, fetch, query  # noqa: E402
+from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
 from tests.test_view_reuse import timeless  # noqa: E402
@@ -49,8 +49,8 @@ class TwoComputersCase(unittest.TestCase):
         settings = (LIBRARY / "kb" / "kb.toml").read_text(encoding="utf-8")
         (here / "kb" / "kb.toml").write_text(settings.replace("sqldump-4", "sqldump-5"), encoding="utf-8", newline="\n")
         (here / "kb" / ".gitignore").write_text(".state/\nkb.db*\n", encoding="utf-8", newline="\n")
-        self.rows = SqlDumpCodec("sqldump-4").read(str(LIBRARY / "kb" / "dumps"))
-        SqlDumpCodec("sqldump-5").write(str(here / "kb" / "dumps"), self.rows)
+        self.rows = said_by_files(str(LIBRARY / "kb" / "dumps")).rows
+        WikiCodec().write(str(here / "kb" / "dumps"), self.rows)
         git(here, "init", "-q", "-b", "main")
         git(here, "add", "-A")
         git(here, "commit", "-qm", "wiki")

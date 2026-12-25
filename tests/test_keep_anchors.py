@@ -16,7 +16,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
@@ -288,7 +288,7 @@ class FormatTest(unittest.TestCase):
                 self.assertIn(f'codec = "{after}"', (self.dir / "kb.toml").read_text(encoding="utf-8"))
 
     def test_an_unknown_table_stops_every_read_and_write(self) -> None:
-        dumps, codec = self.dir / "dumps", SqlDumpCodec()
+        dumps, codec = self.dir / "dumps", WikiCodec()
         codec.write(str(dumps), Rows.empty())
         (dumps / "later.sql").write_text("", encoding="utf-8")
         for name, use in (

@@ -388,7 +388,8 @@ def run_checks(
     if pack is None:
         return results
 
-    dumps = codec.load(dump_dir)
+    with codec.look(dump_dir) as look:
+        dumps = look.whole()
     rows = dumps.rows
     if bad := unusable_keys(codec, rows):
         more = f"; +{len(bad) - 5} more" if len(bad) > 5 else ""

@@ -19,7 +19,7 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
@@ -142,7 +142,7 @@ class TestUpdate(KbCase):
         (self.kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
         commit(self.kb, {})
         self.assertIn("NOT YET", self.update()[0])
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         new = codec.read(self.dumps)
         relation = {"src": "partial_refund", "rel": "isA", "dst": "payment", "evidence": "", "confidence": "heuristic"}
         review_row = {"row_key": "concept:payment", "round": 1, "verdict": "pass", "row_sha256": "0" * 64, "reason": "read it",
@@ -167,7 +167,7 @@ class TestUpdate(KbCase):
 
     def test_without_a_repository_the_rows_themselves_tell_of_a_loss(self) -> None:
         self.update()
-        kept = SqlDumpCodec("sqldump-4").read(self.dumps)
+        kept = WikiCodec().read(self.dumps)
         empty = [CheckResult(name, False, "empty input", empty=True) for name in (C3, C6, C7, C8, C9, C10)]
         bare = kept.copy()
         for table in ("evidence", "review", "concept_rel", "edge"):
@@ -183,7 +183,7 @@ class TestUpdate(KbCase):
 
     def test_what_was_lost_is_a_failure(self) -> None:
         self.update()
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         kept = codec.read(self.dumps)
         empty = {name: CheckResult(name, False, "empty input", empty=True) for name in (C9, C10)}
         key = row_key_for_row("node", next(n for n in kept.table("node") if n["type"] == "function"))
@@ -253,7 +253,7 @@ class TestUpdate(KbCase):
 
     def test_rows_that_came_another_way_are_read_again(self) -> None:
         self.update()
-        codec = SqlDumpCodec("sqldump-4")
+        codec = WikiCodec()
         rows = codec.read(self.dumps)
         rows.set_table("chunk", [c for c in rows.table("chunk") if c["source"] != "docs"])  # as a merge may leave them
         rows.set_table("chunk_node", [])
@@ -457,8 +457,8 @@ class TestUpdate(KbCase):
         self.update()
         keys = [f"node:fn.tool/rates.py::{name}" for name in ("rate", "total")]
         for key in keys:
-            self.assertTrue(add_review_verdict(SqlDumpCodec("sqldump-4"), CLOCK, self.dumps, PACK, faults_of, row_key=key, expected_sha256=sha_of(self.dumps, key), verdict="pass", reason="x").ok)
-            self.assertTrue(promote_row(SqlDumpCodec("sqldump-4"), self.dumps, PACK, faults_of, key).ok)
+            self.assertTrue(add_review_verdict(WikiCodec(), CLOCK, self.dumps, PACK, faults_of, row_key=key, expected_sha256=sha_of(self.dumps, key), verdict="pass", reason="x").ok)
+            self.assertTrue(promote_row(WikiCodec(), self.dumps, PACK, faults_of, key).ok)
         own = {"id": "mod.own", "type": "module", "label": "Own", "summary": "mine", "attrs_json": '{"path": "own"}', "origin": "owner"}
         self.assertEqual(self.record("node", own, "", "--evidence", "docs:guide.md:Guide")[2], "")
         reviews, mine = self.rows().table("review"), self.rows().get("node", ("mod.own",))
@@ -473,7 +473,7 @@ class TestUpdate(KbCase):
     def test_only_a_kb_with_a_map_gets_one(self) -> None:
         done = run(add_source.main, "tool", "../tool", "--kb", str(self.kb), "--kind", "code", "--branch", "main")
         self.assertEqual(done[0], 0, done)
-        codec, rows = SqlDumpCodec("sqldump-4"), self.rows()
+        codec, rows = WikiCodec(), self.rows()
         rows.set_table("source", [s for s in rows.table("source") if s["name"] in ("tool", "docs")])
         codec.write(self.dumps, rows)
         self.assertIn("not needed", self.step(self.update()[0], "map"))
@@ -496,13 +496,13 @@ class TestUpdate(KbCase):
             self.assertIn("parsers are missing", self.failed(out)["the KB (map)"])  # and the other steps ran
 
     def test_a_kb_without_sources(self) -> None:
-        SqlDumpCodec("sqldump-4").write(self.dumps, SqlDumpCodec("sqldump-4").read(self.dumps).empty())
+        WikiCodec().write(self.dumps, WikiCodec().read(self.dumps).empty())
         self.assertIn("STOPPED at fetch: the KB itself is not sound. Stored: nothing", self.update(stop="fetch", code=1)[1])
 
 
 class TestUnitsOfTheCodec(unittest.TestCase):
     def test_a_failing_unit_is_the_codecs_fault_and_the_block_is_not(self) -> None:
-        sound = update.SoundCodec(SqlDumpCodec("sqldump-4"))
+        sound = update.SoundCodec(WikiCodec())
         with tempfile.TemporaryDirectory() as tmp:
             dumps = str(Path(tmp) / "dumps")
             with self.assertRaises(update.Unsound):
@@ -546,7 +546,7 @@ class TestBeginnings(unittest.TestCase):
         self.assertEqual(run(check.main, "--kb", str(kb))[0], 0)
         git(kb.parent, "init", "-b", "main")
         (kb / ".gitignore").write_text(".state\nkb.db*\n", encoding="utf-8")
-        codec, dumps = SqlDumpCodec("sqldump-4"), str(kb / "dumps")
+        codec, dumps = WikiCodec(), str(kb / "dumps")
         new = codec.read(dumps)
         self.assertEqual([n["id"] for n in new.table("node")], ["document.rules/a.md"])
         for table in ("node", "evidence"):
