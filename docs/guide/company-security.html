@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ko" data-base="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>회사 환경·Git 서비스별 보안 설정 · AnchorWiki</title>
+  <meta name="description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="회사 환경·Git 서비스별 보안 설정 · AnchorWiki">
+  <meta property="og:description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../index.html"><svg class="brand-icon" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true"><path d="M10 6H4V30H10M26 6H32V30H26" fill="none" stroke="#2B7A9B" stroke-width="3.2" stroke-linecap="square"/><circle cx="18" cy="10" r="3" fill="none" stroke="#D95D2E" stroke-width="2.6"/><line x1="18" y1="13" x2="18" y2="27" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round"/><line x1="12.5" y1="17" x2="23.5" y2="17" stroke="#D95D2E" stroke-width="2.5" stroke-linecap="round"/><path d="M11 23L18 28.5L25 23" fill="none" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>AnchorWiki</span></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../index.html">소개</a><a class="active" href="start-a-team-kb.html">안내서</a><a class="" href="../work-log.html">작업 일지</a><a class="" href="../reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button" aria-label="문서 검색..."><span class="search-icon" aria-hidden="true">⌕</span><span class="search-label">문서 검색...</span><kbd>/</kbd></button><a class="lang-quick" href="en/company-security.html" aria-label="Switch language">EN</a><select class="lang-select" aria-label="Language"><option value="../../index.html" selected>한국어</option><option value="../../en/index.html">English</option><option value="../i18n/README.ja.html">日本語</option><option value="../i18n/README.zh-CN.html">简体中文</option><option value="../i18n/README.es.html">Español</option><option value="../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme"><span class="theme-label-desktop">Dark</span><span class="theme-icon-mobile" aria-hidden="true">☾</span></button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="sidebar-mobile-head"><select class="lang-select" aria-label="Language"><option value="../../index.html" selected>한국어</option><option value="../../en/index.html">English</option><option value="../i18n/README.ja.html">日本語</option><option value="../i18n/README.zh-CN.html">简体中文</option><option value="../i18n/README.es.html">Español</option><option value="../i18n/README.de.html">Deutsch</option></select><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+<div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="install.html">한 줄로 설치하기</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="../work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link active" href="company-security.html">회사·Git 서비스별 보안 설정</a>
+<a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-anchorwiki-기본-보호-vs-직접-챙겨야-하는-것">1. AnchorWiki 기본 보호 vs 직접 챙겨야 하는 것</a><a class="lvl-2" href="#2-git-서비스ai-엔드포인트별-보안-설정-체크표">2. Git 서비스·AI 엔드포인트별 보안 설정 체크표</a><a class="lvl-2" href="#3-팀-도입-시-4단계-점검-순서">3. 팀 도입 시 4단계 점검 순서</a><a class="lvl-2" href="#4-문제가-생겼을-때-확인-위치">4. 문제가 생겼을 때 확인 위치</a></div></details><h1 id="회사-환경git-서비스별-보안-설정">회사 환경·Git 서비스별 보안 설정</h1>
+<p>AnchorWiki 프로그램 자체는 코드나 지식을 외부 서버로 보내지 않습니다. 하지만 <strong>지식 베이스를 올리는 Git 서비스의 공개 범위 설정</strong>과 <strong>AI 에이전트를 통해 묻는 경로</strong>는 각 조직이 직접 챙겨야 합니다.</p>
+<p>이 문서는 AnchorWiki가 스스로 막아 주는 것과 Git 서비스에서 따로 잠가야 하는 것을 구분해 정리합니다.</p>
+<h2 id="1-anchorwiki-기본-보호-vs-직접-챙겨야-하는-것">1. AnchorWiki 기본 보호 vs 직접 챙겨야 하는 것</h2>
+<table>
+<thead>
+<tr>
+<th>구분</th>
+<th>AnchorWiki가 스스로 하는 일</th>
+<th>조직·사용자가 직접 설정할 것</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>공개 저장소 push 차단</strong></td>
+<td><code>pre-push</code> 훅(<code>anc push_check</code>)이 비공개 KB를 익명 조회 가능한(<code>public</code>) 저장소에 push하려 하면 중단합니다. 응답이 불분명하거나 SSL·네트워크 오류가 나도 <code>unknown</code>으로 멈춥니다.</td>
+<td><strong>GitLab <code>Internal</code>, 회사 전역 읽기 허용, 사내 공유 그룹</strong>처럼 로그인만 하면 사내 누구나 읽을 수 있는 저장소는 익명 조회가 막혀 있어 <code>push_check</code>가 통과시킵니다. 민감한 KB는 반드시 **개인/팀 <code>Private</code>**로 지정하세요.</td>
+</tr>
+<tr>
+<td><strong>로컬 기밀 파일 보호</strong></td>
+<td>사전 도구 훅과 규칙이 <code>.env*</code>, 인증서·키(<code>*.pem</code>, <code>*.key</code>, <code>id_rsa*</code>, <code>id_ed25519*</code>), <code>*secret*</code>, <code>*credential*</code> 읽기를 막고, <code>dumps/</code>·<code>kb.db*</code> 직접 편집을 차단합니다.</td>
+<td>위키 저장소에 등록하는 소스 코드나 문서 자체에 비밀번호·API 키가 이미 커밋되어 있지 않은지 호스트의 Secret Scanning으로 함께 점검하세요.</td>
+</tr>
+<tr>
+<td><strong>개인정보·사내 용어 점검</strong></td>
+<td><code>kb.toml</code>의 개인정보 점검 규칙과 <code>anc check</code>로 이메일·허용 목록을 검사합니다.</td>
+<td>팀 KB를 외부나 전사로 공유하기 전 공개 허용 범위(<code>visibility</code>)와 허용 예외 목록(<code>[[personal_data.allowed]]</code>)을 정기 검토하세요.</td>
+</tr>
+<tr>
+<td><strong>위키 간 참조 (<code>anc link</code>)</strong></td>
+<td>다른 위키를 연결할 때 원문이나 비공개 내용을 내 위키에 복사하지 않고, 대상의 고유 ID(<code>kb.id</code>)와 상태 해시만 저장합니다.</td>
+<td>연결 대상 위키가 더 민감한 저장소라면, 조회 권한이 있는 팀원만 해당 peer를 등록하도록 안내하세요.</td>
+</tr>
+<tr>
+<td><strong>AI 에이전트 전송 범위</strong></td>
+<td><code>anc answer</code>, <code>anc query</code>, <code>anc map</code>, <code>anc check</code>는 AI를 호출하지 않습니다.</td>
+<td>Claude Code, Codex, Antigravity, Gemini CLI 등 <strong>AI 에이전트로 질문하거나 빈 곳을 채우면</strong>, 질문·근거·열어 본 코드가 해당 AI 제공사(또는 사내 프록시)로 전송됩니다.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-git-서비스ai-엔드포인트별-보안-설정-체크표">2. Git 서비스·AI 엔드포인트별 보안 설정 체크표</h2>
+<table>
+<thead>
+<tr>
+<th>서비스</th>
+<th>필수 공개 범위 설정</th>
+<th>인증서 · 네트워크 · SSH 유의점</th>
+<th>추가 권장 설정</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>GitHub</strong> (Cloud / Enterprise)</td>
+<td>저장소 <strong>Visibility = <code>Private</code></strong> (조직에서 <code>Public</code> 생성 제한 권장). <code>Internal</code>은 조직 구성원 전체가 읽을 수 있으므로 팀 제한 KB에는 부적합합니다.</td>
+<td>기본 HTTPS는 <code>push_check</code>가 익명 조회로 즉시 판별합니다. GitHub Enterprise Server 자가서명 인증서를 쓰면 <code>SSL_CERT_FILE</code> 설정이 필요할 수 있습니다.</td>
+<td><strong>Secret Scanning + Push Protection</strong> 켜기, 기본 브랜치 보호 규칙(PR 리뷰·강제 push 금지), 배포 키·Fine-grained PAT 최소 권한 발급</td>
+</tr>
+<tr>
+<td><strong>GitLab</strong> (SaaS / Self-Managed)</td>
+<td>프로젝트 <strong>Visibility = <code>Private</code></strong>. <code>Internal</code>은 로그인한 사내 모든 사용자가 읽을 수 있어 <strong>익명 기준 <code>push_check</code>를 통과</strong>합니다. 그룹 수준에서 <code>Private</code> 기본값을 지정하세요.</td>
+<td>사내 Self-Managed 서버가 자가서명 인증서를 쓰면 <code>push_check</code>가 <code>no secure connection</code>(<code>unknown</code>)으로 멈출 수 있습니다. 신뢰하는 사내 CA PEM을 <code>SSL_CERT_FILE</code>로 지정하고, 확인된 사내 비공개 주소만 <code>anc push_check --not-public &lt;주소&gt;</code>로 등록하세요.</td>
+<td><strong>Secret Detection</strong> 파이프라인 또는 push rule 활성화, <code>main</code> 보호 브랜치 설정, Project Access Token 만료일 지정</td>
+</tr>
+<tr>
+<td><strong>Bitbucket</strong> (Cloud / Data Center)</td>
+<td>저장소·프로젝트의 <strong>Private / Access level</strong>을 팀으로 제한하고, 프로젝트 전역 기본 읽기 권한을 끄세요.</td>
+<td>SSH 원격 주소(<code>git@host:path</code>)를 쓰면 <code>push_check</code>가 <code>https://host/path</code>로 추정 조회합니다. <strong>Bitbucket Data Center</strong>처럼 HTTP 복제 경로에 <code>/scm/</code>이 들어가거나 비표준 SSH 포트를 쓰면 <code>404</code>/리다이렉트가 나 <code>unknown</code>으로 멈출 수 있습니다. 실제 비공개임을 확인한 뒤 터미널에서 <code>anc push_check --not-public &lt;주소&gt;</code>로 등록하세요.</td>
+<td>Secret scanning 앱/훅 병행, Branch permissions(강제 push 금지·리뷰 필수), HTTP Access Token 최소 권한</td>
+</tr>
+<tr>
+<td><strong>AI 에이전트 엔드포인트</strong> (Claude · Codex · Gemini 등)</td>
+<td>사내 코드·비공개 KB를 다루는 세션은 <strong>학습 미사용(Zero Data Retention / Enterprise)</strong> 약관이 적용된 계정·엔드포인트만 사용하세요.</td>
+<td>보안 프록시/SSL 검사가 있는 사내망에서는 <code>UV_SYSTEM_CERTS=1</code>(uv용), <code>SSL_CERT_FILE</code>(직접 다운로드용), <code>NODE_EXTRA_CA_CERTS</code>(npm 언어 서버용)을 환경 변수로 지정합니다.</td>
+<td>개인 계정·무료 티어·허가되지 않은 외부 도구에 회사 저장소 KB를 붙이지 않도록 팀 규칙에 명시하세요.</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>참고</strong>: <code>anc push_check --not-public &lt;주소&gt;</code>는 터미널에서 사람이 직접 실행해야 하며, AI 에이전트가 대신 실행할 수 없습니다. 사내 주소라도 실제로 익명 열람이 차단된 것을 브라우저 시크릿 창이나 비인증 요청으로 확인한 뒤에만 등록하세요.</p>
+</blockquote>
+<h2 id="3-팀-도입-시-4단계-점검-순서">3. 팀 도입 시 4단계 점검 순서</h2>
+<ol>
+<li><strong>저장소부터 잠그기</strong>: 팀 KB 저장소를 <code>Private</code>으로 만들고(GitLab <code>Internal</code>·Bitbucket 전역 읽기 제외), 기본 브랜치 보호와 Secret Scanning을 켭니다.</li>
+<li><strong>작업 일지 분리 확인</strong>: 개인 작업 일지·교훈(<code>@work</code>)은 팀 KB와 분리된 개인 <code>Private</code> 저장소에 두고, 팀으로 공유할 내용만 골라 옮깁니다.</li>
+<li><strong>사내 인증서·프록시 환경 맞추기</strong>: 보안 검사 프록시나 자가서명 Git 서버가 있다면 <code>UV_SYSTEM_CERTS=1</code>, <code>SSL_CERT_FILE</code>, <code>NODE_EXTRA_CA_CERTS</code> 중 필요한 값을 팀 온보딩 안내에 적고 <code>anc push_check --status --kb &lt;경로&gt;</code>로 훅이 살아 있는지 확인합니다.</li>
+<li><strong>AI 계정·전송 정책 확정</strong>: 에이전트별로 허용된 회사 엔드포인트·계정과 금지 저장소 목록을 팀 지침에 적고, AI 호출이 필요 없는 검색·검증은 <code>anc answer</code> / <code>anc query</code> / <code>anc check</code>로 먼저 실행하도록 안내합니다.</li>
+</ol>
+<h2 id="4-문제가-생겼을-때-확인-위치">4. 문제가 생겼을 때 확인 위치</h2>
+<ul>
+<li><code>anc push_check --status --kb &lt;경로&gt;</code>가 꺼져 있거나 다른 <code>pre-push</code> 훅과 겹친다고 나오면, 기존 훅을 지우지 말고 출력된 한 줄을 기존 훅 상단에 덧붙이세요.</li>
+<li>자가서명 인증서 또는 Bitbucket Data Center <code>/scm/</code> 경로처럼 서버 특성 때문에 <code>unknown</code>이 반복되면, 먼저 비인증 상태에서 실제로 접근이 차단되는지 확인한 뒤 사람 터미널에서 <code>--not-public</code>으로 등록하세요.</li>
+<li><code>kb.toml</code>의 <code>visibility</code>나 <code>trusted-folders.txt</code>는 AI가 대신 바꾸지 않고, 반드시 사람이 직접 확인해 결정합니다.</li>
+</ul>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#1-anchorwiki-기본-보호-vs-직접-챙겨야-하는-것">1. AnchorWiki 기본 보호 vs 직접 챙겨야 하는 것</a>
+<a class="lvl-2" href="#2-git-서비스ai-엔드포인트별-보안-설정-체크표">2. Git 서비스·AI 엔드포인트별 보안 설정 체크표</a>
+<a class="lvl-2" href="#3-팀-도입-시-4단계-점검-순서">3. 팀 도입 시 4단계 점검 순서</a>
+<a class="lvl-2" href="#4-문제가-생겼을-때-확인-위치">4. 문제가 생겼을 때 확인 위치</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

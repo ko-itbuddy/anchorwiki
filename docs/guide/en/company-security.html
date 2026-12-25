@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-base="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Company security settings by Git host · AnchorWiki</title>
+  <meta name="description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Company security settings by Git host · AnchorWiki">
+  <meta property="og:description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <link rel="icon" type="image/svg+xml" href="../../assets/logo.svg">
+  <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../../../en/index.html"><svg class="brand-icon" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true"><path d="M10 6H4V30H10M26 6H32V30H26" fill="none" stroke="#2B7A9B" stroke-width="3.2" stroke-linecap="square"/><circle cx="18" cy="10" r="3" fill="none" stroke="#D95D2E" stroke-width="2.6"/><line x1="18" y1="13" x2="18" y2="27" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round"/><line x1="12.5" y1="17" x2="23.5" y2="17" stroke="#D95D2E" stroke-width="2.5" stroke-linecap="round"/><path d="M11 23L18 28.5L25 23" fill="none" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>AnchorWiki</span></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../../../en/index.html">Home</a><a class="active" href="start-a-team-kb.html">Guides</a><a class="" href="../../work-log.html">Work Log (KO)</a><a class="" href="../../reference.html">Reference (KO)</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button" aria-label="Search docs..."><span class="search-icon" aria-hidden="true">⌕</span><span class="search-label">Search docs...</span><kbd>/</kbd></button><a class="lang-quick" href="../company-security.html" aria-label="Switch language">KO</a><select class="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme"><span class="theme-label-desktop">Dark</span><span class="theme-icon-mobile" aria-hidden="true">☾</span></button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="sidebar-mobile-head"><select class="lang-select" aria-label="Language"><option value="../../../index.html">한국어</option><option value="../../../en/index.html" selected>English</option><option value="../../i18n/README.ja.html">日本語</option><option value="../../i18n/README.zh-CN.html">简体中文</option><option value="../../i18n/README.es.html">Español</option><option value="../../i18n/README.de.html">Deutsch</option></select><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+<div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link" href="../../../en/index.html">Home · Showcase</a>
+<a class="nav-link" href="../../../en/overview.html">Overview (README)</a>
+<a class="nav-link" href="install.html">Install with one line</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../../work-log.html">Work log &amp; lessons (KO)</a>
+<a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link active" href="company-security.html">Company security by Git host</a>
+<a class="nav-link" href="import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../../rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
+<a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#1-local-anchorwiki-guards-vs-what-your-team-must-configure">1. Local AnchorWiki Guards vs. What Your Team Must Configure</a><a class="lvl-2" href="#2-protection-matrix-by-git-host-and-ai-endpoint">2. Protection Matrix by Git Host and AI Endpoint</a><a class="lvl-2" href="#3-four-step-team-onboarding-checklist">3. Four-Step Team Onboarding Checklist</a><a class="lvl-2" href="#4-troubleshooting">4. Troubleshooting</a></div></details><h1 id="company-security-settings-by-git-host">Company Security Settings by Git Host</h1>
+<p>The AnchorWiki program itself does not send your code or knowledge to an external server. However, <strong>the visibility settings of the Git host storing your knowledge base</strong> and <strong>the AI agent endpoint you use to ask questions</strong> must be configured by your organization.</p>
+<p>This guide separates what AnchorWiki enforces locally from what you must lock down on your Git host.</p>
+<h2 id="1-local-anchorwiki-guards-vs-what-your-team-must-configure">1. Local AnchorWiki Guards vs. What Your Team Must Configure</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Enforced by AnchorWiki locally</th>
+<th>Configured by your org / team</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Block pushes to public repos</strong></td>
+<td>The <code>pre-push</code> hook (<code>anc push_check</code>) stops a push of a non-public KB when the remote responds to an anonymous git check (<code>public</code>), or when the check fails (<code>unknown</code>, including SSL/network errors).</td>
+<td>Repos that any signed-in employee can read—such as <strong>GitLab <code>Internal</code></strong>, org-wide read defaults, or broad shared groups—refuse anonymous requests and therefore pass <code>push_check</code>. Always use <strong>team/user <code>Private</code></strong> visibility for sensitive KBs.</td>
+</tr>
+<tr>
+<td><strong>Sensitive local files</strong></td>
+<td>Pre-tool hooks and rules block reading <code>.env*</code>, keys/certs (<code>*.pem</code>, <code>*.key</code>, <code>id_rsa*</code>, <code>id_ed25519*</code>), <code>*secret*</code>, and <code>*credential*</code>, and block direct edits to <code>dumps/</code> or <code>kb.db*</code>.</td>
+<td>Enable host-side secret scanning so credentials already committed to indexed source repos or docs are caught before reaching a KB.</td>
+</tr>
+<tr>
+<td><strong>Personal data &amp; allowed lists</strong></td>
+<td><code>kb.toml</code> rules and <code>anc check</code> flag unapproved email addresses and personal-data patterns.</td>
+<td>Review <code>visibility</code> and <code>[[personal_data.allowed]]</code> exceptions periodically before sharing a team KB more broadly.</td>
+</tr>
+<tr>
+<td><strong>Cross-wiki links (<code>anc link</code>)</strong></td>
+<td>Linking to another KB never copies its raw source or private text into yours—only its stable <code>kb.id</code> and target state hash.</td>
+<td>If the linked KB is more sensitive than yours, restrict peer registration and access to authorized team members only.</td>
+</tr>
+<tr>
+<td><strong>AI agent data boundary</strong></td>
+<td><code>anc answer</code>, <code>anc query</code>, <code>anc map</code>, and <code>anc check</code> do not call AI APIs.</td>
+<td>When you ask or fill gaps through <strong>Claude Code, Codex, Antigravity, or Gemini CLI</strong>, the question, cited evidence, and opened files go to that AI provider (or your corporate proxy).</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-protection-matrix-by-git-host-and-ai-endpoint">2. Protection Matrix by Git Host and AI Endpoint</h2>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Required Visibility Setting</th>
+<th>Certs, Network &amp; SSH Notes</th>
+<th>Recommended Hardening</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>GitHub</strong> (Cloud / Enterprise)</td>
+<td>Set repository <strong>Visibility = <code>Private</code></strong> (consider disabling <code>Public</code> creation in org settings). <code>Internal</code> exposes the repo to the whole enterprise, so avoid it for restricted team KBs.</td>
+<td>Standard HTTPS is checked directly via anonymous git probe. For GitHub Enterprise Server with a custom CA, you may need <code>SSL_CERT_FILE</code>.</td>
+<td>Enable <strong>Secret Scanning + Push Protection</strong>, protect the default branch (PR reviews, no force push), and use minimal-scope fine-grained PATs or deploy keys.</td>
+</tr>
+<tr>
+<td><strong>GitLab</strong> (SaaS / Self-Managed)</td>
+<td>Set project <strong>Visibility = <code>Private</code></strong>. <code>Internal</code> allows every signed-in company user to read the repo and <strong>passes anonymous <code>push_check</code></strong>. Set <code>Private</code> as the group default.</td>
+<td>On self-managed instances with self-signed certificates, <code>push_check</code> may stop with <code>no secure connection</code> (<code>unknown</code>). Set <code>SSL_CERT_FILE</code> to your trusted corporate CA PEM, and register confirmed private internal remotes with <code>anc push_check --not-public &lt;url&gt;</code>.</td>
+<td>Enable <strong>Secret Detection</strong> (or push rules), protect <code>main</code>, and set expiration dates on Project Access Tokens.</td>
+</tr>
+<tr>
+<td><strong>Bitbucket</strong> (Cloud / Data Center)</td>
+<td>Restrict repository and project permissions to your team and disable broad workspace/global read defaults.</td>
+<td>For SSH remotes (<code>git@host:path</code>), <code>push_check</code> guesses <code>https://host/path</code>. On <strong>Bitbucket Data Center</strong>, HTTP clone paths include <code>/scm/</code> (or non-standard SSH ports), which can yield <code>404</code>/redirect and stop the push as <code>unknown</code>. Verify privacy manually, then run <code>anc push_check --not-public &lt;url&gt;</code> in your terminal.</td>
+<td>Pair with secret scanning hooks/apps, enforce branch permissions (no force push, required reviews), and scope HTTP Access Tokens minimally.</td>
+</tr>
+<tr>
+<td><strong>AI Agent Endpoints</strong> (Claude · Codex · Gemini, etc.)</td>
+<td>For company code and private KBs, use only accounts/endpoints covered by <strong>no-training / Zero Data Retention / Enterprise</strong> terms.</td>
+<td>Behind TLS-inspecting corporate proxies, set <code>UV_SYSTEM_CERTS=1</code> (for <code>uv</code>), <code>SSL_CERT_FILE</code> (for direct downloads), and <code>NODE_EXTRA_CA_CERTS</code> (for npm language servers).</td>
+<td>Document which company endpoints are approved and prohibit connecting private KBs to personal/free-tier external tools.</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Note</strong>: <code>anc push_check --not-public &lt;url&gt;</code> requires a person at a terminal; AI agents cannot run it. Only register an address after verifying in an unauthenticated request or private browser window that anonymous access is actually denied.</p>
+</blockquote>
+<h2 id="3-four-step-team-onboarding-checklist">3. Four-Step Team Onboarding Checklist</h2>
+<ol>
+<li><strong>Lock down the repository first</strong>: Create the team KB repo as <code>Private</code> (avoid GitLab <code>Internal</code> and Bitbucket global read), protect the default branch, and enable secret scanning.</li>
+<li><strong>Keep personal work logs separate</strong>: Store personal work logs and lessons (<code>@work</code>) in a separate personal <code>Private</code> repository, and promote only team-relevant items into shared KBs.</li>
+<li><strong>Configure corporate certs and verify the hook</strong>: Document any required <code>UV_SYSTEM_CERTS=1</code>, <code>SSL_CERT_FILE</code>, or <code>NODE_EXTRA_CA_CERTS</code> variables for your network, and verify the hook with <code>anc push_check --status --kb &lt;path&gt;</code>.</li>
+<li><strong>Define approved AI endpoints</strong>: Write down allowed corporate AI accounts and restricted repositories in your team instructions, and encourage running zero-AI commands (<code>anc answer</code>, <code>anc query</code>, <code>anc check</code>) first.</li>
+</ol>
+<h2 id="4-troubleshooting">4. Troubleshooting</h2>
+<ul>
+<li>If <code>anc push_check --status --kb &lt;path&gt;</code> reports that the hook is off or conflicts with an existing <code>pre-push</code> hook, keep your existing hook and add the printed single line near the top.</li>
+<li>If a self-signed certificate or Bitbucket Data Center <code>/scm/</code> path repeatedly triggers <code>unknown</code>, verify first that anonymous access is blocked, then register it with <code>--not-public</code> from a human terminal.</li>
+<li><code>visibility</code> in <code>kb.toml</code> and <code>trusted-folders.txt</code> are always decided and changed by a person, never by an AI agent.</li>
+</ul>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
+<a class="lvl-2" href="#1-local-anchorwiki-guards-vs-what-your-team-must-configure">1. Local AnchorWiki Guards vs. What Your Team Must Configure</a>
+<a class="lvl-2" href="#2-protection-matrix-by-git-host-and-ai-endpoint">2. Protection Matrix by Git Host and AI Endpoint</a>
+<a class="lvl-2" href="#3-four-step-team-onboarding-checklist">3. Four-Step Team Onboarding Checklist</a>
+<a class="lvl-2" href="#4-troubleshooting">4. Troubleshooting</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="Search docs..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../../../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>
