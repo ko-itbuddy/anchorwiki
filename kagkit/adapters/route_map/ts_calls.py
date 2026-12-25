@@ -1264,7 +1264,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
 
 class TsCallReader:
     name = "ts-calls"
-    version = f"5+{grammar_version('tree-sitter-typescript')}"
+    version = f"6+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     side = "call"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -1301,6 +1301,7 @@ class TsCallReader:
 
     def _read(self, repo: str, files: dict[str, str], server: LanguageServer | None) -> ReadResult:
         from kagkit.adapters.route_map.ts_screens import ScreenWords  # it reads with the `Project` of this file
+        from kagkit.adapters.route_map.vue_screens import vue_screens
 
         result = ReadResult()
         project = Project(server)
@@ -1347,7 +1348,7 @@ class TsCallReader:
             sends.setdefault(ident, set()).add(item)
         words = ScreenWords(project, sends)
         said = words.said()
-        result.screens = words.screens(repo)
+        result.screens = words.screens(repo) + vue_screens(repo, {n: t for n, t in files.items() if n in project.modules})
         seen: set[Call | Gap] = set()
         for ident, item in finished:
             if isinstance(item, Call):

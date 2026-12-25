@@ -115,6 +115,24 @@ class TestReadFromScreens(unittest.TestCase):
         self.assertEqual(titles("<h1>Same</h1><h2>Same</h2>"), [(FILE, ("Same",))])
         self.assertEqual(titles("<h1>{id}</h1><h2>For {id}</h2>{/* <h1>Old</h1> */}"), [])
 
+    def test_titles_of_a_vue_template_are_those_written_as_text(self) -> None:
+        def titles(template: str, file: str = "src/Orders.vue", script: str = "const t = '<h1>No</h1>'") -> list[tuple[int, tuple[str, ...]]]:
+            source = f"<script setup>\n{script}\n</script>\n{template}\n<style>h1 {{ color: red }}</style>\n"
+            return [(s.line, s.titles) for s in TsCallReader().read("web", {file: source}, MapConfig()).screens]
+
+        for shown, expected in (
+            ("<h1>주문 <b>목록</b> &amp; 환불</h1>\n<h2 v-if='a > 1'>New  order</h2><h3>Part</h3><h1>New order</h1>", ("주문 목록 & 환불", "New order")),
+            ("<p>{{ a < b }}</p><h1>Orders</h1>", ("Orders",)),
+        ):
+            with self.subTest(shown):
+                self.assertEqual(titles(f"<template>\n{shown}\n</template>"), [(5, expected)])
+        for shown in ("{{ name }}", "For {{ name }}", "{{ a < b }}", "<slot/>", "<my-name/>", "<Name/>", "Orders <b v-if='a'>new</b>", "<!-- Orders -->"):
+            with self.subTest(shown):
+                self.assertEqual(titles(f"<template><h1>{shown}</h1></template>"), [])
+        self.assertEqual(titles("<template><h1 v-text='name'>Orders</h1></template>"), [])
+        self.assertEqual(titles("<template lang='pug'>\nh1 Orders\n</template>"), [])
+        self.assertEqual(titles("<template><h1>Orders</h1></template>", "tests/Orders.vue"), [])
+
     def test_a_test_file_is_no_screen(self) -> None:
         source = SCREEN % "<h1>My page</h1><button onClick={save}>Save</button>"
         found = TsCallReader().read("web", {"src/Member.test.jsx": source}, MapConfig())
