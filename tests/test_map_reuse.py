@@ -107,7 +107,7 @@ class TestOnlyWhatChanged(KbCase):
             proofs = [json.loads(e["locator_json"]) for e in rows.table("evidence") if "|requests|" in e["row_key"]]
             return [p["said"] for p in proofs if "said" in p], rows.get("node", ("mod.web/src/Orders.tsx",))["summary"]
 
-        expected = [{"path": "src/Orders.tsx", "text": "Refresh"}], "Module src/Orders.tsx: Purchases"
+        expected = [{"path": "src/Orders.tsx", "text": "Refresh"}], "Module src/Orders.tsx: Purchases, Refresh"
         self.map()
         self.assertEqual(self.read_again(), set())
         self.assertEqual(words(), ([expected[0]], expected[1]))
