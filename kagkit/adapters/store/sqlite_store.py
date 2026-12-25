@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Any
 from kagkit.adapters.store.bigram import index_text, letters_of
 from kagkit.adapters.store.by_name import ByName
 from kagkit.adapters.store.by_words import ByWords
-from kagkit.adapters.store.opened import told
+from kagkit.adapters.store.opened import ask, things, told
+from kagkit.adapters.store.read_models import SCHEMA, VIEW, cols
 from kagkit.adapters.store.stored import Stored
 from kagkit.adapters.store.tables import rules_and_views
 from kagkit.domain import faults
@@ -84,12 +85,7 @@ def _why(exc: Exception, table: str, row: dict[str, Any], pack: Pack, rows: Rows
 
 
 def _core_rows(conn: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
-    tables: dict[str, list[tuple[Any, ...]]] = {}
-    for table in TABLE_ORDER:
-        cols, _ = TABLE_SPECS[table]
-        col_sql = ", ".join(f'"{c}"' for c in cols)
-        tables[table] = sorted((tuple(r) for r in conn.execute(f'SELECT {col_sql} FROM "{table}"')), key=repr)
-    return tables
+    return {table: sorted(ask(conn, VIEW[table].select(*cols(table))), key=repr) for table in TABLE_ORDER}
 
 
 def remove_unfinished(db_path: Path) -> None:
@@ -191,7 +187,7 @@ class SqliteStore(ByWords, ByName, Stored):
     def _insert_unchecked(self, db: Writing, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> None:
         """Refused rows stand in for themselves, so that the rows that refer to them are checked too. Their fault is known: nobody keeps this database."""
         conn = db.connection()
-        for (trigger,) in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'trigger' AND name GLOB 'trg_node_attrs_*'").fetchall():
+        for trigger in things(conn, "trigger", SCHEMA.name.startswith("trg_node_attrs_")):
             conn.execute(f'DROP TRIGGER "{trigger}"')
         conn.execute("PRAGMA ignore_check_constraints = ON")
         self._insert_rows(db, table, rows, numbers, uids)
@@ -202,6 +198,8 @@ class SqliteStore(ByWords, ByName, Stored):
         conn: sqlite3.Connection, rows: Rows, pack: Pack, refused: list[Refused], uids: Mapping[Any, int], numbers: Mapping[str, Mapping[Any, int]],
     ) -> list[tuple[Any, str]]:
         """The key and a sentence for every row that SQLite refused and for every reference to nothing. What only follows from another fault is left out."""
+        from kagkit.adapters.store.models import MODELS
+
         found: list[tuple[Any, str]] = []
         for table, row, exc in refused:
             # What is not there is told first: the store holds 0 for each such name, and two such rows would read as one row twice.
@@ -214,11 +212,12 @@ class SqliteStore(ByWords, ByName, Stored):
         by_uid = {uids[key_of(t, row)]: (t, row) for t in TABLE_ORDER for row in rows.table(t)}
         for stored, uid, _, number in broken:
             table, row = by_uid[uid]
+            model: Any = MODELS[table]
             column = next(k[3] for k in conn.execute(f"PRAGMA foreign_key_list({stored})") if k[0] == number)
             named = {held: name for name, (_, held) in REFERENCES.get(table, {}).items()}.get(column)
             if named is None:
                 found.append((key_of(table, row), faults.unknown_word(table, row, column, _allowed(pack, table, column))))
-            elif conn.execute(f"SELECT {column} FROM {stored} WHERE uid = ?", (uid,)).fetchone()[0] == 0:
+            elif ask(conn, model.select(getattr(model, column)).where(model.uid == uid)).fetchone()[0] == 0:
                 found.append((key_of(table, row), faults.nothing_there(table, row, named)))
         # SQLite names them in an order that depends on how the database was made, and only the first ones are shown.
         return sorted(found, key=lambda one: (TABLE_ORDER.index(one[0][0]), repr(one[0][1])))
