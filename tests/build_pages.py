@@ -1,0 +1,309 @@
+"""Build AnchorWiki's GitHub Pages product showcase and user guide site.
+
+Single source of truth: reads README.md and docs/ directly (zero duplicated markdown).
+Uses only Python stdlib and `markdown-it-py` (already a project dependency).
+
+CLI: uv run python tests/build_pages.py --out _site
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import posixpath
+import re
+import shutil
+from dataclasses import dataclass
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, unquote, urlsplit
+
+from markdown_it import MarkdownIt
+
+from pages_landing import render_landing
+from pages_theme import (
+    CSS,
+    EN_NAV,
+    JS_TEMPLATE,
+    KO_NAV,
+    rel_href,
+    render_guide_pager,
+    render_shell,
+    render_step_bar,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO_BLOB_URL = "https://github.com/ko-itbuddy/anchorwiki/blob/main/"
+
+
+@dataclass(frozen=True)
+class PageSpec:
+    src: str
+    out: str
+    title: str
+    lang: str
+    section: str
+    active_top: str = "guide"
+
+
+PAGES: tuple[PageSpec, ...] = (
+    # Full README overviews (while index.html / en/index.html serve the visual showcase landing)
+    PageSpec("README.md", "overview.html", "AnchorWiki 전체 개요", "ko", "소개 · 빠른 시작", "home"),
+    PageSpec("docs/i18n/README.en.md", "en/overview.html", "AnchorWiki Overview", "en", "Start Here", "home"),
+    PageSpec("docs/i18n/README.ja.md", "docs/i18n/README.ja.html", "AnchorWiki (日本語)", "ja", "Overview", "home"),
+    PageSpec("docs/i18n/README.zh-CN.md", "docs/i18n/README.zh-CN.html", "AnchorWiki (简体中文)", "zh-CN", "Overview", "home"),
+    PageSpec("docs/i18n/README.es.md", "docs/i18n/README.es.html", "AnchorWiki (Español)", "es", "Overview", "home"),
+    PageSpec("docs/i18n/README.de.md", "docs/i18n/README.de.html", "AnchorWiki (Deutsch)", "de", "Overview", "home"),
+    # Korean user guides
+    PageSpec("docs/guide/install.md", "docs/guide/install.html", "한 줄로 설치하기", "ko", "소개 · 빠른 시작", "guide"),
+    PageSpec("docs/guide/start-a-team-kb.md", "docs/guide/start-a-team-kb.html", "1. 팀 지식 베이스 시작하기", "ko", "따라 하기 안내", "guide"),
+    PageSpec("docs/guide/connect-repositories.md", "docs/guide/connect-repositories.html", "2. 저장소를 연결하고 지도 그리기", "ko", "따라 하기 안내", "guide"),
+    PageSpec("docs/guide/fill-gaps.md", "docs/guide/fill-gaps.html", "3. 빈 곳 채우기", "ko", "따라 하기 안내", "guide"),
+    PageSpec("docs/guide/ask.md", "docs/guide/ask.html", "4. 물어보기", "ko", "따라 하기 안내", "guide"),
+    PageSpec("docs/guide/update.md", "docs/guide/update.html", "5. 바뀐 뒤에 맞추기", "ko", "따라 하기 안내", "guide"),
+    PageSpec("docs/guide/badges.md", "docs/guide/badges.html", "답에 붙는 표시 읽기", "ko", "더 잘 쓰기", "guide"),
+    PageSpec("docs/guide/import-items.md", "docs/guide/import-items.html", "다른 도구의 지식 베이스 옮겨 오기", "ko", "더 잘 쓰기", "guide"),
+    PageSpec("docs/guide/one-wiki-or-many.md", "docs/guide/one-wiki-or-many.html", "위키를 프로젝트마다 둘까, 하나로 묶을까", "ko", "더 잘 쓰기", "guide"),
+    # English user guides
+    PageSpec("docs/guide/en/install.md", "docs/guide/en/install.html", "Install with one line", "en", "Start Here", "guide"),
+    PageSpec("docs/guide/en/start-a-team-kb.md", "docs/guide/en/start-a-team-kb.html", "1. Start a team knowledge base", "en", "Guides", "guide"),
+    PageSpec("docs/guide/en/connect-repositories.md", "docs/guide/en/connect-repositories.html", "2. Connect repositories and draw the map", "en", "Guides", "guide"),
+    PageSpec("docs/guide/en/fill-gaps.md", "docs/guide/en/fill-gaps.html", "3. Fill the gaps", "en", "Guides", "guide"),
+    PageSpec("docs/guide/en/ask.md", "docs/guide/en/ask.html", "4. Ask questions", "en", "Guides", "guide"),
+    PageSpec("docs/guide/en/update.md", "docs/guide/en/update.html", "5. Catch up after changes", "en", "Guides", "guide"),
+    PageSpec("docs/guide/en/badges.md", "docs/guide/en/badges.html", "Read the marks on an answer", "en", "Go Further", "guide"),
+    PageSpec("docs/guide/en/import-items.md", "docs/guide/en/import-items.html", "Take over another tool's KB", "en", "Go Further", "guide"),
+    PageSpec("docs/guide/en/one-wiki-or-many.md", "docs/guide/en/one-wiki-or-many.html", "One wiki or many", "en", "Go Further", "guide"),
+    # Work log & reference
+    PageSpec("docs/work-log.md", "docs/work-log.html", "작업 일지와 교훈", "ko", "더 잘 쓰기", "work"),
+    PageSpec("docs/reference.md", "docs/reference.html", "자세한 설정과 규격", "ko", "원리와 상세 설정", "ref"),
+    PageSpec("docs/architecture.md", "docs/architecture.html", "아키텍처 설명", "ko", "원리와 상세 설정", "ref"),
+    PageSpec("docs/grouper.md", "docs/grouper.html", "묶음 계산 (grouper)", "ko", "원리와 상세 설정", "ref"),
+    PageSpec("docs/conventions.md", "docs/conventions.html", "외부 자료 규격", "ko", "원리와 상세 설정", "ref"),
+    PageSpec("docs/rag-vs-cag-vs-kag.md", "docs/rag-vs-cag-vs-kag.html", "RAG vs CAG vs KAG", "ko", "원리와 상세 설정", "ref"),
+    PageSpec("docs/why-peewee.md", "docs/why-peewee.html", "왜 Peewee인가", "ko", "원리와 상세 설정", "ref"),
+    # Secondary pages built so cross-links resolve cleanly (not cluttering user sidebar)
+    PageSpec("CHANGELOG.md", "CHANGELOG.html", "변경 기록 (Changelog)", "ko", "변경 기록", "ref"),
+    PageSpec("CONTRIBUTING.md", "CONTRIBUTING.html", "기여 가이드", "ko", "기여", "ref"),
+    PageSpec("docs/i18n/CONTRIBUTING.en.md", "docs/i18n/CONTRIBUTING.en.html", "Contributing guide", "en", "Contributing", "ref"),
+    PageSpec("docs/contributing/first-contribution.md", "docs/contributing/first-contribution.html", "처음 기여하기", "ko", "기여", "ref"),
+    PageSpec("docs/contributing/first-contribution.en.md", "docs/contributing/first-contribution.en.html", "Your first contribution", "en", "Contributing", "ref"),
+    PageSpec("docs/contributing/areas.md", "docs/contributing/areas.html", "영역별 담당 파일", "ko", "기여", "ref"),
+    PageSpec("docs/tips-for-contributors.md", "docs/tips-for-contributors.html", "기여자 팁", "ko", "기여", "ref"),
+    PageSpec("docs/i18n/tips-for-contributors.en.md", "docs/i18n/tips-for-contributors.en.html", "Tips for contributors", "en", "Contributing", "ref"),
+    PageSpec("docs/releasing.md", "docs/releasing.html", "새 버전 내기", "ko", "관리자", "ref"),
+    PageSpec("SECURITY.md", "SECURITY.html", "보안 문제 알리기", "ko", "보안", "ref"),
+)
+
+STATIC_FILES: tuple[str, ...] = (
+    "docs/assets/banner.svg",
+    "docs/assets/logo.svg",
+    "docs/diagrams/kag-architecture.html",
+)
+
+_SRC_TO_OUT = {p.src: p.out for p in PAGES}
+_ASSET_SET = set(STATIC_FILES)
+_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_TAG_RE = re.compile(r"<[^>]+>")
+_WS_RE = re.compile(r"\s+")
+_SLUG_DROP_RE = re.compile(r"[^\w\s-]", re.UNICODE)
+
+
+def github_slug(text: str, seen: dict[str, int]) -> str:
+    """Approximate GitHub Markdown heading slugger while preserving Hangul."""
+    plain = html.unescape(_TAG_RE.sub("", text)).strip().lower()
+    plain = _WS_RE.sub("-", _SLUG_DROP_RE.sub("", plain)).strip("-") or "section"
+    count = seen.get(plain, 0)
+    seen[plain] = count + 1
+    return plain if count == 0 else f"{plain}-{count}"
+
+
+def rewrite_url(raw_url: str, page: PageSpec) -> str:
+    url = raw_url.strip()
+    if not url or url.startswith("#") or url.startswith("//") or _SCHEME_RE.match(url):
+        return raw_url
+    parts = urlsplit(url)
+    path_part = unquote(parts.path)
+    frag = f"#{parts.fragment}" if parts.fragment else ""
+    src_dir = posixpath.dirname(page.src)
+    joined = posixpath.normpath(posixpath.join(src_dir, path_part)) if src_dir else posixpath.normpath(path_part)
+    if joined.startswith("../"):
+        return raw_url
+    if joined in _SRC_TO_OUT:
+        return rel_href(page.out, _SRC_TO_OUT[joined]) + frag
+    if joined in _ASSET_SET:
+        return rel_href(page.out, joined) + frag
+    return f"{REPO_BLOB_URL}{quote(joined.rstrip('/'), safe='/')}{frag}"
+
+
+def _rewrite_html_attrs(fragment: str, page: PageSpec) -> str:
+    def repl(match: re.Match[str]) -> str:
+        attr, q, val = match.group(1), match.group(2), match.group(3)
+        return f"{attr}={q}{html.escape(rewrite_url(html.unescape(val), page), quote=True)}{q}"
+
+    return re.sub(r'\b(href|src)=(["\'])([^"\']+)\2', repl, fragment)
+
+
+def render_markdown(md_text: str, page: PageSpec) -> tuple[str, list[tuple[int, str, str]], str]:
+    """Return (body_html, toc_items, plain_search_text)."""
+    md = MarkdownIt("commonmark", {"html": True, "linkify": False, "typographer": False}).enable("table").enable("strikethrough")
+    tokens = md.parse(md_text)
+    seen_slugs: dict[str, int] = {}
+    toc: list[tuple[int, str, str]] = []
+    title_from_h1 = page.title
+
+    for i, tok in enumerate(tokens):
+        if tok.type == "heading_open" and tok.tag in ("h1", "h2", "h3", "h4"):
+            level = int(tok.tag[1])
+            heading_text = tokens[i + 1].content if i + 1 < len(tokens) else ""
+            tok.attrSet("id", slug := github_slug(heading_text, seen_slugs))
+            if level == 1 and heading_text.strip():
+                title_from_h1 = heading_text.strip()
+            if level in (2, 3) and heading_text.strip():
+                toc.append((level, slug, heading_text.strip()))
+        elif tok.type == "inline" and tok.children:
+            for child in tok.children:
+                if child.type == "link_open" and (href := child.attrGet("href")):
+                    child.attrSet("href", rewrite_url(href, page))
+                elif child.type == "image" and (src := child.attrGet("src")):
+                    child.attrSet("src", rewrite_url(src, page))
+                elif child.type == "html_inline":
+                    child.content = _rewrite_html_attrs(child.content, page)
+        elif tok.type == "html_block":
+            tok.content = _rewrite_html_attrs(tok.content, page)
+
+    def render_fence(toks: Any, idx: int, options: Any, env: Any) -> str:
+        t = toks[idx]
+        info = (t.info or "").strip().split()[0].lower() if (t.info or "").strip() else ""
+        if info == "mermaid":
+            return f'<pre class="mermaid">{html.escape(t.content)}</pre>\n'
+        cls = f' class="language-{html.escape(info, quote=True)}"' if info else ""
+        return f'<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code{cls}>{html.escape(t.content)}</code></pre></div>\n'
+
+    md.renderer.rules["fence"] = render_fence  # type: ignore[assignment]
+    body_html = md.renderer.render(tokens, md.options, {})
+    plain = _WS_RE.sub(" ", html.unescape(_TAG_RE.sub(" ", body_html))).strip()
+    return body_html, toc, f"{title_from_h1} {plain}"[:1800]
+
+
+def _render_sidebar(page: PageSpec) -> str:
+    nav = EN_NAV if page.lang == "en" else KO_NAV
+    chunks: list[str] = []
+    for group_title, items in nav:
+        chunks.append(f'<div class="nav-group"><div class="nav-title">{html.escape(group_title)}</div>')
+        for label, target_out in items:
+            cls = "nav-link active" if target_out == page.out else "nav-link"
+            chunks.append(f'<a class="{cls}" href="{html.escape(rel_href(page.out, target_out), quote=True)}">{html.escape(label)}</a>')
+        chunks.append("</div>")
+    return "\n".join(chunks)
+
+
+def _render_toc(page: PageSpec, toc: list[tuple[int, str, str]]) -> str:
+    if not toc:
+        return ""
+    title = "On this page" if page.lang == "en" else "이 페이지 목차"
+    lines = [f'<div class="toc-title">{html.escape(title)}</div>']
+    for level, slug, label in toc:
+        lines.append(f'<a class="{"lvl-3" if level == 3 else "lvl-2"}" href="#{html.escape(slug, quote=True)}">{html.escape(label)}</a>')
+    return "\n".join(lines)
+
+
+class _HrefCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, val in attrs:
+            if val and ((tag in ("a", "link") and name == "href") or (tag in ("img", "iframe", "script") and name == "src")):
+                self.links.append(val)
+
+
+def verify_internal_links(out_dir: Path, html_paths: list[str]) -> list[str]:
+    broken: list[str] = []
+    for rel in html_paths:
+        html_file = out_dir / rel
+        collector = _HrefCollector()
+        collector.feed(html_file.read_text(encoding="utf-8"))
+        for raw in collector.links:
+            if raw.startswith("#") or raw.startswith("//") or _SCHEME_RE.match(raw):
+                continue
+            path_part = unquote(urlsplit(raw).path)
+            if not path_part:
+                continue
+            if not (html_file.parent / path_part).resolve().is_file():
+                broken.append(f"{rel} -> {raw}")
+    return broken
+
+
+def build_site(repo_root: Path, out_dir: Path) -> dict[str, int]:
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / ".nojekyll").write_text("", encoding="utf-8")
+
+    assets_dir = out_dir / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    (assets_dir / "site.css").write_text(CSS + "\n", encoding="utf-8")
+    (assets_dir / "site.js").write_text(JS_TEMPLATE + "\n", encoding="utf-8")
+
+    for rel in STATIC_FILES:
+        src = repo_root / rel
+        if not src.is_file():
+            raise FileNotFoundError(f"missing static asset: {rel}")
+        dst = out_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+    search_index: list[dict[str, str]] = []
+    html_paths: list[str] = []
+
+    for lang, out_rel, title, section in (
+        ("ko", "index.html", "AnchorWiki · 모든 답에 근거를 걸어 둡니다", "소개 · 빠른 시작"),
+        ("en", "en/index.html", "AnchorWiki · Every answer, pinned to its source", "Start Here"),
+    ):
+        page_html, plain = render_landing(lang)
+        dst = out_dir / out_rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(page_html, encoding="utf-8")
+        html_paths.append(out_rel)
+        search_index.append({"title": title, "section": section, "url": out_rel, "lang": lang, "text": plain})
+
+    for page in PAGES:
+        src_path = repo_root / page.src
+        if not src_path.is_file():
+            raise FileNotFoundError(f"missing source page: {page.src}")
+        body_html, toc, plain = render_markdown(src_path.read_text(encoding="utf-8"), page)
+        wrapped_body = f"{render_step_bar(page.out, page.lang)}{body_html}{render_guide_pager(page.out, page.lang)}"
+        full_html = render_shell(
+            page.out, page.title, page.lang, wrapped_body,
+            sidebar_html=_render_sidebar(page), toc_html=_render_toc(page, toc), active_top=page.active_top,
+        )
+        dst = out_dir / page.out
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(full_html, encoding="utf-8")
+        html_paths.append(page.out)
+        search_index.append({"title": page.title, "section": page.section, "url": page.out, "lang": page.lang, "text": plain})
+
+    (out_dir / "search-index.json").write_text(json.dumps(search_index, ensure_ascii=False), encoding="utf-8")
+
+    broken = verify_internal_links(out_dir, html_paths)
+    if broken:
+        raise RuntimeError(f"broken internal links ({len(broken)}):\n" + "\n".join(f"  - {b}" for b in broken[:20]))
+
+    return {"pages": len(html_paths), "assets": len(STATIC_FILES) + 2, "search_entries": len(search_index)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Build AnchorWiki GitHub Pages documentation site.")
+    parser.add_argument("--out", type=Path, required=True, help="Output folder (e.g. _site)")
+    args = parser.parse_args(argv)
+    stats = build_site(ROOT, args.out.resolve())
+    print(f"ok pages={stats['pages']} assets={stats['assets']} search={stats['search_entries']} out={args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -64,7 +64,7 @@ class TestWorkflows(unittest.TestCase):
                     jobs.setdefault(event, {})[job.split(":")[0]] = system
         self.assertEqual(jobs, {
             "pull_request": {"ready": "ubuntu", "verify": "ubuntu", "wrong-base": "ubuntu"},
-            "workflow_dispatch": {"windows-tests": "windows", "windows-checks": "windows", "windows-every-test": "ubuntu", "verify": "macos"},
+            "workflow_dispatch": {"windows-tests": "windows", "windows-checks": "windows", "windows-every-test": "ubuntu", "verify": "macos", "pages": "ubuntu"},
         })
 
     def test_the_workflows_run_every_part(self) -> None:
