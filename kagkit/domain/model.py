@@ -96,6 +96,8 @@ TABLE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 }
 
 TABLE_ORDER: tuple[str, ...] = tuple(TABLE_SPECS.keys())
+# Columns that a row has only when they say something: one without them has no such column, in its line and its hash neither.
+OPTIONAL_COLUMNS: dict[str, tuple[str, ...]] = {"edge": ("attrs_json",)}  # see domain/relation_values.py
 
 # The tables of each dump format, by the name in kb.toml. A table that is new in TABLE_SPECS must
 # not reach the files, the fingerprint or the journal of a KB that other programs still read by an
@@ -122,6 +124,17 @@ _LOCAL_IN = frozenset({"sqldump-5"})
 # In DUMP_FORMATS every stored row but those of `row_time` has a number of its own, `uid`, the last column of its line. It is no
 # column of TABLE_SPECS: `Rows` never hold it (`domain/row_uids.py`).
 OLD_FORMATS: tuple[str, ...] = ("sqldump", "sqldump-2", "sqldump-3")
+
+
+def every_column(table: str) -> tuple[str, ...]:
+    """Those that each row has, then those that a row may have."""
+    return (*TABLE_SPECS[table][0], *OPTIONAL_COLUMNS.get(table, ()))
+
+
+def without_empty(table: str, row: dict[str, Any]) -> dict[str, Any]:
+    """The row without the optional columns that say nothing."""
+    empty = [c for c in OPTIONAL_COLUMNS.get(table, ()) if c in row and row[c] in (None, "", "{}", {})]
+    return {c: v for c, v in row.items() if c not in empty} if empty else row
 
 
 def local_columns(dump_format: str, table: str) -> tuple[str, ...]:
@@ -420,6 +433,9 @@ def normalize_row(table: str, row: dict[str, Any]) -> dict[str, Any]:
     if table not in TABLE_SPECS:
         raise ValueError(f"unknown table: {table}")
     cols, _ = TABLE_SPECS[table]
+    if table in OPTIONAL_COLUMNS:
+        row = without_empty(table, row)
+        cols = (*cols, *(c for c in OPTIONAL_COLUMNS[table] if c in row))
     faults = []
     if missing := [col for col in cols if col not in row]:
         faults.append(f"table {table} missing column {', '.join(missing)}")

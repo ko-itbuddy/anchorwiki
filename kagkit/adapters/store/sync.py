@@ -22,7 +22,7 @@ from kagkit.adapters.store.rows import Writing, add, forget, note, put, take, ta
 from kagkit.domain.alignment import OWN_WORDS, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
 from kagkit.domain.derived import chunk_title, derive_chunk_node_rules, derive_term_rules, is_searchable, node_id_tokens, row_words
-from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
+from kagkit.domain.model import TABLE_ORDER, Rows, every_column, row_pk_tuple
 from kagkit.domain.names import keys_of_row
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.passages import document_of
@@ -174,7 +174,7 @@ def _write_rows(db: Writing, change: Change, old: Mapping[str, dict[int, Row]]) 
             parent: Any = ITEM if kind == "item" else MODELS[kind]
             numbers[col] = _numbers(conn, parent.uid, getattr(parent, _NAME[kind]), {row[col] for row in coming.values() if row[col] is not None})
         put(db, MODELS[table], (
-            (uid, *(numbers[c].get(row[c], 0) if c in refers and row[c] is not None else row[c] for c in TABLE_SPECS[table][0])) for uid, row in coming.items()))
+            (uid, *(numbers[c].get(row[c], 0) if c in refers and row[c] is not None else row.get(c) for c in every_column(table))) for uid, row in coming.items()))
     add(db, row_time, times)
     take(db, row_time, change.dates)
     add(db, row_time, ((uid, *line) for uid, line in change.dates.items() if line))

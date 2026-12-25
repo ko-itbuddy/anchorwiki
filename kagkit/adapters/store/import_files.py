@@ -31,7 +31,7 @@ from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import IN, Change, apply, js
 from kagkit.domain import tsid
 from kagkit.domain.derived import compute_fingerprint
-from kagkit.domain.model import SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, normalize_row, row_pk_tuple
+from kagkit.domain.model import OPTIONAL_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, every_column, normalize_row, row_pk_tuple, without_empty
 from kagkit.domain.record_date import RowTimes, all_times
 from kagkit.domain.removal import Deletions, take_out
 from kagkit.domain.row_hash import format_row_key, parse_row_key
@@ -363,9 +363,9 @@ def _rows_with_evidence(conn: sqlite3.Connection, keys: Iterable[str]) -> tuple[
     rows, wanted = Rows.empty(), js(keys)
     numbers = {key: uid for key, uid in conn.execute(f"SELECT row_key, uid FROM item WHERE row_key {IN}", (wanted,)) if parse_row_key(key)[0] in TIMED_TABLES}
     for table in (*TIMED_TABLES, "evidence"):
-        columns = TABLE_SPECS[table][0]
+        columns = every_column(table)
         at, given = ("row_key", wanted) if table == "evidence" else ("uid", js(uid for key, uid in numbers.items() if parse_row_key(key)[0] == table))
-        rows.set_table(table, [dict(zip(columns, r)) for r in conn.execute(f"SELECT {', '.join(columns)} FROM {table} WHERE {at} {IN}", (given,))])
+        rows.set_table(table, [without_empty(table, dict(zip(columns, r))) for r in conn.execute(f"SELECT {', '.join(columns)} FROM {table} WHERE {at} {IN}", (given,))])
     return rows, numbers
 
 
@@ -376,13 +376,14 @@ def files_in_database(conn: sqlite3.Connection, table: str, digits: int, dump_fo
 
 def rows_with_lines(conn: sqlite3.Connection, table: str, dump_format: str) -> list[tuple[Row, str]]:
     """In the order of the table, each with the line that SQLite writes for it. A row that is refused stands at its place among them."""
-    columns = dump_lines.columns_of(table, dump_format)
+    more = OPTIONAL_COLUMNS.get(table, ())
+    columns = (*more, *dump_lines.columns_of(table, dump_format))
     found = conn.execute(f"SELECT {', '.join(columns)} FROM {STORED_AS.get(table, table)} ORDER BY {', '.join(ORDER[table])}")
-    rows = [dict(zip(columns, r)) for r in found]
+    rows = [{c: v for c, v in zip(columns, r) if v is not None or c not in more} for r in found]
     if columns[-1] == UID:
         rows = [{**row, UID: tsid.to_text(row[UID])} for row in rows]
     lines = list(zip(rows, dump_lines.lines_of(table, rows, dump_format), strict=True))
     if table not in TABLE_SPECS or not (refused := refused_in(conn, [table])):
         return lines
-    beside = _encoded(table, columns, [{**r.row, UID: tsid.to_text(r.uid)} for r in refused])
+    beside = _encoded(table, columns[len(more):], [{**r.row, UID: tsid.to_text(r.uid)} for r in refused])
     return sorted([*lines, *zip((r.row for r in refused), beside, strict=True)], key=lambda x: (row_pk_tuple(table, x[0]), x[1]))

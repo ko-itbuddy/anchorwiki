@@ -17,7 +17,8 @@ from typing import Any, NamedTuple
 from kagkit.adapters.codec import deletions
 from kagkit.domain import tsid
 from kagkit.domain.disclosure import needs_newer
-from kagkit.domain.model import DUMP_FORMATS, INT_COLUMNS, SIDE_SPECS, TABLE_SPECS, DumpFormatError, local_columns, row_pk_tuple
+from kagkit.domain.model import DUMP_FORMATS, INT_COLUMNS, OPTIONAL_COLUMNS, SIDE_SPECS, TABLE_SPECS, DumpFormatError, local_columns, row_pk_tuple
+from kagkit.domain.relation_values import MOVE, NO_VALUES, NOT_HERE, VALUES_OF_RELATIONS
 from kagkit.domain.row_time import line_problem
 from kagkit.domain.row_uids import COLUMN as UID, settle_lines
 from kagkit.domain.stale_note import note_problem
@@ -57,11 +58,15 @@ class File:
     errors: list[str]
 
 
-def columns_of(table: str, dump_format: str = PRESENT) -> tuple[str, ...]:
+def columns_of(table: str, dump_format: str = PRESENT, row: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+    """The columns of a line, or of the line of this row: an optional column stands there only when the row has it."""
     if table not in COLUMNS:
         raise ValueError(f"unknown dump table file: {path_of(table)} (written by a newer version? update AnchorWiki; the file stays as it is)")
     left_out = local_columns(dump_format, table)
-    return tuple(c for c in COLUMNS[table] if c not in left_out)
+    held = [c for c in OPTIONAL_COLUMNS.get(table, ()) if row and row.get(c) is not None]
+    if held and dump_format not in VALUES_OF_RELATIONS:
+        raise ValueError(MOVE)
+    return tuple(c for c in (*COLUMNS[table][:-1], *held, *COLUMNS[table][-1:]) if c not in left_out)
 
 
 def _head(table: str, columns: Sequence[str]) -> str:
@@ -83,8 +88,8 @@ def _on_one_line(quoted: str) -> str:
 class _Writer:
     """Writes the line of a row for one table."""
 
-    def __init__(self, conn: sqlite3.Connection, table: str, dump_format: str) -> None:
-        self._conn, self._table, self.columns = conn, table, columns_of(table, dump_format)
+    def __init__(self, conn: sqlite3.Connection, table: str, columns: tuple[str, ...]) -> None:
+        self._conn, self._table, self.columns = conn, table, columns
         self._head = _head(table, self.columns)
         # quote() ends a text at its first NUL without a word, replace() does not.
         said = (f"CASE typeof(?{n}) WHEN 'text' THEN '''' || replace(?{n}, '''', '''''') || '''' ELSE quote(?{n}) END"
@@ -102,6 +107,31 @@ class _Writer:
         except OverflowError:
             raise ValueError("a number is larger than SQLite can hold") from None
         return f"{self._head}{', '.join(map(_on_one_line, quoted))});"
+
+
+class _Writers:
+    """One for each way in which the lines of a table can look: with and without the optional columns."""
+
+    def __init__(self, conn: sqlite3.Connection, table: str, dump_format: str) -> None:
+        self._conn, self._table, self._format = conn, table, dump_format
+        self.plain = _Writer(conn, table, columns_of(table, dump_format))
+        self._made = {self.plain.columns: self.plain}
+
+    def of_row(self, row: Mapping[str, Any]) -> _Writer:
+        columns = columns_of(self._table, self._format, row) if self._table in OPTIONAL_COLUMNS else self.plain.columns
+        if columns not in self._made:
+            self._made[columns] = _Writer(self._conn, self._table, columns)
+        return self._made[columns]
+
+    def of_line(self, line: str) -> _Writer:
+        every = dict.fromkeys(OPTIONAL_COLUMNS.get(self._table, ()), "")
+        if not every or line.startswith(_head(self._table, self.plain.columns)):
+            return self.plain
+        if not any(line.startswith(_head(self._table, columns_of(self._table, form, every))) for form in VALUES_OF_RELATIONS):
+            return self.plain  # says what is wrong with it
+        if self._format not in VALUES_OF_RELATIONS:
+            raise ValueError(NOT_HERE)
+        return self.of_row(every)
 
 
 def _end_of_text(text: str, start: int) -> int:
@@ -187,12 +217,17 @@ def _number(said: Any) -> int:
     raise ValueError(f"{UID} is no number of 13 letters")
 
 
-def _taken(table: str, number: int, line: str, writer: _Writer) -> Taken:
+def _taken(table: str, number: int, line: str, writers: _Writers) -> Taken:
+    writer = writers.of_line(line)
     values = _said(table, line, writer.columns)
     if writer.line(values) != line:
         raise ValueError(NO_LINE)
     held = dict(zip(writer.columns, values, strict=True))
     row = {c: held.get(c) for c in COLUMNS[table]}  # None: the file does not say it
+    for column in (c for c in OPTIONAL_COLUMNS.get(table, ()) if c in held):
+        if held[column] in (None, "", "{}"):
+            raise ValueError(NO_VALUES)
+        row[column] = held[column]
     if table == "row_time":
         said, uid = None, None
     else:
@@ -221,10 +256,10 @@ def take(table: str, lines: Iterable[tuple[int, str]], refused: list[str] | None
     whether the key is there already and its line not among those that are gone."""
     columns_of(table)
     with closing(sqlite3.connect(":memory:")) as conn:
-        writer = _Writer(conn, table, dump_format)
+        writers = _Writers(conn, table, dump_format)
         for number, line in lines:
             try:
-                taken = _taken(table, number, line, writer)
+                taken = _taken(table, number, line, writers)
             except ValueError as exc:
                 reason = f"{path_of(table)}:{number}: {exc}"
                 if refused is None:
@@ -284,10 +319,11 @@ def lines_of(table: str, rows: Iterable[Mapping[str, Any]], dump_format: str = P
 
     ValueError for a value that the column cannot hold: read again, it would be another one."""
     with closing(sqlite3.connect(":memory:")) as conn:
-        writer = _Writer(conn, table, dump_format)
+        writers = _Writers(conn, table, dump_format)
         found = []
         for row in rows:
             try:
+                writer = writers.of_row(row)
                 found.append(writer.line([row[c] for c in writer.columns]))
             except ValueError as exc:
                 raise ValueError(f"{table}: {exc}") from None
