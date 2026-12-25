@@ -78,6 +78,12 @@ class _Item:
     loose: bool = False  # `PartialType` lets every item be left out
 
 
+def named_at(node: Node) -> tuple[int, int] | None:
+    """Row and column of the name in a declaration of an item or a parameter."""
+    name = child(node, "name") or child(node, "pattern")
+    return (name.start_point[0], name.start_point[1]) if name is not None and name.type in ("identifier", "property_identifier") else None
+
+
 def shown(node: Node) -> str:
     return " ".join(text(node).split())
 
@@ -387,7 +393,7 @@ class Types:
             return
         here = (*path, name)
         if item.type is None:
-            out.fields.append(BodyField(self.repo, item.ref.file, *lines(item.ref.node), item.symbol, here, "", None))
+            out.fields.append(BodyField(self.repo, item.ref.file, *lines(item.ref.node), item.symbol, here, "", None, named_at=named_at(item.ref.node)))
             out.gap(item.ref, here, item.symbol)
             return
         meant = self.meaning(item.type)
@@ -396,7 +402,7 @@ class Types:
         checks = self._marks(item, "class-validator")
         inner = Rule(rule.side, rule.sent, rule.checked and "ValidateNested" in checks and "Type" in self._marks(item, "class-transformer"), rule.transformed)
         out.fields.append(BodyField(self.repo, item.ref.file, *lines(item.ref.node), item.symbol, here, shown(item.type.ref.node), nullable,
-                                    self._if_empty(item, rule, checks, missing, meant.null)))
+                                    self._if_empty(item, rule, checks, missing, meant.null), named_at(item.ref.node)))
         self.items(item.type, here, inner, out, seen)
 
     def _if_empty(self, item: _Item, rule: Rule, checks: dict[str, Ref], missing: bool, null: bool) -> str:

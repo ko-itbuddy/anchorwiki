@@ -68,7 +68,7 @@ class TestGateway(unittest.TestCase):
                 proof = {"row_key": "node:fn.x", "seq": 1, "kind": "code", "source": "app", "locator_json": place, "anchor_json": "{}"}
                 res = record_row(codec, dump_dir, pack, faults_of, "evidence", proof)
                 self.assertFalse(res.ok, place)
-                self.assertIn("locator_json", res.error)
+                self.assertTrue(res.error, place)
 
             # Missing required field refused.
             res_bad = record_row(

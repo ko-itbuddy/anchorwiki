@@ -261,6 +261,16 @@ between = [["code", "column"]]
 writer = "tool"
 follows = "src"
 
+[same_value]
+purpose = "data"
+means = "src and dst are one value: what one program sends as src the other reads as dst"
+way = "one"
+at_src = { ko = "이 값을 받는 쪽의 항목", en = "is read as" }
+at_dst = { ko = "이 값을 보내는 쪽의 항목", en = "is sent as" }
+between = [["column", "column"]]
+writer = "tool"
+follows = "dst"
+
 [references]
 purpose = "data"
 means = "src points to dst: a foreign key, or a text that names another one"

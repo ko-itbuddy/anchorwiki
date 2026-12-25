@@ -25,7 +25,9 @@ Also stored: which function calls which inside each source, and which method sta
 interface method. `--dry-run` writes nothing and lists what would vanish, with the reason; `--json`
 gives the whole list. What did not change since the last run is not read again; `--full` reads it all.
 `--follow` adds a column to `[values] follow` in kb.toml: from then on the map also stores which function uses or sets its value in an SQL
-text, and what becomes of an empty one. Take the column out of that list, and the next run takes these relations away.
+text, and what becomes of an empty one. The items of the requests and answers it may pass are stored too.
+The id of such an item (`field.…`), given beside the column, adds which functions use or set it, as the language servers tell. Take an entry
+out of that list, and the next run takes these relations away.
 
 Without one (a preview; writes nothing):
   uv run --extra map scripts/map.py --source <name>=<dir> [--source ...] [--config <file>] [--json]
@@ -123,6 +125,7 @@ from scripts._wiring import (  # noqa: E402
     read_at_origin,
     report_refused,
 )
+from scripts._fields import draw_fields_into_kb  # noqa: E402
 from scripts._screens import draw_screens_into_kb  # noqa: E402
 from scripts.ddl import draw_tables_into_kb, tell_renamed  # noqa: E402
 
@@ -301,10 +304,10 @@ def follow_columns(ctx: KBContext, asked: Sequence[str], dry_run: bool) -> KBCon
     with ctx.codec.look(str(ctx.dump_dir), "node") as look:
         for name in asked:
             known = look.find("node", id=name) or look.find("node", label=name)
-            ids = sorted({str(n["id"]) for n in known if n["type"] == "column"})
+            ids = sorted({str(n["id"]) for n in known if n["type"] in ("column", "field")})
             if len(ids) != 1:
-                why = "is more than one column, take the id of one: " + ", ".join(ids) if ids else (
-                    "is no column that is stored; write it as table.column, after a run of map.py that has read its table")
+                why = "is more than one column or item, take the id of one: " + ", ".join(ids) if ids else (
+                    "is no column or item that is stored; write a column as table.column, after a run of map.py that has read its table")
                 print(one_line(f"FAIL map {name!r} {why}"), file=sys.stderr)
                 return None
             found += [i for i in ids if i not in found]
@@ -661,6 +664,12 @@ def draw_into_kb(
     code = report_refused(written.refused)
     for step in AFTER_DRAW:
         code = max(code, step(ctx, only, dry_run, full, leave, failed))
+    servers = make_servers(choice, readings, full)  # a server starts only when it is asked
+    try:
+        code = max(code, draw_fields_into_kb(ctx, dry_run, full, servers, pinned_versions(), leave, failed))
+    finally:
+        if servers is not None:
+            servers.close()
     for name, kind, was, now in written.fallen:
         print(one_line(f"WARN map {name}: {kind} fell from {was} to {now} since the last map"))
     print_libraries(ctx, done, only)
@@ -688,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--full", action="store_true", help="with --kb: read unchanged sources again")
     parser.add_argument("--dry-run", action="store_true", help="with --kb: report the changes, write nothing")
     parser.add_argument("--follow", action="append", default=[], metavar="TABLE.COLUMN",
-                        help="with --kb: store what the SQL in the code does with this value, also when it is empty")
+                        help="with --kb: store what the code does with this value, also when it is empty; takes the id of an item of a body too")
     parser.add_argument("--status", action="store_true", help="with --kb: what is indexed and linked")
     parser.add_argument("--gaps", action="store_true", help="with --kb: list the open gaps")
     parser.add_argument("--fillable", action="store_true", help="with --gaps: JSON of those a model may fill")
