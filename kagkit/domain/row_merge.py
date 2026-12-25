@@ -13,6 +13,7 @@ from typing import Any
 from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.model import SIDE_SPECS, TABLE_ORDER, DumpState, Rows, canonical_json, local_columns, row_pk_tuple
 from kagkit.domain.removal import Deletions, take_out
+from kagkit.domain.passage_time import passage_lines
 from kagkit.domain.row_hash import content_key, key_as_said
 from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key, settle, times_of
 from kagkit.domain.row_uids import NUMBERED, key_of, older, settle_lines
@@ -259,11 +260,13 @@ def _lines_of_deletions(bases: Sequence[Side], sides: Mapping[str, Side], chosen
 
 def _times(lines: list[Row], rows: Mapping[str, Sequence[Held]]) -> list[Row]:
     """One line for each row that has a time. A time belongs to the content that it names, so the lines of both sides are asked: that of a
-    row that comes back is among them."""
+    row that comes back is among them. The passages keep their days."""
     held = by_key(lines)
     settled = times_of(Rows({table: [row for row, _ in items] for table, items in rows.items()}), held)
     if SINCE in held:
         settled[SINCE] = settle(SINCE, held[SINCE], None)
+    passages = [row for row, _ in rows.get("chunk", ())]
+    settled |= passage_lines(passages, passages, held, "")
     return [settled[key] for key in sorted(settled)]
 
 
