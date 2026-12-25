@@ -13,6 +13,7 @@ from kagkit.domain.found_rows import QueryOutcome, graded
 from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.decision import describe, is_open, stands_beside
 from kagkit.domain.row_hash import format_row_key
+from kagkit.domain.look_at import asks_what_to_look_at, in_order, marked
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree
@@ -26,13 +27,16 @@ if TYPE_CHECKING:
 
 
 GRADED = ("confirmed_by", "no_source", "rests_on")  # what `graded` adds
+Dates = Callable[[Collection[str]], Mapping[str, RecordDate]]
 
 
 def direct_relations(
     view: CheckedView, shown: KnowledgeStore, pack: Pack, question: str, called: Mapping[str, str], outcome: QueryOutcome,
-    dates: Callable[[Collection[str]], Mapping[str, RecordDate]],
+    dates: Dates, look: bool = False,
 ) -> list[dict[str, Any]]:
     """For each of `called` (id -> how the question writes it) all its relations by kind, and how many are left out for which reason.
+
+    `look`: list them as places to look at before a change, whatever the question says; what it says itself asks for that too.
 
     `shown` is the store that the answer is made of; `view.full` has the relations with changed evidence too.
     """
@@ -41,9 +45,9 @@ def direct_relations(
         return []
     reading = getattr(view.full, "reading", None)
     if reading is None:
-        return _collected(view, shown, pack, question, called, outcome, dates)
+        return _collected(view, shown, pack, question, called, outcome, dates, look)
     with reading():
-        return _collected(view, shown, pack, question, called, outcome, dates)
+        return _collected(view, shown, pack, question, called, outcome, dates, look)
 
 
 def _named_by_title(outcome: QueryOutcome, question: str) -> dict[str, str]:
@@ -112,50 +116,66 @@ def _add_refuted(entries: dict[str, list[dict[str, Any]]], keys: set[str]) -> No
                 entries[nid].append({"rel": rel, "direction": way, "why": "refuted", "item": None, "other": other})
 
 
-def _collected(
-    view: CheckedView, shown: KnowledgeStore, pack: Pack, question: str, called: Mapping[str, str], outcome: QueryOutcome,
-    dates: Callable[[Collection[str]], Mapping[str, RecordDate]],
-) -> list[dict[str, Any]]:
-    found, edges = view.full.neighbours(list(called), depth=1)
-    here = edges if shown is view.full else shown.neighbours(list(called), depth=1)[1]
-    nodes = {str(n["id"]): n for n in found}
-    keys = {_key(e) for e in here}
-    view.newer.read(_key(e) for e in edges)
+class RelationLines:
+    """What an answer says of each of these relations: its evidence, its grade and its marks. `nodes`: the things at their ends by id,
+    `listed`: the relations that are said, `several`: id -> that its name has several definitions."""
 
-    evidence = view.full.evidence_of([_key(e) for e in edges])
+    def __init__(self, view: CheckedView, pack: Pack, nodes: Mapping[str, Mapping[str, Any]], edges: Collection[Mapping[str, Any]],
+                 listed: Collection[dict[str, Any]], several: Mapping[str, str], dates: Dates) -> None:
+        self.view, self.pack, self.nodes, self.several = view, pack, nodes, several
+        view.newer.read(edge_key(e) for e in edges)
+        self._evidence = view.full.evidence_of([edge_key(e) for e in edges])
+        proofs = {edge_key(e): self.cited(edge_key(e)) for e in listed}
+        rows = graded({"e": {"kind": "edges", "items": list(listed)}}, view.refuted, view.by_person, view.addresses, proofs)
+        self.known: dict[str, dict[str, Any]] = {edge_key(e): e for e in rows["e"]["items"]}
+        self._recorded = dates(list(self.known)) if self.known else {}
 
-    def cited(key: str) -> list[dict[str, Any]]:
-        if key not in evidence:
-            evidence[key] = view.full.evidence(key)
-        return evidence[key]
+    def cited(self, key: str) -> list[dict[str, Any]]:
+        if key not in self._evidence:
+            self._evidence[key] = self.view.full.evidence(key)
+        return self._evidence[key]
 
-    listed = [e for e in edges if _key(e) in keys]
-    rows = graded({"e": {"kind": "edges", "items": listed}}, view.refuted, view.by_person, view.addresses, {_key(e): cited(_key(e)) for e in listed})
-    known = {_key(e): e for e in rows["e"]["items"]}
-    recorded = dates(list(known)) if known else {}
-
-    def place(key: str, first: Mapping[str, Any] | None = None) -> str:
-        if not (rows_of := cited(key)):
+    def place(self, key: str, first: Mapping[str, Any] | None = None) -> str:
+        if not (rows_of := self.cited(key)):
             return ""
-        return _where(pack, first or rows_of[0])
+        return _where(self.pack, first or rows_of[0])
 
-    def item(edge: Mapping[str, Any], other: str, proof: Mapping[str, Any] | None, what: Mapping[str, Any]) -> dict[str, Any]:
-        key, node = _key(edge), nodes.get(other, {})
-        own = place(key, proof)
+    def item(self, edge: Mapping[str, Any], other: str, proof: Mapping[str, Any] | None = None, what: Mapping[str, Any] = {}) -> dict[str, Any]:
+        """The thing at the end `other` of this relation, as a list names it."""
+        view, key, node = self.view, edge_key(edge), self.nodes.get(other, {})
+        own = self.place(key, proof)
         marks = {k: edge[k] for k in GRADED if edge.get(k)}
         if ends := [end for end in (str(edge["src"]), str(edge["dst"])) if is_open(view.decisions.get(end))]:
             marks["undecided"] = ends
         if beside := stands_beside(edge, view.decisions).strip():
             marks["decisions"] = beside
-        if several := outcome.several.get(str(edge["dst"])) if other == edge["dst"] else None:
+        if several := self.several.get(str(edge["dst"])) if other == edge["dst"] else None:
             marks["several_definitions"] = several
-        if proofs := [proof] if proof else cited(key) or cited(f"node:{other}"):
+        if proofs := [proof] if proof else self.cited(key) or self.cited(f"node:{other}"):
             marks["source"] = str(proofs[0]["source"])  # in whose code the place of this item is
-        if linked := _link_of(cited(key)):
+        if linked := _link_of(self.cited(key)):
             marks["link"] = linked
         marks |= {name: str(what[of]) for name, of in (("said", "said"), ("unsure", "why")) if what.get(of)}
-        return {"id": other, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": own or place(f"node:{other}"),
-                "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **({} if edge.get("origin") == "extract" else {"by_hand": True}), **marks, **_state(view, key), **recorded.get(key, RecordDate()).to_dict()}
+        return {"id": other, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": own or self.place(f"node:{other}"),
+                "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **({} if edge.get("origin") == "extract" else {"by_hand": True}),
+                **marks, **_state(view, key), **self._recorded.get(key, RecordDate()).to_dict()}
+
+
+def why_left_out(view: CheckedView, edge: Mapping[str, Any]) -> str:
+    """Why a relation that the current view does not hold is in no list."""
+    return _worst([e["status"] for k in (edge_key(edge), f"node:{edge['src']}", f"node:{edge['dst']}") for e in view.stale.get(k, ())])
+
+
+def _collected(
+    view: CheckedView, shown: KnowledgeStore, pack: Pack, question: str, called: Mapping[str, str], outcome: QueryOutcome, dates: Dates,
+    look: bool,
+) -> list[dict[str, Any]]:
+    found, edges = view.full.neighbours(list(called), depth=1)
+    here = edges if shown is view.full else shown.neighbours(list(called), depth=1)[1]
+    nodes = {str(n["id"]): n for n in found}
+    keys = {edge_key(e) for e in here}
+    lines = RelationLines(view, pack, nodes, edges, [e for e in edges if edge_key(e) in keys], outcome.several, dates)
+    known, cited, place = lines.known, lines.cited, lines.place
 
     def under(edge: Mapping[str, Any]) -> str:
         meant = pack.meaning(str(edge["rel"]), *(str(nodes.get(str(edge[end]), {}).get("type", "")) for end in ("src", "dst")))
@@ -163,24 +183,25 @@ def _collected(
 
     entries: dict[str, list[dict[str, Any]]] = {nid: [] for nid in called}
     for edge in edges:
-        key = _key(edge)
+        key = edge_key(edge)
         row = known.get(key)
-        why = "" if row else _worst([e["status"] for k in (key, f"node:{edge['src']}", f"node:{edge['dst']}") for e in view.stale.get(k, ())])
+        why = "" if row else why_left_out(view, edge)
         for nid, way, other in ((str(edge["dst"]), IN, str(edge["src"])), (str(edge["src"]), OUT, str(edge["dst"]))):
             if nid in entries:
                 about = {"rel": edge["rel"], "direction": way, "under": under(edge), "why": why, "other": other}
-                entries[nid] += [{**about, "apart": kind, "item": item(row, other, proof, what)} for kind, proof, what in _statements(cited(_key(row)) if row["rel"] in WRITES else [])] if row else [
+                entries[nid] += [{**about, "apart": kind, "item": lines.item(row, other, proof, what)} for kind, proof, what in _statements(cited(edge_key(row)) if row["rel"] in WRITES else [])] if row else [
                     {**about, "item": None}]
     view.refuted_at.read(called)
-    _add_refuted(entries, {k for nid in called for k in view.refuted_at.get(nid, ())} - {_key(e) for e in edges})
+    _add_refuted(entries, {k for nid in called for k in view.refuted_at.get(nid, ())} - {edge_key(e) for e in edges})
 
     listed_once = {nid: without_the_wider(those) for nid, those in entries.items()}
-    labels = {rel: spec.label_ko for rel, spec in pack.rels.items()}
+    look = look or asks_what_to_look_at(question, called.values())
+    labels = {rel: pack.rels[rel].label_ko for rel in (in_order(pack) if look else pack.rels)}
     types = [*(word for kind, spec in pack.node_types.items() for word in (kind, spec.label_ko)), *TABLE_WORDS]
-    words = words_of_pack(pack)
+    words = {} if look else words_of_pack(pack)  # "before I change it" asks for every kind, not for what changes it
     asked = {nid: _that_it_can_have(asked_for(question, written, called.values(), words, types), pack, str(nodes.get(nid, {}).get("type", "")))
              for nid, written in called.items()}
-    if not any(listed_once.values()) and not any(asked.values()):
+    if not look and not any(listed_once.values()) and not any(asked.values()):
         return []
     named = {f"node:{nid}": cited(f"node:{nid}") for nid in called}
     themselves = graded({"n": {"kind": "nodes", "items": [nodes[nid] for nid in called if nid in nodes]}}, view.refuted, view.by_person, view.addresses, named)
@@ -205,7 +226,7 @@ def _collected(
             "confidence": str(node.get("confidence", "heuristic")), **mark, **_state(view, f"node:{nid}"), "groups": grouped(listed_once[nid], asked[nid], labels, names[nid]),
             **({"table": True} if (spec := pack.node_types.get(str(node.get("type", "")))) and spec.part == "data" else {}),
         })
-    return mask_tree(out)
+    return mask_tree([{**marked(pack, one), "look": {}} for one in out] if look else out)
 
 
 def _link_of(proof: list[dict[str, Any]]) -> dict[str, Any]:
@@ -214,7 +235,7 @@ def _link_of(proof: list[dict[str, Any]]) -> dict[str, Any]:
     return {"by": sorted({str(where["by"]) for where in said if where.get("by")})} if said else {}
 
 
-def _key(edge: Mapping[str, Any]) -> str:
+def edge_key(edge: Mapping[str, Any]) -> str:
     return format_row_key("edge", (edge["src"], edge["rel"], edge["dst"]))
 
 
@@ -223,4 +244,4 @@ def _worst(states: list[str]) -> str:
     return next((s for s in ("changed", "gone", "unchecked") if s in states), "changed")
 
 
-__all__ = ["direct_relations"]
+__all__ = ["Dates", "RelationLines", "direct_relations", "edge_key", "why_left_out"]
