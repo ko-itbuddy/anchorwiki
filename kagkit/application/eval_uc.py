@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from kagkit.application.eval_searches import QUICK, USUAL, Shown, SubjectSearch
 from kagkit.application.query_uc import execute_query
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.alignment import OWN_WORDS, WEAK
@@ -25,10 +26,12 @@ from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without, without_refuted
 from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.shown_groups import stored_groups
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, WorkspaceFS
 
 COUNTS = ("first", "first5", "first20", "leads", "nothing", "cited")  # `leads`: not in the answer, but named behind it
 DEPTH = 20  # rows of one search that are looked at
+CITING = 10  # the same for a question about citations
 PLACES = {"first": 1, "first5": 5, "first20": DEPTH}  # the last place that each of these counts takes
 WORN_OUT = 4  # a blind set scored against this many versions of the search is no longer blind
 # where everyday words of a row are kept
@@ -62,6 +65,7 @@ class SetScore:
     details: tuple[str, ...] = ()
     below: tuple[str, ...] = ()  # floors that were missed
     lost: tuple[str, ...] = ()  # one line for each question that a missed floor does not count
+    places: tuple[int, ...] = ()  # for each question, of the search as it is: where the expected row came, or the last expected citation; 0: not found
 
 
 def parse_set(name: str, data: Any) -> EvalSet:
@@ -131,7 +135,7 @@ def _superseded(rows: Rows, pack: Pack, adapters: dict[str, EvidenceAdapter], kb
 
 
 def _plan(question: str, citing: bool) -> QueryPlan:
-    seed = PlanStep(op="Seed", args={"text": question, "limit": 10 if citing else DEPTH}, out="s1")
+    seed = PlanStep(op="Seed", args={"text": question, "limit": CITING if citing else DEPTH}, out="s1")
     if not citing:
         return QueryPlan(question=question, steps=(seed, PlanStep(op="Output", args={"vars": ["s1"]}, out="out")))
     return QueryPlan(question=question, steps=(
@@ -163,6 +167,19 @@ def _lost(item: dict[str, Any], missed: set[str], counted: list[str], rank: int,
     return f"{start}, now place {rank} (needed {max(places)})" if rank else f"{start}, not among the first {DEPTH}"
 
 
+def _judged(item: dict[str, Any], got: Shown) -> tuple[list[str], str, int]:
+    """(the counts this question adds to, what to show for it, the place of the expected row or of the last expected citation, or 0)."""
+    if "expected_citations" in item:
+        at = [next((n for n, text in enumerate(got.cited, start=1) if e in text), 0) for e in item["expected_citations"]]
+        return (["cited"], f"HIT, place {max(at)}", max(at)) if all(at) else ([], "MISS", 0)
+    if not item["expected"]:
+        return ([], f"{len(got.rows)} {got.kind}", 0) if got.rows else (["nothing"], "nothing, right", 0)
+    rank = next((n for n, ids in enumerate(got.rows, start=1) if not {*ids}.isdisjoint(item["expected"])), 0)
+    if not rank:
+        return ([], "MISS", 0) if {*got.leads}.isdisjoint(item["expected"]) else (["leads"], "only a lead", 0)
+    return [name for name, last in PLACES.items() if rank <= last], f"rank {rank}", rank
+
+
 def run_eval(
     *,
     fs: WorkspaceFS,
@@ -174,13 +191,20 @@ def run_eval(
     dump_dir: str,
     sets: list[EvalSet],
     stores: Callable[[str], KnowledgeStore],
+    search: str = USUAL,
+    match: Callable[..., str] = str,
+    grouper: str = "",
 ) -> list[SetScore]:
     """Score each set on the dumps as they are now; `stores` makes the indexes for it.
 
+    `search`: the one that is scored. The two others show places, so a rank is that of a place, and a floor, which is
+    written for the usual search, says nothing of them; they take `match`, which writes words as the text index asks
+    for them, and `grouper`, the algorithm that the KB names.
     Expected rows that the KB does not have raise ValueError: the set is out of date.
     """
     with codec.look(dump_dir) as look:
-        rows = without_calculated(without_refuted(look.everything()), pack)
+        everything = look.everything()
+    rows = without_calculated(without_refuted(everything), pack)
     # their reviews and evidence go with the rows: a store takes none that belongs to no row
     bare = without(rows, {row_key_for_row(table, r) for table, column in OWN for r in rows.table(table) if str(r[column]).startswith(OWN_WORDS)})
     passed = rows.copy()
@@ -190,6 +214,9 @@ def run_eval(
     indexes["aligned"].rebuild(rows, pack, "eval")
     indexes["bare"].rebuild(bare, pack, "eval")
     indexes["plain"] = indexes["bare"]
+    if search != USUAL:  # these take the word groups from the store and know no question without them
+        indexes["plain"] = stores("eval-plain")
+        indexes["plain"].rebuild(without(rows, {row_key_for_row(table, r) for table, _ in OWN for r in rows.table(table)}), pack, "eval")
     known = {n["id"] for n in rows.table("node")}
     for tested in sets:
         if unknown := sorted({i for q in tested.questions for i in q.get("expected", ())} - known):
@@ -197,27 +224,22 @@ def run_eval(
     superseded = _superseded(rows, pack, evidence_adapters, kb_dir, fs)
     decisions = standing(rows, pack, refuted=refuted_directly(rows))
 
-    def right(item: dict[str, Any], how: str) -> tuple[list[str], str, int]:
-        """(the counts this question adds to, what to show for it, the place of the expected row or 0)."""
-        citing = "expected_citations" in item
+    of_subject = None if search == USUAL else SubjectSearch(
+        search, pack, grouper, None if search == QUICK else stored_groups(everything, rows, pack, {}), match, evidence_adapters,
+        {s["name"]: resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}, superseded)
+
+    def found(item: dict[str, Any], how: str) -> Shown:
+        citing, question = "expected_citations" in item, str(item["question"])
+        if of_subject:
+            return of_subject(indexes[how], question, CITING if citing else DEPTH)
         done = execute_query(
             fs=fs, codec=codec, store=indexes[how], clock=clock, pack=pack, evidence_adapters=evidence_adapters,
-            decisions=decisions, kb_dir=kb_dir, dump_dir=dump_dir, plan=_plan(str(item["question"]), citing), use_alignment=how != "plain",
+            decisions=decisions, kb_dir=kb_dir, dump_dir=dump_dir, plan=_plan(question, citing), use_alignment=how != "plain",
             check_store_fresh=False, superseded=superseded,
         )
         if not done.ok:
             raise ValueError("; ".join(done.errors))
-        if citing:
-            cited = "\n".join(done.citations)
-            hit = all(e in cited for e in item["expected_citations"])
-            return (["cited"], "HIT", 0) if hit else ([], "MISS", 0)
-        found = [n["id"] for n in done.bundle["s1"]["items"]]
-        if not item["expected"]:
-            return ([], f"{len(found)} {'weak' if done.result == WEAK else 'unrelated'}", 0) if found else (["nothing"], "nothing, right", 0)
-        rank = next((at for at, node in enumerate(found, start=1) if node in item["expected"]), 0)
-        if not rank:
-            return (["leads"], "only a lead", 0) if any(n["id"] in item["expected"] for n in done.leads) else ([], "MISS", 0)
-        return [name for name, last in PLACES.items() if rank <= last], f"rank {rank}", rank
+        return Shown([(n["id"],) for n in done.bundle["s1"]["items"]], done.citations, [n["id"] for n in done.leads], "weak" if done.result == WEAK else "unrelated")
 
     scores = []
     for tested in sets:
@@ -227,13 +249,13 @@ def run_eval(
         for item in tested.questions:
             shown = {}
             for how in indexes:
-                names, shown[how], rank = right(item, how)
+                names, shown[how], rank = _judged(item, found(item, how))
                 for name in names:
                     totals[how][name] += 1
                 if how == "aligned":
                     answers.append((item, names, rank, shown[how]))
             details.append(f"plain={shown['plain']} bare={shown['bare']} passed={shown['passed']} aligned={shown['aligned']} Q={item['question']}")
-        missed = {name for name, least in tested.floor.items() if totals["aligned"][name] < least}
+        missed = {name for name, least in tested.floor.items() if search == USUAL and totals["aligned"][name] < least}
         below = tuple(f"{name} {totals['aligned'][name]} < {least}" for name, least in tested.floor.items() if name in missed)
         lost = tuple(line for item, names, rank, said in answers if (line := _lost(item, missed, names, rank, said)))
         scores.append(SetScore(
@@ -242,5 +264,6 @@ def run_eval(
             empty=sum(q.get("expected") == [] for q in tested.questions),
             citing=sum("expected_citations" in q for q in tested.questions),
             aligned=totals["aligned"], passed=totals["passed"], bare=totals["bare"], plain=totals["plain"], details=tuple(details), below=below, lost=lost,
+            places=tuple(rank for _, _, rank, _ in answers),
         ))
     return scores
