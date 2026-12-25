@@ -10,7 +10,7 @@ from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
 from kagkit.application.can_it_be_uc import SqlReading, can_column_be, facts_of
-from kagkit.domain.can_it_be import CANNOT, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Facts, Verdict, Writer
+from kagkit.domain.can_it_be import NO_WAY_FOUND, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Facts, Verdict, Writer
 from kagkit.domain.value_use import ROW_LEFT_OUT
 from kagkit.domain.db_schema import Inherit, Place, Statement, TableName
 from kagkit.domain.model import SourceUnreachableError
@@ -90,7 +90,7 @@ class FromRowsTest(unittest.TestCase):
 
     def test_a_table_with_one_writer_that_leaves_the_row_out(self) -> None:
         found = gather()
-        self.assertEqual((found.said, found.missing), (CANNOT, ()))
+        self.assertEqual((found.said, found.missing), (NO_WAY_FOUND, ()))
         self.assertEqual([line.where for line in found.lines], ["shop:fill.py:12"])
         self.assertEqual(found.commits, {"shop": "c1", "web": "c1"})
 
@@ -133,16 +133,16 @@ class FromRowsTest(unittest.TestCase):
             self.assertEqual(self.missing(gaps=[dict(gap)]), (NO_OPEN_PLACE, ("shop:a.py:3-4",)), gap)
         for gap in ({**dynamic, "rel": "reads"}, {**dynamic, "candidates": other}, {**dynamic, "state": "void"}, {"rel": "calls", "reason": "call-ambiguous"},
                     {"kind": "db", "rel": "binding", "reason": "base-unbound", "base": "http://pay"}):
-            self.assertEqual(gather(gaps=[dict(gap)]).said, CANNOT, gap)
+            self.assertEqual(gather(gaps=[dict(gap)]).said, NO_WAY_FOUND, gap)
         written = f"edge:{FILL}|updates|table.main/app/orders"
         self.assertEqual(gather(gaps=[{**dynamic, "state": "filled", "filled_by": written}], more_links=[(FILL, "updates", "table.main/app/orders")],
-                                grades={written: {"confidence": "confirmed"}}).said, CANNOT)
+                                grades={written: {"confidence": "confirmed"}}).said, NO_WAY_FOUND)
 
     def test_code_that_names_a_table_like_it_in_no_known_database(self) -> None:
         unknown = {"table.unknown/other/score": {"database": "unknown"}}
         written = [("function.shop/x.py::other", "writes", "table.unknown/other/score")]
         self.assertEqual(self.missing(attrs=unknown, more_links=written), (NO_OPEN_PLACE, ("shop:a.py:3-4",)))
-        self.assertEqual(gather(attrs={"table.unknown/other/score": {"database": "main"}}, more_links=written).said, CANNOT)
+        self.assertEqual(gather(attrs={"table.unknown/other/score": {"database": "main"}}, more_links=written).said, NO_WAY_FOUND)
 
     def test_a_definition_that_is_not_known_whole(self) -> None:
         for how in ({"attrs": {TABLE: {"incomplete": True}}}, {"attrs": {TABLE: {"database": "unknown"}}}, {"attrs": {COLUMN: {"nullable": None}}},
@@ -150,8 +150,8 @@ class FromRowsTest(unittest.TestCase):
             self.assertEqual(self.missing(**how), (DEFINITION_READ, ("shop:a.py:3-4",)), how)
         key = [(COLUMN, "references", "column.main/app/customer.id")]
         self.assertEqual(self.missing(more_links=key), (DEFINITION_READ, ("shop:a.py:3-4",)))
-        self.assertEqual(gather(more_links=key, attrs={COLUMN: {"nullable": False}}).said, CANNOT)  # it is never set to what it refuses
-        self.assertEqual(gather(more_links=[("column.main/app/customer.id", "references", COLUMN)]).said, CANNOT)
+        self.assertEqual(gather(more_links=key, attrs={COLUMN: {"nullable": False}}).said, NO_WAY_FOUND)  # it is never set to what it refuses
+        self.assertEqual(gather(more_links=[("column.main/app/customer.id", "references", COLUMN)]).said, NO_WAY_FOUND)
 
     def test_what_the_definition_files_run_beside_the_tables(self) -> None:
         def said(kind: str, text: str = "", action: str = "skipped", **more: Any) -> Facts:
