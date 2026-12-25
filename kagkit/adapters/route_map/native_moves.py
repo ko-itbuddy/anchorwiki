@@ -9,7 +9,7 @@ from kagkit.adapters.route_map.native_names import destructured, name_of, nodes_
 from kagkit.adapters.route_map.syntax import Node, required, text
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import Project, Ref, _arguments, _function, _unwrap
-from kagkit.domain.route_map import split_path
+from kagkit.domain.route_map import SCREEN, split_path
 from kagkit.ports.route_map import ReadResult
 
 _MOVES = ("navigate", "push", "replace", "popTo", "jumpTo")
@@ -74,12 +74,17 @@ class Moves:
         said = written(self.project, name)
         opens(self.repo, self.result, call, split_path(said) if said else "dynamic_screen", "" if said else name_of(name.node))
         if params is not None:
-            self._inside(call, params)
+            self._inside(call, params, said)
 
-    def _inside(self, call: Ref, params: Ref) -> None:
-        """`navigate("Shop", { screen: "Order" })` opens a screen of the navigator that `Shop` shows."""
+    def _inside(self, call: Ref, params: Ref, outer: str | None) -> None:
+        """`navigate("Shop", { screen: "Order" })` opens a screen of the navigator that `Shop` shows. Where `Shop` is a screen of this
+        project and no screen has the other name, `screen` is a value that `Shop` is given."""
         node: Node = _unwrap(params.node)
-        if node.type == "object" and "screen" in self.project.entries(params.at(node))[0]:
+        inner = self.project.entries(params.at(node))[0].get("screen") if node.type == "object" else None
+        if inner is None:
+            return
+        named, screens = written(self.project, inner), {r.path for r in self.result.routes if r.verb == SCREEN}
+        if not (outer and named and split_path(outer) in screens and split_path(named) not in screens):
             self._opens(call, params)
 
 

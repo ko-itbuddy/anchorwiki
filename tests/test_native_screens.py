@@ -161,6 +161,14 @@ class TestMoves(ScreenCase):
         self.assertEqual(self.opened("navigation.navigate('Shop', { screen: route.params.next });"),
                          (["Orders -> /Shop"], ["Orders: dynamic_screen route.params.next"]))
 
+    def test_a_value_called_screen_is_no_screen(self) -> None:
+        shop = ("import { createNativeStackNavigator } from '@react-navigation/native-stack';\nconst S = createNativeStackNavigator();\n"
+                "function Shop() { return null; }\n"
+                "export default () => <S.Navigator><S.Screen name='Shop' component={Shop} /></S.Navigator>;\n")
+        read = self.read({"src/App.tsx": shop, "src/A.tsx": f"{HOOK}export function A({{ navigation }}) {{\n"
+                          "navigation.navigate('Shop', { screen: 'wide' }); }\n"})
+        self.assertEqual(([show_path(c.path) for c in read.calls], read.gaps), (["/Shop"], []))
+
     def test_what_is_not_written_out_is_a_gap(self) -> None:
         self.assertEqual(self.opened("navigation.navigate(route.params.next); navigation.push(ok ? 'A' : 'B'); navigation.navigate(find());"),
                          ([], ["Orders: dynamic_screen route.params.next", "Orders: dynamic_screen ", "Orders: dynamic_screen "]))
