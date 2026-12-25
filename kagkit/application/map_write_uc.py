@@ -25,7 +25,7 @@ from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal, find_values
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, row_key_for_row
-from kagkit.domain.screen_titles import TITLES, titles_of, with_titles
+from kagkit.domain.screen_titles import BUTTONS, TITLES, buttons_of, titles_of, with_titles
 from kagkit.domain.signatures import signed, stores, with_signatures
 from kagkit.domain.table_access import EITHER
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, NONE, OPEN, VOID, attrs_of
@@ -203,15 +203,16 @@ class _Drawer:
         return kept
 
     def screen(self, screen: MapScreen) -> None:
-        """The row of a file with its titles. First of all, so that its evidence is the line of a title."""
+        """The row of a file with its titles and button words. First of all, so that its evidence is the line of one."""
         if TITLES not in self.pack.node_types["module"].fields:
             return
         node_id = new_id("module", screen.source, screen.path, "")
         titles = self._harmless(screen.titles, screen.source, screen.path, node_id)
-        if titles:
+        buttons = self._harmless(screen.buttons, screen.source, screen.path, node_id) if BUTTONS in self.pack.node_types["module"].fields else []
+        if titles or buttons:
             self.place(CodePlace(screen.source, screen.path, "", screen.line, screen.line_end), True)
             table, row, evidence = self.drawn.rows[f"node:{node_id}"]
-            self.drawn.rows[f"node:{node_id}"] = (table, with_titles(row, titles), evidence)
+            self.drawn.rows[f"node:{node_id}"] = (table, with_titles(row, titles, buttons), evidence)
 
     def route(self, route: MapRoute) -> None:
         name = f"{route.method} {route.template}"
@@ -441,7 +442,7 @@ class _Merge:
         return taken
 
     def title(self) -> None:
-        """Files that extraction wrote keep their row; only the titles in it are those of this reading."""
+        """Files that extraction wrote keep their row; only the words of the screen in it are those of this reading."""
         if TITLES not in self.pack.node_types["module"].fields:
             return
         for key, (_, row) in self.stored.items():
@@ -450,7 +451,7 @@ class _Merge:
             if key in self.reviewed or not self._in_scope(key):
                 continue
             drawn = self.drawn.rows.get(key)
-            if (told := with_titles(row, titles_of(drawn[1]) if drawn else ())) != row:
+            if (told := with_titles(row, titles_of(drawn[1]), buttons_of(drawn[1])) if drawn else with_titles(row, ())) != row:
                 self.changes.append(Change("upsert", "node", told))
 
     def _in_scope(self, key: str) -> bool:

@@ -1,6 +1,6 @@
-"""The words on a screen: titles, and the text of the button that starts a request.
+"""The words on a screen: titles, and the text of its buttons.
 
-A text belongs to a request only when the button is known to start this one request and no other.
+The words of every button find the file. A text belongs to a request only when the button is known to start this one request and no other.
 Words that the program puts together while it runs are left out, never guessed.
 """
 
@@ -273,8 +273,12 @@ class ScreenWords:
         return {key: tuple(sorted(texts)) for key, texts in found.items()}
 
     def screens(self, repo: str) -> list[Screen]:
-        found: dict[str, tuple[Node, dict[str, None]]] = {}
+        found: dict[str, tuple[Node, dict[str, None], dict[str, None]]] = {}
         for at in self._elements():
-            if _tag(at.node) in _TITLES and (words := _short(_written(at.node))):
-                found.setdefault(at.file, (at.node, {}))[1][words] = None
-        return [Screen(repo, file, *lines(first), tuple(titles)) for file, (first, titles) in found.items()]
+            tag = _tag(at.node)
+            title = tag in _TITLES
+            if not title and tag not in _BUTTONS and not tag.endswith(_BUTTON_ENDS):
+                continue
+            if words := _short(_written(at.node)) if title else _label(at.node, _attributes(at.node)[0]):
+                found.setdefault(at.file, (at.node, {}, {}))[1 if title else 2][words] = None
+        return [Screen(repo, file, *lines(first), tuple(titles), tuple(buttons)) for file, (first, titles, buttons) in found.items()]

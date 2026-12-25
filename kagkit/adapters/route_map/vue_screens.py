@@ -1,4 +1,4 @@
-"""The titles that the template of a .vue file shows, and the words of its buttons with what a press runs.
+"""The titles and button words that the template of a .vue file shows, and what a press of a button runs.
 
 Words that are only known while the program runs are left out, never guessed; a button whose press
 may run something that is not named in the template is left out too.
@@ -153,18 +153,27 @@ def _shown(files: Mapping[str, str]) -> Iterator[tuple[str, str]]:
     return ((name, source) for name, source in files.items() if name.endswith(".vue") and not is_test_file(name))
 
 
+def _buttons(source: str) -> Iterator[tuple[Node, str]]:
+    """Each button in the template with its words."""
+    for element in _elements(source):
+        if _is_button(_tag(element)[0]) and (words := _label(element)):
+            yield element, words
+
+
 def vue_buttons(files: Mapping[str, str]) -> Iterator[TemplateButton]:
     """The buttons of the .vue files among `files` that say something and run something."""
     for name, source in _shown(files):
-        for element in _elements(source):
-            if (runs := _runs(element)) and (words := _label(element)):
+        for element, words in _buttons(source):
+            if runs := _runs(element):
                 yield TemplateButton(name, words, runs)
 
 
 def vue_screens(repo: str, files: Mapping[str, str]) -> list[Screen]:
-    """The .vue files among `files` that show a title."""
+    """The .vue files among `files` that show a title or a button."""
     found = []
     for name, source in _shown(files):
-        if titles := list(_titles(source)):
-            found.append(Screen(repo, name, *lines(titles[0][0]), tuple(dict.fromkeys(words for _, words in titles))))
+        titles, buttons = list(_titles(source)), list(_buttons(source))
+        if titles or buttons:
+            found.append(Screen(repo, name, *lines((titles or buttons)[0][0]), tuple(dict.fromkeys(words for _, words in titles)),
+                                tuple(dict.fromkeys(words for _, words in buttons))))
     return found
