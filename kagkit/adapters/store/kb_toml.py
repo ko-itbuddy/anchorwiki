@@ -25,19 +25,20 @@ def _one_line(text: str) -> str:
     return text.strip()
 
 
-def _named(folder: str) -> str:
-    if not folder.strip():
+def _filled(text: str) -> str:
+    if not text.strip():
         raise ValueError
-    return folder
+    return text
 
 
 class _Values(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    follow: list[Annotated[str, AfterValidator(_named)]] = Field(default_factory=list)
+    follow: list[Annotated[str, AfterValidator(_filled)]] = Field(default_factory=list)
 
 
-_Folder = Annotated[str, AfterValidator(_named)]
+_Folder = Annotated[str, AfterValidator(_filled)]
+_Reason = Annotated[str, AfterValidator(_filled)]
 
 
 class _KbToml(BaseModel):
@@ -46,6 +47,7 @@ class _KbToml(BaseModel):
     model_config = ConfigDict(strict=True, validate_default=True)
 
     fallback_ok: dict[str, str] = Field(default_factory=dict)
+    own_reader: dict[str, _Reason] = Field(default_factory=dict)
     missed: Literal["on", "off"] = "off"
     refresh: Annotated[str, AfterValidator(_one_line)] = ""
     team: bool = False
@@ -62,6 +64,7 @@ class _KbToml(BaseModel):
 # What a person is told of a wrong value; `read_settings` has words of its own.
 _WRONG = {
     "fallback_ok": '[fallback_ok] takes lines like <source> = "<why>"',
+    "own_reader": '[own_reader] takes lines like <source> = "<your program that reads it, and why>"',
     "missed": 'missed is "on" or "off", not {!r}',
     "refresh": 'refresh is one line that says where the automatic refresh runs, like refresh = "office server, cron"',
     "team": "team is true or false, not {!r}",
@@ -87,6 +90,7 @@ def kb_config(data: Mapping[str, Any], path: Path) -> KBConfig:
         cache=str(said.cache),
         grouper=str(said.grouper),
         fallback_ok=said.fallback_ok,
+        own_reader=said.own_reader,
         identity=identity_of(said.kb),
         identity_problems=tuple(identity_problems(said.kb)),
         timezone=str(said.kb.get("timezone", "")) if isinstance(said.kb, dict) else "",
@@ -102,7 +106,8 @@ def kb_config(data: Mapping[str, Any], path: Path) -> KBConfig:
 _ABOVE = "above the first table"
 _BELOW_KB = frozenset({*(field.name for field in fields(Identity)), "timezone"})
 _TOP = frozenset(_KbToml.model_fields)
-_SETTINGS = _TOP - {"kb", "personal_data", "fallback_ok", "values"}  # the keys above the first table that are no tables
+_BY_SOURCE = ("fallback_ok", "own_reader")  # tables whose keys are names of sources
+_SETTINGS = _TOP - {"kb", "personal_data", "values", *_BY_SOURCE}  # the keys above the first table that are no tables
 
 
 def _unread(data: Mapping[str, Any]) -> tuple[str, ...]:
@@ -110,12 +115,12 @@ def _unread(data: Mapping[str, Any]) -> tuple[str, ...]:
     others = {key: value for key, value in data.items() if key not in _TOP}
     found = [f"[{_name(key)}] is a table that this version does not read" if isinstance(value, Mapping) else _stray(key, _ABOVE)
              for key, value in others.items()]
-    personal, sources = data.get("personal_data", {}), data.get("fallback_ok", {})
+    personal = data.get("personal_data", {})
     tables = [("[kb]", data.get("kb"), _BELOW_KB), ("[personal_data]", personal, frozenset({"patterns", "allowed"}))]
     tables += [("[values]", data.get("values"), frozenset(_Values.model_fields))]
     tables += [("[[personal_data.allowed]]", entry, frozenset({"source", "document", "reason"})) for entry in personal.get("allowed", [])]
     # Any name can be a source there; these three are no likely names of a repository.
-    tables += [("[fallback_ok]", sources, frozenset(sources) - {"missed", "refresh", "team"})]
+    tables += [(f"[{name}]", data.get(name), frozenset(data.get(name, {})) - {"missed", "refresh", "team"}) for name in _BY_SOURCE]
     for name, table, read in tables:
         if isinstance(table, Mapping):
             found += [_stray(key, f"below {name}") for key in table if key not in read]

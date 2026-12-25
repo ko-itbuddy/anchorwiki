@@ -275,12 +275,12 @@ def _stored_values(fs: WorkspaceFS, kb_dir: str, rows: Rows, in_deletions: list[
 
 def _sources_indexed(
     fs: WorkspaceFS, kb_dir: str, rows: Rows, pack: Pack, code_vcs: VersionControl | None, unreached: Mapping[str, str],
-    fallback_ok: Mapping[str, str], server_versions: Mapping[str, str], merge_gate: bool,
+    fallback_ok: Mapping[str, str], server_versions: Mapping[str, str], merge_gate: bool, own_reader: Mapping[str, str],
 ) -> CheckResult:
     """C15: every code source is indexed. Being behind is a failure only before a merge."""
     if code_vcs is None:
         return CheckResult("C15_sources_indexed", False, "empty input (no version control)")
-    statuses = source_status(rows, pack, code_vcs, fs, kb_dir, unreached)
+    statuses = source_status(rows, pack, code_vcs, fs, kb_dir, unreached, own_reader)
     parsed = [s.source for s in statuses if s.parsed]
     missing = [s.problem for s in statuses if s.problem]
     missing += [text for s in statuses for text in s.other_versions(server_versions)]
@@ -300,7 +300,10 @@ def _sources_indexed(
     found = missing + behind
     counts = f"open gaps={n_gaps}" + (f", read without a language server={len(parsed)}" if parsed else "")
     detail = "; ".join([*found[:5], fix]) if found else f"{len(statuses)} ({counts})"
-    if not found and statuses and not any(rule.source_kind == "code" for rule in pack.extractors):
+    read_by_us = [s for s in statuses if not s.own_reader]
+    if not found:
+        detail += "".join(f"; {s.source} is read by {s.own_reader!r}" for s in statuses if s.own_reader)
+    if not found and read_by_us and not any(rule.source_kind == "code" for rule in pack.extractors):
         detail += f"; pack {pack.name!r} has no extractor for code, so no function is known unless map.py read it"
     red = bool(missing) or (merge_gate and bool(behind))
     return CheckResult("C15_sources_indexed", not red, detail, warning=bool(behind or parsed))
@@ -393,6 +396,7 @@ def run_checks(
     code_vcs: VersionControl | None = None,
     merge_gate: bool = False,
     fallback_ok: Mapping[str, str] | None = None,
+    own_reader: Mapping[str, str] | None = None,  # source -> the program of the user that reads it
     server_versions: Mapping[str, str] | None = None,  # the pinned language servers
     unreached: Mapping[str, str] | None = None,  # sources that could not be reached: named, never opened
     peers: PeerGuard | None = None,
@@ -439,7 +443,7 @@ def run_checks(
     results.append(checks.layers(fs.load_layer_sources()))
     results.append(_stored_values(fs, kb_dir, rows, in_deletions))
     if enable_index_check:
-        results.append(_sources_indexed(fs, kb_dir, rows, pack, code_vcs, unreached, fallback_ok or {}, server_versions or {}, merge_gate))
+        results.append(_sources_indexed(fs, kb_dir, rows, pack, code_vcs, unreached, fallback_ok or {}, server_versions or {}, merge_gate, own_reader or {}))
     results.append(_hand_relations(fs, kb_dir, own, pack, (evidence_adapters or {}).get("code"), unreached))
     results.append(_decisions(own, pack, gone))
     if peers is not None:

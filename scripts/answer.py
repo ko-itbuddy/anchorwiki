@@ -373,6 +373,7 @@ def _produced(
         files_on=files_on,
         history=make_history(),
         notes=ctx.notes,
+        own_reader=ctx.cfg.own_reader,
         about=lambda: tuple(f"{name}: {line}" for name, line in zip(("읽은 원본", "읽지 못한 원본"), ctx.age(), strict=True) if line),
         fs=ctx.fs,
         codec=ctx.codec,

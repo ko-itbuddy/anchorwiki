@@ -407,7 +407,7 @@ def print_status(ctx: KBContext) -> int:
     """One line per code source; exit 1 when a source is not indexed or cannot be read."""
     rows = _rows(ctx)
     statuses = source_status(
-        rows, ctx.pack, make_vcs_by_kind()["code"], ctx.fs, str(ctx.kb_dir)
+        rows, ctx.pack, make_vcs_by_kind()["code"], ctx.fs, str(ctx.kb_dir), own_reader=ctx.cfg.own_reader
     )
     for s in statuses:
         print(one_line(
@@ -420,6 +420,8 @@ def print_status(ctx: KBContext) -> int:
             print(_other_languages(list(s.not_read), s.not_read))
         if s.parsed:
             print(one_line(f"  read by parsing without its language server: {ctx.cfg.fallback_ok.get(s.source, 'no reason given')}"))
+        if s.own_reader:
+            print(one_line(f"  read by a program of yours: {s.own_reader}"))
         if note := s.problem or s.lag:
             print(one_line(f"  {note}"))
     if not statuses:
@@ -512,7 +514,7 @@ def print_fillable(ctx: KBContext, reason: str | None, only: list[str], limit: i
     if wrong := [x for x in only if x not in known] + ([reason] if reason and reason not in ctx.pack.gap_reasons else []):
         print(f"FAIL map unknown source or reason: {', '.join(wrong)}", file=sys.stderr)
         return 2
-    statuses = source_status(rows, ctx.pack, make_vcs_by_kind()["code"], ctx.fs, str(ctx.kb_dir))
+    statuses = source_status(rows, ctx.pack, make_vcs_by_kind()["code"], ctx.fs, str(ctx.kb_dir), own_reader=ctx.cfg.own_reader)
     gaps, skipped = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, str(ctx.kb_dir)), statuses)
     gaps = sorted([*gaps, *open_screens(rows, ctx.pack, skipped)], key=lambda g: str(g["id"]))
     if only:

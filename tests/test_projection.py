@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -19,7 +22,24 @@ from kagkit.adapters.projection.agy_proj import AgyProjection  # noqa: E402
 from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import AGENT_START, RULES_START, SKILL_START, PluginProjection  # noqa: E402
 from kagkit.application.project_uc import project_agents  # noqa: E402
+from scripts import check  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
+from tests.test_peers import run  # noqa: E402
+
+
+class CheckOfAWikiTest(unittest.TestCase):
+    def c11(self, kb: Path) -> list[str]:
+        drift = mock.Mock(ok=False, diffs=["drift in projected file: .claude/settings.json"], files=1)
+        with mock.patch("kagkit.application.check_uc.project_agents", return_value=drift):
+            _, said = run(check, "--kb", str(kb))[:2]
+        self.assertIn("C1_", said)
+        return [line for line in said.splitlines() if "C11_" in line]
+
+    def test_a_changed_file_of_the_program_fails_only_the_wikis_beside_it(self) -> None:
+        self.assertRegex("".join(self.c11(ROOT / "examples" / "shop" / "kb")), r"^FAIL C11_projection_current drift")
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copytree(ROOT / "examples" / "shop", Path(folder) / "shop", ignore=tests.AS_IN_GIT)
+            self.assertEqual(self.c11(Path(folder) / "shop" / "kb"), [])
 
 
 class TestProjection(unittest.TestCase):
