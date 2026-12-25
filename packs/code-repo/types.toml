@@ -202,6 +202,22 @@ src = ["function", "class", "module"]
 dst = ["table"]
 writer = "tool"
 
+# What becomes of one value, for the columns that `kb.toml` names under [values] follow. `if_empty`: refused, field-left-out, passed-on,
+# replaced, row-left-out, not-counted, fails, unconfirmed, or differs between places. `from`: the ids of what the value is made from.
+[rels.uses_value]
+label_ko = "값을 가져다 씀"
+src = ["function", "class", "module"]
+dst = ["column", "field"]
+fields = { if_empty = "text?" }
+writer = "tool"
+
+[rels.sets_value]
+label_ko = "값을 정함"
+src = ["function", "class", "module"]
+dst = ["column", "field"]
+fields = { if_empty = "text?", from = "text?" }
+writer = "tool"
+
 [rels.groups]
 label_ko = "묶음에 넣음"
 src = ["cluster"]

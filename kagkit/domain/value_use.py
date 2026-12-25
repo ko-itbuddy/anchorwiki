@@ -7,12 +7,17 @@ and "this row goes through" need proof from opposite sides: what a condition may
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from kagkit.domain.db_schema import TableName
+    from kagkit.domain.db_schema import Column, TableName
+    from kagkit.domain.table_access import Spot
+
+RULES = "1"  # another number when a statement would get another word: then the sources are read again
+USES_VALUE, SETS_VALUE = "uses_value", "sets_value"
+VALUE_RELS = frozenset({USES_VALUE, SETS_VALUE})
 
 REFUSED = "refused"  # the statement fails, nothing is stored
 FIELD_LEFT_OUT = "field-left-out"
@@ -58,6 +63,43 @@ class ValueStep:
 class SqlValues:
     steps: tuple[ValueStep, ...] = ()
     unsure: str = ""  # why there may be more steps than these; "" when these are all
+
+
+Tables = Mapping["TableName", Sequence["Column"]]  # as a statement names them -> their columns
+ReadValues = Callable[[Tables, str], SqlValues]  # one statement: asked with its tables and the dialect
+
+
+@dataclass(frozen=True)
+class ValueLink:
+    """What one statement does with a column that somebody follows. `sources`: the ids of the columns that `column` is made from."""
+
+    spot: Spot
+    rel: str  # USES_VALUE or SETS_VALUE
+    column: str
+    sources: tuple[str, ...]
+    if_empty: str
+    exact: bool
+
+
+def value_links(found: SqlValues, id_of: Callable[[ColumnOf], str], followed: Collection[str], spot: Spot, exact: bool) -> list[ValueLink]:
+    """The rows for one statement: of a followed column who takes it and who sets it, and what is made from it. `id_of` gives "" for a
+    column of a table that nobody knows."""
+    used: dict[str, list[ValueStep]] = {}
+    made: dict[str, list[ValueStep]] = {}
+    for step in found.steps:
+        if step.source is not None and (one := id_of(step.source)) in followed:
+            used.setdefault(one, []).append(step)
+        if step.target is not None and (one := id_of(step.target)):
+            made.setdefault(one, []).append(step)
+    links = []
+    for column, steps in used.items():
+        goes = [s for s in steps if s.target or s.output] or steps  # that it also picks the rows says less than where it goes
+        links.append(ValueLink(spot, USES_VALUE, column, (), together(s.if_empty for s in goes), exact))
+    for column, steps in made.items():
+        sources = {id_of(s.source) for s in steps if s.source is not None} - {""}
+        if column in followed or sources & set(followed):
+            links.append(ValueLink(spot, SETS_VALUE, column, tuple(sorted(sources)), together(s.if_empty for s in steps), exact))
+    return links
 
 
 # --- three-valued logic ---------------------------------------------------------------------

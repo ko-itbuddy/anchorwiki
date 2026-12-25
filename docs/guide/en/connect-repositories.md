@@ -102,6 +102,28 @@ Noir gets only committed files. Its features that use AI or send requests to a s
 
 When the map is drawn again on a computer without Noir, the APIs that Noir found before stay as they are, and a note says that they were not looked at again. The same holds when Noir stops with an error. Such an API leaves the map when Noir read everything and no longer finds it, or when its file is gone. To leave Noir out, set the environment variable `KAG_NOIR=off`.
 
+### Follow one value
+
+Name a column when you want to know what is affected if it is empty (NULL). Run this after its table has been read.
+
+```bash
+uv run --extra map --extra ddl scripts/map.py --kb <dir> --follow orders.receiver_name
+```
+
+For each SQL text in the code, the map stores the function that uses the value (`uses_value`) or sets it (`sets_value`), and writes what happens to an empty one in `if_empty`.
+
+| `if_empty` | When the value is empty |
+|---|---|
+| `refused` | the database refuses to store it |
+| `passed-on` | the empty value is passed on as it is |
+| `replaced` | another value takes its place |
+| `row-left-out` | the row is missing from the result |
+| `not-counted` | it does not count in the sum or the number |
+| `unconfirmed` | no tool could confirm it. This does not mean that it is safe |
+| `differs` | it differs between the SQL texts. The evidence names each one |
+
+Access without a visible SQL text (JPA, for example) gets no such relation. A missing relation does not prove that the value is not used. To stop, take the column out of the `follow` list below `[values]` in `kb.toml` and draw the map again.
+
 ## 4. See what was not linked
 
 ```bash

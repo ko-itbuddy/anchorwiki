@@ -31,6 +31,12 @@ def _named(folder: str) -> str:
     return folder
 
 
+class _Values(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    follow: list[Annotated[str, AfterValidator(_named)]] = Field(default_factory=list)
+
+
 _Folder = Annotated[str, AfterValidator(_named)]
 
 
@@ -49,6 +55,7 @@ class _KbToml(BaseModel):
     codec: Any = "sqldump"
     cache: Any = "sqlite-cache"
     grouper: Any = "none"
+    values: _Values = Field(default_factory=_Values)
     kb: Any = None  # a table with a mistake states nothing and does not stop a command: see `identity_of`
 
 
@@ -58,6 +65,7 @@ _WRONG = {
     "missed": 'missed is "on" or "off", not {!r}',
     "refresh": 'refresh is one line that says where the automatic refresh runs, like refresh = "office server, cron"',
     "team": "team is true or false, not {!r}",
+    "values": '[values] takes follow = ["<id of a column>", ...], as map.py --follow writes it',
     "pack": 'pack is one folder, or a list of folders like pack = ["packs/code-repo", "packs/jira-tickets"]',
 }
 
@@ -86,6 +94,7 @@ def kb_config(data: Mapping[str, Any], path: Path) -> KBConfig:
         refresh=said.refresh,
         team=said.team,
         personal=said.personal_data,
+        follow=tuple(dict.fromkeys(said.values.follow)),
         unread=_unread(data),
     )
 
@@ -93,7 +102,7 @@ def kb_config(data: Mapping[str, Any], path: Path) -> KBConfig:
 _ABOVE = "above the first table"
 _BELOW_KB = frozenset({*(field.name for field in fields(Identity)), "timezone"})
 _TOP = frozenset(_KbToml.model_fields)
-_SETTINGS = _TOP - {"kb", "personal_data", "fallback_ok"}  # the keys above the first table that are no tables
+_SETTINGS = _TOP - {"kb", "personal_data", "fallback_ok", "values"}  # the keys above the first table that are no tables
 
 
 def _unread(data: Mapping[str, Any]) -> tuple[str, ...]:
@@ -103,6 +112,7 @@ def _unread(data: Mapping[str, Any]) -> tuple[str, ...]:
              for key, value in others.items()]
     personal, sources = data.get("personal_data", {}), data.get("fallback_ok", {})
     tables = [("[kb]", data.get("kb"), _BELOW_KB), ("[personal_data]", personal, frozenset({"patterns", "allowed"}))]
+    tables += [("[values]", data.get("values"), frozenset(_Values.model_fields))]
     tables += [("[[personal_data.allowed]]", entry, frozenset({"source", "document", "reason"})) for entry in personal.get("allowed", [])]
     # Any name can be a source there; these three are no likely names of a repository.
     tables += [("[fallback_ok]", sources, frozenset(sources) - {"missed", "refresh", "team"})]

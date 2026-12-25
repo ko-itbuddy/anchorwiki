@@ -18,6 +18,7 @@ from kagkit.adapters.route_map.ts_values import Value
 from kagkit.adapters.table_access.python_models import DJANGO, LIBRARY, SQLALCHEMY, Model, Models, Names, Relation
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
 from kagkit.adapters.table_access.sql import hole, looks_like_sql, only_holes, read_sql, rel_of
+from kagkit.adapters.table_access.sql_values import sql_at
 
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.signs import is_word
@@ -300,6 +301,8 @@ class _Reader:
                 self._unsure(around, node, rel, why)
             else:
                 self.use.accesses.append(Access(self._spot(around, node), rel, table, base, said=word))
+        if not why:
+            self.use.statements.append(sql_at(self._spot(around, node), base, self._filled(text)))
         if found.unsure:
             self._unsure(around, node, found.open_rel(text), found.unsure)
         return True

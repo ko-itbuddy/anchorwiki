@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 import sqlglot
 from sqlglot import exp
@@ -17,6 +18,7 @@ from sqlglot.optimizer.scope import Scope, build_scope
 from kagkit.adapters.table_access.sql import HOLE, before_open_end, holes_are_values, prepared
 from kagkit.adapters.table_access.sql_empty import EMPTY, PARAMS, Empty, Facts, Result, Unsettled, param_key, params_in
 from kagkit.domain.db_schema import Column, TableName
+from kagkit.domain.table_access import Spot, SqlAt
 from kagkit.domain.value_use import (
     NULL,
     PASSED_ON,
@@ -27,16 +29,20 @@ from kagkit.domain.value_use import (
     ColumnOf,
     Held,
     SqlValues,
+    Tables,
     ValueStep,
     together,
     word_of,
 )
 
-Tables = Mapping[TableName, Sequence[Column]]  # as the statement names them -> their columns
 _PATHS = 200  # a value that takes more ways than this through one statement is not followed
 _TAKES_MORE_THAN_A_VALUE = (exp.Select, exp.Connector, exp.Not, exp.Where, exp.Having, exp.Join, exp.Paren, exp.Group)  # there the text may go on
 _VARIABLE = "a part of the statement from a variable"
 _UNKNOWN = "the columns or the form of the statement are not settled"
+
+
+def sql_at(spot: Spot, base: str, text: str) -> SqlAt:
+    return SqlAt(spot, base, partial(read_values, text))
 
 
 def read_values(text: str, tables: Tables, dialect: str = "") -> SqlValues:
@@ -417,16 +423,18 @@ def _steps(tree: _Tree, statement: exp.Expr, replaces: bool) -> list[ValueStep]:
 
 def _named_only(statement: exp.Expr, tables: Tables) -> list[ValueStep]:
     """Of a statement that is not settled: every column that it may mean, unconfirmed."""
-    said = {c.name.lower() for c in statement.find_all(exp.Column, exp.Identifier)}
-    every = next(statement.find_all(exp.Star), None) is not None or isinstance(statement, exp.Insert)
-    changed = isinstance(statement, (exp.Insert, exp.Update, exp.Merge))
+    named = {c.name.lower() for c in statement.find_all(exp.Column)}
+    every = next(statement.find_all(exp.Star), None) is not None
+    insert = next(statement.find_all(exp.Insert), None)
+    changes = insert is not None or next(statement.find_all(exp.Update), None) is not None
+    into = next(insert.find_all(exp.Table), None) if insert is not None else None  # it sets every column of its table, also the ones left out
     found = []
     for name in dict.fromkeys(TableName(t.db, t.name) for t in statement.find_all(exp.Table)):
         for column in tables.get(name) or ():
-            if every or column.name.lower() in said:
+            if every or column.name.lower() in named:
                 found.append(ValueStep(ColumnOf(name, column.name), None, "", UNCONFIRMED))
-                if changed:
-                    found.append(ValueStep(None, ColumnOf(name, column.name), "", UNCONFIRMED))
+            if changes and column.name.lower() in named or into is not None and name == TableName(into.db, into.name):
+                found.append(ValueStep(None, ColumnOf(name, column.name), "", UNCONFIRMED))
     return found
 
 

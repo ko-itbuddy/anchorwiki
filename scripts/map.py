@@ -3,6 +3,7 @@
 With a knowledge base (stores routes, links, gaps and the index of each source):
   uv run --extra map scripts/map.py --kb <dir> [--source <name> ...] [--full]
   uv run --extra map scripts/map.py --kb <dir> --dry-run [--source <name> ...] [--json]
+  uv run --extra map --extra ddl scripts/map.py --kb <dir> --follow <table.column> [--follow ...] [--dry-run]
   uv run scripts/map.py --kb <dir> --status
   uv run scripts/map.py --kb <dir> --gaps [--reason <code>] [--json]
   uv run scripts/map.py --kb <dir> --gaps --fillable [--limit 20] [--after <gap id>] [--source <name>]
@@ -23,6 +24,8 @@ batch at a time; `next` goes into --after. Each has the row to complete for scri
 Also stored: which function calls which inside each source, and which method stands for an
 interface method. `--dry-run` writes nothing and lists what would vanish, with the reason; `--json`
 gives the whole list. What did not change since the last run is not read again; `--full` reads it all.
+`--follow` adds a column to `[values] follow` in kb.toml: from then on the map also stores which function uses or sets its value in an SQL
+text, and what becomes of an empty one. Take the column out of that list, and the next run takes these relations away.
 
 Without one (a preview; writes nothing):
   uv run --extra map scripts/map.py --source <name>=<dir> [--source ...] [--config <file>] [--json]
@@ -49,7 +52,7 @@ import os
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,11 +88,13 @@ from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.base_uc import offered_prefixes  # noqa: E402
+from kagkit.adapters.follow_list import write_follow  # noqa: E402
 from kagkit.application.db_kb_uc import code_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls, offered_places  # noqa: E402
 from kagkit.application.screen_gaps_uc import open_screens  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.not_seen import NOT_UTF8  # noqa: E402
+from kagkit.domain.relation_values import MOVE, VALUES_OF_RELATIONS  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.libraries import Libraries  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
@@ -250,6 +255,8 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.json and not (args.gaps or args.dry_run and not args.status):
         parser.error("with --kb, --json goes with --gaps or --dry-run")
     reads_only = args.status or args.gaps
+    if args.follow and (reads_only or args.source):
+        parser.error("--follow does not go with --status, --gaps or --source: every source is read for the value")
     if not reads_only:
         try:
             require_parsers()
@@ -268,6 +275,11 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         return print_gaps(ctx, args.reason, args.json)
     if args.status:
         return print_status(ctx)
+    if args.follow:
+        with_them = follow_columns(ctx, args.follow, args.dry_run)
+        if with_them is None:
+            return 1
+        ctx = with_them
     if not args.json:
         code = draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full)
         if not (code or args.dry_run) and (line := waiting_line(_rows(ctx), Limits())):
@@ -278,6 +290,31 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         code = draw_into_kb(ctx, args.source, args.dry_run, args.servers, args.full, preview=previews)
     print(json.dumps(previews[0] if previews else {"vanishing": None, "not_read": None}, ensure_ascii=False, indent=2))
     return code
+
+
+def follow_columns(ctx: KBContext, asked: Sequence[str], dry_run: bool) -> KBContext | None:
+    """The context with these columns in its list, which `kb.toml` has as well unless it is a dry run. None: said why not."""
+    if ctx.cfg.codec not in VALUES_OF_RELATIONS:
+        print(one_line(f"FAIL map {MOVE}"), file=sys.stderr)
+        return None
+    found = list(ctx.cfg.follow)
+    with ctx.codec.look(str(ctx.dump_dir), "node") as look:
+        for name in asked:
+            known = look.find("node", id=name) or look.find("node", label=name)
+            ids = sorted({str(n["id"]) for n in known if n["type"] == "column"})
+            if len(ids) != 1:
+                why = "is more than one column, take the id of one: " + ", ".join(ids) if ids else (
+                    "is no column that is stored; write it as table.column, after a run of map.py that has read its table")
+                print(one_line(f"FAIL map {name!r} {why}"), file=sys.stderr)
+                return None
+            found += [i for i in ids if i not in found]
+    if not dry_run and tuple(found) != ctx.cfg.follow:
+        try:
+            write_follow(ctx.kb_dir, found)
+        except (OSError, ValueError) as error:
+            print(one_line(f"FAIL map {error}"), file=sys.stderr)
+            return None
+    return replace(ctx, cfg=replace(ctx.cfg, follow=tuple(found)))
 
 
 def _rows(ctx: KBContext) -> Rows:
@@ -650,6 +687,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="auto: ask the language servers first; off: parse only (a KB then needs [fallback_ok])")
     parser.add_argument("--full", action="store_true", help="with --kb: read unchanged sources again")
     parser.add_argument("--dry-run", action="store_true", help="with --kb: report the changes, write nothing")
+    parser.add_argument("--follow", action="append", default=[], metavar="TABLE.COLUMN",
+                        help="with --kb: store what the SQL in the code does with this value, also when it is empty")
     parser.add_argument("--status", action="store_true", help="with --kb: what is indexed and linked")
     parser.add_argument("--gaps", action="store_true", help="with --kb: list the open gaps")
     parser.add_argument("--fillable", action="store_true", help="with --gaps: JSON of those a model may fill")
@@ -659,8 +698,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.kb:
         return kb_main(parser, args)
-    if args.dry_run or args.full or args.status or args.gaps or args.reason or args.fillable:
-        parser.error("--dry-run, --full, --status, --gaps and --reason need --kb")
+    if args.dry_run or args.full or args.status or args.gaps or args.reason or args.fillable or args.follow:
+        parser.error("--dry-run, --full, --follow, --status, --gaps and --reason need --kb")
     if not args.source:
         parser.error("give --kb DIR, or --source NAME=DIR for a preview")
 

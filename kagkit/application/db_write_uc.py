@@ -29,6 +29,8 @@ from kagkit.domain.node_id import NODE_REFERENCES, evidence_by_key, gap_id, new_
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import types_of
 from kagkit.domain.redaction import Refusal
+from kagkit.domain.relation_values import COLUMN as VALUES
+from kagkit.domain.relation_values import MOVE, VALUES_OF_RELATIONS
 from kagkit.domain.row_hash import confirmed_problems, latest_verdicts, row_key_for_row
 from kagkit.domain.signatures import one_per_name
 from kagkit.domain.table_access import (
@@ -48,13 +50,14 @@ from kagkit.domain.table_access import (
     is_code_row,
     says_the_same,
 )
+from kagkit.domain.value_use import VALUE_RELS, ValueLink, together
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, OPEN, VOID, attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 DB_TYPES = frozenset({"database", "schema", "table", "column"})
 USE_RELS = frozenset({READ, *WRITES})
 WHICH_CHANGE = (CREATE, UPDATE, DELETE)
-DB_RELS = frozenset({"has", "references", *USE_RELS})
+DB_RELS = frozenset({"has", "references", *USE_RELS, *VALUE_RELS})
 DDL, TABLE, DB = "ddl", "table", "db"
 GAP_KINDS = frozenset({DDL, TABLE, DB})
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
@@ -96,6 +99,7 @@ class DbFacts:
     gaps: Mapping[str, Sequence[AccessGap]] = field(default_factory=dict)
     sources: Mapping[str, ReadSource] = field(default_factory=dict)
     code_tables: Sequence[CodeTable] = ()
+    values: Mapping[str, Sequence[ValueLink]] = field(default_factory=dict)  # source -> what its statements do with followed columns
 
 
 @dataclass(frozen=True)
@@ -127,6 +131,8 @@ def stored_counts(rows: Rows) -> dict[str, int]:
     for edge in rows.table("edge"):
         if edge["rel"] in counts:
             counts[edge["rel"]] += 1
+        elif edge["rel"] in VALUE_RELS:  # named only where somebody follows a column
+            counts[edge["rel"]] = counts.get(edge["rel"], 0) + 1
     return counts
 
 
@@ -267,6 +273,22 @@ class _Drawer:
                 seen.setdefault(_hash(proof), [proof, *why])
                 self.joined.setdefault((src, rel, _hash(proof)), set()).add(dst)
 
+    def values(self) -> None:
+        """One row for a function and a column, whatever number of statements: each of them is cited with its own word."""
+        for source, links in self.facts.values.items():
+            rows: dict[tuple[str, str, str], list[ValueLink]] = {}
+            for link in links:
+                rows.setdefault((self._function(source, link.spot), link.rel, link.column), []).append(link)
+            for (src, rel, dst), places in rows.items():
+                proofs: dict[tuple[str, str], dict[str, Any]] = {}
+                for one in places:
+                    proof = self._statement(source, one.spot)
+                    proof["locator_json"] = canonical_json({**json.loads(proof["locator_json"]), "said": one.if_empty})
+                    proofs.setdefault((_hash(proof), one.if_empty), proof)
+                made_from = sorted({i for one in places for i in one.sources})
+                says = {"if_empty": together(one.if_empty for one in places), **({"from": canonical_json(made_from)} if made_from else {})}
+                self._put("edge", {"src": src, "rel": rel, "dst": dst, VALUES: canonical_json(says)}, list(proofs.values()), all(p.exact for p in places))
+
     def gaps(self) -> None:
         found: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
         for item in self.facts.ddl_gaps:
@@ -403,7 +425,8 @@ class _Merge:
                 if by and by in self.stored and by not in self.drawn:
                     row = {**row, "attrs_json": canonical_json({**attrs_of(row), "state": FILLED, "filled_by": by})}
             elif old is not None:
-                if old[1]["confidence"] == "confirmed" and key not in self.unbacked and self._current(key):
+                same = table != "edge" or old[1].get(VALUES) == row.get(VALUES)  # a definition alone can change what becomes of a value
+                if same and old[1]["confidence"] == "confirmed" and key not in self.unbacked and self._current(key):
                     continue
                 if old[1]["origin"] != "extract":
                     self.taken.add(key)
@@ -465,7 +488,7 @@ class _Merge:
             key for key, (table, row) in self.stored.items()
             if key not in self.drawn and key not in self.kept and row["origin"] == "extract"
             and (row["rel"] in DB_RELS if table == "edge" else row["type"] in DB_TYPES)
-            and self._in_scope(key, is_code_row(row) or table == "edge" and row["rel"] in USE_RELS)
+            and self._in_scope(key, is_code_row(row) or table == "edge" and row["rel"] in USE_RELS | VALUE_RELS)
         }
         kept = old & self.reviewed
         used = {
@@ -544,11 +567,13 @@ def write_db(
     rows = state.rows
     reasons = {g.reason for g in facts.ddl_gaps} | {g.reason for gaps in facts.gaps.values() for g in gaps}
     missing = [
-        *sorted({*DB_TYPES, GAP, INDEX} - set(pack.node_types)), *sorted(DB_RELS - set(WHICH_CHANGE) - set(pack.rels)),
+        *sorted({*DB_TYPES, GAP, INDEX} - set(pack.node_types)), *sorted(DB_RELS - set(WHICH_CHANGE) - set(pack.rels) - (frozenset() if any(facts.values.values()) else VALUE_RELS)),
         *sorted(reasons - set(pack.gap_reasons)),
     ]
     if missing:
         return DbOutcome(False, (f"pack {pack.name!r} cannot hold tables; types.toml lacks {missing}",))
+    if any(facts.values.values()) and codec.dump_format not in VALUES_OF_RELATIONS:
+        return DbOutcome(False, (MOVE,))
     sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))}
     cited: dict[str, set[str]] = {}
     for place in [*facts.schemas.values(), *(p for t in facts.tables for p in (t.place, *t.changed_at, *(c.place for c in t.columns)))]:
@@ -563,6 +588,7 @@ def write_db(
     try:
         drawer.database()
         drawer.uses()
+        drawer.values()
         drawer.gaps()
         commits = {n: r.commit for n, r in facts.sources.items()}
         functions = {f"node:{i}": row for i, row in drawer.functions.items()}
