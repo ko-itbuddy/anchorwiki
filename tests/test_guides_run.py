@@ -43,7 +43,8 @@ class GuidesTest(PeersCase):
 
     def one(self, line: str) -> str:
         """Runs one line as if it had been typed in the folder of the program, with the folders beside it in a place of its own."""
-        line = line.replace("../", f"{self.tmp.as_posix()}/").replace(" eval.try.json", f" {self.tmp.as_posix()}/eval.try.json")
+        line = line.replace("../", f"{self.tmp.as_posix()}/").replace(f" {self.tmp.as_posix()}/docs ", " ../docs ")  # as seen from the wiki
+        line = line.replace(" eval.try.json", f" {self.tmp.as_posix()}/eval.try.json")
         if not line.startswith("uv run "):
             done = subprocess.run(["bash", "-c", line], capture_output=True, text=True, encoding="utf-8", cwd=self.tmp)
             self.assertEqual(done.returncode, 0, f"{line}\n{done.stdout}{done.stderr}")
@@ -77,8 +78,8 @@ class GuidesTest(PeersCase):
         for language, folder in GUIDES.items():
             with self.subTest(language=language):
                 self.tmp = self.tmp / language
-                (self.tmp / "docs").mkdir(parents=True)
-                (self.tmp / "docs" / "orders.md").write_text("# 주문 취소\n\n주문은 배송 전까지 취소할 수 있다. An order can be cancelled until it is sent.\n", encoding="utf-8")
+                self.tmp.mkdir()
+                document = re.search(r"```markdown\n(.*?)```", (folder / "start-a-team-kb.md").read_text(encoding="utf-8"), re.S)
                 questions = re.search(r"```json\n(\{\n  \"floor\".*?)```", (folder / "update.md").read_text(encoding="utf-8"), re.S)
                 (self.tmp / "eval.try.json").write_text(questions[1], encoding="utf-8")
                 ran, unused = [], set(NOT_RUN)
@@ -86,6 +87,9 @@ class GuidesTest(PeersCase):
                     for block in commands(folder / name):
                         if any("migrate.py" in line for line in block):
                             continue  # the test below
+                        if any("add_source.py rules" in line for line in block):  # the reader has written it by now
+                            (self.tmp / "team-wiki" / "docs").mkdir()
+                            (self.tmp / "team-wiki" / "docs" / "orders.md").write_text(document[1], encoding="utf-8")
                         for line in block:
                             if why := {part for part in NOT_RUN if part in line}:
                                 unused -= why
