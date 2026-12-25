@@ -191,7 +191,7 @@ def calls(rows: Rows) -> list[Call]:
         ("by_id", ("node", ids[:6] + NOBODY)), ("by_id", ("chunk", passages[:3])), ("by_id", ("node", [])),
         ("passages_in", (documents[:3] + [("nobody", "x")],)), ("passages_in", ([],)), ("sources_read", ()),
         ("links_of", ("chunk_id", passages + NOBODY)), ("links_of", ("node_id", ids)), ("links_of", ("node_id", [])),
-        ("terms_of", (concepts[0],)), ("terms_of", ("nobody",)), ("term_rules", ()), ("term_rules", (["환불", *words, *NOBODY],)), ("term_rules", ([],)), ("chunk_node_rules", ()),
+        ("terms_of", (concepts[0],)), ("terms_of", ("nobody",)), ("term_rules", ()), ("term_rules", (["환불", *words, *NOBODY],)), ("term_rules", ([],)),
         ("row_times", (keys + NOBODY,)), ("row_times", ([],)), ("fingerprint", ()), ("integrity_check", ()),
     ]
     return out
@@ -201,7 +201,7 @@ NOTHING_THERE: tuple[Call, ...] = (  # the same of a store without a file
     ("search_nodes", (["order"],)), ("search_said", (["order"],)), ("search_chunks", (["order"],)), ("matching", (Where(),)), ("unknown", (Where(conditions=(Condition("path", "=", ("x",)),)),)),
     ("list_nodes", (Where(), Page())), ("values", ("path",)), ("words_held", ([["order"]],)), ("holders", (["order"], ["x"])), ("holding", ([([["pay"]], _written("pay"))],)), ("sharing", (["or"], 1)),
     ("known_words", (["order"],)), ("concepts_in", ("order",)), ("under_names", (["order"],)), ("evidence", ("node:x",)), ("evidence_of", (["node:x"],)), ("load_all", ()), ("neighbours", (["x"],)),
-    ("by_id", ("node", ["x"])), ("passages_in", ([("app", "x")],)), ("sources_read", ()), ("links_of", ("node_id", ["x"])), ("term_rules", ()), ("chunk_node_rules", ()), ("fingerprint", ()),
+    ("by_id", ("node", ["x"])), ("passages_in", ([("app", "x")],)), ("sources_read", ()), ("links_of", ("node_id", ["x"])), ("term_rules", ()), ("fingerprint", ()),
     ("integrity_check", ()),
 )
 
