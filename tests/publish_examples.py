@@ -110,10 +110,20 @@ def _ready_folder(folder: Path) -> None:
     _git(folder, "init", "--quiet", "-b", "main")
 
 
-def publish(folder: Path, source: Path = ROOT) -> None:
+def _check_who(folder: Path, address: str | None) -> None:
+    """Everybody can read the addresses in a public commit, for good."""
+    for role in ("AUTHOR", "COMMITTER"):
+        used = _git(folder, "var", f"GIT_{role}_IDENT").decode().rpartition(">")[0].rpartition("<")[2]
+        if used != address and not used.endswith("@users.noreply.github.com"):
+            raise Stop(f"the {role.lower()} of the commits would have an address that is not made for the public. Set the noreply address of GitHub "
+                       f"in {folder} with git config user.email, or name the address that may be public with --address")
+
+
+def publish(folder: Path, source: Path = ROOT, address: str | None = None) -> None:
     folder = folder.resolve()
     made = _made_of(source, "HEAD")
     _ready_folder(folder)
+    _check_who(folder, address)
     before = _manifest(folder)
     wikis = _wikis(list(made))
     gone = [path for path in before["made_of"] if path not in made and (folder / path).is_file()]
@@ -207,12 +217,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write the examples of this commit into a clone of the public example repository.")
     parser.add_argument("folder", type=Path, metavar="FOLDER", help="an empty folder or a clone of the example repository")
     parser.add_argument("--check", action="store_true", help="only say what the clone holds differently; changes nothing")
+    parser.add_argument("--address", metavar="ADDRESS", help="the address of the commits, when it is not a noreply address of GitHub and may be public")
     args = parser.parse_args(argv)
     for name in [name for name in os.environ if name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")]:
         del os.environ[name]  # each git here names its folder
     try:
         if not args.check:
-            publish(args.folder)
+            publish(args.folder, address=args.address)
             return 0
         found = differences(args.folder.resolve())
     except (Stop, OSError, ValueError) as why:

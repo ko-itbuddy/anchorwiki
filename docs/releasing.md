@@ -156,6 +156,8 @@ uv run python tests/publish_examples.py ../anchorwiki-examples
 git -C ../anchorwiki-examples push origin main
 ```
 
+커밋에 남는 주소는 누구나 볼 수 있습니다. 그래서 이 명령은 GitHub의 noreply 주소가 아니면 멈춥니다. 다른 주소를 공개해도 될 때만 `--address`에 그 주소를 적습니다.
+
 여기서 고치지 않고 `examples/`를 고쳐 다시 옮깁니다. 지금 그 폴더가 이 커밋의 예제를 담고 있는지는 `uv run python tests/publish_examples.py --check ../anchorwiki-examples`로 봅니다.
 
 빠진 것이 있는지 먼저 보고, 없으면 태그를 붙입니다. `<커밋>`은 3단계에서 본 전체 번호입니다. GitHub의 `release/X.Y.Z`가 바로 이 커밋에 있어야 합니다. 그사이 나아갔으면 새 커밋으로 2단계부터 다시 합니다.
