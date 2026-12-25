@@ -25,6 +25,7 @@ from kagkit.application.keywords_uc import (  # noqa: E402
 )
 from kagkit.application.words_first_uc import marked_words  # noqa: E402
 from kagkit.domain.alignment import expand, known_words, names_of_concepts  # noqa: E402
+from kagkit.domain.definition_text import plain_summary, with_comment  # noqa: E402
 from kagkit.domain.keyword_choice import Limits, refused_keyword  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from scripts import words as words_script  # noqa: E402
@@ -209,6 +210,22 @@ class AnswersTest(unittest.TestCase):
         self.assertEqual(len(open_questions(ten, LIMITS)), 10)
         self.assertTrue(line.startswith("words: 10 words stand in many names"), line)
         self.assertTrue(line.endswith("-> skill build-terms"), line)
+
+    def test_the_line_counts_what_no_word_of_people_leads_to(self) -> None:
+        names = ["apple", "banana", "cherry", "damson", "elder", "feijoa", "grape", "hazel", "iris", "jujube"]
+        rows = _rows({f"a{i}.py": [f"{w}_{w}only", f"{w}_{w}also"] for i, w in enumerate(names)}, {"refund": ["환불"]})
+
+        def add(node: dict, summary: str = "", **attrs: str) -> None:
+            rows.upsert("node", {**node, "summary": summary, "attrs_json": json.dumps(attrs)})
+
+        add(_node("fn.app/b.py::refund_order", "function", "refund_order"))  # the keyword leads to it
+        add(_node("fn.app/b.py::f", "function", "f"), with_comment(plain_summary("function", "f", "b.py"), "주문을 되돌린다"), symbol="f", path="b.py")
+        add(_node("route.app/GET /orders", "route", "GET /orders"), method="GET", path="/orders")
+        add(_node("route.app/GET /refunds", "route", "GET /refunds"), method="GET", path="/refunds")
+        add(_node("route.app/SCREEN /Cart", "route", "SCREEN /Cart"), method="SCREEN", path="/Cart")
+        add(_node("mod.app/Pay.vue", "module", "Pay.vue"), path="Pay.vue", titles='["결제"]')
+
+        self.assertIn("; no word of people leads to 20 of 22 functions, 1 of 2 APIs, 1 of 2 screens -> skill build-terms", waiting_line(rows, LIMITS))
 
 
 class CommandTest(unittest.TestCase):
