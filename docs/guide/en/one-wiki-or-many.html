@@ -43,7 +43,7 @@
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#which-way-is-better">Which way is better</a><a class="lvl-2" href="#make-it-with-commands">Make it with commands</a><a class="lvl-3" href="#one-in-each-project">One in each project</a><a class="lvl-3" href="#one-for-all">One for all</a><a class="lvl-2" href="#change-later">Change later</a><a class="lvl-3" href="#move-a-wiki-beside-a-repository-into-it">Move a wiki beside a repository into it</a><a class="lvl-3" href="#from-one-in-each-project-to-one-for-all">From one in each project to one for all</a><a class="lvl-3" href="#from-one-for-all-to-one-in-each-project">From one for all to one in each project</a></div></details><h1 id="one-wiki-in-each-project-or-one-for-all">One wiki in each project, or one for all</h1>
+</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#which-way-is-better">Which way is better</a><a class="lvl-2" href="#make-it-with-commands">Make it with commands</a><a class="lvl-3" href="#one-in-each-project">One in each project</a><a class="lvl-3" href="#one-for-all">One for all</a><a class="lvl-2" href="#change-later">Change later</a><a class="lvl-3" href="#move-a-wiki-beside-a-repository-into-it">Move a wiki beside a repository into it</a><a class="lvl-3" href="#from-one-in-each-project-to-one-for-all">From one in each project to one for all</a><a class="lvl-3" href="#from-one-for-all-to-one-in-each-project">From one for all to one in each project</a><a class="lvl-2" href="#link-items-across-separate-wikis">Link items across separate wikis</a></div></details><h1 id="one-wiki-in-each-project-or-one-for-all">One wiki in each project, or one for all</h1>
 <p>Either way starts with one sentence. In Claude Code, Codex CLI, Antigravity or Gemini CLI, say:</p>
 <ul>
 <li>&quot;Make a wiki in this project&quot;: the wiki is made inside the repository.</li>
@@ -119,6 +119,16 @@ git -C &quot;$HOME/work/billing&quot; commit -m &quot;move the wiki in&quot;
 <p>Do &quot;One for all&quot; above. What is read from code is read again. Facts written by hand, reviews and records of deletions do not come along. Old wikis that you keep can still be asked by name.</p>
 <h3 id="from-one-for-all-to-one-in-each-project">From one for all to one in each project</h3>
 <p>Do &quot;One in each project&quot; for each repository. What is read from code is read again. To take decisions or rules written by hand with you, say &quot;split this part off&quot;. The chosen items go into a new wiki of their own, and you read the texts that go over before it is made. Evidence and reviews do not go along, so every item is unconfirmed there. Items read from code cannot be moved this way.</p>
+<h2 id="link-items-across-separate-wikis">Link items across separate wikis</h2>
+<p>Separate per-project wikis do not stay isolated. You can link an item in your wiki to an item in any peer wiki listed by <code>anc peers list</code>:</p>
+<ul>
+<li><code>anc link find &lt;peer-wiki&gt; &quot;&lt;words&gt;&quot;</code>: find the target item ID in the peer wiki.</li>
+<li><code>anc link add &lt;local-item&gt; &lt;peer-wiki&gt; &lt;peer-item&gt; --rel refers_to</code>: record a one-way reference (<code>refers_to</code>) or identity (<code>same_as</code>). The link lives only in your wiki; raw content from the peer wiki is never copied.</li>
+<li><code>anc link scan &lt;peer-wiki&gt;</code> / <code>--apply</code>: propose links by unique shared external keys (Jira ticket key, Confluence page ID, or Figma frame key).</li>
+<li><code>anc link list</code>: report each link's live state (<code>same</code>, <code>changed</code>, <code>gone</code>, or <code>unchecked</code>). When a linked item changes or disappears, <code>anc check</code> (<code>C20_links</code>) flags it.</li>
+</ul>
+<p>Links work across GitHub, GitLab, and self-hosted Git hosts using your local <code>anc peers</code> list and each wiki's unique <code>kb.id</code>. Two different wikis sharing the same name are distinguished with <code>--as &lt;alias&gt;</code>, and renames keep existing links intact.</p>
+<p>Full details are in <a href="../../reference.html#%EB%8B%A4%EB%A5%B8-kb%EC%9D%98-%ED%95%AD%EB%AA%A9%EA%B3%BC-%EC%9E%87%EA%B8%B0">Linking items across KBs</a> (Korean).</p>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
 <a class="lvl-2" href="#which-way-is-better">Which way is better</a>
 <a class="lvl-2" href="#make-it-with-commands">Make it with commands</a>
@@ -127,7 +137,8 @@ git -C &quot;$HOME/work/billing&quot; commit -m &quot;move the wiki in&quot;
 <a class="lvl-2" href="#change-later">Change later</a>
 <a class="lvl-3" href="#move-a-wiki-beside-a-repository-into-it">Move a wiki beside a repository into it</a>
 <a class="lvl-3" href="#from-one-in-each-project-to-one-for-all">From one in each project to one for all</a>
-<a class="lvl-3" href="#from-one-for-all-to-one-in-each-project">From one for all to one in each project</a></aside></div>
+<a class="lvl-3" href="#from-one-for-all-to-one-in-each-project">From one for all to one in each project</a>
+<a class="lvl-2" href="#link-items-across-separate-wikis">Link items across separate wikis</a></aside></div>
   <footer class="site-footer">
     AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
   </footer>

@@ -172,7 +172,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
       <button class="tab-btn active" type="button" data-tab="impact">1. 영향 추적</button>
       <button class="tab-btn" type="button" data-tab="crud">2. CRUD·빈 값</button>
       <button class="tab-btn" type="button" data-tab="log">3. 작업 일지</button>
-      <button class="tab-btn" type="button" data-tab="multi">4. 다중 위키</button>
+      <button class="tab-btn" type="button" data-tab="multi">4. 위키 간 연결</button>
     </div>
     <div class="tab-panel active" data-panel="impact">
       <div class="explorer-grid">
@@ -253,27 +253,34 @@ anc log report --week this</code></pre></div><p class="tab-note">한 일·결정
     <div class="tab-panel" data-panel="multi">
       <div class="explorer-grid">
         <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --every-kb "환불 규정이 뭐야?"
-anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"</code></pre></div><p class="tab-note">코드·Jira·Confluence·Figma를 잇고 여러 위키에 한 번에 묻습니다. 분리(<code>anc split</code>)·이동(<code>anc move_wiki</code>)도 지원합니다.</p></div>
-        <div><svg viewBox="0 0 460 216" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Multi-source hub linking code, Figma, Confluence, and Jira">
-  <circle cx="230" cy="108" r="46" fill="#16202E" stroke="#D95D2E" stroke-width="3"/>
-  <text x="230" y="104" text-anchor="middle" font-size="12" font-weight="800" fill="#FFFFFF">AnchorWiki</text>
-  <text x="230" y="121" text-anchor="middle" font-size="10" fill="#9AB0C6">--every-kb</text>
-  <line x1="184" y1="88" x2="128" y2="52" stroke="#2B7A9B" stroke-width="2.2"/>
-  <line x1="276" y1="88" x2="332" y2="52" stroke="#2B7A9B" stroke-width="2.2"/>
-  <line x1="184" y1="128" x2="128" y2="164" stroke="#D95D2E" stroke-width="2.2"/>
-  <line x1="276" y1="128" x2="332" y2="164" stroke="#1A7F37" stroke-width="2.2"/>
-  <rect x="20" y="22" width="124" height="48" rx="10" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2"/>
-  <text x="82" y="43" text-anchor="middle" font-size="10" font-weight="800" fill="#2B7A9B">GIT REPOS</text>
-  <text x="82" y="59" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">Code &amp; DDL</text>
-  <rect x="316" y="22" width="124" height="48" rx="10" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2"/>
-  <text x="378" y="43" text-anchor="middle" font-size="10" font-weight="800" fill="#2B7A9B">FIGMA</text>
-  <text x="378" y="59" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">Screens &amp; UI</text>
-  <rect x="20" y="146" width="124" height="48" rx="10" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2"/>
-  <text x="82" y="167" text-anchor="middle" font-size="10" font-weight="800" fill="#D95D2E">JIRA</text>
-  <text x="82" y="183" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">Tickets &amp; Links</text>
-  <rect x="316" y="146" width="124" height="48" rx="10" fill="var(--bg-alt)" stroke="#1A7F37" stroke-width="2"/>
-  <text x="378" y="167" text-anchor="middle" font-size="10" font-weight="800" fill="#1A7F37">CONFLUENCE</text>
-  <text x="378" y="183" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">Specs &amp; Policy</text>
+anc link find team-docs "환불"
+anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
+anc link scan team-docs --apply
+anc link list</code></pre></div><p class="tab-note">GitHub·GitLab 무관(<code>kb.id</code> 식별, <code>--as</code> 중복 이름 구분). 원문을 복사하지 않고 <code>refers_to</code>·<code>same_as</code>로 잇고 <code>same</code>·<code>changed</code>·<code>gone</code>·<code>unchecked</code> 상태를 <code>C20_links</code>로 감시합니다. <a href="docs/reference.html#다른-kb의-항목과-잇기">위키 간 연결 안내 →</a></p></div>
+        <div><svg viewBox="0 0 460 226" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Cross-wiki links and multi-source hub">
+  <defs>
+    <marker id="hub-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#D95D2E"/></marker>
+  </defs>
+  <rect x="18" y="18" width="166" height="82" rx="13" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2.2"/>
+  <text x="101" y="42" text-anchor="middle" font-size="10.5" font-weight="800" fill="#2B7A9B">TEAM-CODE KB</text>
+  <text x="101" y="63" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">rule.refund_api</text>
+  <text x="101" y="83" text-anchor="middle" font-size="10" fill="var(--muted)">code · DDL · git</text>
+  <rect x="276" y="18" width="166" height="82" rx="13" fill="var(--bg-alt)" stroke="#1A7F37" stroke-width="2.2"/>
+  <text x="359" y="42" text-anchor="middle" font-size="10.5" font-weight="800" fill="#1A7F37">TEAM-DOCS KB</text>
+  <text x="359" y="63" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">rule.refund_policy</text>
+  <text x="359" y="83" text-anchor="middle" font-size="10" fill="var(--muted)">read-only · zero copy</text>
+  <line x1="184" y1="59" x2="274" y2="59" stroke="#D95D2E" stroke-width="2.4" marker-end="url(#hub-arr)"/>
+  <rect x="192" y="34" width="76" height="19" rx="5" fill="#FDEEE8"/>
+  <text x="230" y="47" text-anchor="middle" font-size="9.5" font-weight="800" fill="#D95D2E">refers_to</text>
+  <text x="230" y="76" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--muted)">same | changed | gone</text>
+  <rect x="18" y="124" width="424" height="36" rx="10" fill="#16202E" stroke="#D95D2E" stroke-width="2"/>
+  <text x="230" y="146" text-anchor="middle" font-size="11.5" font-weight="700" fill="#FFFFFF">anc answer --every-kb · anc link scan (Jira / Confluence / Figma)</text>
+  <rect x="18" y="174" width="134" height="36" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+  <text x="85" y="196" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--teal)">same_as (key match)</text>
+  <rect x="163" y="174" width="134" height="36" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+  <text x="230" y="196" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--green)">C20_links check</text>
+  <rect x="308" y="174" width="134" height="36" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+  <text x="375" y="196" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--amber)">anc split / move_wiki</text>
 </svg></div>
       </div>
     </div>

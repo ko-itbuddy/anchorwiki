@@ -255,11 +255,21 @@ anc answer &quot;orders&quot;
 anc map --follow orders.receiver_name
 anc answer &quot;orders.receiver_name 이 비면 어디서 문제가 돼?&quot;
 </code></pre></div>
-<p><strong>Ask across wikis, link, split, and move</strong></p>
+<p><strong>Ask across wikis, link items between wikis, split, and move</strong></p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --every-kb &quot;환불 규정이 뭐야?&quot;
-anc answer --kb team-api --kb team-docs &quot;이 티켓을 뭐가 막고 있어?&quot;
+anc link find team-docs &quot;환불&quot;
+anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
+anc link scan team-docs --apply
+anc link list
 </code></pre></div>
-<p>Manage your wiki list with <code>anc peers</code> and link items across wikis with <code>anc link</code>. Use <code>anc split</code> to extract selected items into a new wiki, and <code>anc move_wiki</code> to switch between per-project wikis and a single combined wiki.</p>
+<ul>
+<li><strong>One-way links (<code>refers_to</code>) and identity (<code>same_as</code>)</strong>: links are stored only in your wiki while the target wiki is read-only. Raw content and private data from the other wiki are never copied into yours.</li>
+<li><strong>Key-based auto matching (<code>anc link scan</code>)</strong>: matches only items sharing a unique external key on the same site (Jira ticket key, Confluence page ID, or Figma frame key)—never guessing from similar names.</li>
+<li><strong>Automatic drift detection (<code>C20_links</code>)</strong>: answers and <code>anc link list</code> show each target's live state (<code>same</code>, <code>changed</code>, <code>gone</code>, or <code>unchecked</code>), and <code>anc check</code> flags changed or removed targets.</li>
+<li><strong>Multi-wiki query (<code>--every-kb</code>)</strong>: ask every wiki on your <code>anc peers</code> list at once, with the source wiki name attached to each piece of evidence.</li>
+<li><strong>Works across GitHub, GitLab &amp; self-hosted Git, with duplicate-name safety</strong>: links track each peer's unique <code>kb.id</code> rather than host or display name, so GitHub and GitLab wikis link seamlessly. Two different wikis sharing a name are refused until you pick an alias (<code>--as &lt;alias&gt;</code>), and renames stay tracked.</li>
+</ul>
+<p>Use <code>anc split</code> to extract selected items into a new wiki, and <code>anc move_wiki</code> to switch between per-project wikis and a single combined wiki. Full details are in <a href="../docs/reference.html#%EB%8B%A4%EB%A5%B8-kb%EC%9D%98-%ED%95%AD%EB%AA%A9%EA%B3%BC-%EC%9E%87%EA%B8%B0">Linking items across KBs</a> (Korean).</p>
 <p><strong>Private work log and lessons (<code>anc log</code>)</strong></p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add done &quot;[pay] Document payment timeout retry rules&quot;
 anc log learn &quot;Duplicate webhook charged twice&quot; &quot;Filter duplicate payment webhooks first&quot; --project pay --when &quot;editing payment webhooks&quot; --files src/pay/webhook.py

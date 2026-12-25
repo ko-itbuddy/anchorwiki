@@ -43,7 +43,7 @@
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#어느-쪽이-나은가">어느 쪽이 나은가</a><a class="lvl-2" href="#명령으로-만들기">명령으로 만들기</a><a class="lvl-3" href="#프로젝트마다-하나씩">프로젝트마다 하나씩</a><a class="lvl-3" href="#하나로-묶기">하나로 묶기</a><a class="lvl-2" href="#나중에-바꾸기">나중에 바꾸기</a><a class="lvl-3" href="#옆에-만든-위키를-저장소-안으로">옆에 만든 위키를 저장소 안으로</a><a class="lvl-3" href="#프로젝트마다에서-하나로">프로젝트마다에서 하나로</a><a class="lvl-3" href="#하나에서-프로젝트마다로">하나에서 프로젝트마다로</a></div></details><h1 id="위키를-프로젝트마다-둘까-하나로-묶을까">위키를 프로젝트마다 둘까, 하나로 묶을까</h1>
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#어느-쪽이-나은가">어느 쪽이 나은가</a><a class="lvl-2" href="#명령으로-만들기">명령으로 만들기</a><a class="lvl-3" href="#프로젝트마다-하나씩">프로젝트마다 하나씩</a><a class="lvl-3" href="#하나로-묶기">하나로 묶기</a><a class="lvl-2" href="#나중에-바꾸기">나중에 바꾸기</a><a class="lvl-3" href="#옆에-만든-위키를-저장소-안으로">옆에 만든 위키를 저장소 안으로</a><a class="lvl-3" href="#프로젝트마다에서-하나로">프로젝트마다에서 하나로</a><a class="lvl-3" href="#하나에서-프로젝트마다로">하나에서 프로젝트마다로</a><a class="lvl-2" href="#떨어져-있는-위키끼리-잇기">떨어져 있는 위키끼리 잇기</a></div></details><h1 id="위키를-프로젝트마다-둘까-하나로-묶을까">위키를 프로젝트마다 둘까, 하나로 묶을까</h1>
 <p>두 방법 모두 말 한마디로 시작합니다. Claude Code, Codex CLI, Antigravity, Gemini CLI 에서 이렇게 말합니다.</p>
 <ul>
 <li>「이 프로젝트에 위키 만들어 줘」: 저장소 안에 위키를 만듭니다.</li>
@@ -119,6 +119,16 @@ git -C &quot;$HOME/work/billing&quot; commit -m &quot;move the wiki in&quot;
 <p>위의 「하나로 묶기」를 그대로 합니다. 코드에서 읽는 내용은 다시 읽힙니다. 손으로 적은 사실, 검토 기록, 지운 기록은 따라오지 않습니다. 옛 위키를 지우지 않으면 이름으로 계속 물을 수 있습니다.</p>
 <h3 id="하나에서-프로젝트마다로">하나에서 프로젝트마다로</h3>
 <p>저장소마다 「프로젝트마다 하나씩」을 합니다. 코드에서 읽는 내용은 다시 읽힙니다. 손으로 적은 결정이나 규칙을 가져가려면 「이 부분만 나눠 줘」라고 말합니다. 고른 항목만 담은 새 위키가 따로 생기고, 만들기 전에 옮길 글을 직접 읽습니다. 근거와 검토는 따라가지 않아서 새 위키의 항목은 모두 미확인입니다. 코드에서 읽은 항목은 이 방법으로 옮겨지지 않습니다.</p>
+<h2 id="떨어져-있는-위키끼리-잇기">떨어져 있는 위키끼리 잇기</h2>
+<p>프로젝트마다 위키를 나눠 두어도 서로 고립되지 않습니다. 내 위키 항목에서 다른 위키(<code>anc peers list</code>에 등록된 위키)의 항목으로 연결을 걸 수 있습니다.</p>
+<ul>
+<li><code>anc link find &lt;상대-위키&gt; &quot;&lt;낱말&gt;&quot;</code>: 상대 위키에서 이을 항목의 ID를 찾습니다.</li>
+<li><code>anc link add &lt;내-항목&gt; &lt;상대-위키&gt; &lt;상대-항목&gt; --rel refers_to</code>: 단방향 참조(<code>refers_to</code>)나 같은 사실(<code>same_as</code>)로 연결합니다. 연결은 내 위키에만 저장하고, 상대 위키 원문은 복사하지 않습니다.</li>
+<li><code>anc link scan &lt;상대-위키&gt;</code> / <code>--apply</code>: 같은 사이트의 Jira 티켓 번호·Confluence 페이지 ID·Figma 프레임 키로 자동 매칭을 제안합니다.</li>
+<li><code>anc link list</code>: 연결마다 상태(<code>same</code> 그대로 · <code>changed</code> 바뀜 · <code>gone</code> 없어짐 · <code>unchecked</code> 확인 불가)를 보여 주며, 바뀌거나 없어지면 <code>anc check</code>(<code>C20_links</code>)가 알려 줍니다.</li>
+</ul>
+<p>GitHub·GitLab·사내 Git 호스트를 가리지 않고 로컬 등록 목록(<code>anc peers</code>)과 각 위키의 고유 <code>kb.id</code>로 잇습니다. 이름이 같은 서로 다른 위키는 <code>--as &lt;별칭&gt;</code>으로 구분해 충돌을 막고, 나중에 상대 위키 이름이 바뀌어도 연결이 유지됩니다.</p>
+<p>자세한 규칙은 <a href="../reference.html#%EB%8B%A4%EB%A5%B8-kb%EC%9D%98-%ED%95%AD%EB%AA%A9%EA%B3%BC-%EC%9E%87%EA%B8%B0">다른 KB의 항목과 잇기</a>에 있습니다.</p>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
 <a class="lvl-2" href="#어느-쪽이-나은가">어느 쪽이 나은가</a>
 <a class="lvl-2" href="#명령으로-만들기">명령으로 만들기</a>
@@ -127,7 +137,8 @@ git -C &quot;$HOME/work/billing&quot; commit -m &quot;move the wiki in&quot;
 <a class="lvl-2" href="#나중에-바꾸기">나중에 바꾸기</a>
 <a class="lvl-3" href="#옆에-만든-위키를-저장소-안으로">옆에 만든 위키를 저장소 안으로</a>
 <a class="lvl-3" href="#프로젝트마다에서-하나로">프로젝트마다에서 하나로</a>
-<a class="lvl-3" href="#하나에서-프로젝트마다로">하나에서 프로젝트마다로</a></aside></div>
+<a class="lvl-3" href="#하나에서-프로젝트마다로">하나에서 프로젝트마다로</a>
+<a class="lvl-2" href="#떨어져-있는-위키끼리-잇기">떨어져 있는 위키끼리 잇기</a></aside></div>
   <footer class="site-footer">
     AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
   </footer>
