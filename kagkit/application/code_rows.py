@@ -17,7 +17,7 @@ from kagkit.domain.path_pattern import path_matches
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key, row_key_for_row
 from kagkit.domain.signatures import carried
 from kagkit.domain.writer_rules import attrs_of
-from kagkit.domain.screen_titles import titles_of, with_titles
+from kagkit.domain.screen_titles import buttons_of, titles_of, with_titles
 from kagkit.ports.protocols import CodeAnalyzer, EvidenceAdapter, VersionControl
 
 _BUILT_IN_KINDS = frozenset({"function", "class", "module"})
@@ -107,7 +107,7 @@ class _Writer:
                     return
                 self.result.downgraded.append(key)
         if current is not None and row.get("type") == "module":
-            row = with_titles(row, titles_of(current))  # the map reads them
+            row = with_titles(row, titles_of(current), buttons_of(current))  # the map reads them
         if current is not None and table == "node" and not str(attrs_of(row).get("path", "")).endswith(".py"):
             row = carried(row, current)  # only the map reads the signature of this language
         self.rows.upsert(table, row)

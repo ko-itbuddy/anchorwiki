@@ -694,7 +694,7 @@ class _Translator:
             for u in self.found.uses if u.repo not in self.failed
         )
         screens = tuple(
-            MapScreen(s.repo, s.file, s.line, s.line_end, s.titles) for s in self.found.screens if s.repo not in self.failed
+            MapScreen(s.repo, s.file, s.line, s.line_end, s.titles, s.buttons) for s in self.found.screens if s.repo not in self.failed
         )
         calls = sum(self.found.calls.get(name, 0) for name in read)
         accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message", "screen", "native"))

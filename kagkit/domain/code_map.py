@@ -113,13 +113,14 @@ class MapLink:
 
 @dataclass(frozen=True)
 class MapScreen:
-    """A file that shows titles; `line` is where the first one stands."""
+    """A file that shows titles or buttons; `line` is where the first of them stands."""
 
     source: str
     path: str
     line: int
     line_end: int
     titles: tuple[str, ...]
+    buttons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

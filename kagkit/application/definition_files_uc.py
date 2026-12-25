@@ -35,10 +35,15 @@ def _found(files: list[str]) -> Found:
 
 
 def definition_files(files: Iterable[str]) -> DefinitionFiles:
-    """`files`: paths inside a source. What counts is what the reader of the definitions would open."""
+    """`files`: paths inside a source. What counts is what the reader of the definitions would open.
+
+    The SQL files of a wiki inside the source hold its rows and define no table of the project."""
+    files = list(files)
+    wikis = [path.removesuffix("kb.toml") for path in files if path == "kb.toml" or path.endswith("/kb.toml")]
+    rows_of_wikis = tuple(folder + "dumps/" for folder in wikis)
     language = SqlFiles().language
     by_language: dict[str, list[str]] = {"sql": [], "migration": []}
     for path in files:
-        if (kind := language(path)) is not None:
+        if not path.startswith(rows_of_wikis) and (kind := language(path)) is not None:
             by_language[kind].append(path)
     return DefinitionFiles(_found(by_language["sql"]), _found(by_language["migration"]))

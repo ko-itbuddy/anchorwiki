@@ -67,6 +67,11 @@ class TestDefinitionFiles(unittest.TestCase):
         found = definition_files([f"m{n}/a.sql" for n in (7, 3, 1, 5, 2, 6, 4)])
         self.assertEqual((found.sql.folders, found.sql.more, found.sql.count), (("m1", "m2", "m3", "m4", "m5"), 2, 7))
 
+    def test_the_sql_files_of_a_wiki_define_no_tables(self) -> None:
+        found = definition_files(["kb/kb.toml", "kb/dumps/node.sql", "kb/dumps/edge.sql", "db/a.sql", "other/dumps/b.sql"])
+        self.assertEqual((found.sql.count, found.sql.folders), (2, ("db", "other/dumps")))
+        self.assertEqual(definition_files(["kb.toml", "dumps/node.sql"]).sql.count, 0)
+
     def test_nothing_to_count(self) -> None:
         found = definition_files(["src/a.ts"])
         self.assertEqual((found.sql.count, found.migrations.count), (0, 0))

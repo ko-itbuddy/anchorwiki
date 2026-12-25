@@ -75,13 +75,14 @@ class Call:
 
 @dataclass(frozen=True)
 class Screen:
-    """A file that shows titles, with the lines of the first one."""
+    """A file that shows titles or buttons, with the lines of the first of them."""
 
     repo: str
     file: str
     line: int
     line_end: int
     titles: tuple[str, ...]
+    buttons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,7 @@ concept_rels = []
 # `readable`: the fields that hold words for a person, and no place of an original. `split.py` takes these over.
 [types.module]
 label_ko = "모듈"
-fields = { path = "text", language = "text?", titles = "text?" }
+fields = { path = "text", language = "text?", titles = "text?", buttons = "text?" }
 
 [types.function]
 label_ko = "함수"

@@ -213,8 +213,8 @@ class DoctorTest(_Settings):
         self.assertNotIn("refresh shop", self.asked()[1])
 
     def told(self, kb: Path) -> dict[str, tuple[str, str]]:
-        """What doctor says of this one wiki beside what fits."""
-        return {f.about: (f.state, f.do) for f in doctor.Doctor().kb(kb, "shop", "shop") if f.state != "ok"}
+        """What doctor says of this one wiki beside what fits, and beside the texts: a copy of an example lies here without its originals."""
+        return {f.about: (f.state, f.do) for f in doctor.Doctor().kb(kb, "shop", "shop") if f.state != "ok" and f.about != "text shop"}
 
     def not_on(self, team: bool = False, remote: bool = False) -> tuple[str, str]:
         """What doctor says of the push check of a wiki in a repository that was made later, so it has none yet."""
@@ -302,7 +302,7 @@ class DoctorTest(_Settings):
             "missed stands below [newer]; it is read above the first table")
         cfg = LocalFS(ROOT).read_kb_config(str(kb))
         self.assertEqual((sorted(cfg.unread), cfg.team), (sorted(said), False))
-        found = [f for f in doctor.Doctor().kb(kb, "shop", "shop") if f.state != "ok"]
+        found = [f for f in doctor.Doctor().kb(kb, "shop", "shop") if f.state != "ok" and f.about != "text shop"]
         self.assertEqual([(f.about, f.state, f.said) for f in found], [("settings shop", NOTE, "; ".join(cfg.unread))])
 
     def test_check_names_a_key_that_nobody_reads_and_does_not_fail_for_it(self) -> None:

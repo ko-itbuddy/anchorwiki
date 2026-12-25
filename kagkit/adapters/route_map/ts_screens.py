@@ -1,6 +1,6 @@
-"""The words on a screen: titles, and the text of the button that starts a request.
+"""The words on a screen: titles, and the text of its buttons.
 
-A text belongs to a request only when the button is known to start this one request and no other.
+The words of every button find the file. A text belongs to a request only when the button is known to start this one request and no other.
 Words that the program puts together while it runs are left out, never guessed.
 """
 
@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import html
 from collections.abc import Hashable, Iterable, Iterator, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
-from kagkit.adapters.route_map.syntax import Node, lines, named, text, walk
+from kagkit.adapters.route_map.syntax import Node, lines, named, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import Project, Ref, _arguments, _function, _string, _unwrap
 from kagkit.domain.code_map import is_test_file
@@ -26,6 +26,21 @@ _BUTTON_ENDS = ("Button", "Btn", "Link")
 _NO_WORDS = ("svg", "style", "script")
 _ELEMENTS = ("jsx_element", "jsx_self_closing_element", "jsx_fragment")
 _LONGEST = 80  # a longer text is not what a button or a title says
+
+
+class Run(NamedTuple):
+    """One thing that a template gives an event: the names it calls, or the one name it only is."""
+
+    only_a_name: bool
+    names: tuple[str, ...]
+
+
+class TemplateButton(NamedTuple):
+    """A button of a template that is read apart from its script, which declares the names."""
+
+    file: str
+    words: str
+    runs: tuple[Run, ...]
 
 
 def _literal(node: Node) -> str | None:
@@ -119,10 +134,13 @@ class ScreenWords:
                 yield from (root.at(n) for n in walk(root.node) if n.type in _ELEMENTS)
 
     def _function(self, at: Ref) -> Ref | None:
-        """The function an expression names, also inside `useCallback`."""
+        """The function an expression names, also inside `useCallback` and as `this.name` of a component."""
         node = _unwrap(at.node)
         if (found := self.project.function_of(at.at(node))) is not None:
             return found
+        if node.type == "member_expression" and required(node, "object").type == "this":
+            method = (self._methods(at.file) or {}).get(text(required(node, "property")))
+            return self.project.function_of(method) if method is not None else None
         if node.type == "identifier":
             symbol = self.project.resolve(text(node), at.at(node))
             if symbol is None or symbol.kind != "var" or symbol.ref is None:
@@ -196,21 +214,71 @@ class ScreenWords:
         found = [self._function(name) for name in names]
         return [] if None in found else [f for f in found if f is not None]
 
-    def said(self) -> dict[tuple[Ident, Any], tuple[tuple[str, str], ...]]:
-        """(call expression, what it sends) -> the (file, text) of the buttons that start only this."""
-        found: dict[tuple[Ident, Any], set[tuple[str, str]]] = {}
+    def _methods(self, file: str) -> dict[str, Ref] | None:
+        """The methods of the component a .vue file exports; None when it exports no component object."""
+        if not file.endswith(".vue") or (given := self.project.exports(file).get("default")) is None:
+            return None
+        if isinstance(given, str):
+            symbol = self.project.lookup(given, self.project.modules[file].root)
+            given = symbol.ref if symbol is not None else None
+        if not isinstance(given, Ref):
+            return None
+        if given.node.type == "call_expression" and (arguments := _arguments(given.node)):  # `defineComponent({…})`
+            given = given.at(arguments[0])
+        if given.node.type != "object":
+            return None
+        options = self.project.entries(given)[0]
+        methods = options.get("methods")
+        if methods is None or methods.node.type != "object":
+            return {} if "setup" in options or methods is not None else None
+        return self.project.entries(methods)[0]
+
+    def _declared(self, file: str, name: str) -> Ref | None:
+        """The function that a name in the template of this file means."""
+        if (methods := self._methods(file)) is not None:  # such a template sees the component alone
+            return self._function(methods[name]) if name in methods else None
+        root = self.project.modules[file].root
+        if (symbol := self.project.lookup(name, root)) is None:
+            return None
+        symbol = self.project.follow(symbol, root, 0)
+        if symbol.kind == "func":
+            return symbol.ref
+        return self._function(symbol.ref) if symbol.kind == "var" and symbol.ref is not None else None
+
+    def _run(self, button: TemplateButton) -> list[Ref]:
+        """The functions a press calls; empty when an event is given a name that is not known."""
+        found: list[Ref] = []
+        for run in button.runs:
+            functions = [f for name in run.names if (f := self._declared(button.file, name)) is not None]
+            if run.only_a_name and not functions:
+                return []
+            found += functions
+        return found
+
+    def _pressed(self) -> Iterator[tuple[str, str, list[Ref]]]:
+        """(file, words, what a press calls) of the buttons written in JSX."""
         for at in self._elements():
             tag = _tag(at.node)
-            if tag not in _BUTTONS and not tag.endswith(_BUTTON_ENDS) or not (words := _label(at.node, _attributes(at.node)[0])):
-                continue
-            starts = self._starts(self._handlers(at))
+            if (tag in _BUTTONS or tag.endswith(_BUTTON_ENDS)) and (words := _label(at.node, _attributes(at.node)[0])):
+                yield at.file, words, self._handlers(at)
+
+    def said(self, templates: Iterable[TemplateButton] = ()) -> dict[tuple[Ident, Any], tuple[tuple[str, str], ...]]:
+        """(call expression, what it sends) -> the (file, text) of the buttons that start only this."""
+        found: dict[tuple[Ident, Any], set[tuple[str, str]]] = {}
+        in_templates = ((button.file, button.words, self._run(button)) for button in templates)
+        for file, words, functions in (*self._pressed(), *in_templates):
+            starts = self._starts(functions)
             if len(starts) == 1:
-                found.setdefault(starts.pop(), set()).add((at.file, words))
+                found.setdefault(starts.pop(), set()).add((file, words))
         return {key: tuple(sorted(texts)) for key, texts in found.items()}
 
     def screens(self, repo: str) -> list[Screen]:
-        found: dict[str, tuple[Node, dict[str, None]]] = {}
+        found: dict[str, tuple[Node, dict[str, None], dict[str, None]]] = {}
         for at in self._elements():
-            if _tag(at.node) in _TITLES and (words := _short(_written(at.node))):
-                found.setdefault(at.file, (at.node, {}))[1][words] = None
-        return [Screen(repo, file, *lines(first), tuple(titles)) for file, (first, titles) in found.items()]
+            tag = _tag(at.node)
+            title = tag in _TITLES
+            if not title and tag not in _BUTTONS and not tag.endswith(_BUTTON_ENDS):
+                continue
+            if words := _short(_written(at.node)) if title else _label(at.node, _attributes(at.node)[0]):
+                found.setdefault(at.file, (at.node, {}, {}))[1 if title else 2][words] = None
+        return [Screen(repo, file, *lines(first), tuple(titles), tuple(buttons)) for file, (first, titles, buttons) in found.items()]

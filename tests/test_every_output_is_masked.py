@@ -41,7 +41,7 @@ DECISION = f"decision.{INVENTED}"
 WALK: dict[str, list[tuple[tuple[str, ...], bool]]] = {
     "answer": [((FN,), True), ((FN, "--format", "json"), True), (("--group", NODE), True), (("--group-of", NODE), True),
                (("--group-of", NODE, "--format", "json"), True), (("open the lamp",), True), (("--type", "decision", "--format", "json"), True)],
-    "query": [((FN,), True), (("--group-of", NODE), True), (("--group", NODE), True), (("--type", "decision"), True)],
+    "query": [((FN,), True), (("--group-of", NODE), True), (("--group", NODE), True), (("--type", "decision"), True), (("--type", "decision", "--json"), True)],
     "ask": [((FN,), True), ((FN, "--json"), True)],
     "group": [(("--status",), False), (("--dry-run",), False), (("--dry-run", "--json"), False)],
     "check": [((), True)],
@@ -141,7 +141,7 @@ class EveryOutputTest(unittest.TestCase):
                     self.assertFalse(INVENTED in said or IN_NAME in said, said.replace(INVENTED, "<<KEY>>").replace(IN_NAME, "<<NAME>>")[:1500])
                     if shows:
                         self.assertTrue(MASK in said or WITHHELD in said, (code, said[:1500]))
-                    if "json" in " ".join(args) and script != "record":
+                    if {"json", "--json"} & {*args} and script != "record":
                         json.loads(said[said.index("{"):said.rindex("}") + 1])
 
     def test_every_command_is_walked_or_has_a_reason(self) -> None:

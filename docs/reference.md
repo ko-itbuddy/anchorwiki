@@ -431,6 +431,25 @@ uv run scripts/answer.py --deleted-since this-month
 - 지운 것 전체는 `--deleted`로 봅니다. 지운 것을 볼 때 함께 쓸 수 있는 옵션은 `--tz`, `--limit`, `--after`뿐입니다.
 - 0.2.0 전에 만든 KB에는 날짜가 없습니다. 종료코드 2로 끝나면서 먼저 실행할 명령을 알려 줍니다.
 
+## 다른 프로그램과 주고받기
+
+다른 프로그램이 목록을 받아 쓰려면 `--json`을 붙입니다. 모양은 `answer.py --format json`과 같고, 원본을 다시 확인하는 방식과 값을 가리는 방식도 같습니다.
+
+```bash
+uv run scripts/query.py --kb examples/town-library/kb --type article --limit 1 --json
+```
+
+| 읽을 값 | 뜻 |
+|---|---|
+| `facts[]` | 항목입니다. 질문 없이 조건만 준 목록에서는 `fields`에 그 항목의 필드 값이 담깁니다. 문서 문단에는 `fields`가 없습니다. |
+| `facts[].evidence[].drift_status` | 근거 원본이 그대로인지 알려 줍니다. |
+| `filter[0].matched` | 조건에 맞는 행의 전체 수입니다. |
+| `filter[0].next` | 다음 쪽을 받을 때 `--after`에 주는 값입니다. 빈 문자열이면 마지막 쪽입니다. |
+
+`--group-of`와 `--deleted` 목록은 `answer.py`가 내는 모양 그대로이며 `fields`가 없습니다. `--global`과 `--quick`에는 `--json`을 붙일 수 없습니다.
+
+`doctor.py`는 함께 쓰는 프로그램 가운데 이 컴퓨터에 있는 것(skillshare, JAO, Ollama)과 무엇이 이어져 있는지 한 줄씩 알려 줍니다. 없는 프로그램은 줄이 없고 잘못으로 치지 않습니다.
+
 ## 함께 묶인 것 보기
 
 `kb.toml`에서 묶음 알고리즘을 고르고 `group.py`나 `update.py`를 실행한 KB에서 됩니다. 고르는 방법은 [묶음 알고리즘 끼우기](grouper.md)에 있습니다. `answer.py`와 `query.py`가 같은 옵션을 받습니다.

@@ -118,3 +118,8 @@ create a knowledge base from this code	add-source
 내 위키 모두에 물어봐 줘	ask
 환불 규칙은 어느 위키에 있어?	ask
 ask all my wikis about refunds	ask
+이 저장소들을 위키 하나로 묶어 줘	add-source
+저장소 두 개를 한 위키로 모아 줘	add-source
+위키를 저장소 안으로 옮겨 줘	add-source
+put these repositories into one wiki	add-source
+move the wiki into the repository	add-source
