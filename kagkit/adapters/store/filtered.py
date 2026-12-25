@@ -11,7 +11,7 @@ import peewee as pw
 
 from kagkit.adapters.store.opened import Opened, among
 from kagkit.adapters.store.read_models import NODE, NODE_ATTR, NODE_REVIEW, NODE_SOURCE
-from kagkit.domain.filters import Condition, Page, Where
+from kagkit.domain.filters import TIMES, Condition, Page, Where
 
 _TESTS: dict[str, Callable[[Any, Any], Any]] = {"=": eq, "!=": ne, "<": lt, "<=": le, ">": gt, ">=": ge}
 
@@ -33,7 +33,10 @@ def left(where: Where) -> list[Any]:
     """What a row of `NODE` must be to be left by a filter, for `query.where(…, *left(where))`."""
     out: list[Any] = []
     if where.types:
-        out.append(NODE.type.in_(list(where.types)))
+        # Beside a condition on an attribute the rows are looked up by its value, not by reading every row of the type: `+` keeps
+        # SQLite from starting at the index of types. Every row has times, so these say nothing of a type.
+        by_value = not where.include_unknown and any(c.field not in TIMES.values() for c in where.conditions)
+        out.append((pw.NodeList((pw.SQL("+"), NODE.type)) if by_value else NODE.type).in_(list(where.types)))
     if where.confidences:
         out.append(NODE.confidence.in_(list(where.confidences)))
     if where.sources:
