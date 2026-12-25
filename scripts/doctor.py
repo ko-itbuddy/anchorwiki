@@ -174,9 +174,9 @@ class Doctor:
             yield Finding("plugins", NOTE, said, "update each plugin in its AI tool so every session runs the same version")
 
     def kbs(self, only: str | None = None) -> Iterator[Finding]:
+        listed: dict[Path, str] = {}
         if only is not None:
             folder = Path(only).resolve()
-            listed: dict[Path, str] = {}
             try:
                 listed = {Path(kb.path).resolve(): kb.name for kb in read_list()}
             except ValueError:
@@ -185,7 +185,6 @@ class Doctor:
             name = label if listed.get(folder) == label else quoted(str(folder))
             yield from self.kb(folder, label, name)
             return
-        listed: dict[Path, str] = {}
         try:
             listed = {Path(kb.path).resolve(): kb.name for kb in read_list()}
         except ValueError as exc:

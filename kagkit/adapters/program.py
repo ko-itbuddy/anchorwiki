@@ -23,8 +23,73 @@ _PLUGIN_TOOLS = (
     ("Antigravity", "", "", ".gemini/config/plugins"),
 )
 _SKIP_PLUGIN_DIRS = frozenset({".git", ".venv", "__pycache__", "node_modules", "marketplaces"})
-_CLONE_SCRIPT = re.compile(r"\buv run (?:--extra (?:map|ddl) )*scripts/([a-z][a-z_]*)\.py\b")
-_PLACE_HINT = re.compile(r"(?<![/\w])answer\.py --place\b")
+
+
+def _is_word(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _rewrite_clone_scripts(text: str) -> str:
+    """Rewrites word-bounded `uv run [--extra map|ddl] scripts/<name>.py` to `anc <name>` using plain str ops."""
+    out: list[str] = []
+    pos = 0
+    needle = "uv run "
+    while (idx := text.find(needle, pos)) != -1:
+        if idx > 0 and _is_word(text[idx - 1]):
+            out.append(text[pos:idx + len(needle)])
+            pos = idx + len(needle)
+            continue
+        cur = idx + len(needle)
+        while True:
+            if text.startswith("--extra map ", cur):
+                cur += len("--extra map ")
+            elif text.startswith("--extra ddl ", cur):
+                cur += len("--extra ddl ")
+            else:
+                break
+        if not text.startswith("scripts/", cur):
+            out.append(text[pos:idx + len(needle)])
+            pos = idx + len(needle)
+            continue
+        name_start = cur + len("scripts/")
+        name_end = name_start
+        while name_end < len(text) and ("a" <= text[name_end] <= "z" or text[name_end] == "_"):
+            name_end += 1
+        end = name_end + 3
+        if (
+            name_end > name_start
+            and "a" <= text[name_start] <= "z"
+            and text.startswith(".py", name_end)
+            and (end == len(text) or not _is_word(text[end]))
+        ):
+            out.append(text[pos:idx])
+            out.append(f"anc {text[name_start:name_end]}")
+            pos = end
+        else:
+            out.append(text[pos:idx + len(needle)])
+            pos = idx + len(needle)
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _rewrite_place_hint(text: str) -> str:
+    """Rewrites `answer.py --place` (not preceded by `/` or word char) to `anc answer --place`."""
+    out: list[str] = []
+    pos = 0
+    needle = "answer.py --place"
+    while (idx := text.find(needle, pos)) != -1:
+        end = idx + len(needle)
+        prev_ok = idx == 0 or (text[idx - 1] != "/" and not _is_word(text[idx - 1]))
+        next_ok = end == len(text) or not _is_word(text[end])
+        if prev_ok and next_ok:
+            out.append(text[pos:idx])
+            out.append("anc answer --place")
+            pos = end
+        else:
+            out.append(text[pos:idx + len(needle)])
+            pos = end
+    out.append(text[pos:])
+    return "".join(out)
 
 SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
 SHIM_IS_SAFE = "looks for uv in full folders of PATH only"  # a start file without this line may start a `uv` of the open folder
@@ -50,7 +115,7 @@ def as_commands_for(root: Path, text: str) -> str:
     """Rewrites clone-only `uv run scripts/<name>.py` and `answer.py --place` hints to `anc <name>` outside a clone."""
     if kind_of(root) == "clone":
         return text
-    return _PLACE_HINT.sub("anc answer --place", _CLONE_SCRIPT.sub(r"anc \1", text))
+    return _rewrite_place_hint(_rewrite_clone_scripts(text))
 
 
 def installed_plugins() -> list[tuple[str, Path, str]]:

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 import tempfile
 import time
@@ -49,7 +48,7 @@ def _size(count: int) -> str:
 
 
 def _norm_pkg(name: str) -> str:
-    return re.sub(r"[-_.]+", "-", name).lower()
+    return "-".join(part for part in name.lower().replace("_", "-").replace(".", "-").split("-") if part)
 
 
 def _cached_parsers() -> dict[str, str]:

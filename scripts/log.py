@@ -615,9 +615,11 @@ def _empty_ask_notes(ctx: KBContext, kb: str, args: argparse.Namespace) -> None:
     if not args.type:
         lesson_args = argparse.Namespace(**{**vars(args), "type": (LESSON,)})
         lesson_given = _conditions(lesson_args, _today(ctx))
-        ctx_plan = _only_with(args.words, ctx.pack.max_rows) if args.words else contextlib.nullcontext([])
-        with ctx_plan as plan:
-            lesson_facts = _page(kb, [*lesson_given, *plan])["facts"]
+        if args.words:
+            with _only_with(args.words, ctx.pack.max_rows) as plan:
+                lesson_facts = _page(kb, [*lesson_given, *plan])["facts"]
+        else:
+            lesson_facts = _page(kb, lesson_given)["facts"]
         if lesson_facts:
             print(f"note log ask: {len(lesson_facts)} lesson(s) match these filters; add --type lesson to include them")
 
