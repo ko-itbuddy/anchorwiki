@@ -19,15 +19,19 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.bodies import REQUEST, RESPONSE, Body, BodyField  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
 from kagkit.domain.reach import Link  # noqa: E402
-from kagkit.domain.same_value import same_items, touched  # noqa: E402
+from kagkit.domain.same_value import one_value, same_items, touched  # noqa: E402
+from kagkit.adapters.analyzer.map_definitions import MapDefinitions  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.route_map.bodies import DeclaredBodies  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.fields_uc import FieldsOutcome, draw_fields  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
+from kagkit.application.db_write_uc import DbFacts, ReadSource, write_db  # noqa: E402
 from kagkit.application.map_write_uc import write_map  # noqa: E402
+from kagkit.domain.code_facts import SymbolFact  # noqa: E402
 from kagkit.domain.code_map import CodeMap, CodePlace, MapLink, MapRoute, SourceIndex  # noqa: E402
 from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, Drift, DriftStatus, Locator, Rows, Source  # noqa: E402
+from kagkit.ports.lsp import FieldUse, OpenPlace, ServerUse, ValuePlace  # noqa: E402
 from kagkit.ports.route_map import SourceFiles  # noqa: E402
 from tests.rows_contract import PACK  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
@@ -58,6 +62,12 @@ class TestPairs(unittest.TestCase):
     def test_a_place_with_two_declarations_is_not_certain(self) -> None:
         two = Body(RESPONSE, "A | B", (item("api", "name"), BodyField("api", "a.ts", 9, 9, "B.name", ("name",), "string", None, "unconfirmed")), ())
         self.assertEqual([p[-1] for p in self.pairs([body("web", RESPONSE, ("name",))], [two])], [False, False])
+
+
+class TestOneValue(unittest.TestCase):
+    def test_all_that_is_tied_to_a_followed_item_and_nothing_else(self) -> None:
+        pairs = [("a", "b"), ("c", "b"), ("x", "y")]
+        self.assertEqual((one_value(["a"], pairs), one_value([], pairs)), ({"a", "b", "c"}, set()))
 
 
 class TestTouched(unittest.TestCase):
@@ -160,6 +170,13 @@ class Programs:
     def keep(self, *_: object) -> tuple:
         return ()
 
+    # of the tool that reads definitions
+    def definitions(self, src, commit: str, path: str) -> tuple[SymbolFact, ...]:
+        return MapDefinitions(self).definitions(src, commit, path)
+
+    def show(self, src, commit: str, path: str) -> str:
+        return self.files[src.name][path]
+
     # of a source
     def load(self, repo: str, root: str, readers) -> SourceFiles:
         self.opened.append(repo)
@@ -191,7 +208,7 @@ class TestInAWiki(unittest.TestCase):
         self.all.stored = updated
 
     def draw(self, *follow: str, **more: object) -> FieldsOutcome:
-        done = draw_fields(LocalFS(ROOT), self.all, PACK, faults_of, self.all, self.all, lambda given: self.all, DeclaredBodies,
+        done = draw_fields(LocalFS(ROOT), self.all, PACK, faults_of, self.all, self.all, lambda given: self.all, DeclaredBodies, self.all.definitions,
                            kb_dir="/kb", dump_dir="", follow=follow, **more)
         self.assertTrue(done.ok, done.errors)
         return done
@@ -226,7 +243,7 @@ class TestInAWiki(unittest.TestCase):
         self.assertFalse([one for one in self.fields() if "Cart" in one or "Alone" in one])
         cited = [json.loads(e["locator_json"]) for e in self.rows().table("evidence") if e["row_key"] == f"edge:{SENT}|same_value|{READ}"]
         self.assertEqual([(c["path"], c["line"]) for c in cited], [("src/orders.ts", 3), ("Orders.java", 9), ("src/orders.ts", 1)])
-        left = [json.loads(n["attrs_json"]) for n in self.rows().table("node") if n["type"] == "gap"]
+        left = [a for n in self.rows().table("node") if n["type"] == "gap" and (a := json.loads(n["attrs_json"]))["reason"] == "field-untyped"]
         self.assertEqual([(g["kind"], g["reason"], g["from"], g["raw"].split()[:2]) for g in left], [("field", "field-untyped", ONE.node_id, ["response", "rest"])])
 
     def test_a_request_that_is_not_certain_ties_nothing_for_certain(self) -> None:
@@ -266,6 +283,119 @@ class TestInAWiki(unittest.TestCase):
             self.assertEqual((self.all.opened, self.bytes()), ([], before))
         self.draw(NICK)
         self.assertEqual(set(self.same()), {(SENT.replace("Order.r", "Cart.r"), READ.replace("Order.r", "Cart.r"))})
+
+
+class Servers:
+    """A language server that names the places it is given; for a language that it has none, it says why."""
+
+    def __init__(self, **uses: FieldUse) -> None:
+        self.by_language, self.asked, self.closed = uses, list[tuple[str, int, int]](), 0
+
+    def open(self, source: str, language: str, files: dict[str, str], *, routes: bool = True, values: bool = False):
+        self.language = language
+        return self if values and not routes and language in self.by_language else None
+
+    def if_empty(self, file: str, row: int, column: int) -> FieldUse:
+        self.asked.append((file, row, column))
+        return self.by_language[self.language]
+
+    def uses(self) -> list[ServerUse]:
+        return [ServerUse("web", "typescript", "ts", "", "missing", "not installed")]
+
+    def done(self, server: object) -> None:
+        self.closed += 1
+
+
+def place(file: str, line: int, word: str, does: str = "uses", seen: int = 0) -> ValuePlace:
+    return ValuePlace(file, line - 1, 0, 1, does, word, "test", (seen or line) - 1)
+
+
+@NEEDS_PARSERS
+class TestWhoUsesAnItem(TestInAWiki):
+    def uses(self) -> dict[tuple[str, str, str], tuple[str, list[tuple[int, str]]]]:
+        said: dict[str, list[tuple[int, str]]] = {}
+        for e in self.rows().table("evidence"):
+            at = json.loads(e["locator_json"])
+            said.setdefault(e["row_key"], []).append((at.get("line", 0), at.get("said", "")))
+        return {(e["src"].rpartition("::")[2], e["rel"], e["dst"].rpartition("::")[2]): (json.loads(e["attrs_json"])["if_empty"], said[f"edge:{e['src']}|{e['rel']}|{e['dst']}"])
+                for e in self.rows().table("edge") if e["rel"] in ("uses_value", "sets_value") and e["dst"].startswith("field.")}
+
+    def open(self, reason: str) -> list[dict]:
+        return [a for n in self.rows().table("node") if n["type"] == "gap" and (a := json.loads(n["attrs_json"]))["reason"] == reason]
+
+    def test_a_followed_column_alone_asks_no_server_and_says_what_is_not_proved(self) -> None:
+        self.map()
+        servers = Servers()
+        self.draw(NAME, servers=servers)
+        self.assertEqual((servers.asked, self.uses()), ([], {}))
+        self.assertEqual({(g["from"], g["raw"]) for g in self.open("field-not-tied")},
+                         {(at.node_id, "which item holds orders.receiver_name") for at in (ONE, SHOW)})
+        self.assertIn(SENT, json.loads(next(g for g in self.open("field-not-tied") if g["from"] == ONE.node_id)["candidates"]))
+
+    def test_a_followed_item_and_the_one_it_is_read_as_get_the_words_of_the_places(self) -> None:
+        self.map()
+        servers = Servers(java=FieldUse((place("Orders.java", 5, "passed-on"), place("Orders.java", 5, "refused", seen=4), place("Orders.java", 9, "unconfirmed", "sets"))),
+                          typescript=FieldUse((place("src/orders.ts", 3, "fails"),), (OpenPlace("src/orders.ts", 3, 1, "whole-object"),), ("two files were not read",)))
+        done = self.draw(NAME, SENT, servers=servers)
+        item = "Order.receiverName response"
+        self.assertEqual(self.uses(), {
+            ("Orders.one()", "uses_value", item): ("differs", [(5, "refused"), (4, ""), (5, "passed-on")]),
+            ("Order", "sets_value", item): ("unconfirmed", [(9, "unconfirmed")]),
+            ("show", "uses_value", item): ("fails", [(3, "fails")])})
+        self.assertEqual(servers.asked, [("Orders.java", 8, API.splitlines()[8].index("receiverName")), ("src/orders.ts", 0, WEB.index("receiverName"))])
+        self.assertEqual((done.uses, servers.closed, done.whole), (3, 2, True))
+        self.assertEqual({(g["raw"], tuple(json.loads(g["candidates"]))) for g in self.open("field-use-open")},
+                         {("Order.receiverName: whole-object", (READ,)), ("Order.receiverName: two files were not read", (READ,))})
+        before, servers.asked = self.bytes(), []
+        self.assertTrue(self.draw(NAME, SENT, servers=servers).unchanged)
+        self.map()
+        self.draw(NAME, SENT, servers=servers, full=True)
+        self.assertEqual(self.bytes(), before)
+        order = "cla.api/Orders.java::Order"
+        self.assertIn(order, {n["id"] for n in self.rows().table("node")})
+        self.draw(NAME, servers=servers)
+        self.assertEqual((self.uses(), self.open("field-use-open")), ({}, []))
+        self.assertLessEqual({ONE.node_id, SHOW.node_id}, (left := {n["id"] for n in self.rows().table("node")}))
+        self.assertNotIn(order, left)  # only the item needed its row
+
+    def test_without_a_server_an_open_place_says_so(self) -> None:
+        self.map()
+        self.draw(NAME, SENT, servers=Servers(java=FieldUse()))
+        self.assertEqual([g["raw"] for g in self.open("field-use-open")], ["Order.receiverName: no typescript language server was asked: not installed"])
+        self.draw(NAME, SENT, full=True)
+        self.assertEqual({g["raw"].partition(": ")[2] for g in self.open("field-use-open")},
+                         {f"no {one} language server was asked: the language servers are turned off" for one in ("java", "typescript")})
+
+    def test_a_use_on_another_route_reads_that_one_too_and_then_rests(self) -> None:
+        self.map()
+        servers = Servers(java=FieldUse((place("Orders.java", 7, "passed-on"),)), typescript=FieldUse())
+        done = self.draw(NAME, SENT, servers=servers)
+        self.assertEqual((done.routes, done.whole), (2, True))
+        self.assertTrue(self.draw(NAME, SENT, servers=servers).unchanged)
+
+    def test_a_rule_of_the_framework_stands_before_the_places_behind_it(self) -> None:
+        self.all.files["api"]["Orders.java"] = API.replace("public Object rest", "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) public String rest")
+        self.map()
+        self.draw(NAME, SENT.replace("receiverName", "rest"), servers=Servers(java=FieldUse((place("Orders.java", 5, "passed-on", "sets"),))))
+        self.assertEqual(self.uses(), {("Orders.one()", "sets_value", "Order.rest response"): ("field-left-out", [(9, "field-left-out"), (5, "passed-on")])})
+
+    def test_the_step_of_the_tables_leaves_the_uses_of_items(self) -> None:
+        self.map()
+        self.draw(NAME, SENT, servers=Servers(java=FieldUse((place("Orders.java", 5, "passed-on"),)), typescript=FieldUse()))
+        before = self.uses()
+        facts = DbFacts(sources={"api": ReadSource(self.all.head(Source("api", "code", "")), {"tables": "1"}, {"tables": "full"}, {}, uses=True)})
+        done = write_db(LocalFS(ROOT), self.all, PACK, faults_of, self.all, self.all, facts, self.all.definitions, kb_dir="/kb", dump_dir="")
+        self.assertEqual((done.ok, done.errors, {key.rpartition("|")[2].partition(".")[0] for key in done.deleted}), (True, (), {"column"}))  # these facts lack them
+        self.assertEqual((len(before), self.uses()), (1, before))
+
+    def test_an_item_that_no_body_has_is_told(self) -> None:
+        self.map()
+        gone = SENT.replace("receiverName", "gone")
+        self.assertEqual(self.draw(NAME, gone).unknown, (gone,))
+
+
+for name in [n for n in vars(TestInAWiki) if n.startswith("test_")]:
+    setattr(TestWhoUsesAnItem, name, None)  # they are run once
 
 
 class TestTheCatalogue(unittest.TestCase):

@@ -291,7 +291,8 @@ class PythonBodies:
         else:
             if_empty = REFUSED if default is None else DIFFERS
         nullable = None if meant.kind == "open" else meant.optional or _is_none(default)
-        out.fields.append(BodyField(self.repo, file, *_span(item.node), symbol, here, ast.unparse(item.node.annotation), nullable, if_empty))
+        out.fields.append(BodyField(self.repo, file, *_span(item.node), symbol, here, ast.unparse(item.node.annotation), nullable, if_empty,
+                                    (item.node.target.lineno - 1, item.node.target.col_offset)))
         self.items(at, side, here, rule, out, seen)
 
     # ---- handlers ----------------------------------------------------------

@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from kagkit.application.fields_uc import draw_fields
 from kagkit.domain.told import one_line
 from kagkit.ports.lsp import Servers
-from scripts._wiring import KBContext, make_evidence_adapters, make_vcs_by_kind, report_refused
+from scripts._wiring import KBContext, make_definition_reader, make_evidence_adapters, make_vcs_by_kind, report_refused
 
 
 def draw_fields_into_kb(
@@ -28,10 +28,11 @@ def draw_fields_into_kb(
     vcs = make_vcs_by_kind()["code"]
     done = draw_fields(
         ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, vcs, make_evidence_adapters(ctx.kb_dir)["code"], lambda given: CommitSourceTree(vcs, given), reader,
+        make_definition_reader().definitions, servers=servers,
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), follow=ctx.cfg.follow, pinned=pinned, full=full, dry_run=dry_run, leave=leave)
     if done.lacks:
         print(one_line(f"NOTE fields the items of requests and answers are left out: the pack of this KB does not know {', '.join(done.lacks)}. "
-                       "To have them, take [types.field], [rels.same_value] and the reason field-untyped over from packs/code-repo/types.toml, "
+                       "To have them, take [types.field], [rels.same_value] and the reasons that begin with field- over from packs/code-repo/types.toml, "
                        'and "field" of [kinds.code] in its evidence.toml; then run map.py again'))
         return 0
     if done.silent:
@@ -44,10 +45,12 @@ def draw_fields_into_kb(
         return 1
     for name, why in done.left.items():
         print(one_line(f"WARN fields {name}: {why}; its stored items were left as they are"), file=sys.stderr)
+    for name in done.unknown:
+        print(one_line(f"NOTE fields {name!r} is followed in kb.toml ([values] follow), but no body that was read has this item; the column that leads to it has to be followed too"), file=sys.stderr)
     if not done.whole:
         print("WARN fields the way of the value was given up at its limit: more routes and requests may carry it", file=sys.stderr)
     print(f"ok fields{' (dry run, nothing written)' if dry_run else ''}{' unchanged' if done.unchanged else ''} routes={done.routes} requests={done.requests}"
-          f" fields={done.fields} same_value={done.pairs} open={done.open} deleted={len(done.deleted)} lowered={len(done.lowered)}")
+          f" fields={done.fields} same_value={done.pairs} uses={done.uses} open={done.open} deleted={len(done.deleted)} lowered={len(done.lowered)}")
     if dry_run:
         print("  a dry run goes by the uses of the value that are stored already")
     return report_refused(done.refused)

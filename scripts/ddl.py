@@ -186,7 +186,7 @@ def draw_tables_into_kb(
             ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
             lambda pinned: CommitSourceTree(vcs, pinned), _make_readers,
             names_tables=_names_tables, defined_in=_definitions,
-            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run, leave=leave, follow=ctx.cfg.follow,
+            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only, full=full, dry_run=dry_run, leave=leave, follow=[one for one in ctx.cfg.follow if not one.startswith("field.")],
             tell=lambda line: print(one_line(f"NOTE tables {line}"), file=sys.stderr),
         )
     except (ImportError, MissingParsers) as error:

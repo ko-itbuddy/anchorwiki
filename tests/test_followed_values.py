@@ -253,7 +253,7 @@ class TestTheOption(TestInAWiki):
         before = (self.kb / "kb.toml").read_bytes()
         for name in ("orders.receiver", "orders"):
             code, said = self.map("--follow", name)
-            self.assertEqual((code, "is no column that is stored" in said), (1, True), said)
+            self.assertEqual((code, "is no column or item that is stored" in said), (1, True), said)
         self.assertEqual((self.kb / "kb.toml").read_bytes(), before)
 
 

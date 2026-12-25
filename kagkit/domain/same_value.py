@@ -5,17 +5,18 @@ What one program sends is what the other reads only along a stored `requests`, a
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
-from kagkit.domain.bodies import REQUEST, RESPONSE, Body, BodyField
+from kagkit.domain.bodies import FIELD, REQUEST, RESPONSE, Body, BodyField
 from kagkit.domain.model import REFUTED
 from kagkit.domain.reach import Link, State, Thing, rings
 from kagkit.domain.relations import IN, OUT
 from kagkit.domain.value_use import VALUE_RELS
 
 SAME_VALUE = "same_value"
-RULES = "1"  # changes when the same rows and bodies would give something else
+RULES = "2"  # changes when the same rows and bodies would give something else
 # From a function that has the value to all that may be handed it: who calls it, the method it stands for, its route, who asks that route.
 _ONWARD = frozenset({("calls", IN), ("overrides", OUT), ("routes", IN), ("requests", IN)})
 _WALKED = frozenset({rel for rel, _ in _ONWARD})
@@ -88,4 +89,23 @@ def same_items(client: Iterable[Body], server: Iterable[Body]) -> list[SameItem]
     return pairs
 
 
-__all__ = ["RULES", "SAME_VALUE", "SameItem", "Touched", "same_items", "touched"]
+def one_value(followed: Iterable[str], pairs: Iterable[tuple[str, str]]) -> set[str]:
+    """These items and all that `same_value` ties to them, whichever way."""
+    ties: dict[str, set[str]] = {}
+    for a, b in pairs:
+        ties.setdefault(a, set()).add(b)
+        ties.setdefault(b, set()).add(a)
+    found, wait = set[str](), list(followed)
+    while wait:
+        if (one := wait.pop()) not in found:
+            found.add(one)
+            wait += ties.get(one, ())
+    return found
+
+
+def is_edge_of_items(row: Mapping[str, Any]) -> bool:
+    """Whether a relation ends at an item of a body: the step that draws the items looks after it."""
+    return row["rel"] == SAME_VALUE or row["rel"] in VALUE_RELS and str(row["dst"]).startswith(f"{FIELD}.")
+
+
+__all__ = ["RULES", "SAME_VALUE", "SameItem", "Touched", "is_edge_of_items", "one_value", "same_items", "touched"]

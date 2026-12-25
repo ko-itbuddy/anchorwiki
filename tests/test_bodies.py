@@ -30,6 +30,11 @@ def bodies_of(reader, files: dict[str, str]) -> dict[str, dict[str, Body]]:
     found = reader.read("shop", files, MapConfig())
     wanted = [*found.routes, *found.calls]
     read = DeclaredBodies().read("shop", files, wanted)
+    for one in (f for bodies in read.values() for body in bodies for f in body.fields if f.named_at):
+        row, column = one.named_at
+        word = files[one.file].splitlines()[row].encode("utf-8")[column:].decode("utf-8")
+        name = one.symbol.rpartition(".")[2].lower()
+        assert word.lower().startswith((name, f"get{name}", f"is{name}")), (one.symbol, word)  # a server is asked at this place
     return {item.verb: {b.side: b for b in read[item]} for item in wanted}
 
 
@@ -39,6 +44,10 @@ def said(body: Body) -> dict[str, tuple[bool | None, str]]:
 
 def details(body: Body) -> list[str]:
     return [o.detail for o in body.open]
+
+
+def without_a_name(found: dict[str, dict[str, Body]]) -> list[str]:
+    return [f.symbol for sides in found.values() for body in sides.values() for f in body.fields if f.named_at is None]
 
 
 class ForgetfulFiles(dict):
@@ -107,6 +116,7 @@ class OrderRequest extends Base {
     def test_items_of_a_checked_request(self) -> None:
         body = self.read('@PostMapping("/orders") void add(@Valid @RequestBody OrderRequest body) {}', OrderRequest=self.REQUEST, **self.MORE)
         self.assertEqual(set(body), {REQUEST})  # `void` has no body
+        self.assertEqual(without_a_name({"": body}), [])
         self.assertEqual(said(body[REQUEST]), {
             "shopId": (False, "refused"), "receiver_name": (False, "refused"), "memo": (True, "unconfirmed"), "channel": (False, "differs"),
             "count": (False, "unconfirmed"), "lines": (True, "unconfirmed"), "lines.[].sku": (False, "refused"),
@@ -204,7 +214,7 @@ class Loose(BaseModel):
 
     def test_items_of_a_request(self) -> None:
         body = self.read("@app.post('/orders')\ndef add(order: Order) -> None: ...")
-        self.assertEqual(set(body), {REQUEST})
+        self.assertEqual((set(body), without_a_name({"": body})), ({REQUEST}, []))
         self.assertEqual(said(body[REQUEST]), {
             "shop_id": (False, "refused"), "receiverName": (False, "refused"), "memo": (True, "unconfirmed"), "channel": (False, "differs"),
             "kind": (False, "refused"), "lines": (False, "refused"), "lines.[].sku": (False, "refused"), "late": (True, "unconfirmed"),
@@ -341,7 +351,7 @@ class Requests(unittest.TestCase):
 
     def test_axios_with_a_type_argument(self) -> None:
         body = self.read("export async function save(order: Order) { const { data } = await axios.post<Page<Line>>('/orders', order); return data; }")
-        self.assertEqual(list(said(body[RESPONSE])), ["items", "items.[].sku"])
+        self.assertEqual((list(said(body[RESPONSE])), without_a_name({"": body})), (["items", "items.[].sku"], []))
         self.assertEqual(said(body[REQUEST]), {
             "name": (False, "unconfirmed"), "memo": (True, "field-left-out"), "note": (True, "passed-on"), "both": (True, "differs"),
             "lines": (False, "unconfirmed"), "lines.[].sku": (False, "unconfirmed")})

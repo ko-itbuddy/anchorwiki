@@ -32,6 +32,7 @@ from kagkit.domain.redaction import Refusal
 from kagkit.domain.relation_values import COLUMN as VALUES
 from kagkit.domain.relation_values import MOVE, VALUES_OF_RELATIONS
 from kagkit.domain.row_hash import confirmed_problems, latest_verdicts, row_key_for_row
+from kagkit.domain.same_value import is_edge_of_items
 from kagkit.domain.signatures import one_per_name
 from kagkit.domain.table_access import (
     CREATE,
@@ -486,7 +487,7 @@ class _Merge:
         gone = self._old_gaps()
         old = {
             key for key, (table, row) in self.stored.items()
-            if key not in self.drawn and key not in self.kept and row["origin"] == "extract"
+            if key not in self.drawn and key not in self.kept and row["origin"] == "extract" and not (table == "edge" and is_edge_of_items(row))
             and (row["rel"] in DB_RELS if table == "edge" else row["type"] in DB_TYPES)
             and self._in_scope(key, is_code_row(row) or table == "edge" and row["rel"] in USE_RELS | VALUE_RELS)
         }

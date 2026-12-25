@@ -109,6 +109,15 @@ class TestInAWiki(unittest.TestCase):
         cited = [json.loads(e["locator_json"]) for e in self.read(self.kb).table("evidence") if e["row_key"] == f"edge:{SENT}|same_value|{READ}"]
         self.assertEqual([(c["path"], c["line"]) for c in cited], [("src/orders.ts", 3), ("src/Orders.java", 10), ("src/orders.ts", 1)])
 
+    def test_an_item_can_be_followed_and_without_a_server_its_uses_stay_open(self) -> None:
+        self.draw(self.kb, "--follow", "orders.receiver_name")
+        self.draw(self.kb, "--follow", SENT)
+        left = [a for n in self.read(self.kb).table("node") if n["type"] == "gap" and (a := json.loads(n["attrs_json"]))["reason"] == "field-use-open"]
+        self.assertEqual({tuple(json.loads(a["candidates"])) for a in left}, {(SENT,), (READ,)})
+        before = self.bytes()
+        self.draw(self.kb, "--full")
+        self.assertEqual(self.bytes(), before)
+
     def test_a_second_run_changes_nothing_and_a_changed_source_is_read_again(self) -> None:
         self.draw(self.kb, "--follow", "orders.receiver_name")
         before = self.bytes()

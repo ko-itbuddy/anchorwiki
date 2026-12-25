@@ -97,6 +97,13 @@ class _Property:
     reached: bool = False  # Jackson sees it
 
 
+def _named_at(prop: _Property) -> tuple[int, int] | None:
+    """Of a field, its own name among those that one declaration gives; of a getter or a parameter, the name of it."""
+    names = [child(one, "name") for one in (named(prop.node) if prop.node.type == "field_declaration" else [prop.node])]
+    found = [n for n in names if n is not None and (prop.node.type != "field_declaration" or text(n) == prop.name)]
+    return (found[0].start_point[0], found[0].start_point[1]) if found else None
+
+
 @dataclass
 class _Family:
     """The items of a class and of those above it, and what is said for all of them."""
@@ -480,7 +487,7 @@ class JavaBodies:
         here = (*path, names.pop() if names else prop.name)
         inner = checked and self._cascades(prop)
         out.fields.append(BodyField(self.repo, file, *lines(prop.node), symbol, here, _shown(prop.type.node),
-                                    self._nullable(meant, marks), self._if_empty(prop, side, marks, checked, family.include, meant)))
+                                    self._nullable(meant, marks), self._if_empty(prop, side, marks, checked, family.include, meant), _named_at(prop)))
         if marks.keys() & _CONVERTED:
             if meant.kind != "plain":
                 self._open(out, file, prop.node, here, f"{symbol}: {sorted(marks.keys() & _CONVERTED)[0]}")

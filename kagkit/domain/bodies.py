@@ -6,7 +6,7 @@ is an `OpenBody`, so a body without items is one whose type has none, never one 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from kagkit.domain.node_id import new_id
 
@@ -36,6 +36,7 @@ class BodyField:
     type: str  # as written
     nullable: bool | None  # what the declaration says, None when it says nothing; it keeps nothing out by itself
     if_empty: str = UNCONFIRMED
+    named_at: tuple[int, int] | None = field(default=None, compare=False)  # row and byte column of its name, from 0; None: it has no name of its own
 
     @property
     def name(self) -> str:
