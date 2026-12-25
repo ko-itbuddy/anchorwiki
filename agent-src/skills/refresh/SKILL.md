@@ -16,7 +16,7 @@ In a command, put every id and every name in single quotes. One that itself hold
 3. Tell the user these lines, whatever the exit code:
    - `refused <source>:<file>:<line>`: that content was left out of the KB. Do not edit the source to get it through.
    - `superseded: ...`
-   - `its file is gone or moved: ...` (ids follow the path): rerun `uv run scripts/migrate.py --ids --kb <dir> --resolve-path '<source>:<old>=<new>'`, then with `--apply`. If it stops because of old-form ids (a KB from 0.1.0), run `uv run scripts/migrate.py --ids --kb <dir>`, show the user the `held`, `lowered` and `deleted` lines, then add `--apply`. Never pick a `--resolve` target without evidence.
+   - `its file is gone or moved: ...` (ids follow the path): rerun `uv run scripts/migrate.py --ids --kb <dir> --resolve-path '<source>:<old>=<new>'`, then with `--apply`. Show the user the `held`, `lowered` and `deleted` lines before `--apply`. Never pick a `--resolve` target without evidence.
    - A `words:` line: do one run of the keyword way of `build-terms` without asking, once in a conversation, and tell the user in one sentence what was added.
    - A `to read:` line: step 6 of `add-source`.
 4. The last line counts what is left: gaps a model may fill go to the `map` skill, when the user wants that.

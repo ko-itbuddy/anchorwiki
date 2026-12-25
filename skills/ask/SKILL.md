@@ -12,7 +12,7 @@ Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of Anch
 
 In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
-1. Run the DB-first static sync + standardized answer script:
+1. Ask the wiki:
    ```bash
    anc answer --kb <dir> --max-bytes 3800 '<question>'
    ```

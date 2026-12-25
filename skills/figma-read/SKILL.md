@@ -132,8 +132,8 @@ return { total: texts.length, excludedHidden, hash, from: FROM, next: i < texts.
 
 If quota or permission blocks a read, say the original was not checked. Never present a cached copy as current.
 
-### REST path limit (`anc connect figma sync`)
-`_collect_text_snippets` in `kagkit/adapters/connectors/figma.py` stops at 30 entries (a node description, if present, takes one), does not exclude hidden layers, trims each string, and does not report what it left out. Until that is fixed, take exact wording from Step 2B.
+### Without the MCP (`anc connect figma sync`)
+It stores every shown text, trimmed. A line `WARN connect figma not taken:` counts what it left out, hidden texts too: tell the user. Exact whitespace comes only from Step 2B.
 
 ## Local Exported Unit Image Folder
 When per-unit images are already exported (`.png`, `.jpg`, `.jpeg`, `.webp`, `.svg` with optional `<stem>.md` / `<stem>.txt` notes or `manifest.json` `{"units": {"<stem>": {...}}}`):

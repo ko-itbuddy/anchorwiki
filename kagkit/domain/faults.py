@@ -16,7 +16,7 @@ SAYS: dict[str, str] = {
     "review_hash": "{row}: the hash of the reviewed text is not 64 characters of 0-9 and a-f. Write reviews with scripts/review.py.",
     "word_small": "{row}: search words are kept in small letters. Write {small!r}.",
     "json_form": "{row}: {column} is not valid JSON of the kind that belongs there.",
-    "same_name": "{row}: this row is there twice. Remove one of the two lines.",
+    "same_name": "{row}: this row is there twice. Name it once; while a git merge is open, uv run scripts/migrate.py --merge --kb <dir> shows both.",
     "same_number": "{row}: its number belongs to another row too.",
     "missing": "{row}: {column} is empty.",
     "wrong_kind": "{row}: a value has the wrong kind ({said}).",

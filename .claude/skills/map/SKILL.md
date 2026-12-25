@@ -9,7 +9,7 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 The tool draws the map; you fill only what it could not decide. Never guess a relation.
 
-1. Run the static map first. It reads each source's deployed branch at `origin`, not the local folder.
+1. Run the static map first. It reads the last commit of each source's branch, at `origin` when it has one, never what is not committed.
    - With a knowledge base, store the map in it:
      ```bash
      uv run --extra map scripts/map.py --kb <dir>

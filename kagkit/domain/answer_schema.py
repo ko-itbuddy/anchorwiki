@@ -1001,7 +1001,7 @@ class _Page:
         packet = self.packet
         behind = {id(f) for f in self.later}
         front = self.excerpts([f for f in packet.facts if id(f) not in behind])
-        out = ["", "## 4. 원문 발췌 (Verified Excerpts)", *(front or ["- 발췌 본문 없음 (`query.py --plan` 또는 원문 파일 직접 확인)"])]
+        out = ["", "## 4. 원문 발췌 (Verified Excerpts)", *(front or ["- 발췌 본문 없음 (`answer.py --place '<근거 위치>'` 로 볼 수 있음)"])]
         if packet.stale or packet.gone:
             out += ["", "## 4b. 바뀐 원본 (Changed Originals, not verified)", *render_stale(packet.stale)]
             if packet.gone:
