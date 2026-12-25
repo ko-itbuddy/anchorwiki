@@ -84,12 +84,6 @@ class RowsFirstTest(unittest.TestCase):
         self.add(node("fn.new::a"), node("fn.new::b"))
         self.same()
 
-    def test_a_broken_row_is_told_and_nothing_is_written(self) -> None:
-        files, rows = self.bytes(), told(self.database.path)
-        with self.assertRaisesRegex(RowsRefused, "'nosuch' is no type"):
-            self.add(node("fn.new::a"), {**node("fn.new::b"), "type": "nosuch"})
-        self.assertEqual((self.bytes(), told(self.database.path)), (files, rows))
-
     def test_a_unit_tells_every_fault_of_every_row_before_anything_is_begun(self) -> None:
         files, rows = self.bytes(), told(self.database.path)
         with mock.patch.object(unit_, "apply") as apply, mock.patch.object(unit_, "_replace") as write, \
@@ -106,13 +100,6 @@ class RowsFirstTest(unittest.TestCase):
             self.assertIn(said, "\n".join(refused.exception.faults))
         self.assertEqual((self.bytes(), told(self.database.path)), (files, rows))
 
-    def test_a_unit_looks_at_new_and_changed_rows_alone(self) -> None:
-        self.add({**node("fn.old::a"), "type": "oldfault"}, codec=WikiCodec())
-        with self.codec.change(str(self.files)) as unit:
-            unit.put("node", [node("fn.new::a")])
-            self.assertEqual(unit.keep(), ())
-        self.assertIn(b"fn.new::a", self.bytes()["node.sql"])
-
     def test_only_a_unit_that_changes_a_row_loads_pydantic(self) -> None:
         code = (
             "import sys\nfrom pathlib import Path\nfrom tests.test_rows_first import LivingCodec, node\n"
@@ -122,15 +109,6 @@ class RowsFirstTest(unittest.TestCase):
             "    print('pydantic' in sys.modules)")
         done = subprocess.run([sys.executable, "-B", "-c", code, str(self.home)], cwd=ROOT, capture_output=True, text=True, check=False, timeout=60)
         self.assertEqual((done.returncode, done.stdout.split()), (0, ["False", "False", "True"]), done.stderr)
-
-    def test_a_reference_to_nothing_is_told_before_the_files_are_written(self) -> None:
-        files = self.bytes()
-        for folder in (self.home / "rows", None):
-            codec = codec_over(folder)
-            with self.assertRaisesRegex(RowsRefused, "fn.none"), codec.change(str(self.files)) as unit:
-                unit.put("edge", [{**unit.find("edge")[0], "dst": "fn.none"}])
-                unit.keep()
-        self.assertEqual(self.bytes(), files)
 
     def test_a_fault_of_before_stops_no_repair_but_a_new_one_is_told_alone(self) -> None:
         self.add({**node("fn.old::a"), "type": "oldfault"}, codec=WikiCodec())

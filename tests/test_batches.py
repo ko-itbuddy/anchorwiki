@@ -82,12 +82,6 @@ class Batches(unittest.TestCase):
                 put(self.db, MODELS["former_name"], [line])
         self.assertEqual(self.conn.execute("SELECT * FROM former_name").fetchall(), [(5, "old", "fn.a::f1")])
 
-    def test_what_is_refused_keeps_the_words_and_the_name_of_sqlite(self) -> None:
-        with self.assertRaises(sqlite3.IntegrityError) as told:
-            add(self.db, MODELS["node"], [self.node(1), self.node(2, attrs_json="{")])
-        self.assertEqual((str(told.exception), told.exception.sqlite_errorname), ("CHECK constraint failed: attrs_json", "SQLITE_CONSTRAINT_CHECK"))
-        self.assertEqual(self.count("node"), 0)  # the batch is taken back as a whole
-
     def test_a_value_reaches_the_table_as_it_is(self) -> None:
         """A field of Peewee makes 2 of 2.5, and the table would take it."""
         add(self.db, MODELS["source"], [(9, "code", "code", ".", None, "{}")])

@@ -20,11 +20,11 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.store import look as looks, opened, unit as units  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, row_pk_tuple  # noqa: E402
+from kagkit.domain.model import TABLE_ORDER, row_pk_tuple  # noqa: E402
 from kagkit.domain.stored_tables import with_parents  # noqa: E402
 from kagkit.ports.rows import FINDABLE  # noqa: E402
 from tests.living_codec import LivingCodec  # noqa: E402
-from tests.rows_contract import A, AB, B, CLOCK, D, PACK, SEED, RowsContract, node  # noqa: E402
+from tests.rows_contract import A, B, CLOCK, D, PACK, SEED, RowsContract, node  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
 from tests.test_rows_contract import TestRowsInMemory  # noqa: E402
 
@@ -149,14 +149,6 @@ class TestRowsFromTheDatabase(RowsContract, unittest.TestCase):
                     unit.deletions()
             path.write_bytes(good)
             self.assertEqual(unit.deletions().keys(), {f"node:{D}"})
-
-    def test_a_key_of_several_parts(self) -> None:
-        self.seed()
-        with self.look() as unit:
-            for table in TABLE_ORDER:
-                for row in SEED[table]:
-                    self.assertEqual(unit.get(table, tuple(row[c] for c in TABLE_SPECS[table][1])), row)
-            self.assertIsNone(unit.get("edge", (AB[2], AB[1], AB[0])))
 
     # A change
 

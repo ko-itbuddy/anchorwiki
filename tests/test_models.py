@@ -145,7 +145,7 @@ class TestWhereThePeeweeIs(unittest.TestCase):
 
     def test_a_question_loads_it_and_nothing_that_only_writes_need(self) -> None:
         only_writes = ("kagkit.adapters.store.models", "kagkit.adapters.store.rows", "kagkit.adapters.store.sync")
-        self.assertEqual(self.loaded("import scripts.answer", "scripts.answer", "peewee", *only_writes), ["scripts.answer", "peewee"])
+        self.assertEqual(self.loaded("import scripts.answer", "scripts.answer", "peewee", "pydantic", "pydantic_core", *only_writes), ["scripts.answer", "peewee"])
 
     def test_no_hook_loads_it(self) -> None:
         hooks = sorted((ROOT / "agent-src" / "hooks").glob("*.py"))
