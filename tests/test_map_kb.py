@@ -1372,11 +1372,13 @@ class TestMapIntoKb(KbCase):
         self.map()
         self.versions["php"] = "5.0"
         with mock.patch.object(map_cli, "pinned_versions", lambda: {**PINNED, "php": "5.0"}):
+            self.started.clear()
             self.map()
-            self.assertEqual({use.source for use in self.started[-1].account}, {"shop"})
+            self.assertEqual({use.source for server in self.started for use in server.account}, {"shop"})
             self.assertIn("lsp.php@5.0", self.index("shop")["analyzers"].split())
+            self.started.clear()
             self.map()
-            self.assertEqual(sum((server.account for server in self.started[2:]), []), [])
+            self.assertEqual([use.source for server in self.started for use in server.account], [])
 
     def test_the_preview_fails_when_a_server_is_missing(self) -> None:
         source = f"--source=api={self.root / 'api'}"
