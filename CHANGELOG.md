@@ -23,6 +23,11 @@
 - **직접 만든 프로그램으로 읽는 소스:** 팩이 읽지 못하는 언어의 코드를 직접 만든 프로그램으로 읽는다면 `kb.toml`의 `[own_reader]`에 적으세요. `check.py`가 그 소스를 실패로 치지 않습니다([#321](https://github.com/ko-itbuddy/anchorwiki/issues/321)).
 - **직접 만든 스크립트:** 0.5.0의 Python 코드를 불러 쓰던 스크립트를 고치는 방법과 써도 되는 함수를 [업데이트 안내](docs/guide/update.md#직접-만든-스크립트)에 적었습니다([#320](https://github.com/ko-itbuddy/anchorwiki/issues/320)).
 
+### 알아 둘 점
+
+- `[own_reader]`에 적은 소스는 질문의 답에서 「아직 읽지 않은 저장소」로 알려 주지 않습니다. AnchorWiki가 읽을 수 있는 파일이 거기에 있으면 `check.py`가 경고합니다.
+- `anc install parsers`는 회사 패키지 서버를 쓰도록 설정한 컴퓨터에서도 `pypi.org`와 `files.pythonhosted.org`에서 받습니다.
+
 ### 0.8.1 in English
 
 This version repairs what was found while 0.8.0 was used. The format of a wiki is the same, so nothing has to be moved. If you come from 0.5.0, follow [the guide for 0.8.0](docs/guide/en/update.md#from-050-to-080).
@@ -43,6 +48,11 @@ If you use the plugin, run `anc install parsers --yes` once after the update. Th
 - **Speed:** one question takes about a third less time than in 0.8.0. In a test wiki of 1,000 items on a Mac it went from 1.04 to 0.70 seconds ([#322](https://github.com/ko-itbuddy/anchorwiki/issues/322)).
 - **Sources read by a program of your own:** when your own program reads code that no pack reads, name it below `[own_reader]` in `kb.toml`. `check.py` then no longer counts that source as a failure ([#321](https://github.com/ko-itbuddy/anchorwiki/issues/321)).
 - **Scripts of your own:** [the update guide](docs/guide/en/update.md#scripts-of-your-own) says how to change a script that used the Python code of 0.5.0, and which functions a script may use ([#320](https://github.com/ko-itbuddy/anchorwiki/issues/320)).
+
+#### Good to know
+
+- An answer does not name a source below `[own_reader]` among the repositories that were not read yet. `check.py` warns when it holds files that AnchorWiki could read.
+- `anc install parsers` fetches from `pypi.org` and `files.pythonhosted.org`, also when your computer is set to a package server of your company.
 
 ## 0.8.0
 
