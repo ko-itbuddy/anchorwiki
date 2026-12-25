@@ -32,6 +32,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.not_seen import ClosedByName
 from kagkit.domain.signs import is_number
 from kagkit.domain.source_date import NO_GIT, NOT_COMMITTED, NOT_STORED, SourceDate, since_missing, unknown
 from kagkit.ports.protocols import RevisionedDocPort, SourceCache
@@ -359,7 +360,10 @@ class DocEvidenceAdapter:
             found: set[str] = set()
             for p in files_under(base, "*.md", "*.txt"):
                 doc = p.name if isfile(base) else p.relative_to(base).as_posix()
-                found.update(self._blocks(src.name, doc, read_text(p)).by_sha)
+                try:
+                    found.update(self._blocks(src.name, doc, read_text(p)).by_sha)
+                except ClosedByName:
+                    continue
             return found
 
         return expected_sha in once((f"{self.kind}_hashes", src.name, str(base)), hashes)

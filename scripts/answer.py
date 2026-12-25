@@ -43,7 +43,9 @@ from kagkit.domain.answer_schema import (  # noqa: E402
 )
 from kagkit.domain.filters import FilterError, Page, Where  # noqa: E402
 from kagkit.domain.freshness import sync_mode_of  # noqa: E402
+from kagkit.domain.key_files import named  # noqa: E402
 from kagkit.domain.logical_form import QueryPlan  # noqa: E402
+from kagkit.domain.not_seen import ClosedByName  # noqa: E402
 from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
 from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
@@ -106,12 +108,13 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
 
     def in_folder(name: str, path: str) -> str | None:
         file = folders[name] / path if name in folders else None
-        return file.read_text(encoding="utf-8", errors="replace") if file is not None and file.is_file() else None
+        if file is None or not file.is_file():
+            return None
+        if part := named(path) or named(file.resolve().relative_to(folders[name]).as_posix()):
+            raise ClosedByName(part)
+        return file.read_text(encoding="utf-8", errors="replace")
 
-    def leads_to(name: str, path: str) -> str:
-        return (folders[name] / path).resolve().relative_to(folders[name]).as_posix() if name in folders else path
-
-    found, dropped = look_up(places, sources, make_vcs_by_kind(), in_folder, leads_to)
+    found, dropped = look_up(places, sources, make_vcs_by_kind(), in_folder)
     if as_json:
         print(json.dumps({"places": [asdict(f) | {"text": told(f.text), "badge": f"heuristic:{badge}", "found_by": "model"} for f in found],
                           "dropped": [{"place": told(d.place), "why": d.why} for d in dropped]}, ensure_ascii=False, indent=2))

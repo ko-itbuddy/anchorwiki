@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 
 from kagkit.adapters.any_link import is_link
-from kagkit.domain.code_files import SKIPPED_FOLDERS, is_sensitive, is_test
+from kagkit.domain.code_files import SKIPPED_FOLDERS, is_test
+from kagkit.domain.key_files import named
 from kagkit.domain.route_map import Unread
 from kagkit.ports.route_map import SourceFiles, Wants
 
@@ -15,7 +16,7 @@ _MAX_BYTES = 1_000_000
 
 def skip_reason(rel: str, readers: tuple[Wants, ...]) -> tuple[str, str]:
     """(language, "") for a file to read, ("", reason code) for one to leave out."""
-    *folders, name = rel.split("/")
+    *folders, _ = rel.split("/")
     language = next((found for r in readers if (found := r.language(rel))), None)
     if SKIPPED_FOLDERS.intersection(folders):
         return "", "excluded_directory"
@@ -23,7 +24,7 @@ def skip_reason(rel: str, readers: tuple[Wants, ...]) -> tuple[str, str]:
         return "", "no_reader"
     if is_test(rel):
         return "", "test_file"
-    if is_sensitive(name):
+    if named(rel):
         return "", "sensitive_name"
     return language, ""
 

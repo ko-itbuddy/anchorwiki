@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.domain.code_files import CODE_ENDINGS
+from kagkit.domain.key_files import named_beside_code
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.told import cell_code, in_text, one_line, plain, to_copy
 
@@ -28,6 +31,42 @@ _KOREAN = {
     SENSITIVE: "개인 정보나 비밀값이 있음", NO_RULE: "팩에 이 파일을 나누는 규칙이 없음", OTHER_KIND: "이런 종류의 소스는 글을 다시 읽지 않음",
     NOT_REGISTERED: "소스가 등록되어 있지 않음", NOT_UTF8: "UTF-8로 저장되어 있지 않음. UTF-8로 저장하세요",
 }
+INSTEAD = "cite the place where the setting is used instead"
+_NAMES_A_FILE = ("path", "doc_id", "file", "snapshot")  # in a locator or an anchor
+
+
+class ClosedByName(PermissionError):
+    """The name of a file says that it keeps keys or passwords: its text is given to nobody. It says nothing about whether the file changed."""
+
+    def __init__(self, part: str) -> None:
+        super().__init__(closed_because(part))
+
+
+def closed_because(part: str) -> str:
+    return f"a file of this name is not opened: {part!r} looks like keys or passwords by its name alone"
+
+
+def closed_name(path: str) -> str:
+    """The part of a path that closes the file to whoever reads, cites or stores its text; "" when it may be opened."""
+    return named_beside_code(path, CODE_ENDINGS)
+
+
+def only_open(*paths: str) -> None:
+    """Asked by whatever reads the text of a file of a source, before it reads. ClosedByName when one of these names of the file is closed."""
+    if part := next(filter(None, map(closed_name, paths)), ""):
+        raise ClosedByName(part)
+
+
+def closed_place(*places: Mapping[str, Any]) -> str:
+    """The closed name in a locator or an anchor; "" when the file that it names may be opened."""
+    return next((part for place in places for key in _NAMES_A_FILE if (part := closed_name(str(place.get(key) or "")))), "")
+
+
+def closed_passage(row: Mapping[str, Any]) -> str:
+    """The closed name of the file that a stored passage was read from; "" when it may be opened."""
+    return closed_place(json.loads(str(row["locator_json"] or "{}")), json.loads(str(row["anchor_json"] or "{}")))
+
+
 SOURCES_SHOWN = 5  # in a sentence; JSON names each
 
 
@@ -35,6 +74,8 @@ def why_unreadable(error: Exception) -> str:
     """Why the text of one file cannot be had, in words that say what to do."""
     if isinstance(error, UnicodeDecodeError):
         return NOT_UTF8
+    if isinstance(error, ClosedByName):
+        return str(error)
     if isinstance(error, PermissionError):
         return "this computer does not allow opening it; check the permissions of the file"
     return str(error)

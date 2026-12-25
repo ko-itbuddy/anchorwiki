@@ -19,6 +19,7 @@ from kagkit.adapters.vcs.git_env import is_address, run_git
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import may_read
 from kagkit.domain.model import Rows, SourceUnreachableError
+from kagkit.domain.not_seen import closed_name
 from kagkit.domain.signs import is_hex
 from kagkit.domain.telling import PLACES, addresses_as_written
 
@@ -138,7 +139,7 @@ class OwnSource:
         if cited not in self._files:
             source, file, commit = cited
             texts = []
-            if (folder := self._folders.get(source)) and "\0" not in file:
+            if (folder := self._folders.get(source)) and "\0" not in file and not closed_name(file) and not closed_name(str((folder / file).resolve())):
                 try:
                     if is_inside(folder, folder / file):
                         texts.append((folder / file).read_text(encoding="utf-8", errors="replace"))

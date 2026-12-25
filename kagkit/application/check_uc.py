@@ -37,6 +37,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings, document_of, piece_texts, values_by_kind
 from kagkit.domain.redaction import find_values, is_code_path, stored_values
 from kagkit.domain.node_id import pending_old_ids
+from kagkit.domain.not_seen import INSTEAD, closed_place
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.shell_words import quoted
@@ -140,6 +141,7 @@ class _Looked:
     warns: int = 0
     stale: int = 0
     unchecked: int = 0
+    closed: list[str] = field(default_factory=list)  # evidence in a file that is closed by its name
     gone: dict[str, str] = field(default_factory=dict)  # row key -> source:path of an original that is not there
 
 
@@ -164,6 +166,9 @@ def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: Evi
         servable = adapter.is_servable(src, anc, as_of=None)
     except (RuntimeError, OSError, ValueError) as exc:
         drift, servable = Drift(status=DriftStatus.UNCHECKED, detail=str(exc)), True
+    if drift.status == DriftStatus.UNCHECKED and (part := closed_place(loc.data, anc.data)):
+        found.closed.append(f"{ev['row_key']}#{ev['seq']} ({part!r})")
+        return
     if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED):
         if drift.status == DriftStatus.UNCHECKED:
             found.unchecked += 1
@@ -232,11 +237,12 @@ def _evidence(
             "run ingest.py, map.py (if this KB has a map), extract.py and build.py; "
             "what is still listed: record it again from the right file (record.py with --evidence and --instead-of <the number of its evidence>) or refute it (review.py)",
         )
+    closed = f"{len(found.closed)} piece(s) of evidence stand in files that are not opened because of their names; {INSTEAD}: {', '.join(found.closed[:5])}" if found.closed else ""
     if found.moved_on:
-        current = CheckResult(C7, False, "; ".join(found.moved_on[:5]), stale=found.stale, unchecked=found.unchecked)
+        current = CheckResult(C7, False, "; ".join([*found.moved_on[:5], *filter(None, [closed])]), stale=found.stale, unchecked=found.unchecked)
     else:
-        detail = str(len(ev_rows)) + (f" (warnings={found.warns})" if found.warns else "")
-        current = CheckResult(C7, True, detail, stale=found.stale, unchecked=found.unchecked)
+        detail = str(len(ev_rows)) + (f" (warnings={found.warns})" if found.warns else "") + (f"; {closed}" if closed else "")
+        current = CheckResult(C7, True, detail, stale=found.stale, unchecked=found.unchecked, warning=bool(closed))
     unservable = found.unservable
     gone.update(found.gone)
     return [current, CheckResult(C8, not unservable, "; ".join(unservable[:5]) if unservable else str(len(ev_rows)))]

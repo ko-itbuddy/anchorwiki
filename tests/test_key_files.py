@@ -12,7 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kagkit.domain.key_files import named
+from kagkit.domain.code_files import CODE_ENDINGS
+from kagkit.domain.key_files import named, named_beside_code
 from tests.test_guard import GUARD, ROOT, guard
 
 LIST = ROOT / "kagkit" / "domain" / "key_files.py"
@@ -89,6 +90,15 @@ class TestTheList(unittest.TestCase):
     def test_a_folder_counts_too_when_a_place_is_opened(self) -> None:
         self.assertEqual([n for n in BLOCKED if not named(n)], [])
         self.assertEqual([n for n in ALLOWED if named(n)], ["deep/.env/lamp.txt"])
+
+    def test_a_word_in_the_name_of_code_closes_nothing_but_an_exact_kind_does(self) -> None:
+        for name, closed in (
+            ("src/CredentialService.java", False), ("secret_store.PY", False), ("src/credentials.ts", False), ("secret.d/java", False),
+            ("credentials.json", True), ("secret.yaml", True), ("secret.toml", True), ("secret.xml", True), ("secret.properties", True), ("secret.txt", True),
+            ("secret.ini", True), ("secret.sh", True), ("secret", True), ("secret.java.bak", True), (".env.java", True), ("id_rsa.py", True), ("a.key", True),
+            ("deep/.env/CredentialService.java", True),
+        ):
+            self.assertEqual(bool(named_beside_code(name, CODE_ENDINGS)), closed, name)
 
     def test_an_old_python_reads_it(self) -> None:
         for file, loads in ((LIST, ["annotations", "re"]), (ROOT / "kagkit" / "__init__.py", None), (LIST.parent / "__init__.py", None)):

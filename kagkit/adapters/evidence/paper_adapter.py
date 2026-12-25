@@ -22,6 +22,7 @@ from kagkit.domain.model import (
     Source,
     unsafe_relpath,
 )
+from kagkit.domain.not_seen import closed_name
 from kagkit.domain.paper_files import is_version, title_and_version
 from kagkit.domain.signs import is_number
 from kagkit.domain.source_date import NO_PAPER_DATE, SourceDate, unknown
@@ -115,7 +116,7 @@ class PaperEvidenceAdapter:
         if expected := str(anc.data.get("sha256", "")):
             same = with_text([paper.path for paper in papers], expected)
             fits = [paper for paper in papers if paper.path in same] or [
-                paper for paper in papers if sha256_text(_paragraph(src, loc, read_text(paper.path))) == expected]
+                paper for paper in papers if not closed_name(paper.file) and sha256_text(_paragraph(src, loc, read_text(paper.path))) == expected]
             if not fits:
                 raise ValueError("no paper has the text that this evidence was taken from, and it does not name its file")
             return next((paper for paper in fits if paper.version == version), fits[0])  # all of them have the same text

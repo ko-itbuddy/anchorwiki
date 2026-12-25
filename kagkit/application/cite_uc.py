@@ -12,7 +12,7 @@ from kagkit.application.ingest_uc import IngestOutcome, ingest_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.model import Anchor, Locator, Rows, canonical_json
-from kagkit.domain.not_seen import why_unreadable
+from kagkit.domain.not_seen import INSTEAD, ClosedByName, closed_because, closed_place, why_unreadable
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.proof import plain_path
 from kagkit.domain.read_from import read_from, repository_names
@@ -72,6 +72,8 @@ def evidence_at(
             if missing := {"source", "locator_json"} - item.keys():
                 raise ValueError(f"evidence missing column {min(missing)}")
             item = _one_spelling(item)
+            if part := closed_place(*(json.loads(v) if isinstance(v, str) else v for v in (item["locator_json"], item.get("anchor_json") or {}))):
+                raise ValueError(f"cannot cite this place of {item['source']}: {closed_because(part)}; {INSTEAD}")
             found.append(item if {"kind", "anchor_json"} <= item.keys() else _anchored(item, rows, pack, fs, kb_dir, adapters))
     return found
 
@@ -233,7 +235,7 @@ def _anchored(
         if name == "code" and "line" in where and not adapters[name].read(src, place, adapters[name].anchor(src, place)):
             raise ValueError("there is nothing in these lines")
     except (OSError, RuntimeError, KeyError, ValueError) as exc:
-        said = f"cannot cite {raw['name']}:{where.get('path') or where.get('doc_id') or where}: {why_unreadable(exc)}"
+        said = f"cannot cite {raw['name']}:{where.get('path') or where.get('doc_id') or where}: {why_unreadable(exc)}{f'; {INSTEAD}' if isinstance(exc, ClosedByName) else ''}"
         if name == "doc" and isinstance(exc, FileNotFoundError):
             raise NotInDocument(str(raw["name"]), said) from exc
         raise ValueError(said) from exc

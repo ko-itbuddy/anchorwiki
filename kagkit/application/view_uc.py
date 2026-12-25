@@ -69,6 +69,7 @@ from kagkit.domain.model import (
     Source,
     row_pk_tuple,
 )
+from kagkit.domain.not_seen import closed_passage
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.reach_text import breaks_as_dict, lines_of_breaks, with_ended_ends
 from kagkit.domain.record_date import RecordDate, RowTimes, all_times, filter_times
@@ -575,11 +576,19 @@ class _Inspection:
         return record
 
 
+def _without_closed(rows: Rows) -> None:
+    """A passage that was read out of a file that is closed by its name counts as one whose text is missing."""
+    closed = {str(c["chunk_id"]) for c in rows.table("chunk") if c["text"] is not None and closed_passage(c)}
+    if closed:
+        rows.renew("chunk", [{**c, "text": None} if str(c["chunk_id"]) in closed else c for c in rows.table("chunk")])
+
+
 def _check_all(
     inspection: _Inspection, rows: Rows, vcs_by_kind: dict[str, VersionControl], proven: Proven | None, states: Mapping[tuple[str, str], str | None],
 ) -> None:
     """Every piece of evidence and every passage that something here can read, but those that are certain to be as they were."""
     view, pack, evidence_adapters, sources = inspection.view, inspection.pack, inspection.adapters, inspection.sources
+    _without_closed(rows)
     code = {
         n: s for n, s in sources.items() if pack.adapter_of(s.kind) == "code"
     }
