@@ -83,7 +83,7 @@ Los servidores de lenguaje solo hacen falta para dibujar el mapa. `uv run script
 
 La parte de Java es la que más memoria usa. Dibujar por primera vez el mapa de dos ejemplos públicos (un servidor Spring y una pantalla Angular, 335 archivos de código) llevó 43,5 segundos y usó hasta unos 1,7 GB de memoria. Se midió una sola vez, en un Mac con 12 núcleos y 36 GB de memoria. Sin ningún cambio, volver a dibujarlo llevó 1,4 segundos, y una pregunta, alrededor de 1 segundo.
 
-Una versión nueva se publica solo cuando las pruebas automáticas pasan en Windows, Linux y macOS. Los cambios intermedios pasan todas las pruebas en uno de estos sistemas. Todavía no se ha medido cuánto tarda en un repositorio grande de empresa.
+La versión 0.8.0 y todas a partir de la 1.0.0 se publican solo cuando todas las pruebas automáticas pasan en Windows, Linux y macOS. Para las demás basta con que pasen en macOS. Todavía no se ha medido cuánto tarda en un repositorio grande de empresa.
 
 ## Hasta dónde se ha comprobado
 
