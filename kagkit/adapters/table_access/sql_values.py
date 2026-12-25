@@ -229,12 +229,14 @@ def _outputs(tree: _Tree, query: exp.Expr, targets: Sequence[_Target | None]) ->
         source, ways = tree.of(table, column), _ways(facts, scope, table, column)
         # The same row can come in at another place of the statement, where nothing asks for this value.
         out = all(w.out for t in _tables(scope) if tree.named.get(t) == source.table for w in (ways if t == table else _ways(facts, scope, t, column)))
+        # … and there something may refuse it: then nobody knows whether the row gets through.
+        again = sum(tree.named.get(t) == source.table for t in _tables(scope)) > 1
         goes: dict[int, list[str]] = {}
         for way in ways:
             for at, (_, held) in enumerate(way.columns):
                 if held.touched:
                     word = word_of(held, out=way.out, sure=way.sure)
-                    goes.setdefault(at, []).append(UNCONFIRMED if word == ROW_LEFT_OUT and not out else word)
+                    goes.setdefault(at, []).append(UNCONFIRMED if word == ROW_LEFT_OUT and not out or word == PASSED_ON and again else word)
         for at, said in goes.items():
             step(source, at, ways[0].columns[at][0], together(said))
         if not goes:  # it only decides which rows are taken

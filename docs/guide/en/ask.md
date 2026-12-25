@@ -70,14 +70,14 @@ When you ask with an exact name, you can rely on the number of relations.
 Pick one column and ask what becomes of its value when it is empty (NULL), or whether it can be empty at all. Write the column as `table.column`.
 
 ```bash
-uv run --extra ddl scripts/answer.py --kb ../team-wiki/kb "what if orders.receiver_name is empty?"
-uv run --extra ddl scripts/answer.py --kb ../team-wiki/kb "can score.receiver_name be null?"
+uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb "what if orders.receiver_name is empty?"
+uv run --extra map --extra ddl scripts/answer.py --kb ../team-wiki/kb "can score.receiver_name be null?"
 ```
 
 For a column that is asked about for the first time the answer says `아직 따라가지 않습니다` (not followed yet) and gives the command to run. Run it once and ask again. From then on the column is read along each time the wiki is brought up to date.
 
 - "What if it is empty?" lists in order the places that use the value and hand it on. Each says what it does with an empty one (passes it on, puts another value there, leaves the row out and so on), with file, line and commit. When places do different things, that is said. Which one is right is for a person to decide.
-- "Can it be empty?" begins with `생길 수 있음` (can come to be), `생길 수 없음` (cannot come to be) or `모름` (unknown). The first two show the lines of code that prove it. `모름` gives the first thing that is missing and what to do next. A script judges, not the AI.
+- "Can it be empty?" begins with `생길 수 있음` (can come to be), `생길 수 없음` (cannot come to be) or `모름` (unknown). The first two show the lines of code that prove it. `모름` gives the first thing that is missing and what to do next. A script judges, not the AI. It says `생길 수 없음` only when every committed place that names this table was read and decided. When one place is left that no tool could decide, such as a shell script, a migration or SQL from a variable, it says `모름` and names the file and the line. Test code and documents are not looked at. `생길 수 있음` holds under the condition that is printed right below it.
 - One thing that could not be checked makes it `모름`. Only SQL that stands in the code as text is judged. A place where no statement can be seen, as with JPA, gives `모름`.
 - The verdict holds for the code of the commits in the answer. Older rows, values changed by hand and repositories that are not registered are not covered.
 - You also get a query that counts such rows, and the order in which to repair them. A person runs both. AnchorWiki connects to no database.

@@ -607,7 +607,7 @@ class _Translator:
         return routes, gaps
 
     def _files(self) -> Iterable[MapGap]:
-        """One gap per source and kind for the files that could not be read; a file is told once."""
+        """One gap per source and kind for the files that could not be read; a file is told once for its addresses, and once for the calls in it."""
         for name, files in self.unread.items():
             if name in self.failed:
                 continue
@@ -622,8 +622,9 @@ class _Translator:
                         "requests" if kind == "requests" else "route",
                         waits=len(lost), tool=self._tool(lost[0], side), per_source=True,
                     )
-            lost = sorted(f for f, why in files.items() if not self._sides(f) and why != "sensitive_name")
-            if lost:  # only the reader of the calls wanted them
+            lost = sorted(f for f, why in files.items() if why != "sensitive_name" and (
+                not self._sides(f) or any(c.language(f) is not None for c in self.callers)))
+            if lost:  # who calls a function may stand in one of them
                 yield MapGap(
                     self._place(name, lost[0]), 1, 1, "files-calls", "parse-error", _CALLS, waits=len(lost), per_source=True,
                 )

@@ -17,7 +17,7 @@ from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.table_access.handlers import VERSION as HANDLERS
 from kagkit.adapters.table_access.handlers import with_handlers
 from kagkit.adapters.table_access.sql import VERSION as SQL_VERSION
-from kagkit.adapters.table_access.sql import hole, looks_like_sql, read_sql, rel_of
+from kagkit.adapters.table_access.sql import hole, looks_like_sql, may_do_more, read_sql, rel_of
 from kagkit.adapters.table_access.sql_values import sql_at
 from kagkit.domain.db_schema import TableName
 from kagkit.domain.framework_names import laravel_pivot, laravel_table
@@ -48,6 +48,8 @@ _MODELS = frozenset({
     "Illuminate\\Foundation\\Auth\\User",
 })
 _DB = frozenset({"Illuminate\\Support\\Facades\\DB", "DB"})
+_DRIVER_CALLS = frozenset("exec query prepare multi_query real_query executeStatement executeQuery".split())  # PDO, mysqli, Doctrine
+_DRIVER_FUNCTIONS = frozenset("mysqli_query mysqli_multi_query mysqli_prepare pg_query pg_send_query".split())
 _SQL_CALLS = {
     **dict.fromkeys("select selectOne selectFromWriteConnection scalar cursor".split(), READ),
     **dict.fromkeys("insert update delete affectingStatement".split(), WRITE),
@@ -469,6 +471,8 @@ class _Source:
                 if kind is not None and kind.type == "named_type":
                     self.typed[text(child(node, "name"))] = self._full(around.file, named(kind)[0])
         for node in nodes:
+            if node.type in ("member_call_expression", "nullsafe_member_call_expression", "function_call_expression"):
+                self._driver(node, around)
             if node.type in ("scoped_call_expression", "member_call_expression", "nullsafe_member_call_expression") \
                     and not self._inside_chain(node):
                 self._chain_call(node, around)
@@ -487,6 +491,28 @@ class _Source:
         parent = node.parent
         return parent is not None and parent.type in ("member_call_expression", "nullsafe_member_call_expression") \
             and required(parent, "object").id == node.id
+
+    def _driver(self, node: Node, around: _Around) -> None:
+        """`$db->exec($q)`, `mysqli_query($db, $q)`: SQL that is no literal, or one that runs what stands elsewhere. A literal statement is
+        told with the other texts that no known call runs."""
+        given = _given(node)
+        if node.type == "function_call_expression":
+            if text(child(node, "function")) not in _DRIVER_FUNCTIONS or not given:
+                return
+            sql = given[-1] if len(given) > 1 else given[0]
+        else:
+            if text(child(node, "name")) not in _DRIVER_CALLS or not given:
+                return
+            kind = self._kind_of(required(node, "object"), around)
+            if kind and kind.rpartition("\\")[2] not in ("PDO", "mysqli", "Connection"):
+                return
+            sql = given[0]
+        before = set(self.used_text)
+        value = self._text(sql, around)
+        self.used_text = before
+        dynamic = value is None and sql.type not in ("array_creation_expression", "object_creation_expression", "anonymous_function", "arrow_function", "integer")
+        if why := "SQL from a variable" if dynamic else "" if value is None or looks_like_sql(value) else may_do_more(value):
+            self.use.unsure.append(Unsure(self._spot(around, node), EITHER, why))
 
     def _chain_call(self, node: Node, around: _Around) -> None:
         links: list[tuple[str, list[Node]]] = []

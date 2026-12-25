@@ -21,6 +21,7 @@ def beside_the_rows(found: QueryOutcome) -> list[str]:
     """What a reader must know of the search and does not see in the rows."""
     out = [f"한곳에 다 있지 않음: {'; '.join(', '.join(one['words']) + ' → ' + ', '.join(one['in']) for one in found.stands)}"] if found.stands else []
     out += [f"{name} 은(는) 여기서 이렇게 적음: {', '.join(ways)}" for name, ways in found.spelled.items()]
+    out += [f"{name} 은(는) 여기 없음. 비슷한 다른 이름: {', '.join(ways)}. 아래의 호출과 관계는 그 이름의 것" for name, ways in found.similar.items()]
     out += [f"맞지만 자리가 없어 뺀 것: {found.no_place}건 (--limit 으로 더 보임)"] if found.no_place else []
     out += [f"물은 이름과 똑같은 행이 더 있음: {found.called_left_out}건 (--limit 으로 더 보임)"] if found.called_left_out else []
     return out + ([f"질문에 덜 맞아 뺀 행: {weaker}건"] if (weaker := found.left_out - found.no_place) else [])

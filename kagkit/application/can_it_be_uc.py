@@ -19,19 +19,21 @@ from kagkit.application.sources import resolve_source
 from kagkit.domain.can_it_be import (
     EMPTY, Calculated, Chain, Definition, Facts, ForeignKey, SourceRead, Verdict, Writer, can_it_be,
 )
-from kagkit.domain.db_schema import Inherit, Statement, is_undo_file
+from kagkit.domain.column_types import first_word, is_own, key_may_be_empty
+from kagkit.domain.db_schema import MYSQL, POSTGRES, AddColumn, Inherit, Statement, is_undo_file
 from kagkit.domain.filters import Condition, Where
 from kagkit.domain.model import REFUTED, TOOL_CHECKED, Source, SourceUnreachableError
 from kagkit.domain.names import keys_of_name
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.reach import BEHIND, NEVER_READ, NO_READER, NOT_ASKED, READ_FAILED
 from kagkit.domain.relations import IN
-from kagkit.domain.table_access import DELETE, EITHER, WRITES
+from kagkit.domain.table_access import DELETE, EITHER, READ, WRITES
+from kagkit.domain.table_named import CodeText, Lines, names, open_lines
 from kagkit.domain.value_use import UNCONFIRMED
 from kagkit.domain.writer_rules import CONTRADICTED, FILLED, GAP, MAX_CANDIDATES, NONE, OPEN
 from kagkit.ports.ddl import DdlReader
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
-from kagkit.ports.route_map import SourceTree
+from kagkit.ports.route_map import NamingTree, SourceTree
 
 if TYPE_CHECKING:
     from kagkit.application.view_uc import CheckedView
@@ -46,6 +48,8 @@ _RUNS = frozenset({"TRIGGER", "PROCEDURE", "FUNCTION", "EVENT", "RULE", "AGGREGA
 # … these write no value into a table that they name, and every other one may.
 _WRITES_NOTHING = frozenset("DELETE TRUNCATE DROP GRANT REVOKE COMMENT LOCK UNLOCK ANALYZE OPTIMIZE CHECK REPAIR SHOW DESCRIBE DESC EXPLAIN".split())
 
+_DEFINES = frozenset({"create", "like", "alter", "rename"})  # in a file that is no definition file they say something that nobody applied
+
 # (view, id of the column, ids of the functions that write its table) -> one `Writer` for EACH statement of them that writes
 # the table: `rel` says which of creates, updates, writes it is; `if_empty` is NOT_NAMED only when a tool proved that the statement
 # does not name the column, and UNCONFIRMED when no tool could decide it. A function that is left out counts as undecided.
@@ -56,8 +60,20 @@ DecidedWriters = Callable[["CheckedView", str, Sequence[str]], Iterable[Writer]]
 class SqlReading:
     """How definition files are read again, for the statements that the wiki keeps no row of."""
 
-    tree_at: Callable[[Pinned], SourceTree]
+    tree_at: Callable[[Pinned], NamingTree]
     make_reader: Callable[[], DdlReader]
+    texts_in: Callable[[str, str], Sequence[CodeText] | None]  # path, content -> the texts of a program; None: every line of the file counts
+
+
+@dataclass(frozen=True)
+class Beside:
+    """What was found of a table beside its rows in the wiki. Places are `source:file:line`."""
+
+    others: tuple[str, ...]  # statements of SQL files that may write it unseen, or change its definition
+    unread: tuple[str, ...] = ()  # places that name it and that nobody decided
+    limits: tuple[str, ...] = ()  # what may refuse NULL although the column is written as taking it
+    added: tuple[str, ...] = ()  # where the column came to a table that may hold rows, without a value for them
+    sqlite: bool = False  # the code names it: there a key takes NULL
 
 
 def nobody_decided(view: CheckedView, column: str, functions: Sequence[str]) -> tuple[Writer, ...]:
@@ -89,10 +105,11 @@ def facts_of(
         code = [raw for raw in sources if pack.adapter_of(str(raw["kind"])) == "code"]
         links = view.full.neighbours([tables[0]], direction=IN)[1]
         writing = [e for e in links if e["rel"] in _SETS and e["dst"] == tables[0]]
-        others = _others(str(table["label"]), _pinned(code, vcs, fs, kb_dir), sql)
+        beside = _beside(view, table, here[column], _pinned(code, vcs, fs, kb_dir), sql)
         return Facts(
             column, _sources(view, pack, code, vcs, fs, kb_dir), _open_places(view, pack, table), _writers(view, pack, column, tables[0], writing, decided),
-            _definition(view, pack, here[column], table, [e for e in edges if e["rel"] == "references" and e["src"] == column], others),
+            _definition(view, pack, here[column], table, [e for e in edges if e["rel"] == "references" and e["src"] == column], beside),
+            None if beside is None else beside.unread,
         )
 
 
@@ -170,13 +187,15 @@ def _writers(
 
 
 def _definition(
-    view: CheckedView, pack: Pack, column: Mapping[str, Any], table: Mapping[str, Any], keys: Sequence[Mapping[str, Any]], others: tuple[str, ...] | None,
+    view: CheckedView, pack: Pack, column: Mapping[str, Any], table: Mapping[str, Any], keys: Sequence[Mapping[str, Any]], beside: Beside | None,
 ) -> Definition:
     attrs, of_table = json.loads(column.get("attrs_json") or "{}"), json.loads(table.get("attrs_json") or "{}")
     rows = [f"node:{column['id']}", f"node:{table['id']}", f"edge:{table['id']}|has|{column['id']}"]
     places = _places(view, pack, [rows[0], *(edge_key(e) for e in keys)])
     seen = of_table.get("database", _NOT_SEEN) != _NOT_SEEN
     nullable = attrs.get("nullable") if seen else None
+    if beside and beside.sqlite and attrs.get("key") == "primary" and key_may_be_empty(str(attrs.get("type", ""))):
+        nullable = None
     return Definition(
         where=places.get(rows[0], ""), why=why_not(view, *rows), tool=by_tool(column) and by_tool(table),
         nullable=nullable, has_default=bool(attrs.get("has_default") or attrs.get("auto_increment")) if seen else None, generated=bool(attrs.get("generated")),
@@ -184,7 +203,9 @@ def _definition(
         # What the key does when its other end goes is not stored. A column that refuses NULL is never set to it.
         foreign_keys=tuple(ForeignKey(where=places.get(edge_key(e), ""), why=why_not(view, edge_key(e)), tool=by_tool(e), sets_empty=False if nullable is False else None)
                            for e in keys),
-        others=others,
+        others=beside.others if beside else None,
+        limits=(*(beside.limits if beside else ()), *(() if is_own(str(attrs.get("type", ""))) else (places.get(rows[0], "") or str(column["id"]),))),
+        added=beside.added if beside and nullable is not False else (),
     )
 
 
@@ -242,37 +263,127 @@ def _pinned(code: Sequence[Mapping[str, Any]], vcs: VersionControl | None, fs: W
         return None
 
 
-def _others(table: str, pinned: Pinned | None, sql: SqlReading | None) -> tuple[str, ...] | None:
-    """Places in the SQL files of all code sources that may write `table` unseen. All files, not only those of the setting `ddl`:
-    a trigger may stand beside the definitions."""
+def _beside(view: CheckedView, table: Mapping[str, Any], column: Mapping[str, Any], pinned: Pinned | None, sql: SqlReading | None) -> Beside | None:
+    """None: nobody could look."""
     if pinned is None or sql is None:
         return None
     try:
+        read, classes = _read_already(view, str(table["label"]))
+        kind = str(json.loads(column.get("attrs_json") or "{}").get("type", ""))
         settings = {name: ddl_setting(src) for name, (src, _) in pinned.items()}
-        tree, reader, wants = sql.tree_at(pinned), sql.make_reader(), SqlFiles()
-        found: set[str] = set()
-        for name in pinned:
-            loaded = tree.load(name, "", (wants,))
-            found |= {f"{name}:{lost.file}" for lost in loaded.unread if wants.language(lost.file)}
-            found |= _in_files(table, name, {file: text for file, text in loaded.files.items() if not is_undo_file(file)}, settings[name], reader)
-        return tuple(sorted(found))
+        return look_beside(str(table["label"]), str(column["label"]).rpartition(".")[2], kind, sql.tree_at(pinned), settings, sql, read, classes)
     except (ImportError, OSError, RuntimeError, SourceUnreachableError, ValueError):
-        return None  # nobody could look
+        return None
 
 
-def _in_files(table: str, source: str, files: Mapping[str, str], setting: DdlSetting | None, reader: DdlReader) -> set[str]:
-    shown = {file: reader.dialects(file, text) for file, text in files.items()}
-    everywhere = frozenset[str]().union(*shown.values())
-    found = set()
-    for file, text in files.items():
-        own = shown[file] or everywhere
-        dialect = setting.dialect if setting and setting.dialect else next(iter(own)) if len(own) == 1 else ""
-        lines = text.splitlines()
-        for statement in reader.read(source, file, text, dialect).statements:
-            at = statement.place
-            if _may_write(table, statement, "\n".join(lines[at.line - 1:at.line_end])):
-                found.add(f"{source}:{file}:{at.line}")
+def look_beside(
+    table: str, column: str, kind: str, tree: NamingTree, settings: Mapping[str, DdlSetting | None], sql: SqlReading,
+    read: Mapping[tuple[str, str], Sequence[Lines]], classes: Collection[str] = (),
+) -> Beside:
+    """Everything that is committed in these sources and may write the table or change what the column (its type: `kind`) takes. `read`: (source, file)
+    -> the lines of the statements of code from which a reader made something. `classes`: those that stand for the table by a rule of a framework."""
+    found = _InSql(table, column, first_word(kind), sql.make_reader())
+    for name, setting in settings.items():
+        found.source(name, tree, setting)
+    decided = {at: [*read.get(at, ()), *found.read.get(at, ())] for at in (*read, *found.read)}
+    files = {name: tree.naming(name, [table, "sqlite"]) for name in settings}
+    unread = _unread_names(table, set(classes), files, tree, sql, decided)
+    sqlite = any("sqlite" in text.lower() for these in files.values() for text in these.values())
+    others, open_there, limits, added = (tuple(sorted(places)) for places in (found.others, unread, found.limits, found.added))
+    return Beside(others, open_there, limits, added, sqlite)
+
+
+# --- the places that name the table
+
+
+def _read_already(view: CheckedView, table: str) -> tuple[dict[tuple[str, str], list[Lines]], set[str]]:
+    """((source, file) -> the lines of statements from which a reader made a relation or an open place, the classes that stand for the table).
+    A relation to a table of this name in another database counts too: that statement is decided."""
+    store = view.full
+    tables = [str(n["id"]) for n in store.under_names(keys_of_name(table.lower())) if n["type"] == "table" and str(n["label"]).lower() == table.lower()]
+    uses = [e for e in store.neighbours(tables, direction=IN)[1] if e["rel"] in (READ, *WRITES)] if tables else []
+    gaps = store.matching(Where(types=(GAP,), conditions=(Condition("rel", "in", (READ, *sorted(WRITES), EITHER), (GAP,)),)))
+    by = {edge_key(e): str(e["src"]).rpartition("::")[2] for e in uses}
+    read: dict[tuple[str, str], list[Lines]] = {}
+    classes: set[str] = set()
+    for row, proofs in store.evidence_of([*by, *(f"node:{gap}" for gap in sorted(gaps))]).items():
+        for proof in proofs:
+            at = json.loads(proof["locator_json"])
+            if "path" not in at or "line" not in at:
+                continue
+            read.setdefault((str(proof["source"]), str(at["path"])), []).append((int(at["line"]), int(at.get("line_end") or at["line"])))
+            name = str(at.get("symbol") or "")
+            if row in by and name and name != by[row] and (last := name.rpartition(".")[2])[:1].isupper():
+                classes.add(last)  # a framework gives the table its name after this class
+    return read, classes
+
+
+def _unread_names(
+    table: str, classes: set[str], files: Mapping[str, Mapping[str, str]], tree: NamingTree, sql: SqlReading, read: Mapping[tuple[str, str], Sequence[Lines]],
+) -> set[str]:
+    """Each place in a committed file that names the table, or a class that stands for it, and that nobody decided."""
+    found: set[str] = set()
+    held = {(source, path): text for source, these in files.items() for path, text in these.items() if SqlFiles().language(path) != "sql"}
+    texts = {at: sql.texts_in(at[1], text) for at, text in held.items()}
+    classes = classes | {one.owner for these in texts.values() for one in these or () if one.owner and names(table, one.text)}
+    if classes := {one for one in classes if one.lower() != table.lower()}:
+        more = {(source, path): text for source in files for path, text in tree.naming(source, sorted(classes)).items() if SqlFiles().language(path) != "sql"}
+        texts |= {at: sql.texts_in(at[1], text) for at, text in more.items() if at not in held}
+        held |= more
+    for (source, path), these in texts.items():
+        if not held[source, path]:
+            found.add(f"{source}:{path}")  # it is not opened
+        found |= {f"{source}:{path}:{line}" for line in open_lines(held[source, path], these, {table, *classes}, read.get((source, path), ()))}
     return found
+
+
+# --- the SQL files
+
+
+class _InSql:
+    """The statements of all SQL files of all code sources, not only those of the setting `ddl`: a trigger may stand beside the definitions."""
+
+    def __init__(self, table: str, column: str, kind: str, reader: DdlReader) -> None:
+        self.table, self.column, self.kind, self.reader = table, column.lower(), kind, reader
+        self.others, self.limits, self.added = set[str](), set[str](), set[str]()
+        self.read: dict[tuple[str, str], list[Lines]] = {}
+
+    def source(self, name: str, tree: SourceTree, setting: DdlSetting | None) -> None:
+        wants = SqlFiles()
+        loaded = tree.load(name, "", (wants,))
+        self.others |= {f"{name}:{lost.file}" for lost in loaded.unread if wants.language(lost.file)}
+        files = {file: text for file, text in loaded.files.items() if not is_undo_file(file)}
+        shown = {file: self.reader.dialects(file, text) for file, text in files.items()}
+        everywhere = frozenset[str]().union(*shown.values())
+        for file, text in files.items():
+            own = shown[file] or everywhere
+            # Nobody says which server reads it: then it counts what either of them would do.
+            dialects = [setting.dialect] if setting and setting.dialect else sorted(own) if len(own) == 1 else [MYSQL, POSTGRES]
+            defines = setting is not None and (not setting.paths or any(file == path or file.startswith(f"{path}/") for path in setting.paths))
+            for dialect in dialects:
+                self._file(name, file, text, dialect, defines)
+
+    def _file(self, source: str, file: str, text: str, dialect: str, defines: bool) -> None:
+        lines, made = text.splitlines(), False
+        for statement in self.reader.read(source, file, text, dialect).statements:
+            at = statement.place
+            said, place = "\n".join(lines[at.line - 1:at.line_end]), f"{source}:{file}:{at.line}"
+            ours = statement.table is not None and statement.table.name.lower() == self.table.lower()
+            if _may_write(self.table, statement, said) or not defines and statement.action in _DEFINES and (ours or names(self.table, said)):
+                self.others.add(place)
+            elif defines and statement.action not in ("skipped", "unread"):
+                self.read.setdefault((source, file), []).append((at.line, at.line_end))
+            made |= ours and statement.action in ("create", "like")
+            if ours and statement.action in _DEFINES and names("check", said) or "DOMAIN" in statement.kind.split() and names(self.kind, said):
+                self.limits.add(place)
+            if ours and not made and statement.action == "alter" and any(self._leaves_empty(change) for change in statement.changes):
+                self.added.add(place)
+
+    def _leaves_empty(self, change: object) -> bool:
+        """The rows that are there already get no value for the new column."""
+        if not isinstance(change, AddColumn) or change.column.name.lower() != self.column:
+            return False
+        return change.column.nullable is not False and not (change.column.has_default or change.column.auto_increment or change.column.generated)
 
 
 def _may_write(table: str, statement: Statement, text: str) -> bool:
@@ -285,15 +396,7 @@ def _may_write(table: str, statement: Statement, text: str) -> bool:
     words = statement.kind.split()
     if words and words[0] in _WRITES_NOTHING:
         return False
-    return not _RUNS.isdisjoint(words) or _names(table, text)
+    return not _RUNS.isdisjoint(words) or names(table, text)
 
 
-def _names(table: str, text: str) -> bool:
-    """Whether the name stands in the text, in any letters; a longer name that holds it is another one."""
-    table, text = table.lower(), text.lower()
-    if not all(letter.isalnum() or letter in "_$" for letter in table):
-        return table in text
-    return table in "".join(letter if letter.isalnum() or letter in "_$" else " " for letter in text).split()
-
-
-__all__ = ["DecidedWriters", "SqlReading", "by_tool", "can_column_be", "facts_of", "nobody_decided", "why_not"]
+__all__ = ["Beside", "DecidedWriters", "SqlReading", "by_tool", "can_column_be", "facts_of", "look_beside", "nobody_decided", "why_not"]

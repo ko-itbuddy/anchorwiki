@@ -18,6 +18,7 @@ from kagkit.application.db_write_uc import (
 from kagkit.application.fetch_uc import all_rows
 from kagkit.application.index_uc import INDEX, STALE, USE_KIND, mixed_up
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.column_types import as_far_as_known
 from kagkit.domain.code_files import language_without_reader
 from kagkit.domain.code_map import is_test_file
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Column, Gap, Place, Table, TableKey, TableName
@@ -174,6 +175,7 @@ class _Values:
     """What the statements of the code do with the columns that somebody follows. Only a statement on a table of such a column is asked."""
 
     def __init__(self, tables: Sequence[Table], followed: Sequence[str]) -> None:
+        self.sqlite = False  # whether the code that is read names SQLite
         self.tables, self.followed = {t.key: t for t in tables}, frozenset(followed)
         self.watched = {t.key for t in tables if self.followed & {t.column_id(c.name) for c in t.columns}}
 
@@ -223,7 +225,7 @@ class _Values:
         dialects = set()
         for name, link in named.items():
             if (table := self.tables.get(link.table)) is not None:
-                columns[name] = table.columns
+                columns[name] = as_far_as_known(table, self.sqlite)
                 dialects.add(table.dialect)
             elif (shown := in_code.get(link.table)) is not None:  # only the names are known, not whether one takes NULL
                 columns[name] = [Column(c, "", Place(at.file, at.line, at.line_end), nullable=None) for c, at in shown.columns.items()]
@@ -258,6 +260,7 @@ def _read_use(
         used.code_tables += own.shown.values()
         made, missed = join(use, targets, tables, own)
         used.links += made
+        values.sqlite = any("sqlite" in text.lower() for text in loaded.files.values())
         said, unread, silent = values.of(use.statements, made, list(own.shown.values()))
         used.values += said
         used.not_named |= silent

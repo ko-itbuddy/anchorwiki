@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from kagkit.adapters.route_map.react import names_around, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
+from kagkit.adapters.route_map.ts_browser import asked, is_xhr, may_ask
 from kagkit.adapters.route_map.ts_values import (
     OPAQUE,
     Interceptor,
@@ -958,7 +959,18 @@ class Project:
                 url = self._option(where, "url", OPAQUE)
         return Request(verb, url if url is not None else OPAQUE, client, call)
 
+    def _by_the_browser(self, call: Ref) -> Request | None:
+        function = _function(call.node)
+        holder = child(function, "object") if function is not None and function.type == "member_expression" else None
+        made = self.lookup(text(holder), call) if holder is not None and holder.type == "identifier" else None
+        if (found := asked(call.node, made is not None and made.ref is not None and is_xhr(made.ref.node))) is None:
+            return None
+        verb, address = found
+        return Request(lit(verb) if isinstance(verb, str) else self.value(call.at(verb)), self.value(call.at(address)), Client("fetch"), call)
+
     def primitive(self, call: Ref) -> Request | None:
+        if (browser := self._by_the_browser(call)) is not None:
+            return browser
         function = _function(call.node)
         args = _arguments(call.node)
         if function is None or not args:
@@ -1264,7 +1276,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
 
 class TsCallReader:
     name = "ts-calls"
-    version = f"7+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"8+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     side = "call"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -1322,7 +1334,7 @@ class TsCallReader:
         calls = [
             module.root.at(node)
             for module in project.modules.values()
-            for node in walk(module.root.node) if node.type == "call_expression"
+            for node in walk(module.root.node) if node.type == "call_expression" or may_ask(node)
         ]
         sent: list[Request] = []
         sends: dict[tuple[str, int, int], set[Call | Gap]] = {}  # call expression -> what it sends
