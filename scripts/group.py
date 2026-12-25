@@ -19,7 +19,9 @@ stop_if_too_old("group", packages=True)  # before an import that such a Python c
 from kagkit.adapters.grouper.child import CHILD, TIME_LIMIT, ChildRun, answer  # noqa: E402
 from kagkit.application.group_uc import Grouped, clear_groups, run_grouping  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER, UnknownGrouper, look  # noqa: E402
+from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
+from kagkit.domain.told import in_text  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_grouper  # noqa: E402
 
 NOTE = "calculated groups, not evidence"
@@ -83,6 +85,9 @@ def _tell(name: str, done: Grouped, dry_run: bool, as_json: bool) -> int:
                   + ("" if done.mapped else "; map.py draws such relations"))
     else:
         print(f"ok group clear: {rows}")
+    if done.words:
+        print(f"note group: {len(done.words)} everyday word(s) stood on calculated groups, where no search reads them, and {how} taken out: "
+              f"{in_text(mask_values(', '.join(done.words)))}")
     if done.renamed:
         shown = ", ".join(f"{old} -> {new}" for old, new in done.renamed[:5])
         print(

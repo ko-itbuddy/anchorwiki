@@ -11,7 +11,7 @@ from typing import Any
 from kagkit.domain.derived import compute_fingerprint, derive_term_rules
 from kagkit.domain.disclosure import own_sources
 from kagkit.domain.documents import DOCUMENT
-from kagkit.domain.grouping import NO_GROUPER, look
+from kagkit.domain.grouping import NO_GROUPER, look, words_on_groups
 from kagkit.domain.index_type import INDEX
 from kagkit.domain.layer_rules import check_all_layers
 from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, Rows
@@ -227,4 +227,7 @@ def groups(rows: Rows, pack: Pack, named: str, merge_gate: bool) -> CheckResult:
         return CheckResult("C21_groups", True, f"kb.toml names {named!r}, and it has not run: uv run scripts/group.py" if waits else "no groups", warning=waits)
     if why := [*found.broken, *found.old]:
         return CheckResult("C21_groups", not (found.broken or merge_gate), f"{'; '.join(why)}. {again}", warning=True)
-    return CheckResult("C21_groups", True, f"{found.name}@{found.version}: {found.groups} group(s), {found.members} member(s)")
+    said = f"{found.name}@{found.version}: {found.groups} group(s), {found.members} member(s)"
+    if words := sum(map(bool, words_on_groups(rows, pack).values())):
+        said += f"; {words} everyday word(s) stand on groups, where no search reads them: uv run scripts/group.py takes them out"
+    return CheckResult("C21_groups", True, said, warning=bool(words))
