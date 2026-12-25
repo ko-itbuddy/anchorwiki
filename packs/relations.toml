@@ -7,7 +7,8 @@
 
 # `asked` holds the words with which a question asks for the relation: `ko` how a Korean word begins, `en` whole words,
 # `done` participles ("is blocked", "blocked by"), `unless` phrases that ask for nothing, `not_first` orders such as "show",
-# `shared` the words that another relation of a pack has too. A pack may say `asked` of its own relations.
+# `shared` the words that another relation of a pack has too. `at_src` and `at_dst` hold such a table for words that ask for the
+# relation from that end only: what a decision "touches". A pack may say `asked` of its own relations.
 # `now` says that a name is retired and which one is used instead; with a role, only from sources of that role.
 
 # For types that do not say a role; the `role` of the type itself wins.
@@ -50,6 +51,7 @@ now = "contains"
 [groups]
 purpose = "structure"
 means = "the program counted dst into the group src"
+asked = { ko = ["어느 묶음", "어떤 묶음", "무슨 묶음", "같은 묶음", "묶음에 든", "묶음에 속", "묶인", "묶여"], en = ["which group", "what group", "same group", "in the group", "grouped with", "group members"] }
 way = "one"
 at_src = { ko = "이 묶음의 구성원", en = "groups" }
 at_dst = { ko = "이것이 속한 묶음", en = "in group" }
@@ -268,7 +270,7 @@ now = "specifies"
 [implements]
 purpose = "rule"
 means = "src does what the rule dst says"
-asked = { ko = ["구현하", "구현한", "구현했", "구현해", "구현되", "구현됐"], en = ["implements", "implementing", "implementers"], done = ["implemented"], unless = ["구현해줘", "구현해 줘", "구현해주", "구현해 주"] }
+asked = { ko = ["구현하", "구현한", "구현했", "구현해", "구현되", "구현됐", "지키", "지켜", "지킨", "지켰"], en = ["implements", "implementing", "implementers", "keep", "keeps", "complies with", "comply with"], done = ["implemented"], unless = ["keep in mind", "지켜보", "지켜봐", "지켜볼", "구현해줘", "구현해 줘", "구현해주", "구현해 주"] }
 way = "one"
 at_src = { ko = "이것이 구현하는 규칙", en = "implements" }
 at_dst = { ko = "이 규칙을 구현하는 곳", en = "implemented in" }
@@ -289,7 +291,7 @@ follows = "src"
 [decides]
 purpose = "rule"
 means = "the decision src says how dst has to be"
-asked = { ko = ["결정하", "결정한", "결정했", "결정해"], en = ["decides", "deciding"], done = ["decided"], unless = ["결정해줘", "결정해 줘", "결정해주", "결정해 주"] }
+asked = { ko = ["결정하", "결정한", "결정했", "결정해", "정한", "정했"], en = ["decides", "deciding"], done = ["decided"], unless = ["결정해줘", "결정해 줘", "결정해주", "결정해 주"], at_src = { ko = ["건드리", "건드린", "건드렸"], en = ["touch", "touches"] } }
 way = "one"
 at_src = { ko = "이 결정이 정한 대상", en = "decides" }
 at_dst = { ko = "이것을 정한 결정", en = "decided by" }
@@ -351,6 +353,7 @@ between = [["rule", "rule"], ["decision", "decision"]]
 [changes]
 purpose = "change"
 means = "the work src changes dst"
+asked = { ko = ["고치", "고쳐", "고친", "고칠", "바꾸", "바꿔", "바꾼", "바꿀", "바꿨", "수정", "변경"], en = ["change", "changes", "changing", "ticket changed", "tickets changed"], done = ["changed", "modified"], shared = ["고치", "고쳐", "고친", "고칠", "바꾸", "바꿔", "바꾼", "바꿀", "바꿨", "수정", "변경", "change", "changes", "changing", "changed", "modified"], at_src = { ko = ["건드리", "건드린", "건드렸"], en = ["touch", "touches"] } }
 way = "one"
 at_src = { ko = "이 티켓이 바꾸는 대상", en = "changes" }
 at_dst = { ko = "이것을 바꾸는 티켓", en = "changed by" }
@@ -427,6 +430,7 @@ writer = "tool-only"
 [relates_to]
 purpose = "undecided"
 means = "somebody linked the two and did not say why"
+asked = { ko = ["관련 티켓", "관련된 티켓", "관련 있는 티켓"], en = ["related ticket", "related tickets", "relates to"] }
 way = "two"
 at_src = { ko = "관련(까닭 없음)", en = "related, reason not said" }
 between = [["work", "work"]]

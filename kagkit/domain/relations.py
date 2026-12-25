@@ -87,8 +87,10 @@ _LINKED = re.compile(r"다음|이전|이동|넘어가|넘어감|이어지|이어
 _BEHIND_A_TITLE = {*KOREAN_PARTICLES, *(a + b for a in ("에서", "에", "으로", "로", "와", "과") for b in ("는", "도", "만"))} - {"서"}
 
 
-def titles_in(question: str, labels: Mapping[str, str]) -> dict[str, str]:
-    """Id -> its whole title as the question writes it, when the question asks for links. Of titles inside each other the longest."""
+def titles_in(question: str, labels: Mapping[str, str], asks: Callable[[str, str], bool] | None = None) -> dict[str, str]:
+    """Id -> its whole title as the question writes it, when the question asks for links. Of titles inside each other the longest.
+
+    `asks`: whether the question asks for something else that is told of this id, whose title it writes so; that decides then."""
     found: dict[str, tuple[int, int]] = {}
     for one, label in labels.items():
         for at in re.finditer(rf"(?<!\w){re.escape(label.strip())}(\w*)", question, re.I) if label.strip() else ():
@@ -98,9 +100,10 @@ def titles_in(question: str, labels: Mapping[str, str]) -> dict[str, str]:
     bare = question
     for start, end in found.values():
         bare = bare[:start] + "_" * (end - start) + bare[end:]
-    if not _LINKED.search(bare):
+    if asks is None and not _LINKED.search(bare):
         return {}
-    return {one: question[a:b] for one, (a, b) in found.items() if not any((c, d) != (a, b) and c <= a and b <= d for c, d in found.values())}
+    whole = {one: question[a:b] for one, (a, b) in found.items() if not any((c, d) != (a, b) and c <= a and b <= d for c, d in found.values())}
+    return {one: written for one, written in whole.items() if asks is None or asks(one, written)}
 
 
 def beside_its_type(question: str, label: str, types: Iterable[str]) -> bool:
@@ -122,9 +125,10 @@ def asked_for(question: str, written: str, names: Iterable[str], words: Mapping[
         bare = re.sub(re.escape(name), lambda m: "_" * len(m[0]), bare, flags=re.I)
     # Of several changes asked for, the first of `_ANSWERED_BY` names the list of what may do one of them.
     rels = [*(rel for rel in words if rel not in _ANSWERED_BY), *(rel for rel in _ANSWERED_BY if rel in words)]
-    found = {rel: m for rel in rels if (m := find(words[rel], bare))}
 
     def direction(verb: re.Match[str]) -> str:
+        if verb.end() <= start and (verb[0].lower().endswith(" by") or bare[verb.end():start].lower().split()[:1] == ["by"]):
+            return OUT  # "changed by X": X is what changes it
         if _WHO.search(bare):
             return IN
         if _WHAT.search(bare):
@@ -138,7 +142,13 @@ def asked_for(question: str, written: str, names: Iterable[str], words: Mapping[
             return IN if verb.start() < start or _PASSIVE.search(bare[:start]) else OUT
         return ""
 
-    return {rel: direction(m) for rel, m in found.items()}
+    found: dict[str, str] = {}
+    for rel in rels:
+        if verb := find(words[rel], bare):
+            found[rel] = direction(verb)
+        elif way := next((way for own, way in ((words[rel].at_src, OUT), (words[rel].at_dst, IN)) if own and find(own, bare)), ""):
+            found[rel] = way
+    return found
 
 
 def _answers(rel: str, place: Place, wider: set[str]) -> bool:
@@ -472,7 +482,7 @@ def _lines_of(one: Mapping[str, Any], badge: Callable[[Mapping[str, Any]], str],
                      else f"    {in_text(one['label'])} {group['arrow']} * {_name(group, False)} ({in_text(group['rel'])}): {_number(group, False)}{_look_mark([group], False)}{of_all}")
         for item, date in zip(group["items"], written, strict=True):
             name = f"`{badge(item)}` `{_code(item['id'])}`" if korean else f"{badge(item)} {in_text(item['id'])}"
-            lines.append(f"    - {name}{_arrow(one, group, item, code, korean)} {code(item['place']) or '미확인'}{_word(group, item, code)}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
+            lines.append(f"    - {name}{_arrow(one, group, item, code, korean)} {', '.join(map(code, (item['place'] or '미확인', *item.get('also', ()))))}{_word(group, item, code)}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
         lines += _kind_not_recorded(group, korean)
         lines += _what_may_be_missing(group, korean)
     if others:

@@ -129,7 +129,7 @@ flowchart TB
 
 ### 무코드 커스터마이징 (`packs/<이름>/`)
 코드를 건드리지 않고 도메인 팩 폴더만 수정해 새 분야로 확장할 수 있습니다.
-- `types.toml`: 노드 종류, 필드 타입(`text`/`int`/`float`/`bool`/`date`, `?` 선택), 관계(`src`/`dst` 타입 제약) 질문의 어떤 말이 그 관계를 묻는지도 관계 옆에 적습니다(`asked`, 여러 팩이 쓰는 관계는 `packs/relations.toml`에 이미 있습니다).
+- `types.toml`: 노드 종류, 필드 타입(`text`/`int`/`float`/`bool`/`date`, `?` 선택), 관계(`src`/`dst` 타입 제약) 질문의 어떤 말이 그 관계를 묻는지도 관계 옆에 적습니다(`asked`, 한쪽 끝에서만 통하는 말은 그 안의 `at_src`나 `at_dst`에 적습니다. 여러 팩이 쓰는 관계는 `packs/relations.toml`에 이미 있습니다).
 - `terms.toml`: 자동 키워드 추출 규칙(`identifier_split`, `title_words`, `field_value`)과 초기 한국어/영어 씨앗 용어
 - `evidence.toml` / `extract.toml`: 근거 어댑터(`code`, `doc`, `doc_lines`, `law`, `paper`, `web`, `design`)와 청커 규칙. `globs`에는 `*`, `**`, `?`, `[ab]`, `{ts,tsx}`를 쓴다
 - `reviewer.md`: 독립 검토 체크리스트

@@ -8,7 +8,10 @@ from pathlib import Path
 
 import tests  # noqa: F401  (settings of the test run)
 from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.application.relations_uc import _that_it_can_have, words_of_pack
+from types import SimpleNamespace
+
+from kagkit.application.relations_uc import _named_by_title, _that_it_can_have, _without_empty_guesses, words_of_pack
+from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_read import _rel
 from kagkit.domain.pack_schema import lint_pack
 from kagkit.domain.relation_catalogue import with_meanings
@@ -18,11 +21,17 @@ PACKS = Path(__file__).resolve().parents[1] / "packs"
 LOADER = TomlPackLoader()
 SHIPPED = ("code-repo", "confluence-wiki", "jira-tickets", "policy-docs", "ui-design", "work-log")
 JIRA = LOADER.load(str(PACKS / "jira-tickets"))
+FIVE = merge_packs([LOADER.load(str(PACKS / name)) for name in SHIPPED if name != "work-log"], LOADER.catalogue())
 
 
 def asked(question: str, pack: str = "jira-tickets", name: str = "SHOP-7", kind: str = "ticket") -> dict[str, str]:
     loaded = LOADER.load(str(PACKS / pack))
-    return _that_it_can_have(asked_for(question, name, [name], words_of_pack(loaded)), loaded, kind)
+    return _that_it_can_have(asked_for(question, name, [name], words_of_pack(loaded, kind)), loaded, kind)
+
+
+def across(question: str, name: str, kind: str) -> dict[str, str]:
+    """The same in a wiki with five packs."""
+    return _that_it_can_have(asked_for(question, name, [name], words_of_pack(FIVE, kind)), FIVE, kind)
 
 
 def of_ones_own(**rels: dict):
@@ -66,10 +75,64 @@ class Words(unittest.TestCase):
 
     def test_a_relation_of_a_pack_of_ones_own_brings_its_words(self) -> None:
         pack = of_ones_own(feeds={"ko": ["먹이"], "en": ["feeds"]})
-        self.assertEqual(list(asked_for("뭐가 x 를 먹이나?", "x", ["x"], words_of_pack(pack))), ["feeds"])
+        self.assertEqual(list(asked_for("뭐가 x 를 먹이나?", "x", ["x"], words_of_pack(pack, "ticket"))), ["feeds"])
+
+
+    def test_what_a_ticket_changes_and_what_code_changes(self) -> None:
+        for question, name, kind, want in (
+            ("SHOP-7 이 바꾼 함수는?", "SHOP-7", "ticket", {"changes": OUT}), ("which function did SHOP-7 change?", "SHOP-7", "ticket", {"changes": OUT}),
+            ("which function was changed by SHOP-7?", "SHOP-7", "ticket", {"changes": OUT}), ("refund 를 바꾼 티켓은?", "refund", "function", {"changes": IN}),
+            ("refund 가 바꾸는 테이블은?", "refund", "function", {"updates": OUT}), ("what does refund change?", "refund", "function", {"updates": OUT}),
+            ("누가 orders 를 바꿔?", "orders", "table", {"updates": IN, "changes": IN}),
+        ):
+            self.assertEqual(across(question, name, kind), want, question)
+
+    def test_words_that_ask_from_one_end_only(self) -> None:
+        self.assertEqual(across("D-1 이 건드리는 것은?", "D-1", "decision"), {"decides": OUT, "specifies": OUT})  # its retired name too
+        self.assertEqual(across("what does SHOP-7 touch?", "SHOP-7", "ticket"), {"changes": OUT})
+        self.assertEqual(across("orders 를 건드리는 코드는?", "orders", "table"), {})
+
+    def test_which_policy_a_screen_keeps(self) -> None:
+        self.assertEqual(across("refund-form 이 지키는 규정은?", "refund-form", "screen"), {"implements": OUT})
+        self.assertEqual(across("which code keeps art.1?", "art.1", "article"), {"implements": IN})
+        self.assertEqual(across("refund-form 은 더 지켜보자", "refund-form", "screen"), {})
+
+    def test_groups_projects_and_tickets_that_are_only_related(self) -> None:
+        self.assertEqual(across("refund 는 어느 묶음이야?", "refund", "function"), {"groups": IN})
+        self.assertEqual(asked("L-1 은 어느 프로젝트 일이야?", "work-log", "L-1", "done"), {"in_project": OUT})
+        self.assertEqual(list(asked("SHOP-7 과 관련된 티켓은?")), ["relates_to"])
+        self.assertEqual(asked("SHOP-7 과 관련된 코드는?"), {})
+
+    def test_a_guess_without_a_row_is_not_told_beside_the_other_one(self) -> None:
+        both, row = {"updates": IN, "changes": IN}, {"rel": "updates"}
+        self.assertEqual(_without_empty_guesses(both, [row], FIVE), {"updates": IN})
+        self.assertEqual(_without_empty_guesses(both, [row, {"rel": "changes"}], FIVE), both)
+        self.assertEqual(_without_empty_guesses({"changes": OUT}, [], FIVE), {"changes": OUT})
+        self.assertEqual(_without_empty_guesses({"decides": OUT, "specifies": OUT}, [], FIVE), {"decides": OUT})
+
+    def test_a_thing_is_called_by_its_title_where_the_question_asks_for_its_relations(self) -> None:
+        items = [{"id": "s", "type": "screen", "label": "환불 신청 화면"}, {"id": "d", "type": "decision", "label": "환불 기한"},
+                 {"id": "one", "type": "section", "label": "기한"}, {"id": "f", "type": "function", "label": "환불 기한"}]
+        outcome = SimpleNamespace(bundle={"s1": {"kind": "nodes", "items": items}})
+        for question, want in (("환불 신청 화면이 지키는 정책은?", {"s": "환불 신청 화면"}), ("환불 기한이 정한 것은?", {"d": "환불 기한"}),
+                               ("환불 기한이 건드리는 화면은?", {"d": "환불 기한"}), ("환불 신청 화면을 알려 줘", {}),
+                               ("환불 신청 화면에서 다음은 어디로?", {"s": "환불 신청 화면"})):
+            self.assertEqual(_named_by_title(outcome, question, FIVE), want, question)
 
 
 class Claims(unittest.TestCase):
+    def test_every_relation_of_a_shipped_pack_has_words_in_both_languages(self) -> None:
+        for pack in (FIVE, LOADER.load(str(PACKS / "work-log"))):
+            silent = [name for name, spec in pack.rels.items() if not name.startswith("ext.") and not (spec.asked.ko and (spec.asked.en or spec.asked.done))]
+            self.assertEqual(silent, [], pack.name)
+
+    def test_the_words_of_one_end_are_a_table_of_their_own(self) -> None:
+        pack = of_ones_own(feeds={"at_src": {"ko": ["먹이"]}}, serves={"at_src": {"ko": ["먹이"]}})
+        self.assertIn("both claim '먹이 (at_src)'", "".join(lint_pack(pack)))
+        for wrong in ({"at_src": ["먹이"]}, {"at_src": {"at_dst": {"ko": ["먹이"]}}}, {"at": {"ko": ["먹이"]}}):
+            with self.assertRaisesRegex(ValueError, "asked has to be a table"):
+                of_ones_own(feeds=wrong)
+
     def test_no_word_of_a_shipped_pack_is_claimed_twice(self) -> None:
         for name in SHIPPED:
             pack = LOADER.load(str(PACKS / name))

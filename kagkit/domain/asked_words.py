@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from typing import Any
 
 
@@ -16,23 +16,42 @@ class Asked:
     unless: tuple[str, ...] = ()  # phrases in which the words ask for nothing: "show me"
     not_first: tuple[str, ...] = ()  # English words that are an order, not a question, when they begin it
     shared: tuple[str, ...] = ()  # of the words above, those that another relation of a pack claims too, on purpose
+    at_src: Asked | None = None  # words that ask for the relation only from the thing that acts: what a decision "touches"
+    at_dst: Asked | None = None  # and only from the thing at the other end
 
     def claimed(self) -> set[str]:
-        """The words that no other relation of the same pack may have."""
-        return {w.lower() for w in (*self.ko, *self.en, *self.done, *self.not_first)} - {w.lower() for w in self.shared}
+        """The words that no other relation of the same pack may have, those of one end with the end."""
+        own = {w.lower() for w in (*self.ko, *self.en, *self.done, *self.not_first)} - {w.lower() for w in self.shared}
+        return own | {f"{w} ({end})" for end in ENDS if (words := getattr(self, end)) for w in words.claimed()}
+
+    def of_ends(self, src: bool, dst: bool) -> Asked:
+        """Without the words of an end that the thing asked about cannot stand at."""
+        return replace(self, at_src=self.at_src if src else None, at_dst=self.at_dst if dst else None)
+
+
+ENDS = ("at_src", "at_dst")
+_LISTS = tuple(f.name for f in fields(Asked) if f.name not in ENDS)
 
 
 def read_asked(raw: Any) -> Asked:
-    """`asked = { ko = [...], en = [...] }` of a relation. Raises ValueError."""
-    known = [f.name for f in fields(Asked)]
-    if not isinstance(raw, Mapping) or set(raw) - set(known) or not all(
-            isinstance(words, list) and all(isinstance(w, str) and w.strip() for w in words) for words in raw.values()):
-        raise ValueError(f"asked has to be a table of lists of words, with no other keys than {', '.join(known)}")
-    return Asked(**{key: tuple(words) for key, words in raw.items()})
+    """`asked = { ko = [...], en = [...], at_src = { ko = [...] } }` of a relation. Raises ValueError."""
+    def right(key: str, words: Any) -> bool:
+        if key in ENDS:
+            return isinstance(words, Mapping) and not set(words) & {*ENDS}
+        return key in _LISTS and isinstance(words, list) and all(isinstance(w, str) and w.strip() for w in words)
+
+    if not isinstance(raw, Mapping) or not all(right(key, words) for key, words in raw.items()):
+        raise ValueError(f"asked has to be a table of lists of words, with no other keys than {', '.join(_LISTS)}; {' and '.join(ENDS)} hold such a table for one end")
+    said: dict[str, Any] = {key: read_asked(words) if key in ENDS else tuple(words) for key, words in raw.items()}
+    return Asked(**said)
 
 
 def merged(*several: Asked) -> Asked:
-    return Asked(**{f.name: tuple(dict.fromkeys(w for one in several for w in getattr(one, f.name))) for f in fields(Asked)})
+    made: dict[str, Any] = {key: tuple(dict.fromkeys(w for one in several for w in getattr(one, key))) for key in _LISTS}
+    for end in ENDS:
+        if words := [getattr(one, end) for one in several if getattr(one, end)]:
+            made[end] = merged(*words)
+    return Asked(**made)
 
 
 def _either(words: tuple[str, ...]) -> str:

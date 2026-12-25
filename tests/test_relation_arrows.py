@@ -10,7 +10,7 @@ import tests  # noqa: F401  (settings of the test run)
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.application.query_text import ResultText
 from kagkit.application.query_uc import _say_what_is_known
-from kagkit.domain.answer_schema import _Page
+from kagkit.domain.answer_schema import _Page, grade_badge
 from kagkit.domain.relations import IN, grouped, lines_of_relations
 
 PACKS = Path(__file__).resolve().parents[1] / "packs"
@@ -33,6 +33,13 @@ class Arrows(unittest.TestCase):
         so_far = SimpleNamespace(weak=set(), linked_by={}, results={"e": {"kind": "edges", "items": [dict(TWO, two_way=False), dict(ONE)]}})
         _say_what_is_known(wiki, so_far, SimpleNamespace())
         self.assertEqual([e.get("two_way", False) for e in so_far.results["e"]["items"]], [True, False])
+
+    def test_a_link_without_a_reason_is_no_confirmed_ground(self) -> None:
+        link = {**TWO, "no_reason": True, "confirmed_by": "person"}
+        page = SimpleNamespace(badge=grade_badge, now=False, dated=lambda when: "")
+        self.assertIn("`[heuristic:미확인]` `a` ↔ `relates_to` ↔ `b` [무슨 관계인지 정해지지 않음]", _Page.edge_line(page, link))
+        self.assertIn("b [heuristic:미확인] [what relation it is was never said]", ResultText(SimpleNamespace(decisions={}), {}, False, {})._edges([link])[0])
+        self.assertEqual(grade_badge({**TWO, "confirmed_by": "person"}), "[confirmed:person]")
 
     def test_a_line_of_the_answer(self) -> None:
         page = SimpleNamespace(badge=lambda e: "b", now=False, dated=lambda when: "")
