@@ -51,6 +51,10 @@ ASKED = {
     "attribute": ("이용규칙", "--where", "effective_from >= 2025-01-01"),
     "attribute without words": ("--where", "effective_from >= 2025-01-01", "--sort", "effective_from"),
     "type": ("이용규칙", "--type", "regulation"),
+    "grade": ("이용규칙", "--confidence", "heuristic"),
+    "grade without words": ("--confidence", "confirmed,heuristic"),
+    "not reviewed": ("이용규칙", "--reviewed", "no"),
+    "not reviewed without words": ("--reviewed", "no,refuted"),
 }
 # Who asks > method of the store: the tables read whole on purpose, because the answer is about all of them.
 ON_PURPOSE = {

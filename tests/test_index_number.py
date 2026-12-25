@@ -14,7 +14,7 @@ from kagkit.domain.derived import INDEX_VERSION
 from kagkit.domain.model import TABLE_SPECS, Rows
 
 # (INDEX_VERSION, the sum of what it makes of the rows below): change both, never the sum alone.
-AS_IT_IS = (13, "96417346604a61e2")
+AS_IT_IS = (14, "f07c6ef971b97afb")
 
 
 class IndexNumberTest(unittest.TestCase):

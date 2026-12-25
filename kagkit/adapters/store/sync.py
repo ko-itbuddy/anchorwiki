@@ -120,7 +120,6 @@ def _made(part: Rows, pack: Pack, concepts: Collection[str]) -> _Made:
     of_concepts = Rows.empty()
     of_concepts.set_table("concept", [c for c in part.table("concept") if c["key"] in concepts])
     of_concepts.set_table("term", [t for t in part.table("term") if t["concept"] in concepts])
-    there = {n["id"] for n in part.table("node")}
     return _Made(
         {n["id"]: (tuple(map(index_text, (node_id_tokens(n["id"]), n["label"], n["summary"], own.get(n["id"], "")))),
                    index_text(said[n["id"]]) if said.get(n["id"]) else None) for n in part.table("node") if is_searchable(n, pack)},
@@ -131,7 +130,7 @@ def _made(part: Rows, pack: Pack, concepts: Collection[str]) -> _Made:
             "node_name": {(name, n["id"]) for n in part.table("node") for name in keys_of_row(n["id"], n["label"])},
             "node_attr": {(f, n["id"], v) for n in part.table("node") for f, v in json.loads(n["attrs_json"] or "{}").items() if isinstance(v, (str, int, float))},
             "node_source": {(e["source"], e["row_key"].removeprefix("node:")) for e in part.table("evidence")},
-            "node_review": {v for v in map(tuple, node_verdicts(part)) if v[0] in there},
+            "node_review": set(node_verdicts(part)),
             "concept_name": set(map(tuple, names_of_concepts(of_concepts))),
         },
     )

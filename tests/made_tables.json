@@ -25,7 +25,7 @@
 "node_fts": {"checks": 0, "columns": "id_tokens: label: summary: words:", "indexes": [], "kind": "virtual", "refers": []},
 "node_fts_key": {"checks": 0, "columns": "docid:INTEGER* id:TEXT!", "indexes": ["node_fts_key_by_id id"], "kind": "table strict", "refers": []},
 "node_name": {"checks": 0, "columns": "name:TEXT!* node_id:TEXT!*", "indexes": ["pk name,node_id unique"], "kind": "table without rowid strict", "refers": []},
-"node_review": {"checks": 0, "columns": "node_id:TEXT!* verdict:TEXT!", "indexes": ["node_review_by_verdict verdict", "pk node_id unique"], "kind": "table without rowid strict", "refers": []},
+"node_review": {"checks": 0, "columns": "node_id:TEXT!* verdict:TEXT!*", "indexes": ["pk verdict,node_id unique"], "kind": "table without rowid strict", "refers": []},
 "node_source": {"checks": 0, "columns": "source:TEXT!* node_id:TEXT!*", "indexes": ["pk source,node_id unique"], "kind": "table without rowid strict", "refers": []},
 "review_row": {"checks": 2, "columns": "uid:INTEGER* item:INTEGER! round:INTEGER! verdict:TEXT! row_sha256:TEXT! reason:TEXT! reviewer_checklist_version:TEXT! reviewed_at:TEXT!", "indexes": ["u item,round unique"], "kind": "table strict", "refers": ["item>item.uid NO ACTION", "verdict>vocab_verdict.key NO ACTION"]},
 "row_time": {"checks": 1, "columns": "uid:INTEGER* created_at:TEXT updated_at:TEXT elsewhere:INTEGER!", "indexes": [], "kind": "table strict", "refers": ["uid>item.uid CASCADE"]},

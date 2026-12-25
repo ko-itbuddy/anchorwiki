@@ -189,12 +189,10 @@ def confirmed_without_evidence(rows: Rows) -> dict[str, str]:
 
 
 def node_verdicts(rows: Rows) -> list[tuple[str, str]]:
-    """(node id, its latest verdict that counts) of every reviewed node; `person` for a pass that a person gave."""
-    by_person = checked_by_person(rows)
-    return sorted(
-        (key.removeprefix("node:"), "person" if key in by_person else str(review["verdict"]))
-        for key, review in latest_verdicts(rows).items() if key.startswith("node:")
-    )
+    """(node id, its latest verdict that counts) of every node; `person` for a pass that a person gave, `no` without a review that counts."""
+    by_person, latest = checked_by_person(rows), latest_verdicts(rows)
+    said = {key: "person" if key in by_person else str(review["verdict"]) for key, review in latest.items()}
+    return sorted((str(n["id"]), said.get(f"node:{n['id']}", "no")) for n in rows.table("node"))
 
 
 def latest_verdicts(rows: Rows) -> dict[str, Mapping[str, Any]]:
