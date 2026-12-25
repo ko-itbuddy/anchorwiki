@@ -408,8 +408,7 @@ class _Packing:
             info["decisions"] = beside.strip()
         if e.get("undecided"):
             info["undecided"] = list(e["undecided"])
-        if e.get("two_way"):
-            info["two_way"] = True
+        info |= {name: True for name in ("two_way", "no_reason") if e.get(name)}
         if e.get("several_definitions"):
             info["several_definitions"] = str(e["several_definitions"])
         if evs:
@@ -628,12 +627,18 @@ def build_answer_packet(
     )
 
 
+NO_REASON = " [무슨 관계인지 정해지지 않음]", " [what relation it is was never said]"  # of a link that is no ground for a statement
+
+
 def grade_badge(item: Mapping[str, Any], unverified_badge: str = "미확인") -> str:
     """The grade as shown; a confirmed row says who confirmed it, and without a record that is a model.
 
-    A model had nothing to check a row against that cites nothing: that one is shown as unconfirmed.
+    A model had nothing to check a row against that cites nothing: that one is shown as unconfirmed. So is a link of which nobody said
+    the reason: what was confirmed is only that somebody wrote it.
     """
     confidence = item.get("confidence")
+    if item.get("no_reason") and confidence == "confirmed":
+        return f"[heuristic:{unverified_badge}]"
     if confidence == "confirmed" and item.get("no_source") and item.get("confirmed_by") != PERSON:
         return f"[heuristic:{unverified_badge}]"
     if confidence == "confirmed":
@@ -927,7 +932,7 @@ class _Page:
         undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
         several = f" **[{_cell(e['several_definitions'])}]**" if e.get("several_definitions") else ""
         rel = f"`{_code(e['rel'])}`"
-        return f"- `{self.badge(e)}` `{_code(e['src'])}` {joined(rel, e.get('two_way'))} `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{_behind(str(e.get('running_branch') or ''))}{_behind(_cell(e.get('ended', '')))}{undecided}"
+        return f"- `{self.badge(e)}` `{_code(e['src'])}` {joined(rel, e.get('two_way'))} `{_code(e['dst'])}`{NO_REASON[0] if e.get('no_reason') else ''}{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{_behind(str(e.get('running_branch') or ''))}{_behind(_cell(e.get('ended', '')))}{undecided}"
 
     def relations(self, unsure: bool) -> list[str]:
         packet = self.packet

@@ -33,6 +33,7 @@ The marks above say whether what is written matches the original. The marks belo
 | `[weak: 질문의 일부만 맞음. 환불 있음]` (fits only in part) | It holds only a small part of the words of your question. Sometimes it does not say which. | It may be the answer or about something else. Read whether the original answers your question. |
 | `답이 아닌 단서` (part 6, leads) | Rows found only through everyday words that nobody has reviewed yet. They are not part of the answer or its counts, except a row marked `위의 표에도 있음` (also in the table above). | First check in the original whether it is about your question. |
 | `[undecided: 아직 정해지지 않음]` | It is recorded, but not decided yet. | Do not use it as a rule; ask the person in charge. |
+| `[무슨 관계인지 정해지지 않음]` (what relation it is was never said) | Somebody linked the two as "related" and gave no reason. | Do not use it as confirmed evidence. When you learn what relation it is, record that one. |
 
 A row without these marks may still not be the answer. Always read whether the cited original answers your question.
 

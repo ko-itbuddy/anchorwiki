@@ -11,7 +11,7 @@ from kagkit.application.running_uc import NOTHING_BESIDE
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited
 from kagkit.application.wiki_reads import SoFar, Wiki
 from kagkit.domain.addresses import address_note
-from kagkit.domain.answer_schema import grade_badge
+from kagkit.domain.answer_schema import NO_REASON, grade_badge
 from kagkit.domain.decision import place, stands_beside
 from kagkit.domain.filters import Filtered
 from kagkit.domain.found_rows import marks_of
@@ -180,7 +180,7 @@ class ResultText:
         for e in sorted(items, key=lambda e: self.beside.gone(drawn[id(e)])):
             said = address_note(e) + stands_beside(e, self._wiki.decisions) + self._marks.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", "") + marks_of(e)
             said += "".join(map(self.beside.of, drawn[id(e)]))
-            lines.append(f"  - {in_text(e['src'])} {joined(in_text(e['rel']), e.get('two_way'))} {in_text(e['dst'])}{f' [{e[SEVERAL]}]' if e.get(SEVERAL) else ''} {grade_badge(e)}{inert(said)}")
+            lines.append(f"  - {in_text(e['src'])} {joined(in_text(e['rel']), e.get('two_way'))} {in_text(e['dst'])}{f' [{e[SEVERAL]}]' if e.get(SEVERAL) else ''} {grade_badge(e)}{NO_REASON[1] if e.get('no_reason') else ''}{inert(said)}")
         return lines
 
 

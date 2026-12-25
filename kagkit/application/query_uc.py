@@ -209,8 +209,10 @@ def _say_what_is_known(wiki: Wiki, so_far: SoFar, where: Where) -> None:
 
     def relation(e: Row) -> Row:
         ends = wiki.open_among({e["src"], e["dst"]})
-        both = wiki.pack.two_way(e["rel"], *(str(wiki.nodes.get(e[end], {}).get("type", "")) for end in ("src", "dst")))
-        return dict(e, **({"undecided": ends} if ends else {}), **({"two_way": True} if both else {}))
+        types = [str(wiki.nodes.get(e[end], {}).get("type", "")) for end in ("src", "dst")]
+        meant = wiki.pack.meaning(e["rel"], *types)
+        said = {"two_way": wiki.pack.two_way(e["rel"], *types), "no_reason": meant is not None and meant.weak}
+        return dict(e, **({"undecided": ends} if ends else {}), **{name: True for name, holds in said.items() if holds})
 
     def node(n: Row) -> Row:
         unknown = [c.field.removeprefix("@") for c in where.conditions if where.include_unknown and n["type"] in c.types and wiki.recorded(n, c.field) is None]
