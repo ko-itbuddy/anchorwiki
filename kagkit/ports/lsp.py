@@ -59,6 +59,40 @@ class ServerUse:
     seconds: float = 0.0
 
 
+@dataclass(frozen=True)
+class ValuePlace:
+    """One place that names a field, as the server ties it. Rows and byte columns count from 0."""
+
+    file: str
+    row: int
+    column: int
+    end_column: int
+    does: str  # uses | sets
+    if_empty: str  # what happens there when the field has no value; "unconfirmed" when no tool proved it
+    because: str  # `null-error`, `test`, `behind-a-test`, `default`, `handed-out`, `type-error`, or why it is unconfirmed
+    seen_row: int  # where that happens: the line of the test, of the error, or of the place itself
+    function: tuple[int, int] | None = None  # first and last row of the outermost function around it
+
+
+@dataclass(frozen=True)
+class OpenPlace:
+    """A place through which the value may go without the server seeing it."""
+
+    file: str
+    row: int
+    column: int
+    why: str  # whole-object | same-name | claimed-not-null | built-by-position
+
+
+@dataclass(frozen=True)
+class FieldUse:
+    """Who names a field. Never "safe": what is `open` or `unread` may hold more."""
+
+    places: tuple[ValuePlace, ...] = ()
+    open: tuple[OpenPlace, ...] = ()
+    unread: tuple[str, ...] = ()  # what could not be asked or read, in words; places may then be missing
+
+
 class LanguageServer(Protocol):
     templates: bool  # a .vue file is there whole, so a place in its template can be asked about
 
@@ -76,6 +110,17 @@ class LanguageServer(Protocol):
         """The declaration of the name there, as code of its language; "" when the server gives no code. Raises ServerFailed."""
         ...
 
+    def references(self, file: str, row: int, column: int) -> list[Place]:
+        """All places that name what is declared there, the declaration too. Raises ServerFailed."""
+        ...
+
+    def if_empty(self, file: str, row: int, column: int) -> FieldUse:
+        """Who names the field declared there, and what happens there without a value. For a server opened with `values`.
+
+        Never raises: what the server did not answer stands in `unread`.
+        """
+        ...
+
     def tell(self, what: str) -> None:
         """Something a person should know, for the account of this server."""
         ...
@@ -86,8 +131,11 @@ class LanguageServer(Protocol):
 
 
 class Servers(Protocol):
-    def open(self, source: str, language: str, files: dict[str, str], *, routes: bool = True) -> LanguageServer | None:
-        """A server that has these files, or None; the reason is then in `uses()`. Without `routes` no framework is asked."""
+    def open(
+        self, source: str, language: str, files: dict[str, str], *, routes: bool = True, values: bool = False,
+    ) -> LanguageServer | None:
+        """A server that has these files, or None; the reason is then in `uses()`. Without `routes` no framework is asked.
+        With `values` it checks for null, whatever the project itself has set, and can be asked `if_empty`."""
         ...
 
     def done(self, server: LanguageServer) -> None:

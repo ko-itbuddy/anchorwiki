@@ -110,11 +110,13 @@ class Workspace:
     """`files` maps a path in the source to its text; paths and texts of answers come back the same way."""
 
     def __init__(
-        self, root: Path, language: str, files: dict[str, str], libraries: Sequence[Path] = ()
+        self, root: Path, language: str, files: dict[str, str], libraries: Sequence[Path] = (), values: bool = False,
     ) -> None:
+        """`values`: the server checks for null, whatever the project itself has set."""
         self.root = root
         self._libraries = libraries  # jars that take the place of the Java stubs for Spring
         self.files = files
+        self._values = values
         self._lines: dict[str, list[str]] = {}
         root.mkdir(parents=True)
         for name, content in files.items():
@@ -172,7 +174,7 @@ class Workspace:
             options: dict[str, Any] = {
                 "allowJs": True, "noEmit": True, "jsx": "preserve", "target": "esnext", "module": "esnext",
                 "moduleResolution": "bundler", "experimentalDecorators": True, "esModuleInterop": True,
-                "resolveJsonModule": True, "skipLibCheck": True, "types": [], "strict": False,
+                "resolveJsonModule": True, "skipLibCheck": True, "types": [], "strict": False, "strictNullChecks": self._values,
             }
             if not stubs:
                 options["lib"] = ["esnext", "dom"]
@@ -199,6 +201,10 @@ class Workspace:
             if self._libraries and "cloud" not in stub.parts:
                 continue
             self._write(f"{STUB_DIR}/{stub.relative_to(_STUBS / 'java').as_posix()}", stub.read_text(encoding="utf-8"))
+        for name in ("Nullable", "NonNull") if self._values else ():
+            self._write(f"{STUB_DIR}/anchorwiki/values/{name}.java", (
+                "package anchorwiki.values;\nimport java.lang.annotation.*;\n@Target({ElementType.TYPE_USE}) "
+                f"@Retention(RetentionPolicy.CLASS) public @interface {name} {{}}\n"))
         roots = {STUB_DIR}
         for name, content in self.files.items():
             if not name.endswith(".java") or not _inside(posixpath.normpath(name)):
