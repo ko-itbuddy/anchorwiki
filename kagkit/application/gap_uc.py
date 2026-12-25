@@ -88,9 +88,7 @@ def usable_calls(rows: Rows, known: Mapping[str, OpenCalls]) -> tuple[dict[str, 
     """(lists that belong to the stored map, sources whose list is missing or of another state)."""
     good: dict[str, OpenCalls] = {}
     lost: list[str] = []
-    for node in rows.table("node"):
-        if node["type"] != INDEX:
-            continue
+    for node in rows.find("node", type=INDEX):
         attrs = attrs_of(node)
         inputs = index_inputs(attrs).get("calls")
         if inputs is None:
@@ -277,11 +275,10 @@ def prepare_call_fill(
     if target is not None and row.get("rel") == "calls" and row.get("origin") == "agent":
         drawn = {c.row["row_key"]: c.row for c in changes if c.table == "evidence"}
         key = format_row_key("edge", (str(row.get("src")), "calls", target.node_id))
-        cited = [*evidence, *(e for e in rows.table("evidence") if e["row_key"] == key)]
+        cited = [*evidence, *rows.find("evidence", row_key=key)]
         code = CitedCode(fs, rows, pack, adapter, kb_dir)
         problem = call_problem(call.name, target.node_id, drawn[f"node:{gap_id}"], drawn[f"node:{target.node_id}"], cited, code)
         if problem:
             return [], problem
-    present = {("node", str(n["id"])) for n in rows.table("node")}
-    missing = {f"node:{c.row['id']}" for c in changes if c.table == "node" and ("node", c.row["id"]) not in present}
+    missing = {f"node:{c.row['id']}" for c in changes if c.table == "node" and rows.get("node", (c.row["id"],)) is None}
     return [c for c in changes if (f"node:{c.row['id']}" if c.table == "node" else c.row["row_key"]) in missing], ""

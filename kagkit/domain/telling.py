@@ -238,6 +238,25 @@ def written_by_hand(rows: Rows, by_hand: Collection[RowKey] = (), graded: bool =
     return found
 
 
+def by_hand_among(rows: Rows, some: Mapping[RowKey, dict[str, Any]], by_hand: Collection[RowKey]) -> dict[RowKey, dict[str, Any]]:
+    """Those of `some`, rows of `rows`, that `written_by_hand` gives. No table is walked."""
+    needed = dict(some)
+    for table, pk in some:
+        if table == "concept":
+            needed |= {("term", row_pk_tuple("term", term)): term for term in rows.find("term", concept=pk[0])}
+        elif table == "evidence":
+            try:
+                owner = parse_row_key(str(pk[0]))
+            except ValueError:
+                continue
+            if (row := rows.get(*owner)) is not None:
+                needed[owner] = row
+    near: dict[str, list[dict[str, Any]]] = {}
+    for (table, _), row in needed.items():
+        near.setdefault(table, []).append(row)
+    return {key: row for key, row in written_by_hand(Rows(near), by_hand).items() if key in some}
+
+
 def _known_texts(rows: Rows, hand: Collection[RowKey]) -> Iterator[str]:
     """What tools read from this KB's own sources: their text, the rows drawn from them, where evidence lies."""
     for table in ("node", "term", "concept"):

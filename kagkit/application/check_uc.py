@@ -93,7 +93,7 @@ def copied_originals(
         spec = pack.evidence_kinds.get(kind)
         return (spec.adapter if spec else kind) != "code" and exempt(name)
 
-    return copied_text.look(rows.table, exempt, is_page, only)
+    return copied_text.look(rows.table, exempt, is_page) if only is None else copied_text.look_at(rows, exempt, only)
 
 
 def files_not_in_git(

@@ -46,7 +46,7 @@ from kagkit.domain.fitting_relations import fitting  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.faults import in_words  # noqa: E402
 from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Rows, normalize_row, row_pk_tuple  # noqa: E402
-from kagkit.domain.node_id import evidence_by_key, new_id  # noqa: E402
+from kagkit.domain.node_id import new_id  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
@@ -135,7 +135,7 @@ def _replaced(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], numbe
     from kagkit.application.changed_evidence_uc import NO_LONGER_STANDS, compare
 
     key = row_key_for_row(table, normalize_row(table, row))
-    stored = {int(e["seq"]): e for e in rows.table("evidence") if e["row_key"] == key}
+    stored = {int(e["seq"]): e for e in rows.find("evidence", row_key=key)}
     adapters = make_evidence_adapters(ctx.kb_dir)
     gone = []
     for seq in dict.fromkeys(numbers):
@@ -195,7 +195,7 @@ def _between(ctx: KBContext, ends: list[str]) -> list[str]:
     return _joining(ctx, [(kinds.get(end, end), end) for end in ends])
 
 
-def _relations_for(ctx: KBContext, seen: Look, table: str, row: dict[str, Any]) -> str:
+def _relations_for(ctx: KBContext, seen: Look | Batch, table: str, row: dict[str, Any]) -> str:
     """For a relation that is unknown or does not join these two: those that do."""
     if table != "edge":
         return ""
@@ -215,7 +215,7 @@ def _pack_for(ctx: KBContext, table: str, row: dict[str, Any]) -> str:
     return packs_that_know(part, key) if key and key not in getattr(ctx.pack, part) else ""
 
 
-def _deleted_ends(seen: Look, table: str, row: dict[str, Any]) -> str:
+def _deleted_ends(seen: Look | Batch, table: str, row: dict[str, Any]) -> str:
     """For a row that names a node which is not there, because it was deleted."""
     named = {f"node:{row.get(c)}" for c in {"edge": ("src", "dst"), "node_concept": ("node_id",), "chunk_node": ("node_id",)}.get(table, ())}
     deletions = seen.deletions()
@@ -224,7 +224,7 @@ def _deleted_ends(seen: Look, table: str, row: dict[str, Any]) -> str:
         for key in sorted(named & deletions.keys()))
 
 
-def _with_hints(ctx: KBContext, seen: Look, error: str, table: str, row: dict[str, Any]) -> str:
+def _with_hints(ctx: KBContext, seen: Look | Batch, error: str, table: str, row: dict[str, Any]) -> str:
     """Why the row was refused, and what helps."""
     return f"{mask_values(error)}{_deleted_ends(seen, table, row)}{_pack_for(ctx, table, row)}{_relations_for(ctx, seen, table, row)}"
 
@@ -325,22 +325,22 @@ class _Round:
     applied: int = 0
 
 
-def _add(ctx: KBContext, seen: Look, batch: Batch, table: str, row: dict[str, Any], places: list[str], options: dict[str, Any]) -> tuple[int, list[str]]:
+def _add(ctx: KBContext, batch: Batch, table: str, row: dict[str, Any], places: list[str], options: dict[str, Any]) -> tuple[int, list[str]]:
     """One line, taken into the batch: how many rows it changes, and what is to be said of it."""
     from kagkit.application.cite_uc import NotInDocument
 
     try:
-        cited = _cited_in(ctx, seen.everything(), places)
+        cited = _cited_in(ctx, batch.rows, places)
     except NotInDocument:
         raise
     except (ValueError, KeyError, TypeError) as exc:
         raise _Refused(f"invalid --evidence: {exc}") from exc
-    ready = _ready(ctx, seen.everything(), table, row, cited, **options)
-    older = _older(ctx, seen.everything(), table, row, ready)
+    ready = _ready(ctx, batch.rows, table, row, cited, **options)
+    older = _older(ctx, batch.rows, table, row, ready)
     done = batch.add(ctx.pack, ctx.check_rows, table, row, ready.evidence, gap_id=ready.gap, found=ready.found, also=ready.also)
     if not done.ok:
-        raise _Refused(_with_hints(ctx, seen, done.error, table, row))
-    return done.applied, older + _notes(ctx, seen.everything(), table, row, ready)
+        raise _Refused(_with_hints(ctx, batch, done.error, table, row))
+    return done.applied, older + _notes(ctx, batch.rows, table, row, ready)
 
 
 def _round(ctx: KBContext, lines: list[Line], write: bool) -> _Round:
@@ -355,7 +355,7 @@ def _round(ctx: KBContext, lines: list[Line], write: bool) -> _Round:
             told = io.StringIO()  # what an id that means several rows can stand for
             try:
                 with contextlib.redirect_stderr(told):
-                    applied, notes = _add(ctx, unit, batch, table, row, **options)
+                    applied, notes = _add(ctx, batch, table, row, **options)
             except NotInDocument as exc:
                 done.behind.setdefault(exc.source, number)
                 done.refused[number] = f"invalid --evidence: {exc}"
@@ -559,7 +559,7 @@ def _fills(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], cited: l
         found, problem = prepare_call_fill(ctx.fs, rows, ctx.pack, vcs, adapter, kb_dir, gap, row, cited)
         if table == "node" and row.get("type") == "binding" and not problem:
             cited = [*cited, *binding_evidence(ctx.fs, rows, vcs, adapter, kb_dir, row)]
-            stored = [e for e in rows.table("evidence") if e["row_key"] == f"node:{row.get('id')}"]
+            stored = rows.find("evidence", row_key=f"node:{row.get('id')}")
             host = host_problem(row, [*cited, *stored], CitedCode(ctx.fs, rows, ctx.pack, adapter, kb_dir))
             unproven = binding_problem(ctx.fs, rows, kb_dir, row, host=host)
     except (RuntimeError, OSError) as exc:
@@ -577,9 +577,10 @@ def _of_a_call(ctx: KBContext, rows: Rows, row: dict[str, Any], cited: list[dict
     if not fills_no_gap(rows, ctx.pack, normalize_row("edge", row)):
         return []
     adapters = make_evidence_adapters(ctx.kb_dir)
-    if problem := kept_call_problem(row, cited, evidence_by_key(rows), CitedCode(ctx.fs, rows, ctx.pack, adapters["code"], str(ctx.kb_dir))):
+    of_ends = {key: rows.find("evidence", row_key=key) for key in (f"node:{row['src']}", f"node:{row['dst']}")}
+    if problem := kept_call_problem(row, cited, of_ends, CitedCode(ctx.fs, rows, ctx.pack, adapters["code"], str(ctx.kb_dir))):
         raise _Refused(problem)
-    old = [e for e in rows.table("evidence") if e["row_key"] == row_key_for_row("edge", row)]
+    old = rows.find("evidence", row_key=row_key_for_row("edge", row))
     return [Change("delete", "evidence", e) for e, _ in stale_items(ctx.fs, rows, ctx.pack, adapters, old, kb_dir=str(ctx.kb_dir))]
 
 
@@ -702,7 +703,7 @@ def _older(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], rea
     words = content_words(f"{row_data.get('label') or ''} {row_data.get('summary') or ''}")
     found = [str(r["id"]) for r in ctx.store.search_nodes(words, types=sorted(types), limit=20)]
     said = older_notes(rows, ctx.pack, str(row_data.get("id")), found)
-    ids = [str(n["id"]) for n in rows.table("node") if n["type"] in types and str(n["id"]) != str(row_data.get("id"))]
+    ids = [str(n["id"]) for n in rows.find("node", type=types) if str(n["id"]) != str(row_data.get("id"))]
     if unsearched := len(ids) - len(ctx.store.neighbours(ids, depth=0)[0]) if ids else 0:
         said.append(f"{unsearched} decision(s) recorded since the last build were not searched; "
                     f"to have them searched next time: uv run scripts/build.py --kb {quoted(str(ctx.kb_dir))}")

@@ -13,6 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.domain.changed_rows import with_differences
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, every_column, row_pk_tuple
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.table_files import path_of
@@ -385,7 +386,7 @@ def describe(rows: Rows, table: str, row: dict[str, Any], line: int, kind: str) 
         key = str(row.get("row_key") or "")
         if table in ("node", "edge", "chunk_node", "node_concept", "concept_rel"):
             key = row_key_for_row(table, row)
-        cited = [e for e in rows.table("evidence") if e["row_key"] == key]
+        cited = rows.find("evidence", row_key=key)
         holder = cited[0] if cited else row
     locator = _load(str(holder.get("locator_json", "")))
     path = mask_values(_path_of(locator))
@@ -426,64 +427,52 @@ def refuse_rows(
 
     A value already on disk is not deleted here (check reports it); it only may not spread.
     """
-    before = {t: {row_pk_tuple(t, r): r for r in stored.table(t)} for t in TABLE_ORDER}
-    after = {t: {row_pk_tuple(t, r): r for r in rows.table(t)} for t in TABLE_ORDER}
+    after = rows.unlike(stored)  # a row that is taken out of here is as it was stored
     refusals: list[Refusal] = []
     bad: list[tuple[str, tuple[Any, ...]]] = []
-    for table in TABLE_ORDER:
-        for pk, row in after[table].items():
-            old = before[table].get(pk)
-            if row == old:
-                continue
-            if others and (table, pk) in others:
-                refusals.append(others[(table, pk)])
+    for (table, pk), (old, row) in after.items():
+        if row is None:
+            continue
+        if others and (table, pk) in others:
+            refusals.append(others[(table, pk)])
+            bad.append((table, pk))
+            continue
+        for column in every_column(table):
+            new = column_values(row, column)
+            if new and old:
+                known = {v for v, _, _ in column_values(old, column)}
+                new = [hit for hit in new if hit[0] not in known]
+            if new:
+                _, kind, line = new[0]
+                refusals.append(describe(rows, table, row, line, kind))
                 bad.append((table, pk))
-                continue
-            for column in every_column(table):
-                new = column_values(row, column)
-                if new and old:
-                    known = {v for v, _, _ in column_values(old, column)}
-                    new = [hit for hit in new if hit[0] not in known]
-                if new:
-                    _, kind, line = new[0]
-                    refusals.append(describe(rows, table, row, line, kind))
-                    bad.append((table, pk))
-                    break
+                break
     if not bad:
         return rows, ()
 
-    def revert(table: str, pk: tuple[Any, ...]) -> None:
-        if pk in before[table]:
-            after[table][pk] = before[table][pk]
-        else:
-            after[table].pop(pk, None)
-
     # A row and its evidence stay as they were together: a review judged both.
     targets: set[str] = set()
-    for table, pk, row in [(t, k, after[t][k]) for t, k in bad]:
-        revert(table, pk)
+    for table, pk in bad:
+        _, row = after.pop((table, pk), (None, None))
         if table == "evidence":
-            target_table, target_pk = parse_row_key(str(row["row_key"]))
-            revert(target_table, target_pk)
+            target_table, target_pk = parse_row_key(str(pk[0]))
+            after.pop((target_table, target_pk), None)
             targets.add(format_row_key(target_table, target_pk))
         elif table in REVIEWABLE_TABLES:
-            targets.add(row_key_for_row(table, row))
-    if targets:
-        for rows_of in (before, after):
-            for ev_pk in [k for k, ev in rows_of["evidence"].items() if ev["row_key"] in targets]:
-                revert("evidence", ev_pk)
+            targets.add(format_row_key(table, pk))
+    after = {(table, pk): both for (table, pk), both in after.items() if table != "evidence" or pk[0] not in targets}
+
+    def there(table: str, pk: tuple[Any, ...]) -> bool:
+        return after[(table, pk)][1] is not None if (table, pk) in after else stored.get(table, pk) is not None
 
     changed = True
     while changed:
         changed = False
-        for table in TABLE_ORDER:
-            for pk, row in list(after[table].items()):
-                if pk in before[table]:
-                    continue
-                if any(parent not in after[t] for t, parent in parents(table, row)):
-                    del after[table][pk]
-                    changed = True
-    return Rows({t: list(after[t].values()) for t in TABLE_ORDER}), tuple(refusals)
+        for (table, pk), (old, row) in list(after.items()):
+            if old is None and row is not None and not all(there(*parent) for parent in parents(table, row)):
+                del after[(table, pk)]
+                changed = True
+    return with_differences(stored, after), tuple(refusals)
 
 
 def stored_values(

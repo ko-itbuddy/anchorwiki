@@ -13,15 +13,27 @@ from kagkit.domain.addresses import Address, address_of, base_kind, fitting
 from kagkit.domain.alignment import OWN_WORDS, squeeze
 from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Rows
 from kagkit.domain.node_id import NODE_REFERENCES, source_of
-from kagkit.domain.row_hash import format_row_key, latest_verdicts, row_key_for_row
+from kagkit.domain.row_hash import format_row_key, latest_verdicts, parse_row_key, row_key_for_row
 
 _GONE, _DOUBTFUL = "gone", "doubtful"
 _CONCEPT_REFERENCES = {"concept_rel": ("src", "dst"), "term": ("concept",), "node_concept": ("concept",)}
 
 
+def refuted_directly(rows: Rows) -> frozenset[str]:
+    """Keys of the rows that review refuted themselves. Only the rows with such a review are looked at."""
+    keys = {str(review["row_key"]) for review in rows.find("review", verdict="refuted")}
+    if not keys:
+        return frozenset()
+    some: dict[str, list[dict[str, Any]]] = {table: rows.find(table, row_key=keys) for table in ("review", "evidence")}
+    for table, pk in map(parse_row_key, keys):
+        if (row := rows.get(table, pk)) is not None:
+            some.setdefault(table, []).append(row)
+    return frozenset(key for key, review in latest_verdicts(Rows(some)).items() if review["verdict"] == "refuted")
+
+
 def refuted_rows(rows: Rows) -> frozenset[str]:
     """Keys of the refuted rows and of the rows that say nothing without them."""
-    direct = {key for key, review in latest_verdicts(rows).items() if review["verdict"] == "refuted"}
+    direct = refuted_directly(rows)
     return frozenset(direct | set(_resting_on(rows, direct)) | set(_same_words(rows, direct))) if direct else frozenset()
 
 

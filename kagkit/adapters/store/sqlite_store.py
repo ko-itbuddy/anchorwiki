@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 from collections.abc import Collection, Iterable, Mapping
 from contextlib import closing
@@ -312,8 +313,12 @@ class SqliteStore(ByWords, ByName, Stored):
 
     def put_rows(self, db: Writing, rows: Rows, pack: Pack, uids: Mapping[Any, int]) -> dict[str, dict[Any, int]]:
         """Makes all tables and puts in the rows alone. RowsRefused tells every fault. Returns the numbers by name."""
-        conn = db.connection()
         self._make_tables(db, pack)
+        return self._put_into(db, rows, pack, uids)
+
+    def _put_into(self, db: Writing, rows: Rows, pack: Pack, uids: Mapping[Any, int]) -> dict[str, dict[Any, int]]:
+        """`put_rows` for tables that are there and empty."""
+        conn = db.connection()
         conn.execute("PRAGMA defer_foreign_keys = ON")  # holds for the open transaction: a row may stand before the one it refers to
         every = numbers_for(rows, uids)
         numbers = numbers_by_name(rows, every)
@@ -424,18 +429,53 @@ class SqliteStore(ByWords, ByName, Stored):
                 found[group][member] = size, frozenset(json.loads(held))
         return found
 
-def refusal_of(rows: Rows, pack: Pack, uids: Mapping[Any, int]) -> faults.RowsRefused | None:
-    """What a database in memory, without its search tables, refuses of these rows."""
-    from kagkit.adapters.store.rows import Writing
+class _Trial:
+    """A database in memory with the tables of one pack and no row: every set of rows is put in and taken back."""
 
-    with closing(sqlite3.connect(":memory:", isolation_level=None)) as conn:
-        db = Writing(conn)
+    def __init__(self, pack: Pack) -> None:
+        from kagkit.adapters.store.rows import Writing
+
+        self.pack, self._store = pack, SqliteStore(":memory:")
+        self._conn = sqlite3.connect(":memory:", isolation_level=None)
+        self._db = Writing(self._conn)
+        with self._db.atomic():
+            self._store._make_tables(self._db, pack)
+
+    def refusal(self, rows: Rows, uids: Mapping[Any, int]) -> faults.RowsRefused | None:
+        self._db.begin()
         try:
-            with db.atomic():
-                SqliteStore(":memory:").put_rows(db, rows, pack, uids)
+            self._store._put_into(self._db, rows, self.pack, uids)
         except faults.RowsRefused as exc:
             return exc
-    return None
+        finally:
+            self._db.rollback()
+            self._conn.execute("PRAGMA ignore_check_constraints = OFF")  # no transaction takes it back
+        return None
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+class _LastTrial(threading.local):
+    """Whoever writes many rows asks for one after the other, all by one pack: its tables are made for the first."""
+
+    held: _Trial | None = None
+
+    def of(self, pack: Pack) -> _Trial:
+        if self.held is None or self.held.pack is not pack:
+            if self.held is not None:
+                self.held.close()
+            self.held = None
+            self.held = _Trial(pack)
+        return self.held
+
+
+_LAST = _LastTrial()
+
+
+def refusal_of(rows: Rows, pack: Pack, uids: Mapping[Any, int]) -> faults.RowsRefused | None:
+    """What a database in memory, without its search tables, refuses of these rows."""
+    return _LAST.of(pack).refusal(rows, uids)
 
 
 def faults_of(rows: Rows, pack: Pack) -> list[str]:

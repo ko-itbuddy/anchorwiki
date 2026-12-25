@@ -36,10 +36,9 @@ def attrs_of(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _cites_nothing(rows: Rows, found: list[tuple[str, dict[str, Any]]]) -> list[str]:
-    cited = {str(item["row_key"]) for item in rows.table("evidence")}
     return sorted({
         key for table, row in found
-        if not (table == "node" and row["type"] == GAP) and (key := row_key_for_row(table, row)) not in cited})
+        if not (table == "node" and row["type"] == GAP) and not rows.find("evidence", row_key=(key := row_key_for_row(table, row)))})
 
 
 def model_definition(rows: Rows, pack: Pack, row: dict[str, Any], evidence: list[dict[str, Any]]) -> tuple[str, str, str]:
@@ -101,7 +100,7 @@ def fills_no_gap(rows: Rows, pack: Pack, row: dict[str, Any]) -> bool:
     current = rows.get("edge", (row["src"], row["rel"], row["dst"]))
     return (
         current is not None and current["origin"] == "agent" and bool(writer_of(rows, pack, "edge", current))
-        and row_key_for_row("edge", current) not in {attrs_of(n).get("filled_by") for n in rows.table("node") if n["type"] == GAP})
+        and row_key_for_row("edge", current) not in {attrs_of(n).get("filled_by") for n in rows.find("node", type=GAP)})
 
 
 def _place(item: dict[str, Any]) -> tuple[str, str, int, int, str]:
@@ -113,14 +112,14 @@ def _place(item: dict[str, Any]) -> tuple[str, str, int, int, str]:
 def gap_of_call(rows: Rows, row: dict[str, Any], evidence: list[dict[str, Any]]) -> str:
     """The stored gap whose statement a relation without a gap cites: that call is answered there, or not at all."""
     gaps = {
-        f"node:{n['id']}": n["id"] for n in rows.table("node")
-        if n["type"] == GAP and (gap := attrs_of(n)).get("from") == row["src"] and asks_for(gap["rel"], row["rel"]) and gap["state"] != VOID
+        f"node:{n['id']}": n["id"] for n in rows.find("node", type=GAP)
+        if (gap := attrs_of(n)).get("from") == row["src"] and asks_for(gap["rel"], row["rel"]) and gap["state"] != VOID
         and (row["rel"] != "calls" or gap.get("raw") in without_types(str(row["dst"]).rpartition("::")[2]).split("."))}
     if not gaps:
         return ""
     cited = [_place(e) for e in evidence]
-    for item in rows.table("evidence"):
-        if item["row_key"] in gaps and int(item["seq"]) == 1:
+    for item in rows.find("evidence", row_key=gaps):
+        if int(item["seq"]) == 1:
             source, path, first, last, sha = _place(item)
             if any(c[:2] == (source, path) and (c[2] <= last and first <= c[3] or sha and c[4] == sha) for c in cited):
                 return gaps[item["row_key"]]
@@ -188,13 +187,13 @@ def hand_write_problem(
         return problem
     if row["origin"] == "owner":
         key = row_key_for_row(table, row)
-        known = evidence + [e for e in rows.table("evidence") if e["row_key"] == key]
+        known = evidence + rows.find("evidence", row_key=key)
         return "" if _said_by_a_document(pack, known) else (
             f"an owner's {name!r} needs evidence from a registered document that quotes what they said"
         )
     if not gap_id and table == "edge" and fills_no_gap(rows, pack, row):
         key = row_key_for_row(table, row)
-        if gap := gap_of_call(rows, row, evidence or [e for e in rows.table("evidence") if e["row_key"] == key]):
+        if gap := gap_of_call(rows, row, evidence or rows.find("evidence", row_key=key)):
             return f"this call is the gap {gap!r}: it is answered with --gap only, and only while the gap is open"
         return "" if _cites_caller(pack, row, evidence) else (
             f"{row_key_for_row(table, row)} was written without a gap; to keep it, cite the line of the call with --evidence")
@@ -218,14 +217,14 @@ def unchecked_imports(rows: Rows, pack: Pack) -> dict[str, str]:
 
 def import_problem(rows: Rows, pack: Pack, key: str) -> str:
     """Why no model writes, cites or confirms the row with this key; "" for a row that did not come by import, or that a model may write."""
-    if not (tool := imported_from(e for e in rows.table("evidence") if e["row_key"] == key)):
+    if not (tool := imported_from(rows.find("evidence", row_key=key))):
         return ""
     table, pk = parse_row_key(key)
     if table not in STATEMENTS or (row := rows.get(table, pk)) is None:
         return ""
     if row["origin"] != "agent" or not writer_of(rows, pack, table, row):
         return ""
-    if any(attrs_of(n).get("filled_by") == key for n in rows.table("node") if n["type"] == GAP):
+    if any(attrs_of(n).get("filled_by") == key for n in rows.find("node", type=GAP)):
         return ""
     return (f"{key} was taken over from {tool!r}, and tools draw what is of this kind: map.py draws it where the code shows it, the open gap takes it "
             "with --gap, or a person confirms it with review.py add --by-person")

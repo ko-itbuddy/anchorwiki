@@ -14,8 +14,9 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
+from kagkit.domain.model import Rows
 from kagkit.domain.personal_data import document_of
-from kagkit.domain.row_hash import SIGNATURE, row_key_for_row
+from kagkit.domain.row_hash import SIGNATURE, parse_row_key, row_key_for_row
 
 RUN = 200  # letters in one unbroken run: more than these are a copy
 WHOLE = 120  # a passage of at least this length that is repeated as a whole is one too
@@ -267,4 +268,19 @@ def look(table: Table, exempt: Callable[[str], bool], is_page: Callable[[str], b
     _rows(table, originals, cited, exempt, looked, only)
     if only is None:
         _pages(table, originals, cited, exempt, is_page, looked)
+    return looked
+
+
+def look_at(rows: Rows, exempt: Callable[[str], bool], keys: Collection[str]) -> Looked:
+    """`look` with `only`, for one row after the other: what the rows with these keys say and cite is found by its key, and the
+    originals are prepared once for as long as no passage changes."""
+    some: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for name, pk in map(parse_row_key, keys):
+        if (row := rows.get(name, pk)) is not None:
+            some[name].append(row)
+    links = rows.find("chunk_node", node_id={row["id"] for row in some["node"]})
+    some |= {"review": rows.find("review", row_key=keys), "evidence": rows.find("evidence", row_key=keys), "chunk_node": links,
+             "chunk": rows.find("chunk", chunk_id={link["chunk_id"] for link in links})}
+    looked = Looked()
+    _rows(lambda name: some[name], rows.once("originals", ("chunk",), lambda: _Originals(rows.table)), _cited_by_rows(lambda name: some[name]), exempt, looked, keys)
     return looked

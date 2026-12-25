@@ -49,7 +49,7 @@ from kagkit.domain.removal import Deletions, Held
 from kagkit.domain.repository import not_known_public, repository_in
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.table_files import in_git
-from kagkit.domain.telling import Facts, facts_of, texts_of, told, written_by_hand
+from kagkit.domain.telling import Facts, by_hand_among, facts_of, phrases_in, texts_of, told, written_by_hand
 
 if TYPE_CHECKING:
     from kagkit.adapters.store.apart import StoredApart
@@ -197,9 +197,9 @@ class PeersOfThisMachine:
         if self._me.visibility == PRIVATE:
             return {}
         changed = changed_rows(rows, stored)
-        hand = written_by_hand(rows, by_hand)
+        hand = by_hand_among(rows, changed, by_hand)
         # Evidence that a tool brings up to date was looked at when it was given.
-        look = {k: row for k, row in hand.items() if k in changed and (k[0] != "evidence" or k in by_hand)}
+        look = {k: row for k, row in hand.items() if (k[0] != "evidence" or k in by_hand)}
         refused = {
             key: describe(rows, key[0], look[key], 1, said)
             for key, said in self.telling(rows, {k: texts_of(k[0], row) for k, row in look.items()}, by_hand).items()
@@ -225,6 +225,10 @@ class PeersOfThisMachine:
     def _told(
         self, rows: Rows, texts: Mapping[RowKey, Iterable[str]], by_hand: Collection[RowKey], others: Iterable[Peer]
     ) -> dict[RowKey, str]:
+        texts = {key: list(said) for key, said in texts.items()}
+        others = [peer for peer in others if any(phrases_in(text, self._facts(peer)[0]) for said in texts.values() for text in said)]
+        if not others:  # what these rows know from their own sources is asked for nothing
+            return {}
         unproven = written_by_hand(rows, by_hand, graded=True)
         own = OwnSource(self._kb_dir, rows)
         found: dict[RowKey, str] = {}

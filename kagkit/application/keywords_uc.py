@@ -7,6 +7,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Any
 
 from kagkit.application.gateway import apply_gateway_changes
@@ -21,7 +22,7 @@ from kagkit.domain.keyword_words import Names, name_words, rows_by_file, spoken
 from kagkit.domain.model import Change, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings as PersonalData
-from kagkit.domain.refuted import refuted_rows
+from kagkit.domain.refuted import refuted_directly, refuted_rows
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.row_time import times_of
 from kagkit.domain.route_map import SCREEN
@@ -45,6 +46,30 @@ class Taken:
     error: str = ""  # nothing was written
 
 
+class _Said:
+    """The words of the names of the rows whose names count, and which keywords a name leads to."""
+
+    def __init__(self, rows: Rows, limits: Limits, names: Names) -> None:
+        self.holds: dict[str, set[str]] = defaultdict(set)  # word -> rows
+        self.files: dict[str, set[str]] = defaultdict(set)  # word -> files
+        self.of_keyword: dict[str, set[str]] = defaultdict(set)  # keyword -> files
+        self.nodes: dict[str, tuple[str, Mapping[str, Any]]] = {}
+        self.named: set[str] = set()  # rows whose name a keyword leads to
+        self.leads: set[str] = set()
+        for file, some in rows_by_file(rows, limits).items():
+            for node in some:
+                self.nodes[node["id"]] = file, node
+                for keyword in names.in_text(" ".join(name_words(node))):
+                    self.of_keyword[keyword].add(file)
+                    self.named.add(node["id"])
+                for word in name_words(node):
+                    if len(word) >= 2 and not word.isdigit():
+                        if word not in self.holds and names.in_text(word):
+                            self.leads.add(word)
+                        self.holds[word].add(node["id"])
+                        self.files[word].add(file)
+
+
 class _Words:
     """The words of the names of the rows whose names count, and what leads where."""
 
@@ -64,25 +89,23 @@ class _Words:
         for term in terms:
             if term["concept"] in self.keywords and row_key_for_row("term", term) not in refuted:
                 self.keywords[term["concept"]].add(term["term"])
-        self.holds: dict[str, set[str]] = defaultdict(set)  # word -> rows
-        self.files: dict[str, set[str]] = defaultdict(set)  # word -> files
-        self.of_keyword: dict[str, set[str]] = defaultdict(set)  # keyword -> files
-        self.nodes: dict[str, tuple[str, Mapping[str, Any]]] = {}
-        self.named: set[str] = set()  # rows whose name a keyword leads to
-        self.names = names = Names(rows)
-        self.leads: set[str] = set()
-        for file, some in rows_by_file(rows, limits).items():
-            for node in some:
-                self.nodes[node["id"]] = file, node
-                for keyword in names.in_text(" ".join(name_words(node))):
-                    self.of_keyword[keyword].add(file)
-                    self.named.add(node["id"])
-                for word in name_words(node):
-                    if len(word) >= 2 and not word.isdigit():
-                        if word not in self.holds and names.in_text(word):
-                            self.leads.add(word)
-                        self.holds[word].add(node["id"])
-                        self.files[word].add(file)
+        self._rows = rows
+
+    @cached_property
+    def names(self) -> Names:
+        return Names(self._rows)
+
+    @cached_property
+    def _said(self) -> _Said:
+        """What the names of the rows say; who asks only for the keywords does not walk them."""
+        return _Said(self._rows, self.limits, self.names)
+
+    holds = property(lambda self: self._said.holds)
+    files = property(lambda self: self._said.files)
+    of_keyword = property(lambda self: self._said.of_keyword)
+    nodes = property(lambda self: self._said.nodes)
+    named = property(lambda self: self._said.named)
+    leads = property(lambda self: self._said.leads)
 
     def covered(self, word: str) -> set[str]:
         return self.holds.get(spoken(word), set())
@@ -339,6 +362,12 @@ def decisions(codec: DumpCodec, dump_dir: str, last: int = 20) -> list[dict[str,
     return sorted(found, key=lambda d: (d["when"], d["keyword"], d["word"]), reverse=True)[:max(last, 0)]
 
 
+def _dictionary(rows: Rows, limits: Limits) -> _Words:
+    """`_Words` for who asks for the keywords alone and changes nothing in it: made once for as long as they stay the same."""
+    wrong = frozenset(key for key in refuted_directly(rows) if key.startswith(("concept:", "term:")))
+    return rows.once(("dictionary", limits, wrong), ("concept", "term"), lambda: _Words(rows, limits))
+
+
 GIVEN = "agent: given when saved"  # the evidence of a link that was said together with its row
 
 
@@ -347,7 +376,7 @@ def given_when_saved(
 ) -> tuple[list[Change], str]:
     """The changes that go into the same write as a row: its links to `keywords` (separated by ','),
     and to a new keyword. (changes, why nothing may be written)."""
-    words = _Words(rows, limits)
+    words = _Words(rows, limits) if new is not None else _dictionary(rows, limits)
     called = {plain_form(word): key for key, said in words.keywords.items() for word in said}
     called |= {plain_form(key): key for key in words.keywords}
     changes: list[Change] = []
@@ -383,7 +412,8 @@ def words_leading_nowhere(rows: Rows, node: Mapping[str, Any], limits: Limits, m
     """The words of the name of this row that lead to no keyword and were not found to say nothing."""
     if node.get("type") not in limits.node_types:
         return []
-    words, names = _Words(rows, limits), Names(rows)
+    words = _dictionary(rows, limits)
+    names = words.names
     return [
         w for w in dict.fromkeys(name_words(node))
         if len(w) >= 2 and not w.isdigit() and not only_common(w)
