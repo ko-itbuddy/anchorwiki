@@ -276,20 +276,21 @@ def _content(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]
 
 
 def _push_check(folder: Path, label: str, team: bool = False) -> Iterator[Finding]:
-    """A check that is not on is a fault. It is a note only for one person whose repository has no remote at all."""
+    """A check that is not on is a fault. For one person it is a note where they switched it off themselves, or where the repository has
+    no remote at all."""
     if find_spec("scripts.push_check") is None:  # not a part of every version
         return
     from scripts.push_check import NOT_ON, has_no_remote, missing_push_check
 
     if said := missing_push_check(folder):
         what, _, command = said.partition(": ")[2].partition("; ")
-        off = said.startswith("note") or NOT_ON in said
-        alone = off and not team and has_no_remote(folder)
-        if off and team:
+        chosen, off = said.startswith("note"), NOT_ON in said
+        nowhere = off and not chosen and not team and has_no_remote(folder)
+        if (chosen or off) and team:
             what += " (kb.toml says team = true)"
-        elif alone:
+        elif nowhere:
             what += " (the repository has no remote yet)"
-        yield Finding(f"push {label}", NOTE if alone else WRONG, what, command.removeprefix("run "))
+        yield Finding(f"push {label}", NOTE if nowhere or chosen and not team else WRONG, what, command.removeprefix("run "))
     else:
         yield Finding(f"push {label}", FITS, "the push check is in place, or there is no repository")
 

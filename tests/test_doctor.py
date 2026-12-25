@@ -243,6 +243,14 @@ class DoctorTest(_Settings):
     def test_a_team_with_a_remote_gets_a_fault(self) -> None:
         self.assertEqual(self.not_on(team=True, remote=True)[0], WRONG)
 
+    def test_what_a_person_switched_off_is_a_note_for_them_and_a_fault_for_a_team(self) -> None:
+        said = "note push check: you switched it off; run uv run scripts/push_check.py --on --kb x"
+        with mock.patch.object(push_check, "missing_push_check", return_value=said):
+            self.assertEqual(self.not_on(remote=True)[0], NOTE)
+            toml = self.top / "a" / "kb" / "kb.toml"
+            toml.write_text("team = true\n" + toml.read_text(encoding="utf-8"), encoding="utf-8")
+            self.assertEqual(self.told(toml.parent)["push shop"][0], WRONG)
+
     def test_a_remote_that_cannot_be_looked_for_counts_as_one(self) -> None:
         with mock.patch.object(push_check.GitPushHook, "has_remote", side_effect=OSError("no answer"), create=True):
             self.assertEqual(self.not_on()[0], WRONG)
