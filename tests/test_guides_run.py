@@ -20,7 +20,7 @@ NO_WIKI = {"install.md": "loads the program from a server and installs it"}
 # What is not run here, by a part of the command, and why.
 NOT_RUN = {
     "git clone ": "needs a server", " push": "needs a server", " remote add ": "needs a server", " fetch origin": "needs a server",
-    "origin/main": "needs a server", " switch ": "names a branch of the reader", " merge --abort": "only after a conflict", "<": "holds a value of the reader",
+    "origin/main": "needs a server", " switch ": "names a branch of the reader", "<": "holds a value of the reader",
     "scripts/anc.py": "installs programs", "scripts/ddl.py": "needs the language servers", "scripts/map.py": "needs the language servers",
     "bookshop/": "needs the language servers", "bind.web//api": "a gap of that map", "--row-key": "a person answers", "scripts/eval.py --kb ../": "the questions of the reader", "scripts/review.py next --filled": "needs the map",
 }
@@ -115,7 +115,7 @@ class GuidesTest(PeersCase):
                 self.git("commit", "-q", "-m", "start")
                 self.assertIn("kb.db", self.git("ls-files"))
                 self.assertIn(" .state kb.db", self.refused(check, "--kb", str(kb)))
-                block = next(block for block in commands(folder / "update.md") if any("migrate.py" in line for line in block))
+                block = next(block for block in commands(folder / "update.md") if any("migrate.py --format" in line for line in block))
                 for line in block:
                     if " commit " not in line or self.git("status", "--porcelain"):
                         self.one(line)
