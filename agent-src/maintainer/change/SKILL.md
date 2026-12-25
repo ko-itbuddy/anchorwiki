@@ -29,5 +29,5 @@ Tests cannot see this: a wording that passes every test can make a small model a
 2. Never use `examples/*/eval.blind.json` for this and never print it. Once read, it measures nothing.
 3. Answer all questions with the old and with the new state, the same model, a fresh context each, three times. Include a small model: the large ones hide such faults.
 4. Count apart: right answers to recorded things, and invented answers to unrecorded ones. One sum hides which of the two moved. Check that every answer has a verdict.
-5. Write the numbers into `docs/design.md`, with how many questions and runs, also when the idea is dropped. Then nobody has to try it again.
+5. Write the numbers into the issue, with how many questions and runs, also when the idea is dropped. Then nobody has to try it again.
 6. Keep the new state only when neither count is worse. With few questions, say that it is no proof.

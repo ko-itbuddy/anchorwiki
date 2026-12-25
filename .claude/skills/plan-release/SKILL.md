@@ -19,7 +19,7 @@ Issues, milestones, comments and pull requests are public and are copied at once
 
    Ask what has to come before it.
 3. **Design before code** when it changes the stored format, what is trusted or started, or private content. A command that writes a new kind of row counts, also when a pack names the kind already. Then the design is an issue of its own, and somebody else reads it before code is written; a part that needs no design can go ahead.
-4. **One issue**: what it is for, what proves that it is done, what must not change, who does it. Its milestone is the version, and the milestone names the branch: `v0.4.0` is `release/0.4.0`. It waits without a task until somebody bundles it. Whoever takes the task is assigned and says so in a comment; nobody starts before it has a milestone. What you do not know (who, by when) stays a question; do not fill it in.
+4. **One issue**: what it is for, what proves that it is done, what must not change, who does it. Its milestone is the version, and the milestone names the branch: `vX.Y.Z` is `release/X.Y.Z`. It waits without a task until somebody bundles it. Whoever takes the task is assigned and says so in a comment; nobody starts before it has a milestone. What you do not know (who, by when) stays a question; do not fill it in.
 5. **Tell the person where to work**, with the text below, in their language. Fill in everything in `<>`; only the address stays open until the owner has let you create the issue. Name files that exist; for new ones say that the name is a proposal.
 
 > 제안 고맙습니다. `<X>`은(는) `<vX.Y.Z>`에 넣을 계획이고, 할 일은 이 이슈에 있습니다: `<주소>`
