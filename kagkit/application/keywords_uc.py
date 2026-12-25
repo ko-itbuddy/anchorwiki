@@ -4,7 +4,7 @@ where; this looks the words up, counts, refuses and writes."""
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -13,6 +13,7 @@ from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.locking import locks_dumps
 from kagkit.domain.alignment import NOTHING, OWN_WORDS, squeeze
 from kagkit.domain.common_words import only_common
+from kagkit.domain.definition_text import comment_behind, plain_summary
 from kagkit.domain.keyword_choice import (
     Answer, Limits, Question, judged, likeness, looks_private, may_be_sent, plain_form, refused_keyword,
 )
@@ -23,6 +24,9 @@ from kagkit.domain.personal_data import Settings as PersonalData
 from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.row_time import times_of
+from kagkit.domain.route_map import SCREEN
+from kagkit.domain.screen_titles import TITLES
+from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.keyword_choice import KeywordChooser
 from kagkit.ports.protocols import DumpCodec, RowChecker
 from kagkit.ports.rows import Change as Unit, Why
@@ -64,6 +68,7 @@ class _Words:
         self.files: dict[str, set[str]] = defaultdict(set)  # word -> files
         self.of_keyword: dict[str, set[str]] = defaultdict(set)  # keyword -> files
         self.nodes: dict[str, tuple[str, Mapping[str, Any]]] = {}
+        self.named: set[str] = set()  # rows whose name a keyword leads to
         self.names = names = Names(rows)
         self.leads: set[str] = set()
         for file, some in rows_by_file(rows, limits).items():
@@ -71,6 +76,7 @@ class _Words:
                 self.nodes[node["id"]] = file, node
                 for keyword in names.in_text(" ".join(name_words(node))):
                     self.of_keyword[keyword].add(file)
+                    self.named.add(node["id"])
                 for word in name_words(node):
                     if len(word) >= 2 and not word.isdigit():
                         if word not in self.holds and names.in_text(word):
@@ -126,6 +132,27 @@ def keywords_of(rows: Rows, limits: Limits) -> dict[str, list[str]]:
     return {key: sorted(said) for key, said in sorted(_Words(rows, limits).keywords.items())}
 
 
+def _speaks(node: Mapping[str, Any]) -> bool:
+    """Whether the row holds words of people besides its name: a title, a comment, a summary of their own."""
+    attrs = attrs_of(node)
+    if node["type"] == "function" and {"symbol", "path"} <= attrs.keys():
+        return comment_behind(plain_summary("function", attrs["symbol"], attrs["path"]), str(node["summary"] or "")) != ""
+    return bool(attrs.get(TITLES))
+
+
+def _unreached(words: _Words) -> str:
+    """How many functions, APIs and screens neither a keyword nor words of their own lead to, as `3 of 9 functions`."""
+    every, without = Counter[str](), Counter[str]()
+    for node_id, (_, node) in words.nodes.items():
+        kind = {"function": "functions", "route": "APIs"}.get(node["type"], "")
+        if node["type"] == "module" and attrs_of(node).get(TITLES) or kind == "APIs" and attrs_of(node).get("method") == SCREEN:
+            kind = "screens"
+        if kind:
+            every[kind] += 1
+            without[kind] += node_id not in words.named and not _speaks(node)
+    return ", ".join(f"{without[kind]} of {every[kind]} {kind}" for kind in ("functions", "APIs", "screens") if without[kind])
+
+
 def waiting_line(rows: Rows, limits: Limits, shown: int = 5) -> str:
     """What map.py and update.py end with; empty below `tell_from` waiting words."""
     words = _Words(rows, limits)
@@ -134,7 +161,8 @@ def waiting_line(rows: Rows, limits: Limits, shown: int = 5) -> str:
         return ""
     some = ", ".join(f"{w} ({len(words.holds[w])} rows)" for w in waiting[:shown])
     more = ", ..." if len(waiting) > shown else ""
-    return f"words: {len(waiting)} words stand in many names and lead to no keyword: {some}{more} -> skill build-terms"
+    unreached = f"; no word of people leads to {found}" if (found := _unreached(words)) else ""
+    return f"words: {len(waiting)} words stand in many names and lead to no keyword: {some}{more}{unreached} -> skill build-terms"
 
 
 def _term(word: str, concept: str, evidence: str) -> Change:

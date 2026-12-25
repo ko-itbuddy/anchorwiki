@@ -23,7 +23,13 @@ class CallReader(Protocol):
         """Language name when this reader wants the file, else None."""
         ...
 
-    def read(self, source: str, files: dict[str, str]) -> list[FileFacts]: ...
+    def read(self, source: str, files: dict[str, str], beside: frozenset[str] = frozenset()) -> list[FileFacts]:
+        """`beside`: those of the files that only may be called. Of them the definitions are told, not their calls."""
+        ...
+
+    def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:
+        """(file, line, folder) of each import that names something below one of these folders; from the text alone."""
+        ...
 
     def declared(self, files: dict[str, str]) -> list[FileFacts]:
         """The definitions alone, as `read` names them: from the text, without a server."""

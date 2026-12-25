@@ -412,6 +412,12 @@ class VersionControl(Protocol):
     def is_misread(self, src: Source, sha: str, rel_path: str, blob: str) -> bool:
         """Was `blob`, recorded for this path, the content of another file that the path can also name?"""
         ...
+    def prefix(self, src: Source) -> str:
+        """The path of the source from the root of its repository, "" for the root itself."""
+        ...
+    def submodules(self, src: Source, sha: str) -> dict[str, str]:
+        """Folder in the source -> the commit of another repository that the source pins there."""
+        ...
     def last_changes(self, src: Source, sha: str, blobs: dict[str, str]) -> dict[str, str]:
         """Path -> the commit that last changed it on the way to `sha`, where that commit holds
         exactly this content (`blobs`: path -> content id). A path that cannot be told is left out."""
