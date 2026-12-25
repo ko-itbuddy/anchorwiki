@@ -309,6 +309,7 @@ def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pa
                 waits, tags = _open_tags(store)
                 total, places = total + waits, sorted({*places, *tags})
             if direction == IN and group["rel"] == "calls" and in_code:
+                group["not_counted"] = "uses as a value"  # no reader of calls looks for them
                 waits, calls = _open_calls(store, str(one["id"]))
                 total, places = total + waits, sorted({*places, *calls})
             if places:

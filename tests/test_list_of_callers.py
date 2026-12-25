@@ -1,4 +1,5 @@
-"""A list of callers says what it does not hold: calls that no tool could tie, callers of the method that this one implements."""
+"""A list of callers says what it does not hold: calls that no tool could tie, callers of the method that this one implements,
+and uses as a value."""
 
 from __future__ import annotations
 
@@ -54,6 +55,19 @@ class CallsThatNoToolCouldTie(unittest.TestCase):
         one = asked("what does Orders.find call", FIND, [(FIND, "calls", PAGE)], (LOST,))
         self.assertFalse(any("open" in group for group in one["groups"] if group["direction"] == "out"))
         self.assertNotIn("open", callers(asked("who calls shop/GET find", "route.shop/GET find", [], (LOST,))))
+
+
+class UsesAsAValue(unittest.TestCase):
+    def test_a_list_of_callers_says_on_one_line_that_it_does_not_count_them(self) -> None:
+        for links in ([(PAGE, "calls", FIND)], []):
+            one = asked("who calls Orders.find", FIND, links)
+            self.assertEqual(callers(one)["not_counted"], "uses as a value")
+            self.assertEqual(sum("값으로 넘긴 곳" in line for line in said(one, True)), 1)
+            self.assertEqual(sum("hands it over as a value" in line for line in said(one, False)), 1)
+
+    def test_only_the_callers_of_code_have_it(self) -> None:
+        for one in (asked("what does Orders.find call", FIND, [(FIND, "calls", PAGE)]), asked("who calls shop/GET find", "route.shop/GET find", [])):
+            self.assertFalse(any("not_counted" in group for group in one["groups"]))
 
 
 class CallersOfTheMethodAbove(unittest.TestCase):

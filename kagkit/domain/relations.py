@@ -299,6 +299,8 @@ def _what_may_be_missing(group: Mapping[str, Any], korean: bool) -> list[str]:
         else:
             what = f"{n} place(s) could not be decided" if key == "open" else f"{n} code file(s) in a language that is not read ({in_text(short['languages'])})"
             lines.append(f"      {what}, there may be more: {named}{f' and {more} more' if more else ''}")
+    if group.get("not_counted"):
+        lines.append("    - 부르지 않고 값으로 넘긴 곳(콜백, 별칭)은 세지 않습니다" if korean else "      code that hands it over as a value (callback, alias) is not counted")
     return lines
 
 
