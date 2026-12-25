@@ -128,6 +128,8 @@ def _relations(packs: Sequence[Pack], types: dict[str, NodeTypeSpec], catalogue:
         made[name] = replace(
             first, src=tuple(dict.fromkeys(a for a, _ in pairs)), dst=tuple(dict.fromkeys(b for _, b in pairs)), pairs=pairs,
             role=clash.one_of(f"relation {name!r}, role", [(p, s.role) for p, s in said], ""),
+            fields={key: clash.one_of(f"relation {name!r}, field {key!r}", [(p, s.fields.get(key)) for p, s in said], None)
+                    for key in dict.fromkeys(f for _, s in said for f in s.fields)},
             own=next((s.own for _, s in said if s.own), None),
             asked=merged(*(s.asked for _, s in said), *(meant.asked for _, meant in catalogue.of(name))))
     return made

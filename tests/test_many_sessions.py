@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters import state_lock as lock  # noqa: E402
-from kagkit.adapters.codec import sqldump  # noqa: E402
+from kagkit.adapters.codec import settled, sqldump  # noqa: E402
 from kagkit.adapters.codec.sqldump import files_apart  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
@@ -138,7 +138,7 @@ class TestWhileAnotherSessionWrites(Case):
     def test_it_says_so_when_the_other_does_not_come_to_an_end(self) -> None:
         self.stage()
         with (
-            mock.patch.object(sqldump, "_read_dump", side_effect=FileNotFoundError), mock.patch.object(sqldump.time, "sleep"),
+            mock.patch.object(sqldump, "_read_dump", side_effect=FileNotFoundError), mock.patch.object(settled.time, "sleep"),
             self.assertRaisesRegex(ValueError, "another session is writing .* run this again"),
         ):
             files_apart(self.kb).rows()

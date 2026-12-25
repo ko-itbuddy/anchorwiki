@@ -34,6 +34,7 @@ dst = ["ticket"]
 label_ko = "차단"
 src = ["ticket"]
 dst = ["ticket"]
+fields = { reason = "text?", state = "text?", since = "date?" }
 
 [rels.duplicates]
 label_ko = "중복"
@@ -50,6 +51,7 @@ dst = ["ticket"]
 label_ko = "연결"
 src = ["ticket"]
 dst = ["ticket"]
+fields = { word = "text?" }
 
 [rels.specifies]
 label_ko = "명세"

@@ -1,6 +1,6 @@
 """What a read names in its statements: the rows with names in place of numbers, and the tables that a build fills.
 
-The columns come from `TABLE_SPECS`. `models.py`, with keys, rules and indexes, is what writes need: a question does not load it.
+The columns come from `every_column`. `models.py`, with keys, rules and indexes, is what writes need: a question does not load it.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.store import built_tables as built
-from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS
+from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, TABLE_ORDER, every_column
 
 _NUMBERS = frozenset({"uid", "elsewhere", *INT_COLUMNS})
 
@@ -21,7 +21,7 @@ def _seen(table: str, *columns: str) -> Any:
 
 
 # By the name in `TABLE_SPECS`; where the stored rows hold numbers it is a view. `cols` gives the columns that a row has outside.
-VIEW: dict[str, Any] = {table: _seen(table, "uid", *TABLE_SPECS[table][0]) for table in TABLE_ORDER}
+VIEW: dict[str, Any] = {table: _seen(table, "uid", *every_column(table)) for table in TABLE_ORDER}
 NODE, CHUNK = VIEW["node"], VIEW["chunk"]
 ITEM: Any = _seen("item", "uid", "row_key")
 ROW_TIME: Any = _seen("row_time", "uid", "created_at", "updated_at", "elsewhere")
@@ -36,6 +36,7 @@ TERM_RULE: Any = built.TERM_RULE
 NODE_ATTR: Any = built.NODE_ATTR
 NODE_SOURCE: Any = built.NODE_SOURCE
 NODE_REVIEW: Any = built.NODE_REVIEW
+NODE_TYPE: Any = built.VOCAB_NODE_TYPE
 CHUNK_NODE_RULE: Any = built.CHUNK_NODE_RULE
 NODE_NAME: Any = built.NODE_NAME
 CONCEPT_NAME: Any = built.CONCEPT_NAME
@@ -52,4 +53,4 @@ CHUNK_FTS_KEY: Any = built.CHUNK_FTS_KEY
 
 def cols(table: str) -> list[Any]:
     """The columns of a row in the order in which a caller gets them."""
-    return [getattr(VIEW[table], c) for c in TABLE_SPECS[table][0]]
+    return [getattr(VIEW[table], c) for c in every_column(table)]

@@ -19,6 +19,7 @@ from kagkit.adapters.codec.sqldump import parse_line
 from kagkit.adapters.store.dump_lines import file_of
 from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.row_time import with_merge_attributes
+from kagkit.domain.shell_words import quoted
 from kagkit.domain.table_files import digits_of, path_of
 from kagkit.domain.table_parts import divided
 from scripts import _merge, delete, migrate, restore
@@ -197,7 +198,7 @@ class RowByRow(TwoClones):
 
     def test_what_both_changed_differently_is_open_until_a_side_is_taken(self) -> None:
         self.stopped([summary(F, "of one"), summary(G, "g")], [summary(F, "of two")])
-        self.assertOpen(f"open: {F}", "ours:   summary: of two", "theirs: summary: of one", f"--take '{F}=ours'", f"--take '{F}=theirs'")
+        self.assertOpen(f"open: {F}", "ours:   summary: of two", "theirs: summary: of one", f"--take {quoted(f'{F}=ours')}", f"--take {quoted(f'{F}=theirs')}")
 
     def test_an_answer_is_for_an_open_row_and_names_a_side(self) -> None:
         self.stopped([summary(F, "of one"), summary(G, "g")], [summary(F, "of two")])
@@ -308,7 +309,7 @@ class RowByRow(TwoClones):
         self.stopped([summary(F, "of one")], [summary(G, "of two")])
         out = run(migrate, "--merge", "--apply", "--kb", str(self.two))[1]
         self.assertIn("C1_pack_valid", out)
-        self.assertIn(f"git -C {self.two} add -A dumps", out)
+        self.assertIn(f"git -C {quoted(str(self.two))} add -A dumps", out)
         self.commit(self.two)
         self.assertEqual(self.git(self.two, "status", "--porcelain")[1], "")
 

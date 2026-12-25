@@ -8,8 +8,9 @@ from kagkit.domain.disclosure import RESERVED
 from kagkit.domain.pack_schema import TWO_WAY, Pack
 
 
-def fitting(pack: Pack, one: tuple[str, str], other: tuple[str, str]) -> list[str]:
-    """A line for each relation and direction. Both ends are (type, id or type to write in the row)."""
+def fitting(pack: Pack, one: tuple[str, str], other: tuple[str, str], *, values: bool = False) -> list[str]:
+    """A line for each relation and direction. Both ends are (type, id or type to write in the row). `values`: whether this knowledge
+    base can hold what a relation says of itself."""
     lines = []
     for name, rel in sorted(pack.rels.items()):
         if name.startswith(RESERVED):
@@ -24,6 +25,8 @@ def fitting(pack: Pack, one: tuple[str, str], other: tuple[str, str]) -> list[st
             only = {"tool": " Tools write it; by hand only with --gap.", "tool-only": " Only tools write it."}.get(writer, "")
             two_way = meant is not None and meant.way == TWO_WAY
             row = json.dumps({"src": src, "rel": name, "dst": dst}, ensure_ascii=False)
+            if values and rel.fields and writer != "tool-only":
+                row += f" It can say, in `attrs_json`: {', '.join(f'{field} ({spec.field_type})' for field, spec in sorted(rel.fields.items()))}."
             lines.append(f"{name}: {means}{', and the other way round' if two_way else ''}.{only} {row}")
             if two_way:
                 break

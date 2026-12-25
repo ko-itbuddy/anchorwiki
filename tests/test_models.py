@@ -33,7 +33,7 @@ NAMED_IN_ITEM = ("source", "node", "concept", "edge_row", "chunk_node_row", "con
 TRIGGERS = {
     *(f"{t}_item" for t in NAMED_IN_ITEM), *(f"{t}_item_gone" for t in NAMED_IN_ITEM), *(f"{t}_number_stays" for t in NUMBERED),
     "evidence_row_not_reviewable", "review_row_not_reviewable",
-    *(f"trg_{what}_{time}" for what in ("edge_endpoints", "edge_pair", "evidence_type") for time in ("insert", "update")),
+    *(f"trg_{what}_{time}" for what in ("edge_attrs", "edge_endpoints", "edge_pair", "evidence_type") for time in ("insert", "update")),
     "trg_review_no_update", "trg_review_no_delete",
 }
 # Rows that one rule each refuses: table, what differs from a right row, the rule as SQLite names it.
@@ -42,7 +42,7 @@ WRONG: tuple[tuple[str, dict[str, Any], str], ...] = (
     ("source", {"name": "a|b"}, "key_form"), ("source", {"settings_json": "{"}, "settings_json"),
     ("node", {"id": "a\nb"}, "key_form"), ("node", {"attrs_json": "{"}, "attrs_json"), ("node", {"attrs_json": "[]"}, "attrs_json"),
     ("node", _TOOL, "tool_checked_by_tool"),
-    ("edge_row", _TOOL, "tool_checked_by_tool"), ("edge_row", {"src": 5, "dst": 5}, "to_itself"),
+    ("edge_row", _TOOL, "tool_checked_by_tool"), ("edge_row", {"src": 5, "dst": 5}, "to_itself"), ("edge_row", {"attrs_json": "[]"}, "attrs_json"),
     ("evidence_row", {"seq": 0}, "count_from_one"), ("evidence_row", {"locator_json": "{"}, "locator_json"),
     ("evidence_row", {"anchor_json": "{"}, "anchor_json"),
     ("chunk_row", {"chunk_id": "a\rb"}, "key_form"), ("chunk_row", {"locator_json": "{"}, "locator_json"),

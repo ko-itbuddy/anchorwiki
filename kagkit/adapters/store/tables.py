@@ -31,7 +31,7 @@ CORE_RULES: tuple[str, ...] = (
                     "node_concept_row", "review_row", "schema_migration")),
     *(f"CREATE TRIGGER {table}_not_reviewable BEFORE INSERT ON {table} WHEN EXISTS (SELECT 1 FROM source WHERE uid = NEW.item)"
       " BEGIN SELECT RAISE(ABORT, 'not_reviewable'); END" for table in ("evidence_row", "review_row")),
-    """CREATE VIEW edge AS SELECT e.uid, s.id AS src, e.rel, d.id AS dst, e.origin, e.confidence
+    """CREATE VIEW edge AS SELECT e.uid, s.id AS src, e.rel, d.id AS dst, e.origin, e.confidence, e.attrs_json
     FROM edge_row e JOIN node s ON s.uid = e.src JOIN node d ON d.uid = e.dst""",
     """CREATE VIEW evidence AS SELECT e.uid, i.row_key, e.seq, e.kind, s.name AS source, e.locator_json, e.anchor_json
     FROM evidence_row e JOIN item i ON i.uid = e.item JOIN source s ON s.uid = e.source""",
@@ -85,6 +85,19 @@ def _node_attrs_triggers(pack: Pack, timing: str) -> list[str]:
             f"BEGIN\n  {body}\nEND"
         )
     return stmts
+
+
+def _edge_attrs_triggers(pack: Pack, timing: str) -> str:
+    """The same for the values of a relation. A pack can ask for none of them, so a relation without values is never refused."""
+    said = "".join(
+        f" WHEN {_sql_quote(rkey)} THEN CASE j.key"
+        + "".join(f" WHEN {_sql_quote(name)} THEN {_wrong_attr(fspec)}" for name, fspec in sorted(rspec.fields.items())) + " ELSE 1 END"
+        for rkey, rspec in sorted(pack.rels.items()) if rspec.fields)
+    return (
+        f"CREATE TRIGGER trg_edge_attrs_{timing.lower()}\nBEFORE {timing} ON edge_row\n"
+        f"WHEN NEW.attrs_json IS NOT NULL AND json_valid(NEW.attrs_json)\nBEGIN\n"
+        f"  SELECT RAISE(ABORT, 'attrs') FROM json_each(NEW.attrs_json) j WHERE {f'CASE NEW.rel{said} ELSE 1 END' if said else '1'};\nEND"
+    )
 
 
 def _edge_endpoint_triggers(timing: str) -> str:
@@ -151,6 +164,8 @@ def rules_and_views(pack: Pack) -> list[str]:
         _edge_endpoint_triggers("UPDATE"),
         *_node_attrs_triggers(pack, "INSERT"),
         *_node_attrs_triggers(pack, "UPDATE"),
+        _edge_attrs_triggers(pack, "INSERT"),
+        _edge_attrs_triggers(pack, "UPDATE"),
         *_pair_triggers(pack),
         *_evidence_triggers(pack),
     ]

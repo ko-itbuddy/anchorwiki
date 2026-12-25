@@ -25,6 +25,7 @@ from kagkit.domain.names import is_written_in
 from kagkit.domain.read_from import read_from
 from kagkit.domain.source_state import ENDED_MARK, of_ended_only, said_of_rows
 from kagkit.domain.redaction import mask_values
+from kagkit.domain.relation_values import in_words
 from kagkit.domain.signatures import signature_of
 from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations, with_ended
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
@@ -413,6 +414,8 @@ class _Packing:
             info["two_way"] = True
         if e.get("several_definitions"):
             info["several_definitions"] = str(e["several_definitions"])
+        if values := in_words(erow):
+            info["values"] = values
         if evs:
             first, number = evs[0], (rk, int(evs[0].get("seq") or 0))
             kind, locator, anchor = self.placed(first)
@@ -931,6 +934,7 @@ class _Page:
         several = f" **[{_cell(e['several_definitions'])}]**" if e.get("several_definitions") else ""
         several += f" [옮겨 옴: {_cell(e['imported_from'])}]" if e.get("imported_from") else ""
         rel = f"`{_code(e['rel'])}`"
+        several += f" [{_cell(e['values'])}]" if e.get("values") else ""
         return f"- `{self.badge(e)}` `{_code(e['src'])}` {joined(rel, e.get('two_way'))} `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{_behind(str(e.get('running_branch') or ''))}{_behind(_cell(e.get('ended', '')))}{undecided}"
 
     def relations(self, unsure: bool) -> list[str]:

@@ -639,9 +639,12 @@ def without_stale(view: View) -> Rows:
         and str(r["chunk_id"]) not in chunks
         and str(r["node_id"]) not in nodes,
         "node_concept": lambda r: str(r["node_id"]) not in nodes,
+        "former_name": lambda r: str(r["node"]) not in nodes,
     }
     for table, wanted in keep.items():
         rows.leave(table, wanted)
+    for part in [r for r in rows.table("chunk") if r["parent_id"] in chunks]:
+        rows.upsert("chunk", {**part, "parent_id": None})  # a part of a passage that is hidden stands for itself
     alive = {row_key_for_row(t, r) for t in REVIEWABLE_TABLES for r in rows.table(t)}
     for table in ("evidence", "review"):
         rows.leave(table, lambda r: str(r["row_key"]) in alive)

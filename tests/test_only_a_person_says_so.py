@@ -34,8 +34,8 @@ SPELLED = ("person", "Person", " person", "person\n", "PERSON ", "\uff50erson", 
 
 # Every command, so that a new one cannot be forgotten: it fails here until somebody says what it does.
 WRITES = {
-    "add_source", "ddl", "delete", "extract", "group", "import_items", "ingest", "init", "link", "log", "map", "migrate", "move_wiki", "promote", "record",
-    "refresh", "restore", "review", "sync", "update", "words",
+    "add_source", "ddl", "delete", "extract", "group", "import_items", "ingest", "init", "link", "log", "map", "migrate", "move_wiki", "promote",
+    "read_documents", "record", "refresh", "restore", "review", "sync", "update", "words",
 }
 WRITES_NO_ROWS = {
     "anc", "answer", "ask", "build", "cache", "check", "collab", "connect", "default", "design_unit", "doctor", "eval", "fetch", "install", "lsp",
@@ -192,6 +192,8 @@ class OnlyAPersonTest(LinkCase):
         self.by_a_person()
         before = self.reviews()
         file = self.tmp / "given.json"
+        answers = self.tmp / "answers.jsonl"
+        answers.write_text(json.dumps({"type": "policy", "label": "Refunds", "by_person": True, "confidence": "confirmed"}), encoding="utf-8")
         file.write_text(json.dumps([{**self.forged(key=f"node:{POLICY}"), "by_person": True}]), encoding="utf-8")
         items = self.tmp / "items.json"
         said = {"by": "person", "on": "2026-11-02", "verdict": "pass", "reason": "x", "saw": "x"}
@@ -217,6 +219,7 @@ class OnlyAPersonTest(LinkCase):
             ("init", ("--pack", "packs/policy-docs"), 1),
             ("move_wiki", ("--to", str(self.tmp / "moved"), "--apply"), 0),
             ("import_items", (str(items), "--apply"), 0),
+            ("read_documents", ("--answers", str(answers)), 1),
             ("log", ("confirm", "k3f9"), None), ("log", ("index",), None),  # with days in it: tests/test_log_write.py
         ]
         self.assertEqual({name for name, _, _ in commands}, WRITES)

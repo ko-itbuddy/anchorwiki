@@ -20,9 +20,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec import journal, sqldump  # noqa: E402
+from kagkit.adapters.codec import journal, settled, sqldump  # noqa: E402
 from kagkit.adapters.codec.on_disk import files_in  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, files_apart, parse_line  # noqa: E402
+from kagkit.adapters.codec.with_git import merge_is_open  # noqa: E402
 from kagkit.adapters.peer_folder import read_folder  # noqa: E402
 from kagkit.adapters.store.sqlite_store import content_hash, faults_of  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
@@ -33,7 +34,7 @@ from kagkit.domain.model import DumpFormatError, Rows  # noqa: E402
 from kagkit.domain.peers import ListedKB  # noqa: E402
 from kagkit.domain.redaction import stored_values  # noqa: E402
 from kagkit.domain.row_time import with_merge_attributes  # noqa: E402
-from kagkit.domain.table_files import digits_of, name_of, names_of, path_of, table_of  # noqa: E402
+from kagkit.domain.table_files import digits_of, fault, name_of, names_of, path_of, table_of  # noqa: E402
 from kagkit.domain.table_parts import divided, laid_out  # noqa: E402
 from tests.living_codec import said_by_files  # noqa: E402
 from tests.old_form import git  # noqa: E402
@@ -176,7 +177,7 @@ class ReadingTest(PartsCase):
             files_apart(self.files.parent)
         part.write_bytes(kept)
         (self.files / "evidence.sql").write_bytes(whole)
-        self.assertStops("evidence is there twice", "evidence.sql", "evidence/0.sql", "scripts/migrate.py --merge")
+        self.assertStops("evidence is there twice", "evidence.sql", "evidence/0.sql", "No merge is open")
         (self.files / "evidence.sql").unlink()
         (self.files / "evidence" / "0a.sql").write_bytes(b"")
         self.assertStops("evidence is there twice", "evidence/0.sql", "evidence/0a.sql")
@@ -234,7 +235,7 @@ class ReadingTest(PartsCase):
         waits.mkdir(parents=True, exist_ok=True)
         (waits / "COMMIT").write_text("node", encoding="utf-8")
         (waits / "node.sql").write_bytes((self.files / "node.sql").read_bytes())
-        read, left = sqldump._read_dump, [0]
+        read, left = sqldump._read_dump, [2]
 
         def refused(path: Path) -> bytes:
             if path.parent == waits and left[0]:
@@ -242,11 +243,29 @@ class ReadingTest(PartsCase):
                 raise PermissionError(13, "being deleted")
             return read(path)
 
-        with mock.patch.object(sqldump, "_read_dump", refused), mock.patch.object(sqldump.time, "sleep"):
-            left[0] = 2
-            self.assertEqual(list(sqldump._waiting(waits)), ["node"])
-            left[0] = 1000
-            self.assertRaises(PermissionError, sqldump._waiting, waits)
+        with mock.patch.object(sqldump, "_read_dump", refused), mock.patch.object(settled.time, "sleep"):
+            self.assertEqual(list(files_apart(self.files.parent).waiting), ["node"])
+
+    def test_what_is_there_twice_while_a_write_waits_is_no_fault(self) -> None:
+        """The new files are in place, the old one goes last."""
+        rows = sorted(row["id"] for row in self.here.rows().table("node"))
+        before = (self.files / "node.sql").read_bytes()
+        divide(self.files, "node", 1)
+        (self.files / "node.sql").write_bytes(before)
+        self.assertRaisesRegex(ValueError, "node is there twice.*No merge is open in git", files_apart, self.files.parent)
+        waits = self.files.parent / ".state" / "dumps-journal"
+        waits.mkdir(parents=True, exist_ok=True)
+        (waits / "COMMIT").write_text("node", encoding="utf-8")
+        self.assertEqual(sorted({row["id"] for row in files_apart(self.files.parent).rows("node")["node"]}), rows)
+
+    def test_a_merge_is_named_only_where_one_is_open(self) -> None:
+        names = ("node", *names_of("node", 1))
+        self.assertIn("migrate.py --merge", fault("node", names, FORM, merging=True))
+        self.assertNotIn("migrate.py", fault("node", names, FORM))
+        (self.home / ".git").mkdir()
+        self.assertFalse(merge_is_open(self.files))
+        (self.home / ".git" / "MERGE_HEAD").write_text("0" * 40, encoding="ascii")
+        self.assertTrue(merge_is_open(self.files))
 
     def test_two_branches_joined(self) -> None:
         """Git joins each part by itself; what both sides brought is settled as in one file."""
@@ -275,8 +294,48 @@ class ReadingTest(PartsCase):
             divide(self.files, table, 1)
         now = read_folder(entry)
         self.assertEqual((now.peer.problem, dict(now.items)), ("", dict(before.items)))
-        (self.files / "node" / "3.sql").unlink()
+        gone, content = self.files / "node" / "3.sql", (self.files / "node" / "3.sql").read_bytes()
+        gone.unlink()
         self.assertIn("node/3.sql is not there", read_folder(entry).peer.problem)
+        with mock.patch.object(settled.time, "sleep", lambda _: gone.write_bytes(content)):  # a write brings it
+            self.assertEqual(read_folder(entry).peer.problem, "")
+
+
+class SettledTest(unittest.TestCase):
+    def read(self, moments: list[tuple[bool, str]], found: list[str], looks: int = 9) -> tuple[str, int]:
+        """What comes out, and how often it was read. An answer that begins with "no" is a fault; the last of each list stays."""
+        def of(items: list[Any]) -> Any:
+            return items.pop(0) if len(items) > 1 else items[0]
+
+        reads = []
+
+        def read(_: Any) -> str:
+            reads.append(of(found))
+            if reads[-1].startswith("no"):
+                raise FileNotFoundError(reads[-1])
+            return reads[-1]
+
+        with mock.patch.object(settled.time, "sleep"):
+            try:
+                said = settled.settled(lambda: settled.Moment(*of(moments)), read, (FileNotFoundError,), looks=looks, pause=0)
+            except (FileNotFoundError, settled.Unsettled) as exc:
+                said = f"{type(exc).__name__} {getattr(exc, 'waits', exc)}"
+        return said, len(reads)
+
+    def test_when_a_fault_counts(self) -> None:
+        rest, waits = (False, "a"), (True, "a")
+        for what, moments, found, told in (
+            ("nothing goes on", [rest], ["rows"], ("rows", 1)),
+            ("a write was stopped and what waits is read too", [waits], ["rows"], ("rows", 1)),
+            ("the files changed while they were read", [rest, (False, "b")], ["half", "rows"], ("rows", 2)),
+            ("a file was gone for a moment", [rest, (False, "b")], ["no file", "rows"], ("rows", 2)),
+            ("the same files, and one could not be read for a moment", [rest], ["no file", "no file", "rows"], ("rows", 3)),
+            ("it stays", [rest], ["no file"], ("FileNotFoundError no file", 3)),
+            ("a write waits for ever", [waits], ["no file"], ("Unsettled True", 9)),
+            ("other files in every look", [(False, str(n)) for n in range(99)], ["no file"], ("Unsettled False", 9)),
+        ):
+            with self.subTest(what):
+                self.assertEqual(self.read(list(moments), list(found)), told)
 
 
 def limit(size: int) -> Any:

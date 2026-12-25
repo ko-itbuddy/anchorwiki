@@ -15,6 +15,7 @@ from typing import Any
 from kagkit.domain.design_unit import sanitize_unit_slug
 from kagkit.domain.model import Anchor, Locator, canonical_json
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.relation_values import COLUMN, WORD
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.unit_links import PAGE, SCREEN, TICKET, UnitLink, host_of
 
@@ -130,8 +131,16 @@ def _named(saying: Said, link: UnitLink, node: str) -> dict[str, Any]:
             "origin": "extract", "confidence": "heuristic"}
 
 
-def link_units(working: Any, pack: Pack, said: Sequence[Said]) -> tuple[int, int]:
-    """(relations that are said now, things that only a link names and that were not there before)."""
+def _values(pack: Pack, link: UnitLink, before: dict[str, Any] | None, reviewed: bool) -> dict[str, str]:
+    """The word of the service for the link, where the pack has a field for it. A relation that was reviewed without it stays so."""
+    if before is not None and reviewed:
+        return {COLUMN: before[COLUMN]} if COLUMN in before else {}
+    return {COLUMN: canonical_json({WORD: link.words})} if link.words and WORD in pack.rels[link.rel].fields else {}
+
+
+def link_units(working: Any, pack: Pack, said: Sequence[Said], values: bool = False) -> tuple[int, int]:
+    """(relations that are said now, things that only a link names and that were not there before). `values`: whether the files of
+    this knowledge base can hold what a relation says of itself."""
     read_again = {(s.source, str(s.locator.data.get("file"))) for s in said}
     reviewed = {str(review["row_key"]) for review in working.table("review")}
     stored = _Stored([n for n in working.table("node") if n["type"] in (*_KINDS, "component")], said)
@@ -182,8 +191,11 @@ def link_units(working: Any, pack: Pack, said: Sequence[Said]) -> tuple[int, int
             before = working.get("edge", (src, link.rel, dst))
             if before is not None and before["origin"] != "extract":
                 continue
-            working.upsert("edge", {**row, "origin": "extract", "confidence": before["confidence"] if before else "heuristic"})
             row_key = row_key_for_row("edge", row)
+            more = _values(pack, link, before, row_key in reviewed) if values and row_key not in now else {}
+            if row_key in now and before and COLUMN in before:  # another line says the same link: the first one has the word
+                more = {COLUMN: before[COLUMN]}
+            working.upsert("edge", {**row, "origin": "extract", "confidence": before["confidence"] if before else "heuristic", **more})
             now.add(row_key)
             cite(row_key, saying, line, link)
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
@@ -17,7 +17,8 @@ import peewee as pw
 
 from kagkit.adapters.store.read_models import BUILD_INFO, SCHEMA, VIEW, cols
 from kagkit.adapters.store.stored_text import unquoted
-from kagkit.domain.model import TABLE_SPECS
+from kagkit.domain.model import TABLE_SPECS, every_column
+from kagkit.domain.relation_values import COLUMN as VALUES
 
 _SPELLING = pw.SqliteDatabase(None)  # of no file: it only puts a query into the words of SQLite
 
@@ -46,11 +47,19 @@ def things(conn: sqlite3.Connection, kind: str, *more: Any) -> list[str]:
     return [name for (name,) in ask(conn, SCHEMA.select(SCHEMA.name).where(SCHEMA.type == kind, *more))]
 
 
+def _held(names: Sequence[str], line: Sequence[Any]) -> dict[str, Any]:
+    """A row as column -> value. A relation without values has no column for them."""
+    row = dict(zip(names, line))
+    if "rel" in row and row.get(VALUES) is None:
+        row.pop(VALUES, None)
+    return row
+
+
 def numbered(conn: sqlite3.Connection, table: str, *where: Any, in_order: bool = False) -> dict[int, dict[str, Any]]:
     """Number -> row, of all rows of a table or of those that fit. `in_order`: that of the key."""
-    view, (names, key) = VIEW[table], TABLE_SPECS[table]
+    view, names, key = VIEW[table], every_column(table), TABLE_SPECS[table][1]
     query = view.select(view.uid, *cols(table)).order_by(*(getattr(view, c) for c in key if in_order))
-    return {uid: dict(zip(names, line)) for uid, *line in ask(conn, query.where(*where) if where else query)}
+    return {uid: _held(names, line) for uid, *line in ask(conn, query.where(*where) if where else query)}
 
 
 class Opened:
@@ -96,7 +105,7 @@ class Opened:
         with self._read() as conn:
             found = ask(conn, query)
             names = [column[0] for column in found.description]
-            return [dict(zip(names, line)) for line in found]
+            return [_held(names, line) for line in found]
 
     def one(self, query: Any) -> Any:
         """The first value of the first line, None without a line."""

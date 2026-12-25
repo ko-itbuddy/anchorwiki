@@ -65,8 +65,9 @@ TERM_RULE = _built("term_rule", ("term", "node_id", "rule_kind"), term=_text(), 
 # What a search filters by: one row for each attribute that has a value. A field has one kind among the types asked for.
 NODE_ATTR = _built("node_attr", ("field", "node_id"), [("node_attr_by_val", ("field", "val"), False)], field=_text(), node_id=_text(), val=_Any())
 NODE_SOURCE = _built("node_source", ("source", "node_id"), source=_text(), node_id=_text())
-# The latest review that counts; `person` is a pass that a person gave. Without a row: not reviewed.
-NODE_REVIEW = _built("node_review", ("node_id",), [("node_review_by_verdict", ("verdict",), False)], node_id=_key(), verdict=_text())
+# One row for each node: the latest review that counts, `person` for a pass that a person gave, `no` when there is none. By the verdict,
+# since that is all it is asked by.
+NODE_REVIEW = _built("node_review", ("verdict", "node_id"), node_id=_text(), verdict=_text())
 # The rows that can be members of a calculated group, filled when groups are stored. A row that review refuted is in none of them, so
 # every number that comes from here is one of rows that may be shown.
 GROUP_ROW = _built("group_row", ("no",), no=_number(primary_key=True, null=True), id=_text(constraints=[pw.SQL("UNIQUE")]), words=_number())

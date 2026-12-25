@@ -39,6 +39,10 @@ from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._terminal import somebody_sees, somebody_there  # noqa: E402
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 _BUSY = "another `anc` command is running, and nothing is changed under it. Run this again when it has ended."
 
 

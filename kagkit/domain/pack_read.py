@@ -69,6 +69,7 @@ def _rel(key: str, raw: Table) -> RelSpec:
         dst=_words(raw, "dst", f"types.toml [rels.{key}]"),
         writer=str(raw.get("writer", "")),
         role=str(raw.get("role", "")),
+        fields={name: FieldSpec.parse(name, str(spec)) for name, spec in raw.get("fields", {}).items()},
         said={k: v for k, v in raw.items() if k in MAY_SAY},
     )
 

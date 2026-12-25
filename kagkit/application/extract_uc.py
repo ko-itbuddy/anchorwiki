@@ -24,6 +24,7 @@ from kagkit.domain.model import Rows, Source
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal
+from kagkit.domain.relation_values import VALUES_OF_RELATIONS
 from kagkit.ports.protocols import (
     Clock,
     CodeAnalyzer,
@@ -68,7 +69,7 @@ def _not_begun(exit_code: int, error: str) -> ExtractOutcome:
 
 def _draw_texts(
     drawing: Drawing, pack: Pack, sources: Iterable[Source], vcs_by_kind: Mapping[str, VersionControl],
-    evidence_adapters: Mapping[str, EvidenceAdapter], acts: ActsRead, units: UnitsRead,
+    evidence_adapters: Mapping[str, EvidenceAdapter], acts: ActsRead, units: UnitsRead, values: bool,
 ) -> None:
     """The rows of laws and unit files, and the links between units. Where nothing reads a kind, its sources are passed over."""
     for src in sources:
@@ -81,7 +82,7 @@ def _draw_texts(
         elif kind == "design":
             draw_units(drawing, pack, src, vcs, adapter, units)
     if units.said:
-        linked, only_named = link_units(drawing.rows, pack, units.said)
+        linked, only_named = link_units(drawing.rows, pack, units.said, values)
         drawing.edges += linked
         drawing.nodes += only_named
 
@@ -143,7 +144,7 @@ def extract_sources(
     code_sources = [s for s, adapter in zip(sources, read_by) if adapter == "code"]
     drawing = Drawing(rows.copy(), {str(c["chunk_id"]) for c in rows.table("chunk")})
     acts, units = ActsRead(), UnitsRead(several=read_by.count("design") > 1)
-    _draw_texts(drawing, pack, sources, vcs_by_kind, evidence_adapters, acts, units)
+    _draw_texts(drawing, pack, sources, vcs_by_kind, evidence_adapters, acts, units, codec.dump_format in VALUES_OF_RELATIONS)
     code = CodeRows()
     dropped: list[str] = []
     vcs, adapter = vcs_by_kind.get("code"), evidence_adapters.get("code")

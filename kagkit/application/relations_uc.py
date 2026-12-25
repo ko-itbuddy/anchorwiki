@@ -18,6 +18,7 @@ from kagkit.domain.look_at import asks_what_to_look_at, in_order, marked
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree, mask_values
+from kagkit.domain.relation_values import WORD, in_words
 from kagkit.domain.relations import IN, OUT, RESTORE_WORDS, TABLE_WORDS, asked_for, grouped, names_of, titles_in, without_the_wider
 from kagkit.domain.table_access import RESTORES, UPDATE, WRITE, WRITES, apart
 from kagkit.domain.unit_links import PAGE, SCREEN
@@ -158,6 +159,8 @@ class RelationLines:
             marks["imported_from"] = mask_values(tool)
         if linked := _link_of(self.cited(key)):
             marks["link"] = linked
+        if values := in_words(edge, WORD if linked else ""):  # the list is called by the word of a link already
+            marks["values"] = values
         marks |= {name: str(what[of]) for name, of in (("said", "said"), ("unsure", "why")) if what.get(of)}
         return {"id": other, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": own or self.place(f"node:{other}"),
                 "confidence": str(edge["confidence"]), **({} if own else {"no_evidence": True}), **({} if edge.get("origin") == "extract" else {"by_hand": True}),

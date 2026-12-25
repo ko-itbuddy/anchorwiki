@@ -14,14 +14,16 @@ from kagkit.domain.row_hash import content_key, key_as_said, row_key_for_row
 from kagkit.domain.signs import is_hex, is_number
 from kagkit.domain.source_date import EXACT, UNKNOWN
 from kagkit.domain.table_files import IN_PARTS, path_of
+from kagkit.domain.who_wrote import NOBODY, Who, agreed, content_of, is_who, reviewed_now, who_of, with_who, writer_of
 
 _FORMAT = "%Y-%m-%dT%H:%M:%SZ"  # UTC, whole seconds: the order of the texts is the order of the times
 
 
 def _is_said(value: str) -> bool:
-    """A number in front: another way to work it out than `said_by`."""
-    way, colon, digest = value.rpartition(":")
-    return is_hex(digest, 16) and (not colon or is_number(way))
+    """A number in front: another way to work it out than `said_by`. Behind a point: who wrote and who reviewed it (`who_wrote.py`)."""
+    content, point, who = value.partition(".")
+    way, colon, digest = content.rpartition(":")
+    return is_hex(digest, 16) and (not colon or is_number(way)) and (not point or is_who(who))
 
 
 # Git keeps the lines of both sides of a merge. A bare repository, as a server has, does not read this file.
@@ -117,12 +119,14 @@ def said_by(table: str, row: Line, evidence: Iterable[Line]) -> str:
 def settle(key: str, lines: Iterable[Line], said: str | None) -> Line:
     """The one line of a row that says `said`. Neither the order of the lines nor repeats matter.
 
-    `updated_at` belongs to the content it was written for: that of another content is not known here.
+    `updated_at` belongs to the content it was written for: that of another content is not known here. So does who wrote it.
     """
     lines = list(lines)
     created = [x["created_at"] for x in lines if x["created_at"] is not None]
-    updated = [x["updated_at"] for x in lines if x["updated_at"] is not None and x["said"] == said]
-    return _line(key, min(created, default=None), max(updated, default=None), said)
+    same = [x for x in lines if content_of(x["said"]) == said]
+    updated = max((x["updated_at"] for x in same if x["updated_at"] is not None), default=None)
+    writer = agreed(who_of(x["said"]) for x in same if x["updated_at"] == updated)[0]
+    return _line(key, min(created, default=None), updated, with_who(said, (writer, agreed(who_of(x["said"]) for x in same)[1])))
 
 
 def _line(key: str, created: str | None, updated: str | None, said: str | None) -> Line:
@@ -169,6 +173,7 @@ def precision_since(at: str | None, since: str | None) -> str:
 def stamp(
     stored: Rows, new: Rows, times: Lines, now: datetime, moved: Mapping[str, Collection[str]] | None = None,
     restored: Mapping[str, tuple[str | None, str | None]] | None = None, passages: bool = False,
+    session: str = "", back: Mapping[str, Who] | None = None,
 ) -> dict[str, Line]:
     """The lines that belong beside `new`, which takes the place of `stored`: one for each row.
 
@@ -176,9 +181,10 @@ def stamp(
     that comes back -> when it was created and last changed; None stays unknown. A row without a line has
     unknown times and stays so until it changes. A line whose row is gone goes too. The content is
     hashed only where it can matter, for most rows of a write are the stored ones. `passages`: with the lines of `passage_time`.
+    `session`: the AI session that writes now, as it is stored; "" = unknown. `back`: the key of a row that comes back -> who wrote it.
     """
     at = as_text(now)
-    moved, restored = moved or {}, restored or {}
+    moved, restored, back = moved or {}, restored or {}, back or {}
     cited, cites = evidence_by_key(stored), evidence_by_key(new)
     before = {row_key_for_row(t, r): (t, r) for t in TIMED_TABLES for r in stored.table(t)}
 
@@ -201,17 +207,21 @@ def stamp(
             if earlier:
                 known = [line for k in (*earlier, *([key] if old else [])) for line in carried(k)]
                 if known:
-                    lines[key] = settle(key, [{**line, "said": said} for line in known], said)
+                    lines[key] = settle(key, [{**line, "said": with_who(said, who_of(line["said"]))} for line in known], said)
             elif old is None and key in restored:
-                lines[key] = _line(key, *restored[key], said)
+                lines[key] = _line(key, *restored[key], with_who(said, back.get(key, NOBODY)))
             elif old is None:
-                lines[key] = _line(key, at, at, said)
+                lines[key] = _line(key, at, at, with_who(said, writer_of(row, session)))
             elif said_by(table, old[1], cited.get(key, ())) != said:
                 created = settle(key, times.get(key, ()), said)["created_at"]
                 # A clock that was set back must not make a change older than the row.
-                lines[key] = _line(key, created, max(at, created or at), said)
+                lines[key] = _line(key, created, max(at, created or at), with_who(said, writer_of(row, session)))
             elif key in times:
                 lines[key] = carried(key)[0]
+    for key, reviewer in reviewed_now(stored, new, session).items():
+        if key in lines and key in before and key not in moved and key not in restored:
+            line = lines[key]
+            lines[key] = {**line, "said": with_who(content_of(line["said"]), (who_of(line["said"])[0], reviewer))}
     if SINCE not in lines and all(k in lines and lines[k]["created_at"] for k in timed_keys(new)):
         lines[SINCE] = _line(SINCE, None, None, None)
     return lines | passage_lines(stored.table("chunk"), new.table("chunk"), times, at) if passages else lines

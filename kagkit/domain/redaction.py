@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, Rows, row_pk_tuple
+from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, every_column, row_pk_tuple
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.table_files import path_of
 from kagkit.domain.table_parts import file_of_row
@@ -439,7 +439,7 @@ def refuse_rows(
                 refusals.append(others[(table, pk)])
                 bad.append((table, pk))
                 continue
-            for column in TABLE_SPECS[table][0]:
+            for column in every_column(table):
                 new = column_values(row, column)
                 if new and old:
                     known = {v for v, _, _ in column_values(old, column)}
@@ -495,13 +495,13 @@ def stored_values(
     places = [
         f"dumps/{path_of(file_of_row('deleted_row', {'row_key': key}, digits.get('deleted_row', 0)))}, deletion of {mask_values(key)}: {table}.{column} ({hits[0][1]})"
         for key, tables in held for table, items in tables.items() for row in items
-        for column in TABLE_SPECS[table][0] if (hits := column_values(row, column))
+        for column in every_column(table) if (hits := column_values(row, column))
     ]
     for table in TABLE_ORDER:
         lines: Counter[str] = Counter()
         for row in rows.table(table):
             lines[file := path_of(file_of_row(table, row, digits.get(table, 0)))] += 1
-            for column in TABLE_SPECS[table][0]:
+            for column in every_column(table):
                 hits = column_values(row, column)
                 if hits:
                     _, kind, line = hits[0]

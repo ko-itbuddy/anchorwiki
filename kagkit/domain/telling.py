@@ -20,7 +20,7 @@ from typing import Any
 
 from kagkit.domain.common_words import only_common
 from kagkit.domain.disclosure import PEER_ITEM, STAND_IN, RowKey, claims, peer_sources
-from kagkit.domain.model import JSON_COLUMNS, TABLE_ORDER, TABLE_SPECS, TOOL_CHECKED, Rows, row_pk_tuple
+from kagkit.domain.model import JSON_COLUMNS, TABLE_ORDER, TOOL_CHECKED, Rows, every_column, row_pk_tuple
 from kagkit.domain.row_hash import parse_row_key
 
 LONG_ENOUGH = 12
@@ -96,7 +96,7 @@ def _object(text: Any) -> dict[str, Any]:
 
 
 def _texts(table: str, row: Mapping[str, Any]) -> Iterator[str]:
-    for column in TABLE_SPECS[table][0]:
+    for column in every_column(table):
         value = row.get(column)
         if not isinstance(value, str) or column in _STATE_COLUMNS:
             continue

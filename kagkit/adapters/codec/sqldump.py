@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import re
-import time
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -16,7 +15,8 @@ from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover
 from kagkit.adapters.codec.on_disk import files_in, staged_in
-from kagkit.adapters.codec.with_git import refuse_gone
+from kagkit.adapters.codec.settled import Moment, Unsettled, settled
+from kagkit.adapters.codec.with_git import merge_is_open, refuse_gone
 from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.store.stamps import blob_of, state_of_blobs
@@ -27,6 +27,7 @@ from kagkit.domain.joined_lines import each_once
 from kagkit.domain.model import (
     TABLE_ORDER,
     DUMP_FORMATS,
+    OPTIONAL_COLUMNS,
     DumpFormatError,
     INT_COLUMNS,
     SIDE_SPECS,
@@ -39,11 +40,13 @@ from kagkit.domain.model import (
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions, not_deleted
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
+from kagkit.domain import relation_values
 from kagkit.domain.passage_time import DATES_OF_PASSAGES
 from kagkit.domain.row_time import as_text, by_key, line_problem, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_number, note_problem, noticed, notes_after
-from kagkit.domain.table_files import NO_LINE, by_table, digits_of, fault, path_of, refuse_faults, table_of
+from kagkit.domain.table_files import NO_LINE, NotWhole, by_table, digits_of, fault, path_of, refuse_faults, table_of
 from kagkit.domain.table_parts import file_of_row, in_order
+from kagkit.domain.who_wrote import SESSIONS, agreed, who_of
 from kagkit.ports.protocols import Attach, Clock, RowsFirst
 
 _INSERT_RE = re.compile(
@@ -223,8 +226,14 @@ def _parse_time(line: str) -> dict[str, Any]:
 
 
 def _encoded(table: str, columns: tuple[str, ...], items: list[dict[str, Any]]) -> list[str]:
-    head = f'INSERT INTO "{table}" ({", ".join(f"{chr(34)}{c}{chr(34)}" for c in columns)}) VALUES ('
-    return [f"{head}{', '.join(_encode_value(r[c]) for c in columns)});" for r in items]
+    def head(columns: tuple[str, ...]) -> str:
+        return f'INSERT INTO "{table}" ({", ".join(f"{chr(34)}{c}{chr(34)}" for c in columns)}) VALUES ('
+
+    if more := OPTIONAL_COLUMNS.get(table):  # before the last one, the number of the row, and only where the row has it
+        each = [(*columns[:-1], *(c for c in more if r.get(c) is not None), columns[-1]) for r in items]
+        return [f"{head(own)}{', '.join(_encode_value(r[c]) for c in own)});" for own, r in zip(each, items, strict=True)]
+    plain = head(columns)
+    return [f"{plain}{', '.join(_encode_value(r[c]) for c in columns)});" for r in items]
 
 
 _MARK = f"'{RESERVED}"  # the line of such a row holds it in any case
@@ -306,6 +315,11 @@ class _Reading:
             number = None if self.apart or self.forget else _number(said)
         if table == "chunk" and not (self.apart or self.forget):
             _look_at_text(row, local_columns(self.dump_format, table))
+        if table == "edge" and relation_values.COLUMN in row and not (self.apart or self.forget):
+            if self.dump_format not in relation_values.VALUES_OF_RELATIONS:
+                raise ValueError(relation_values.NOT_HERE)
+            if row[relation_values.COLUMN] in (None, "", "{}"):
+                raise ValueError(relation_values.NO_VALUES)
         own = {"note": note_problem, deleted.TABLE: deleted.line_problem}.get(table, lambda _: "")
         if table in SIDE_SPECS and (problem := line_problem(table, row) or own(row)):
             raise ValueError(problem)
@@ -353,7 +367,7 @@ class _Reading:
 
 def _parse_files(
     files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False,
-    uids: dict[str, list[int]] | None = None, forget: bool = False, dump_format: str = "sqldump-4",
+    uids: dict[str, list[int]] | None = None, forget: bool = False, dump_format: str = "sqldump-4", merging: bool = False,
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
     """Rows per table and the format errors. `strict` raises on a line that is not a row, and on a table that is not whole.
 
@@ -374,7 +388,7 @@ def _parse_files(
                     )
                 raise ValueError(f"{errors[-1]} (written by a newer version? update AnchorWiki; the file stays as it is)")
             continue
-        if not apart and (problem := fault(table, names, dump_format)):
+        if not apart and (problem := fault(table, names, dump_format, merging=merging)):
             reading.refuse(problem)
         numbers: dict[int, int] = {}
         rows = tables[table] = []
@@ -403,18 +417,28 @@ def _parse_apart(files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]:
 
 def _waiting(journal: Path) -> dict[str, bytes]:
     """The files of a committed write that are not in place yet. Without the lock they can go while they are read."""
-    for left in reversed(range(_LOOKS)):
-        try:
-            if not _is_plain(journal / "COMMIT") or journal.is_symlink():
-                return {}
-            return {name: _read_dump(path) for name, path in staged_in(journal).items() if path.is_file()}
-        except FileNotFoundError:
-            pass
-        except PermissionError:  # Windows says so of a file that is just being deleted
-            if not left:
-                raise
-        time.sleep(0.05)
-    raise ValueError(f"another session is writing into {journal.parent.parent}; run this again")
+    return {name: _read_dump(path) for name, path in staged_in(journal).items() if path.is_file()}
+
+
+def _without_lock(base: Path, dump_format: str = "") -> Apart:
+    """The files of one moment, and those of a committed write that still wait then."""
+    journal = _journal_dir(base)
+
+    def moment() -> Moment[list[str]]:
+        return Moment(_is_plain(journal / "COMMIT") and not journal.is_symlink(), list(files_in(base)))
+
+    def read(now: Moment[list[str]]) -> Apart:
+        # What waits comes first: a file that moves into place in between is then read there.
+        waiting = _waiting(journal) if now.waits else {}
+        files = _files(base)
+        if not now.waits:  # else the files are those of before and of after the write
+            refuse_faults(files, dump_format, merging=merge_is_open(base))
+        return Apart(files, waiting)
+
+    try:
+        return settled(moment, read, (FileNotFoundError, PermissionError, NotWhole), looks=_LOOKS, pause=0.05)
+    except Unsettled:
+        raise ValueError(f"another session is writing into {base.parent}; run this again") from None
 
 
 @dataclass(frozen=True)
@@ -470,12 +494,7 @@ def files_apart(kb_dir: Path) -> Apart:
     base = kb_dir / "dumps"
     if not base.is_dir():
         raise ValueError(f"{base} is not there")
-    # What waits comes first: a file that moves into place in between is then read there.
-    waiting = _waiting(_journal_dir(base))
-    files = _files(base)
-    if not waiting:  # else the files are those of before and of after the write
-        refuse_faults(files)
-    return Apart(files, waiting)
+    return _without_lock(base)
 
 
 def rows_in(files: dict[str, bytes], known: tuple[str, ...], dump_format: str = "sqldump-4") -> dict[str, list[dict[str, Any]]]:
@@ -490,7 +509,7 @@ def rows_in(files: dict[str, bytes], known: tuple[str, ...], dump_format: str = 
 def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...], dump_format: str = "sqldump-4") -> DumpState:
     """What all files of the folder `base` say together, read under one lock. A row that a deletion hides stands beside the others."""
     numbers: dict[str, list[int]] = {}
-    tables, errors = _parse_files(files, known, strict=True, uids=numbers, dump_format=dump_format)
+    tables, errors = _parse_files(files, known, strict=True, uids=numbers, dump_format=dump_format, merging=merge_is_open(base))
     uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(tables[table], items, strict=True)}
     times, notes, lines = by_key(tables.pop("row_time", ())), noticed(tables.pop("note", ())), tables.pop(deleted.TABLE, ())
     rows, hidden = deleted.without_deleted(base, Rows(tables), lines)
@@ -502,14 +521,16 @@ class SqlDumpCodec:
 
     def __init__(
         self, dump_format: str = "sqldump-4", guard: Guard | None = None, clock: Clock | None = None,
-        first: RowsFirst | None = None, attach: Attach | None = None,
+        first: RowsFirst | None = None, attach: Attach | None = None, session: str = "",
     ) -> None:
         """`guard` names the rows that would tell of another KB what this one may not say; `clock` gives the
-        times of the rows, which only a write sets. `first` refuses rows that break a rule before the files are written. `attach` adds the rows that follow from others, such as keywords."""
+        times of the rows, which only a write sets. `first` refuses rows that break a rule before the files are written. `attach` adds the rows that follow from others, such as keywords.
+        `session`: the AI session that this program runs in, as `who_wrote.sealed` gives it."""
         self._first, self._attach = first, attach
         self.tables, self.dump_format = DUMP_FORMATS[dump_format], dump_format
         self._clock = clock or SystemClock()
         self._guard = guard
+        self._session = session if dump_format in SESSIONS else ""
 
     @property
     def attaches(self) -> bool:
@@ -558,11 +579,10 @@ class SqlDumpCodec:
 
         For who looks at a KB and must leave nothing behind: it takes no lock, because that makes a file.
         """
-        files = _files(Path(dump_dir))
+        files = _without_lock(Path(dump_dir), self.dump_format).base
         if unknown := sorted(set(map(table_of, files)) - set(self.tables)):
             raise ValueError(f"unknown dump table file: {', '.join(unknown)}")
         _refuse_newer_rows(files)
-        refuse_faults(files, self.dump_format)
         table = "schema_migration"
         rows = [parse_line(line, table) for name, data in files.items() if table_of(name) == table for line in _lines(data.decode("utf-8")) if line]
         return {str(r["version"]): str(r["sha256"]) for r in rows}
@@ -580,6 +600,8 @@ class SqlDumpCodec:
         deletions: Deletions | None = None,
     ) -> tuple[Rows, tuple[Refusal, ...], Deletions]:
         """(the rows as the rules of a write leave them, what they refuse, the deletions then)."""
+        if self.dump_format not in relation_values.VALUES_OF_RELATIONS and any(relation_values.COLUMN in edge for edge in rows.table("edge")):
+            raise ValueError(relation_values.MOVE)
         if deletions is None:
             deletions = self.settled(state)
         if self._attach is not None:  # before the deletions are looked at: what a person deleted is not attached again
@@ -599,13 +621,16 @@ class SqlDumpCodec:
         held = [(t, row, tsid.from_text(uid) if uid else None) for t, row, uid in state.deletions.numbered()]
         ids = RowIds(self._clock, {*state.uids.values(), *(uid for _, _, uid in held if uid is not None)})
         uids = assign(rows, state.rows, state.uids, ids, moved, held)
+        if self.dump_format in SESSIONS:
+            deletions = deletions.with_who(state.deletions, lambda key: agreed(who_of(line["said"]) for line in state.times.get(key, ())))
         lines = deletions.with_uids(
             lambda table, row: None if (uid := state.uids.get(key_of(table, row))) is None else tsid.to_text(uid)).lines()
         now = self._clock.now()
         return Beside(
             uids,
             None if lines == state.deletions.lines() else [{**line, UID: line.get(UID) or tsid.to_text(ids.new())} for line in lines],  # a line without a number is new
-            notes_after(state.notes, state.rows, rows, seen, now), stamp(state.rows, rows, state.times, now, moved, restored, passages=self.dump_format in DATES_OF_PASSAGES))
+            notes_after(state.notes, state.rows, rows, seen, now), stamp(state.rows, rows, state.times, now, moved, restored, passages=self.dump_format in DATES_OF_PASSAGES,
+                                                                           session=self._session, back=state.deletions.who_wrote(restored or ())))
 
     def look_at_new(self, stored: Rows, rows: Rows) -> None:
         """RowsRefused when a new or changed row is wrong by itself; nothing is asked where the codec has no rules."""
@@ -627,7 +652,7 @@ class SqlDumpCodec:
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)
-        return _parse_files(_files(base), self.tables, strict=False, uids={}, dump_format=self.dump_format)[1] if base.is_dir() else ["empty input"]
+        return _parse_files(_files(base), self.tables, strict=False, uids={}, dump_format=self.dump_format, merging=merge_is_open(base))[1] if base.is_dir() else ["empty input"]
 
     def fingerprint(self, dump_dir: str) -> str:
         base = Path(dump_dir)

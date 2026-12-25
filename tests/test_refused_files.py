@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import io
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -204,10 +202,9 @@ class LeftOutTest(unittest.TestCase):
                 self.assertEqual((list(servers.left_out("shop")), search.call_count), (["pair.py"], 1))
 
     def test_a_long_search_says_what_it_does(self) -> None:
-        told = io.StringIO()
-        with redirect_stderr(told), mock.patch.object(slow_files, "AFTER", 0.05), slow_files.telling_slow_files("map"):
+        with mock.patch.object(slow_files.SlowFiles, "begins", autospec=True) as begins, slow_files.telling_slow_files("map"):
             self.read({"a.py": "x = 1\n", "bad.py": "# SPOILS\n"})
-        self.assertIn("still reading parts of shop (looking for files that the python language server cannot take)", told.getvalue())
+        self.assertIn("parts of shop (looking for files that the python language server cannot take)", [call.args[1] for call in begins.call_args_list])
 
     def test_update_names_the_file_and_keeps_what_was_stored_of_it(self) -> None:
         shop, kb = self.top / "shop", ("--kb", str(self.top / "kb"))

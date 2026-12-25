@@ -20,9 +20,10 @@ from pydantic_core import ErrorDetails, PydanticCustomError
 from kagkit.adapters.store.models import Rule, may_be_empty, named_model
 from kagkit.adapters.store.rows import know_small_letters
 from kagkit.domain.faults import say, unknown_word
-from kagkit.domain.model import CONFIDENCE_VALUES, JSON_COLUMNS, ORIGIN_VALUES, TABLE_SPECS, VERDICT_VALUES, canonical_json, unsafe_relpath
-from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack
+from kagkit.domain.model import CONFIDENCE_VALUES, JSON_COLUMNS, ORIGIN_VALUES, TABLE_SPECS, VERDICT_VALUES, canonical_json, every_column, unsafe_relpath, without_empty
+from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack, RelSpec
 from kagkit.domain.redaction import mask_output, mask_tree
+from kagkit.domain.validator import validate_values
 
 Row = dict[str, Any]
 _STRICT = ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
@@ -50,7 +51,7 @@ _PATHS: dict[str, Any] = {name: (Annotated[Any, AfterValidator(_inside_its_folde
 _PLACE = create_model("Place", __config__=ConfigDict(extra="allow", hide_input_in_errors=True), **_PATHS)
 
 
-def _attrs_model(spec: NodeTypeSpec) -> type[BaseModel]:
+def _attrs_model(spec: NodeTypeSpec | RelSpec) -> type[BaseModel]:
     """The names of the fields are aliases: a pack may call a field what a model has for itself."""
     def field(name: str, of: FieldSpec) -> tuple[Any, Any]:
         kind = _KINDS[of.field_type]
@@ -118,7 +119,7 @@ class RowChecks:
         faults: list[Fault] = []
         for table, rows in tables.items():
             try:
-                good[table] = [vars(row) for row in self._list(table).validate_python(list(rows))]
+                good[table] = [without_empty(table, vars(row)) for row in self._list(table).validate_python([without_empty(table, dict(row)) for row in rows])]
             except ValidationError as exc:
                 told = {error["loc"][:3]: error for error in reversed(exc.errors(include_input=False, include_url=False))}
                 faults += [self._fault(table, rows[int(at)], error) for (at, *_), error in reversed(told.items())]
@@ -129,8 +130,8 @@ class RowChecks:
 
     def _list(self, table: str) -> TypeAdapter[list[Any]]:
         if table not in self._lists:
-            columns = TABLE_SPECS[table][0]
-            model, rules = named_model(table, self._vocabulary(table))
+            columns = every_column(table)
+            model, rules = named_model(table, self._vocabulary(table), columns)
             asked = _Rules(self._conn, columns, rules)
             base = type("Checked", (BaseModel,), {
                 "model_config": _STRICT, "__module__": __name__, **{f"check_{c}": self._check(table, c, asked) for c in columns}})
@@ -141,7 +142,7 @@ class RowChecks:
     def _check(self, table: str, column: str, rules: _Rules) -> Any:
         """The whole check of one column, around the one for its type and vocabulary."""
         is_json, empty = column in JSON_COLUMNS, column in may_be_empty(table)
-        inside = {"attrs_json": self._look_at_attrs, "locator_json": self._look_at_place}.get(column)
+        inside = {"attrs_json": self._look_at_values if table == "edge" else self._look_at_attrs, "locator_json": self._look_at_place}.get(column)
 
         def check(cls: Any, value: Any, handler: Callable[[Any], Any], info: Any) -> Any:
             if value is None:
@@ -162,11 +163,17 @@ class RowChecks:
         return field_validator(column, mode="wrap", check_fields=False)(check)
 
     def _look_at_attrs(self, attrs: Any, before: Mapping[str, Any]) -> None:
-        if (kind := before.get("type")) is None:  # its own fault is told
-            return
-        if kind not in self._attrs:
-            self._attrs[kind] = _attrs_model(self.pack.node_types[kind])
-        self._attrs[kind].model_validate(attrs)
+        if (kind := before.get("type")) is not None:  # else its own fault is told
+            self._look_inside(kind, self.pack.node_types[kind], attrs)
+
+    def _look_at_values(self, attrs: Any, before: Mapping[str, Any]) -> None:
+        if (rel := before.get("rel")) is not None:
+            self._look_inside(f"relation {rel}", self.pack.rels[rel], attrs)
+
+    def _look_inside(self, name: str, spec: NodeTypeSpec | RelSpec, attrs: Any) -> None:
+        if name not in self._attrs:
+            self._attrs[name] = _attrs_model(spec)
+        self._attrs[name].model_validate(attrs)
 
     @staticmethod
     def _look_at_place(place: Any, _: Mapping[str, Any]) -> None:
@@ -175,7 +182,7 @@ class RowChecks:
         _PLACE.model_validate(place)
 
     def _fault(self, table: str, row: Mapping[str, Any], error: ErrorDetails) -> Fault:
-        columns, key = TABLE_SPECS[table]
+        columns, key = every_column(table), TABLE_SPECS[table][1]
         column, *inner = (str(part) for part in error["loc"][1:])
         shown = {**dict.fromkeys(columns, "?"), **{c: v if c in JSON_COLUMNS else mask_output(str(v)) for c, v in mask_tree(dict(row)).items()}}
         reason = self._reason(table, row, shown, column, inner[0] if inner else "", error)
@@ -187,6 +194,8 @@ class RowChecks:
         if field:
             if column == "locator_json":
                 return say("attrs", table, shown, said=f"locator {field} leaves the source folder")
+            if table == "edge":
+                return say("attrs", table, shown, said=mask_output("; ".join(validate_values(self.pack.rels[row["rel"]], canonical_json(row[column])))))
             return say("attrs", table, shown, said=self._of_attrs(str(row["type"]), field, json.loads(canonical_json(row[column])), kind))
         if kind == "missing":
             return f"table {table} missing column {column}"

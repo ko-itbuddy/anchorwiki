@@ -72,6 +72,20 @@ class ConditionsByValueTest(unittest.TestCase):
     def test_a_type_alone_is_found_by_the_index_of_types(self) -> None:
         self.assertIn("node_by_type", " ".join(self.plan(Where(types=("book",)))))
 
+    def test_a_grade_or_a_verdict_starts_at_an_index_and_finds_all_its_rows(self) -> None:
+        every = {i for _, i in self.attrs}
+        for where, index, wanted in (
+            (Where(confidences=("heuristic",)), "node_by_type (type=? AND confidence=?)", every),
+            (Where(confidences=("confirmed",)), "node_by_type (type=? AND confidence=?)", set()),
+            (Where(reviewed=("no",)), "PRIMARY KEY (verdict=?)", every),
+            (Where(reviewed=("pass", "refuted")), "PRIMARY KEY (verdict=?)", set()),
+        ):
+            with self.subTest(where.said()):
+                plan = self.plan(where)
+                self.assertTrue(any(index in step for step in plan), plan)
+                self.assertFalse([step for step in plan if step.startswith("SCAN")], plan)
+                self.assertEqual(self.store.matching(where), wanted)
+
 
 if __name__ == "__main__":
     unittest.main()

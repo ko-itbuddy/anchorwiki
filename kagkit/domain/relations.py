@@ -336,6 +336,8 @@ def _marks(item: Mapping[str, Any], code: Callable[[object], str], korean: bool)
         out += f" [undecided: {code(', '.join(item['undecided']))}]"
     if item.get("several_definitions"):
         out += f" [{code(item['several_definitions'])}]"
+    if item.get("values"):
+        out += f" [{code(item['values'])}]"
     return out + inert(address_note(item)) + (f" {inert(item['decisions'])}" if item.get("decisions") else "")
 
 
