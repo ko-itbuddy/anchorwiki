@@ -93,6 +93,7 @@ from kagkit.application.update_uc import (  # noqa: E402
     what_is_left,
 )
 from kagkit.domain.repository import READ_FROM_A_FOLDER  # noqa: E402
+from kagkit.domain.checks import C4  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
@@ -122,6 +123,7 @@ from scripts.push_check import already_public, keep_push_check  # noqa: E402
 
 _AGAIN = "KAG_UPDATE_HAS_EXTRAS"  # set for the second start, so that there is never a third
 _SHOWN = 10  # rows that need a look, by name
+_BUILDS_AGAIN = 2  # times the database is made again when other commands store rows between the build and the check
 _PARSERS = ("tree_sitter", "tree_sitter_html", "yaml", "sqlglot")
 
 
@@ -482,7 +484,8 @@ class Update:
             print(f"  same members under a new key: {old} -> {new}")
         return f"{name}@{done.version}: groups={done.groups} members={done.members}, calculated and not evidence"
 
-    def build(self) -> str:
+    def _database(self) -> str:
+        """Makes the search database again when it is not that of the stored rows."""
         ctx = self.ctx
         wanted = compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(self.dump_dir))
         what = "the database is up to date"
@@ -498,6 +501,10 @@ class Update:
                 raise
             what = f"nodes={(res.counts or {}).get('node', 0)} chunks={(res.counts or {}).get('chunk', 0)}"
         tell_cleared(ctx, "build")
+        return what
+
+    def build(self) -> str:
+        what = self._database()
         states = self._states({}, "build")
         failed = {name for failure in self.failures if failure.step != "group" for name in failure.source.split(", ")}
         # What cannot be laid to one source may concern each of them.
@@ -508,6 +515,12 @@ class Update:
         missing = {f.source: f.why for f in self.failures if f.step == "fetch"}
         try:
             results = check_results(self.ctx, unreached=missing)
+            for _ in range(_BUILDS_AGAIN):
+                if all(result.ok for result in results if result.name == C4):
+                    break
+                print("note: another command stored rows after the build; the database is made again")
+                self._database()
+                results = check_results(self.ctx, unreached=missing)
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL check {exc}", file=sys.stderr)
             return 1, "exit 1", "the FAIL lines above need someone"

@@ -251,6 +251,23 @@ class TestUpdate(KbCase):
         self.assertFalse(run(build.main, "--kb", str(self.kb))[0])
         self.assertIn("ok C4_store_fresh", self.update()[0])
 
+    def test_rows_of_another_command_after_the_build_are_no_fault(self) -> None:
+        self.update()
+        guide = self.root / "docs" / "guide.md"
+        real, others = update.check_results, ["one.md", "two.md"]
+
+        def meanwhile(*args, **named):
+            if others:
+                (self.root / "docs" / others.pop()).write_text("# More\n\nWritten by somebody else.\n", encoding="utf-8")
+                self.assertEqual(run(ingest.main, "--kb", str(self.kb))[0], 0)
+            return real(*args, **named)
+
+        guide.write_text(GUIDE + "\n\n## Late\n\nA late passage.\n", encoding="utf-8")
+        with mock.patch.object(update, "check_results", meanwhile):
+            out, _ = self.update()
+        self.assertEqual(out.count("another command stored rows after the build"), 2, out)
+        self.assertIn("ok C4_store_fresh", out)
+
     def test_rows_that_came_another_way_are_read_again(self) -> None:
         self.update()
         codec = WikiCodec()
