@@ -167,6 +167,10 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 
 0.5.0으로 만든 위키는 모두 이전 형식입니다. 위키를 함께 쓰는 사람이 모두 AnchorWiki를 올린 뒤, 한 사람이 위키마다 한 번 실행합니다. 첫 줄은 `git clone`으로 받았을 때이고, 플러그인은 AI 도구에서 새 버전을 받습니다.
 
+첫 줄이 실패하면 `release/0.8.0`처럼 버전 하나를 만들던 브랜치를 받은 것일 수 있습니다. 그 브랜치는 버전을 공개할 때 지웁니다. AnchorWiki 폴더에서 `git fetch`, `git checkout main`, `git pull`을 차례로 실행하세요. 그다음부터는 `git pull`만 하면 됩니다.
+
+회사 보안 프로그램이 인터넷 통신을 검사하는 곳에서는 첫 명령이 `invalid peer certificate`로 끝날 수 있습니다. 필요한 패키지를 받지 못한 것입니다. AnchorWiki 폴더에서 `sh scripts/anc install parsers --yes --system-certificates`를 한 번 실행하세요. Windows에서는 `scripts\anc.cmd install parsers --yes --system-certificates`입니다. 이번에 받을 때만 이 컴퓨터가 믿는 인증서를 씁니다.
+
 ```bash
 git pull
 git -C ../team-wiki pull
@@ -186,6 +190,45 @@ git -C ../team-wiki push
 - **한 컴퓨터에 두 버전을 두지 마세요.** 0.5.0은 옮긴 위키를 열지 못하고(`unknown codec adapter: 'sqldump-5'`), 내 목록에 그런 위키가 있으면 다른 위키에도 소스를 등록하지 못합니다. clone과 플러그인을 함께 올립니다.
 - **PHP 언어 서버를 받아 두었다면** `update.py` 전에 `uv run scripts/anc.py uninstall php`로 지우고 `uv run scripts/anc.py install php --yes`로 새로 받습니다.
 - **나머지 사람은** `git -C ../team-wiki pull`만 하면 됩니다. 문단의 글은 각자의 컴퓨터가 등록된 원본에서 읽으니, 원본 저장소도 제자리에 있어야 합니다.
+
+#### 직접 만든 스크립트
+
+AnchorWiki의 Python 코드를 불러 쓰는 스크립트는 0.8.0에서 고쳐야 합니다. 저장이 모두 SQLite를 거치게 바뀌어 `codec.read`와 `codec.write`가 없어졌습니다. 고치지 않으면 `'SqlDumpCodec' object has no attribute 'read'`가 나옵니다.
+
+| 0.5.0 | 0.8.0부터 |
+|---|---|
+| `rows = codec.read(dump_dir)` | `with codec.look(dump_dir) as look:` 안에서 `rows = look.everything()` |
+| `codec.write(dump_dir, rows)` | `with codec.change(dump_dir) as unit:` 안에서 `unit.become(rows, of=unit.mark())`, 이어서 `unit.keep(Why(whole=True))` |
+
+모두 읽어 모두 다시 쓰는 것보다 필요한 행만 읽고 고치는 편이 빠릅니다. 아래는 규칙의 수를 세고 행 하나를 고치는 스크립트입니다.
+
+```python
+import sys
+
+sys.path.insert(0, "/work/anchorwiki")  # AnchorWiki 폴더
+from kagkit.ports.rows import Why
+from scripts._wiring import load_kb_context
+
+ctx = load_kb_context("../team-wiki/kb")
+dump_dir = str(ctx.dump_dir)
+
+with ctx.codec.look(dump_dir) as look:  # 읽기
+    print(len(look.find("node", type="policy_rule")))
+
+with ctx.codec.change(dump_dir) as unit:  # 고치기
+    row = unit.get("node", ("rule.free_shipping",))
+    unit.put("node", [{**row, "summary": "Orders over 50,000 won ship free."}])
+    refused = unit.keep(Why(whole=True))
+
+for one in refused:  # 거절된 행이 있으면 아무것도 저장되지 않았습니다
+    print(one)
+sys.exit(1 if refused else 0)
+```
+
+- **실행할 때는** `uv run --project /work/anchorwiki python my_script.py`처럼 AnchorWiki의 패키지를 함께 씁니다.
+- **`keep`이 돌려준 값을 꼭 확인하세요.** 비어 있지 않으면 거절된 행이 있다는 뜻입니다. `Why(whole=True)`를 주면 하나라도 거절될 때 아무것도 저장하지 않습니다.
+- **저장한 뒤에는** `build.py`와 `check.py`를 실행합니다.
+- **스크립트에서 써도 되는 것은** `load_kb_context`, `codec.look`과 `codec.change`, 그 안의 `get`, `find`, `everything`, `mark`, `put`, `take`, `become`, `keep`, 그리고 `Why`입니다. 이것이 바뀌는 버전에서는 이 안내서에 고치는 방법을 적습니다. 나머지는 알리지 않고 바뀔 수 있습니다.
 
 ## 자주 보는 메시지
 

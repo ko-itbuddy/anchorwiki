@@ -8,9 +8,12 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from unittest import mock
 
+import tests
 from scripts import check, init
 from tests.living_codec import of_the_format_before
 from tests.test_peers import PeersCase, run
@@ -105,6 +108,18 @@ class GuidesTest(PeersCase):
                                 self.assertIn("orders.md", said)
                 self.assertGreaterEqual(len(ran), 12, ran)
                 self.assertEqual(unused, set(), "nothing in the guides is like this any more")
+
+    def test_the_script_of_the_guide_reads_and_changes_rows(self) -> None:
+        for guide in ("docs/guide/update.md", "docs/guide/en/update.md"):
+            with self.subTest(guide=guide), tempfile.TemporaryDirectory() as folder:
+                kb = Path(folder) / "shop" / "kb"
+                shutil.copytree(ROOT / "examples" / "shop", kb.parent, ignore=tests.AS_IN_GIT)
+                script = (ROOT / guide).read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
+                self.assertEqual([script.count(path) for path in ('"/work/anchorwiki"', '"../team-wiki/kb"')], [1, 1])
+                script = script.replace('"/work/anchorwiki"', repr(str(ROOT))).replace('"../team-wiki/kb"', repr(str(kb)))
+                done = subprocess.run([sys.executable, "-B", "-c", script], capture_output=True, encoding="utf-8")
+                self.assertEqual((done.returncode, done.stdout), (0, "4\n"), done.stderr)
+                self.assertIn("Orders over 50,000 won ship free.", (kb / "dumps" / "node.sql").read_text(encoding="utf-8"))
 
     def test_an_old_knowledge_base_is_moved_as_the_guide_says(self) -> None:
         for language, folder in GUIDES.items():
