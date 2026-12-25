@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from kagkit.domain.bodies import Body
@@ -19,6 +18,6 @@ class BodyReader(Protocol):
         """Language name when this reader wants the file, else None."""
         ...
 
-    def read(self, repo: str, files: dict[str, str], wanted: Sequence[Route | Call]) -> Mapping[Route | Call, tuple[Body, ...]]:
+    def read(self, repo: str, files: dict[str, str], wanted: tuple[Route | Call, ...]) -> dict[Route | Call, tuple[Body, ...]]:
         """The bodies of each of `wanted`; a side without an entry has no body. Nothing wanted: no file is looked at."""
         ...

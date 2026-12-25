@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.java_bodies import JavaBodies
@@ -46,7 +46,7 @@ class DeclaredBodies:
             return "typescript-config"
         return None if rel_path.endswith((".d.ts", ".min.js")) else _language(rel_path) or None
 
-    def read(self, repo: str, files: dict[str, str], wanted: Sequence[Route | Call]) -> Mapping[Route | Call, tuple[Body, ...]]:
+    def read(self, repo: str, files: dict[str, str], wanted: Sequence[Route | Call]) -> dict[Route | Call, tuple[Body, ...]]:
         """The bodies of each of `wanted`, all of one source. Nothing wanted: no file is looked at."""
         found: dict[Route | Call, tuple[Body, ...]] = {}
         parts: dict[str, list[Route | Call]] = {}
