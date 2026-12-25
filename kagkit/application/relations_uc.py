@@ -7,6 +7,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from kagkit.application.blocked_uc import blocking_of, named_by_key
+from kagkit.domain.alignment import strip_korean_particle
 from kagkit.domain.asked_words import Asked
 from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.found_rows import QueryOutcome, graded
@@ -17,7 +18,7 @@ from kagkit.domain.look_at import asks_what_to_look_at, in_order, marked
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree
-from kagkit.domain.relations import IN, OUT, RESTORE_WORDS, TABLE_WORDS, asked_for, grouped, names_of, titles_in, without_the_wider
+from kagkit.domain.relations import IN, OUT, RESTORE_WORDS, TABLE_WORDS, asked_for, beside_its_type, grouped, names_of, titles_in, without_the_wider
 from kagkit.domain.table_access import RESTORES, UPDATE, WRITE, WRITES, apart
 from kagkit.domain.unit_links import PAGE, SCREEN
 from kagkit.ports.protocols import KnowledgeStore
@@ -40,7 +41,7 @@ def direct_relations(
 
     `shown` is the store that the answer is made of; `view.full` has the relations with changed evidence too.
     """
-    called = {**named_by_key(view.full, question), **_named_by_title(outcome, question), **called}
+    called = {**named_by_key(view.full, question), **_named_by_id(view.full, question), **_named_by_title(outcome, question, pack), **called}
     if not called:
         return []
     reading = getattr(view.full, "reading", None)
@@ -50,15 +51,40 @@ def direct_relations(
         return _collected(view, shown, pack, question, called, outcome, dates, look)
 
 
-def _named_by_title(outcome: QueryOutcome, question: str) -> dict[str, str]:
-    """The pages and screens of the answer whose whole title a question about links holds."""
+def _named_by_id(store: KnowledgeStore, question: str) -> dict[str, str]:
+    """The things whose whole id the question holds, as an answer printed it: `art.deposit.제1조`, with or without a particle."""
+    words = [word.strip("`'\"“”‘’?!,.()") for word in question.split()]
+    asked = {name: name for word in words if "." in word for name in (word, strip_korean_particle(word))}
+    found = store.neighbours(list(asked), depth=1)[0] if asked else []
+    return {nid: nid for node in found if (nid := str(node["id"])) in asked}
+
+
+def _named_by_title(outcome: QueryOutcome, question: str, pack: Pack) -> dict[str, str]:
+    """The pages and screens of the answer whose whole title a question about links holds, and whatever is no code and has a title of
+    several words, or its type beside it, when the question asks for a relation that it can have."""
     items = [i for step in outcome.bundle.values() if isinstance(step, dict) and step.get("kind") == "nodes" for i in step.get("items") or []]
-    return titles_in(question, {str(i["id"]): str(i.get("label") or "") for i in items if i.get("type") in (PAGE, SCREEN)})
+    kinds = {str(i["id"]): str(i["type"]) for i in items if i["type"] in pack.node_types and pack.node_types[i["type"]].part in _HAVE_TITLES}
+    labels = {str(i["id"]): str(i.get("label") or "") for i in items}
+    named = {one: labels[one] for one, kind in kinds.items()
+             if " " in labels[one].strip() or beside_its_type(question, labels[one], (kind, pack.node_types[kind].label_ko))}
+
+    def asks(one: str, written: str) -> bool:
+        asked = asked_for(question, written, named.values(), words_of_pack(pack, kinds[one]), _words_of_types(pack))
+        return any(kinds[one] in (*spec.src, *spec.dst) for rel in _that_it_can_have(asked, pack, kinds[one]) if (spec := pack.rels.get(rel)))
+
+    return {**titles_in(question, {one: labels[one] for one in labels if kinds.get(one) in (PAGE, SCREEN)}), **titles_in(question, named, asks)}
 
 
-def words_of_pack(pack: Pack) -> dict[str, Asked]:
-    """Relation -> the words with which a question asks for it."""
-    words = {name: spec.asked for name, spec in pack.rels.items()}
+_HAVE_TITLES = {"text", "view", "work", "decision", "option", "rule", "duty", "penalty"}  # roles; code and tables are called by their names
+
+
+def _words_of_types(pack: Pack) -> list[str]:
+    return [*(word for kind, spec in pack.node_types.items() for word in (kind, spec.label_ko)), *TABLE_WORDS]
+
+
+def words_of_pack(pack: Pack, kind: str) -> dict[str, Asked]:
+    """Relation -> the words with which a question about a thing of this type asks for it."""
+    words = {name: spec.asked.of_ends(kind in spec.src, kind in spec.dst) for name, spec in pack.rels.items()}
     return {**words, RESTORES: RESTORE_WORDS} if UPDATE in words else words
 
 
@@ -67,7 +93,8 @@ _SAID_OF_ANY = (WRITE, "reads", "calls", "imports", USES_COMPONENT)  # "none" is
 
 def _that_it_can_have(asked: Mapping[str, str], pack: Pack, kind: str) -> dict[str, str]:
     """Only tables have rows that are created, changed or deleted: "who changed this function?" asks for no relation of the map.
-    Of another relation that the type of the thing can stand at one end of, that end is meant, however the question words it."""
+    Of another relation that the type of the thing can stand at one end of, that end is meant, however the question words it, unless
+    it shares its words with a relation that may be meant instead: "what does this function change?" asks for no ticket."""
     out = {}
     for rel, way in asked.items():
         stored = UPDATE if rel == RESTORES else rel
@@ -75,9 +102,18 @@ def _that_it_can_have(asked: Mapping[str, str], pack: Pack, kind: str) -> dict[s
             out[rel] = way
             continue
         ends = [end for end, types in ((IN, pack.rels[stored].dst), (OUT, pack.rels[stored].src)) if kind in types]
-        if ways := [end for end in ends if way in ("", end)] if stored in WRITES else ends:
+        if ways := [end for end in ends if way in ("", end)] if stored in WRITES or pack.rels[stored].asked.shared else ends:
             out[rel] = ways[0] if len(ways) == 1 else way
     return out
+
+
+def _without_empty_guesses(asked: Mapping[str, str], entries: Collection[Mapping[str, Any]], pack: Pack) -> dict[str, str]:
+    """A relation that shares its words with another one, or is the retired name of it, is not told as a list of none when the other
+    one was asked for too."""
+    there = {e["rel"] for e in entries}
+    guessed = {rel for rel in asked if rel in pack.rels and rel not in _SAID_OF_ANY and rel not in there
+               and (pack.rels[rel].asked.shared or any(meant.name != rel and meant.name in asked for _, meant in pack.rels[rel].shared))}
+    return {rel: way for rel, way in asked.items() if rel not in guessed or guessed == asked.keys()}
 
 
 def _state(view: CheckedView, key: str) -> dict[str, str]:
@@ -153,7 +189,12 @@ class RelationLines:
             marks["several_definitions"] = several
         if proofs := [proof] if proof else self.cited(key) or self.cited(f"node:{other}"):
             marks["source"] = str(proofs[0]["source"])  # in whose code the place of this item is
-        if linked := _link_of(self.cited(key)):
+        cited = self.cited(key)
+        if not proof and (also := {str(p["source"]): p for p in reversed(cited) if p["source"] != cited[0]["source"]}):
+            marks["also"] = [_where(self.pack, also[source]) for source in sorted(also)]  # what the other field says of it
+        if (meant := self.pack.meaning(str(edge["rel"]), *(str(self.nodes.get(str(edge[end]), {}).get("type", "")) for end in ("src", "dst")))) and meant.weak:
+            marks["no_reason"] = True
+        if linked := _link_of(cited):
             marks["link"] = linked
         marks |= {name: str(what[of]) for name, of in (("said", "said"), ("unsure", "why")) if what.get(of)}
         return {"id": other, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": own or self.place(f"node:{other}"),
@@ -197,10 +238,12 @@ def _collected(
     listed_once = {nid: without_the_wider(those) for nid, those in entries.items()}
     look = look or asks_what_to_look_at(question, called.values())
     labels = {rel: pack.rels[rel].label_ko for rel in (in_order(pack) if look else pack.rels)}
-    types = [*(word for kind, spec in pack.node_types.items() for word in (kind, spec.label_ko)), *TABLE_WORDS]
-    words = {} if look else words_of_pack(pack)  # "before I change it" asks for every kind, not for what changes it
-    asked = {nid: _that_it_can_have(asked_for(question, written, called.values(), words, types), pack, str(nodes.get(nid, {}).get("type", "")))
-             for nid, written in called.items()}
+    asked: dict[str, dict[str, str]] = {nid: {} for nid in called}
+    if not look:  # "before I change it" asks for every kind, not for what changes it
+        for nid, written in called.items():
+            kind = str(nodes.get(nid, {}).get("type", ""))
+            said = asked_for(question, written, called.values(), words_of_pack(pack, kind), _words_of_types(pack))
+            asked[nid] = _without_empty_guesses(_that_it_can_have(said, pack, kind), listed_once[nid], pack)
     if not look and not any(listed_once.values()) and not any(asked.values()):
         return []
     named = {f"node:{nid}": cited(f"node:{nid}") for nid in called}

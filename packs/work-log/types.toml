@@ -41,6 +41,7 @@ writer = "tool"
 label_ko = "프로젝트"
 src = ["done", "decision", "todo", "waiting", "lesson"]
 dst = ["project"]
+asked = { ko = ["어느 프로젝트", "어떤 프로젝트", "무슨 프로젝트", "프로젝트에 적"], en = ["which project", "what project", "journal lines"] }
 writer = "tool"
 purpose = "structure"
 means = "src is a line that was written for the project dst"

@@ -9,7 +9,7 @@ description: Create a pack for a new field. "우리 분야용으로", "new domai
 2. Scaffold the pack: `uv run scripts/pack.py new <name>`.
 3. Fill `types.toml`, `evidence.toml`, `extract.toml`, `terms.toml`, and `reviewer.md`.
    A relation that a question should list by its words says them: `asked = { ko = ["먹이"], en = ["feeds"] }`. The shared
-   relations of `packs/relations.toml` have theirs already.
+   relations of `packs/relations.toml` have theirs already. Words for one end only stand inside it in `at_src` or `at_dst`.
    For a wiki that has a pack already, a small pack beside it needs only `pack.toml` and `types.toml`; a type with a `role` joins the types of the other packs. Bring it in with `uv run scripts/pack.py add '<folder>' --kb <dir>`. When it says `nothing written`, show the user what would need a new review before you add `--apply`.
 4. Add 5 invented example files and `examples/eval.json` (10 questions with expected citations).
 5. Validate: `uv run scripts/pack.py lint packs/<name>`.
