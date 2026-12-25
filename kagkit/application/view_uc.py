@@ -8,53 +8,93 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from functools import lru_cache, partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from kagkit.application.breaks_uc import breaks_of
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
 from kagkit.application.findings import Found, KeepsFindings, Made
-from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.ingest_uc import chunk_rows, cut_mark
-from kagkit.application.migrate_uc import migrate_rows
-from kagkit.application.proven_uc import Group, Key, Proven, group, key_of, note, read_note, still_same
-from kagkit.application.query_uc import QueryOutcome, execute_query
-from kagkit.application.open_ends_uc import add_open_ends, code_not_read
-from kagkit.application.ask_value_uc import AskedValues, values_asked
-from kagkit.application.breaks_uc import breaks_of
-from kagkit.application.look_uc import places_to_look
-from kagkit.application.relations_uc import Dates, direct_relations
-from kagkit.application.sync_uc import needs_fetch
-from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.links_uc import view_links
+from kagkit.application.look_uc import places_to_look
+from kagkit.application.migrate_uc import migrate_rows
+from kagkit.application.open_ends_uc import add_open_ends, code_not_read
+from kagkit.application.prefetch import prefetch_cited
+from kagkit.application.proven_uc import (
+    Group,
+    Key,
+    Proven,
+    group,
+    key_of,
+    note,
+    read_note,
+    still_same,
+)
+from kagkit.application.query_uc import QueryOutcome, execute_query
+from kagkit.application.relations_uc import Dates, direct_relations
+from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.application.sync_uc import needs_fetch
+from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.answer_lines import with_notices
 from kagkit.domain.answer_schema import extract_version_and_locator, grade_badge
+from kagkit.domain.asked_value import asks_if_empty
+from kagkit.domain.can_it_be_text import lines_of_asked
 from kagkit.domain.chunking import Defined, chunk_code_symbols, chunk_markdown_sections
+from kagkit.domain.decision import (
+    NOT_CHECKED,
+    QUOTE_CHANGED,
+    Standing,
+    refuted_directly,
+    standing,
+)
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.disclosure import Readable
 from kagkit.domain.faults import RowsRefused
 from kagkit.domain.filters import FilterError, Page, Where
-from kagkit.domain.logical_form import QueryPlan
-from kagkit.domain.grouping import GROUPING, NO_GROUPER, is_calculated, without_calculated
+from kagkit.domain.grouping import (
+    GROUPING,
+    NO_GROUPER,
+    is_calculated,
+    without_calculated,
+)
 from kagkit.domain.links import Link, without_links
-from kagkit.domain.model import REVIEWABLE_TABLES, TOOL_CHECKED, Anchor, DriftStatus, Locator, Rows, Source, row_pk_tuple
+from kagkit.domain.logical_form import QueryPlan
+from kagkit.domain.model import (
+    REVIEWABLE_TABLES,
+    TOOL_CHECKED,
+    Anchor,
+    DriftStatus,
+    Locator,
+    Rows,
+    Source,
+    row_pk_tuple,
+)
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.addresses import Address, addresses
-from kagkit.domain.can_it_be_text import lines_of_asked
 from kagkit.domain.reach_text import breaks_as_dict, lines_of_breaks, with_ended_ends
-from kagkit.domain.redaction import mask_tree
-from kagkit.domain.refuted import refuted_rows, with_doubts, without
-from kagkit.domain.decision import NOT_CHECKED, QUOTE_CHANGED, Standing, refuted_directly, standing
-from kagkit.domain.redaction import mask_values, refuse_rows
 from kagkit.domain.record_date import RecordDate, RowTimes, all_times, filter_times
+from kagkit.domain.redaction import mask_tree, mask_values, refuse_rows
+from kagkit.domain.refuted import refuted_rows, with_doubts, without
 from kagkit.domain.relations import OPENED, lines_of_relations, with_ended
-from kagkit.domain.source_state import ended_of
-from kagkit.domain.shown_groups import Beside, StoredGroups, beside, lines_beside, rows_in, stored_groups
+from kagkit.domain.row_hash import (
+    checked_by_person,
+    cited_subject,
+    confirmed_problems,
+    parse_row_key,
+    row_key_for_row,
+)
+from kagkit.domain.shown_groups import (
+    Beside,
+    StoredGroups,
+    beside,
+    lines_beside,
+    rows_in,
+    stored_groups,
+)
 from kagkit.domain.source_date import in_future
-from kagkit.domain.told import span, told
-from kagkit.domain.row_hash import checked_by_person, cited_subject, confirmed_problems, parse_row_key, row_key_for_row
+from kagkit.domain.source_state import ended_of
 from kagkit.domain.steps import count, step
+from kagkit.domain.told import span, told
 from kagkit.ports.protocols import (
-    of_code,
     Clock,
     DumpCodec,
     EvidenceAdapter,
@@ -65,8 +105,12 @@ from kagkit.ports.protocols import (
     VersionControl,
     ViewCache,
     WorkspaceFS,
+    of_code,
 )
 from kagkit.ports.running_branch import FilesOnBranch
+
+if TYPE_CHECKING:
+    from kagkit.application.ask_value_uc import AskedValues
 
 _STALE = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
 _WHOLE_FILE = 10**9
@@ -772,7 +816,7 @@ def query_view(
     page: Page | None = None,
     grouper: str = NO_GROUPER,  # the name in kb.toml
     files_on: FilesOnBranch | None = None,  # for the text that is shown: running branches and ended services
-    values: AskedValues | None = None,  # None: a question about an empty value gets no part of its own
+    values: Callable[[], AskedValues] | None = None,  # None: a question about an empty value gets no part of its own
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
@@ -838,8 +882,12 @@ def query_view(
         for one in [one for one in relations if "look" in one][:OPENED]:
             if found_all := breaks_of(view, pack, one, registered, code, fs, kb_dir):
                 breaks.append(breaks_as_dict(found_all))
-        if values is not None:
-            empty = values_asked(view, pack, relations, question or "", values, registered, code, fs, kb_dir)
+        if values is not None and asks_if_empty(question or ""):
+            from kagkit.application.ask_value_uc import (
+                values_asked,  # it brings the readers of definitions with it
+            )
+
+            empty = values_asked(view, pack, relations, question or "", values(), registered, code, fs, kb_dir)
         relations += places_to_look(view, store, pack, relations, outcome, dates, lambda some: add_open_ends(some, view.full, pack, not_read))
         if files_on:  # a listing for a terminal; an answer marks its own
             relations, breaks = [*with_ended(relations, ended_of(registered))], [*with_ended_ends(breaks, ended_of(registered))]
