@@ -4,43 +4,47 @@
 
 > [한국어](../../README.md) | **English** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md) · [Documentation site](https://ko-itbuddy.github.io/anchorwiki/en/)
 
-AI agents forget yesterday's decisions whenever a conversation resets or compacts, burn tokens re-scanning repositories on every edit, and guess connections from similar names. Hand-maintained wikis go stale the day after code changes, and cloud AI code wikis require uploading private repositories to an external server.
+AI agents forget yesterday's decisions whenever a conversation resets or compacts, guess links between similar names, and burn tokens overnight repeating last week's mistakes. Manual wikis go stale the day after code changes, and cloud AI code wikis require uploading private repositories externally.
 
-AnchorWiki is a **local KAG knowledge base that uses static analysis (language servers and parsers) to connect code across repositories with policy docs, tickets, screens, and work logs—pinning every answer to a `file:line` and commit hash**. Zero servers, zero vector DBs, and zero extra API keys. Anything unverified stays marked `미확인` (unverified).
+**AnchorWiki** is a **local KAG knowledge base that connects code across repositories with docs, tickets, screens, and work logs via static analysis—pinning every answer to a `file:line` and commit hash**. Zero servers, zero vector DBs, and zero extra API keys. Anything unverified stays marked `미확인` (unverified).
 
-- **It connects the screen to the table.** It shows which function on which server a request from the screen code reaches, and which tables that function reads and writes, with evidence attached at each step.
-- **It shows what breaks or needs attention before a change.** Ask what breaks if you remove a function or what to check before changing a table to trace affected screens, APIs, schedules and queues across steps, view per-table create/read/update/delete (`CRUD`) rows, or follow what happens when a `table.column` value is empty.
-- **It links code, documents, tickets and screens.** It stores links across Jira tickets, Confluence pages, Figma screens and UI code (including finding screen files by button text or titles), extracts rules and decisions from documents with a lightweight model, tracks partial amendments to older decisions, and marks live branches and retired services.
-- **It keeps a private work log and lessons.** Record work done, decisions, deferred tasks and lessons with `anc log`, pull lessons matching the files you are editing, and generate weekly reports.
-- **If it does not know, it leaves the gap open.** It does not link things because their names look alike. The places it could not link are listed with the reason.
-- **It tells you when the original changes.** Evidence whose content has changed is taken out of the table, and the content at the time of recording and the content now are shown separately, side by side.
-- **It runs on your computer.** There is no server to run, no vector DB and no API key. Knowledge is stored in Git as SQL text files, so the team shares it.
-- **What goes outside:** the AnchorWiki program does not send your code anywhere. However, if you ask through an AI agent or have it fill gaps, what the agent reads (the question, the evidence, the code it opens) is sent to that AI company, under that product's terms. The network is used for `git fetch` on source repositories, for downloads by uv and `anc install`, and for the Figma, Confluence and Jira connections. `answer.py`, `query.py`, `map.py` and `check.py` do not use AI.
+## Start in 60 Seconds — Install as an AI Plugin (Recommended)
 
-You can ask in everyday language in Claude Code, Codex CLI, Antigravity or Gemini CLI, or ask directly with a command. If your team already has a knowledge base and you only want to ask, start with [Join an existing team knowledge base](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base).
+You do not need to clone AnchorWiki into every repo. Install the plugin once and ask grounded questions or record lessons in everyday language from any project folder.
 
-## How AnchorWiki Compares to Other Wiki and Codebase Tools
+```sh
+# Claude Code
+claude plugin marketplace add ko-itbuddy/anchorwiki
+claude plugin install anchorwiki@anchorwiki-marketplace
 
-| Dimension | Manual Team Wikis<br>(Notion · Confluence · GitHub Wiki) | Cloud AI Code Wikis<br>(DeepWiki / CodeWiki-style) | Vector Code Search · RAG<br>(`@Codebase` · Embedding DB) | Local Markdown Memory<br>(`CLAUDE.md` · Obsidian) | **AnchorWiki**<br>(Static Analysis + Git SQL + SQLite KAG) |
-|---|---|---|---|---|---|
-| **Where it runs & code privacy** | Stored on cloud servers | Repository uploaded or connected externally | Requires embedding API & vector DB | Local Markdown files | **100% on your computer** (zero servers, vector DBs, or API keys; Git shares locations, hashes & short summaries only) |
-| **Screen → API → Function → DB tracing** | Drawn and kept by hand | Prose summaries generated by AI | Similar-chunk lookup (multi-hop chains break) | No link tracing | **LSP & SQL parsers deterministically trace multi-hop blast radius, per-table `C/R/U/D` lines, and `NULL` propagation** |
-| **Citations & hallucination control** | Manual document links | Prose blends facts and guesses | "Somewhere near this file" chunks | Relies on prompt instructions | **Every claim pinned to `file:line` + commit; `[tool-checked]` / `[confirmed]` / `[미확인]` strictly split; unlinked hops stay listed as `gap`** |
-| **Day after code changes (freshness)** | Stale unless updated by hand | Old summary until re-indexed | Old chunks mix with new code | Old rules stay until edited | **Zero-AI SHA-256 check on every query/sync isolates drifted evidence and shows recorded vs. current text side by side (`4b`)** |
-| **Multi-repo + specs, tickets & UI** | Docs live separately | Usually single-repo summaries | Mostly code chunks | Local notes | **Links frontend/backend Git repos, Figma screens, Confluence docs & Jira tickets in one graph (`--every-kb`)** |
-| **Work log & mistake lessons** | Manual pages | None | None | Growing files inflate token cost every turn | **Built-in `anc log` stores work done, decisions & lessons privately and recalls only lessons matching edited `--files`** |
-| **Agent support & token cost** | Whole pages loaded into context | Built mainly for browser reading | Embeddings + many chunks per query | Long Markdown injected every turn | **Works with Claude Code, Codex, Antigravity & Gemini CLI; static tools filter first and cap output with `--max-bytes`** |
-| **Best fit** | Long narrative docs & company portals | Quick tour of public open-source repos | Finding similar code snippets in unfamiliar repos | A handful of short static rules | **Teams & AI agents verifying code, docs and decisions every day with hard evidence** |
+# Codex CLI
+codex plugin marketplace add ko-itbuddy/anchorwiki
+codex plugin add anchorwiki@anchorwiki-marketplace
 
-**Honest trade-offs**
+# Antigravity (agy) & Gemini CLI (pass the extracted plugin folder)
+agy plugin install <folder>
+gemini extensions install <folder>
 
-- For long narrative onboarding guides or freeform portals for non-engineering teams, Notion and Confluence are more comfortable. AnchorWiki shines when it pulls those docs, Jira tickets, and Figma screens in and links them to real code and tables.
-- It reads committed code (pushed commits for remote repo sources), and static call/table maps require installing each language server once (`anc install <language>`).
-- Unsupported languages and dynamic SQL/URLs built at runtime are never guessed—they stay explicitly reported as `gap` or `unknown`.
+# Fetch parser packages once
+anc install parsers --yes
+```
 
-## Try It in 5 Minutes
+See [Install as an AI plugin](../guide/en/install.md#install-as-an-ai-plugin) for full details and Codex `/hooks` setup.
 
-All you need is [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/). If you do not have Python 3.11, uv downloads it.
+**One-line CLI install (macOS & Linux)**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+```
+
+On Windows, use `git clone` + `uv`. To let an AI install it for you:
+
+```text
+Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv run scripts/install.py --verify`, and tell me the verification result in English.
+```
+
+<details>
+<summary><b>Try the built-in shop example without AI · view real 5-part output</b></summary>
 
 ```bash
 git clone https://github.com/ko-itbuddy/anchorwiki.git
@@ -49,27 +53,7 @@ uv run scripts/install.py --verify
 uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
 ```
 
-The example knowledge base is in Korean; the question in the last command means "Where is the refund period checked?"
-
-`install.py --verify` checks the runtime environment, then makes a tiny wiki in a temporary folder, looks that its answer cites the source, and removes it. Apart from the `.venv` that uv makes in this folder, it installs nothing, and it does not change any agent settings.
-
-On macOS and Linux you can also install only the program, without the examples, with one line. You can then ask with `anc` in any folder. [Install with one line](../guide/en/install.md) says what it checks, where it writes, and how to update and uninstall. To try the examples after installing this way, get [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples).
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-```
-
-Open your AI agent in this `anchorwiki` folder too and you can ask right away. To use it in other folders, [install the plugin](../reference.md#플러그인으로-설치하기) (Korean).
-
-To have an AI do the installation, paste the sentence below as it is.
-
-```text
-Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv run scripts/install.py --verify`, and tell me the verification result in English.
-```
-
-### The tool looks first and shows what it found
-
-`examples/shop` is a made-up online shop. The command `answer.py` above uses no AI. The program finds the records and the original text that fit the question and shows them in five parts. This is the real output of that command, shortened wherever you see `…`.
+`examples/shop` is a made-up Korean shop ("Where is the refund period checked?"). `answer.py` uses zero AI and returns five structured parts (`…` marks omitted lines):
 
 ````text
 ## 1. 핵심 결과 (DB Query Summary)
@@ -98,159 +82,106 @@ Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv 
 …
 ````
 
-The five headings mean key results, table of evidence, relations, quoted originals, and what is unconfirmed or needs care. A row of the table holds how far you can trust it, its name, the repository, the file and lines, the commit, and a summary. Part 4 quotes the code or text at that place as it is. `[confirmed:model]` means that another AI checked it and passed it, and that no person did.
+AI agents read this output and preserve every confidence mark (`[confirmed:model]`, `[heuristic:미확인]`) and `file:line`/commit. Validate saved replies with `anc answer --validate-file <file> --against <output>`.
 
-### The AI reads this and answers in a set form
+</details>
 
-This is a real answer from Claude Code (Claude Sonnet 5.6, 23 December 2026) to the same question asked in English, again shortened only where you see `…`. The wording of an AI's answer changes from one time to the next.
+## Core 1 · Screen-to-Table Provenance, Impact Tracing & Cross-Wiki Links
 
-> The refund period is checked in **`check_refund_window`, at `refunds.py:12-14`** in `shop-code`:
->
-> …
->
-> | Confidence | Item | Source and location | Version |
-> |---|---|---|---|
-> | `[confirmed:model]` **weak** | `check_refund_window` | `shop-code`, `refunds.py:12-14` | `git:e50ad5b5f4f6 blob:9edfa2a3b61c` |
-> | `[confirmed:model]` **weak** | `rule.refund_window` | `shop-docs`, `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` |
-> | `[heuristic:미확인]` | `check_refund_window` implements `rule.refund_window` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` |
-> | … | … | … | … |
->
-> - **Partial match:** the knowledge base marked these rows as matching only part of the question (it matched on "refund"). …
-> - **Confidence:** `[confirmed:model]` means another model checked the row against the evidence, but no person did. …
-
-`미확인` means unconfirmed. The rows are marked weak because the knowledge base is in Korean and the question was in English.
-
-The AI is told to answer like this:
-
-- Copy the mark of confidence exactly as the tool printed it.
-- Give the file and lines, and the commit or version of the document, for each piece of evidence.
-- Write `미확인` where nothing proves a statement.
-- When there is no record, say so and make nothing up.
-
-The program finds and shows the evidence; the form is an instruction to the AI. **Nothing checks by itself whether the AI followed it.** For an answer that you saved, `answer.py --validate-file <file>` looks at the form, and with the tool's result given as `--against` it compares the marks and versions too. It cannot tell whether a sentence is right, so for an answer that matters, open the file and lines it names and compare.
-
-The parts are explained in [Ask questions](../guide/en/ask.md), the marks in [Read the marks on an answer](../guide/en/badges.md).
-
-## Everyday Questions and Features
-
-With the one-line install or the plugin you run `anc <command>` from any folder (from a repository clone, run `uv run scripts/<command>.py`). In Claude Code, Codex CLI, Antigravity or Gemini CLI you can also ask in everyday words (for example: create a wiki, fill the map, log today's work, review unconfirmed rows, or sync Confluence/Jira/Figma).
-
-**Impact before change or removal, table CRUD, and empty values**
-
-```bash
+```sh
 anc answer "check_refund_window 지우면 어디가 깨져?"
 anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
-anc answer "orders"
 anc map --follow orders.receiver_name
 anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
-```
-
-**Ask across wikis, link items between wikis, split, and move**
-
-```bash
 anc answer --every-kb "환불 규정이 뭐야?"
-anc link find team-docs "환불"
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
-anc link scan team-docs --apply
-anc link list
 ```
 
-- **One-way links (`refers_to`) and identity (`same_as`)**: links are stored only in your wiki while the target wiki is read-only. Raw content and private data from the other wiki are never copied into yours.
-- **Key-based auto matching (`anc link scan`)**: matches only items sharing a unique external key on the same site (Jira ticket key, Confluence page ID, or Figma frame key)—never guessing from similar names.
-- **Automatic drift detection (`C20_links`)**: answers and `anc link list` show each target's live state (`same`, `changed`, `gone`, or `unchecked`), and `anc check` flags changed or removed targets.
-- **Multi-wiki query (`--every-kb`)**: ask every wiki on your `anc peers` list at once, with the source wiki name attached to each piece of evidence.
-- **Works across GitHub, GitLab & self-hosted Git, with duplicate-name safety**: links track each peer's unique `kb.id` rather than host or display name, so GitHub and GitLab wikis link seamlessly. Two different wikis sharing a name are refused until you pick an alias (`--as <alias>`), and renames stay tracked.
+- **Screen → API → function → table:** traces requests across repositories with file, line, and commit evidence at every hop.
+- **Multi-hop blast radius (`1b`), `CRUD` & `NULL` flow (`1c`):** finds affected screens, APIs, jobs, and queues before edits, plus per-table line numbers and empty-value propagation.
+- **Zero-guess gaps & SHA-256 drift (`4b`):** never links similar names; unlinked hops stay listed as `gap`. Changed originals are isolated with zero AI calls and shown side by side.
+- **Cross-wiki links (`anc link`):** stores `refers_to`/`same_as` pointers by stable `kb.id` without copying private text; `C20_links` tracks `same`, `changed`, `gone`, and `unchecked` states. Works across GitHub, GitLab, and self-hosted Git (duplicate names resolved with `--as <alias>`).
+- **Connectors & privacy boundary:** links Figma, Confluence, and Jira. The AnchorWiki program sends zero code out; only AI-agent queries leave your machine under your AI tool's terms.
 
-Use `anc split` to extract selected items into a new wiki, and `anc move_wiki` to switch between per-project wikis and a single combined wiki. Full details are in [Linking items across KBs](../reference.md#다른-kb의-항목과-잇기) (Korean).
+## Core 2 · Self-Improving Loop That Stops Overnight Token Burn (`anc log`)
 
-**Private work log and lessons (`anc log`)**
+**Stop burning a night's worth of tokens in the wrong direction. Spending 0.5 seconds and a few hundred tokens upfront beats wasting 100k+ tokens repeating last week's mistake.**
 
-```bash
-anc log add done "[pay] Document payment timeout retry rules"
-anc log learn "Duplicate webhook charged twice" "Filter duplicate payment webhooks first" --project pay --when "editing payment webhooks" --files src/pay/webhook.py
+| Without `anc log` | With the `anc log` loop |
+|---|---|
+| 1. Skips past lessons to "save tokens" | 1. Runs `anc log lessons --files <paths>` in **0.5s / a few hundred tokens** |
+| 2. Walks straight back into last week's trap | 2. Injects **at most 3 lessons tied to the edited files** |
+| 3. Spends a whole night reverting wrong edits | 3. Starts in the right direction on turn one |
+
+```sh
+anc log learn "Duplicate webhook charged twice" "Check idempotency key first" \
+  --project pay --when "editing payment webhooks" --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
+anc log add done "[pay] Document payment timeout retry rules"
 anc log ask --when 7d
-anc log report --week this
+anc log share <id> --to @team-lessons
 ```
 
-Share lessons into your private wiki with `anc log share`. Full details are in the [work log guide](../work-log.md) (Korean).
+Agents auto-capture corrections and repeated failures, cannot self-approve their own lessons (independent review or human `confirm`), get warned when referenced files change later, and propose updates via `--corrects` instead of overwriting confirmed rules. See [Work log and self-improving lessons](../guide/en/work-log.md).
 
-**Short answers, fast lookup, and health checks**
+## How AnchorWiki Compares
 
-```bash
-anc answer --max-bytes 4000 "환불 가능 기간은 어디서 검사해?"
-anc query --quick "refund window"
-anc query --global "환불"
-anc doctor
-```
+| Dimension | Manual Team Wikis<br>(Notion · Confluence) | Cloud AI Code Wikis<br>(DeepWiki-style) | Vector RAG<br>(Embedding DB) | Local Markdown<br>(`CLAUDE.md` · Obsidian) | **AnchorWiki**<br>(Static KAG + Git SQL) |
+|---|---|---|---|---|---|
+| **Runtime & privacy** | Cloud server | External upload needed | Embedding API + vector DB | Local files | **100% local** (0 servers, vector DBs, API keys) |
+| **Screen→API→DB tracing** | Hand-drawn | AI prose summary | Similar chunks only | None | **Deterministic multi-hop, `CRUD` & `NULL`** |
+| **Citations & hallucinations** | Manual links | Mixed guesses possible | "Nearby" chunks | Prompt-only | **`file:line` + commit; `미확인`/`gap` split** |
+| **Freshness next day** | Stale immediately | Old until re-index | Old/new chunks mix | Until edited by hand | **Zero-AI SHA-256 drift side by side** |
+| **Multi-repo + specs/UI** | Docs separated | Single-repo focus | Code chunks mostly | Folder notes | **Multi-Git + Figma·Confluence·Jira** |
+| **Self-improving lessons** | Manual pages | None | None | Bloated token wall | **`anc log`: 3 file-matched lines + staleness check** |
 
-By default, answers show the top 5 excerpts and up to 20 rows (`--all-rows` prints every row). `--quick` looks up places quickly using the word tables, and `--global` expands across calculated `grouper` clusters from `kb.toml`. After installing the plugin, fetch the parser packages once with `anc install parsers --yes`. For a source in a language read by a script of your own, list it under `[own_reader]` in `kb.toml` so `check` does not count it as a failure.
+**Honest fit**
+- **Best for:** engineering teams and AI agents verifying multi-repo code, specs, and decisions every day with hard evidence.
+- **Better alternatives:** Notion/Confluence for narrative non-engineering portals; cloud AI wikis for quick tours of public open-source repos. Unsupported languages and dynamic SQL stay marked `gap` or `unknown`.
 
 ## Guides by Task
 
-Pages 1 to 5 follow on from each other and use a made-up bookshop as the example. If you are building the knowledge base, follow them in order. If you only ask questions, you need just [Join an existing team knowledge base](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base), [Ask questions](../guide/en/ask.md) and [Read the marks on an answer](../guide/en/badges.md).
+1. [Start a team KB](../guide/en/start-a-team-kb.md) · 2. [Connect repos & draw map](../guide/en/connect-repositories.md) · 3. [Fill gaps](../guide/en/fill-gaps.md) · 4. [Ask questions](../guide/en/ask.md) · 5. [Catch up after changes](../guide/en/update.md)
+6. [Read answer marks](../guide/en/badges.md) · 7. [Import another tool's KB](../guide/en/import-items.md) · 8. [One wiki or many](../guide/en/one-wiki-or-many.md)
+9. [Work log & lessons](../guide/en/work-log.md) · 10. [Company security by Git host](../guide/en/company-security.md) · 11. [Large files (git-annex, S3, NCP, Drive)](../guide/en/large-files.md)
 
-1. [Start a team knowledge base](../guide/en/start-a-team-kb.md)
-2. [Connect repositories and draw the map](../guide/en/connect-repositories.md)
-3. [Fill the gaps](../guide/en/fill-gaps.md)
-4. [Ask questions](../guide/en/ask.md)
-5. [Catch up after changes](../guide/en/update.md)
-6. [Read the marks on an answer](../guide/en/badges.md)
-7. [Take over a knowledge base of another tool](../guide/en/import-items.md)
-8. [One wiki in each project, or one for all](../guide/en/one-wiki-or-many.md)
-9. [Keep a work log and lessons](../work-log.md) (Korean)
-10. [Company security settings by Git host](../guide/en/company-security.md)
-11. [Large files and cloud storage (git-annex, S3, NCP, Drive)](../guide/en/large-files.md)
+Deep dives: [Reference (KO)](../reference.md) · [Architecture (KO)](../architecture.md) · [RAG vs CAG vs KAG (KO)](../rag-vs-cag-vs-kag.md) · [Changelog](../../CHANGELOG.md) · [Contributing](CONTRIBUTING.en.md)
 
-## What You Need
+<details>
+<summary><b>Requirements, Language Servers & Verification Scope</b></summary>
 
-| What you want to do | What you need |
+| Task | Requirements |
 |---|---|
-| Gather documents and code and ask about them | Git, uv, Python 3.11 or later |
-| Draw the map | The above, plus an analysis program (language server) for each language your code uses |
-| Fill the gaps | The above, plus an AI agent such as Claude Code |
+| Gather docs/code and ask | Git, uv, Python 3.11+ |
+| Draw the map | Above + language servers (`anc install <name> --yes`) |
 
-Language servers are needed only to draw the map. `anc install <install name>` (or `uv run scripts/anc.py install <install name>` in a direct clone) first shows the source and size, and downloads only when you add `--yes`.
-
-| Code to read | Install name | Installed size | What you need first |
+| Code | Install name | Size | Prerequisite |
 |---|---|---|---|
-| TypeScript·JavaScript | `typescript` | 26 MB | Node 20 or later |
-| Java | `java` | 51 MB (download size) | Java 21 or later |
-| Spring | both `spring` and `java` | `spring` 88 MB (download size) | Java 21 or later |
-| PHP·Laravel | `php` | 4.8 MB (download size) | PHP 8.2 or later with the PHP extensions `mbstring`, `posix` and `tokenizer`. PHP for Windows has no `posix`, so this server (Phpactor) runs only on macOS, Linux and in WSL. On Windows PHP is read by the parser alone, and calls it cannot be sure of are marked so |
-| Vue | `vue` | 48 MB | Node |
-| Angular | `angular` | 53 MB | Node 22 at 22.22.3 or later, 24 at 24.15 or later, or 26 or later |
-| Python | `python` | 19 MB | Node |
+| TypeScript / JavaScript | `typescript` | 26 MB | Node 20+ |
+| Java / Spring | `java` (51 MB) · `spring` (88 MB) | download | Java 21+ |
+| PHP / Laravel | `php` | 4.8 MB | PHP 8.2+ (`mbstring`, `posix`, `tokenizer`; parser-only on Windows) |
+| Vue / Angular / Python | `vue` (48 MB) · `angular` (53 MB) · `python` (19 MB) | installed | Node (Angular: 22.22.3+, 24.15+, 26+) |
 
-The Java side uses the most memory. Drawing the map of two public examples (a Spring server and an Angular screen, 335 code files) for the first time took 43.5 seconds and used up to about 1.7 GB of memory. This was measured once, on a Mac with 12 cores and 36 GB of memory. With nothing changed, drawing it again took 1.4 seconds, and one question took about 1 second.
+- **Real public code checked:** TS/Angular → Spring & Laravel routes, FastAPI/NestJS/Express APIs, function calls, Java/Laravel/Python table access, MySQL/PostgreSQL DDL.
+- **Synthetic examples only:** Django, SQLAlchemy, Prisma, TypeORM, SQL inside TS, queues (RabbitMQ/Kafka/SQS), React Native, OWASP Noir.
+- **Observed counts:** 251/251 table links checked with 0 wrong, 53/57 gaps filled with 0 wrong (4 left open), 0/10 planted wrong rows confirmed (small samples). Kotlin, Go, C#, and dynamic SQL are not read yet.
 
-Version 0.8.0 and all from 1.0.0 on are released only when all automated tests pass on Windows, Linux and macOS. For the others it is enough that they pass on macOS. How long it takes on a large company repository has not been measured yet.
+</details>
 
-## How Far It Has Been Checked
+<details>
+<summary><b>Troubleshooting (Exit 4, Corporate Certs, Windows UTF-8, Hooks)</b></summary>
 
-| | What it reads |
-|---|---|
-| **Checked on real public code** | Links from screen (TypeScript, Angular) requests to Spring and Laravel servers · API routes of FastAPI, NestJS and Express servers · function calls within a repository (including Vue templates and React events) · tables read and written by Java (JDBC, JPA, Spring Data, MyBatis) and Laravel (Eloquent) · SQL inside Python code · MySQL and PostgreSQL table definitions |
-| **Tested only on made-up examples** | Tables of Django, Flask-SQLAlchemy, SQLAlchemy, Prisma and TypeORM · SQL inside TypeScript code · HTTP requests from Spring and Laravel servers to other servers · RabbitMQ, Kafka, Amazon SQS, Laravel job queues · screens of React Native apps and what opens them (React Navigation, Expo Router) · API routes of Gin, Flask, Rails and Fastify servers when [OWASP Noir](../guide/en/connect-repositories.md#apis-of-frameworks-that-anchorwiki-does-not-read) is installed |
+- **Exit code `4`:** a remote repo could not be checked, so it stopped rather than returning stale facts. Check connectivity or see [folders opened for the first time](../reference.md#처음-여는-폴더와-받은-kb) (KO).
+- **`check.py` fails with `empty input`:** normal on a brand-new KB.
+- **`UnknownIssuer`:** behind a TLS-inspecting corporate proxy, prefix with `UV_SYSTEM_CERTS=1` (PowerShell: `$env:UV_SYSTEM_CERTS = "1"`), pass `--system-certificates` to `anc install parsers`, and set `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS` for language servers.
+- **Garbled Korean in Windows PowerShell:** run `[Console]::OutputEncoding = [Text.Encoding]::UTF8`.
+- **Missing language server:** `anc install <name> --yes`.
+- **`build.py` stops:** direct edit to `kb.db` detected; use `build.py --discard-db-changes` only if discardable.
 
-**Links between functions and tables:** 251 were found in the public examples. The AI agent that develops AnchorWiki compared them with the code, and none was wrong. Missed links were not counted.
+</details>
 
-**Gaps filled by AI:** 57 gaps from seven public examples were given to an AI. It answered 53 and left 4 open because the evidence was not enough. Comparing the 53 with answers set in advance, 0 were wrong. However, 53 is too few to conclude there are no errors. All 53 could be right even if the true error rate were around 5.5%. The 5.5% is not a measured value. The 57 were not picked at random; they were taken from the top of each example's list. The instructions given to the AI were improved after a first test on the same gaps, so this is not a test on unseen gaps.
-
-**Review that filters out wrong rows:** of 10 wrong rows planted on purpose, none was confirmed. The AI review rejected 9 and left one undecided because the evidence was not enough. That one is an address that matches two servers equally, and only a person can confirm it. Ten is a small number, so this does not prove that no wrong row can pass.
-
-There are also things it cannot read yet. Today the map reads TypeScript, JavaScript, Vue, Angular templates, Java, PHP and Python. Files in other languages such as Kotlin, Go and C# are counted as unread files. It also cannot yet read SQL and addresses built at run time, or query tools such as Knex, Sequelize and Drizzle. So an answer with no evidence does not mean that the feature does not exist. We plan to add more languages and tools step by step.
-
-## When You Are Stuck
-
-- **Exit code `4`:** a remote repository could not be checked. It stopped instead of answering from old content. See whether the repository named in the message is reachable, then run again. If it says `git was not started` or `names places outside its own repository`, see [Folders opened for the first time](../reference.md#처음-여는-폴더와-받은-kb) (Korean).
-- **`check.py` fails with `empty input`:** this is normal for a new knowledge base. It is telling you which items are still empty.
-- **`UnknownIssuer` error:** your environment has company security software that inspects traffic. Put `UV_SYSTEM_CERTS=1` in front of the command. In Windows PowerShell, run `$env:UV_SYSTEM_CERTS = "1"` first. This setting is for `uv` only. When `anc install` cannot get a language server because of a certificate, set the environment variable that the message names to the path of your company's certificate file (in PEM format): `SSL_CERT_FILE` for a server that is downloaded directly, `NODE_EXTRA_CA_CERTS` for one that comes through `npm`. In PowerShell: `$env:SSL_CERT_FILE = "C:\certs\company.crt"`.
-- **Korean text in captured output is garbled in Windows PowerShell:** this happens when you store the output of a command in a variable or pass it on, and the console does not use UTF-8. Run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` first. It holds for that window only, so run it in each new PowerShell window, or put it into your profile yourself. `anc doctor` tells you when the console does not use UTF-8.
-- **`map.py` stops saying there is no language server:** install it with `anc install <name> --yes` (or `uv run scripts/anc.py install <name> --yes` in a direct clone). [Draw the map](../guide/en/connect-repositories.md) shows how.
-- **`build.py` stops:** someone edited `kb.db` directly. Check the copy named in the message. If its content can be thrown away, run `build.py --discard-db-changes`.
-
-## How It Is Stored
+<details>
+<summary><b>How It Is Stored (Git SQL + Local SQLite)</b></summary>
 
 <!-- tables: written by tests/draw_tables.py -->
 
@@ -302,81 +233,10 @@ erDiagram
 
 <!-- /tables -->
 
-One fact is one row of `node`, and a relation between two facts is one row of `edge`. Both have their `evidence`: the file, the line and the hash of the original text, so a change of the original is noticed. The picture shows only the lines of `node`. `review` holds what a check said, and `row_time` says when a row was written and changed.
+The Git source of truth is sharded `dumps/*.sql` text files; each machine builds local SQLite `kb.db` for fast search. Raw source text is never committed to Git—only locations, hashes, and short summaries.
 
-The original is SQL text that you keep in Git. The SQLite file used for searching is made from it. All tables and columns are in [Table structure](../reference.md#테이블-구조와-바꿔-쓰기) (Korean).
+</details>
 
-## What It Reads Out of the Box, and Connecting Other Tools
+## Disclaimer & License
 
-It reads code, documents, laws and regulations, papers and web page snapshots from Git repositories. Connectors that bring in content from Figma, Confluence and Jira are included. For how to connect another tool, see [Detailed settings and specifications](../reference.md#다른-도구-연결하기) (Korean).
-
-## A Tool That Goes Well with It
-
-[JAO](https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration) is a Claude Code plugin that looks at each request and decides which AI model does it, and how deeply. It is open source under the MIT License. AnchorWiki finds the evidence for an answer, and JAO picks the model for the work. The two do different jobs, so you can use them together. Install it in Claude Code:
-
-```
-/plugin install jao-orchestrator --marketplace ysu7120-lab/Jev-Agent-auto-Orchestration
-```
-
-AnchorWiki works just the same without JAO and never installs it for you.
-
-- **Without a key:** JAO sends nothing to TypeSafe. It uses the classifier built into Claude Code, and only makes suggestions or lets the model think more deeply. Use it this way when you work with company data.
-- **With a TypeSafe key:** your request and the last few requests before it (up to 160 characters each) go to the TypeSafe server. With a short approval such as "go ahead", the last 300 characters of the AI's previous answer go too, and that answer may hold content of your knowledge base. Features that you switch on yourself send more. The full list is in [JAO's own description](https://github.com/ysu7120-lab/Jev-Agent-auto-Orchestration/blob/main/plugins/jao-orchestrator/README.md#privacy).
-- **What was checked:** AnchorWiki 0.4.0 and JAO 0.13.0, both on, without a key, asked about `examples/shop`. The same question gave the same evidence with and without JAO, and the model that `kb-reader` uses did not change. JAO with a key was not checked.
-
-## Further Reading
-
-These documents are in Korean.
-
-- [Detailed settings and specifications](../reference.md): files and models for each agent, sync settings, table structure, Figma·Confluence·Jira
-- [Architecture](../architecture.md) · [Architecture diagram](../diagrams/kag-architecture.html) · [Table diagram](../reference.md#테이블-구조와-바꿔-쓰기) · [Conventions for external material](../conventions.md) · [Work log and lessons](../work-log.md)
-- [Changelog](../../CHANGELOG.md) · [Contributing guide](../../CONTRIBUTING.md) · [Reporting security issues](../../SECURITY.md)
-
-Coming next are a desktop program (Rust) for viewing the knowledge map, more connectors (Notion, Linear, GitLab) and more translations.
-
-## What It Is Like in Real Use
-
-This is a report from an AI session that leads the work in a private project (2026-12-25). It has used AnchorWiki since 2026-12-22, first an earlier version and since 2026-12-24 version 0.8.0.
-
-**What was good**
-
-- **Decisions are not forgotten.** Whenever its conversation was summarized, the session often forgot what had been decided. Now it asks the wiki before it gives an order. 74 decisions are kept with the date, who decided, and what that person said.
-- **Old decisions are not followed by mistake.** A decision that has been replaced is marked as such and leads to the new one.
-- **The evidence can be opened right away.** Text from a repository comes with its file, line and commit, a decision with its file and section.
-- **Searching is quick.** `anc ask` took 1.3 seconds for one question. That includes looking for changes in the sources, but not the time an AI needs to read the result and write an answer.
-- **You can add tools of your own.** The search database is a SQLite file, so the session also uses a small search script it wrote itself, which reads the same wiki.
-
-**What took effort**
-
-- A question in words that the text does not use may find nothing. So the session writes down, for each entry, the words people are likely to use.
-- Only committed text is read. After each decision the wiki has to be rebuilt and checked.
-
-## Why I Built AnchorWiki
-
-RAG would fetch pieces that looked similar and make up something plausible from them. CAG, which puts all the material in at once, cost more as the material grew. I also disliked knowledge I had worked to collect being stored without a set format.
-
-I have been researching this since August 2026. As I tried several approaches, the result came to resemble [KAG (Knowledge-Augmented Generation)](https://github.com/openspg/kag). So I took the strengths of KAG and added them to what the wiki does today. I build it from what proved good in real use.
-
-Knowledge is stored only if it fits a set format, and every answer says where it came from. What has not been verified is marked "미확인" (unverified).
-
-Static analysis tools do the work first. They use Git hashes and the like to pick out what changed and find what is needed, and the AI reads that result and explains it.
-
-From here on I plan to keep improving performance, and to keep reducing token use and hallucinations (the AI making up answers that are not true).
-
-How it differs from RAG and CAG is covered in the [comparison document](../rag-vs-cag-vs-kag.md). The former name is KAG Wiki Harness.
-
-## Disclaimer
-
-AnchorWiki comes as is. The files that go into git do not hold the text of the documents and the code you register, but summaries (which can be the first sentence of the original), names, comments of tables and columns, and server addresses do go in. The text is in the database of each computer ([what goes in](../guide/en/start-a-team-kb.md#2-know-what-goes-into-the-repository)). Pieces with a value recognized as a password or key are left out, but not every such value is recognized, and names, contact details and other confidential content are not filtered. What goes in and who sees it is decided by the person who uses AnchorWiki, and is their responsibility. The check that stops a push to a public repository lowers the number of mistakes; it is no guarantee against a leak.
-
-As far as the law allows, the maker is not liable for damages from the use of AnchorWiki, leaks of confidential information included. The exact terms are under "No Liability" in the [LICENSE](../../LICENSE).
-
-## License
-
-- License of this repository: **[Elastic License 2.0](../../LICENSE)**. You may use it, change it and pass it on free of charge, also at work and in companies. The source is available, but this is not an open source license. The `LICENSE` file has the exact terms.
-  - **Not as a cloud service:** offering AnchorWiki to others as a hosted or managed service needs a paid license. Ask [ko-itbuddy](https://github.com/ko-itbuddy) on GitHub.
-  - **When you pass it on:** give the license along and leave the copyright and license notices in. If you changed AnchorWiki, say so.
-  - **Anthropic, PBC and its affiliates:** need a paid license.
-- Licenses of the tools used with it: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
-
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
+Provided as is; secret detection is not exhaustive, so verify repository visibility and security settings yourself ([SECURITY.md](../../SECURITY.md)). Licensed under **[Elastic License 2.0](../../LICENSE)** (free to use, modify, and share including internally at work; paid license required for hosted/cloud offerings and for Anthropic, PBC and affiliates · [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)).

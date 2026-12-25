@@ -1,228 +1,137 @@
-<img src="../assets/banner.svg" alt="AnchorWiki: すべての回答に出典を付ける" width="100%">
+<img src="../assets/banner.svg" alt="AnchorWiki: すべての回答に根拠を付ける" width="100%">
 
 # AnchorWiki
 
-> [한국어](../../README.md) | [English](README.en.md) | **日本語** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md)
+> [한국어](../../README.md) | [English](README.en.md) | **日本語** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Deutsch](README.de.md) · [ドキュメントサイト](https://ko-itbuddy.github.io/anchorwiki/ja/)
 
-「このボタンを押すと、どのテーブルが変わる？」「返金期間はどこでチェックしている？」
+AI エージェントは会話がリセット・要約されるたびに昨日の決定を忘れ、似た名前を推測でつなぎ、同じミスで一晩中トークンを消費します。手書きの Wiki はコード変更の翌日から古くなり、クラウド AI コード Wiki には非公開リポジトリを上げにくいのが現実です。
 
-AnchorWiki は、複数のリポジトリのコードとチームの文書を一か所に集め、このような質問に答えます。どの回答にもファイル名、行番号、コミットが付くので、すぐに開いて確かめられます。確認されていない内容には `미확인`（未確認）と記されます。
+**AnchorWiki** は、**ローカルの静的解析で複数リポジトリのコード・文書・チケット・画面・作業日誌をつなぎ、すべての回答に `ファイル:行番号・コミットハッシュ` を付ける KAG ナレッジベース**です。サーバーもベクトル DB も追加 API キーも不要で、未確認の項目には `미확인`（未確認）と記します。
 
-- **画面からテーブルまでつなぎます。** 画面のコードからのリクエストがどのサーバーのどの関数に届き、その関数がどのテーブルを読み書きするかを、各段階に根拠を付けて示します。
-- **変更や削除の前に影響を確認できます。** 「この関数を消すとどこが壊れる？」「このテーブルを変える前に何を見るべき？」といった質問で、何段階か先の画面・API・定期実行・キューまでたどり、テーブルごとの作成・読み取り・更新・削除（`CRUD`）表や、`テーブル.列` の値が空（NULL）になったときの流れも追えます。
-- **コード・文書・チケット・画面を一つにつなぎます。** Jira チケット・Confluence ページ・Figma 画面と UI コードのつながりを保存し（ボタン文言や見出しから画面ファイルを探す機能も含む）、軽量なモデルで文書からルールや決定を抽出し、古い決定の一部だけを変えた決定（`amends`）や本番ブランチ・終了済みサービスも区別します。
-- **作業日誌と教訓を残せます。** `anc log` で作業内容・決定・先送り事項・教訓を非公開で記録し、編集中のファイルに合う教訓や週次レポートをすぐに取り出せます。
-- **わからなければ空けておきます。** 名前が似ているというだけでつなぐことはしません。つなげられなかった箇所は、理由とともに一覧にします。
-- **原本が変わると知らせます。** 内容が変わった根拠は表から外し、記録した時点の内容と現在の内容を別に並べて示します。
-- **自分のコンピューターで動きます。** 立ち上げるサーバーも、ベクトル DB も、API キーもありません。知識は SQL のテキストファイルとして Git に保存し、チームで共有します。
-- **外部に送られるもの:** AnchorWiki のプログラムがコードを外部に送ることはありません。ただし、AI エージェント経由で質問したり、空いた箇所を埋めさせたりすると、エージェントが読んだ内容（質問、根拠、開いたコード）はその AI の会社に送信され、その製品の利用規約が適用されます。ネットワークは、ソースリポジトリの `git fetch`、uv と `anc install` によるダウンロード、Figma・Confluence・Jira との接続に使います。`answer.py`、`query.py`、`map.py`、`check.py` は AI を使いません。
+## 60 秒で開始 — AI プラグインで使う（推奨）
 
-Claude Code、Codex CLI、Antigravity、Gemini CLI では普段の言葉で質問できます。コマンドで直接質問することもできます。チームにすでにナレッジベースがあり、質問するだけなら、まず[既存のチームのナレッジベースに参加する](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base)を読んでください。
+リポジトリごとに clone する必要はありません。プラグインを一度入れれば、どのフォルダーからでも普段の言葉で質問し、教訓を残せます。
 
-## 5 分で試す
+```sh
+# Claude Code
+claude plugin marketplace add ko-itbuddy/anchorwiki
+claude plugin install anchorwiki@anchorwiki-marketplace
 
-必要なのは [Git](https://git-scm.com/) と [uv](https://docs.astral.sh/uv/) だけです。Python 3.11 がなければ、uv がダウンロードします。
+# Codex CLI
+codex plugin marketplace add ko-itbuddy/anchorwiki
+codex plugin add anchorwiki@anchorwiki-marketplace
 
-```bash
+# Antigravity (agy) / Gemini CLI（展開済みフォルダー）
+agy plugin install <folder>
+gemini extensions install <folder>
+
+# パーサーパッケージを 1 回準備
+anc install parsers --yes
+```
+
+詳しくは [AI プラグインでインストール（英語）](../guide/en/install.md#install-as-an-ai-plugin) を参照してください。
+
+**1 行 CLI インストール（macOS / Linux）**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+```
+
+Windows では `git clone` + `uv` を利用します。AI にインストールを任せる場合:
+
+```text
+https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone し、`uv run scripts/install.py --verify` を実行して検証結果を日本語で教えてください。
+```
+
+<details>
+<summary><b>AI なしでショップサンプルを試す（5 分）</b></summary>
+
+```sh
 git clone https://github.com/ko-itbuddy/anchorwiki.git
 cd anchorwiki
 uv run scripts/install.py --verify
 uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?"
 ```
 
-サンプルのナレッジベースは韓国語です。最後のコマンドの質問は「返金できる期間はどこでチェックしている？」という意味です。
+`examples/shop` は韓国語の架空ショップです（質問の意味:「返金可能期間はどこでチェックしている？」）。`answer.py` は AI を使わず、**1. 要約 / 2. 根拠表 / 3. 関係経路 / 4. 原文抜粋 / 5. 未確認・注意** の 5 部構成で出力します。AI はその信頼度表示（`[confirmed:model]`・`[heuristic:미확인]`）と `ファイル:行・コミット` をそのまま保持して回答します。
 
-`install.py --verify` は実行環境を検査し、一時フォルダーに小さな Wiki を作って回答に出典が出ることを確かめてから削除します。uv がこのフォルダーに `.venv` を作るほかは何もインストールせず、エージェントの設定も変更しません。
+</details>
 
-macOS と Linux では、サンプルなしでプログラム本体だけを 1 行でインストールできます。その場合はどのフォルダーからでも `anc` で質問できます。確認する内容や保存先、更新・削除の方法は[1 行インストールガイド（英語）](../guide/en/install.md)にあります。サンプルを試す場合は [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples) を取得してください。
+## 強み 1 · 画面からテーブルまでの根拠・影響追跡・Wiki 間リンク
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-```
-
-AI エージェントもこの `anchorwiki` フォルダーで開いてください。すぐに質問できます。ほかのフォルダーでも使うには、[プラグインをインストール](../reference.md#플러그인으로-설치하기)してください（韓国語）。
-
-`examples/shop` は架空のオンラインショップです。最後のコマンドは、次のような表と原文を表示します。関連するほかの行も出ますが、ここには上の 2 行だけを載せ、列も減らしています。
-
-| 신뢰도 | 위치 | 버전·커밋 해시 | 요약 |
-|---|---|---|---|
-| `[confirmed:model]` | `refund-policy.md#환불 정책 > 환불 가능 기간:1` | `sha:60920e4d2671` | 환불은 결제 후 7일 이내에만 요청할 수 있다. |
-| `[confirmed:model]` | `refunds.py:12-14` | `git:e50ad5b5f4f6` | Allow refunds only within 7 days after payment. |
-
-列の見出しは、信頼度、場所、バージョン・コミットハッシュ、要約という意味です。1 行目は返金ポリシーの「返金可能期間」の節を指し、要約には「返金は決済後 7 日以内にのみ申請できる」と書かれています。
-
-ルールを定めた文書と、そのルールをチェックするコードが一緒に出てきました。`[confirmed:model]` は、AI が別途レビューして合格させたという意味です。
-
-インストールを AI に任せるには、次の文をそのまま貼り付けてください。
-
-```text
-https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone し、`uv run scripts/install.py --verify` を実行して、検証結果を日本語で教えてください。
-```
-
-## よく使う質問と機能
-
-1 行インストールやプラグインで使う場合は、どのフォルダーからでも `anc <コマンド>` を実行します（リポジトリを clone した場合は `uv run scripts/<コマンド>.py`）。Claude Code、Codex CLI、Antigravity、Gemini CLI では普段の言葉でも呼び出せます。
-
-**変更・削除の影響確認、テーブル CRUD、空値追跡**
-
-```bash
+```sh
 anc answer "check_refund_window 지우면 어디가 깨져?"
 anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
-anc answer "orders"
 anc map --follow orders.receiver_name
-anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
-```
-
-**複数 Wiki の横断検索、連携・分割・移動**
-
-```bash
 anc answer --every-kb "환불 규정이 뭐야?"
-anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
+anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
 
-一覧の Wiki は `anc peers` で管理し、別 Wiki の項目とは `anc link` でつなぎます。選んだ項目だけを新しい Wiki に切り出すには `anc split`、プロジェクト別 Wiki と統合 Wiki の間で構成を変えるには `anc move_wiki` を使います。
+- **画面 → API → 関数 → DB テーブル:** 各ホップにファイル・行・コミットを固定して追跡します。
+- **マルチホップ影響（`1b`）・`CRUD`・`NULL` 伝播（`1c`):** 変更前に影響する画面・API・ジョブ・キューと空値の経路を特定します。
+- **推測禁止と SHA-256 変更検知（`4b`):** 似た名前ではつながず、未接続は `gap` として残します。原本が変わると AI 呼び出し 0 回で旧・新を並べて表示します。
+- **Wiki 間リンク（`anc link`):** 原文をコピーせず `kb.id` で `refers_to` / `same_as` を管理し、`C20_links` で `same`・`changed`・`gone`・`unchecked` を監視します。GitHub・GitLab が混在しても同名衝突は `--as` で回避できます。
+- **外部連携とプライバシー:** Figma・Confluence・Jira と連携可能。プログラム本体はコードを外部へ送信せず、AI エージェント利用時のみ各サービスの規約に従います。
 
-**非公開の作業日誌と教訓（`anc log`）**
+## 強み 2 · 間違った方向で一晩溶かさない自己改善ループ（`anc log`）
 
-```bash
-anc log add done "[pay] 決済タイムアウトの再試行条件を整理"
-anc log learn "重複受信で決済が二重計上された" "外部決済の Webhook は重複受信を先に弾く" --project pay --when "決済 Webhook を変更するとき" --files src/pay/webhook.py
+**間違った方向で一晩かけて 10 万トークンを無駄にするより、作業前の 0.5 秒・数百トークンで正しい道を確認するほうが安く確実です。**
+
+| 教訓なしで作業するとき | `anc log` 自己改善ループ併用時 |
+|---|---|
+| 1. トークン節約のため過去の教訓を読まず着手 | 1. 編集前に `anc log lessons --files <対象>` を **0.5 秒** で実行 |
+| 2. 先週と同じ環境・例外の罠を踏む | 2. **対象ファイルに関係する教訓だけ最大 3 行** 注入 |
+| 3. 誤った仮説で一晩回して手戻り | 3. 最初のターンから正しい方向で進行 |
+
+```sh
+anc log learn "重複 Webhook で二重課金された" "最初に冪等キーを検査する" \
+  --project pay --when "決済 Webhook 修正時" --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
+anc log add done "[pay] タイムアウト再試行ルールを整理"
 anc log ask --when 7d
-anc log report --week this
+anc log share <id> --to @team-lessons
 ```
 
-教訓は `anc log share` で自分の非公開 Wiki に共有できます。詳しくは[作業日誌ガイド（韓国語）](../work-log.md)にあります。
+修正指示や再発した失敗を自動記録し、書いたセッション自身では確定できない独立レビュー・コード変更後の鮮度警告・`--corrects` 提案を備えています。詳細: [作業日誌と教訓（英語）](../guide/en/work-log.md)
 
-**短い回答、高速検索、環境チェック**
+## 他ツールとの比較
 
-```bash
-anc answer --max-bytes 4000 "환불 가능 기간은 어디서 검사해?"
-anc query --quick "refund window"
-anc query --global "환불"
-anc doctor
-```
+| 項目 | 手動チーム Wiki<br>(Notion / Confluence) | クラウド AI Wiki<br>(DeepWiki 系) | ベクトル RAG<br>(埋め込み DB) | ローカル Markdown<br>(`CLAUDE.md` / Obsidian) | **AnchorWiki**<br>(静的 KAG + Git SQL) |
+|---|---|---|---|---|---|
+| **実行場所・機密性** | クラウド | 外部アップロード要 | 埋め込み API・DB | ローカル | **100% ローカル**（サーバー・API キー 0） |
+| **画面→API→DB 追跡** | 手描き | AI 文章要約 | 類似チャンクのみ | なし | **マルチホップ・`CRUD`・`NULL` 静的確定** |
+| **根拠・幻覚対策** | 手動リンク | 推測混在あり | 「付近」チャンク | プロンプト依存 | **`ファイル:行・コミット` + `미확인`/`gap`** |
+| **翌日の鮮度** | すぐ陳腐化 | 再索引まで旧版 | 新旧混在 | 手動修正まで旧版 | **AI 0 回 SHA-256 比較** |
+| **複数 Repo・チケット** | 分断 | 単一 Repo 中心 | コード中心 | フォルダーメモ | **複数 Git + Figma・Confluence・Jira** |
+| **教訓・自己改善** | 手動整理 | なし | なし | 肥大化で高コスト | **ファイル別 3 行呼び出し + 鮮度警告** |
 
-標準では上位 5 件の抜粋と最大 20 行を表示します（全行は `--all-rows`）。`--quick` は語彙テーブルで場所を素早く探し、`--global` は `kb.toml` の `grouper` クラスターも含めて広く探します。プラグイン導入後は `anc install parsers --yes` を一度実行してパッケージを用意します。パックが読めない言語を自作スクリプトで取り込むソースは、`kb.toml` の `[own_reader]` に記載すると `check` で失敗扱いになりません。
+**正直な向き・不向き:** 複数リポジトリと仕様・決定を毎日正確に検証するチーム向けです。非エンジニア向けの長文ポータルは Notion/Confluence、公開 OSS の素早い把握はクラウド AI Wiki が快適です。未対応言語や動的 SQL は `gap` / `unknown` のまま残します。
 
-## やりたいこと別のガイド
+## 目的別ガイド
 
-ガイドのページは英語です。1～5 は順につながっていて、架空の書店を例にしています。ナレッジベースを作る人は、順番に進めてください。質問するだけの人は、[既存のチームのナレッジベースに参加する](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base)、[質問する](../guide/en/ask.md)、[回答に付くマークの読み方](../guide/en/badges.md)だけで足ります。
+1. [チーム KB 開始](../guide/en/start-a-team-kb.md) · 2. [リポジトリ接続・マップ](../guide/en/connect-repositories.md) · 3. [ギャップ埋め](../guide/en/fill-gaps.md) · 4. [質問する](../guide/en/ask.md) · 5. [変更後の同期](../guide/en/update.md)
+6. [バッジの読み方](../guide/en/badges.md) · 7. [他ツールから移行](../guide/en/import-items.md) · 8. [分割か統合か](../guide/en/one-wiki-or-many.md)
+9. [作業日誌と教訓](../guide/en/work-log.md) · 10. [Git サービス別セキュリティ](../guide/en/company-security.md) · 11. [大容量ファイル (git-annex・S3・NCP・Drive)](../guide/en/large-files.md)
 
-1. [チームのナレッジベースを始める](../guide/en/start-a-team-kb.md)
-2. [リポジトリを接続して地図を描く](../guide/en/connect-repositories.md)
-3. [空いた箇所を埋める](../guide/en/fill-gaps.md)
-4. [質問する](../guide/en/ask.md)
-5. [変更のあとに追いつく](../guide/en/update.md)
-6. [回答に付くマークの読み方](../guide/en/badges.md)
-7. [ほかのツールのナレッジベースを取り込む](../guide/en/import-items.md)
-8. [プロジェクトごとに Wiki を置くか、1 つにまとめるか](../guide/en/one-wiki-or-many.md)
-9. [作業日誌と教訓を残す（韓国語）](../work-log.md)
+<details>
+<summary><b>必要環境・言語サーバー・検証範囲</b></summary>
 
-## 必要なもの
+- 基本: Git, uv, Python 3.11+。マップ作成時は `anc install <name> --yes` で言語サーバーを取得。
+- 対応: `typescript` (Node 20+), `java` / `spring` (Java 21+), `php` (PHP 8.2+, Windows はパーサーのみ), `vue`, `angular`, `python`。
+- 公開実コード検証: TS/Angular → Spring/Laravel、FastAPI/NestJS/Express、Java/Laravel/Python テーブルアクセス、MySQL/PostgreSQL DDL。テーブル接続 251 件誤り 0、ギャップ 53/57 誤り 0（4 保留）、故意の誤り 10 件中確定 0（小標本）。Kotlin/Go/C#・動的 SQL は未対応。
 
-| やりたいこと | 必要なもの |
-|---|---|
-| 文書とコードを集めて質問する | Git、uv、Python 3.11 以上 |
-| 地図を描く | 上記に加えて、コードで使っている言語ごとの解析プログラム（言語サーバー） |
-| 空いた箇所を埋める | 上記に加えて、Claude Code などの AI エージェント |
+</details>
 
-言語サーバーが必要になるのは、地図を描くときだけです。`uv run scripts/anc.py install <インストール名>` は、まず入手元とサイズを表示し、`--yes` を付けたときにだけダウンロードします。
+<details>
+<summary><b>困ったとき（終了コード 4・社内証明書・Windows UTF-8）</b></summary>
 
-| 読むコード | インストール名 | インストール後のサイズ | 先に必要なもの |
-|---|---|---|---|
-| TypeScript·JavaScript | `typescript` | 26 MB | Node 20 以上 |
-| Java | `java` | 51 MB（ダウンロードサイズ） | Java 21 以上 |
-| Spring | `spring` と `java` の両方 | `spring` 88 MB（ダウンロードサイズ） | Java 21 以上 |
-| PHP·Laravel | `php` | 4.8 MB（ダウンロードサイズ） | PHP 8.2 以上と PHP 拡張 `mbstring`、`posix`、`tokenizer`。Windows 版 PHP には `posix` がないため、このサーバー（Phpactor）は macOS、Linux、WSL でのみ動作します。Windows では PHP をパーサーだけで読み、確認できない呼び出しはそのように記録します |
-| Vue | `vue` | 48 MB | Node |
-| Angular | `angular` | 53 MB | Node 22 系は 22.22.3 以上、24 系は 24.15 以上、または 26 以上 |
-| Python | `python` | 19 MB | Node |
+- **終了コード `4`:** リモート確認不可で停止しています。接続確認、または初回信頼確認（[参考（韓国語）](../reference.md#처음-여는-폴더와-받은-kb)）。
+- **`UnknownIssuer`:** 社内プロキシ環境では `UV_SYSTEM_CERTS=1`、`anc install parsers --yes --system-certificates`、`SSL_CERT_FILE` / `NODE_EXTRA_CA_CERTS` を指定してください。
+- **Windows PowerShell 文字化け:** `[Console]::OutputEncoding = [Text.Encoding]::UTF8` を実行します。
+- **保存形式:** 正本は Git 共有の分割 `dumps/*.sql` テキストで、検索用 `kb.db`（SQLite）は各端末で再構築します。原文全体は Git に含めません。
 
-メモリーを最も多く使うのは Java 側です。公開されているサンプル 2 つ（Spring のサーバーと Angular の画面、コードファイル 335 個）の地図を初めて描いたときは、43.5 秒かかり、メモリーを最大で約 1.7 GB 使いました。これは 12 コア、メモリー 36 GB の Mac で一度だけ測った値です。何も変わっていない状態では、描き直しに 1.4 秒、質問 1 件に約 1 秒かかりました。
+</details>
 
-0.8.0と1.0.0以降のすべてのバージョンは、Windows、Linux、macOS のすべてで自動テストに合格してから公開します。それ以外のバージョンは、macOS で合格すれば公開します。会社の大きなリポジトリでどのくらい時間がかかるかは、まだ測っていません。
+## 免責・ライセンス
 
-## どこまで確認したか
-
-| | 読み取るもの |
-|---|---|
-| **公開されている実際のコードで確認済み** | 画面（TypeScript、Angular）のリクエストと Spring・Laravel サーバーとのつながり · FastAPI、NestJS、Express サーバーの API ルート · リポジトリ内の関数呼び出し（Vue テンプレートと React のイベントを含む） · Java（JDBC、JPA、Spring Data、MyBatis）と Laravel（Eloquent）が読み書きするテーブル · Python コード内の SQL · MySQL と PostgreSQL のテーブル定義 |
-| **架空のサンプルでのみテスト** | Django、Flask-SQLAlchemy、SQLAlchemy、Prisma、TypeORM のテーブル · TypeScript コード内の SQL · Spring と Laravel のサーバーから他のサーバーへの HTTP リクエスト · RabbitMQ、Kafka、Amazon SQS、Laravel のジョブキュー · React Native アプリの画面と画面遷移（React Navigation、Expo Router） |
-
-**関数とテーブルのつながり:** 公開サンプルで 251 件が見つかりました。AnchorWiki を開発している AI エージェントがコードと照合し、誤ったものはありませんでした。見落としたつながりは数えていません。
-
-**AI が埋めた空き:** 公開サンプル 7 つから出た 57 件の空きを AI に任せました。AI は 53 件に回答し、4 件は根拠が足りないため空けたままにしました。53 件をあらかじめ決めておいた正解と比べたところ、誤りは 0 件でした。ただし 53 件は少ないため、誤りがないとは言い切れません。実際の誤り率が 5.5% 程度でも、53 件すべてが正しくなることはあり得ます。この 5.5% は測定値ではありません。57 件は無作為に選んだのではなく、各サンプルの一覧の先頭から取りました。同じ空きで一度試した後に AI への指示を改善したので、初めて見る問題での結果ではありません。
-
-**誤った行を除くレビュー:** わざと混ぜた誤った行 10 件のうち、確定されたものはありませんでした。AI のレビューは 9 件を退け、1 件は根拠が足りないため保留しました。保留した 1 件は、アドレスが 2 つのサーバーに同じように当てはまるケースで、人が確認したときにだけ確定します。10 件は少ないため、誤った行が決して通らないとは言い切れません。
-
-まだ読み取れないものもあります。地図が現在読むのは、TypeScript、JavaScript、Vue、Angular テンプレート、Java、PHP、Python です。Kotlin、Go、C# など、ほかの言語のファイルは、読まなかったファイルとして数えます。実行時に組み立てられる SQL とアドレス、Knex・Sequelize・Drizzle などのクエリツールも、まだ読み取れません。そのため、回答に根拠がなくても、その機能が存在しないという意味ではありません。読み取れる言語とツールは、少しずつ増やしていく予定です。
-
-## 困ったとき
-
-- **終了コード `4`:** リモートリポジトリを確認できませんでした。古い内容で回答せずに停止した状態です。メッセージに出たリポジトリに接続できるか確認してから、もう一度実行してください。
-- **`check.py` が `empty input` で失敗する:** 新しいナレッジベースでは正常です。まだ空の項目を知らせています。
-- **`UnknownIssuer` エラー:** 会社のセキュリティソフトが通信を検査している環境です。コマンドの前に `UV_SYSTEM_CERTS=1` を付けてください。Windows PowerShell では、先に `$env:UV_SYSTEM_CERTS = "1"` を実行します。`anc install parsers` が証明書エラーで失敗する場合は `anc install parsers --yes --system-certificates` を一度実行してください。
-- **`map.py` が言語サーバーがないと言って停止する:** メッセージに出た `anc install ...` は、`uv run scripts/anc.py install ...` に置き換えて実行してください。手順は[地図を描く](../guide/en/connect-repositories.md)にあります。
-- **`build.py` が停止する:** 誰かが `kb.db` を直接編集しています。メッセージに出たコピーを確認してください。内容を捨ててよければ、`build.py --discard-db-changes` を実行します。
-
-## 標準で読めるものと、他のツールのつなぎ方
-
-Git リポジトリのコード、文書、法令・規程、論文、Web ページの保存版を読みます。Figma、Confluence、Jira から内容を取り込むコネクタも入っています。他のツールのつなぎ方は、[詳しい設定と仕様](../reference.md#다른-도구-연결하기)（韓国語）を参照してください。
-
-## さらに読む
-
-以下の文書は韓国語です。
-
-- [詳しい設定と仕様](../reference.md): エージェントごとのファイルとモデル、同期の設定、テーブル構造、Figma・Confluence・Jira
-- [構成の説明](../architecture.md) · [構成図](../diagrams/kag-architecture.html) · [テーブル図](../reference.md#테이블-구조와-바꿔-쓰기) · [外部資料の規約](../conventions.md) · [作業日誌と教訓](../work-log.md)
-- [変更履歴](../../CHANGELOG.md) · [コントリビューションガイド](../../CONTRIBUTING.md) · [セキュリティ問題の報告](../../SECURITY.md)
-
-今後の予定は、知識の地図を目で見るためのデスクトッププログラム（Rust）、コネクタの追加（Notion、Linear、GitLab）、翻訳の拡充です。
-
-## 実際に使ってみて
-
-非公開プロジェクトの作業を率いるAIセッションからの報告です(2026-12-25)。2026年12月22日から以前のバージョンを、24日からは0.8.0を使っています。
-
-**良かった点**
-
-- **決めたことを忘れません。** 会話が要約されるたびに、前に決めたことをよく忘れていました。今は作業を指示する前に、まずウィキに尋ねます。74件の決定が、日付、決めた人、その人の言葉とともに残っています。
-- **古い決定に誤って従いません。** 置き換えられた決定にはその印が付き、新しい決定につながります。
-- **根拠をすぐに開けます。** リポジトリの文章にはファイル、行、コミットが、決定にはファイルと節が出ます。
-- **すぐに見つかります。** `anc ask`で質問を1つ測ると1.3秒でした。元の文章が変わったかを確かめる時間を含み、AIが読んで答えを書く時間は含みません。
-- **自作の道具をつなげられます。** 検索用データベースはSQLiteファイルなので、このセッションは同じウィキを読む小さな検索スクリプトも自分で作って使っています。
-
-**手間がかかった点**
-
-- 文章にない言葉で尋ねると、見つからないことがあります。そのため、人が使いそうな言葉を項目ごとに書いておきます。
-- コミットした文章だけを読みます。決定を書くたびに、ウィキを作り直して確認する必要があります。
-
-## AnchorWiki を作った理由
-
-RAG は似て見える断片を持ってきて、もっともらしく作り話をすることがありました。資料を丸ごと入れる CAG は、資料が増えるほど費用も増えました。苦労して集めた知識が決まった形式なしに保存されるのも嫌でした。
-
-2026年8月から研究を続けています。いろいろなやり方を試すうちに、[KAG（知識拡張生成）](https://github.com/openspg/kag)と似たものになりました。そこで KAG の長所を取り入れ、現在の Wiki の機能に加えました。実際に使ってよかった点を集めて作っています。
-
-知識は決まった形式に合わなければ保存されず、回答にはどこから来た話かが付きます。確認されていないものは「미확인」（未確認）と記します。
-
-仕事はまず静的解析ツールが行います。Git ハッシュなどで変わったものを見分け、必要なものを探しておくと、AI はその結果を読んで説明します。
-
-今後は性能を高めながら、トークンの消費量とハルシネーション（AI が事実ではない答えを作り出すこと）を減らし続けていく予定です。
-
-RAG、CAG との違いは[比較文書](../rag-vs-cag-vs-kag.md)にまとめています。以前の名前は KAG Wiki Harness です。
-
-## 免責
-
-AnchorWiki は現状のまま提供します。git に入れるファイルには、登録した文書やコードの本文は入りませんが、要約（原文の最初の文のことがあります）、名前、テーブルとカラムの説明、サーバーのアドレスなどは入ります。本文は各コンピューターのデータベースにあります（[何が入るか（英語）](../guide/en/start-a-team-kb.md#2-know-what-goes-into-the-repository)）。パスワードや鍵と判別した値を含む部分は除きますが、すべてを判別できるわけではなく、氏名や連絡先、その他の機密は取り除きません。何を入れ、誰に見せるかは、使う人が決め、責任を負います。公開リポジトリへの push を止める検査はミスを減らすためのもので、漏えいの防止を保証しません。
-
-機密の漏えいを含め、AnchorWiki の使用によって生じた損害について、作者は法律が認める範囲で責任を負いません。正確な条件は [LICENSE](../../LICENSE) の「No Liability」に従います。
-
-## ライセンス
-
-- このリポジトリのライセンス: **[Elastic License 2.0](../../LICENSE)**。仕事や会社での利用も含めて、無料で使用、変更、再配布できます。ソースは公開されていますが、オープンソースライセンスではありません。正確な条件は `LICENSE` ファイルに従います。
-  - **クラウドサービスとしての提供は不可:** AnchorWiki をホスティングサービスやマネージドサービスとして他の人に提供するには、有償のライセンスが必要です。GitHub で [ko-itbuddy](https://github.com/ko-itbuddy) にお問い合わせください。
-  - **他の人に渡す場合:** ライセンスを添え、著作権表示とライセンス表示をそのまま残します。変更した場合は、そのことを書きます。
-  - **Anthropic, PBC とその関連会社:** 有償のライセンスが必要です。
-- 併せて使うツールのライセンス: [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)
-
-[![Star History Chart](https://api.star-history.com/svg?repos=ko-itbuddy/anchorwiki&type=Date)](https://star-history.com/#ko-itbuddy/anchorwiki&Date)
+現状有姿で提供されます（[SECURITY.md](../../SECURITY.md)）。ライセンスは **[Elastic License 2.0](../../LICENSE)** です（社内利用・変更・再配布無料、ホスティング提供と Anthropic, PBC および関連会社は有償ライセンスが必要 · [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)）。

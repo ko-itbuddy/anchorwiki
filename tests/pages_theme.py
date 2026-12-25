@@ -14,7 +14,7 @@ KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("소개 · 빠른 시작", (
         ("홈 · 제품 소개", "index.html"),
         ("전체 개요 (README)", "overview.html"),
-        ("한 줄로 설치하기", "docs/guide/install.html"),
+        ("설치 (AI 플러그인 · 한 줄)", "docs/guide/install.html"),
     )),
     ("차례대로 따라 하기 (1~5단계)", (
         ("1. 팀 위키 시작·합류", "docs/guide/start-a-team-kb.html"),
@@ -45,7 +45,7 @@ EN_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("Start Here", (
         ("Home · Showcase", "en/index.html"),
         ("Overview (README)", "en/overview.html"),
-        ("Install with one line", "docs/guide/en/install.html"),
+        ("Install (AI Plugin & CLI)", "docs/guide/en/install.html"),
     )),
     ("Step-by-Step Guide (1–5)", (
         ("1. Start or join a team KB", "docs/guide/en/start-a-team-kb.html"),
@@ -56,7 +56,7 @@ EN_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     )),
     ("Go Further", (
         ("Read answer marks (badges)", "docs/guide/en/badges.html"),
-        ("Work log & lessons (KO)", "docs/work-log.html"),
+        ("Work log & lessons", "docs/guide/en/work-log.html"),
         ("One wiki or many", "docs/guide/en/one-wiki-or-many.html"),
         ("Company security by Git host", "docs/guide/en/company-security.html"),
         ("Large files (git-annex, S3, NCP, Drive)", "docs/guide/en/large-files.html"),
@@ -91,16 +91,17 @@ EN_GUIDE_STEPS: tuple[tuple[str, str, str], ...] = (
 LANG_LINKS: tuple[tuple[str, str, str], ...] = (
     ("ko", "한국어", "index.html"),
     ("en", "English", "en/index.html"),
-    ("ja", "日本語", "docs/i18n/README.ja.html"),
-    ("zh-CN", "简体中文", "docs/i18n/README.zh-CN.html"),
-    ("es", "Español", "docs/i18n/README.es.html"),
-    ("de", "Deutsch", "docs/i18n/README.de.html"),
+    ("ja", "日本語", "ja/index.html"),
+    ("zh-CN", "简体中文", "zh-CN/index.html"),
+    ("es", "Español", "es/index.html"),
+    ("de", "Deutsch", "de/index.html"),
 )
 
 # Exact KO <-> EN paired pages for 1-click language switching.
 _PAIR_KO_TO_EN: dict[str, str] = {
     "index.html": "en/index.html",
     "overview.html": "en/overview.html",
+    "docs/work-log.html": "docs/guide/en/work-log.html",
     "docs/guide/install.html": "docs/guide/en/install.html",
     "docs/guide/start-a-team-kb.html": "docs/guide/en/start-a-team-kb.html",
     "docs/guide/connect-repositories.html": "docs/guide/en/connect-repositories.html",
@@ -526,6 +527,8 @@ details.mobile-toc a.lvl-3 { padding-left: 12px; font-size: 12.5px; }
 .arch-mobile-cta p { margin: 0 0 12px; font-size: 13.5px; color: var(--muted); }
 
 .role-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.diataxis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 720px) { .diataxis-grid { grid-template-columns: 1fr; } }
 .role-card {
   display: flex; flex-direction: column; gap: 10px; padding: 20px;
   border: 1px solid var(--border); border-radius: 16px; background: var(--surface);
@@ -758,15 +761,32 @@ def base_prefix(out_path: str) -> str:
 
 
 def _quick_lang_pair(out_path: str, lang: str) -> tuple[str, str]:
+    if lang == "ko":
+        return "EN", _PAIR_KO_TO_EN.get(out_path, "en/index.html")
     if lang == "en":
-        target = _PAIR_EN_TO_KO.get(out_path, "index.html")
-        return "KO", target
-    target = _PAIR_KO_TO_EN.get(out_path, "en/index.html")
-    return "EN", target
+        return "KO", _PAIR_EN_TO_KO.get(out_path, "index.html")
+    return "EN", "en/index.html"
 
 
 def render_sidebar_nav(out_path: str, lang: str) -> str:
-    nav = EN_NAV if lang == "en" else KO_NAV
+    if lang == "ko":
+        nav = KO_NAV
+    else:
+        home_out = f"{lang}/index.html"
+        readme_out = "en/overview.html" if lang == "en" else f"docs/i18n/README.{lang}.html"
+        nav = tuple(
+            (
+                group_title,
+                tuple(
+                    (
+                        lbl,
+                        home_out if tgt == "en/index.html" else (readme_out if tgt == "en/overview.html" else tgt),
+                    )
+                    for lbl, tgt in items
+                ),
+            )
+            for group_title, items in EN_NAV
+        )
     lang_opts = "".join(
         f'<option value="{html.escape(rel_href(out_path, target), quote=True)}"'
         f'{" selected" if code == lang else ""}>{html.escape(label)}</option>'
@@ -827,23 +847,15 @@ def render_guide_pager(out_path: str, lang: str) -> str:
 
 
 def render_topbar(out_path: str, lang: str, *, active_top: str = "") -> str:
-    home_out = "en/index.html" if lang == "en" else "index.html"
-    guide_out = "docs/guide/en/start-a-team-kb.html" if lang == "en" else "docs/guide/start-a-team-kb.html"
+    home_out = "index.html" if lang == "ko" else f"{lang}/index.html"
+    guide_out = "docs/guide/start-a-team-kb.html" if lang == "ko" else "docs/guide/en/start-a-team-kb.html"
     lang_opts = "".join(
         f'<option value="{html.escape(rel_href(out_path, target), quote=True)}"'
         f'{" selected" if code == lang else ""}>{html.escape(label)}</option>'
         for code, label, target in LANG_LINKS
     )
     quick_label, quick_target = _quick_lang_pair(out_path, lang)
-    if lang == "en":
-        nav_items = (
-            ("Home", home_out, "home"),
-            ("Guides", guide_out, "guide"),
-            ("Work Log (KO)", "docs/work-log.html", "work"),
-            ("Reference (KO)", "docs/reference.html", "ref"),
-        )
-        search_label = "Search docs..."
-    else:
+    if lang == "ko":
         nav_items = (
             ("소개", home_out, "home"),
             ("안내서", guide_out, "guide"),
@@ -851,6 +863,14 @@ def render_topbar(out_path: str, lang: str, *, active_top: str = "") -> str:
             ("상세 규격", "docs/reference.html", "ref"),
         )
         search_label = "문서 검색..."
+    else:
+        nav_items = (
+            ("Home", home_out, "home"),
+            ("Guides", guide_out, "guide"),
+            ("Work Log", "docs/guide/en/work-log.html", "work"),
+            ("Reference (KO)", "docs/reference.html", "ref"),
+        )
+        search_label = "Search docs..."
     top_links = "".join(
         f'<a class="{"active" if key == active_top else ""}" href="{html.escape(rel_href(out_path, tgt), quote=True)}">{html.escape(lbl)}</a>'
         for lbl, tgt, key in nav_items

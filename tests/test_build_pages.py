@@ -20,16 +20,21 @@ class BuildPagesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="aw-pages-") as made:
             out = Path(made) / "_site"
             stats = build_pages.build_site(ROOT, out)
-            expected_pages = len(build_pages.PAGES) + 2
+            expected_pages = len(build_pages.PAGES) + 6
             self.assertEqual(stats["pages"], expected_pages)
             for rel in (
                 ".nojekyll",
                 "index.html",
                 "en/index.html",
+                "ja/index.html",
+                "zh-CN/index.html",
+                "es/index.html",
+                "de/index.html",
                 "overview.html",
                 "en/overview.html",
                 "docs/guide/ask.html",
                 "docs/guide/en/ask.html",
+                "docs/guide/en/work-log.html",
                 "docs/work-log.html",
                 "docs/reference.html",
                 "docs/diagrams/kag-architecture.html",
@@ -50,10 +55,13 @@ class BuildPagesTest(unittest.TestCase):
 
             landing_en = (out / "en/index.html").read_text(encoding="utf-8")
             self.assertIn("Why KAG?", landing_en)
-            self.assertIn("Work Log (KO)", landing_en)
+            self.assertIn("Work Log", landing_en)
+            self.assertIn("docs/guide/en/work-log.html", landing_en)
             self.assertIn("Reference (KO)", landing_en)
-            main_en = landing_en.split('<div class="landing-main">', 1)[1].split('<footer', 1)[0]
-            self.assertIsNone(_HANGUL_RE.search(main_en), "unexpected Hangul left inside /en/ landing content")
+            for rel in ("en/index.html", "ja/index.html", "zh-CN/index.html", "es/index.html", "de/index.html"):
+                html_text = (out / rel).read_text(encoding="utf-8")
+                main_part = html_text.split('<div class="landing-main">', 1)[1].split('<footer', 1)[0]
+                self.assertIsNone(_HANGUL_RE.search(main_part), f"unexpected Hangul left inside {rel} landing content")
 
             overview_ko = (out / "overview.html").read_text(encoding="utf-8")
             self.assertIn('<pre class="mermaid">', overview_ko)

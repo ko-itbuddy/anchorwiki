@@ -81,6 +81,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("docs/guide/en/one-wiki-or-many.md", "docs/guide/en/one-wiki-or-many.html", "One wiki or many", "en", "Go Further", "guide"),
     PageSpec("docs/guide/en/company-security.md", "docs/guide/en/company-security.html", "Company security settings by Git host", "en", "Go Further", "guide"),
     PageSpec("docs/guide/en/large-files.md", "docs/guide/en/large-files.html", "Large files and cloud storage", "en", "Go Further", "guide"),
+    PageSpec("docs/guide/en/work-log.md", "docs/guide/en/work-log.html", "Work log and self-improving lessons", "en", "Go Further", "work"),
     PageSpec("docs/work-log.md", "docs/work-log.html", "작업 일지와 교훈", "ko", "더 잘 쓰기", "work"),
     PageSpec("docs/reference.md", "docs/reference.html", "자세한 설정과 규격", "ko", "원리와 상세 설정", "ref"),
     PageSpec("docs/architecture.md", "docs/architecture.html", "아키텍처 설명", "ko", "원리와 상세 설정", "ref"),
@@ -247,6 +248,27 @@ def _guide_visual_addon(page: PageSpec) -> str:
     <span class="badge badge-warn">[heuristic:unverified]</span>
   </div>
 </div>"""
+    if page.out == "docs/guide/en/work-log.html":
+        return """<div class="visual-card">
+  <h4>Self-Improving Work Log Cycle (<code>anc log</code>)</h4>
+  <svg viewBox="0 0 640 90" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Self-improving work log cycle">
+    <rect x="4" y="14" width="136" height="60" rx="10" fill="var(--surface)" stroke="#D95D2E" stroke-width="2"/>
+    <text x="72" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">1. Capture</text>
+    <text x="72" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log learn</text>
+    <line x1="140" y1="44" x2="168" y2="44" stroke="#D95D2E" stroke-width="2"/>
+    <rect x="168" y="14" width="142" height="60" rx="10" fill="var(--surface)" stroke="#2B7A9B" stroke-width="2"/>
+    <text x="239" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">2. Verify</text>
+    <text x="239" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">review / confirm</text>
+    <line x1="310" y1="44" x2="338" y2="44" stroke="#2B7A9B" stroke-width="2"/>
+    <rect x="338" y="14" width="142" height="60" rx="10" fill="var(--surface)" stroke="#1A7F37" stroke-width="2"/>
+    <text x="409" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. 0.5s Recall</text>
+    <text x="409" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log lessons</text>
+    <line x1="480" y1="44" x2="508" y2="44" stroke="#1A7F37" stroke-width="2"/>
+    <rect x="508" y="14" width="128" height="60" rx="10" fill="var(--surface)" stroke="#9A6700" stroke-width="2"/>
+    <text x="572" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#9A6700">4. Share</text>
+    <text x="572" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log share</text>
+  </svg>
+</div>"""
     if page.out == "docs/work-log.html":
         return """<div class="visual-card">
   <h4>작업 일지·교훈 순환 &amp; 빠른 명령표 (<code>anc log</code>)</h4>
@@ -325,6 +347,10 @@ def build_site(repo_root: Path, out_dir: Path) -> dict[str, int]:
     for lang, out_rel, title, section in (
         ("ko", "index.html", "AnchorWiki · 모든 답에 근거를 걸어 둡니다", "소개 · 빠른 시작"),
         ("en", "en/index.html", "AnchorWiki · Every answer, pinned to its source", "Start Here"),
+        ("ja", "ja/index.html", "AnchorWiki · すべての回答に根拠を付ける", "Start Here"),
+        ("zh-CN", "zh-CN/index.html", "AnchorWiki · 每个回答都附上证据", "Start Here"),
+        ("es", "es/index.html", "AnchorWiki · Cada respuesta, fijada a su fuente", "Start Here"),
+        ("de", "de/index.html", "AnchorWiki · Jede Antwort mit Quelle belegt", "Start Here"),
     ):
         page_html, plain = render_landing(lang)
         dst = out_dir / out_rel

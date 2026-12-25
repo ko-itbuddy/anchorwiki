@@ -1,4 +1,36 @@
-# 한 줄로 설치하기
+# 설치하기 (AI 플러그인 · 한 줄 CLI)
+
+## AI 플러그인으로 설치하기
+
+가장 편한 기본 방법입니다. AI 에이전트에 플러그인을 한 번만 설치하면 저장소를 따로 clone하지 않고도 어느 프로젝트 폴더에서나 평소 말로 묻고 작업 일지·교훈을 남길 수 있습니다. Git과 uv가 먼저 있어야 하며(uv가 없으면 Python 3.11 이상 사용), 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다.
+
+```sh
+# Claude Code
+claude plugin marketplace add ko-itbuddy/anchorwiki
+claude plugin install anchorwiki@anchorwiki-marketplace
+
+# Codex CLI
+codex plugin marketplace add ko-itbuddy/anchorwiki
+codex plugin add anchorwiki@anchorwiki-marketplace
+
+# Antigravity (agy): 내려받아 압축을 푼 폴더 경로로 설치
+agy plugin install <폴더>
+
+# Gemini CLI: 내려받아 압축을 푼 폴더 경로로 설치 (폴더 신뢰 여부 1회 확인)
+gemini extensions install <폴더>
+
+# 파서 패키지 1회 준비
+anc install parsers --yes
+```
+
+- 설치한 뒤 에이전트를 새로 시작하세요. Codex CLI에서는 `/hooks`에서 보호 장치를 허락해야 켜집니다.
+- 질문할 KB는 폴더 경로 또는 내 컴퓨터 KB 목록(`anc peers list`)의 이름으로 말합니다.
+- 에이전트가 `trust`를 실행하라고 하면, 출력된 명령을 터미널에 직접 붙여 넣어 확인하세요. 허락은 사람만 합니다.
+- 플러그인을 지웠다가 다시 설치해도 KB와 작업 일지(`@work`)는 그대로 남습니다.
+
+---
+
+## 한 줄로 설치하기 (CLI)
 
 Mac과 Linux에서 명령 한 줄로 설치하고, 어느 폴더에서나 `anc`로 씁니다. [Git](https://git-scm.com/)과 [uv](https://docs.astral.sh/uv/)가 먼저 있어야 합니다. 없으면 무엇이 필요한지 알려 주고 멈춥니다. 대신 설치하지는 않습니다.
 

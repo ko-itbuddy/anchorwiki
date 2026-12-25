@@ -1,4 +1,36 @@
-# Install with one line
+# Install (AI Plugin & One-line CLI)
+
+## Install as an AI plugin
+
+This is the recommended way to use AnchorWiki. Install the plugin once in your AI agent, and you can ask grounded questions and keep work logs/lessons from any project folder without cloning AnchorWiki into every repo. You need Git and uv (or Python 3.11+ without uv); the first run fetches the parser packages once (~5 MB).
+
+```sh
+# Claude Code
+claude plugin marketplace add ko-itbuddy/anchorwiki
+claude plugin install anchorwiki@anchorwiki-marketplace
+
+# Codex CLI
+codex plugin marketplace add ko-itbuddy/anchorwiki
+codex plugin add anchorwiki@anchorwiki-marketplace
+
+# Antigravity (agy): pass the extracted plugin folder
+agy plugin install <folder>
+
+# Gemini CLI: pass the extracted plugin folder (asks to trust once)
+gemini extensions install <folder>
+
+# Fetch parser packages once
+anc install parsers --yes
+```
+
+- Restart your AI agent after installing. In Codex CLI, approve the guard hook under `/hooks`.
+- Refer to a KB by its folder path or its local name from `anc peers list`.
+- Whenever an agent asks for `trust`, paste the printed command into your own terminal. Only a person approves trust.
+- Removing or reinstalling the plugin leaves your knowledge bases and `@work` log untouched.
+
+---
+
+## Install with one line (CLI)
 
 On macOS and Linux, one line installs AnchorWiki, and `anc` then works in any folder. [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/) have to be there first. If one is missing, the script says which and stops. It does not install them for you.
 
