@@ -39,7 +39,7 @@ In a command, put every id and every name in single quotes. One that itself hold
    ```bash
    anc answer --kb <dir> --max-bytes 3800 '<table.column> 이 비어 있을 수 있어?'
    ```
-   - Section `1c` (`values` in JSON). Give its verdict in its own word, `생길 수 있음`, `생길 수 없음` or `모름`, with every line below it, the commits and what is not covered. The script judges, you only explain. `생길 수 없음` is said only when every committed place that names the table was read and decided; any other place gives `모름` with file and line: open that line and say what it does. `생길 수 있음` holds only under the condition printed below it: repeat it. `모름`, `미확인` and a step that is not there never mean "safe".
+   - Section `1c` (`values` in JSON). Give its verdict in its own word, `생길 수 있음`, `비는 경우를 찾지 못함` or `모름`, with every line below it, the commits and what is not covered. The script judges, you only explain. `비는 경우를 찾지 못함` is no proof: repeat the line below it and offer the query, never say "cannot". A place that names the table and was not decided gives `모름` with file and line: open that line and say what it does. `생길 수 있음` holds only under the condition printed below it: repeat it. `모름`, `미확인` and a step that is not there never mean "safe".
    - `모름`: the first thing that is missing and what to do next, as printed. A column that is not followed: show the printed command, say that it adds the column to `kb.toml` and stores its rows, run it once the user agrees, then ask again.
    - Then the steps by number. Where they treat the value differently, say so; which one is right is for a person.
    - The query and what a person does: pass them on as printed. Never run them against a database.

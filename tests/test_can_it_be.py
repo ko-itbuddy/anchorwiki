@@ -10,7 +10,7 @@ from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
 from kagkit.domain.can_it_be import (
-    CAN, CANNOT, CONDITIONS, DEFINITION_READ, KEEPS_OUT, LINE_SHOWN, NO_OPEN_PLACE, NOT_NAMED,
+    CAN, NO_WAY_FOUND, CONDITIONS, DEFINITION_READ, KEEPS_OUT, LINE_SHOWN, NO_OPEN_PLACE, NOT_NAMED,
     SOURCES_READ, UNKNOWN, WRITERS_KEEP_OUT, WRITERS_KNOWN, Calculated, Chain, Definition, Entrance, Facts, ForeignKey,
     SourceRead, Step, Verdict, Writer, can_it_be,
 )
@@ -42,7 +42,7 @@ class CannotTest(unittest.TestCase):
 
     def test_the_line_that_leaves_the_row_out_proves_it(self) -> None:
         found = can_it_be(HELD)
-        self.assertEqual((found.said, found.missing, found.wished), (CANNOT, (), "empty"))
+        self.assertEqual((found.said, found.missing, found.wished), (NO_WAY_FOUND, (), "empty"))
         self.assertEqual([(line.where, line.if_empty, line.id) for line in found.lines], [("shop:fill.sql:7", ROW_LEFT_OUT, "fill")])
         self.assertEqual(found.commits, {"shop": "c1", "web": "c2"})
 
@@ -88,7 +88,7 @@ class CannotTest(unittest.TestCase):
     def test_a_column_that_refuses_it_is_a_line_too(self) -> None:
         refuses = replace(HELD, definition=replace(SOUND, nullable=False), writers=(writer("a", PASSED_ON), writer("b", NOT_NAMED)))
         found = can_it_be(refuses)
-        self.assertEqual((found.said, [line.where for line in found.lines]), (CANNOT, ["shop:schema.sql:3"]))
+        self.assertEqual((found.said, [line.where for line in found.lines]), (NO_WAY_FOUND, ["shop:schema.sql:3"]))
         self.assertEqual(can_it_be(replace(refuses, writers=(writer("a", UNCONFIRMED),))).said, UNKNOWN)
 
     def test_with_nothing_known_every_condition_is_missing(self) -> None:
@@ -134,7 +134,7 @@ class CanTest(unittest.TestCase):
     def test_where_it_comes_in_and_what_is_calculated_is_told_with_every_verdict(self) -> None:
         total = Calculated(id="column.main/total.names", by="count_names", where="shop:total.sql:2", tool=True)
         facts = replace(HELD, chains=(Chain(FIELD, (step("fill", ROW_LEFT_OUT),)),), calculated=(total,))
-        for one, said in ((facts, CANNOT), (replace(facts, open_places=None), UNKNOWN)):
+        for one, said in ((facts, NO_WAY_FOUND), (replace(facts, open_places=None), UNKNOWN)):
             found = can_it_be(one)
             self.assertEqual((found.said, found.comes_in, found.calculated), (said, (FIELD,), (total,)))
 
@@ -182,14 +182,14 @@ class RandomFactsTest(unittest.TestCase):
         draw, tried = random.Random(18), 0
         for _ in range(60):
             facts = self.held(draw)
-            self.assertEqual(can_it_be(facts).said, CANNOT)
+            self.assertEqual(can_it_be(facts).said, NO_WAY_FOUND)
             damages = list(self.damages(facts))
             for name, spoil in damages:
                 tried += 1
-                self.assertNotEqual(can_it_be(spoil(facts)).said, CANNOT, (name, facts))
+                self.assertNotEqual(can_it_be(spoil(facts)).said, NO_WAY_FOUND, (name, facts))
             for _, spoil in draw.sample(damages, 5):  # several at once make it no better
                 facts = spoil(facts) if facts.writers and facts.sources and facts.definition.foreign_keys is not None else facts
-            self.assertNotEqual(can_it_be(facts).said, CANNOT)
+            self.assertNotEqual(can_it_be(facts).said, NO_WAY_FOUND)
         self.assertGreater(tried, 1000)
 
     def test_cannot_is_never_said_of_facts_drawn_at_random_unless_all_are_proved(self) -> None:
@@ -207,9 +207,9 @@ class RandomFactsTest(unittest.TestCase):
                 draw.choice([None, (), (), (), (), ("shop:3",)]))
             verdict = can_it_be(facts)
             said[verdict.said] = said.get(verdict.said, 0) + 1
-            if verdict.said == CANNOT:
+            if verdict.said == NO_WAY_FOUND:
                 self.assert_all_proved(facts, verdict)
-        self.assertEqual(set(said), {CANNOT, CAN, UNKNOWN})
+        self.assertEqual(set(said), {NO_WAY_FOUND, CAN, UNKNOWN})
 
     def assert_all_proved(self, facts: Facts, verdict: Verdict) -> None:
         """Written apart from the rule."""

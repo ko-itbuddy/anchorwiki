@@ -1,4 +1,4 @@
-"""What stands in the committed files against "cannot come to be". One small repository for each row, read by the real readers, without a wiki."""
+"""What stands in the committed files against "no way found". One small repository for each row, read by the real readers, without a wiki."""
 
 from __future__ import annotations
 

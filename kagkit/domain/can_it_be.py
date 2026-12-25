@@ -14,12 +14,12 @@ from kagkit.domain.table_access import CREATE, UPDATE
 from kagkit.domain.value_use import DIFFERS, IF_EMPTY, PASSED_ON, REFUSED, REPLACED, ROW_LEFT_OUT, UNCONFIRMED
 
 EMPTY = "empty"  # the only state that is judged: the column holds NULL. An empty text is another value.
-CANNOT, CAN, UNKNOWN = VERDICTS = ("cannot come to be", "can come to be", "unknown")
+NO_WAY_FOUND, CAN, UNKNOWN = VERDICTS = ("no way found", "can come to be", "unknown")
 
 NOT_NAMED = "not-named"  # no stored word: a tool proved that the statement does not name the column
 KEEPS_OUT = frozenset({REFUSED, REPLACED, ROW_LEFT_OUT})
 
-# The conditions of "cannot come to be", in the order in which the first missing one is named.
+# The conditions of "no way found", in the order in which the first missing one is named.
 SOURCES_READ, NO_OPEN_PLACE, WRITERS_KNOWN, WRITERS_KEEP_OUT, DEFINITION_READ, LINE_SHOWN = CONDITIONS = (
     "sources-read", "no-open-place", "writers-known", "writers-keep-out", "definition-read", "line-shown")
 
@@ -230,7 +230,7 @@ def can_it_be(facts: Facts, wished: str = EMPTY) -> Verdict:
         raise ValueError(f"only the state {EMPTY!r} is judged, not {wished!r}")
     missing = _missing(facts)
     if not missing:
-        said, lines = CANNOT, _keeping_lines(facts)
+        said, lines = NO_WAY_FOUND, _keeping_lines(facts)
     elif lines := _passing_lines(facts):
         said, missing = CAN, ()
     else:
@@ -243,6 +243,6 @@ def can_it_be(facts: Facts, wished: str = EMPTY) -> Verdict:
 
 
 __all__ = [
-    "CAN", "CANNOT", "CONDITIONS", "Calculated", "Chain", "Definition", "EMPTY", "Entrance", "Facts", "Fact", "ForeignKey", "KEEPS_OUT", "Line",
+    "CAN", "NO_WAY_FOUND", "CONDITIONS", "Calculated", "Chain", "Definition", "EMPTY", "Entrance", "Facts", "Fact", "ForeignKey", "KEEPS_OUT", "Line",
     "Missing", "NOT_NAMED", "SourceRead", "Step", "UNKNOWN", "VERDICTS", "Verdict", "Writer", "can_it_be",
 ]

@@ -13,7 +13,7 @@ from kagkit.adapters.cache.passing_folder import passing_folder
 from kagkit.application.can_it_be_uc import SqlReading, can_column_be
 from kagkit.application.view_uc import CheckedView, open_view
 from kagkit.domain.can_it_be import (
-    CAN, CANNOT, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Verdict, Writer,
+    CAN, NO_WAY_FOUND, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Verdict, Writer,
 )
 from kagkit.domain.value_use import ROW_LEFT_OUT
 from scripts import _wiring, add_source, ddl, init
@@ -96,7 +96,7 @@ class InAWikiTest(unittest.TestCase):
 
     def test_every_verdict_and_no_table_read_whole(self) -> None:
         found, whole = self.ask()
-        self.assertEqual((found.said, found.missing), (CANNOT, ()))
+        self.assertEqual((found.said, found.missing), (NO_WAY_FOUND, ()))
         self.assertEqual([line.where for line in found.lines], ["shop:src/ScoreJob.java:4"])
         self.assertEqual([one.rpartition("::")[2] for one in self.asked], ["ScoreJob.fill()"])
         self.assertEqual(whole, {})

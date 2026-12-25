@@ -1,4 +1,4 @@
-"""The one net under "cannot come to be": each committed place that names a table and from which nobody made anything.
+"""The one net under "no way found": each committed place that names a table and from which nobody made anything.
 
 Whoever writes a table has to name it, or run something that nobody read. Here is the first half: a file that no reader takes is
 open at each line that names the table, a program at each text in it that could be the table or a part of a statement.

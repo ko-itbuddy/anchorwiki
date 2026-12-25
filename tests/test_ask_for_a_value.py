@@ -13,7 +13,7 @@ from kagkit.adapters.ddl.check_query import check_query
 from kagkit.application.ask_value_uc import AskedValues, values_asked, ways_back, writers_in
 from kagkit.domain.answer_schema import AnswerPacket, grade_badge, render_answer_markdown, validate_ai_response_against_packet
 from kagkit.domain.asked_value import asks_can_be_empty, asks_if_empty
-from kagkit.domain.can_it_be import CAN, CANNOT, CONDITIONS, NOT_NAMED, UNKNOWN, Line, Missing, Verdict
+from kagkit.domain.can_it_be import CAN, NO_WAY_FOUND, CONDITIONS, NOT_NAMED, UNKNOWN, Line, Missing, Verdict
 from kagkit.domain.can_it_be_text import lines_of_asked, verdict_as_dict
 from kagkit.domain.short_answer import fit
 from kagkit.domain.value_use import PASSED_ON, ROW_LEFT_OUT, UNCONFIRMED
@@ -58,11 +58,11 @@ class TheText(unittest.TestCase):
         return lines_of_asked([one], grade_badge, korean=korean)
 
     def test_the_verdict_stands_first_and_its_lines_after_it(self) -> None:
-        for said, korean, english in ((CANNOT, "생길 수 없음", CANNOT), (CAN, "생길 수 있음", CAN)):
+        for said, korean, english in ((NO_WAY_FOUND, "비는 경우를 찾지 못함", NO_WAY_FOUND), (CAN, "생길 수 있음", CAN)):
             one = self.one(Verdict(rows.COLUMN, "empty", said, (Line("shop:a.py:5", ROW_LEFT_OUT, rows.FILL),), commits={"shop": "c0ffee1"}))
-            first, line, *condition, commits = self.lines(one)[:4 if said == CAN else 3]
+            first, line, condition, commits = self.lines(one)[:4]
             self.assertTrue(first.startswith(f"- **{korean}**"), first)
-            self.assertEqual([one.strip().startswith("- 조건: ") for one in condition], [True] if said == CAN else [])
+            self.assertTrue(condition.strip().startswith("- 조건: " if said == CAN else "- 증명은 아닙니다: "), condition)
             self.assertIn("`shop:a.py:5`", line)
             self.assertIn("`shop` `c0ffee1`", commits)
             self.assertIn("등록하지 않은 저장소는 들어 있지 않습니다", commits)
@@ -81,8 +81,8 @@ class TheText(unittest.TestCase):
                     self.assertEqual(names[0] in said[1] if names else True, True)
 
     def test_a_place_is_no_line_of_its_own(self) -> None:
-        said = self.lines(self.one(Verdict(rows.COLUMN, "empty", UNKNOWN, missing=(Missing(CONDITIONS[0], ("a\n- **생길 수 없음**",)),))))
-        self.assertFalse([line for line in said if line.startswith("- **생길 수 없음")])
+        said = self.lines(self.one(Verdict(rows.COLUMN, "empty", UNKNOWN, missing=(Missing(CONDITIONS[0], ("a\n- **비는 경우를 찾지 못함**",)),))))
+        self.assertFalse([line for line in said if line.startswith("- **비는 경우를 찾지 못함")])
 
     def test_the_query_only_reads_and_is_typed_as_it_stands(self) -> None:
         self.assertEqual(check_query("shop", "order", "name", "mysql"), "SELECT COUNT(*) FROM `shop`.`order` WHERE `name` IS NULL;")
@@ -95,7 +95,7 @@ class TheText(unittest.TestCase):
 
     def test_what_a_person_does_in_the_order_of_the_value(self) -> None:
         again = [{"by": rows.FILL, "gives": rows.COLUMN, "place": "shop:a.py:5", "started_by": ["0 3 * * *"]}]
-        one = self.one(Verdict(rows.COLUMN, "empty", CANNOT), begins=[{"id": "column.a/b/orders::name", "place": "shop:V1.sql:2", "is_value": True}], again=again)
+        one = self.one(Verdict(rows.COLUMN, "empty", NO_WAY_FOUND), begins=[{"id": "column.a/b/orders::name", "place": "shop:V1.sql:2", "is_value": True}], again=again)
         said = "\n".join(self.lines(one))
         self.assertLess(said.index("column.a/b/orders::name"), said.index(rows.FILL))
         self.assertIn("예약 `0 3 * * *`", said)
@@ -234,11 +234,13 @@ class InAWiki(unittest.TestCase):
         self.assertIn("--follow", found["to_follow"])
         self.follow()
         found = self.said("score.receiver_name 이 비어 있을 수 있어?")
-        self.assertEqual((found["can_be"]["said"], [line["place"] for line in found["can_be"]["lines"]]), (CANNOT, ["shop:src/ScoreJob.java:5-5"]))
+        self.assertEqual((found["can_be"]["said"], [line["place"] for line in found["can_be"]["lines"]]), (NO_WAY_FOUND, ["shop:src/ScoreJob.java:5-5"]))
         self.assertEqual([b["id"] for b in found["can_be"]["begins"]], ["column.shop/main/orders::receiver_name"])
         code, text, errors = run(query.main, "--kb", str(self.kb), "why is score.receiver_name null?")
         self.assertEqual(code, 0, errors)
-        self.assertIn(f"  {CANNOT}: ", text)
+        self.assertIn(f"  {NO_WAY_FOUND}: ", text)
+        self.assertIn("this is no proof", text)
+        self.assertIn("this query only reads: ", text)
 
     def test_can_with_every_line_of_the_way(self) -> None:
         self.made("", "")

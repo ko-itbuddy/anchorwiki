@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from kagkit.domain.can_it_be import (
-    CAN, CANNOT, DEFINITION_READ, LINE_SHOWN, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KEEP_OUT, WRITERS_KNOWN, Verdict,
+    CAN, NO_WAY_FOUND, DEFINITION_READ, LINE_SHOWN, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KEEP_OUT, WRITERS_KNOWN, Verdict,
 )
 from kagkit.domain.reach_text import Badge
 from kagkit.domain.redaction import mask_tree
@@ -18,13 +18,17 @@ from kagkit.domain.value_steps_text import WORDS, lines_of_value
 from kagkit.domain.value_use import PASSED_ON
 
 _SAID = {
-    CANNOT: ("생길 수 없음", "cannot come to be"), CAN: ("생길 수 있음", "can come to be"), UNKNOWN: ("모름", "unknown"),
+    NO_WAY_FOUND: ("비는 경우를 찾지 못함", "no way found"), CAN: ("생길 수 있음", "can come to be"), UNKNOWN: ("모름", "unknown"),
 }
 VALUE_PREFIXES = tuple(f"{kind}." for kind in VALUE_TYPES)
 _NAMED = 5  # places of a missing condition that are written out; the others are a number
 _LINE = {**WORDS, NOT_NAMED: ("이 열을 적지 않음", "does not name the column")}
 _ONLY_IF = ("조건: 이 줄이 실제로 실행되고, 그 문장의 다른 조건(WHERE, JOIN, LIMIT)이 그런 행을 통과시킬 때입니다",
             "only if this line really runs, and the other conditions of its statement (WHERE, JOIN, LIMIT) let such a row through")
+_NO_PROOF = ("증명은 아닙니다: 이름을 조립한 SQL, 테이블 이름을 따로 적지 않은 ORM 모델, 읽지 않은 프로그램이 이 값을 비울 수 있습니다. 확실히 알려면 아래 조회를 실행하세요",
+             "this is no proof: SQL whose names are put together, an ORM model that does not name its table, or a program that was not read may empty it. "
+             "To be sure, run the query below")
+_HOLDS = {CAN: _ONLY_IF, NO_WAY_FOUND: _NO_PROOF}  # printed right below the verdict
 _MISSING = {  # what is missing, and what a person can do next; `{}`: a command
     SOURCES_READ: (("끝까지 읽지 못한 저장소나 묻지 않은 위키가 있습니다", "a repository was not read to the end, or a linked wiki was not asked"),
                    ("저장소면 다시 읽힌 뒤 같은 질문을 하세요: {}. 다른 위키면 그 위키에 따로 물으세요",
@@ -56,7 +60,7 @@ def verdict_as_dict(found: Verdict, query: str, begins: Sequence[Mapping[str, An
         "missing": [{"condition": one.condition, "names": list(one.names), "command": commands.get(_MISSING[one.condition][2], "")} for one in found.missing],
         "comes_in": [{"id": one.id, "place": one.where, "accepts": one.accepts} for one in found.comes_in],
         "begins": [dict(one) for one in begins], "run_again": [dict(one) for one in again],
-        "commits": dict(found.commits), "check_query": query, **({"only_if": _ONLY_IF[1]} if found.said == CAN else {}),
+        "commits": dict(found.commits), "check_query": query, **({"only_if": _ONLY_IF[1]} if found.said == CAN else {}), **({"no_proof": _NO_PROOF[1]} if found.said == NO_WAY_FOUND else {}),
     }))
 
 
@@ -73,8 +77,8 @@ def _verdict_lines(one: Mapping[str, Any], korean: bool) -> list[str]:
     lines = [f"- **{said}**: {name} 이 비어 있는(NULL) 상태" if korean else f"  {said}: the state in which {name} is empty (NULL)"]
     for nth, line in enumerate(verdict["lines"], 1):
         lines.append(f"{begin}{nth}. {code(line['place'])} {code(line['id'])} — {_what_it_does(line, korean)}")
-    if verdict["said"] == CAN:
-        lines.append(f"{begin}{_ONLY_IF[at]}")
+    if note := _HOLDS.get(verdict["said"]):
+        lines.append(f"{begin}{note[at]}")
     if missing := verdict["missing"]:
         first, (what, then, _) = missing[0], _MISSING[missing[0]["condition"]]
         places = ", ".join(map(code, first["names"][:_NAMED])) or ("이름을 댈 수 없음" if korean else "none can be named")
