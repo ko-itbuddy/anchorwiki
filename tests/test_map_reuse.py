@@ -31,7 +31,11 @@ class TestOnlyWhatChanged(KbCase):
 
     def read_again(self) -> set[tuple[str, str]]:
         """(source, language) of the servers the last map started."""
-        return {(u.source, u.language) for u in self.started[-1].account}
+        return {(u.source, u.language) for servers in self.started for u in servers.account}
+
+    def map(self, *args: str, code: int = 0) -> tuple[str, str]:
+        self.started.clear()
+        return super().map(*args, code=code)
 
     def same_as_full(self) -> None:
         def state() -> dict[str, bytes]:
