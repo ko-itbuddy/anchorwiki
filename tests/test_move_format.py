@@ -281,7 +281,7 @@ class MoveTest(_Wiki):
                         named = [getattr(node, "module", None) or "", *(a.name for a in node.names)]
                         if "old_dumps" in " ".join(named):
                             users.append(path.relative_to(ROOT).as_posix())
-        self.assertEqual(users, ["scripts/migrate.py"])
+        self.assertEqual(users, ["kagkit/adapters/git_merge.py", "scripts/migrate.py"])  # the first is what `migrate.py --merge` uses
 
 
 class StopsTest(_Wiki):
