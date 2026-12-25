@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from kagkit.domain.decision import write_problem as decision_problem
@@ -29,9 +29,10 @@ from kagkit.domain.pack_steps import add_seed_words, numbered
 from kagkit.domain.peers import Identity
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import not_deleted, take_out
-from kagkit.domain.row_hash import compute_row_sha256, deciding, row_key_for_row
+from kagkit.domain.row_hash import compute_row_sha256, content_key, deciding, row_key_for_row
 from kagkit.domain.signatures import carried, hand_problem as signature_problem
 from kagkit.domain.row_time import with_merge_attributes
+from kagkit.domain.row_uids import NUMBERED
 from kagkit.domain.faults import in_words
 from kagkit.domain.stale_note import Seen, subject_of
 from kagkit.domain.stored_tables import with_parents
@@ -244,6 +245,26 @@ def same_place(item: Mapping[str, Any]) -> tuple[str, str]:
     return str(item["source"]), canonical_json({k: v for k, v in where.items() if k != "symbol"})
 
 
+def _same_piece(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
+    """Both cite the same text at the same place."""
+    alike = {**one, "locator_json": other["locator_json"]}  # `same_place` has compared it
+    return same_place(one) == same_place(other) and content_key("evidence", alike) == content_key("evidence", dict(other))
+
+
+def _at_its_number(table: str, row: dict[str, Any], stored: Collection[dict[str, Any]]) -> dict[str, Any]:
+    """The row for a number that was given with it. `stored`: the rows of its table for the same owner. A number that is taken replaces
+    nothing: the row that has it is returned when it says the same, else ValueError names the next free number."""
+    number = NUMBERED[table]
+    there = next((r for r in stored if int(r[number]) == int(row[number])), None)
+    if there is None:
+        return row
+    if there == row or table == "evidence" and _same_piece(row, there):
+        return dict(there)
+    free = max(int(r[number]) for r in stored) + 1
+    how = "; a piece whose text has changed goes when its row is recorded again with --evidence and --instead-of" if table == "evidence" else ""
+    raise ValueError(f"{in_words(table, row)} is there already and says something else, so it stays: the next free number is {free}{how}")
+
+
 def _with_gap_evidence(
     unit: Unit, row_key: str, row: dict[str, Any], gap_id: str, given: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -370,6 +391,8 @@ def _own_changes(
         norm_row = carried(norm_row, current)
     if table == "evidence":
         norm_row["anchor_json"] = canonical_json(unmarked(json.loads(norm_row["anchor_json"])))
+    if table in NUMBERED:
+        norm_row = _at_its_number(table, norm_row, unit.find(table, row_key=norm_row["row_key"]))
     changes: list[Change] = [Change(op="upsert", table=table, row=norm_row)]
     if table == "edge" and gap_id:
         evidence_list = _with_gap_evidence(unit, row_key_for_row(table, norm_row), norm_row, gap_id, evidence_list or [])
@@ -377,8 +400,9 @@ def _own_changes(
         return changes
     rk = row_key_for_row(table, norm_row)
     # The same lines cited again keep their number: they are no new evidence.
-    stored = {(e["kind"], *same_place(e)): e for e in unit.find("evidence", row_key=rk)}
-    next_seq = max((int(e["seq"]) for e in stored.values()), default=0) + 1
+    pieces = list(unit.find("evidence", row_key=rk))
+    stored = {(e["kind"], *same_place(e)): e for e in pieces}
+    next_seq = max((int(e["seq"]) for e in pieces), default=0) + 1
     for ev in evidence_list:
         ev_row = normalize_row(
             "evidence",
@@ -393,12 +417,14 @@ def _own_changes(
         )
         ev_row["anchor_json"] = canonical_json(unmarked(json.loads(ev_row["anchor_json"])))
         again = stored.get((ev_row["kind"], *same_place(ev_row)))
-        if again is not None and "seq" not in ev:
+        if again is not None and ev.get("seq") in (None, again["seq"]):
             if json.loads(again["anchor_json"]).get("sha256") == json.loads(ev_row["anchor_json"]).get("sha256", ""):
                 ev_row = dict(again)
             ev_row = {**ev_row, "seq": int(again["seq"]), "locator_json": again["locator_json"]}
         else:
-            next_seq = max(next_seq + 1, ev_row["seq"] + 1)
+            ev_row = _at_its_number("evidence", ev_row, pieces)
+            next_seq = max(next_seq, ev_row["seq"] + 1)
+            pieces.append(ev_row)
         changes.append(Change(op="upsert", table="evidence", row=ev_row))
     return changes
 

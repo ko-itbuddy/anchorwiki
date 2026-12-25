@@ -62,6 +62,9 @@ if TYPE_CHECKING:
     from scripts._wiring import KBContext
 
 
+CITES_BY_ITSELF = ("chunk", "evidence")  # tables whose row is a cited place: it is compared with the original
+
+
 class _Refused(Exception):
     """Why a row is not written: what to print, a line for each, and the exit code of a single call."""
 
@@ -414,7 +417,7 @@ def _many(kb: str, path: str) -> int:
     done = _Round()
     if lines:
         try:
-            reads = any(o["places"] or o["options"]["gap"] or table == "chunk" for _, table, _, o in lines)
+            reads = any(o["places"] or o["options"]["gap"] or table in CITES_BY_ITSELF for _, table, _, o in lines)
             ctx = load_kb_context(kb, sources="read" if reads else "skip")
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL record {exc}", file=sys.stderr)
@@ -524,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        ctx = load_kb_context(args.kb, sources="read" if args.places or args.gap or args.table == "chunk" else "skip")
+        ctx = load_kb_context(args.kb, sources="read" if args.places or args.gap or args.table in CITES_BY_ITSELF else "skip")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL record {exc}", file=sys.stderr)
         return 1
@@ -655,7 +658,7 @@ def _ready(
             raise _Refused(mask_values(problem))
         found = [*found, *(c for c in replaced if c.row not in [known.row for known in found])]
 
-    if claims := cited + ([row_data] if table == "chunk" else []):
+    if claims := cited + ([row_data] if table in CITES_BY_ITSELF else []):
         kinds = {str(s["name"]): str(s["kind"]) for s in rows.table("source")}
         claims = [dict(c, kind=c.get("kind") or kinds.get(str(c.get("source")), "")) for c in claims]
         if stale := stale_items(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir), claims, kb_dir=str(ctx.kb_dir)):
@@ -666,6 +669,8 @@ def _ready(
 
 
 def _said_before(rows: Rows, table: str, row_data: dict[str, Any]) -> str:
+    if table == "evidence":
+        return ""  # a number that is taken replaces nothing
     row = normalize_row(table, row_data)
     old = rows.get(table, row_pk_tuple(table, row)) or {}
     other = {column: value for column, value in old.items() if column not in ("origin", "confidence") and value != row[column]}

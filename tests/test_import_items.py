@@ -177,7 +177,8 @@ class ImportItemsTest(GitKBCase):
         """Neither a verdict nor new evidence, on the relation or in place of the marked one, opens it."""
         self.ok("import_items", self.start_with({"pay.py": PAY}, CALLS), "--apply")
         edge = {"src": "fn.app/pay.py::charge", "rel": "calls", "dst": "fn.app/pay.py::total", "origin": "agent", "confidence": "heuristic"}
-        proof = {**self.rows()[f"evidence:{CALL}"], "anchor_json": self.rows()["evidence:node:fn.app/pay.py::total"]["anchor_json"]}
+        marked_one = self.rows()[f"evidence:{CALL}"]
+        proof = {**marked_one, "anchor_json": json.dumps(unmarked(json.loads(marked_one["anchor_json"])))}
         for args in (("record", "edge", "--json", json.dumps(edge), "--evidence", "app:pay.py:6-6"), ("record", "evidence", "--json", json.dumps(proof)),
                      ("review", "add", "--row-key", CALL, *read_of(self.kb, CALL), "--verdict", "pass", "--reason", "read"), ("promote", CALL)):
             with self.subTest(args[:2]):
