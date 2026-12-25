@@ -28,11 +28,13 @@ from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.links_uc import look  # noqa: E402
 from kagkit.application.review_help import EveryFile, draw_sample, name_in_code, searched_name  # noqa: E402
 from kagkit.application.review_uc import (  # noqa: E402
+    ONE_SESSION,
     ReviewItem,
     add_review_verdict,
     gap_fillers,
     next_review_item,
     partly_shown,
+    told_of_sessions,
     why_not_offered,
 )
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
@@ -311,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL review add {res.error}", file=sys.stderr)
             return 1
         print(f"ok review add {args.row_key} verdict={args.verdict}")
+        if args.verdict == "pass" and told_of_sessions(ctx.codec, str(ctx.dump_dir), args.row_key) == ONE_SESSION:  # there is still time to hand it to another
+            print(ONE_SESSION)
         return 0
 
     return 2

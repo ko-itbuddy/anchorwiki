@@ -23,6 +23,7 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
+from kagkit.adapters.ai_session import session_here
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
@@ -69,6 +70,7 @@ from kagkit.domain.shell_words import quoted
 from kagkit.domain.steps import count, in_step, listening, step, works_on
 from kagkit.domain.table_files import path_of
 from kagkit.domain.told import one_line
+from kagkit.domain.who_wrote import sealed
 from scripts._output import plain_output
 from kagkit.ports.protocols import Clock, RowChecker
 
@@ -433,10 +435,11 @@ def add_kb_option(
                         action=_EachKB if several else "store")
 
 
-def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None) -> Any:
-    """With `first` the rows are found and changed in the living database. Without it the files are only moved, or looked at for their form."""
+def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None, session: str = "") -> Any:
+    """With `first` the rows are found and changed in the living database. Without it the files are only moved, or looked at for their form.
+    `session`: the AI session that writes, as `who_wrote.sealed` gives it."""
     if name in DUMP_FORMATS:
-        files = SqlDumpCodec(name, guard, clock, first)
+        files = SqlDumpCodec(name, guard, clock, first, session=session)
         return files if first is None else LivingCodec(files, first, clock or SystemClock())
     if name in OLD_FORMATS:
         raise ValueError(older_format(name))
@@ -863,7 +866,8 @@ def load_kb_context(
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
     moves = moving and cfg.codec in OLD_FORMATS and cfg.codec != "sqldump"  # that one is moved with an older program first
-    codec = make_codec("sqldump-4" if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack))
+    codec = make_codec("sqldump-4" if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack),
+                       sealed(cfg.identity.id, session_here()))
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_kept_store(cfg, kb_dir, codec)
     if sources != "skip" and (questions := open_questions(kb_dir, _places_in(kb_dir, codec.look))):

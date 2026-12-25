@@ -19,6 +19,7 @@ from kagkit.domain.pack_schema import REPLACES, Pack
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import shown
 from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.who_wrote import NOBODY, Who
 from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of
 
 LIVE, DELETED, PURGED = "live", "deleted", "purged"
@@ -52,6 +53,7 @@ class Content:
     applied: list[str] = field(default_factory=list)  # migrations of the pack that the rows have seen
     # Row key -> the numbers of its row ("row") and of its evidence and reviews (table -> count -> number), as text.
     uids: dict[str, dict[str, Any]] = field(default_factory=dict)
+    who: dict[str, Who] = field(default_factory=dict)  # row key -> the AI sessions that wrote and reviewed it, where they are known
 
     def __bool__(self) -> bool:
         return bool(self.rows or self.filled)
@@ -77,7 +79,7 @@ class Content:
         said = {
             "rows": {t: self.rows[t] for t in TABLE_ORDER if self.rows.get(t)}, "filled": self.filled,
             "times": {k: list(v) for k, v in self.times.items()}, "applied": self.applied,
-            "uids": self.uids,
+            "uids": self.uids, "who": {k: list(v) for k, v in self.who.items()},
         }
         return canonical_json({name: value for name, value in said.items() if value})
 
@@ -87,7 +89,7 @@ class Content:
         return cls(
             {t: [dict(r) for r in rows] for t, rows in said.get("rows", {}).items()}, dict(said.get("filled", {})),
             {k: (v[0], v[1]) for k, v in said.get("times", {}).items()}, list(said.get("applied", ())),
-            dict(said.get("uids", {})))
+            dict(said.get("uids", {})), {k: (v[0], v[1]) for k, v in said.get("who", {}).items()})
 
     def numbered(self) -> Iterator[tuple[str, Row, str | None]]:
         """Table, row and number (None = the deletion was written before rows had one)."""
@@ -261,7 +263,7 @@ def _moved_content(content: Content, new: NewId) -> Content:
         {t: [moved_row(t, r, new) for r in rows] for t, rows in content.rows.items()},
         {new(gap): _moved_key(by, new) for gap, by in content.filled.items()},
         {_moved_key(k, new): v for k, v in content.times.items()}, content.applied,
-        {_moved_key(k, new): v for k, v in content.uids.items()})
+        {_moved_key(k, new): v for k, v in content.uids.items()}, {_moved_key(k, new): v for k, v in content.who.items()})
 
 
 # ---- the lines ------------------------------------------------------------------------------------
@@ -351,6 +353,7 @@ class Deletions:
         clean = Content({t: items for t in held.rows if (items := rows.table(t))}, applied=held.applied)
         there = set(clean.keys())
         clean.times = {k: v for k, v in held.times.items() if k in there}
+        clean.who = {k: v for k, v in held.who.items() if k in there}
         clean.filled = {gap: by for gap, by in held.filled.items() if by in there}
         clean.uids = {k: v for k, v in held.uids.items() if k in clean.names()}
         return replace(entry, content=clean, left=True)
@@ -588,6 +591,20 @@ class Deletions:
                 same = uids == entry.content.uids
                 lines.append(entry.line if same else {**entry.line, "content": replace(entry.content, uids=uids).to_json()})
         return Deletions(lines, self.moves)
+
+    def with_who(self, before: Deletions, known: Callable[[str], Who]) -> Deletions:
+        """The same, and in each line that `before` has not: which AI sessions wrote and reviewed the rows it took."""
+        old, lines = {canonical_json(line) for line in before.lines()}, []
+        for key in sorted(self.entries):
+            for entry in self.entries[key]:
+                new = canonical_json(entry.line) not in old
+                who = {k: found for k in entry.content.keys() if (found := known(k)) != NOBODY} if new else {}
+                lines.append({**entry.line, "content": replace(entry.content, who=who).to_json()} if who else entry.line)
+        return Deletions(lines, self.moves)
+
+    def who_wrote(self, keys: Collection[str]) -> dict[str, Who]:
+        """Row key -> who wrote and who reviewed it, of these keys and of what comes back with them."""
+        return {k: who for key in sorted(keys) for entry in self.holding(key) for k, who in entry.content.who.items()}
 
     def gone_with(self, stored: Rows, rows: Rows, now: str) -> Deletions:
         """A restored row that this write takes away without a deletion of its own gets a line that says so.
