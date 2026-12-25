@@ -1,5 +1,49 @@
 # 변경 기록 (Changelog)
 
+## 0.8.1
+
+[English](#081-in-english)
+
+0.8.0을 쓰면서 찾은 고장을 고쳤습니다. 위키의 형식은 그대로라서 옮기지 않아도 됩니다. 0.5.0에서 올린다면 [0.8.0의 안내](docs/guide/update.md#050에서-080으로)를 따르세요.
+
+플러그인으로 쓴다면 업데이트한 뒤 `anc install parsers --yes`를 한 번 실행하세요. 문서와 코드를 읽는 패키지를 버전마다 따로 받습니다.
+
+### 고친 것
+
+- **회사 네트워크:** 보안 프로그램이 인터넷 통신을 검사하는 곳에서 패키지를 받지 못하면, 무엇을 실행해야 하는지 알려 줍니다. `anc install parsers --yes --system-certificates`를 한 번 실행하면 이 컴퓨터가 믿는 인증서로 받습니다([#319](https://github.com/ko-itbuddy/anchorwiki/issues/319)).
+- **위키 검사:** 프로그램 폴더의 파일을 고쳐 두어도 다른 폴더에 있는 위키의 `check.py`가 실패하지 않습니다([#314](https://github.com/ko-itbuddy/anchorwiki/issues/314)).
+- **값에 대한 질문:** Python 저장소에 `conda-meta` 폴더가 있으면 최대 15분 기다리던 문제를 고쳤습니다. 이제 1분쯤에서 멈추고 읽지 못한 이유를 알려 줍니다([#309](https://github.com/ko-itbuddy/anchorwiki/issues/309)).
+- **지도:** 파일 이름이 없는 id가 있어도 `map.py`가 멈추지 않고, 건너뛴 id를 알려 줍니다([#316](https://github.com/ko-itbuddy/anchorwiki/issues/316)).
+- **설치 점검:** Java, Node, PHP가 오래됐으면 `anc doctor`가 새 버전을 설치하라고 알려 줍니다. 공개한 뒤 지워지는 브랜치에 있는 clone이면 `main`으로 옮기는 명령을 보여 줍니다([#315](https://github.com/ko-itbuddy/anchorwiki/issues/315), [#317](https://github.com/ko-itbuddy/anchorwiki/issues/317)).
+- **옛 위키 옮기기:** 이름 때문에 열지 않은 파일이 있으면 `migrate.py`가 원본이 없는 글과 나누어 보여 주고, 할 일을 알려 줍니다([#323](https://github.com/ko-itbuddy/anchorwiki/issues/323)).
+
+### 나아진 점
+
+- **속도:** 질문 하나에 드는 시간이 0.8.0보다 3분의 1쯤 줄었습니다. 항목이 1,000개인 시험용 위키에서 Mac으로 재니 1.04초에서 0.70초가 됐습니다([#322](https://github.com/ko-itbuddy/anchorwiki/issues/322)).
+- **직접 만든 프로그램으로 읽는 소스:** 팩이 읽지 못하는 언어의 코드를 직접 만든 프로그램으로 읽는다면 `kb.toml`의 `[own_reader]`에 적으세요. `check.py`가 그 소스를 실패로 치지 않습니다([#321](https://github.com/ko-itbuddy/anchorwiki/issues/321)).
+- **직접 만든 스크립트:** 0.5.0의 Python 코드를 불러 쓰던 스크립트를 고치는 방법과 써도 되는 함수를 [업데이트 안내](docs/guide/update.md#직접-만든-스크립트)에 적었습니다([#320](https://github.com/ko-itbuddy/anchorwiki/issues/320)).
+
+### 0.8.1 in English
+
+This version repairs what was found while 0.8.0 was used. The format of a wiki is the same, so nothing has to be moved. If you come from 0.5.0, follow [the guide for 0.8.0](docs/guide/en/update.md#from-050-to-080).
+
+If you use the plugin, run `anc install parsers --yes` once after the update. The packages that read documents and code are fetched for each version.
+
+#### Repaired
+
+- **Company networks:** where a security program inspects internet traffic and the packages cannot be fetched, the program says what to run. Run `anc install parsers --yes --system-certificates` once, and they are fetched with the certificates that your computer trusts ([#319](https://github.com/ko-itbuddy/anchorwiki/issues/319)).
+- **Checking a wiki:** `check.py` no longer fails for a wiki in another folder when files of the program folder were changed ([#314](https://github.com/ko-itbuddy/anchorwiki/issues/314)).
+- **Questions about a value:** these waited up to 15 minutes when a Python repository held a folder `conda-meta`. They now stop after about a minute and say why the repository could not be read ([#309](https://github.com/ko-itbuddy/anchorwiki/issues/309)).
+- **The map:** `map.py` no longer stops at an id that names no file, and says which ids it left out ([#316](https://github.com/ko-itbuddy/anchorwiki/issues/316)).
+- **Checking the installation:** `anc doctor` says to install a newer Java, Node or PHP when the one here is too old. For a clone on a branch that is deleted once its version is published, it shows the commands that lead to `main` ([#315](https://github.com/ko-itbuddy/anchorwiki/issues/315), [#317](https://github.com/ko-itbuddy/anchorwiki/issues/317)).
+- **Moving an old wiki:** `migrate.py` lists files that stay closed because of their names apart from texts without an original, and says what to do ([#323](https://github.com/ko-itbuddy/anchorwiki/issues/323)).
+
+#### Better
+
+- **Speed:** one question takes about a third less time than in 0.8.0. In a test wiki of 1,000 items on a Mac it went from 1.04 to 0.70 seconds ([#322](https://github.com/ko-itbuddy/anchorwiki/issues/322)).
+- **Sources read by a program of your own:** when your own program reads code that no pack reads, name it below `[own_reader]` in `kb.toml`. `check.py` then no longer counts that source as a failure ([#321](https://github.com/ko-itbuddy/anchorwiki/issues/321)).
+- **Scripts of your own:** [the update guide](docs/guide/en/update.md#scripts-of-your-own) says how to change a script that used the Python code of 0.5.0, and which functions a script may use ([#320](https://github.com/ko-itbuddy/anchorwiki/issues/320)).
+
 ## 0.8.0
 
 [English](#080-in-english)
