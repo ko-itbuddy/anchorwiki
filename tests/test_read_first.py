@@ -48,10 +48,14 @@ class ReadFirstTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         return out
 
-    def add(self, path: str, name: str, kind: str = "function", origin: str = "agent", node_id: str = "") -> tuple[int, str]:
+    @staticmethod
+    def row(path: str, name: str, kind: str = "function", origin: str = "agent", node_id: str = "") -> dict:
         prefix = {"function": "fn", "class": "class"}[kind]
-        row = {"id": node_id or f"{prefix}.shop/{path}::{name}", "type": kind, "label": name, "summary": "gives it back",
-               "attrs_json": json.dumps({"path": path, "symbol": name}), "origin": origin, "confidence": "heuristic"}
+        return {"id": node_id or f"{prefix}.shop/{path}::{name}", "type": kind, "label": name, "summary": "gives it back",
+                "attrs_json": json.dumps({"path": path, "symbol": name}), "origin": origin, "confidence": "heuristic"}
+
+    def add(self, path: str, name: str, **more: str) -> tuple[int, str]:
+        row = self.row(path, name, **more)
         return run(record, "node", "--kb", self.kb, "--json", json.dumps(row), "--evidence", f"shop:{path}:1")
 
     def refused(self, *args: str, **more: str) -> str:
@@ -75,7 +79,22 @@ class ReadFirstTest(unittest.TestCase):
     def test_an_id_of_ones_own_is_no_way_around(self) -> None:
         self.refused("app.py", "give_back", node_id="fn.of.my.own")
 
-    def test_what_no_tool_reads_stays_open(self) -> None:
+    def test_before_the_first_read_a_file_that_no_tool_reads_waits_too(self) -> None:
+        for path, name in (("Depot.kt", "store"), ("old.py", "shout")):
+            self.assertIn("no program has read source 'shop' yet", self.refused(path, name))
+
+    def test_the_same_where_many_rows_come_in_one_file(self) -> None:
+        rows = self.top / "rows.jsonl"
+        line = {"table": "node", "row": self.row("Depot.kt", "store"), "evidence": ["shop:Depot.kt:1"]}
+        rows.write_text(json.dumps(line) + "\n", encoding="utf-8")
+        code, out = run(record, "many", "--kb", self.kb, "--file", str(rows))
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("scripts/extract.py --source shop --kb", out)
+        self.ok(extract)
+        self.ok(record, "many", "--file", str(rows))
+
+    def test_what_no_tool_reads_stays_open_after_the_read(self) -> None:
+        self.ok(extract)
         for path, name in (("Depot.kt", "store"), ("old.py", "shout")):  # no reader; a reader that cannot parse it
             code, out = self.add(path, name)
             self.assertEqual(code, 0, out)
