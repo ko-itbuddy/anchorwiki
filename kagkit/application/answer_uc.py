@@ -25,7 +25,7 @@ from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.alignment import content_words
 from kagkit.domain.answer_lines import about_the_search, excerpts_of, graded_edges, look_there, result_warnings
-from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet, not_covered, shown_in_text, with_ended_callers
+from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet, not_covered, shown_in_text, with_ended_callers, with_fields
 from kagkit.domain.filters import Page, Where
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.links import render_links
@@ -307,6 +307,8 @@ def produce_answer(
         about=(*about_the_search(qres, passages), *about()), warnings=tuple(dict.fromkeys(warnings)),
         missing_text=missing_texts(codec, dump_dir, where.sources),
     )
+    if where and not question and plan is None:  # a list: nothing was asked, rows were chosen
+        packet = replace(packet, facts=with_fields(packet.facts, qres.bundle))
     if unread := never_read(view.current, pack, sources):
         line = f"아직 도구로 읽지 않은 저장소: {', '.join(told(u) for u in unread)} (그 코드의 함수와 관계는 답에 없음. 먼저 extract.py, 지도는 map.py)"
         packet = replace(packet, about=(*packet.about, line))

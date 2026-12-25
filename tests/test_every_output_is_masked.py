@@ -41,7 +41,7 @@ DECISION = f"decision.{INVENTED}"
 WALK: dict[str, list[tuple[tuple[str, ...], bool]]] = {
     "answer": [((FN,), True), ((FN, "--format", "json"), True), (("--group", NODE), True), (("--group-of", NODE), True),
                (("--group-of", NODE, "--format", "json"), True), (("open the lamp",), True), (("--type", "decision", "--format", "json"), True)],
-    "query": [((FN,), True), (("--group-of", NODE), True), (("--group", NODE), True), (("--type", "decision"), True)],
+    "query": [((FN,), True), (("--group-of", NODE), True), (("--group", NODE), True), (("--type", "decision"), True), (("--type", "decision", "--json"), True)],
     "ask": [((FN,), True), ((FN, "--json"), True)],
     "group": [(("--status",), False), (("--dry-run",), False), (("--dry-run", "--json"), False)],
     "check": [((), True)],

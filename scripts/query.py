@@ -57,6 +57,7 @@ def _options() -> argparse.ArgumentParser:
     parser.add_argument("--global", dest="wide", action="store_true", help="For a question about a whole subject: list the places it touches, found by --global-sql and by the calculated groups (kb.toml: grouper)")
     parser.add_argument("--quick", action="store_true", help="List the places that the words of the question lead to, with the words that the word tables of the wiki add, and print all of them for a SELECT; with --global: both searches in one list")
     parser.add_argument("--global-words", metavar="W[,W]", default=None, help="With --global: words of the subject as the code writes them, for the groups")
+    parser.add_argument("--json", action="store_true", help="For another program: the JSON object of answer.py --format json; a list of a filter has the field values of its rows")
     parser.add_argument("--global-sql", metavar="FILE", default=None, help="With --global: a file holding one read-only SELECT whose first column holds node ids, best first; tables node(id, type, label, summary, attrs_json), edge(src, rel, dst), node_fts joined through node_fts_key(docid, id)")
     add_filter_options(parser)
     return parser
@@ -89,12 +90,24 @@ def _print_found(ctx: KBContext, view: CheckedView, res: QueryOutcome) -> int:
     return 0
 
 
+def _as_json(args: argparse.Namespace, argv: list[str]) -> int:
+    """There is one JSON shape for what a KB says, that of answer.py: this command has no second one."""
+    if args.wide or args.quick or args.global_words or args.global_sql:
+        print("FAIL query --json does not go with --global or --quick: their lists of places are text only", file=sys.stderr)
+        return 2
+    from scripts import answer
+
+    return answer.main(["--format=json" if one == "--json" else one for one in argv])
+
+
 @closes_snapshots("query")
 def main(argv: list[str] | None = None) -> int:
     args = _options().parse_args(argv)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
         count("question", len(args.question))
+    if args.json:
+        return _as_json(args, sys.argv[1:] if argv is None else argv)
 
     try:
         ctx = load_kb_context(args.kb)

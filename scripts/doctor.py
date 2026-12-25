@@ -2,7 +2,8 @@
 
 Do the parts of AnchorWiki on this computer fit together: the program that runs, the command `anc` in the
 terminal, the version in the plugin files, uv and Python, each KB on your list and the one of this folder,
-the guard and the push check. Then every language server that is installed gets its question (`anc doctor NAME`
+the guard and the push check, and which programs that work beside it are here (skillshare, JAO, Ollama).
+Then every language server that is installed gets its question (`anc doctor NAME`
 asks one). It changes nothing and asks no server on the network. Exit codes: 0 = all fits, 1 = something does not.
 """
 
@@ -43,6 +44,7 @@ from kagkit.application.missing_text_uc import missing_in  # noqa: E402
 from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
+from kagkit.adapters.companions import companions  # noqa: E402
 from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
@@ -332,6 +334,7 @@ def examine() -> Iterator[Finding]:
     yield from doctor.kbs()
     yield from _recording()
     yield doctor.guard()
+    yield from companions(ROOT, on_path)
     yield from doctor.servers()
 
 
