@@ -33,7 +33,7 @@ from kagkit.domain.chunking import RawChunk, chunk_code_symbols, stable_chunk_id
 from kagkit.domain.model import DriftStatus, Locator, Source  # noqa: E402
 from kagkit.ports.lsp import ServerFailed, ServerUse, Symbol  # noqa: E402
 from scripts import build, fetch, ingest, init, promote, query, record, review  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import rows_here  # noqa: E402
 
 try:
     require_parsers()
@@ -249,7 +249,7 @@ class FilledBefore(unittest.TestCase):
         return out.getvalue()
 
     def rows(self):
-        return WikiCodec().read(str(self.kb / "dumps"))
+        return rows_here(self.kb)
 
     def piece(self, symbol: str | None) -> dict:
         return next(c for c in self.rows().table("chunk") if json.loads(c["locator_json"])["symbol"] == symbol)

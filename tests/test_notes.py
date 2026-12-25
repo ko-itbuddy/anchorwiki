@@ -22,7 +22,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
 from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402
-from kagkit.domain.model import Locator, Rows, Source  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, Locator, Rows, Source  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, init, migrate, record, refresh  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters  # noqa: E402
 from test_source_dates import git  # noqa: E402
@@ -41,7 +41,7 @@ def run(command, *args: str) -> tuple[int, str]:
 class NoteCase(unittest.TestCase):
     """A KB in git whose source is a folder outside git."""
 
-    codec_name = "sqldump-4"
+    codec_name = DEFAULT_FORMAT
 
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
@@ -249,7 +249,7 @@ class OtherWaysTest(NoteCase):
         self.assertEqual(len(noted), 1)
         self.ok(migrate, "--ids", "--apply")
         self.assertEqual(self.notes(), noted)
-        self.assertIn('"sqldump-4"', (self.kb / "kb.toml").read_text(encoding="utf-8"))
+        self.assertIn(f'"{DEFAULT_FORMAT}"', (self.kb / "kb.toml").read_text(encoding="utf-8"))
 
     def test_only_what_this_program_writes_is_read(self) -> None:
         self.write("fee.md", "The fee is 5000.")

@@ -23,7 +23,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec, whole_state  # noqa: E402
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
-from kagkit.domain.model import TABLE_SPECS  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, TABLE_SPECS  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
 
@@ -31,7 +31,7 @@ NOW = datetime(2100, 1, 1, tzinfo=timezone.utc)
 
 
 class _DatedCase(GitKBCase):
-    codec_name = "sqldump-4"
+    codec_name = DEFAULT_FORMAT
 
     def setUp(self) -> None:
         super().setUp()

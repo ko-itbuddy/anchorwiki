@@ -12,6 +12,7 @@ import tests  # noqa: F401 - settings of its own
 from kagkit.application import sync_uc
 from scripts import add_source, fetch, ingest, init, refresh, update
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind
+from tests.living_codec import passages_here
 from tests.test_peers import run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,8 +40,7 @@ class FileThatCannotBeReadTest(unittest.TestCase):
         return done[0], "".join(map(str, done[1:]))
 
     def pieces(self) -> str:
-        file = self.kb / "dumps" / "chunk.sql"
-        return file.read_text(encoding="utf-8") if file.exists() else ""
+        return passages_here(self.kb)
 
     def told_once(self, out: str, *words: str) -> None:
         lines = [line for line in out.splitlines() if "odd.md" in line]

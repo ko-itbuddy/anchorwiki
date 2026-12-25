@@ -17,12 +17,10 @@ from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.domain.model import DEFAULT_FORMAT, KBConfig, local_columns  # noqa: E402
 from scripts import _wiring, check, init  # noqa: E402
-from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
+from tests.living_codec import WITH_TEXT, WikiCodec, of_the_format_before, said_by_files  # noqa: E402
 from tests.test_living_database import invented  # noqa: E402
 from tests.test_local_text import NODES, PASSAGES  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
-
-WITH_TEXT = "sqldump-4"
 
 
 class NewWikiTest(unittest.TestCase):
@@ -39,8 +37,7 @@ class NewWikiTest(unittest.TestCase):
 
     def with_text(self) -> None:
         """The files say passages with their text, as a wiki of the format before has them."""
-        settings = self.kb / "kb.toml"
-        settings.write_text(settings.read_text(encoding="utf-8").replace(DEFAULT_FORMAT, WITH_TEXT), encoding="utf-8")
+        of_the_format_before(self.kb)
         shutil.rmtree(self.kb / "dumps")
         WikiCodec(dump_format=WITH_TEXT).write(str(self.kb / "dumps"), invented(NODES, PASSAGES))
 

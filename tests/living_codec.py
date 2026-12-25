@@ -23,7 +23,7 @@ from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.import_files import FileImport
 from kagkit.domain import tsid
 from kagkit.domain.disclosure import Guard
-from kagkit.domain.model import DUMP_FORMATS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, local_columns
+from kagkit.domain.model import DEFAULT_FORMAT, DUMP_FORMATS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, local_columns
 from kagkit.domain.pack_schema import EvidenceKindSpec, FieldSpec, NodeTypeSpec, Pack, RelSpec
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_uids import COLUMN as UID, key_of
@@ -31,6 +31,7 @@ from kagkit.ports.protocols import Attach, Clock
 from kagkit.ports.rows import Change, Key, Look, Why
 from tests.rows_contract import CLOCK, PACK, ROOT
 
+WITH_TEXT = "sqldump-4"
 _FIELD_TYPES = {str: "text", bool: "bool", int: "int", float: "float"}
 _OF_THE_FILES = ("name", "tables", "dump_format", "attaches", "screen", "settled", "parse_table")  # asked without a folder
 
@@ -39,13 +40,38 @@ def format_of(dump_dir: str) -> str:
     """The format that the kb.toml beside this folder names, where this program writes it."""
     settings = Path(dump_dir).parent / "kb.toml"
     named = tomllib.loads(settings.read_text(encoding="utf-8")).get("codec") if dump_dir and settings.is_file() else None
-    return named if named in DUMP_FORMATS else "sqldump-4"
+    return named if named in DUMP_FORMATS else DEFAULT_FORMAT
+
+
+def rows_here(kb: Path) -> Rows:
+    """The rows with the texts of the passages, as a command on this computer sees them that opens no original."""
+    from scripts._wiring import load_kb_context
+
+    ctx = load_kb_context(str(kb), sources="skip")
+    return read_rows(ctx.codec, str(ctx.dump_dir))
+
+
+def passages_here(kb: Path) -> str:
+    return "\n".join(sorted(str(row) for row in rows_here(kb).table("chunk")))
+
+
+def of_the_format_before(kb: Path) -> None:
+    """The settings of this wiki name the format whose files hold the text of passages. Its files must hold none yet."""
+    settings = kb / "kb.toml"
+    settings.write_text(settings.read_text(encoding="utf-8").replace(DEFAULT_FORMAT, WITH_TEXT), encoding="utf-8")
 
 
 def said_by_files(dump_dir: str, dump_format: str | None = None) -> DumpState:
     """What the parser of the SQL files reads there, with no database in between."""
     folder, form = Path(dump_dir), dump_format or format_of(dump_dir)
     return state_in(folder, {name: path.read_bytes() for name, path in files_in(folder).items()}, DUMP_FORMATS[form], form)
+
+
+def without_texts(rows: Rows) -> Rows:
+    """The rows as files say them that hold no text."""
+    bare = rows.copy()
+    bare.set_table("chunk", [{**c, "text": None} for c in rows.table("chunk")])
+    return bare
 
 
 def read_rows(codec: Any, dump_dir: str) -> Rows:

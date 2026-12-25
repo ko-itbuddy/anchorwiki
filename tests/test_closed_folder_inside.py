@@ -11,6 +11,7 @@ from unittest import mock
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.domain.model import Source
 from scripts import add_source, build, fetch, ingest, init, update
+from tests.living_codec import passages_here
 from tests.test_peers import run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +45,7 @@ class ClosedFolderInsideTest(unittest.TestCase):
         self.addCleanup(self.inner.chmod, 0o755)
 
     def pieces(self) -> str:
-        return (self.kb / "dumps" / "chunk.sql").read_text(encoding="utf-8")
+        return passages_here(self.kb)
 
     def test_ingest_keeps_what_was_read_and_names_the_folder(self) -> None:
         before = self.pieces()

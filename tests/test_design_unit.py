@@ -427,7 +427,6 @@ class TestDesignUnit(unittest.TestCase):
                 pack_rel="packs/ui-design",
                 pack_abs=str(ROOT / "packs" / "ui-design"),
                 store_name="sqlite",
-                codec_name="sqldump-4",
                 cache_name="null",
             )
             store = SqliteStore(str(kb / "kb.db"))

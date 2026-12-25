@@ -25,7 +25,7 @@ from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.migrate_uc import IdMigration, new_table, migrate_ids, still_held  # noqa: E402
-from kagkit.domain.model import SIDE_SPECS  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, SIDE_SPECS  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.row_time import evidence_by_key, said_by, times_of  # noqa: E402
 from scripts import migrate as migrate_cli  # noqa: E402
@@ -312,7 +312,7 @@ class TestTimesGoAlong(_Case):
         self.assertEqual(self.times(kb), {
             f"node:{NEW_PLACE}": (self.EARLY, self.EARLY), f"node:{NEW_SEND}": (self.LATE, self.LATE), NEW_CALL: (self.LATE, self.LATE),
         })
-        self.assertIn('codec = "sqldump-4"', (kb.dir / "kb.toml").read_text(encoding="utf-8"))
+        self.assertIn(f'codec = "{DEFAULT_FORMAT}"', (kb.dir / "kb.toml").read_text(encoding="utf-8"))
         rows = kb.rows()  # another branch still has the call under its old name
         rows.set_table("edge", [dict(e, src=PLACE) for e in rows.table("edge")])
         rows.set_table("evidence", [dict(e, row_key=e["row_key"].replace(NEW_CALL, f"edge:{PLACE}|calls|{NEW_SEND}")) for e in rows.table("evidence")])

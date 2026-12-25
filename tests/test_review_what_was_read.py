@@ -37,7 +37,7 @@ class TestWhatWasRead(unittest.TestCase):
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
         self.codec, self.dumps = WikiCodec(clock=CLOCK), str(self.kb / "dumps")
         init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec, CLOCK, kb_dir=str(self.kb), pack_rel="packs/code-repo",
-                pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
+                pack_abs=str(ROOT / "packs" / "code-repo"))
         self.record("source", rows_of().table("source")[0])
         self.say("what the reviewer reads")
         item = next_review_item(self.codec.read(self.dumps), {KEY})

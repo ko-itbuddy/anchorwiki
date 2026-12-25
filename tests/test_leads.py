@@ -34,7 +34,7 @@ from kagkit.application.query_uc import execute_query  # noqa: E402
 from kagkit.domain.alignment import LEADS, OWN_WORDS  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
 from kagkit.domain.refuted import without_refuted  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row  # noqa: E402
 from scripts import answer, query, words  # noqa: E402
@@ -281,7 +281,7 @@ class LeadsTest(unittest.TestCase):
         dumps = self.folder / "kb" / "dumps"
         dumps.mkdir(parents=True)
         (dumps.parent / "kb.toml").write_text(
-            'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "sqlite-cache"\n', encoding="utf-8")
+            f'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "{DEFAULT_FORMAT}"\ncache = "sqlite-cache"\n', encoding="utf-8")
         plant_rows(str(dumps), rows)  # one word has capital letters, which no write takes
         for word, code, says in (("드론  택배", 1, "refuted"), ("drone mail", 1, "refuted"), ("다른말", 0, "new=0"), ("새 말;새말", 0, "new=1")):
             out = io.StringIO()

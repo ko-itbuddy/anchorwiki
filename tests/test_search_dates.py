@@ -30,7 +30,7 @@ from kagkit.application.query_uc import QueryOutcome, execute_query  # noqa: E40
 from kagkit.domain.asked_dates import days_of  # noqa: E402
 from kagkit.domain.filters import FilterError, parse_condition, read_page, read_where  # noqa: E402
 from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
 from scripts import answer, build, query  # noqa: E402
 from scripts._filters import calendar_of  # noqa: E402
 from test_leads import small_kb  # noqa: E402
@@ -101,7 +101,7 @@ class SearchDatesTest(unittest.TestCase):
         self.store = SqliteStore(str(self.folder / "index.sqlite"))
         self.store.rebuild(self.rows, WORK, "x", discard=True, times=self.TIMES)
 
-    def ask(self, text: str = "", codec: str = "sqldump-4", page: dict | None = None, **given: object) -> QueryOutcome:
+    def ask(self, text: str = "", codec: str = DEFAULT_FORMAT, page: dict | None = None, **given: object) -> QueryOutcome:
         times = {k: given.pop(k) for k in list(given) if k.endswith(("_since", "_until"))}
         where = read_where(WORK, calendar=calendar_of("+00:00", "", NOW), times=times, **given)
         wanted = {"sort": None, "desc": False, "limit": None, "after": None, **(page or {})}
@@ -143,7 +143,7 @@ class SearchDatesTest(unittest.TestCase):
                 with self.subTest(text=text, **page):
                     self.assertEqual(got, wanted)
 
-    def step(self, codec: str = "sqldump-4", **args: object) -> QueryOutcome:
+    def step(self, codec: str = DEFAULT_FORMAT, **args: object) -> QueryOutcome:
         steps = (PlanStep("Seed", {"types": ["option"]}, "s1"), PlanStep(args.pop("do", "Filter"), {"var": "s1", **args}, "s2"), PlanStep("Output", {"vars": ["s2"]}, "out"))
         return execute_query(
             decisions=decisions_in(self.store, WORK),
@@ -174,7 +174,7 @@ class SearchDatesTest(unittest.TestCase):
 class DateCommandsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.kb = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "kb"
-        clock, codec = FixedClock(datetime(2026, 11, 3, tzinfo=timezone.utc)), "sqldump-4"
+        clock, codec = FixedClock(datetime(2026, 11, 3, tzinfo=timezone.utc)), DEFAULT_FORMAT
         init_kb(LocalFS(ROOT), TomlPackLoader(), WikiCodec(), clock, kb_dir=str(self.kb), pack_rel="packs/code-repo",
                 pack_abs=str(ROOT / "packs" / "code-repo"), codec_name=codec)
         rows = small_kb([("fn.old", "gizmo", "gizmo old"), ("fn.changed", "gizmo", "gizmo before")])

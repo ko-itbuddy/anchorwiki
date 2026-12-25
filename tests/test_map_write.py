@@ -99,7 +99,7 @@ def _sources_and_kb(template: Path) -> None:
     codec = WikiCodec()
     init_kb(
         LocalFS(ROOT), TomlPackLoader(), codec, CLOCK, kb_dir=str(kb),
-        pack_rel="packs/code-repo", pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4",
+        pack_rel="packs/code-repo", pack_abs=str(ROOT / "packs" / "code-repo"),
     )
     for name, kind, branch in (("web", "code", "main"), ("api", "code", "main"), ("notes", "doc", None)):
         row = {"name": name, "kind": kind, "location": f"../{name}", "main_branch": branch, "settings_json": "{}"}

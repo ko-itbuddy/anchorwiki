@@ -13,7 +13,7 @@ from unittest import mock
 from kagkit.adapters import peer_folder
 from kagkit.adapters.peer_folder import PeerFolders
 from kagkit.adapters.peers import list_file, read_identity
-from kagkit.domain.model import TABLE_ORDER, DriftStatus, Rows
+from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER, DriftStatus, Rows
 from kagkit.domain.peer_items import PeerItem, PeerReading, compared
 from kagkit.domain.row_hash import compute_row_sha256
 from scripts import peers
@@ -204,7 +204,7 @@ class TestNotRead(ReaderCase):
 
     def test_a_newer_format(self) -> None:
         text = (self.shop / "kb.toml").read_text(encoding="utf-8")
-        (self.shop / "kb.toml").write_text(text.replace("sqldump-4", f"sqldump-{MARK}"), encoding="utf-8")
+        (self.shop / "kb.toml").write_text(text.replace(DEFAULT_FORMAT, f"sqldump-{MARK}"), encoding="utf-8")
         self.not_read("newer")
         (self.shop / "kb.toml").write_text(text, encoding="utf-8")
         self.assertTrue(self.read().items)

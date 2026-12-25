@@ -31,7 +31,7 @@ from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E40
 from kagkit.application.review_uc import add_review_verdict, count_review_items, promote_row  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.grouping import Group, GroupingFailed, UnknownGrouper, grouping_input, look  # noqa: E402
-from kagkit.domain.model import Change, canonical_json  # noqa: E402
+from kagkit.domain.model import canonical_json, Change  # noqa: E402
 from kagkit.domain.node_id import new_id, place_of, source_of  # noqa: E402
 from kagkit.domain.redaction import Refusal  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
@@ -77,7 +77,7 @@ class GroupCase(unittest.TestCase):
         self.dumps = str(self.kb / "dumps")
         self.codec = WikiCodec(clock=CLOCK)
         pack = "packs/code-repo"
-        init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec, CLOCK, kb_dir=str(self.kb), pack_rel=pack, pack_abs=str(ROOT / pack), codec_name="sqldump-4")
+        init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec, CLOCK, kb_dir=str(self.kb), pack_rel=pack, pack_abs=str(ROOT / pack))
         self.name_it("by-file")
         self.tool(*(node(i) for i in (A, B, C, D)), edge(A, B), edge(C, D))
 

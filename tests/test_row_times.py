@@ -21,7 +21,7 @@ from kagkit.adapters.codec.sqldump import files_apart  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, Rows  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, SIDE_SPECS, TABLE_SPECS, Rows  # noqa: E402
 from kagkit.domain.row_time import SINCE, as_text, said_by, settle, shown, times_of  # noqa: E402
 from tests.living_codec import WikiCodec, read_rows, whole_state, write_rows  # noqa: E402
 
@@ -49,7 +49,7 @@ class _Case(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.codec = WikiCodec()
         self.kb = self.tmp / "kb"
-        self.init(self.kb, "sqldump-4")
+        self.init(self.kb, DEFAULT_FORMAT)
         self.dumps = self.kb / "dumps"
         self.times = self.dumps / "row_time.sql"
 

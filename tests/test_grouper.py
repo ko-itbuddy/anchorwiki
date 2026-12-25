@@ -16,6 +16,7 @@ from kagkit.adapters.grouper.by_table import ByTable  # noqa: E402
 from kagkit.adapters.grouper.none import NoGrouper  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain.grouping import Group, GroupEdge, GroupNode  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
 from scripts._wiring import load_kb_context, make_grouper  # noqa: E402
 from tests.grouper_contract import EDGES, NODES, GrouperContract  # noqa: E402
 
@@ -106,7 +107,7 @@ class TestTheContractCatches(unittest.TestCase):
 class TestTheSetting(unittest.TestCase):
     def kb(self, more: str) -> str:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (folder / "kb.toml").write_text(f'pack = "packs/code-repo"\ncodec = "sqldump-4"\n{more}', encoding="utf-8")
+        (folder / "kb.toml").write_text(f'pack = "packs/code-repo"\ncodec = "{DEFAULT_FORMAT}"\n{more}', encoding="utf-8")
         (folder / "dumps").mkdir()
         return str(folder)
 

@@ -19,7 +19,7 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WikiCodec, rows_here  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
@@ -242,7 +242,7 @@ class TestUpdate(KbCase):
         self.update()
         commit(self.root / "tool", {"rates.py": TOOL + "\n\ndef late(x):\n    return total(x)\n"})
         self.update()
-        rows = self.rows()
+        rows = rows_here(self.kb)
         late = "fn.tool/rates.py::late"
         chunks = {c["chunk_id"] for c in rows.table("chunk") if "def late" in c["text"]}
         self.assertTrue(chunks)  # extract links the pieces that this run's ingest made
@@ -339,7 +339,7 @@ class TestUpdate(KbCase):
             self.assertIn("guide.md:", self.failed(out)["docs (ingest)"])
             self.assertNotIn(token, out + err + str(self.stored(self.kb)))
             self.assertIn("docs", self.step(out, "fetch"))
-        self.assertIn("New text.", {c["text"] for c in self.rows().table("chunk")})
+        self.assertIn("New text.", {c["text"] for c in rows_here(self.kb).table("chunk")})
         self.assertIsNotNone(self.rows().get("node", ("fn.tool/rates.py::late",)))
         guide.write_text(GUIDE, encoding="utf-8")
         self.assertNotIn("NOT UP TO DATE", self.update()[0])
@@ -356,7 +356,7 @@ class TestUpdate(KbCase):
         more.write_text("# More\n\nTwo.\n", encoding="utf-8")
         out, _ = self.update(code=1)
         self.assertIn("guide.md cannot be read", self.failed(out)["docs (ingest)"])
-        texts = {c["text"] for c in self.rows().table("chunk") if c["source"] == "docs"}
+        texts = {c["text"] for c in rows_here(self.kb).table("chunk") if c["source"] == "docs"}
         self.assertEqual(texts, {"The window is thirty days.", "Two."})
         guide.chmod(0o600)
         self.assertNotIn("NOT UP TO DATE", self.update()[0])
@@ -465,7 +465,7 @@ class TestUpdate(KbCase):
             shutil.copy(path, self.kb / ".state" / "update.json")
             shutil.copy(path, self.kb / ".state" / path.name)
         self.assertIn("docs", self.step(self.update()[0], "fetch"))
-        self.assertIn("Changed.", {c["text"] for c in self.rows().table("chunk")})
+        self.assertIn("Changed.", {c["text"] for c in rows_here(self.kb).table("chunk")})
         self.kb = self.copy("elsewhere")  # the same KB in another place is another KB
         self.dumps = str(self.kb / "dumps")
         self.assertIn("to read again: api, docs, shop, tool, web", self.step(self.update()[0], "fetch"))

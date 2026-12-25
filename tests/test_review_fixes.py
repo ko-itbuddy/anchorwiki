@@ -23,6 +23,7 @@ from test_id_migration import _KB, _Case, evidence, reviews, sha, snapshot  # no
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
 
 TOOLS = (
     'def purge(kind):\n    """Delete expired carts."""\n    return kind\n\n\n'
@@ -222,7 +223,7 @@ class InitTest(_Case):
         # A newer program gave the KB a table this one does not know: starting over must not half happen.
         (kb / "dumps" / "from_later.sql").write_text("", encoding="utf-8")
         config = (kb / "kb.toml").read_text(encoding="utf-8")
-        (kb / "kb.toml").write_text(config.replace('"sqldump-4"', '"sqldump-9"'), encoding="utf-8")
+        (kb / "kb.toml").write_text(config.replace(f'"{DEFAULT_FORMAT}"', '"sqldump-9"'), encoding="utf-8")
         before = files()
         self.assertEqual(init("--force"), 1)
         self.assertEqual(files(), before)

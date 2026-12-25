@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from scripts import check, init
+from tests.living_codec import of_the_format_before
 from tests.test_peers import PeersCase, run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,7 +106,8 @@ class GuidesTest(PeersCase):
                 kb.parent.mkdir(parents=True)
                 self.git("init", "-q", "-b", "main")
                 (kb.parent / "rules.md").write_text("# Refund\n\nSeven days.\n", encoding="utf-8")
-                self.ok(init, "--pack", str(ROOT / "packs" / "code-repo"), "--codec", "sqldump-4", "--kb", str(kb), "--name", "t", "--visibility", "private")
+                self.ok(init, "--pack", str(ROOT / "packs" / "code-repo"), "--kb", str(kb), "--name", "t", "--visibility", "private")
+                of_the_format_before(kb)
                 # A version that wrote no .gitignore let these be committed.
                 (kb / ".gitignore").unlink()
                 (kb / ".state").mkdir(exist_ok=True)
@@ -130,7 +132,7 @@ class GuidesTest(PeersCase):
         (self.tmp / "team-wiki").mkdir()
         self.git("init", "-q", "-b", "main")
         kb = self.tmp / "team-wiki" / "kb"
-        self.ok(init, "--pack", str(ROOT / "packs" / "code-repo"), "--codec", "sqldump-4", "--kb", str(kb), "--name", "t", "--visibility", "private")
+        self.ok(init, "--pack", str(ROOT / "packs" / "code-repo"), "--kb", str(kb), "--name", "t", "--visibility", "private")
         (kb / ".gitignore").write_text(".state/\n", encoding="utf-8")
         (kb / "kb.db").write_bytes(b"")
         self.git("add", "-A")

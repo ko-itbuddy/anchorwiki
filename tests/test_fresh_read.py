@@ -21,7 +21,7 @@ from built_once import copy_of  # noqa: E402
 from hosted import HOST, hosted_at, use_host  # noqa: E402
 
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, Anchor, DriftStatus, Locator, Source  # noqa: E402
 from kagkit.domain.row_time import with_merge_attributes  # noqa: E402
 
 CODE_V1 = "def apply_refund(amount):\n    return amount\n"
@@ -78,7 +78,7 @@ class GitKBCase(unittest.TestCase):
 
     def _write_kb_toml(self, pack: Path) -> None:
         (self.kb / "kb.toml").write_text(
-            f'pack = "{pack.as_posix()}"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "null"\n',
+            f'pack = "{pack.as_posix()}"\nstore = "sqlite"\ncodec = "{DEFAULT_FORMAT}"\ncache = "null"\n',
             encoding="utf-8",
         )
         (self.kb / "dumps").mkdir(exist_ok=True)

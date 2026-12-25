@@ -21,6 +21,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
 from scripts import answer, query  # noqa: E402
 from scripts._wiring import close_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
@@ -57,7 +58,7 @@ class AQuestionReadsItsRows(GitKBCase):
         self.addCleanup(env.stop)
         self._write_kb_toml(ROOT / "packs" / "code-repo")
         toml = self.kb / "kb.toml"
-        toml.write_text(toml.read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-4"').replace('cache = "null"', 'cache = "sqlite-cache"'), encoding="utf-8")
+        toml.write_text(toml.read_text(encoding="utf-8").replace('"sqldump"', f'"{DEFAULT_FORMAT}"').replace('cache = "null"', 'cache = "sqlite-cache"'), encoding="utf-8")
         self.register()
         quote = ("--evidence", "guide:guide.md:Refund rule")
         for name, label, day in ((OLD, "refund window thirty days", "2026-01-05"), (NEW, "refund window fourteen days", "2026-02-05"),
