@@ -12,11 +12,12 @@ from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.found_rows import QueryOutcome, graded
 from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.decision import describe, is_open, stands_beside
+from kagkit.domain.imported import imported_from
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.look_at import asks_what_to_look_at, in_order, marked
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
-from kagkit.domain.redaction import mask_tree
+from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.relations import IN, OUT, RESTORE_WORDS, TABLE_WORDS, asked_for, grouped, names_of, titles_in, without_the_wider
 from kagkit.domain.table_access import RESTORES, UPDATE, WRITE, WRITES, apart
 from kagkit.domain.unit_links import PAGE, SCREEN
@@ -153,6 +154,8 @@ class RelationLines:
             marks["several_definitions"] = several
         if proofs := [proof] if proof else self.cited(key) or self.cited(f"node:{other}"):
             marks["source"] = str(proofs[0]["source"])  # in whose code the place of this item is
+        if tool := imported_from(self.cited(key)):
+            marks["imported_from"] = mask_values(tool)
         if linked := _link_of(self.cited(key)):
             marks["link"] = linked
         marks |= {name: str(what[of]) for name, of in (("said", "said"), ("unsure", "why")) if what.get(of)}

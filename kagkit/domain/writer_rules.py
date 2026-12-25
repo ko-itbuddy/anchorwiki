@@ -10,6 +10,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from kagkit.domain.imported import imported_from
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import new_id, place_of, source_of
 from kagkit.domain.pack_schema import Pack
@@ -224,6 +225,8 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
             key = row_key_for_row(table, row)
             if row.get("type") == GAP and row["origin"] == "agent" and attrs_of(row)["state"] == NONE:
                 continue  # written by `record_none` only, in place of the row a tool would draw
+            if writer != "tool-only" and imported_from(evidence.get(key, [])):
+                continue  # only import_items.py writes that mark
             if writer == "tool-only":
                 problems.append(f"{key}: written by hand")
             elif key in refuted or table == "edge" and row["confidence"] == "heuristic" and (row["src"], direction(row["rel"])) in refilled:

@@ -1,0 +1,175 @@
+"""`import_items.py`: what another tool wrote down comes over from one file, each row with a source, and nothing by a guess."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+for folder in (ROOT, ROOT / "tests"):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+
+import tests  # noqa: E402,F401
+from kagkit.adapters.store.foreign_items import read_import_file  # noqa: E402
+from kagkit.domain.imported import Item, NotTaken, Place, find_lines, marked, told_apart, unmarked  # noqa: E402
+from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
+
+HAS_JAVA = importlib.util.find_spec("tree_sitter_java") is not None
+PAY = "def total(prices):\n    return sum(prices)\n\n\ndef charge(order):\n    amount = total(order.prices)\n    return amount\n"
+PRICE = "class Price {\n    static Price of(int cents) {\n        return null;\n    }\n    static Price of(String text) {\n        return null;\n    }\n}\n"
+TOTAL, CHARGE = "def total(prices):\n    return sum(prices)", "def charge(order):\n    amount = total(order.prices)"
+TABLE = {"format": 1, "tool": "old", "items": [{"ref": "t", "kind": "table", "name": "t", "values": {"database": "d", "schema": "s"}}]}
+CALL = "edge:fn.app/pay.py::charge|calls|fn.app/pay.py::total"
+
+
+def example(page: Path) -> tuple[str, dict]:
+    """The code and the file of the guide."""
+    blocks = page.read_text(encoding="utf-8").split("```")
+    code, given = (next(b.removeprefix(kind) for b in blocks if b.startswith(kind)) for kind in ("python\n", "json\n"))
+    return code, json.loads(given)
+
+
+def method(ref: str, name: str, file: str, line: int, passage: str, **more: object) -> dict:
+    return {"ref": ref, "kind": "function", "name": name, "repository": "app", "file": file, "line": line, "passage": passage, **more}
+
+
+def looked(saw: str) -> dict:
+    return {"by": "backend lead", "on": "2026-11-02", "verdict": "pass", "reason": "read it", "saw": saw}
+
+
+class FileTest(unittest.TestCase):
+    def read(self, text: str):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "old.json"
+            path.write_text(text, encoding="utf-8")
+            return read_import_file(path)[0]
+
+    def test_a_wrong_field_is_named_with_its_line(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"line 4, items\[2\]\.lin: Extra inputs"):
+            self.read('{"format": 1, "tool": "old", "items": [\n  {"ref": "a", "kind": "function",\n   "name": "a"},\n  {"ref": "b", "kind": "function", "name": "b", "lin": 3}]}')
+        self.assertEqual(self.read('{"tool": "old", "format": 1, "items": [{"ref": "a",\n"kind": "table", "name": "a"}]}').items[0].lines, (1, 2))
+
+    def test_lines_are_found_or_not_taken(self) -> None:
+        self.assertEqual(find_lines(["x", "a", "b"], Place(file="f", line=1, passage="a\nb\n")), 2)
+        self.assertEqual(find_lines(["a", "x", "a"], Place(file="f", line=3, passage="a")), 3)
+        for lines, why in ((["x"], "no longer"), (["a", "x", "a"], "2 times")):
+            with self.subTest(why), self.assertRaisesRegex(NotTaken, why):
+                find_lines(lines, Place(file="f", line=2, passage="a"))
+
+    def test_the_mark_is_taken_off_and_the_branch_stays(self) -> None:
+        anchor = {"commit": "c", "revision": "branch main"}
+        self.assertEqual(marked(anchor, "old")["revision"], "branch main; imported from old")
+        self.assertEqual(unmarked(marked(anchor, "old")), anchor)
+
+    def test_a_signature_tells_functions_of_one_name_apart(self) -> None:
+        def item(signature: tuple[str, ...] | None) -> Item:
+            return Item("a", "function", "Price.of", Place(file="Price.java", passage="x"), (1, 1), signature)
+
+        known = ["Price.of(int)", "Price.of(String)"]
+        self.assertEqual(told_apart(item(("String",)), known), "Price.of(String)")
+        for signature in (None, ("long",)):
+            with self.assertRaisesRegex(NotTaken, r"of\(String\), of\(int\)"):
+                told_apart(item(signature), known)
+
+
+class ImportItemsTest(GitKBCase):
+    def start_with(self, files: dict[str, str], given: dict) -> str:
+        """The code and the file are committed and registered. Returns the path of the file."""
+        commit_push(self.author, {**{f"code/{name}": text for name, text in files.items()}, "code/old-wiki.json": json.dumps(given, indent=1)}, "change")
+        git(self.user, "pull", "-q", "origin", "main")
+        self.ok("add_source", "app", str(self.user / "code"), "--kind", "code", "--branch", "main")
+        return str(self.user / "code" / "old-wiki.json")
+
+    def dumps_now(self) -> dict[str, bytes]:
+        return {path.name: path.read_bytes() for path in (self.kb / "dumps").rglob("*.sql")}
+
+    def rows(self) -> dict[str, dict]:
+        from scripts._wiring import load_kb_context
+
+        ctx = load_kb_context(str(self.kb), sources="skip")
+        with ctx.codec.look(str(ctx.dump_dir)) as seen:
+            rows = seen.everything()
+        return {**{f"node:{n['id']}": n for n in rows.table("node")}, **{f"edge:{e['src']}|{e['rel']}|{e['dst']}": e for e in rows.table("edge")},
+                **{f"review:{r['row_key']}": r for r in rows.table("review")}, **{f"evidence:{e['row_key']}": e for e in rows.table("evidence")}}
+
+    def test_the_example_of_the_guide(self) -> None:
+        code, given = example(ROOT / "docs" / "guide" / "import-items.md")
+        self.assertEqual((code, given), example(ROOT / "docs" / "guide" / "en" / "import-items.md"))
+        given["names"]["repositories"] = {"shop-api": "app"}
+        file, before = self.start_with({"pay.py": code}, given), self.dumps_now()
+        counts = "new: 3 item(s), 2 relation(s); of these 1 confirmed by the review that came along, 2 only in the imported list"
+        self.assertIn(counts, self.ok("import_items", file))
+        self.assertEqual(self.dumps_now(), before)
+        self.assertIn(counts, self.ok("import_items", file, "--apply"))
+        rows, stored = self.rows(), self.dumps_now()
+        self.assertEqual((sum(key.startswith("node:") for key in rows), sum(key.startswith("edge:") for key in rows)), (3, 2))
+        self.assertIn("there already: 3 item(s), 2 relation(s)", self.ok("import_items", file, "--apply"))
+        self.assertEqual(self.dumps_now(), stored)
+        # confirmed by a whole review alone
+        self.assertEqual(rows["node:fn.app/pay.py::total"]["confidence"], "confirmed")
+        self.assertEqual(rows["review:node:fn.app/pay.py::total"]["reviewer_checklist_version"], "imported:backend lead")
+        self.assertEqual(rows["node:fn.app/pay.py::charge"]["confidence"], "heuristic")
+        # no line of code: its own place in the file, and it says so
+        table = rows["node:table.app/old-wiki.json::orders"]
+        self.assertEqual(table["confidence"], "heuristic")
+        self.assertIn("only in the imported list", table["summary"])
+        self.assertIn("old-wiki.json", rows["evidence:node:table.app/old-wiki.json::orders"]["locator_json"])
+        # the call says where it came from, and the check takes it
+        self.assertEqual(rows[CALL]["origin"], "agent")
+        self.assertIn("imported from old-wiki", rows[f"evidence:{CALL}"]["anchor_json"])
+        self.ok("build")
+        self.assertIn("[옮겨 옴: old-wiki]", self.ok("answer", "charge"))
+        self.assertIn("ok C16_hand_relations", self.cli("check").stdout)
+
+    def test_moved_lines_are_followed_and_lost_ones_listed(self) -> None:
+        given = {"format": 1, "tool": "old", "items": [
+            method("a", "total", "pay.py", 1, TOTAL), method("b", "charge", "pay.py", 5, "def charge(order):\n    amount = 0", review=looked("def charge(order):\n    amount = 0"))]}
+        file = self.start_with({"pay.py": "# prices\n\n" + PAY}, given)
+        said = self.ok("import_items", file, "--apply")
+        self.assertIn("function charge: its lines are no longer in pay.py", said)
+        rows = self.rows()
+        self.assertEqual(json.loads(rows["evidence:node:fn.app/pay.py::total"]["locator_json"])["line"], 3)
+        self.assertNotIn("node:fn.app/pay.py::charge", rows)
+
+    @unittest.skipUnless(HAS_JAVA, "parsers missing")
+    def test_two_functions_of_one_name_stay_two(self) -> None:
+        given = {"format": 1, "tool": "old", "items": [
+            method("a", "Price.of", "Price.java", 2, "    static Price of(int cents) {", signature=["int"]),
+            method("b", "Price.of", "Price.java", 5, "    static Price of(String text) {", signature=["String"])]}
+        self.ok("import_items", self.start_with({"Price.java": PRICE}, given), "--apply")
+        self.assertLessEqual({"node:fn.app/Price.java::Price.of(int)", "node:fn.app/Price.java::Price.of(String)"}, set(self.rows()))
+
+    def test_nobody_else_writes_the_mark(self) -> None:
+        """A call stays closed to a model, whatever its evidence says."""
+        given = {"format": 1, "tool": "old", "items": [method("a", "total", "pay.py", 1, TOTAL), method("b", "charge", "pay.py", 5, CHARGE)]}
+        file = self.start_with({"pay.py": PAY}, given)
+        self.ok("import_items", file, "--apply")
+        edge = {"src": "fn.app/pay.py::charge", "rel": "calls", "dst": "fn.app/pay.py::total", "origin": "agent", "confidence": "heuristic"}
+        proof = self.rows()["evidence:node:fn.app/pay.py::charge"]
+        self.assertIn("imported from old", proof["anchor_json"])
+        claim = json.dumps({column: proof[column] for column in ("kind", "source", "locator_json", "anchor_json")})
+        said = self.cli("record", "edge", "--json", json.dumps(edge), "--evidence", claim)
+        self.assertIn("drawn by tools", said.stderr)
+        node = {"id": "fn.app/pay.py::other", "type": "module", "label": "o", "summary": "o", "attrs_json": '{"path": "pay.py"}', "origin": "agent", "confidence": "heuristic"}
+        self.ok("record", "node", "--json", json.dumps(node), "--evidence", claim)
+        self.assertNotIn("imported", self.rows()["evidence:node:fn.app/pay.py::other"]["anchor_json"])
+
+    def test_an_item_without_a_line_cites_the_committed_file(self) -> None:
+        self.assertIn("1 only in the imported list", self.ok("import_items", self.start_with({}, TABLE)))
+
+    def test_an_item_without_a_line_needs_the_file_committed(self) -> None:
+        file = self.start_with({}, TABLE)
+        Path(file).write_text(json.dumps(TABLE), encoding="utf-8")
+        self.assertIn("commit that file as it is now, and push it", self.ok("import_items", file))
+        alone = self.scratch / "old.json"
+        alone.write_text(json.dumps(TABLE), encoding="utf-8")
+        self.assertIn("scripts/add_source.py", self.ok("import_items", str(alone)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -34,7 +34,7 @@ SPELLED = ("person", "Person", " person", "person\n", "PERSON ", "\uff50erson", 
 
 # Every command, so that a new one cannot be forgotten: it fails here until somebody says what it does.
 WRITES = {
-    "add_source", "ddl", "delete", "extract", "group", "ingest", "init", "link", "log", "map", "migrate", "move_wiki", "promote", "record",
+    "add_source", "ddl", "delete", "extract", "group", "import_items", "ingest", "init", "link", "log", "map", "migrate", "move_wiki", "promote", "record",
     "refresh", "restore", "review", "sync", "update", "words",
 }
 WRITES_NO_ROWS = {
@@ -193,6 +193,9 @@ class OnlyAPersonTest(LinkCase):
         before = self.reviews()
         file = self.tmp / "given.json"
         file.write_text(json.dumps([{**self.forged(key=f"node:{POLICY}"), "by_person": True}]), encoding="utf-8")
+        items = self.tmp / "items.json"
+        said = {"by": "person", "on": "2026-11-02", "verdict": "pass", "reason": "x", "saw": "x"}
+        items.write_text(json.dumps({"format": 1, "tool": "old-wiki", "items": [{"ref": "a", "kind": "policy_rule", "name": "a", "review": said}]}), encoding="utf-8")
         edge = f"edge:{POLICY}|ext.refers_to|ext.kb.shop/{API}"
         commands: list[tuple[str, tuple[str, ...], int | None]] = [  # the last: the exit code, None where it says nothing here
             ("record", ("review", "--json", json.dumps(self.forged(key=f"node:{POLICY}"))), 2),
@@ -213,6 +216,7 @@ class OnlyAPersonTest(LinkCase):
             ("update", ("--full",), None),
             ("init", ("--pack", "packs/policy-docs"), 1),
             ("move_wiki", ("--to", str(self.tmp / "moved"), "--apply"), 0),
+            ("import_items", (str(items), "--apply"), 0),
             ("log", ("confirm", "k3f9"), None), ("log", ("index",), None),  # with days in it: tests/test_log_write.py
         ]
         self.assertEqual({name for name, _, _ in commands}, WRITES)

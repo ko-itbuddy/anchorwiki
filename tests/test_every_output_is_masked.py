@@ -64,6 +64,7 @@ WALK: dict[str, list[tuple[tuple[str, ...], bool]]] = {
     "cache": [(("stats",), False)], "trust": [(("--list",), False)], "eval": [((), False)],
     "migrate": [((), False), (("--format",), False)], "push_check": [(("--status",), False)],
     "connect": [(("jira", "status"), False)], "design_unit": [(("status",), False)],
+    "import_items": [((f"{INVENTED}.json",), True)],
     "update": [((), True)], "build": [((), False)],
 }
 LEFT_OUT = {

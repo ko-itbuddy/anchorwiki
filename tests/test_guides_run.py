@@ -16,7 +16,7 @@ from tests.test_peers import PeersCase, run
 ROOT = Path(__file__).resolve().parents[1]
 GUIDES = {"ko": ROOT / "docs" / "guide", "en": ROOT / "docs" / "guide" / "en"}
 ONE_WIKI = ("start-a-team-kb.md", "update.md", "connect-repositories.md", "ask.md", "fill-gaps.md")
-NO_WIKI = {"install.md": "loads the program from a server and installs it"}
+NO_WIKI = {"install.md": "loads the program from a server and installs it", "import-items.md": "tests/test_import_items.py runs its example"}
 # What is not run here, by a part of the command, and why.
 NOT_RUN = {
     "git clone ": "needs a server", " push": "needs a server", " remote add ": "needs a server", " fetch origin": "needs a server",

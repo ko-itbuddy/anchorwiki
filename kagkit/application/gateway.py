@@ -8,6 +8,7 @@ from typing import Any
 
 from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.grouping import drop_memberships, hand_problem
+from kagkit.domain.imported import unmarked
 from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     TABLE_SPECS,
@@ -342,7 +343,7 @@ def _type_problem(rows: Rows, pack: Pack, row: dict[str, Any]) -> str:
     return ""
 
 
-def _one_way_round(unit: Unit, pack: Pack, edge: dict[str, Any]) -> dict[str, Any]:
+def one_way_round(unit: Unit | Rows, pack: Pack, edge: dict[str, Any]) -> dict[str, Any]:
     """A two-way relation is one row whichever end is said first: the way that is stored, else the smaller id first."""
     src, rel, dst = edge["src"], edge["rel"], edge["dst"]
     first, second = unit.get("node", (src,)), unit.get("node", (dst,))
@@ -360,7 +361,7 @@ def _own_changes(
     if table == "term":
         norm_row["term"] = norm_row["term"].lower()
     if table == "edge":
-        norm_row = _one_way_round(unit, pack, norm_row)
+        norm_row = one_way_round(unit, pack, norm_row)
     if table == "node":
         current = unit.get("node", (norm_row["id"],))
         if problem := signature_problem(norm_row, current):
@@ -387,6 +388,7 @@ def _own_changes(
                 "anchor_json": ev["anchor_json"],
             },
         )
+        ev_row["anchor_json"] = canonical_json(unmarked(json.loads(ev_row["anchor_json"])))
         again = stored.get((ev_row["kind"], *same_place(ev_row)))
         if again is not None and "seq" not in ev:
             if json.loads(again["anchor_json"]).get("sha256") == json.loads(ev_row["anchor_json"]).get("sha256", ""):

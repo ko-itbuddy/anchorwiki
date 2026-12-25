@@ -16,6 +16,7 @@ from kagkit.domain.addresses import address_note
 from kagkit.domain.alignment import asks_for_code
 from kagkit.domain.decision import OPEN, REPLACED, doubt_about, is_open, place, stands_beside
 from kagkit.domain.decision import describe as describe_decision
+from kagkit.domain.imported import imported_from
 from kagkit.domain.links import render_links
 from kagkit.domain.model import MODEL, PERSON, REFUTED, TOOL_CHECKED
 from kagkit.domain.not_seen import NO_TEXT, MissingTexts, reason_in_korean
@@ -420,6 +421,8 @@ class _Packing:
             if origin := self.origin_of(first["source"], kind, anchor):
                 info["read_from"] = origin
             info |= self.dates.get(number, SourceDate()).to_dict()
+            if tool := imported_from(evs):
+                info["imported_from"] = mask_values(tool)
             if (status := self.drifts.get(number, ("same", ""))[0]) in NOT_CURRENT:
                 info["drift_status"] = status
             if number in self.running:
@@ -926,6 +929,7 @@ class _Page:
         written = f" · {describe_record_korean(RecordDate.from_dict(e))}" if self.now else ""
         undecided = f" **[undecided: {_cell(', '.join(e['undecided']))}]**" if e.get("undecided") else ""
         several = f" **[{_cell(e['several_definitions'])}]**" if e.get("several_definitions") else ""
+        several += f" [옮겨 옴: {_cell(e['imported_from'])}]" if e.get("imported_from") else ""
         rel = f"`{_code(e['rel'])}`"
         return f"- `{self.badge(e)}` `{_code(e['src'])}` {joined(rel, e.get('two_way'))} `{_code(e['dst'])}`{several}{extra}{_source_note(e)}{written}{inert(address_note(e))}{' ' + inert(e['decisions']) if e.get('decisions') else ''}{mark}{_behind(str(e.get('running_branch') or ''))}{_behind(_cell(e.get('ended', '')))}{undecided}"
 
