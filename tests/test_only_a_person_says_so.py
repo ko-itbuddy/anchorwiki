@@ -222,7 +222,7 @@ class OnlyAPersonTest(LinkCase):
             ("read_documents", ("--answers", str(answers)), 1),
             ("split", ("--row", POLICY, "--out", str(self.tmp / "chosen.md")), None),
             ("split", ("--apply", str(self.tmp / "chosen.md"), "--to", str(self.tmp / "part")), None),
-            ("log", ("confirm", "k3f9"), None), ("log", ("index",), None),  # with days in it: tests/test_log_write.py
+            ("log", ("confirm", "k3f9"), None), ("log", ("share", "k3f9", "--to", str(self.plan)), None), ("log", ("index",), None),  # with days in it: tests/test_log_write.py
         ]
         self.assertEqual({name for name, _, _ in commands}, WRITES)
         for name, args, wanted in commands:

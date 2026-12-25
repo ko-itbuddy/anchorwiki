@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.answer_schema import grade_badge
+from kagkit.domain.git_address import on_a_drive
+from kagkit.domain.signs import is_number
 
 Fact = Mapping[str, Any]
 
@@ -78,6 +80,28 @@ def nearly_the_same(one: str, other: str) -> bool:
         return False
     pairs = [{word[at:at + 2] for word in re.findall(r"\w+", text) for at in range(max(len(word) - 1, 1))} for text in (a, b)]
     return 2 * len(pairs[0] & pairs[1]) >= _ALIKE * (len(pairs[0]) + len(pairs[1])) > 0
+
+
+_INSIDE = (".internal", ".local", ".corp", ".lan", ".intranet", ".home.arpa")  # how names of servers end that only one network knows
+
+
+def names_a_place(text: str) -> bool:
+    """Whether a text names a folder of a computer or a server. The path of a file inside its repository is none."""
+    for given in text.replace("->", " ").split():
+        word = given.strip("\"'`()[]{}<>,;")
+        if "://" in word or "@" in word.strip("@") or on_a_drive(word) or word.startswith("\\\\"):
+            return True
+        for part in word.replace("=", ":").split(":"):
+            if len(part) > 1 and part.startswith(("/", "~/", "../")) or _is_a_number_of_a_server(part):
+                return True
+            if any(f"{end}/" in f"{part.casefold()}/" for end in _INSIDE):
+                return True
+    return False
+
+
+def _is_a_number_of_a_server(word: str) -> bool:
+    parts = word.split("/")[0].split(".")
+    return len(parts) == 4 and all(is_number(part) and int(part) < 256 for part in parts)
 
 
 def _words(text: object) -> str:

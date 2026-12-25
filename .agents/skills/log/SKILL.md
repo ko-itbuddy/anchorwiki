@@ -67,9 +67,9 @@ uv run scripts/log.py learn '<what happened>' '<what to do next time>' --project
 - When it names lines that are not in the index yet, run `index` and `build.py` as above and ask again.
 - No row: say that the log holds nothing on it. Do not fill the gap from memory or from git.
 - Before you change code, ask once what was learned about those files: `uv run scripts/log.py lessons --files <file>[,<file>]`.
-- The log is private: never carry its text into another knowledge base, a commit or a message to others unless the user says so for that text.
+- The log is private: never carry its text into a commit, a message to others or another knowledge base. One lesson may go into another wiki with `uv run scripts/log.py share '<id>' --to '<wiki>'`: it asks nobody when that wiki is private and the user's own and the lesson names no folder or server.
 - A clone that a listed wiki reads already is added without a question: `uv run scripts/log.py repos add '<folder>'`.
-- When that is refused, a person has to say yes: show the user the command.
+- When one of these two is refused, a person has to say yes: show the user the command.
 
 ## Report
 
