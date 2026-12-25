@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from kagkit.adapters.route_map.syntax import Node, named, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, named, parse, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.signatures import encode, param
 
@@ -117,6 +117,50 @@ def _php(node: Node) -> tuple[list[dict[str, Any]], str] | None:
             params.append(param(text(name), _written(child(item, "type")), optional=child(item, "default_value") is not None,
                                 variadic=item.type == "variadic_parameter"))
     return params, _written(child(node, "return_type"))
+
+
+def _said_in_script(said: str, name: str) -> tuple[list[dict[str, Any]], str] | None:
+    """`(method) Box<T>.get(k: string): T`, `const twice: (n: number) => number`, `(getter) Box<T>.size: number`."""
+    after = [at + len(name) for mark in "(<:" if (at := said.find(name + mark)) > 0 and said[at - 1] in " ."]
+    if not after:
+        return None
+    rest = said[min(after):]
+    is_value = rest.startswith(":")
+    found = named(parse("typescript", f"declare {'let' if is_value else 'function'} f{rest}"))
+    if len(found) != 1:
+        return None
+    if not is_value:
+        node = next((n for n in walk(found[0]) if n.type == "function_signature"), None)
+        return _script(node) if node is not None else None
+    kind = next(n for n in walk(found[0]) if n.type == "type_annotation")
+    if said.startswith("(getter) "):
+        return [], _typed(kind)
+    return _script(named(kind)[0]) if named(kind)[0].type == "function_type" else None
+
+
+def _said_in_php(said: str, name: str) -> tuple[list[dict[str, Any]], str] | None:
+    """`public function of(int $cents): Price { }`"""
+    root = parse("php", f"<?php class C {{ {said.removeprefix('<?php')} }}")
+    methods = [n for n in walk(root) if n.type == "method_declaration"]
+    return _php(methods[0]) if len(methods) == 1 and text(child(methods[0], "name")) == name else None
+
+
+def said_of(said: str, name: str, grammar: str) -> tuple[list[dict[str, Any]], str] | None:
+    """(parameters, type it gives back) of a declaration in the words of a language server; None when it is no whole declaration."""
+    try:
+        return _said_in_php(said, name) if grammar == "php" else _said_in_script(said, name)
+    except ParseFailed:
+        return None
+
+
+def is_known(kind: str) -> bool:
+    """Whether a type of TypeScript that the text does not write may be kept. Not `any`, which says that the server does not
+    know, and no type that repeats a value of the code (`"red" | "blue"`)."""
+    try:
+        parts = list(walk(parse("typescript", f"type T = {kind};")))
+    except ParseFailed:
+        return False
+    return not any(p.type in ("string", "template_string", "number") or p.type == "predefined_type" and text(p) == "any" for p in parts)
 
 
 def signature(node: Node, grammar: str) -> str:

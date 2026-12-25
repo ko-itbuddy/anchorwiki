@@ -639,8 +639,10 @@ class _Translator:
         calls = sum(self.found.calls.get(name, 0) for name in read)
         accounted = len(links) + sum(g.waits for g in gaps if g.kind in ("http", "message", "screen", "native"))
         inside = tuple(c for name, (found, _) in self.called.items() if name not in self.failed for c in found)
+        # The rows of a source that failed stay as they are, so nothing read of it is handed on.
+        defined, declared = ({at: found for at, found in places.items() if at[0] not in self.failed} for places in (self.defined, self.declared))
         return Translated(
-            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, self.defined, tuple(sorted(self.unplaced)), self.declared),
+            CodeMap(indexes, tuple(routes), tuple(links), tuple(gaps), inside, uses, open_calls, screens, defined, tuple(sorted(self.unplaced)), declared),
             self.failed, calls, accounted,
             self.inside,
         )

@@ -145,6 +145,15 @@ class Servers(unittest.TestCase):
         self.assertEqual((found, len(told)), (read, 1))
         servers.done.assert_called_once_with(server)
 
+    def test_a_server_that_is_not_ready_and_names_nothing_takes_no_definition_away(self) -> None:
+        files = {"a.ts": "function f() {}\n", "b.ts": "function g() {}\n", "empty.ts": "run();\n"}
+        read = {path: defined_in(path, text) for path, text in files.items()}
+        server = mock.Mock(**{"symbols.side_effect": lambda name: (Symbol("g", 12, 0, 0),) if name == "b.ts" else ()})
+        servers = mock.Mock(**{"open.return_value": server, "left_out.return_value": {}, "uses.return_value": []})
+        found, told = ServerDefinitions(servers).check("s", files, read)
+        self.assertEqual(found, read)
+        self.assertEqual(told, ["s: the typescript language server names nothing in 1 file(s) that declare something; read by the parser alone: a.ts"])
+
 
 def git(folder: Path, *args: str) -> str:
     who = ["-c", "user.name=t", "-c", "user.email=t@example.com"]

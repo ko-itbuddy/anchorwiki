@@ -1,0 +1,128 @@
+{
+ "server": "php@1.18.5",
+ "files": {
+  "Price.php": "<?php\nnamespace App;\nclass Price {\n    public function __construct(private ?int $cents = null) {}\n    /** @return Price[] */\n    public static function of(int $cents, string $currency = null, string ...$more) { return []; }\n    public function amount(\\DateTime $day): int { return 1; }\n    public function same(self|null $other): ?string { return null; }\n}\nfunction twice(int|float $n): int|float { return $n * 2; }\n"
+ },
+ "answers": [
+  [
+   "textDocument/hover",
+   "Price.php",
+   [
+    3,
+    20
+   ],
+   {
+    "contents": {
+     "kind": "markdown",
+     "value": "__App\\\\Price::\\_\\_construct__\n\n```php\n<?php\npublic function __construct(?int $cents = null) { }\n```\n\n_@param_ `null|int $cents`\n\n_@return_ `void`"
+    },
+    "range": {
+     "start": {
+      "line": 3,
+      "character": 20
+     },
+     "end": {
+      "line": 3,
+      "character": 31
+     }
+    }
+   }
+  ],
+  [
+   "textDocument/hover",
+   "Price.php",
+   [
+    5,
+    27
+   ],
+   {
+    "contents": {
+     "kind": "markdown",
+     "value": "__App\\\\Price::of__\n\n```php\n<?php\npublic static function of(int $cents, ?string $currency = null, string ...$more) { }\n```\n\n_@param_ `int $cents`\n\n_@param_ `string|null $currency`\n\n_@param_ `string ...$more`\n\n_@return_ `Price[]`"
+    },
+    "range": {
+     "start": {
+      "line": 5,
+      "character": 27
+     },
+     "end": {
+      "line": 5,
+      "character": 29
+     }
+    }
+   }
+  ],
+  [
+   "textDocument/hover",
+   "Price.php",
+   [
+    6,
+    20
+   ],
+   {
+    "contents": {
+     "kind": "markdown",
+     "value": "__App\\\\Price::amount__\n\n```php\n<?php\npublic function amount(DateTime $day): int { }\n```\n\n_@param_ `\\DateTime $day`\n\n_@return_ `int`"
+    },
+    "range": {
+     "start": {
+      "line": 6,
+      "character": 20
+     },
+     "end": {
+      "line": 6,
+      "character": 26
+     }
+    }
+   }
+  ],
+  [
+   "textDocument/hover",
+   "Price.php",
+   [
+    7,
+    20
+   ],
+   {
+    "contents": {
+     "kind": "markdown",
+     "value": "__App\\\\Price::same__\n\n```php\n<?php\npublic function same(?Price $other): ?string { }\n```\n\n_@param_ `\\App\\Price|null $other`\n\n_@return_ `null|string`"
+    },
+    "range": {
+     "start": {
+      "line": 7,
+      "character": 20
+     },
+     "end": {
+      "line": 7,
+      "character": 24
+     }
+    }
+   }
+  ],
+  [
+   "textDocument/hover",
+   "Price.php",
+   [
+    9,
+    9
+   ],
+   {
+    "contents": {
+     "kind": "markdown",
+     "value": "__App\\\\twice__\n\n```php\n<?php\nfunction twice(int|float $n): int|float { }\n```\n\n_@param_ `int|float $n`\n\n_@return_ `int|float`"
+    },
+    "range": {
+     "start": {
+      "line": 9,
+      "character": 9
+     },
+     "end": {
+      "line": 9,
+      "character": 14
+     }
+    }
+   }
+  ]
+ ]
+}

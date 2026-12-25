@@ -18,6 +18,7 @@ from kagkit.adapters.call_graph.receivers_java import JavaReceivers
 from kagkit.adapters.call_graph.receivers_php import PhpReceivers
 from kagkit.adapters.call_graph.receivers_python import PythonReceivers
 from kagkit.adapters.call_graph.receivers_ts import TsReceivers
+from kagkit.adapters.call_graph.server_types import difference, typed
 from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code
 from kagkit.adapters.call_graph.templates import Component, components, template_sites
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
@@ -26,7 +27,7 @@ from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, point, required, text
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
+from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact, SymbolFact
 from kagkit.domain.model import Source
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.qualified_name import around, last, without_types
@@ -262,13 +263,13 @@ def _implementations(read: _Read, server: LanguageServer) -> dict[str, list[RefF
 
 def _facts(
     read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[tuple[str, Outside]]],
-    tags: Mapping[str, int],
+    tags: Mapping[str, int], symbols: Mapping[str, tuple[SymbolFact, ...]],
 ) -> list[FileFacts]:
     result = [FileFacts(name, error=error) for name, error in read.errors.items()]
     for name, code in read.codes.items():
         shown, outside = sum(s.rel == USES_COMPONENT for s in code.sites), left[name]
         result.append(FileFacts(
-            name, tuple(d.symbol for d in code.definitions), tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
+            name, symbols[name], tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
             line_count=files[name].count("\n") + 1, calls_read=len(code.sites) - shown,
             outside_by_server=outside["calls", Outside.BY_SERVER], outside_by_receiver=outside["calls", Outside.BY_RECEIVER],
             components_read=shown + tags.get(name, 0),
@@ -281,6 +282,7 @@ class _Reader:
     version = ""
     server = ""  # the language, as `Servers.open` names it
     asks_implementations = False
+    asks_types = False  # whether the server writes the types of its language so that they can be read
 
     def __init__(self, servers: Servers | None = None) -> None:
         self._servers = servers
@@ -356,13 +358,21 @@ class _Reader:
                 tags[file], made = len(told), made + told
             refs.setdefault(file, []).extend(r for _, r in made if isinstance(r, RefFact))
             left[file] = Counter((rel, r) for rel, r in made if isinstance(r, Outside))
-        return _facts(read, files, refs, left, tags)
+        symbols = {file: tuple(d.symbol for d in code.definitions) for file, code in read.codes.items()}
+        if server is not None and self.asks_types:
+            differ: dict[str, list[str]] = {}
+            for file, code in read.codes.items():
+                symbols[file], differ[file] = typed(server, file, code.definitions, self._grammar(file))
+            if said := difference(differ):
+                server.tell(said)
+        return _facts(read, files, refs, left, tags, symbols)
 
 
 class JavaCallReader(_Reader):
     name = "java-calls"
-    version = f"4+{grammar_version('tree-sitter-java')}"
+    version = f"5+{grammar_version('tree-sitter-java')}"
     server = "java"
+    asks_types = True
     asks_implementations = True
 
     def language(self, rel_path: str) -> str | None:
@@ -377,8 +387,9 @@ class JavaCallReader(_Reader):
 
 class PhpCallReader(_Reader):
     name = "php-calls"
-    version = f"4+{grammar_version('tree-sitter-php')}"
+    version = f"5+{grammar_version('tree-sitter-php')}"
     server = "php"
+    asks_types = True
 
     def language(self, rel_path: str) -> str | None:
         return "php" if rel_path.endswith(".php") and not rel_path.endswith(".blade.php") else None
@@ -394,6 +405,7 @@ class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
     version = f"10+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "typescript"
+    asks_types = True
     asks_implementations = True
 
     def language(self, rel_path: str) -> str | None:
