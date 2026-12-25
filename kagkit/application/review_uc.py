@@ -17,7 +17,7 @@ from kagkit.domain.row_hash import FACT_TABLES, checked_by_person, compute_row_s
 from kagkit.domain.row_time import times_of
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.who_wrote import who_of
-from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, attrs_of, import_problem
 from kagkit.ports.protocols import Clock, DumpCodec, RowChecker
 
 
@@ -125,9 +125,9 @@ def why_not_offered(rows: Rows, row_key: str) -> str:
     return _refused(row_key, _rv_by_key(rows).get(row_key, []), now)
 
 
-def count_review_items(rows: Rows) -> int:
+def count_review_items(rows: Rows, but: Collection[str] = ()) -> int:
     """How many rows `next_review_item` would hand out, one after another."""
-    return sum(1 for _ in _open_items(rows, None))
+    return sum(1 for item in _open_items(rows, None) if item.row_key not in but)
 
 
 def _open_items(rows: Rows, only: Collection[str] | None, also_confirmed: bool = False) -> Iterator[ReviewItem]:
@@ -230,6 +230,9 @@ def add_review_verdict(
                     "Tell the user what is wrong with it, so that they decide"))
 
             # Stored, such a pass would confirm nothing and only take the row off the list of what waits for a review.
+            if verdict == "pass" and not by_person and (problem := import_problem(rows, pack, row_key)):
+                return ApplyResult(ok=False, error=problem)
+
             if verdict == "pass" and (problem := hand_problem(rows, pack, table, target) or _unproven(table, row_key, evs, by_person)):
                 return ApplyResult(ok=False, error=problem)
 
@@ -286,6 +289,9 @@ def promote_row(
                 return ApplyResult(ok=False, error=f"row not found: {row_key}")
 
             if problem := hand_problem(rows, pack, table, target):
+                return ApplyResult(ok=False, error=problem)
+
+            if row_key not in checked_by_person(rows) and (problem := import_problem(rows, pack, row_key)):
                 return ApplyResult(ok=False, error=problem)
 
             evs = kb.find("evidence", row_key=row_key)

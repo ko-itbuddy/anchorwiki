@@ -128,12 +128,15 @@ class TestGuard(unittest.TestCase):
             "uv run scripts/review.py add --by-person \\\n  --row-key 'node:x' --verdict pass --reason ok",
             f"script -q /dev/null uv run scripts/{add} --by-person",
             "anc review add --row-key 'node:x' --verdict pass --reason ok --by-person",
+            "uv run scripts/import_items.py old.json --apply --with-reviews --kb kb",
+            "yes | anc import_items old.json --apply --w --kb kb",
         )
         allowed = (
             f"uv run scripts/{add}",
             "uv run scripts/review.py add --row-key 'node:x' --verdict pass --reason 'found with --base /api'",
             "uv run scripts/review.py next --filled --kb kb",
             "grep -n -- --by-person scripts/review.py",
+            "uv run scripts/import_items.py old.json --apply --kb kb",
         )
         for agent, tool, key in (("claude", "Bash", "command"), ("codex", "Bash", "command"), ("agy", "run_command", "CommandLine")):
             for cmd in blocked:

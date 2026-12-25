@@ -34,7 +34,7 @@ from kagkit.domain.row_time import with_merge_attributes
 from kagkit.domain.faults import in_words
 from kagkit.domain.stale_note import Seen, subject_of
 from kagkit.domain.stored_tables import with_parents
-from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, SOURCE_FIRST, attrs_of, hand_write_problem, said_without_source
+from kagkit.domain.writer_rules import FILLED, GAP, NONE, OPEN, SOURCE_FIRST, STATEMENTS, attrs_of, hand_write_problem, import_problem, said_without_source
 from kagkit.ports.protocols import Clock, DumpCodec, PackLoader, RowChecker, WorkspaceFS
 from kagkit.ports.rows import Change as Unit, Why
 
@@ -367,6 +367,8 @@ def _own_changes(
         if problem := signature_problem(norm_row, current):
             raise ValueError(problem)
         norm_row = carried(norm_row, current)
+    if table == "evidence":
+        norm_row["anchor_json"] = canonical_json(unmarked(json.loads(norm_row["anchor_json"])))
     changes: list[Change] = [Change(op="upsert", table=table, row=norm_row)]
     if table == "edge" and gap_id:
         evidence_list = _with_gap_evidence(unit, row_key_for_row(table, norm_row), norm_row, gap_id, evidence_list or [])
@@ -475,6 +477,13 @@ def put_row(
     names. A relation that fills a gap cites the gap's statement and its target by itself.
     """
     rows = unit.everything()
+    if table in (*STATEMENTS, "evidence") and not (allow_confirmed or gap_id):  # before `found` takes the evidence that says it
+        try:
+            about = str(row_data["row_key"]) if table == "evidence" else row_key_for_row(table, row_data)
+        except KeyError:
+            about = ""  # the row itself is refused below
+        if problem := import_problem(rows, pack, about):
+            return _refused(problem)
     if found:
         rows, added = apply_gateway_changes(rows, list(found), pack, check_rows, by_tool=True)
         if not added.ok:

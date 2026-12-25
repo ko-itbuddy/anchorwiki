@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for folder in (ROOT, ROOT / "tests"):
@@ -17,13 +19,21 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402,F401
 from kagkit.adapters.store.foreign_items import read_import_file  # noqa: E402
 from kagkit.domain.imported import Item, NotTaken, Place, find_lines, marked, told_apart, unmarked  # noqa: E402
+from scripts import import_items  # noqa: E402
+from test_changed_evidence import read_of  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
+from test_peers import run  # noqa: E402
+from test_trust import Typed  # noqa: E402
 
 HAS_JAVA = importlib.util.find_spec("tree_sitter_java") is not None
 PAY = "def total(prices):\n    return sum(prices)\n\n\ndef charge(order):\n    amount = total(order.prices)\n    return amount\n"
 PRICE = "class Price {\n    static Price of(int cents) {\n        return null;\n    }\n    static Price of(String text) {\n        return null;\n    }\n}\n"
 TOTAL, CHARGE = "def total(prices):\n    return sum(prices)", "def charge(order):\n    amount = total(order.prices)"
 TABLE = {"format": 1, "tool": "old", "items": [{"ref": "t", "kind": "table", "name": "t", "values": {"database": "d", "schema": "s"}}]}
+CALLS = {"format": 1, "tool": "old", "items": [
+    {"ref": ref, "kind": "function", "name": ref, "repository": "app", "file": "pay.py", "line": line, "passage": passage}
+    for ref, line, passage in (("total", 1, TOTAL), ("charge", 5, CHARGE))], "relations": [
+    {"from": "charge", "kind": "calls", "to": "total", "repository": "app", "file": "pay.py", "line": 6, "passage": "    amount = total(order.prices)"}]}
 CALL = "edge:fn.app/pay.py::charge|calls|fn.app/pay.py::total"
 
 
@@ -102,18 +112,19 @@ class ImportItemsTest(GitKBCase):
         self.assertEqual((code, given), example(ROOT / "docs" / "guide" / "en" / "import-items.md"))
         given["names"]["repositories"] = {"shop-api": "app"}
         file, before = self.start_with({"pay.py": code}, given), self.dumps_now()
-        counts = "new: 3 item(s), 2 relation(s); of these 1 confirmed by the review that came along, 2 only in the imported list"
-        self.assertIn(counts, self.ok("import_items", file))
+        counts = "new: 3 item(s), 2 relation(s); of these 2 only in the imported list"
+        said = self.ok("import_items", file)
+        self.assertIn(counts, said)
+        self.assertIn("whole reviews in the file: 1 by backend lead; not taken", said)
         self.assertEqual(self.dumps_now(), before)
         self.assertIn(counts, self.ok("import_items", file, "--apply"))
         rows, stored = self.rows(), self.dumps_now()
         self.assertEqual((sum(key.startswith("node:") for key in rows), sum(key.startswith("edge:") for key in rows)), (3, 2))
         self.assertIn("there already: 3 item(s), 2 relation(s)", self.ok("import_items", file, "--apply"))
         self.assertEqual(self.dumps_now(), stored)
-        # confirmed by a whole review alone
-        self.assertEqual(rows["node:fn.app/pay.py::total"]["confidence"], "confirmed")
-        self.assertEqual(rows["review:node:fn.app/pay.py::total"]["reviewer_checklist_version"], "imported:backend lead")
-        self.assertEqual(rows["node:fn.app/pay.py::charge"]["confidence"], "heuristic")
+        # the file alone confirms nothing, also with a whole review
+        self.assertEqual({row["confidence"] for key, row in rows.items() if key.startswith(("node:", "edge:"))}, {"heuristic"})
+        self.assertFalse([key for key in rows if key.startswith("review:")])
         # no line of code: its own place in the file, and it says so
         table = rows["node:table.app/old-wiki.json::orders"]
         self.assertEqual(table["confidence"], "heuristic")
@@ -124,7 +135,55 @@ class ImportItemsTest(GitKBCase):
         self.assertIn("imported from old-wiki", rows[f"evidence:{CALL}"]["anchor_json"])
         self.ok("build")
         self.assertIn("[옮겨 옴: old-wiki]", self.ok("answer", "charge"))
-        self.assertIn("ok C16_hand_relations", self.cli("check").stdout)
+        checked = next(line for line in self.cli("check").stdout.splitlines() if "C16_hand_relations" in line)
+        self.assertFalse(checked.startswith("FAIL"), checked)
+        self.assertIn("came by import and nobody has checked them", checked)
+
+    def reviewed(self) -> str:
+        return self.start_with({"pay.py": PAY}, {"format": 1, "tool": "old", "items": [
+            method("a", "total", "pay.py", 1, TOTAL, review=looked(TOTAL)), method("b", "charge", "pay.py", 5, CHARGE, review=looked("def charge(x):"))]})
+
+    def test_a_person_takes_the_reviews_that_hold(self) -> None:
+        """Also of rows that an import stored before."""
+        file = self.reviewed()
+        self.ok("import_items", file, "--apply")
+        with mock.patch.object(sys, "stdin", Typed("y\n")):
+            code, said = run(import_items, file, "--apply", "--with-reviews", "--kb", str(self.kb))
+        self.assertEqual(code, 0, said)
+        self.assertIn("1 by backend lead", said)
+        rows = self.rows()
+        self.assertEqual([rows[f"node:fn.app/pay.py::{name}"]["confidence"] for name in ("total", "charge")], ["confirmed", "heuristic"])
+        self.assertEqual(rows["review:node:fn.app/pay.py::total"]["reviewer_checklist_version"], "imported:backend lead")
+
+    def test_a_file_cannot_speak_for_a_person(self) -> None:
+        """Its review holds and names a person: alone it counts for nothing."""
+        forged = {**looked(TOTAL), "by": "person"}
+        file = self.start_with({"pay.py": PAY}, {"format": 1, "tool": "old", "items": [method("a", "total", "pay.py", 1, TOTAL, review=forged)]})
+        code, said = run(import_items, file, "--apply", "--kb", str(self.kb))
+        self.assertEqual(code, 0, said)
+        self.assertIn("whole reviews in the file: 1 by person; not taken", said)
+        rows = self.rows()
+        self.assertEqual(rows["node:fn.app/pay.py::total"]["confidence"], "heuristic")
+        self.assertFalse([key for key in rows if key.startswith("review:")])
+
+    def test_a_no_and_a_pipe_write_nothing(self) -> None:
+        file, before = self.reviewed(), self.dumps_now()
+        for stdin in (Typed("n\n"), io.StringIO("y\n")):
+            with mock.patch.object(sys, "stdin", stdin):
+                self.assertEqual(run(import_items, file, "--apply", "--with-reviews", "--kb", str(self.kb))[0], 4)
+        self.assertEqual(self.dumps_now(), before)
+
+    def test_no_model_gets_a_call_by_an_import(self) -> None:
+        """Neither a verdict nor new evidence, on the relation or in place of the marked one, opens it."""
+        self.ok("import_items", self.start_with({"pay.py": PAY}, CALLS), "--apply")
+        edge = {"src": "fn.app/pay.py::charge", "rel": "calls", "dst": "fn.app/pay.py::total", "origin": "agent", "confidence": "heuristic"}
+        proof = {**self.rows()[f"evidence:{CALL}"], "anchor_json": self.rows()["evidence:node:fn.app/pay.py::total"]["anchor_json"]}
+        for args in (("record", "edge", "--json", json.dumps(edge), "--evidence", "app:pay.py:5-7"), ("record", "evidence", "--json", json.dumps(proof)),
+                     ("review", "add", "--row-key", CALL, *read_of(self.kb, CALL), "--verdict", "pass", "--reason", "read"), ("promote", CALL)):
+            with self.subTest(args[:2]):
+                done = self.cli(*args)
+                self.assertNotEqual(done.returncode, 0, done.stdout)
+                self.assertIn("was taken over from 'old'", done.stdout + done.stderr)
 
     def test_moved_lines_are_followed_and_lost_ones_listed(self) -> None:
         given = {"format": 1, "tool": "old", "items": [

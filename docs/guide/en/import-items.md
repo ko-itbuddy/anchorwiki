@@ -72,11 +72,12 @@ Nothing is stored. You see the counts and the reasons.
 
 ```text
 a trial: nothing was written
-new: 3 item(s), 2 relation(s); of these 1 confirmed by the review that came along, 2 only in the imported list
+new: 3 item(s), 2 relation(s); of these 2 only in the imported list
 there already: 0 item(s), 0 relation(s)
 not taken over: 0
-unconfirmed, although a review came along: 1
+reviews that do not hold: 1
   line 15: method charge: its review lacks by, on, reason, saw
+whole reviews in the file: 1 by backend lead; not taken, so nothing is confirmed. A person can take them in a terminal: uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
 ```
 
 The line numbers are those of `old-wiki.json`. Of many reasons only the first 20 are shown; `--all` shows each.
@@ -88,11 +89,22 @@ uv run scripts/import_items.py ../shop/old-wiki.json --apply --kb ../team-wiki/k
 uv run scripts/build.py --kb ../team-wiki/kb
 ```
 
-Exactly what the trial counted is stored, all at once. The same file a second time adds nothing, and an item that is there already is not changed.
+Exactly what the trial counted is stored, all at once. The same file a second time adds nothing, and an item that is there already is not changed. All of it is `미확인` (unconfirmed).
+
+## 4. Take the reviews of the file
+
+To take what was checked over there as confirmed here, run this yourself in a terminal.
+
+```bash
+uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
+```
+
+It shows how many reviews there are and who gave them, and asks once. Only `y` stores them. An AI cannot run this command. It also works after step 3, for items that have not changed since.
 
 ## What becomes confirmed
 
-- Only an item whose `review` has all five fields and whose `saw` is the same as the code of today. Everything else is `미확인` (unconfirmed).
+- Only what step 4 took. The `review` needs all five fields, and its `saw` has to be the same as the code of today. Everything else stays unconfirmed.
+- No AI can confirm a function call that came over by reviewing it. When `map.py` finds the same call in the code, it becomes one that the tool found. Otherwise a person confirms it.
 - An item without a line of code says `only in the imported list` in its summary and always stays unconfirmed.
 - A function call is confirmed only when the line it cites shows that call.
 

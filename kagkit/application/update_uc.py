@@ -178,9 +178,9 @@ def corrected_by_hand(rows: Rows) -> dict[str, list[dict[str, Any]]]:
     return kept
 
 
-def what_is_left(rows: Rows, statuses: Collection[SourceStatus], for_model: int, stale: int) -> Left:
+def what_is_left(rows: Rows, statuses: Collection[SourceStatus], for_model: int, stale: int, only_a_person: Collection[str] = ()) -> Left:
     gaps = sum(sum(s.open_gaps.values()) for s in statuses)
-    return Left(gaps, for_model, count_review_items(rows), stale)
+    return Left(gaps, for_model, count_review_items(rows, only_a_person), stale)
 
 
 def why_unread(records: RecordHistory) -> str:

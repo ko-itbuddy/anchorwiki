@@ -218,7 +218,7 @@ class OnlyAPersonTest(LinkCase):
             ("update", ("--full",), None),
             ("init", ("--pack", "packs/policy-docs"), 1),
             ("move_wiki", ("--to", str(self.tmp / "moved"), "--apply"), 0),
-            ("import_items", (str(items), "--apply"), 0),
+            ("import_items", (str(items), "--apply"), 0), ("import_items", (str(items), "--apply", "--with-reviews"), 4),
             ("read_documents", ("--answers", str(answers)), 1),
             ("log", ("confirm", "k3f9"), None), ("log", ("index",), None),  # with days in it: tests/test_log_write.py
         ]

@@ -72,11 +72,12 @@ uv run scripts/import_items.py ../shop/old-wiki.json --kb ../team-wiki/kb
 
 ```text
 a trial: nothing was written
-new: 3 item(s), 2 relation(s); of these 1 confirmed by the review that came along, 2 only in the imported list
+new: 3 item(s), 2 relation(s); of these 2 only in the imported list
 there already: 0 item(s), 0 relation(s)
 not taken over: 0
-unconfirmed, although a review came along: 1
+reviews that do not hold: 1
   line 15: method charge: its review lacks by, on, reason, saw
+whole reviews in the file: 1 by backend lead; not taken, so nothing is confirmed. A person can take them in a terminal: uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
 ```
 
 줄 번호는 `old-wiki.json`의 줄입니다. 이유가 많으면 앞의 20개만 나옵니다. `--all`을 붙이면 모두 나옵니다.
@@ -88,11 +89,22 @@ uv run scripts/import_items.py ../shop/old-wiki.json --apply --kb ../team-wiki/k
 uv run scripts/build.py --kb ../team-wiki/kb
 ```
 
-시험에서 보여 준 만큼만 한 번에 저장합니다. 같은 파일을 다시 넣어도 늘지 않습니다. 이미 있는 항목은 고치지 않습니다.
+시험에서 보여 준 만큼만 한 번에 저장합니다. 같은 파일을 다시 넣어도 늘지 않습니다. 이미 있는 항목은 고치지 않습니다. 저장한 것은 모두 `미확인`입니다.
+
+## 4. 파일에 든 검토 받기
+
+그쪽에서 이미 확인한 항목을 여기서도 확인된 것으로 받으려면 터미널에서 직접 실행합니다.
+
+```bash
+uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
+```
+
+검토 개수와 검토한 쪽을 보여 주고 한 번 묻습니다. `y`라고 답해야 저장합니다. AI는 이 명령을 실행할 수 없습니다. 3번에서 먼저 저장했어도 그 뒤 바뀌지 않은 항목은 여기서 확인됩니다.
 
 ## 무엇이 확인된 것이 되나
 
-- `review`의 다섯 칸이 모두 있고 `saw`가 지금 코드와 같은 항목만 확인된 것으로 들어갑니다. 나머지는 `미확인`입니다.
+- 4번에서 받은 검토만 셉니다. `review`의 다섯 칸이 모두 있고 `saw`가 지금 코드와 같아야 합니다. 나머지는 `미확인`입니다.
+- 옮겨 온 함수 호출은 AI가 검토해서 확인할 수 없습니다. `map.py`가 코드에서 같은 호출을 찾으면 도구가 찾은 것으로 바뀝니다. 찾지 못하면 사람이 확인합니다.
 - 코드 줄이 없는 항목은 요약에 `only in the imported list`(옮겨 온 목록에만 있음)가 붙고 늘 `미확인`입니다.
 - 함수 호출은 근거로 든 줄에 그 호출이 보여야 확인된 것이 됩니다.
 
