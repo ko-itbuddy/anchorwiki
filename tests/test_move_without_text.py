@@ -27,6 +27,7 @@ from kagkit.application.move_texts_uc import HISTORY  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER  # noqa: E402
 from kagkit.domain.not_seen import OTHER_TEXT  # noqa: E402
 from kagkit.domain.pack_schema import EvidenceKindSpec  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts import _move_texts, _wiring, migrate  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
@@ -193,7 +194,7 @@ class TextsThatDoNotComeBackTest(_Wiki):
         self.assertRegex(err, r"nothing was changed")
         self.assertRegex(err, r"\nsource 't': 1 of 1 did not come back: .+\n  guide/leave\.md: 1\n")
         self.assertNotIn("source 's'", err)
-        self.assertIn(f"uv run scripts/migrate.py --format --without-text-of t --kb {self.wiki}", err)
+        self.assertIn(f"uv run scripts/migrate.py --format --without-text-of t --kb {quoted(str(self.wiki))}", err)
         for word in WORDS:
             self.assertNotIn(word, err)
 
@@ -242,7 +243,7 @@ class AnotherTextTest(_Wiki):
         code, _, err = self.move()
         self.assertEqual((code, self.files()), (1, before))
         self.assertIn("node.sql line 1: ", err)
-        self.assertIn(f"uv run scripts/check.py --kb {self.wiki}", err)
+        self.assertIn(f"uv run scripts/check.py --kb {quoted(str(self.wiki))}", err)
         self.assertNotIn(WORDS[1], err)
 
 

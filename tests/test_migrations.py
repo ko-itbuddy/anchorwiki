@@ -36,7 +36,7 @@ class TestMigrations(unittest.TestCase):
         clock = FixedClock(datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc))
         init_kb(
             fs, loader, codec, clock,
-            kb_dir=str(kb_dir), pack_rel=str(pack_dir), pack_abs=str(pack_dir),
+            kb_dir=str(kb_dir), pack_rel=pack_dir.as_posix(), pack_abs=str(pack_dir),
         )
         pack = loader.load(str(pack_dir))
         rows = codec.read(str(kb_dir / "dumps"))  # stored earlier, without evidence
