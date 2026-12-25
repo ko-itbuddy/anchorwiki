@@ -2,3 +2,7 @@ pack = "packs/code-repo"
 store = "sqlite"
 codec = "sqldump-5"
 cache = "sqlite-cache"
+
+[kb]
+id = "a5f373dd1d7e4b1980559aca70adddd3"
+visibility = "public"
