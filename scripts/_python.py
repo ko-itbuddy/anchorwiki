@@ -21,11 +21,15 @@ def packages_missing() -> str:
     """What to say to a Python that lacks the packages of `uv.lock`, "" for one that has them."""
     if find_spec("peewee") and find_spec("pydantic"):
         return ""
-    from kagkit.adapters.parser_packages import missing  # not at the top, where an older Python would load it
+    from kagkit.adapters.on_path import on_path  # not at the top, where an older Python would load it
+    from kagkit.adapters.parser_packages import certificate_advice, missing
 
     # In a plugin the skills turn `uv run scripts/NAME.py` into `anc NAME`, so it is told the one command that fetches them.
-    if fetch := missing(Path(__file__).resolve().parents[1], Path(sys.argv[0]).stem):
+    root = Path(__file__).resolve().parents[1]
+    if fetch := missing(root, Path(sys.argv[0]).stem):
         return f"{fetch} (this downloads them once: ask the user first)"
+    if advice := certificate_advice(root, on_path("uv") or "", for_code=False):
+        return f"the packages of AnchorWiki are missing. {advice}"
     return ("the packages of AnchorWiki are missing in this Python. Start the command with uv, which brings them: "
             f"uv run scripts/{Path(sys.argv[0]).name}; or fetch them once with: anc install parsers --yes")
 
