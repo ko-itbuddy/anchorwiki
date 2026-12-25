@@ -83,6 +83,14 @@ class ReuseTest(_KeptCase):
             self.assertEqual(timeless(self.ok(*args)), full)
             self.assertEqual(self.kept(), before)
 
+    def test_the_view_with_refuted_rows_is_kept_beside_the_other(self) -> None:
+        plain, refuted = self.ok("query", "refund"), self.ok("query", "refund", "--include-refuted")
+        kept = self.kept()
+        self.assertEqual(len(kept), 2)
+        self.assertEqual((self.ok("query", "refund"), self.ok("query", "refund", "--include-refuted")), (plain, refuted))
+        self.assertEqual(self.kept(), kept)
+        self.assertEqual(refuted, self.unkept("query", "refund", "--include-refuted"))
+
     def test_a_new_remote_commit_is_seen_at_once_and_so_is_its_revert(self) -> None:
         first = self.ok("query", "apply_refund")
         self.assertNotIn("[Changed originals]", first)

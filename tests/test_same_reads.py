@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import example_rows  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.opened import among  # noqa: E402
 from kagkit.adapters.store.read_models import VIEW, cols  # noqa: E402
@@ -124,7 +124,7 @@ PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 
 def wikis() -> Iterator[tuple[str, Any, Rows, dict[str, Any]]]:
     for name, pack in (("shop", "code-repo"), ("town-library", "policy-docs")):
-        yield name, TomlPackLoader().load(str(ROOT / "packs" / pack)), WikiCodec().read(str(ROOT / "examples" / name / "kb" / "dumps")), {}
+        yield name, TomlPackLoader().load(str(ROOT / "packs" / pack)), example_rows(name), {}
     yield "invented", PACK, *_invented()
 
 

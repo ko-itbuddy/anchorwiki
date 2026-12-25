@@ -279,15 +279,13 @@ def open_view(    fs: WorkspaceFS,
     inputs are the states of the sources that evidence was read from. Both are compared in full:
     there is no age limit and no guess, so a kept view says what checking everything again would.
     What the check finds is written to `notes`, and the view answers from there, new or kept.
-    A view with the refuted rows is asked for rarely: it is neither taken from the cache nor kept.
+    A view with the refuted rows is kept beside the one without them.
     """
-    if include_refuted:
-        cache = None
 
     def view_key(fingerprint: str, program: str, passages: Iterable[Mapping[str, Any]]) -> str:
         no_text = sorted(str(row["chunk_id"]) for row in passages if row["text"] is None)
         parts = json.dumps([fingerprint, program, sorted(latest_sources), peers.state() if peers else "", no_text])
-        return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32]
+        return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32] + ("-refuted" if include_refuted else "")
 
     if cache is not None:
         with codec.look(dump_dir, "source", "chunk") as seen:

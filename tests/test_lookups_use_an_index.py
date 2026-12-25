@@ -222,7 +222,8 @@ class LookupsTest(unittest.TestCase):
     def test_questions(self) -> None:
         plan = self.kb.parent / "plan.json"
         plan.write_text(json.dumps(RELATION), encoding="utf-8")
-        self.assertEqual(self.run_command(query, "대출 기간")[0], 0)  # makes the view from all rows; every later question is looked at here
+        for more in ((), ("--include-refuted",)):  # makes the two views from all rows; every later question is looked at here
+            self.assertEqual(self.run_command(query, "대출 기간", *more)[0], 0)
         watch = Watch()
         for command in (query, answer):
             for name, asked in {**ASKED, "relation": ("--plan", str(plan))}.items():

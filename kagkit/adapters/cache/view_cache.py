@@ -178,9 +178,9 @@ class FolderViewCache:
         return not any(old.exists() for old in views)
 
     def _tidy(self, key: str) -> None:
-        """Drop older copies of this KB, and the copies of KBs whose folder is not here. Their databases stay for a while."""
+        """Drop older copies of this KB (`<state>` and `<state>-refuted` belong together), and the copies of KBs whose folder is not here. Their databases stay for a while."""
         for old in self.kept.iterdir():
-            if not old.is_dir() or old.name == key or old.name.startswith("."):
+            if not old.is_dir() or old.name.partition("-")[0] == key.partition("-")[0] or old.name.startswith("."):
                 continue
             # A young `new-*` may belong to a command that still runs.
             if not old.name.startswith("new-") or self._now() - old.stat().st_mtime > _ABANDONED_SECONDS:
