@@ -96,7 +96,7 @@ uv run scripts/split.py --apply ~/chosen.md --to <새 kb 폴더> --kb <지금 kb
 
 8 MiB보다 큰 테이블은 `dumps/<테이블>/` 폴더에 여러 파일로 나뉘므로, 폴더째 커밋하세요.
 
-`kb.toml`의 `codec`이 `sqldump-4`인 옛 위키에는 문서 전체와 함수·클래스의 본문도 들어 있습니다. `uv run scripts/migrate.py --format --kb <dir>`가 빼냅니다. 한 번 커밋한 글은 git 이력에 남습니다.
+옛 위키의 형식이 `sqldump-4`이면(`kb.toml`의 `codec`) 문서와 코드의 글도 들어 있습니다. [형식을 옮기면](update.md#이전-형식의-지식-베이스-옮기기) 빠집니다.
 
 그 밖에 등록한 것에서 다음 내용이 들어갑니다.
 
@@ -119,9 +119,11 @@ uv run scripts/split.py --apply ~/chosen.md --to <새 kb 폴더> --kb <지금 kb
 주문은 출고 전까지만 취소할 수 있다.
 ```
 
-문서 폴더를 등록하고 읽습니다. 무엇을 넣고 누구에게 보여 줄지는 넣는 사람이 정하고 책임집니다([면책](../../README.md#면책)).
+커밋한 뒤 문서 폴더를 등록하고 읽습니다. git 폴더에서는 커밋한 내용만 읽습니다. 무엇을 넣고 누구에게 보여 줄지는 넣는 사람이 정하고 책임집니다([면책](../../README.md#면책)).
 
 ```bash
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Add the order rules"
 uv run scripts/add_source.py rules ../docs --kind doc --kb ../team-wiki/kb
 uv run scripts/fetch.py --kb ../team-wiki/kb
 uv run scripts/ingest.py --kb ../team-wiki/kb

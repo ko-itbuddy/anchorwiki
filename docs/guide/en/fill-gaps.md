@@ -71,7 +71,7 @@ The reason in the first command is in Korean and means "I checked it in the depl
 
 If it is wrong, write `refuted` instead of `pass`. Every connection made by that address is then left out of answers at once, and the address becomes a gap again. In that case run `update.py` instead of `promote.py`, which draws the map again.
 
-When the AI session that wrote an item also records its review, `review.py` and `promote.py` say so in one line. Nothing is stopped. If a helper such as `kb-reviewer` gave the verdict, all is well. The line only compares the session numbers that the tools hand over; it is a hint and no evidence of anything. It appears only with the new format (`sqldump-5`).
+When the AI session that wrote an item also records its review, `review.py` and `promote.py` say so in one line. Nothing is stopped. If a helper such as `kb-reviewer` gave the verdict, all is well. The line only compares the session numbers that the tools hand over; it is a hint and no evidence of anything. It appears only in wikis of the format `sqldump-5`.
 
 The name of the person who confirmed is not stored. Only the fact that a person confirmed, the reason and the time remain. You can see who did it in the commits of `team-wiki`.
 

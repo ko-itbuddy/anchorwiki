@@ -144,7 +144,7 @@ Language servers are needed only to draw the map. `uv run scripts/anc.py install
 
 The Java side uses the most memory. Drawing the map of two public examples (a Spring server and an Angular screen, 335 code files) for the first time took 43.5 seconds and used up to about 1.7 GB of memory. This was measured once, on a Mac with 12 cores and 36 GB of memory. With nothing changed, drawing it again took 1.4 seconds, and one question took about 1 second.
 
-Before 1.0.0, a new version is released only when all automated tests pass on macOS. It is made for Windows and Linux too, but not every version is tested there. From 1.0.0 on, they have to pass on all three systems. How long it takes on a large company repository has not been measured yet.
+Version 0.8.0 and all from 1.0.0 on are released only when all automated tests pass on Windows, Linux and macOS. For the others it is enough that they pass on macOS. How long it takes on a large company repository has not been measured yet.
 
 ## How Far It Has Been Checked
 
@@ -155,9 +155,9 @@ Before 1.0.0, a new version is released only when all automated tests pass on ma
 
 **Links between functions and tables:** 251 were found in the public examples. The AI agent that develops AnchorWiki compared them with the code, and none was wrong. Missed links were not counted.
 
-**Gaps filled by AI:** 57 gaps from seven public examples were given to an AI. It answered 53 and left 4 open because the evidence was not enough. Comparing the 53 with answers set in advance, 0 were wrong. However, 53 is too few to conclude there are no errors. All 53 could be right even if the true error rate were around 5.5%. The 5.5% is not a measured value. The 57 were not picked at random; they were taken from the top of each example's list. These are the same gaps that were used once before, 60 of them, with the previous version. The instructions given to the AI were improved in between, so this is not a test on unseen gaps. There are 57 because a few gaps are no longer in the new version's list.
+**Gaps filled by AI:** 57 gaps from seven public examples were given to an AI. It answered 53 and left 4 open because the evidence was not enough. Comparing the 53 with answers set in advance, 0 were wrong. However, 53 is too few to conclude there are no errors. All 53 could be right even if the true error rate were around 5.5%. The 5.5% is not a measured value. The 57 were not picked at random; they were taken from the top of each example's list. The instructions given to the AI were improved after a first test on the same gaps, so this is not a test on unseen gaps.
 
-**Review that filters out wrong rows:** of 10 wrong rows planted on purpose, none was confirmed. The AI review rejected 9 and left one undecided because the evidence was not enough. That one is an address that matches two servers equally, and only a person can confirm it. The previous version missed this one case (it caught 11 of 12). Ten is a small number, so this does not prove that no wrong row can pass.
+**Review that filters out wrong rows:** of 10 wrong rows planted on purpose, none was confirmed. The AI review rejected 9 and left one undecided because the evidence was not enough. That one is an address that matches two servers equally, and only a person can confirm it. Ten is a small number, so this does not prove that no wrong row can pass.
 
 There are also things it cannot read yet. Today the map reads TypeScript, JavaScript, Vue, Angular templates, Java, PHP and Python. Files in other languages such as Kotlin, Go and C# are counted as unread files. It also cannot yet read SQL and addresses built at run time, or query tools such as Knex, Sequelize and Drizzle. So an answer with no evidence does not mean that the feature does not exist. We plan to add more languages and tools step by step.
 

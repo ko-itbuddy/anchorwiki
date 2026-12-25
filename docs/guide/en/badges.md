@@ -45,7 +45,7 @@ A row without these marks may still not be the answer. Always read whether the c
 | `[replaced by ...]` | An old decision that a newer one replaced. | Go to the newer decision named in the mark. |
 | `[conflicts with ...]` | It contradicts another decision on the same subject. | Ask the person in charge which one is right. |
 | `what holds now is not certain` | Something is wrong with the newer decision, so nobody can tell what holds now. | Ask the person in charge. |
-| `[state not recorded]` | An older record that does not say whether it was decided. | Do not take it as decided; check the original. |
+| `[state not recorded]` | A record that does not say whether it was decided. | Do not take it as decided; check the original. |
 
 ## What is left out of the table
 

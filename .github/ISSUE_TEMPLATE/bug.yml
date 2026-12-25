@@ -12,7 +12,7 @@ body:
     attributes:
       label: 버전
       description: 릴리스 버전이나 커밋 해시
-      placeholder: 0.1.0
+      placeholder: 0.8.0
     validations:
       required: true
   - type: textarea
