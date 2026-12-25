@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import without_reader
 from kagkit.domain.index_type import INDEX
-from kagkit.domain.model import TOOL_CHECKED, Rows, Source, canonical_json
+from kagkit.domain.model import TOOL_CHECKED, Rows, Source, SourceUnreachableError, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
@@ -22,6 +22,7 @@ from kagkit.ports.protocols import VersionControl, WorkspaceFS
 _DRAWN_BY = {"extract": "tool", "agent": "model", "owner": "person"}
 SERVER = "lsp."  # before the name of a language server among the analyzers
 MAP_KINDS = ("requests", "routes", "calls")  # what the map reads; other commands list their own kinds
+USE_KIND = "tables"  # what ddl.py reads: which code reads and writes a table
 NESTED = "nested."  # before a kind among the inputs: read since nested paths are told apart
 STALE = "stale"  # coverage of a kind that was last read when the source had other content
 
@@ -179,6 +180,10 @@ class SourceStatus:
             )
         return ""
 
+    def without(self, kinds: Iterable[str]) -> bool:
+        """No command has read these kinds of it: not only is what was read an older state."""
+        return not self.indexed or any(kind not in self.coverage for kind in kinds)
+
     @property
     def parsed(self) -> bool:
         """Parsing stood in for a language server, for all of it or a part."""
@@ -263,43 +268,63 @@ def source_status(
     for raw in own_sources(rows.table("source")):
         if pack.adapter_of(raw["kind"]) != "code":
             continue
-        src = resolve_source(raw, kb_dir, fs)
-        index = indexes.get(src.name, {})
-        tip = tree = ""
-        error = (unreached or {}).get(src.name, "")
-        mixed: list[str] = []
-        not_read: dict[str, str] = {}
-        try:
-            if not error:
-                tip = vcs.head(src)
-                tree = vcs.blob_sha(src, tip, "")
-                not_read = without_reader(vcs.list_files(src, tip))
-        except (RuntimeError, OSError) as exc:
-            error = str(exc)
-        if index and not error and (kinds := mixed_up(index)):
-            try:
-                mixed = kinds if vcs.has_nested(src, index["commit"]) else []
-            except (RuntimeError, OSError):
-                mixed = kinds if vcs.has_nested(src, tip) else []  # that commit is not here any more
-        found.append(
-            SourceStatus(
-                source=src.name,
-                branch=src.main_branch or "HEAD",
-                tip=tip,
-                indexed=index.get("commit", ""),
-                behind=bool(index) and not error and index["tree"] != tree,
-                analyzers=_pairs(index.get("analyzers", ""), "@"),
-                coverage={kind: "partial" if not_read and state == "full" and kind != "ddl" else state for kind, state in _pairs(index.get("coverage", ""), "=").items()},
-                methods=_pairs(index.get("methods", ""), "="),
-                links=links[src.name],
-                calls=calls[src.name],
-                components=components[src.name],
-                open_gaps={k: n for k, n in sorted(gaps.get(src.name, Counter()).items()) if n > 0},
-                drawn_by={k: drawn.get(src.name, Counter())[k] for k in ("tool", "model", "person")},
-                unreviewed=unreviewed[src.name],
-                error=error,
-                mixed=tuple(mixed),
-                not_read=not_read,
-            )
-        )
+        name = str(raw["name"])
+        found.append(replace(
+            _state_now(raw, indexes.get(name, {}), vcs, fs, kb_dir, (unreached or {}).get(name, "")),
+            links=links[name],
+            calls=calls[name],
+            components=components[name],
+            open_gaps={k: n for k, n in sorted(gaps.get(name, Counter()).items()) if n > 0},
+            drawn_by={k: drawn.get(name, Counter())[k] for k in ("tool", "model", "person")},
+            unreviewed=unreviewed[name],
+        ))
     return found
+
+
+def _state_now(raw: Mapping[str, Any], index: Mapping[str, Any], vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, error: str = "") -> SourceStatus:
+    """Of one code source: its index (empty: never read) beside its latest commit, without what is counted over all rows."""
+    src = resolve_source(raw, kb_dir, fs)
+    tip = tree = ""
+    mixed: list[str] = []
+    not_read: dict[str, str] = {}
+    try:
+        if not error:
+            tip = vcs.head(src)
+            tree = vcs.blob_sha(src, tip, "")
+            not_read = without_reader(vcs.list_files(src, tip))
+    except (RuntimeError, OSError) as exc:
+        error = str(exc)
+    if index and not error and (kinds := mixed_up(index)):
+        try:
+            mixed = kinds if vcs.has_nested(src, index["commit"]) else []
+        except (RuntimeError, OSError):
+            mixed = kinds if vcs.has_nested(src, tip) else []  # that commit is not here any more
+    return SourceStatus(
+        source=src.name,
+        branch=src.main_branch or "HEAD",
+        tip=tip,
+        indexed=index.get("commit", ""),
+        behind=bool(index) and not error and index["tree"] != tree,
+        analyzers=_pairs(index.get("analyzers", ""), "@"),
+        coverage={kind: "partial" if not_read and state == "full" and kind != "ddl" else state for kind, state in _pairs(index.get("coverage", ""), "=").items()},
+        methods=_pairs(index.get("methods", ""), "="),
+        error=error,
+        mixed=tuple(mixed),
+        not_read=not_read,
+    )
+
+
+def states_now(store: Any, pack: Pack, sources: Iterable[Mapping[str, Any]], vcs: VersionControl, fs: WorkspaceFS, kb_dir: str) -> list[SourceStatus]:
+    """How far each of these code sources was read; every index is looked up by its key and nothing is counted."""
+    code = [raw for raw in sources if pack.adapter_of(str(raw["kind"])) == "code"]
+    ids = code_index_ids(pack, code) if INDEX in pack.node_types else {}
+    indexes = {ids[str(n["id"])]: attrs_of(n) for n in store.neighbours(list(ids), depth=0)[0]} if ids else {}
+
+    def state(raw: Mapping[str, Any]) -> SourceStatus:
+        index = indexes.get(str(raw["name"]), {})
+        try:
+            return _state_now(raw, index, vcs, fs, kb_dir)
+        except SourceUnreachableError as exc:  # one that is away must not end a question about the others
+            return _state_now(raw, index, vcs, fs, kb_dir, str(exc) or "unreachable")
+
+    return [state(raw) for raw in code]

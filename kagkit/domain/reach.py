@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-from kagkit.domain.look_at import leads_on
+from kagkit.domain.look_at import leads_on, meanings
 from kagkit.domain.model import CONFIDENCE_VALUES, REFUTED
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.relations import IN, OUT
@@ -21,8 +21,8 @@ _PURPOSES = ("execution", "data")
 _TEXT = "text"  # a page that names a table does not break with it
 
 # Why the walk may have missed something.
-LIMIT_HIT, NEVER_READ, READ_FAILED, BEHIND, OPEN_PLACE, UNTIED, NO_READER, NOT_ASKED = SHORT = (
-    "limit", "never-read", "read-failed", "behind", "open-place", "untied", "no-reader", "wikis-not-asked")
+LIMIT_HIT, NEVER_READ, READ_FAILED, BEHIND, OPEN_PLACE, UNRESOLVED, UNTIED, NO_READER, NOT_ASKED = SHORT = (
+    "limit", "never-read", "read-failed", "behind", "open-place", "calls-unresolved", "untied", "no-reader", "wikis-not-asked")
 
 
 @dataclass(frozen=True)
@@ -203,6 +203,13 @@ def _ends(found: Rings, starts: Collection[str]) -> list[End]:
     return sorted(out, key=lambda end: (end.steps, end.id))
 
 
+def can_break(pack: Pack, kind: str) -> bool:
+    """Whether a thing of this type stands at an end of a relation that is walked at all. A ticket and a rule do not."""
+    role = spec.part if (spec := pack.node_types.get(kind)) else ""
+    return role not in ("", _TEXT) and any(
+        role in pair and _TEXT not in pair for rel in pack.rels for meant in meanings(pack, rel) if meant.purpose in _PURPOSES for pair in meant.between)
+
+
 def what_breaks(pack: Pack, starts: Iterable[str], near: Near, limit: int = LIMIT) -> Reach:
     """`starts`: the thing that is removed and all that goes with it. What was not read is not known here: `short` has the limit only."""
 
@@ -233,5 +240,5 @@ def what_breaks(pack: Pack, starts: Iterable[str], near: Near, limit: int = LIMI
     )
 
 
-__all__ = ["BEHIND", "COUNTED", "LIMIT", "LIMIT_HIT", "NEVER_READ", "NOT_ASKED", "NO_READER", "OPEN_PLACE", "READ_FAILED", "UNTIED", "End", "Link", "Near",
-           "Reach", "Rings", "Short", "State", "Thing", "rings", "what_breaks"]
+__all__ = ["BEHIND", "COUNTED", "LIMIT", "LIMIT_HIT", "NEVER_READ", "NOT_ASKED", "NO_READER", "OPEN_PLACE", "READ_FAILED", "UNRESOLVED", "UNTIED", "End", "Link", "Near",
+           "Reach", "Rings", "Short", "State", "Thing", "can_break", "rings", "what_breaks"]

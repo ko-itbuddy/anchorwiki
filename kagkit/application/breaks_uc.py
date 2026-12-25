@@ -1,0 +1,94 @@
+"""What may break when a thing is removed: the walk of domain/reach.py over the rows of a wiki, and how far that could look."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from contextlib import nullcontext
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+
+from kagkit.application.index_uc import MAP_KINDS, USE_KIND, states_now
+from kagkit.application.look_uc import starts_of
+from kagkit.application.open_ends_uc import left_open
+from kagkit.application.relations_uc import edge_key, where_of, why_left_out
+from kagkit.domain.model import REFUTED
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.reach import (
+    BEHIND, LIMIT, NEVER_READ, NO_READER, NOT_ASKED, OPEN_PLACE, READ_FAILED, UNRESOLVED, UNTIED, Link, Reach, Short, Thing, can_break, what_breaks,
+)
+from kagkit.ports.protocols import VersionControl, WorkspaceFS
+
+if TYPE_CHECKING:
+    from kagkit.application.view_uc import CheckedView
+
+
+def breaks_of(
+    view: CheckedView, pack: Pack, one: Mapping[str, Any], sources: Sequence[Mapping[str, Any]], vcs: VersionControl | None, fs: WorkspaceFS, kb_dir: str,
+    limit: int = LIMIT,
+) -> Reach | None:
+    """`one`: `id` and `type` of what is removed. None: nothing of its type is linked by running code or data.
+    `sources`: the registered ones of this wiki itself. `vcs`: None when no code can be looked at here."""
+    if not can_break(pack, str(one["type"])):
+        return None
+    with getattr(view.full, "reading", nullcontext)():
+        starts = [str(one["id"]), *starts_of(view, view.full, pack, one)]
+        found = what_breaks(pack, starts, lambda ring: _near(view, ring), limit)
+        code = [raw for raw in sources if pack.adapter_of(str(raw["kind"])) == "code"]
+        short = (*found.short, *_of_sources(view, pack, found, code, vcs, fs, kb_dir), *_of_open_ends(view, pack, found))
+        return replace(found, short=short, sources=len(code), places=_places(view, pack, found))
+
+
+def _near(view: CheckedView, ring: Sequence[str]) -> tuple[list[Thing], list[Link]]:
+    """The full view, so that a link whose original has changed is walked and marked; the current one says which links are that."""
+    nodes, edges = view.full.neighbours(list(ring))
+    here = {edge_key(e) for e in view.current.neighbours(list(ring))[1]}
+    away = {edge_key(e): e for e in edges if edge_key(e) not in here}
+    view.stale.read(row for one, e in away.items() for row in (one, f"node:{e['src']}", f"node:{e['dst']}"))
+    view.refuted.read([*(edge_key(e) for e in edges), *(f"node:{n['id']}" for n in nodes)])  # a view may have been opened with them
+
+    def why(edge: Mapping[str, Any]) -> str:
+        if any(row in view.refuted for row in (edge_key(edge), f"node:{edge['src']}", f"node:{edge['dst']}")):
+            return REFUTED
+        return why_left_out(view, edge) if edge_key(edge) in away else ""
+
+    return ([Thing(str(n["id"]), str(n["type"]), str(n["label"])) for n in nodes],
+            [Link(str(e["src"]), str(e["rel"]), str(e["dst"]), str(e["confidence"]), why(e)) for e in edges])
+
+
+def _said(reason: str, names: Collection[str], total: int = 0) -> list[Short]:
+    return [Short(reason, total or len(names), tuple(names))] if names else []
+
+
+def _of_sources(
+    view: CheckedView, pack: Pack, found: Reach, code: Sequence[Mapping[str, Any]], vcs: VersionControl | None, fs: WorkspaceFS, kb_dir: str,
+) -> list[Short]:
+    others = _said(NOT_ASKED, sorted({link.kb for link in view.links}))
+    if vcs is None:
+        return [*_said(READ_FAILED, sorted(str(raw["name"]) for raw in code)), *others]
+    kinds = [kind for kind in MAP_KINDS if kind in pack.rels]
+    if any(found.things[one].role in ("data", "column") for one in found.starts):
+        kinds.append(USE_KIND)  # who reads and writes a table is read by a command of its own
+    states = states_now(view.full, pack, code, vcs, fs, kb_dir)
+    failed = {s.source for s in states if s.error or s.mixed}
+    never = {s.source for s in states if s.without(kinds)} - failed
+    return [
+        *_said(NEVER_READ, sorted(never)),
+        *_said(READ_FAILED, sorted(failed)),
+        *_said(BEHIND, sorted(s.source for s in states if s.lag and s.source not in never | failed)),
+        *_said(NO_READER, [f"{s.source}:{path}" for s in states for path in s.not_read]),
+        *others,
+    ]
+
+
+def _of_open_ends(view: CheckedView, pack: Pack, found: Reach) -> list[Short]:
+    more = left_open(view.full, pack, found.things)
+    return [*_said(OPEN_PLACE, more.places), *_said(UNTIED, more.untied), *_said(UNRESOLVED, sorted(more.unresolved), sum(more.unresolved.values()))]
+
+
+def _places(view: CheckedView, pack: Pack, found: Reach) -> dict[str, str]:
+    """Where each end and each link of a chain stands."""
+    rows = dict.fromkeys(row for end in found.ends for row in (*(f"node:{one}" for one in (end.id, *end.circle)), *(link.row for link in end.chain)))
+    return {row: where_of(pack, proofs[0]) for row, proofs in view.full.evidence_of(list(rows)).items() if proofs} if rows else {}
+
+
+__all__ = ["breaks_of"]

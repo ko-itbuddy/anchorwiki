@@ -16,7 +16,7 @@ from kagkit.application.db_write_uc import (
     DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, Definitions, ReadSource, stored_counts, write_db,
 )
 from kagkit.application.fetch_uc import all_rows
-from kagkit.application.index_uc import INDEX, STALE, mixed_up
+from kagkit.application.index_uc import INDEX, STALE, USE_KIND, mixed_up
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import language_without_reader
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, TableKey
@@ -31,7 +31,7 @@ from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, Versi
 from kagkit.ports.route_map import SourceTree
 from kagkit.ports.table_access import TableReader
 
-DDL_KIND, USE_KIND = "ddl", "tables"  # coverage and input names in the index of a source
+DDL_KIND = "ddl"  # coverage and input name in the index of a source
 _BASE = "db:"  # start of a binding's base when it names a database connection
 _NOT_READ = ("too_large", "not_utf8", "symlink")
 # Reasons that leave no table out: the statement was read, only a relation or the order is unsure.
